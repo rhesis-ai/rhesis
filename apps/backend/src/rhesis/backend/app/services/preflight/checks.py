@@ -516,7 +516,9 @@ async def _sdk_connection_result(endpoint: Endpoint) -> PreflightCheckResult:
 def _unmatched_output_path(endpoint: Endpoint, response: dict) -> Optional[str]:
     """The output mapping's path when it found nothing in *response*, else ``None``."""
     mapping = endpoint.response_mapping
-    path = mapping.get(MappedField.OUTPUT) if isinstance(mapping, dict) else None
+    if not isinstance(mapping, dict) or not isinstance(response, dict):
+        return None
+    path = mapping.get(MappedField.OUTPUT)
     if isinstance(path, str) and response.get(MappedField.OUTPUT) in (None, ""):
         return path
     return None
@@ -707,22 +709,10 @@ async def _check_purpose_model(
     does not answer is a different problem and keeps its own message. *probe*,
     when given, also has to call the model usable.
     """
-    label = purpose.capitalize()
     if publish and correlation_id:
         await _publish_check_status(correlation_id, check_id, PreflightCheckStatus.RUNNING)
 
-    # Checked first: resolving a missing id quietly falls back to the default model.
-    if model_id and not await db.run(
-        _get_requested_model_label, model_id, str(user.organization_id)
-    ):
-        result = _make_result(
-            check_id,
-            PreflightCheckStatus.FAILED,
-            f"{label} model not found",
-            f"The selected {purpose} model doesn't exist. Pick another one for this run.",
-        )
-    else:
-        result = await _resolved_model_result(db, user, check_id, purpose, model_id, probe)
+    result = await _resolved_model_result(db, user, check_id, purpose, model_id, probe)
 
     _apply_test_set_fields(result)
     await _publish_result(result, correlation_id, publish)
@@ -737,13 +727,24 @@ async def _resolved_model_result(
     model_id: Optional[str],
     probe: Optional[Callable[[PreflightDbGate, User, Any], Awaitable[tuple[bool, str]]]],
 ) -> PreflightCheckResult:
+    label = purpose.capitalize()
     try:
+        # Checked first: resolving a missing id quietly falls back to the default model.
+        if model_id and not await db.run(
+            _get_requested_model_label, model_id, str(user.organization_id)
+        ):
+            return _make_result(
+                check_id,
+                PreflightCheckStatus.FAILED,
+                f"{label} model not found",
+                f"The selected {purpose} model doesn't exist. Pick another one for this run.",
+            )
         model = await db.run(_resolve_purpose_model, user, purpose, model_id)
     except (ValueError, ImportError) as e:
         return _not_configured_result(check_id, purpose, e)
     except Exception as e:
         # QuotaExceededError and the like: reported, but not a setup problem.
-        return _model_failure_result(check_id, purpose.capitalize(), e)
+        return _model_failure_result(check_id, label, e)
     return await _verify_purpose_model(db, user, check_id, purpose, model, model_id, probe)
 
 
