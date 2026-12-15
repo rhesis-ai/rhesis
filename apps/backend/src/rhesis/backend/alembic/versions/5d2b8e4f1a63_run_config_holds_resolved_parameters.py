@@ -57,7 +57,8 @@ _TO_RUN_CONFIG = sa.text(f"""
 
 _TO_ATTRIBUTES = sa.text(f"""
     UPDATE test_run
-    SET attributes = COALESCE(attributes, '{{}}'::jsonb)
+    SET attributes = CASE WHEN jsonb_typeof(attributes) = 'object'
+                          THEN attributes ELSE '{{}}'::jsonb END
             || (SELECT COALESCE(jsonb_object_agg(key, value), '{{}}'::jsonb)
                 FROM jsonb_each(run_config) WHERE key = ANY(:keys)),
         run_config = run_config - CAST(:keys AS text[])

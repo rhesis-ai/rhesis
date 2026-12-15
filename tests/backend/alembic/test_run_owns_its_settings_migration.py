@@ -245,6 +245,25 @@ class TestRuns:
         assert str(row["project_id"]) == old_schema["project"]
         assert "run_config" not in row["attributes"]
 
+    def test_json_null_attributes_give_empty_settings(self, conn, old_schema):
+        config = _configuration(conn, old_schema, None)
+        run = _one(
+            conn,
+            "INSERT INTO test_run (test_configuration_id, organization_id, user_id, attributes) "
+            "VALUES (CAST(:tc AS uuid), CAST(:org AS uuid), CAST(:usr AS uuid), "
+            "CAST('null' AS jsonb)) RETURNING id",
+            tc=config,
+            **old_schema,
+        )
+        snapshot_null = _run(conn, old_schema, config, {"run_config": None, "trigger": "manual"})
+
+        _migration.upgrade()
+
+        assert _test_run(conn, str(run))["run_config"] == {}
+        row = _test_run(conn, snapshot_null)
+        assert row["run_config"] == {}
+        assert row["attributes"] == {"trigger": "manual"}
+
     def test_stats_views_no_longer_read_the_configuration(self, conn, old_schema):
         _migration.upgrade()
 

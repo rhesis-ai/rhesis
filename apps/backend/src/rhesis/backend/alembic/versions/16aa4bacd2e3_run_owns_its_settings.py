@@ -76,9 +76,15 @@ _IN_SCOPE = """
     AND {t}.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
 """
 
-_SETTINGS_OF = """
-    (SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb)
-     FROM jsonb_each(COALESCE(tc.attributes, '{}'::jsonb))
+
+def _object(value: str) -> str:
+    """``value`` if it is a JSON object, else ``{}``, since a column can hold JSON null."""
+    return f"CASE WHEN jsonb_typeof({value}) = 'object' THEN {value} ELSE '{{}}'::jsonb END"
+
+
+_SETTINGS_OF = f"""
+    (SELECT COALESCE(jsonb_object_agg(key, value), '{{}}'::jsonb)
+     FROM jsonb_each({_object("tc.attributes")})
      WHERE NOT (key = ANY(:routing_keys)))
 """
 
@@ -112,8 +118,10 @@ _COPY_RUNS = sa.text(f"""
             (SELECT trs.id FROM test_run_schedule trs
              WHERE trs.id::text = tr.attributes ->> 'schedule_id')
         ),
-        run_config = {_SETTINGS_OF} || COALESCE(tr.attributes -> 'run_config', '{{}}'::jsonb),
-        attributes = tr.attributes - ARRAY['run_config', 'configuration_id', 'schedule_id']
+        run_config = {_SETTINGS_OF} || {_object("tr.attributes -> 'run_config'")},
+        attributes = CASE WHEN jsonb_typeof(tr.attributes) = 'object'
+            THEN tr.attributes - ARRAY['run_config', 'configuration_id', 'schedule_id']
+            ELSE tr.attributes END
     FROM test_configuration tc
     WHERE tc.id = tr.test_configuration_id
       AND tr.run_config IS NULL
@@ -293,10 +301,10 @@ def downgrade() -> None:
     op.add_column("test_run", sa.Column("test_configuration_id", GUID(), nullable=True))
     op.add_column("test_result", sa.Column("test_configuration_id", GUID(), nullable=True))
     conn.execute(
-        sa.text("""
-        UPDATE test_run SET attributes = COALESCE(attributes, '{}'::jsonb)
-            || jsonb_build_object('run_config', COALESCE(run_config, '{}'::jsonb))
-            || CASE WHEN schedule_id IS NULL THEN '{}'::jsonb
+        sa.text(f"""
+        UPDATE test_run SET attributes = {_object("attributes")}
+            || jsonb_build_object('run_config', COALESCE(run_config, '{{}}'::jsonb))
+            || CASE WHEN schedule_id IS NULL THEN '{{}}'::jsonb
                     ELSE jsonb_build_object('schedule_id', schedule_id::text) END
     """)
     )
