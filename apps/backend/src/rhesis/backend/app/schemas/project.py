@@ -10,15 +10,10 @@ from rhesis.backend.app.schemas.user import UserReference
 
 
 def check_trace_metrics(raw: Any) -> None:
-    """Raise ``ValueError`` for a ``trace_metrics`` setting evaluation can't follow: a
-    sampling rate outside 0..1, or a filter condition a metric target wouldn't accept."""
+    """Raise ``ValueError`` for a ``trace_metrics`` filter evaluation can't follow: a
+    condition a metric target wouldn't accept."""
     if not isinstance(raw, dict):
         return
-    rate = raw.get(TraceMetricsKey.SAMPLING_RATE.value)
-    if rate is not None and (
-        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1
-    ):
-        raise ValueError("trace_metrics.sampling_rate is a number from 0 to 1")
     conditions = raw.get(TraceMetricsKey.FILTER.value)
     if conditions is None or conditions == []:
         return

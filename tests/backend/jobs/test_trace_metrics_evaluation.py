@@ -393,7 +393,10 @@ class TestEvaluateTurnTraceMetrics:
         db = _db_mock_turn(project, None, None)
 
         with (
-            patch("rhesis.backend.jobs.telemetry.evaluate.sampled_in", return_value=False),
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_config.sampled_in",
+                return_value=False,
+            ),
             patch(
                 "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
                 return_value=db,

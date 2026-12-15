@@ -129,7 +129,6 @@ class TraceMetricsKey(str, Enum):
 
     ENABLED = "enabled"
     METRIC_IDS = "metric_ids"
-    SAMPLING_RATE = "sampling_rate"
     FILTER = "filter"
 
 
