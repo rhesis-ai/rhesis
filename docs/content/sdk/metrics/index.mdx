@@ -42,7 +42,7 @@ In a test run, the platform passes the trace of what the endpoint did and the ex
 
 ## Targets
 
-A metric's `target` says what it judges in a trace: each turn, the whole conversation, the whole run, or each span of one kind, such as every tool call. It also decides which tests the metric runs on. A `conversation` target never runs on single-turn tests, and every other target runs on both kinds.
+A metric's `target` says what it judges in a trace: each turn, the whole conversation, the whole run, or each span of one kind, such as every tool call. Every target runs on every test. A one-turn test is a conversation of one turn, so a `conversation` metric judges it too.
 
 Judges take `target` in their constructor. Without one, the metric gets its default: `turn` for `NumericJudge` and `CategoricalJudge`, `conversation` for `GoalAchievementJudge`, and `run` for `ToolCallTrajectory`.
 
