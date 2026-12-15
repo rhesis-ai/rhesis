@@ -2,12 +2,14 @@
 
 Rhesis ships two **agent skills** in one plugin. They let a coding agent such as Claude Code, Cursor or Codex drive Rhesis through the Rhesis MCP server and the `rhesis` CLI.
 
-| Skill | In Claude Code | In Cursor and other agents | What it is for | When to run it |
-| --- | --- | --- | --- | --- |
-| [`rhesis`](/docs/agent-skill/platform) | `/rhesis:rhesis` | `/rhesis`, or ask for it by name | Explore endpoints, build a test foundation from a spec, run and analyze tests, and test and fix an agent from its code | Any Rhesis work. The agent also loads it by itself when you name an endpoint, paste a spec or ask it to test your agent |
-| [`update`](/docs/agent-skill/update) | `/rhesis:update` | `/update`, or ask for it by name | Bring your setup up to date: the SDK your agent uses, the MCP server, an old self-hosted setup and the sign-in | When the MCP server fails to start, or Rhesis says your SDK or connector is too old |
+| Skill | Type | What it is for | When to run it |
+| --- | --- | --- | --- |
+| [`rhesis`](/docs/agent-skill/platform) | `/rhesis` | Explore endpoints, build a test foundation from a spec, run and analyze tests, and test and fix an agent from its code | Any Rhesis work. The agent also loads it by itself when you name an endpoint, paste a spec or ask it to test your agent |
+| [`rhesis-update`](/docs/agent-skill/update) | `/rhesis-update` | Update the SDK your agent uses and the plugin, move an older MCP setup to the plugin, and sign in | When the MCP server is not connected, or Rhesis says your SDK or connector is too old |
 
-Claude Code installs both skills and the MCP server with the plugin. Other agents install the skills with `npx skills add rhesis-ai/skills` and connect the MCP server separately. See [Install](/docs/agent-skill/platform#install-in-claude-code) for the steps.
+The commands are the same in Claude Code, Cursor and other agents, and you can also ask for a skill by name. Claude Code also accepts the plugin form, `/rhesis:rhesis` and `/rhesis:rhesis-update`.
+
+Claude Code installs both skills and the MCP server with the plugin, and you sign in through `/mcp`. Other agents install the skills with `npx skills add rhesis-ai/skills` and connect the MCP server separately. See [Install](/docs/agent-skill/platform#install-in-claude-code) for the steps.
 
 <Callout type="info">
   **This is different from Rhesis's inbound MCP connector** (where the platform imports content from Notion, GitHub, or Jira). The agent skills let an external AI interface call *into* Rhesis to drive testing workflows.
@@ -46,9 +48,9 @@ If you already paste a spec or name an endpoint, the menu is skipped. The in-app
 → **AI agents:** [Agent reference](/docs/agent-skill/for-agents) and [llms.txt](https://docs.rhesis.ai/llms.txt)
 → **Terms:** [Glossary](/glossary) · [Metric Targets](/docs/metrics/targets)
 
-## The `update` skill
+## The `rhesis-update` skill
 
-The [update skill](/docs/agent-skill/update) checks which versions you run, upgrades the `rhesis-sdk` your agent code uses with your project's own tool, refreshes the MCP server, moves an old `RHESIS_MCP_URL` setup and signs you in. Error messages from Rhesis and from `rhesis mcp` name it when it is the fix.
+The [`rhesis-update` skill](/docs/agent-skill/update) upgrades the `rhesis-sdk` your agent code uses with your project's own tool, moves an older MCP setup to the plugin, updates the plugin and signs you in. Error messages from Rhesis and from `rhesis mcp` name it when it is the fix.
 
 ## Source
 

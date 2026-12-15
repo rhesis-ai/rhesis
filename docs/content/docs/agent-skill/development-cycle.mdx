@@ -23,7 +23,7 @@ On first use in a repo the coding agent asks one question: Rhesis cloud or Rhesi
 | Data | On Rhesis servers | Stays on your machine |
 | Models | Your account's default Rhesis model | Sign in to your cloud account from the Models page (or `rhesis link-cloud`), or add your own provider |
 
-The answer is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git, so the agent does not ask again. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works.
+The answer is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git, so the agent does not ask again. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works. This choice is for the `rhesis` CLI and `rhesis mcp`; the Claude Code plugin's MCP server uses the one address set in the plugin. To switch the MCP server per repo, see [Switch between cloud and a local instance per repo](/docs/agent-skill/platform#switch-between-cloud-and-a-local-instance-per-repo).
 
 ## What the coding agent does
 
