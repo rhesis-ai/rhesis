@@ -161,7 +161,7 @@ def stored(test_db, db_test_run, db_project, monkeypatch):
     monkeypatch.setattr(span_storage, "store_spans", lambda db, spans, org: captured.extend(spans))
     monkeypatch.setattr(test_db, "commit", test_db.flush)
     monkeypatch.setattr(ingest_pending, "wait_until_stored", lambda *a, **k: True)
-    monkeypatch.setattr(telemetry, "first_root_span_id", lambda db, trace_id: "c" * 16)
+    monkeypatch.setattr(telemetry, "get_first_root_id", lambda db, trace_id, column: "c" * 16)
     target = ProbeTarget(
         ["refunds"],
         str(db_project.id),

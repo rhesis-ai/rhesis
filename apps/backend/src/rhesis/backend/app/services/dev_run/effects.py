@@ -12,7 +12,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -20,6 +19,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.constants import ProbePhase
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.invokers.tracing import generate_span_id, generate_trace_id
@@ -32,7 +32,6 @@ logger = logging.getLogger(__name__)
 
 #: test_configuration.attributes key with the names of the probes a run reads.
 PROBES_KEY = "probes"
-PROBE_TIMEOUT_SECONDS = float(os.getenv("RHESIS_PROBE_TIMEOUT_S", "10"))
 MAX_CHANGE_SPANS = 50
 MAX_VALUE_CHARS = 2000
 MAX_KEYS = 1000
@@ -153,7 +152,7 @@ def _from_result(name: str, phase: ProbePhase, at: datetime, result: Dict[str, A
         return _checked(read)
     error = result.get("error") or "no answer"
     if error == "timeout":
-        error = f"TimeoutError: no answer in {PROBE_TIMEOUT_SECONDS:.0f} s"
+        error = f"TimeoutError: no answer in {get_job_limit_settings().probe_timeout_s:.0f} s"
     elif error in ("sdk_disconnected", "send_failed", "connection_lost"):
         error = f"ConnectionError: {result.get('details') or error}"
     read.error = str(error)[:MAX_ERROR_CHARS]
@@ -199,7 +198,7 @@ async def _read_one(target: ProbeTarget, name: str, phase: ProbePhase, context: 
             probe_name=name,
             phase=phase.value,
             context=context,
-            timeout=PROBE_TIMEOUT_SECONDS,
+            timeout=get_job_limit_settings().probe_timeout_s,
         )
     except Exception as e:
         result = {"error": f"{type(e).__name__}: {e}"}
@@ -364,13 +363,14 @@ def effect_spans(
 def _anchor(db, trace_id: Optional[str], target: ProbeTarget) -> tuple:
     """The trace to put the effect spans in and the span to hang them under: the test's
     first root span. A test with no trace gets a trace of its own."""
-    from rhesis.backend.app.crud.telemetry import first_root_span_id
+    from rhesis.backend.app.crud.telemetry import get_first_root_id
+    from rhesis.backend.app.models.trace import Trace
     from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 
     if not trace_id:
         return generate_trace_id(), None
     wait_until_stored(target.organization_id, target.project_id, trace_id)
-    return trace_id, first_root_span_id(db, trace_id)
+    return trace_id, get_first_root_id(db, trace_id, Trace.span_id)
 
 
 def store_effects(effects: EffectReads, after: List[ProbeRead], trace_id: Optional[str]) -> None:

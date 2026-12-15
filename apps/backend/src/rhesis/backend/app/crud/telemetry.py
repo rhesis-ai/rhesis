@@ -294,21 +294,11 @@ def first_root_of(spans: List[models.Trace]) -> Optional[models.Trace]:
     return min(roots, key=lambda span: (span.start_time, span.id), default=None)
 
 
-def get_first_root_id(db: Session, trace_id: str) -> Optional[UUID]:
-    """The row id of the first root span of the trace with this OTEL id, if ingested."""
+def get_first_root_id(db: Session, trace_id: str, column: Any = models.Trace.id) -> Optional[Any]:
+    """*column* (the row id by default) of the first root span of the trace with this OTEL
+    id, if ingested."""
     row = (
-        db.query(models.Trace.id)
-        .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
-        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
-        .first()
-    )
-    return row[0] if row else None
-
-
-def first_root_span_id(db: Session, trace_id: str) -> Optional[str]:
-    """The OTEL span id of the trace's first root span, if one is stored."""
-    row = (
-        db.query(models.Trace.span_id)
+        db.query(column)
         .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
         .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
         .first()
