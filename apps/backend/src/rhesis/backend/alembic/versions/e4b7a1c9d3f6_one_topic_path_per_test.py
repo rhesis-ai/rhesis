@@ -102,6 +102,7 @@ WHERE {_IN_SCOPE} AND t.topic_id IS NOT NULL AND COALESCE(btrim(c.name), '') <> 
 ON CONFLICT DO NOTHING
 """
 
+# Deleted tests count too, so a test restored later still has its topic.
 _TOPICS_IN_USE = f"""
 INSERT INTO _fold_topic_in_use
 SELECT DISTINCT t.topic_id FROM test t WHERE {_IN_SCOPE} AND t.topic_id IS NOT NULL
