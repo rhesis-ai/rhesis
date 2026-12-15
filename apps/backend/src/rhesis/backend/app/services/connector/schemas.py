@@ -155,17 +155,6 @@ class ExecuteProbeMessage(BaseModel):
     context: Dict[str, Any] = Field(default_factory=dict)
 
 
-class ProbeResultMessage(BaseModel):
-    """Message received from SDK with the state a probe read."""
-
-    type: str = "probe_result"
-    probe_run_id: str
-    status: str  # "success" or "error"
-    state: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    duration_ms: float = 0.0
-
-
 class TestResultMessage(BaseModel):
     """Message received from SDK with test results."""
 

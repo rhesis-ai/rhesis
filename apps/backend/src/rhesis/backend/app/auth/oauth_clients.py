@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from rhesis.backend.app.auth.constants import OAuthScope
+from rhesis.backend.app.auth.url_utils import LOOPBACK_HOSTS
 from rhesis.backend.app.utils.ssrf_http_client import SSRFError, guarded_async_client
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,6 @@ CLI_CLIENT_PATH = "/oauth/clients/cli.json"
 LOCAL_INSTANCE_CLIENT_PATH = "/oauth/clients/local-instance.json"
 CLOUD_LINK_CALLBACK_PATH = "/platform/cloud_link/callback"
 
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _FETCH_TIMEOUT_SECONDS = 5.0
 _MAX_DOCUMENT_BYTES = 16 * 1024
