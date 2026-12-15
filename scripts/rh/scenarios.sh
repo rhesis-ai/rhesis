@@ -27,24 +27,27 @@ scenario_url() { echo "http://localhost:$1"; }
 
 listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
-# Start a helper in the background unless its port already answers. Logs go to out/logs/<name>.log.
+# Start a helper in the background and wait until its health URL answers. A helper already
+# answering on its port is reused (a rerun); anything else on that port stops the run.
+# Logs go to out/logs/<name>.log. With no port, the helper is only started.
 start_helper() {
-    local name="$1" port="$2" dir="$3"
-    shift 3
+    local name="$1" port="$2" health="$3" dir="$4"
+    shift 4
     if [ -n "$port" ] && listening "$port"; then
-        note "   $name already listening on $port"
+        curl -sf -o /dev/null "http://localhost:$port$health" \
+            || die "Port $port is taken by something that isn't the $name" "Free it or set the port in scripts/rh/ports.sh"
+        note "   $name already running on $port"
         return
     fi
     (cd "$dir" && nohup "$@" >"$SCENARIOS_LOGS/$name.log" 2>&1 </dev/null) &
     SCENARIO_PIDS+=($!)
     disown $!
-    if [ -n "$port" ]; then
-        for _ in $(seq 1 60); do
-            listening "$port" && { note "   $name on $port"; return; }
-            sleep 1
-        done
-        die "$name did not start on port $port" "See $SCENARIOS_LOGS/$name.log"
-    fi
+    [ -n "$port" ] || return 0
+    for _ in $(seq 1 90); do
+        curl -sf -o /dev/null "http://localhost:$port$health" && { note "   $name on $port"; return; }
+        sleep 1
+    done
+    die "$name did not start on port $port" "See $SCENARIOS_LOGS/$name.log"
 }
 
 stop_helpers() {
@@ -165,9 +168,9 @@ run_scenarios() {
     trap stop_helpers EXIT
     step "Starting the helpers"
     # JSF breaks on newer Pythons, so the mock judge pins 3.12.
-    MOCK_JUDGE_PORT=$SCENARIO_JUDGE_PORT start_helper mock_judge "$SCENARIO_JUDGE_PORT" "$SCENARIOS_DIR/servers" \
+    MOCK_JUDGE_PORT=$SCENARIO_JUDGE_PORT start_helper mock_judge "$SCENARIO_JUDGE_PORT" /v1/models "$SCENARIOS_DIR/servers" \
         uv run --no-project --python 3.12 --with jsf --with fastapi --with uvicorn --with faker python mock_judge.py
-    STUB_PORT=$SCENARIO_STUB_PORT start_helper support_stub "$SCENARIO_STUB_PORT" "$SCRIPT_DIR/apps/backend" \
+    STUB_PORT=$SCENARIO_STUB_PORT start_helper support_stub "$SCENARIO_STUB_PORT" /health "$SCRIPT_DIR/apps/backend" \
         uv run python "$SCENARIOS_DIR/servers/support_stub.py"
 
     if ! seed_is_current; then
@@ -180,10 +183,10 @@ run_scenarios() {
     fi
     RHESIS_API_KEY=$(seed_value tokens K1 token) RHESIS_BASE_URL=$BACKEND_URL RHESIS_PROJECT_ID="" RHESIS_ENVIRONMENT=production \
         CONNECTOR_ENDPOINT=scenario_echo PYTHONUNBUFFERED=1 \
-        start_helper connector_app "" "$SCRIPT_DIR/sdk" uv run python "$SCENARIOS_DIR/servers/connector_app.py"
+        start_helper connector_app "" "" "$SCRIPT_DIR/sdk" uv run python "$SCENARIOS_DIR/servers/connector_app.py"
     wait_registered scenario_echo || die "The connector app did not register" "See $SCENARIOS_LOGS/connector_app.log"
     if [ "$tier" != core ]; then
-        start_helper travel_agent "$SCENARIO_AGENT_PORT" "$SCENARIOS_DIR" \
+        start_helper travel_agent "$SCENARIO_AGENT_PORT" /health "$SCENARIOS_DIR" \
             python3 servers/launch_agent.py "$SCENARIO_AGENT_PORT"
         wait_registered travel_agent_chat || die "The travel agent did not register" "See $SCENARIOS_LOGS/travel_agent.log"
     fi

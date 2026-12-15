@@ -131,9 +131,12 @@ export function scheduleFacts(s: any) {
 
 /** Stand in for Celery Beat, which `./rh dev worker` does not start: queue one dispatch tick. */
 export function dispatchDueSchedules(): string {
-  return String(execFileSync('uv', ['run', 'python', '-c',
-    "from rhesis.backend.worker import app\nr=app.send_task('rhesis.backend.jobs.test_run_schedules.dispatch_due_schedules')\nprint(r.get(timeout=60))"],
-    { cwd: path.join(REPO, 'apps', 'backend'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+  const code = "from rhesis.backend.worker import app\nr=app.send_task('rhesis.backend.jobs.test_run_schedules.dispatch_due_schedules')\nprint(r.get(timeout=60))";
+  try {
+    return execFileSync('uv', ['run', 'python', '-c', code], { cwd: path.join(REPO, 'apps', 'backend'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch (e: any) {
+    return `dispatch failed: ${String(e.stderr ?? e.message).trim().split('\n').slice(-3).join(' | ')}`;
+  }
 }
 
 /** A run's page: the status word a user sees. */

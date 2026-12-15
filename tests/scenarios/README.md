@@ -31,9 +31,9 @@ From the checkout you want to test (a worktree from `./rh worktree` has its own 
 stub, connector app, and in the full tier the travel agent), seeds when needed, runs Playwright one
 scenario at a time and prints a pass/fail summary with the outcome file, video and trace of each
 failure. It stops the helpers when it ends. It seeds again by itself when the database was reset
-since the last seed. All ports come from `scripts/rh/ports.sh`, so two
-worktrees can run the suite at once; a helper port that already answers is taken to be this
-checkout's helper and reused.
+since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees can run the
+suite at once. A helper that already answers its health check is reused; anything else on its
+port stops the run.
 
 | Tier | Needs | Takes |
 |---|---|---|

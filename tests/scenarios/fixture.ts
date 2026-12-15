@@ -164,7 +164,8 @@ export class Scenario {
         parsed = { fetch_error: String(e.message ?? e) };
       }
     }
-    fs.appendFileSync(path.join(this.dir, 'api.jsonl'), JSON.stringify({ method, path: p, status, request: body }) + '\n');
+    const response = (typeof parsed === 'string' ? parsed : JSON.stringify(parsed) ?? '').slice(0, 1000);
+    fs.appendFileSync(path.join(this.dir, 'api.jsonl'), JSON.stringify({ method, path: p, status, request: body, response }) + '\n');
     return { status, body: parsed };
   }
 
