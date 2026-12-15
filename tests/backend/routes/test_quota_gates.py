@@ -776,7 +776,9 @@ def three_test_target(test_db, test_organization, db_user, db_status, db_endpoin
     test_db.add(test_set)
     test_db.flush()
     for _ in range(3):
-        test = Test(user_id=db_user.id, organization_id=test_organization.id)
+        test = Test(
+            turns=[{"input": "Hi"}], user_id=db_user.id, organization_id=test_organization.id
+        )
         test_db.add(test)
         test_db.flush()
         test_db.execute(
