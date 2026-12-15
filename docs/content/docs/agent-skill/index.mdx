@@ -1,6 +1,19 @@
-# Agent Skill
+# Agent Skills
 
-Rhesis ships one **agent skill** (`rhesis`) that covers the full workflow via the Rhesis MCP server — from spec to test execution.
+Rhesis ships two **agent skills** in one plugin. They let a coding agent such as Claude Code, Cursor or Codex drive Rhesis through the Rhesis MCP server and the `rhesis` CLI.
+
+| Skill | In Claude Code | In Cursor and other agents | What it is for | When to run it |
+| --- | --- | --- | --- | --- |
+| [`rhesis`](/docs/agent-skill/platform) | `/rhesis:rhesis` | `/rhesis`, or ask for it by name | Explore endpoints, build a test foundation from a spec, run and analyze tests, and test and fix an agent from its code | Any Rhesis work. The agent also loads it by itself when you name an endpoint, paste a spec or ask it to test your agent |
+| [`update`](/docs/agent-skill/update) | `/rhesis:update` | `/update`, or ask for it by name | Bring your setup up to date: the SDK your agent uses, the MCP server, an old self-hosted setup and the sign-in | When the MCP server fails to start, or Rhesis says your SDK or connector is too old |
+
+Claude Code installs both skills and the MCP server with the plugin. Other agents install the skills with `npx skills add rhesis-ai/skills` and connect the MCP server separately. See [Install](/docs/agent-skill/platform#install-in-claude-code) for the steps.
+
+<Callout type="info">
+  **This is different from Rhesis's inbound MCP connector** (where the platform imports content from Notion, GitHub, or Jira). The agent skills let an external AI interface call *into* Rhesis to drive testing workflows.
+</Callout>
+
+## The `rhesis` skill
 
 | Workflow | When to use |
 | --- | --- |
@@ -8,64 +21,35 @@ Rhesis ships one **agent skill** (`rhesis`) that covers the full workflow via th
 | [**Spec → test foundation**](/docs/agent-skill/spec) | Paste a Product Requirements Document (PRD) or product spec; create requirements, metrics, tags, and test sets |
 | [**Development cycle**](/docs/agent-skill/development-cycle) | Test, fix and measure an agent from its code in your repo, with a coding agent |
 
-One install. Invoke with `/rhesis` for a **four-path menu** when intent is unclear, or speak naturally and the skill routes automatically.
+Speak naturally and the skill routes the request. Invoked on its own, with no endpoint, spec or run request yet, it offers four paths.
 
-<Callout type="info">
-  **This is different from Rhesis's inbound MCP connector** (where the platform imports content from Notion, GitHub, or Jira). The agent skill lets an external AI interface call *into* Rhesis to drive testing workflows.
-</Callout>
+| Path | What it does |
+| --- | --- |
+| 1. Quick exploration | A fast scan of an endpoint |
+| 2. Comprehensive exploration | Full capability and boundary analysis |
+| 3. Spec → test foundation | Requirements, metrics, tags and test sets from a spec |
+| 4. Run or analyze | Execute test sets or compare past runs |
 
-## Four paths
+If you already paste a spec or name an endpoint, the menu is skipped. The in-app **Architect** agent offers the same four paths; see [Architect workflow](/docs/architect/workflow).
 
-On an ambiguous `/rhesis` (no endpoint, spec, or run request yet), the skill offers:
+```text
+# Platform: explore and test an endpoint
+"I want to test my travel chatbot. The endpoint is called 'travel-agent-v2'."
 
-1. **Quick exploration** — fast endpoint scan
-2. **Comprehensive exploration** — full capability and boundary analysis
-3. **Spec → test foundation** — requirements, metrics, tags, test sets from a spec
-4. **Run or analyze** — execute test sets or compare past runs (returning users)
+# Spec: build a test foundation first
+"Here's our agent PRD: [paste your product spec]"
 
-If you already paste a spec or name an endpoint, the menu is skipped.
+# Returning user: run or analyze
+"Compare my last two test runs for the safety test set"
+```
 
 → **AI agents:** [Agent reference](/docs/agent-skill/for-agents) and [llms.txt](https://docs.rhesis.ai/llms.txt)
 → **Terms:** [Glossary](/glossary) · [Metric Targets](/docs/metrics/targets)
 
-## Quick install
+## The `update` skill
 
-Claude Code installs the skill and the MCP server together, as a plugin:
-
-<CodeBlock language="bash">
-{`/plugin marketplace add rhesis-ai/skills
-/plugin install rhesis@rhesis-ai`}
-</CodeBlock>
-
-Every other agent installs the skill on its own, then connects the MCP server separately:
-
-<CodeBlock language="bash">
-{`npx skills add rhesis-ai/skills -g`}
-</CodeBlock>
-
-Either way you need an API token. See [Install](/docs/agent-skill/platform#install-in-claude-code)
-for the token setup, how to verify the connection, and per-agent MCP configuration.
-
-## Examples
-
-```text
-# Ambiguous — shows four-path menu
-/rhesis
-
-# Platform — explore and test an endpoint
-"I want to test my travel chatbot. The endpoint is called 'travel-agent-v2'."
-
-# Spec — build a test foundation first
-"Here's our agent PRD: [paste your product spec]"
-
-# Returning user — run or analyze
-"Compare my last two test runs for the safety test set"
-```
-
-## Architect
-
-The in-app **Architect** agent mirrors the same four paths. See [Architect workflow](/docs/architect/workflow).
+The [update skill](/docs/agent-skill/update) checks which versions you run, upgrades the `rhesis-sdk` your agent code uses with your project's own tool, refreshes the MCP server, moves an old `RHESIS_MCP_URL` setup and signs you in. Error messages from Rhesis and from `rhesis mcp` name it when it is the fix.
 
 ## Source
 
-[`skills/rhesis/`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis) — skill instructions and reference docs (`references/prd/` for spec design guides).
+[`skills/`](https://github.com/rhesis-ai/rhesis/tree/main/skills) in the Rhesis repository, one folder per skill. The plugin is published to [`rhesis-ai/skills`](https://github.com/rhesis-ai/skills) with each platform release.

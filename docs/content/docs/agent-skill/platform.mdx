@@ -2,7 +2,7 @@
 
 Use Rhesis from Claude Code, Cursor, or any compatible AI interface — without the Rhesis web UI.
 
-The **Rhesis agent skill** (`rhesis`) packages platform knowledge into one portable skill file: explore endpoints, design test suites, generate and run tests, and analyze results. For **building a test foundation from a spec first**, see the [spec workflow](/docs/agent-skill/spec) — same install, same skill.
+The **Rhesis agent skill** (`rhesis`) packages platform knowledge for your coding agent. It explores endpoints, designs test suites, generates and runs tests, and analyzes results. For **building a test foundation from a spec first**, see the [spec workflow](/docs/agent-skill/spec), which uses the same install and skill. The plugin also ships the [update skill](/docs/agent-skill/update).
 
 <Callout type="info">
   **This is different from Rhesis's inbound MCP connector** (where the platform imports content from Notion, GitHub, or Jira). Here, an external AI agent calls *into* Rhesis to drive the testing workflow.
@@ -12,8 +12,8 @@ The **Rhesis agent skill** (`rhesis`) packages platform knowledge into one porta
 
 ## Prerequisites
 
-- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai) (or a self-hosted backend)
-- An API token — generate one at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
+- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai), or a self-hosted Rhesis
+- [`uv`](https://docs.astral.sh/uv/getting-started/installation/). The MCP server runs as `uvx --python 3.12 --from rhesis-sdk@latest rhesis mcp`, and `uvx` downloads Python 3.12 when it is missing
 
 ## Install in Claude Code
 
@@ -28,18 +28,19 @@ source, and one copy silently shadows the other.
 /plugin install rhesis@rhesis-ai`}
 </CodeBlock>
 
-**Step 2:** The install prompts for your API token and stores it in your OS keychain, so there is
-nothing to place by hand. Generate a token at
-[app.rhesis.ai/tokens](https://app.rhesis.ai/tokens).
-
-If you skipped the prompt, set it later with:
+**Step 2:** Sign in. The install asks for an optional API token; leave it empty. Then run
+`rhesis login` in a terminal, or let the agent run it on its first Rhesis call. It opens your
+browser, where you allow the sign-in with one click, and the session is stored for the CLI and
+the MCP server.
 
 <CodeBlock language="bash">
-{`/plugin configure rhesis@rhesis-ai`}
+{`uvx --python 3.12 --from rhesis-sdk@latest rhesis login`}
 </CodeBlock>
 
-The server also reads `RHESIS_API_KEY` when the prompted value is unset, which suits CI and
-self-hosted setups that manage secrets elsewhere. Either export it, or put it in the `env` block of
+An API token works instead, which suits CI. Enter it at the install prompt, or later with
+`/plugin configure rhesis@rhesis-ai`, and it is stored in your OS keychain. The server also reads
+`RHESIS_API_KEY` when the prompted value is unset. Such a key is sent only to `RHESIS_BASE_URL`,
+or to Rhesis cloud when that is unset. Either export it, or put it in the `env` block of
 `~/.claude/settings.json` so it applies to every session without touching your shell profile:
 
 <CodeBlock filename="~/.claude/settings.json" language="json">
@@ -67,16 +68,23 @@ server cannot explore an endpoint, create anything, or run a test.
   **If `/mcp` asks you to authenticate a connector named "Rhesis AI", the plugin's server is not
   connected.** That is a separate claude.ai cloud connector using OAuth, and the skill will offer
   it when the plugin's own server is missing. Do not authenticate it. Fix the plugin server
-  instead: confirm `RHESIS_API_KEY` is set, restart, and check `/mcp` again. When the plugin server
-  is connected, that connector correctly stays under "unused connectors".
+  instead: run `/rhesis:update`, restart, and check `/mcp` again. When the plugin server is
+  connected, that connector correctly stays under "unused connectors".
 </Callout>
 
-**Self-hosted backend:**
+### Self-hosted Rhesis
+
+The MCP server reads the instance from the repo's `.rhesis/` settings. In the repo, point it at
+your instance's API URL and sign in there:
 
 <CodeBlock language="bash">
-{`export RHESIS_MCP_URL=http://localhost:8080/mcp/
-export RHESIS_API_KEY=your_local_token`}
+{`uvx --python 3.12 --from rhesis-sdk@latest rhesis init --local --url http://localhost:8080
+uvx --python 3.12 --from rhesis-sdk@latest rhesis login`}
 </CodeBlock>
+
+The choice is kept per repo in `.rhesis/settings.local.json`, which stays out of git. The server
+no longer reads `RHESIS_MCP_URL`. If you set it for an earlier version of the plugin, run
+`/rhesis:update`, which moves your setup over.
 
 ## Install in other agents
 
@@ -109,18 +117,17 @@ Add the following to `.cursor/mcp.json` (project-level) or `~/.cursor/mcp.json` 
 {`{
   "mcpServers": {
     "rhesis": {
-      "url": "https://api.rhesis.ai/mcp/",
-      "headers": {
-        "Authorization": "Bearer YOUR_RHESIS_API_KEY"
-      }
+      "command": "uvx",
+      "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
     }
   }
 }`}
 </CodeBlock>
 
-Replace `YOUR_RHESIS_API_KEY` with your actual token. Restart Cursor after editing.
-
-For self-hosted backends, replace `https://api.rhesis.ai/mcp/` with `http://localhost:8080/mcp/`.
+Restart Cursor after editing, and sign in with `rhesis login` as in step 2 above. A self-hosted
+instance is set per repo with `rhesis init --local --url <API URL>`, as described under
+[Self-hosted Rhesis](#self-hosted-rhesis). Other agents (Codex, Gemini CLI and others) take the
+same command as a stdio MCP server.
 
 ### Install the skill
 
@@ -180,10 +187,14 @@ Use the native Architect for maximum structural control. Use this skill when you
 
 ## Troubleshooting
 
-**MCP server not connecting**
+**MCP server not connecting, or Rhesis says the SDK is too old**
 
-- Verify your API token is valid and has not expired — regenerate at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
-- Test connectivity: `curl -H "Authorization: Bearer $RHESIS_API_KEY" https://api.rhesis.ai/mcp/`
+Run `/rhesis:update` in Claude Code (`/update` in Cursor). It checks your versions and sign-in,
+upgrades what is out of date and moves an old `RHESIS_MCP_URL` setup. Without the skill, check
+these by hand:
+
+- `uv` is installed, so `uvx --python 3.12 --from rhesis-sdk@latest rhesis --version` prints a version
+- `rhesis whoami` shows you signed in to the right instance
 - In Cursor, restart the IDE after editing `.cursor/mcp.json`
 
 **Skill not activating (Cursor)**
@@ -199,8 +210,8 @@ connector, which uses OAuth instead of your API token. Do not authenticate it. R
 check for `plugin:rhesis:rhesis`:
 
 - Not listed at all — the plugin is not installed or not enabled. Check `claude plugin list`.
-- Listed but failed — `RHESIS_API_KEY` is unset or invalid. Set it (see step 2 above) and restart.
-  Environment variables are read at session start, so a running session will not pick up a new one.
+- Listed but failed — run `/rhesis:update`, or check that `uv` is installed and that
+  `rhesis whoami` shows you signed in. Then restart.
 
 **Claude Code: `rhesis` appears twice, or edits to the skill have no effect**
 
@@ -216,6 +227,6 @@ This leaves `~/.agents/skills/rhesis` in place, so Cursor and Codex keep working
 
 ## Source
 
-The skill source lives at [`skills/rhesis/`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis) in the Rhesis repository. Reference files covering MCP tools, OData query patterns, exploration strategies, and result analysis are in `skills/rhesis/references/`.
+The skill source lives at [`skills/rhesis/`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis) in the Rhesis repository. Reference files covering MCP tools, OData query patterns, exploration strategies, and result analysis are in `skills/rhesis/references/`. The plugin is published with each platform release.
 
 See also the [spec workflow](/docs/agent-skill/spec) (`skills/rhesis/references/prd/`) for building a test foundation from a spec.
