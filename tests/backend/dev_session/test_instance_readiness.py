@@ -58,6 +58,18 @@ def test_a_model_that_does_not_build_is_not_ready(instance):
     assert [p["code"] for p in result["problems"]] == ["no_model"]
 
 
+@pytest.mark.parametrize("purpose", ["generation", "execution", "evaluation"])
+def test_each_model_role_must_build(instance, monkeypatch, purpose):
+    """Penelope runs on the execution model and the judges on the evaluation model."""
+    monkeypatch.setattr(
+        readiness,
+        "model_setup_problem",
+        lambda db, user, asked: object() if asked == purpose else None,
+    )
+
+    assert readiness.model_ready(None, USER) is False
+
+
 @pytest.mark.parametrize("provider", ["rhesis", "polyphemus"])
 def test_a_rhesis_model_needs_the_platform_key(instance, provider):
     instance.model = f"{provider}/default"
