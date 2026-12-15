@@ -35,17 +35,13 @@ You can use any supported LLM provider (OpenAI, Azure OpenAI, Google Gemini, Ant
 
 ## Overview of Custom Metrics
 
-Rhesis provides four custom metric builders:
-
-### Single-Turn Metrics
+Rhesis provides three custom metric builders:
 
 - **NumericJudge**: Returns numeric scores (e.g., 0-10 scale) for quality assessment
 - **CategoricalJudge**: Returns categorical classifications (e.g., "professional", "casual", "inappropriate")
-
-### Conversational Metrics
-
-- **ConversationalJudge**: Evaluates multi-turn conversation quality
 - **GoalAchievementJudge**: Assesses whether specific goals were achieved in a conversation
+
+A judge's [target](/docs/metrics/targets) says what it judges: each turn by default, or the whole conversation, the whole run, or steps inside your agent such as tool calls.
 
 ## Creating a Numeric Judge
 
@@ -218,16 +214,17 @@ print(f"Route to Tier-1: {result.details['is_successful']}")`}
 
 ## Creating Conversational Metrics
 
-For evaluating multi-turn conversations, use `ConversationalJudge` and `GoalAchievementJudge`. These metrics assess dialogue quality across multiple exchanges.
+To judge a whole conversation with your own criteria, give a `NumericJudge` or `CategoricalJudge` the `conversation` target. `GoalAchievementJudge` checks whether the conversation reached its goal.
 
-### Conversational Judge
+### Judging the Whole Conversation
 
-<CodeBlock filename="conversational_judge.py" language="python">
-{`from rhesis.sdk.metrics import ConversationalJudge, ConversationHistory
+<CodeBlock filename="conversation_judge.py" language="python">
+{`from rhesis.sdk.metrics import ConversationHistory, NumericJudge
 
 # Create a conversation coherence metric
-metric = ConversationalJudge(
+metric = NumericJudge(
     name="conversation_coherence",
+    target="conversation",
     evaluation_prompt="Evaluate the coherence and flow of the conversation.",
     evaluation_steps="""1. Check if assistant responses follow logically from previous turns
 2. Evaluate topic continuity and context awareness
@@ -296,8 +293,9 @@ for criterion in result.details["criteria_evaluations"]:
 
 <CodeBlock filename="conversational_judge_retention.py" language="python">
 {`# Evaluate if support successfully retained a customer
-retention_metric = ConversationalJudge(
+retention_metric = NumericJudge(
     name="customer_retention_quality",
+    target="conversation",
     evaluation_prompt="Evaluate how effectively the agent attempted to retain the customer.",
     evaluation_steps="""1. Assess if agent acknowledged the customer's concerns
 2. Check if solutions or alternatives were offered
@@ -480,18 +478,18 @@ bad_metric = NumericJudge(
 <NextStepCardGrid>
   <NextStepCard
     emoji="📊"
-    title="Single-Turn Metrics"
-    description="Explore built-in metrics from DeepEval and other frameworks for single-turn evaluation."
-    link="/sdk/metrics/single-turn"
-    linkText="View Single-Turn Metrics →"
+    title="Framework Metrics"
+    description="Use built-in metrics from DeepEval, DeepTeam and Garak, including DeepEval's conversation metrics."
+    link="/sdk/metrics/frameworks"
+    linkText="View Framework Metrics →"
   />
   
   <NextStepCard
     emoji="💬"
-    title="Conversational Metrics"
-    description="Learn about built-in conversational metrics for multi-turn dialogue evaluation."
-    link="/sdk/metrics/conversational"
-    linkText="View Conversational Metrics →"
+    title="Conversation Input"
+    description="Pass a conversation to a metric, with each turn's context, metadata and tool calls."
+    link="/sdk/metrics/conversation-input"
+    linkText="View Conversation Input →"
   />
   
   <NextStepCard

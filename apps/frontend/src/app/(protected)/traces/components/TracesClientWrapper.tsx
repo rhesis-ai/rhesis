@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { useSession } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Box } from '@mui/material';
+import { Box } from '@mui/material';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
@@ -12,11 +11,8 @@ import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import TracesClient from './TracesClient';
 import type { TraceSummary } from '@/utils/api-client/interfaces/telemetry';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
   filtersFromSearchParams,
   viewFromSearchParams,
@@ -46,7 +42,6 @@ export default function TracesClientWrapper({
 }: TracesClientWrapperProps) {
   // As the route's loading view: the page drawn without data or a session.
   const skeleton = useSkeletonMode();
-  const { status } = useSession();
   const searchParams = useSearchParams();
   const initialTraceId = searchParams.get('open_trace');
   const initialProjectId = searchParams.get('project_id');
@@ -59,9 +54,11 @@ export default function TracesClientWrapper({
   const [initialFilters] = useState(() =>
     filtersFromSearchParams(new URLSearchParams(searchParams.toString()))
   );
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Telemetry.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Telemetry.READ,
+    resource: 'traces',
+    ...PAGE_HEADERS.traces,
+  });
   // Decided on first render when the server already fetched page 1, so an
   // empty project shows the empty state straight away instead of a grid
   // skeleton that swaps out once the client fetch lands.
@@ -80,27 +77,7 @@ export default function TracesClientWrapper({
     setShowEmptyHint(empty);
   }, []);
 
-  if (!skeleton && permsLoading) return <PageLoadingState />;
-  if (!skeleton && !canRead) return <AccessDenied resource="traces" />;
-
-  if (!skeleton && !isAuthenticated(status)) {
-    return (
-      <PageLayout
-        title={PAGE_HEADERS.traces.title}
-        description={PAGE_HEADERS.traces.description}
-        breadcrumbs={[]}
-      >
-        <Alert severity="error" sx={{ mb: 3 }}>
-          Session expired. Please refresh the page or log in again.
-        </Alert>
-        <EntityEmptyState
-          icon={TimelineOutlinedIcon}
-          title="Authentication Required"
-          description="Please log in to view and analyze OpenTelemetry traces."
-        />
-      </PageLayout>
-    );
-  }
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

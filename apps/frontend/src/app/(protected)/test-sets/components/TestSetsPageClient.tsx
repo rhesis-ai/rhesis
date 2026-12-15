@@ -19,7 +19,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import type { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
@@ -36,7 +36,7 @@ export default function TestSetsPageClient({
 }: TestSetsPageClientProps) {
   const router = useRouter();
   const notifications = useNotifications();
-  const gate = useListAuthGate(testSetsList);
+  const gate = usePageAuthGate(testSetsList);
   const canCreate = useCan(Capability.TestSet.CREATE);
   const canGarak = useCan(Capability.Garak.CREATE);
   const canOwasp = useCan(Capability.Owasp.CREATE);

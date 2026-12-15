@@ -6,7 +6,7 @@ import { remarkMermaid } from '@theguild/remark-mermaid'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-// Pages moved when tests, runs and results got their own sections. Each also
+// Moved pages, most when tests, runs and results got their own sections. Each also
 // redirects its raw markdown view, which middleware serves after redirects run.
 const MOVED = [
   ['/docs/test-sets', '/docs/tests/test-sets'],
@@ -21,6 +21,8 @@ const MOVED = [
   ['/docs/test-results', '/docs/results'],
   ['/docs/metrics/trace-metrics', '/docs/production-scoring'],
   ['/docs/test-execution', '/docs/runs/starting'],
+  ['/sdk/metrics/single-turn', '/sdk/metrics/judges'],
+  ['/sdk/metrics/conversational', '/sdk/metrics/judges'],
   ['/contribute/worker/test-types', '/contribute/worker/test-shapes'],
   ['/glossary/test-type', '/glossary/test'],
   ['/glossary/test-set-type', '/glossary/test-set'],

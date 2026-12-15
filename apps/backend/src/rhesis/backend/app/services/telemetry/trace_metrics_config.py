@@ -6,7 +6,6 @@ every evaluation, so it is cached per (organization, project) for
 metrics therefore reaches new traces within that time.
 """
 
-import hashlib
 import logging
 import os
 from typing import Any, Dict, List, Optional
@@ -20,7 +19,13 @@ from rhesis.backend.app.constants import (
     ProjectAttributeKey,
     TraceMetricsKey,
 )
+from rhesis.backend.app.crud.organization import find_organization
 from rhesis.backend.app.crud.project import find_project
+from rhesis.backend.app.services.telemetry.trace_settings import (
+    DEFAULT_SAMPLING_RATE,
+    sampled_in,
+    sampling_rate,
+)
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -38,6 +43,7 @@ def trace_metrics_config(project: models.Project) -> Dict[str, Any]:
     """The project's ``trace_metrics`` setting as a dict (``TraceMetricsKey``).
 
     It is stored either as a plain list of metric ids or as that dict; both read the same.
+    The sampling rate is resolved separately (``trace_settings.sampling_rate``).
     """
     attrs = project.attributes or {}
     raw = attrs.get(ProjectAttributeKey.TRACE_METRICS.value, {})
@@ -57,28 +63,11 @@ def evaluation_enabled(config: Optional[Dict[str, Any]]) -> bool:
     )
 
 
-def sampling_rate(config: Dict[str, Any]) -> float:
-    """The share of traces evaluated, held to 0..1; 1 when unset or not a number."""
-    try:
-        rate = float(config.get(TraceMetricsKey.SAMPLING_RATE.value, 1.0))
-    except (TypeError, ValueError):
-        return 1.0
-    return min(max(rate, 0.0), 1.0)
-
-
-def sampled(config: Dict[str, Any], trace_id: str) -> bool:
-    """Whether the trace falls in the sample. Decided by the trace id, so every turn of a
-    conversation, and every task that asks, gets the same answer."""
-    rate = sampling_rate(config)
-    if rate >= 1.0:
-        return True
-    bucket = int.from_bytes(hashlib.sha256(str(trace_id).encode()).digest()[:8], "big")
-    return bucket / 2**64 < rate
-
-
 def evaluates(config: Optional[Dict[str, Any]], trace_id: str) -> bool:
     """The project evaluates this trace: evaluation is on and the trace is in the sample."""
-    return evaluation_enabled(config) and sampled(config, trace_id)
+    return evaluation_enabled(config) and sampled_in(
+        str(trace_id), config.get("sampling_rate", DEFAULT_SAMPLING_RATE)
+    )
 
 
 def meeting_filter(
@@ -123,9 +112,18 @@ def project_trace_metrics_config(
 
     def load() -> Optional[Dict[str, Any]]:
         project = find_project(db, project_id)
-        return None if project is None else dict(trace_metrics_config(project))
+        if project is None:
+            return None
+        org = find_organization(db, organization_id)
+        return {**trace_metrics_config(project), "sampling_rate": sampling_rate(project, org)}
 
     return _configs.get_or_load((str(organization_id), str(project_id)), load)
+
+
+def default_conversation_quiet_seconds() -> int:
+    """The quiet period of a project that sets none, held to the range like any other."""
+    low, high = CONVERSATION_QUIET_SECONDS_RANGE
+    return min(max(DEFAULT_CONVERSATION_DEBOUNCE_SECONDS, low), high)
 
 
 def conversation_quiet_seconds(project: models.Project) -> int:
@@ -136,8 +134,8 @@ def conversation_quiet_seconds(project: models.Project) -> int:
     try:
         seconds = int(raw)
     except (TypeError, ValueError):
-        seconds = DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
-    # The default is held to the range too: a longer countdown is redelivered while it waits.
+        # Held to the range too: a longer countdown is redelivered while it waits.
+        return default_conversation_quiet_seconds()
     low, high = CONVERSATION_QUIET_SECONDS_RANGE
     return min(max(seconds, low), high)
 

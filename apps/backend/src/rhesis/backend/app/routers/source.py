@@ -26,6 +26,7 @@ from rhesis.backend.app.schemas.embedding import (
     Scatter2DGraph,
 )
 from rhesis.backend.app.services.source import (
+    drop_storage_owned_metadata,
     extract_source_content,
     get_source_file_content,
     refresh_source_content,
@@ -61,7 +62,10 @@ def create_source(
     """Create a new source."""
     organization_id, user_id = tenant_context
     return source_crud.create_source(
-        db=db, source=source, organization_id=organization_id, user_id=user_id
+        db=db,
+        source=drop_storage_owned_metadata(source),
+        organization_id=organization_id,
+        user_id=user_id,
     )
 
 
@@ -173,7 +177,7 @@ def update_source(
     db_source = update_source_service(
         db=db,
         source_id=source_id,
-        source=source,
+        source=drop_storage_owned_metadata(source),
         organization_id=organization_id,
         user_id=user_id,
     )

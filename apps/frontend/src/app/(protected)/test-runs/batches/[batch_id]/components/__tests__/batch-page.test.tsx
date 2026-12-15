@@ -45,6 +45,7 @@ const summary = (
   test_set_tag: 'nightly',
   tests_tagged: [],
   status: 'Progress',
+  test_sets: [],
   run_count: 3,
   runs_done: 2,
   endpoint: null,

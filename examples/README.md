@@ -26,5 +26,5 @@ Jupyter notebooks and scripts demonstrating key Rhesis SDK features and integrat
 **For Penelope notebooks:**
 1. Install uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`
 2. Clone the repo: `git clone https://github.com/rhesis-ai/rhesis.git`
-3. Set up environment: `cd rhesis/penelope && uv sync`
+3. Set up environment: `cd rhesis/penelope && uv sync --extra notebooks`
 4. See individual notebooks for specific dependency requirements

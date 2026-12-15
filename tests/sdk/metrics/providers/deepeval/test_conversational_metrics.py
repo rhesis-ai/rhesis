@@ -41,7 +41,7 @@ def test_turn_relevancy_initialization(mock_model):
     assert metric.name == "turn_relevancy"
     assert metric.threshold == 0.7
     assert metric.window_size == 5
-    assert metric.metric_type == MetricType.CONVERSATIONAL
+    assert metric.metric_type == MetricType.FRAMEWORK
     assert metric.score_type == ScoreType.NUMERIC
 
 

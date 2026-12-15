@@ -72,6 +72,7 @@ from .notification import (
 )
 from .organization import Organization, OrganizationBase, OrganizationCreate, OrganizationUpdate
 from .organization_settings import (
+    MAX_TRACE_RETENTION_DAYS,
     BrandingFavicon,
     BrandingFont,
     BrandingGoogleFont,
@@ -80,6 +81,9 @@ from .organization_settings import (
     OrganizationSettings,
     OrganizationSettingsRead,
     OrganizationSettingsUpdate,
+    TraceRetentionPreview,
+    TraceSettings,
+    TraceSettingsUpdate,
 )
 from .parameters import (
     ENVIRONMENT_NAME_MAX_LENGTH,
@@ -399,6 +403,10 @@ __all__ = [
     "OrganizationUpdate",
     "OrganizationSettings",
     "OrganizationSettingsRead",
+    "MAX_TRACE_RETENTION_DAYS",
+    "TraceRetentionPreview",
+    "TraceSettings",
+    "TraceSettingsUpdate",
     "OrganizationSettingsUpdate",
     "BrandingFavicon",
     "BrandingFont",

@@ -74,6 +74,8 @@ Evaluation requires all of the following:
    - `rhesis.conversation.input` -- the user's input text
    - `rhesis.conversation.output` -- the system's response text
 
+5. **The trace is sampled in** -- the rate is the project's `attributes.trace_sampling_rate`, else the organization's `traces.sampling_rate`, else 1. A hash of the trace id decides, so every turn of a conversation gets the same answer.
+
 If any of these conditions are missing, evaluation is skipped silently with a log message.
 
 ### Evaluation Flow
@@ -81,7 +83,7 @@ If any of these conditions are missing, evaluation is skipped silently with a lo
 <Mermaid chart={`flowchart TD
     START["evaluate_turn_trace_metrics"]
     CONFIG["Load project + trace_metrics config"]
-    SAMPLE{"Project has trace metrics<br/>and passes sampling rate?"}
+    SAMPLE{"Project has trace metrics<br/>and the trace id is sampled in?"}
     ROOT["Find root span<br/>(parent_span_id = NULL)"]
     IO["Extract input/output<br/>rhesis.conversation.input<br/>rhesis.conversation.output"]
     HASIO{"Has input or output?"}

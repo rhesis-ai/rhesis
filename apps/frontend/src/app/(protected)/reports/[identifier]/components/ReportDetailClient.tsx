@@ -24,9 +24,8 @@ import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { SectionCard } from '@/components/common/SectionCard';
 import ViewField from '@/components/common/ViewField';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { Capability } from '@/constants/capabilities';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -59,9 +58,12 @@ export default function ReportDetailClient({
 }) {
   const router = useRouter();
   const notifications = useNotifications();
-  const { allowed: canRead, loading } = useCanWithStatus(
-    Capability.Report.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Report.READ,
+    resource: 'reports',
+    breadcrumbs: [directoryCrumb(PAGE_HEADERS.reports)],
+    pendingTitle: true,
+  });
   const canCreate = useCan(Capability.Report.CREATE);
   const { report, client, refresh, update } = useReport(initialReport);
   // Cards with an open edit form; publishing waits until they're saved or cancelled.
@@ -165,8 +167,7 @@ export default function ReportDetailClient({
       window.URL.revokeObjectURL(url);
     }, 'Failed to export the report');
 
-  if (loading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="reports" />;
+  if (!gate.ready) return gate.node;
 
   const metadata = (
     <DetailMetadataStrip

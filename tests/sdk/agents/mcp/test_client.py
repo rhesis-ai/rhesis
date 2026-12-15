@@ -1,10 +1,13 @@
 """Tests for MCPClient and MCPClientFactory classes."""
 
 import json
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
-from mcp.types import ListToolsResult, Tool
+from mcp.server import Server
+from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import ListResourcesRequest, ListResourcesResult, ListToolsResult, Resource, Tool
 
 from rhesis.sdk.agents.mcp.client import MCPClient, MCPClientFactory
 
@@ -305,6 +308,7 @@ class TestMCPClient:
         mock_resource.mimeType = "text/plain"
         mock_result = Mock()
         mock_result.resources = [mock_resource]
+        mock_result.nextCursor = None
         mock_session.list_resources = AsyncMock(return_value=mock_result)
 
         client.session = mock_session
@@ -314,6 +318,41 @@ class TestMCPClient:
         assert len(resources) == 1
         assert resources[0]["uri"] == "resource://test"
         assert resources[0]["name"] == "Test Resource"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("last_cursor", [None, "page-2"])
+    async def test_list_resources_follows_next_cursor(self, last_cursor):
+        client = MCPClient(
+            server_name="test_server",
+            transport_type="stdio",
+            transport_params={"command": "npx", "args": [], "env": {}},
+        )
+        server = Server("test_server")
+        first = Resource(uri="resource://first", name="First")
+        second = Resource(uri="resource://second", name="Second", mimeType="text/plain")
+        cursors = []
+
+        @server.list_resources()
+        async def list_resources(request: ListResourcesRequest) -> ListResourcesResult:
+            cursor = request.params.cursor if request.params is not None else None
+            cursors.append(cursor)
+            if len(cursors) > 2:
+                pytest.fail("The client requested a page after the final or repeated cursor")
+            if cursor is None:
+                return ListResourcesResult(resources=[first], nextCursor="page-2")
+            return ListResourcesResult(resources=[second], nextCursor=last_cursor)
+
+        async with create_connected_server_and_client_session(
+            server, read_timeout_seconds=timedelta(seconds=5)
+        ) as session:
+            client.session = session
+            resources = await client.list_resources()
+
+        assert cursors == [None, "page-2"]
+        assert resources == [
+            {"uri": first.uri, "name": "First", "description": None, "mimeType": None},
+            {"uri": second.uri, "name": "Second", "description": None, "mimeType": "text/plain"},
+        ]
 
     @pytest.mark.asyncio
     async def test_read_resource(self):

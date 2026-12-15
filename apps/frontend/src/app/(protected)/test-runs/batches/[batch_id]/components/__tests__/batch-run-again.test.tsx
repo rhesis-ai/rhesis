@@ -22,6 +22,10 @@ jest.mock('@/components/common/Can', () => ({
   can: () => true,
 }));
 
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: jest.fn() }),
+}));
+
 jest.mock('@/hooks/useAccessibilityMode', () => ({
   useAccessibilityMode: () => true,
 }));

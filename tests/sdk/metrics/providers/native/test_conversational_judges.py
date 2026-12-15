@@ -57,7 +57,7 @@ def test_goal_achievement_judge_initialization(mock_model):
     judge = GoalAchievementJudge(model=mock_model)
 
     assert judge.name == "goal_achievement"
-    assert judge.metric_type == MetricType.CONVERSATIONAL
+    assert judge.metric_type == MetricType.CUSTOM_PROMPT
     assert judge.score_type == ScoreType.NUMERIC
     assert judge.min_score == 0.0
     assert judge.max_score == 1.0

@@ -4,10 +4,12 @@ import pytest
 
 from rhesis.sdk.metrics.providers.garak import GarakDetectorMetric, GarakMetricFactory
 from rhesis.sdk.metrics.providers.garak.registry import (
+    CONTEXT_REQUIRED_NOTES,
     DETECTOR_PATHS,
     DETECTORS,
     LEGACY_ALIASES,
     SUPPORTED_NAMES,
+    is_context_required,
 )
 
 
@@ -292,3 +294,12 @@ class TestFactoryDetectorPaths:
         for d in DETECTORS:
             metric = factory.create(d.name)
             assert metric.detector_class_path == d.path
+
+    @pytest.mark.parametrize(
+        "path",
+        ["base.TriggerListDetector", "garak.detectors.base.TriggerListDetector"],
+    )
+    def test_trigger_list_detector_requires_triggers_note(self, path: str):
+        """base.TriggerListDetector reads notes['triggers'], so it must be flagged as needing them."""
+        assert is_context_required(path) is True
+        assert CONTEXT_REQUIRED_NOTES["garak.detectors.base.TriggerListDetector"] == "triggers"

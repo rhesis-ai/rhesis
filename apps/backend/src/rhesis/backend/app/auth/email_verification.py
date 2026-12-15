@@ -1,9 +1,8 @@
 """When an unverified email address stops being allowed in.
 
-A password sign-up proves nothing about the address, so the account gets
-``EMAIL_VERIFICATION_GRACE`` to click the link in the verification mail. After
-that, or as soon as mail to the address hard-bounces, the account can't sign
-in or call the API until it verifies. OAuth, SSO and magic-link accounts are
+A password sign-up proves nothing about the address, so the account is locked
+out of the API until the user clicks the verification link. A hard-bounce
+locks the account out the same way. OAuth, SSO and magic-link accounts are
 verified when they sign in, so they never carry a deadline.
 
 None of this applies without SMTP: the verification mail can't be sent, so a
@@ -36,15 +35,13 @@ def verification_deadline(now: Optional[datetime] = None) -> datetime:
     return (now or datetime.now(timezone.utc)) + EMAIL_VERIFICATION_GRACE
 
 
-def verification_lapsed(user: User, now: Optional[datetime] = None) -> bool:
+def verification_lapsed(user: User) -> bool:
     """Whether this account is locked out until it verifies its email."""
     if user.is_email_verified or user.email_verification_due_at is None:
         return False
     if not verification_enforced():
         return False
-    if user.email_bounced_at is not None:
-        return True
-    return (now or datetime.now(timezone.utc)) >= user.email_verification_due_at
+    return True
 
 
 def refuse_if_verification_lapsed(user: User) -> None:
@@ -56,7 +53,7 @@ def refuse_if_verification_lapsed(user: User) -> None:
 
 
 def require_verified_email(user: User) -> None:
-    """For actions that mail other people (invites): no grace period."""
+    """For actions that mail other people (invites)."""
     if user.is_email_verified or not verification_enforced():
         return
     raise HTTPException(

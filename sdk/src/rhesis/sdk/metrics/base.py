@@ -51,7 +51,6 @@ class MetricType(str, Enum):
     RAG = "rag"
     GENERATION = "generation"
     CLASSIFICATION = "classification"
-    CONVERSATIONAL = "conversational"
     # Backend API metric types
     GRADING = "grading"
     API_CALL = "api-call"

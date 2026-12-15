@@ -20,7 +20,7 @@ Production traces are judged at two levels, as each turn arrives and once a conv
 
 **Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only traces that belong to a conversation get conversation evaluation.
 
-A project sets its own quiet period under **Trace metrics** on the project page ("Judge a conversation after it is quiet for"). Without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` applies. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
+A project sets its own quiet period on its **Traces** tab ("Conversation ends after"). The field shows the default that applies without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS`. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
 
 An app that knows a conversation is over can say so, and its conversation metrics run as soon as that turn is stored. Call `end_conversation()` from the endpoint function while it answers the last turn:
 
@@ -88,25 +88,23 @@ coherence.push()`}
 A trace is only evaluated with the metrics its project lists. A project with no trace metrics evaluates nothing.
 
 1. Open **Projects** and select your project
-2. In the **Trace Metrics** section, click **Add Metric**
+2. On the **Traces** tab, click **Add Metric**
 3. Select one or more metrics
 4. Use row selection + **Remove metrics** for bulk removal
 
 ### 2b. Which traces are evaluated
 
-Traces from a test run are never evaluated with the project's trace metrics; the run judges them with its own. Of the other traces, the project can evaluate only a share, and only the turns that meet a filter. Both apply to traces that arrive after the change, within a minute. A re-score ignores them. Set them in the project's **Trace Metrics** section.
+Traces from a test run are never evaluated with the project's trace metrics; the run judges them with its own. Of the other traces, the project evaluates only the share its [sampling](#2c-sampling-and-retention) picks, and only the turns that meet its filter. Both apply to traces that arrive after the change, within a minute. A re-score ignores them.
 
-- **Sampling rate** evaluates that share of traces. Whether a trace is in the sample depends on its trace id, so every turn of a conversation is in it or out of it together.
-- **Filter** evaluates a turn only when its root span meets every condition. Conditions are written as in a [span target](/docs/metrics/targets#conditions): a field such as `span_name`, `status` or an attribute key, an operator and a value. A conversation's metrics run once any of its turns meets the filter.
+The **filter**, set in the project's **Trace Metrics** section, evaluates a turn only when its root span meets every condition. Conditions are written as in a [span target](/docs/metrics/targets#conditions): a field such as `span_name`, `status` or an attribute key, an operator and a value. A conversation's metrics run once any of its turns meets the filter.
 
-The project stores these in `attributes.trace_metrics`, either as a list of metric IDs or as a config object:
+The project stores its metrics and filter in `attributes.trace_metrics`, either as a list of metric IDs or as a config object:
 
 <CodeBlock filename="project_attributes.json" language="json">
 {`{
   "trace_metrics": {
     "enabled": true,
     "metric_ids": ["uuid-1", "uuid-2"],
-    "sampling_rate": 0.2,
     "filter": [{"field": "customer.tier", "op": "==", "value": "gold"}]
   }
 }`}
@@ -116,10 +114,31 @@ The project stores these in `attributes.trace_metrics`, either as a list of metr
 | --- | --- | --- |
 | `enabled` | `true` | Set to `false` to pause trace evaluation for this project |
 | `metric_ids` | none | The metrics to evaluate traces with. Empty means no evaluation |
-| `sampling_rate` | `1.0` | 0.0 to 1.0 |
 | `filter` | none | A list of `{field, op, value}` conditions |
 
-A project update with a sampling rate outside 0 to 1 or a condition that can't be read is refused.
+A project update with a condition that can't be read is refused.
+
+### 2c. Sampling and retention
+
+Two settings decide which traces are judged and how long they are kept. The organization sets defaults under **Organization Settings → Traces**, and a project overrides them on its **Traces** tab, below its trace metrics.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Evaluation sampling | The share of traces trace metrics judge. Every trace is still stored, and any trace can be re-scored by hand. All turns of a conversation are judged or skipped together. | 100% |
+| Keep traces for | Traces older than this are deleted every night, except a trace with an annotation on any of its spans, which is kept whole until the annotation is deleted. A project can't keep traces longer than its organization, and neither can keep them longer than the plan allows. | The plan's limit |
+
+Choosing a shorter window asks first, with the number of traces the next nightly run will delete. On a self-hosted deployment, see [Data retention](/self-hosting/environment-variables#data-retention).
+
+Through the API, a project keeps its own values in its attributes, and the organization in `PATCH /organizations/settings` under `traces`:
+
+<CodeBlock filename="project_attributes.json" language="json">
+{`{
+  "trace_sampling_rate": 0.1,
+  "trace_retention_days": 7
+}`}
+</CodeBlock>
+
+A sampling rate changes within a minute, as workers cache a project's settings briefly.
 
 ### 3. Deploy your endpoint
 

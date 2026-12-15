@@ -22,6 +22,7 @@ import {
 const TAB_CARDS: Record<string, readonly string[]> = {
   branding: ['Brand Identity', 'Favicon', 'Brand Font'],
   preferences: ['Currency', 'Accessibility'],
+  traces: ['Trace Evaluation', 'Trace Retention'],
 };
 
 function TabCards({ tabId }: { tabId: string }) {

@@ -119,6 +119,8 @@ class ProjectAttributeKey(str, Enum):
 
     TRACE_METRICS = "trace_metrics"
     CONVERSATION_QUIET_SECONDS = "conversation_quiet_seconds"
+    TRACE_SAMPLING_RATE = "trace_sampling_rate"
+    TRACE_RETENTION_DAYS = "trace_retention_days"
 
 
 class TraceMetricsKey(str, Enum):
@@ -127,7 +129,6 @@ class TraceMetricsKey(str, Enum):
 
     ENABLED = "enabled"
     METRIC_IDS = "metric_ids"
-    SAMPLING_RATE = "sampling_rate"
     FILTER = "filter"
 
 

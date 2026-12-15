@@ -31,8 +31,10 @@ import logging
 from typing import Optional
 
 from rhesis.backend.app.models.organization import Organization
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
 from rhesis.backend.app.quota import QuotaPolicy, limits_from_wire
 from rhesis.backend.ee.licensing.entitlements import (
+    LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS,
     LIC_CUSTOM_LIMITS,
     LIC_CUSTOM_RETENTION_DAYS,
     LicenseEdition,
@@ -124,18 +126,39 @@ class ConfigQuotaProvider:
                 )
             policy = policy.with_limit_overrides(overrides)
 
-        custom_retention = info.get(LIC_CUSTOM_RETENTION_DAYS)
-        if isinstance(custom_retention, int) and not isinstance(custom_retention, bool):
-            if custom_retention > 0:
-                policy = policy.with_retention_override(custom_retention)
-            else:
-                logger.warning(
-                    "Ignoring non-positive custom_retention_days %r for org %s",
-                    custom_retention,
-                    getattr(org, "id", None),
-                )
+        return _with_retention_overrides(policy, info, org)
 
-        return policy
+
+def _claim_days(info: dict, claim: str, minimum: int, org: Optional[Organization]) -> Optional[int]:
+    """A retention claim in whole days of at least *minimum*; anything else is ignored."""
+    raw = info.get(claim)
+    if raw is None:
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= minimum:
+        return raw
+    logger.warning(
+        "Ignoring %s %r for org %s: needs whole days, at least %d",
+        claim,
+        raw,
+        getattr(org, "id", None),
+        minimum,
+    )
+    return None
+
+
+def _with_retention_overrides(
+    policy: QuotaPolicy, info: dict, org: Optional[Organization]
+) -> QuotaPolicy:
+    """Overlay the licence's per-org trace and audit log retention, each on its own."""
+    trace_days = _claim_days(info, LIC_CUSTOM_RETENTION_DAYS, 1, org)
+    if trace_days is not None:
+        policy = policy.with_trace_retention_override(trace_days)
+    audit_days = _claim_days(
+        info, LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS, MIN_AUDIT_LOG_RETENTION_DAYS, org
+    )
+    if audit_days is not None:
+        policy = policy.with_audit_log_retention_override(audit_days)
+    return policy
 
 
 __all__ = ["ConfigQuotaProvider"]

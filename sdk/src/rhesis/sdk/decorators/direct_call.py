@@ -108,8 +108,8 @@ def recording_turn(
     response_mapping: Optional[dict],
 ) -> Callable:
     """``func``, recording the turn's input and output on its span when called directly as
-    the root of a trace; ``func`` itself otherwise."""
-    if not _is_direct_root():
+    the root of a trace; ``func`` itself otherwise, and when content capture is off."""
+    if not _is_direct_root() or not _capture_content():
         return func
 
     from rhesis.telemetry.constants import ConversationContext
@@ -140,6 +140,12 @@ def recording_turn(
         return result
 
     return recorded
+
+
+def _capture_content() -> bool:
+    from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
+
+    return content_capture_enabled()
 
 
 def _is_async(func: Callable) -> bool:

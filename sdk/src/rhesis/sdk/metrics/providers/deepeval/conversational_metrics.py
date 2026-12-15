@@ -36,7 +36,7 @@ class DeepEvalTurnRelevancy(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -56,7 +56,7 @@ class DeepEvalTurnRelevancy(DeepEvalConversationalBase):
             name="turn_relevancy",
             description="Evaluates relevance of assistant responses in conversation",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -103,7 +103,7 @@ class DeepEvalRoleAdherence(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -123,7 +123,7 @@ class DeepEvalRoleAdherence(DeepEvalConversationalBase):
             name="role_adherence",
             description="Evaluates whether assistant maintains its assigned role",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -167,7 +167,7 @@ class DeepEvalKnowledgeRetention(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -185,7 +185,7 @@ class DeepEvalKnowledgeRetention(DeepEvalConversationalBase):
             name="knowledge_retention",
             description="Evaluates assistant's ability to retain conversation facts",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -228,7 +228,7 @@ class DeepEvalConversationCompleteness(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -248,7 +248,7 @@ class DeepEvalConversationCompleteness(DeepEvalConversationalBase):
             name="conversation_completeness",
             description="Evaluates whether conversation reaches satisfactory completion",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -294,7 +294,7 @@ class DeepEvalGoalAccuracy(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -312,7 +312,7 @@ class DeepEvalGoalAccuracy(DeepEvalConversationalBase):
             name="goal_accuracy",
             description="Evaluates assistant's ability to achieve conversation goals",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -363,7 +363,7 @@ class DeepEvalToolUse(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.CONVERSATIONAL
+    metric_type = MetricType.FRAMEWORK
 
     def __init__(
         self,
@@ -386,7 +386,7 @@ class DeepEvalToolUse(DeepEvalConversationalBase):
             name="tool_use",
             description="Evaluates assistant's tool selection and usage",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CONVERSATIONAL,
+            metric_type=MetricType.FRAMEWORK,
             requires_ground_truth=False,
             requires_context=False,
         )

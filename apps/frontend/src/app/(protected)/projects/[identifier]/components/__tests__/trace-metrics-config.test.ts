@@ -1,6 +1,4 @@
 import {
-  samplingPercent,
-  samplingRateFromPercent,
   traceMetricsConfig,
   withTraceMetricsConfig,
 } from '../trace-metrics-config';
@@ -21,14 +19,12 @@ describe('traceMetricsConfig', () => {
       trace_metrics: {
         enabled: false,
         metric_ids: ['m-1'],
-        sampling_rate: 0.25,
         filter: FILTER,
       },
     });
     expect(config).toMatchObject({
       enabled: false,
       metric_ids: ['m-1'],
-      sampling_rate: 0.25,
       filter: FILTER,
     });
   });
@@ -55,11 +51,11 @@ describe('withTraceMetricsConfig', () => {
     expect(
       withTraceMetricsConfig(
         { trace_metrics: ['m-1'], conversation_quiet_seconds: 120 },
-        { sampling_rate: 0.5 }
+        { filter: FILTER }
       )
     ).toEqual({
       conversation_quiet_seconds: 120,
-      trace_metrics: { metric_ids: ['m-1'], sampling_rate: 0.5 },
+      trace_metrics: { metric_ids: ['m-1'], filter: FILTER },
     });
   });
 
@@ -77,31 +73,11 @@ describe('withTraceMetricsConfig', () => {
     });
   });
 
-  it('drops an empty filter and a full sampling rate', () => {
+  it('drops an empty filter', () => {
     const attributes = withTraceMetricsConfig(
-      {
-        trace_metrics: { metric_ids: [], sampling_rate: 0.5, filter: FILTER },
-      },
-      { filter: [], sampling_rate: 1 }
+      { trace_metrics: { metric_ids: [], filter: FILTER } },
+      { filter: [] }
     );
     expect(attributes.trace_metrics).toEqual({ metric_ids: [] });
-  });
-});
-
-describe('sampling percent', () => {
-  it('shows 100 when unset and the stored rate as a percent', () => {
-    expect(samplingPercent({ metric_ids: [] })).toBe(100);
-    expect(samplingPercent({ metric_ids: [], sampling_rate: 0.1 })).toBe(10);
-  });
-
-  it('takes 0 to 100 and refuses anything else', () => {
-    expect(samplingRateFromPercent('0')).toBe(0);
-    expect(samplingRateFromPercent('25')).toBe(0.25);
-    expect(samplingRateFromPercent('100')).toBe(1);
-    expect(samplingRateFromPercent('101')).toBeNull();
-    expect(samplingRateFromPercent('0.4')).toBeNull();
-    expect(samplingRateFromPercent('-1')).toBeNull();
-    expect(samplingRateFromPercent('')).toBeNull();
-    expect(samplingRateFromPercent('ten')).toBeNull();
   });
 });

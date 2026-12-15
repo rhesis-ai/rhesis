@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { PageLayout } from '@/components/layout/PageLayout';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import JobsGrid from './JobsGrid';
 import { jobsList } from './list';
@@ -19,7 +19,7 @@ export default function JobsPageClient({
   initialData,
   initialTotalCount = 0,
 }: JobsPageClientProps) {
-  const gate = useListAuthGate(jobsList);
+  const gate = usePageAuthGate(jobsList);
 
   useDocumentTitle('Jobs');
 

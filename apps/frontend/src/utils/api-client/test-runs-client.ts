@@ -36,6 +36,8 @@ type TestRunsQueryParams = Partial<PaginationParams> & {
    * also skips computing `stats`, `usage` and `counts` when they aren't listed.
    */
   select?: string[];
+  /** One row per batch of runs, carrying `batch`; see `TestRunDetail.batch`. */
+  group_batches?: boolean;
 };
 
 const DEFAULT_PAGINATION: PaginationParams = {
@@ -55,6 +57,7 @@ export class TestRunsClient extends BaseApiClient {
       has_annotations,
       trigger,
       select,
+      group_batches,
       ...paginationParams
     } = params;
 
@@ -65,6 +68,7 @@ export class TestRunsClient extends BaseApiClient {
       has_experiment?: boolean;
       has_annotations?: boolean;
       trigger?: ScheduleTrigger;
+      group_batches?: boolean;
     } = {
       ...DEFAULT_PAGINATION,
       ...paginationParams,
@@ -86,6 +90,10 @@ export class TestRunsClient extends BaseApiClient {
       fetchParams.trigger = trigger;
     }
 
+    if (group_batches) {
+      fetchParams.group_batches = true;
+    }
+
     if (select?.length) {
       fetchParams.$select = select.join(',');
     }
@@ -104,6 +112,17 @@ export class TestRunsClient extends BaseApiClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  /** Rename a batch: every run of it carries the new name. */
+  async renameBatch(
+    batchId: string,
+    name: string
+  ): Promise<TestRunBatchDetail> {
+    return this.fetch<TestRunBatchDetail>(
+      `${API_ENDPOINTS.testRuns}/batches/${encodeURIComponent(batchId)}`,
+      { method: 'PATCH', body: JSON.stringify({ name }) }
+    );
   }
 
   /** A batch of runs with each run's results so far. */

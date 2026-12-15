@@ -28,18 +28,14 @@ import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { RunAgainRequest } from '@/utils/api-client/interfaces/test-run';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
-import { batchHref } from '@/utils/test-run-batch';
+import { batchHref, batchTitle } from '@/utils/test-run-batch';
 import { detailPageTitle } from '@/utils/document-title';
 import BatchConfiguration from './BatchConfiguration';
 import BatchRunsTab from './BatchRunsTab';
 import BatchSummary from './BatchSummary';
+import BatchTitle from './BatchTitle';
 import RunStatusChip from './RunStatusChip';
-import {
-  BATCH_CRUMBS,
-  BATCH_TABS,
-  DEFAULT_BATCH_TITLE,
-  batchTabIndex,
-} from './tabs';
+import { BATCH_CRUMBS, BATCH_TABS, batchTabIndex } from './tabs';
 
 interface Props {
   batchId: string;
@@ -132,7 +128,7 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
 
   if (!canRead) return <AccessDenied resource="test runs" />;
 
-  const title = batch.test_set_tag ?? DEFAULT_BATCH_TITLE;
+  const title = batchTitle(batch);
   const tabs = BATCH_TABS.map((t, index) => ({
     ...t,
     label:
@@ -168,7 +164,7 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
 
   return (
     <PageLayout
-      title={title}
+      title={<BatchTitle batch={batch} title={title} />}
       breadcrumbs={[...BATCH_CRUMBS, { label: title }]}
       metadata={metadata}
       actions={

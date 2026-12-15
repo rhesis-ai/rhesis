@@ -1,13 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import {
-  Box,
-  Button,
-  InputAdornment,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Typography } from '@mui/material';
 import type { Project } from '@/utils/api-client/interfaces/project';
 import type {
   ConditionOperatorChoice,
@@ -26,12 +20,7 @@ import {
 } from '@/utils/metric-target-draft';
 import TargetConditionList from '@/app/(protected)/metrics/components/TargetConditionList';
 import { TARGET_BUTTON_SX } from '@/app/(protected)/metrics/components/target-button-sx';
-import {
-  FULL_SAMPLING_PERCENT,
-  samplingPercent,
-  samplingRateFromPercent,
-  traceMetricsConfig,
-} from '@/app/(protected)/projects/[identifier]/components/trace-metrics-config';
+import { traceMetricsConfig } from '@/app/(protected)/projects/[identifier]/components/trace-metrics-config';
 import type { TraceMetricsSave } from '@/app/(protected)/projects/[identifier]/components/useTraceMetricsSave';
 
 const NO_OPERATORS: ConditionOperatorChoice[] = [];
@@ -44,7 +33,7 @@ interface TraceMetricsRulesProps {
   disabled?: boolean;
 }
 
-/** Which production traces the project's trace metrics score: a sampled share, and a filter. */
+/** Which production turns the project's trace metrics score: a filter on their root span. */
 export default function TraceMetricsRules({
   project,
   save,
@@ -56,14 +45,8 @@ export default function TraceMetricsRules({
   return (
     <Box sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="body2" color="text.secondary">
-        Test runs are never scored here. Sampling and the filter apply to new
-        traces.
+        Test runs are never scored here. The filter applies to new traces.
       </Typography>
-      <SamplingField
-        stored={String(samplingPercent(config))}
-        disabled={disabled}
-        onSave={rate => save({ sampling_rate: rate })}
-      />
       <Box>
         <Typography
           id={filterLabelId}
@@ -81,57 +64,6 @@ export default function TraceMetricsRules({
         />
       </Box>
     </Box>
-  );
-}
-
-function SamplingField({
-  stored,
-  disabled,
-  onSave,
-}: {
-  stored: string;
-  disabled: boolean;
-  onSave: (rate: number) => Promise<boolean>;
-}) {
-  const notifications = useNotifications();
-  const [value, setValue] = React.useState(stored);
-  React.useEffect(() => setValue(stored), [stored]);
-  const rate = samplingRateFromPercent(value);
-  const invalid = rate === null;
-
-  const save = async () => {
-    if (rate === null || value === stored) return;
-    if (await onSave(rate)) {
-      notifications.show('Sampling saved', { severity: 'success' });
-    } else {
-      setValue(stored);
-    }
-  };
-
-  return (
-    <TextField
-      label="Score this share of traces"
-      type="number"
-      size="small"
-      value={value}
-      disabled={disabled}
-      onChange={event => setValue(event.target.value)}
-      onBlur={() => void save()}
-      error={invalid}
-      helperText={
-        invalid
-          ? `A whole number from 0 to ${FULL_SAMPLING_PERCENT}.`
-          : 'Chosen per trace, so a conversation is scored in full or not at all.'
-      }
-      slotProps={{
-        htmlInput: { min: 0, max: FULL_SAMPLING_PERCENT, step: 1 },
-        input: {
-          endAdornment: <InputAdornment position="end">%</InputAdornment>,
-        },
-      }}
-      sx={{ maxWidth: theme => theme.spacing(60) }}
-      fullWidth
-    />
   );
 }
 

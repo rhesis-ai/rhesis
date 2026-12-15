@@ -270,7 +270,7 @@ class TestDocumentHandlerIntegration(StorageIntegrationTestMixin, BaseStorageInt
         assert retrieved_content == content
 
         # Test delete document
-        delete_result = await handler.delete_source(file_path)
+        delete_result = await handler.delete_source(file_path, "org-integration")
         assert delete_result is True
 
     @pytest.mark.asyncio
@@ -301,7 +301,7 @@ class TestDocumentHandlerIntegration(StorageIntegrationTestMixin, BaseStorageInt
             assert retrieved_content == content
 
             # Clean up
-            await handler.delete_source(file_path)
+            await handler.delete_source(file_path, "org-file-types")
 
     @pytest.mark.asyncio
     async def test_document_size_validation(self, document_handler_with_local_storage):
@@ -324,7 +324,7 @@ class TestDocumentHandlerIntegration(StorageIntegrationTestMixin, BaseStorageInt
         assert metadata["file_size"] == 500
 
         # Clean up
-        await handler.delete_source(file_path)
+        await handler.delete_source(file_path, "org-size-test")
 
         # Test oversized file
         large_content = b"x" * 1500  # 1.5KB
@@ -395,7 +395,7 @@ class TestDocumentHandlerIntegration(StorageIntegrationTestMixin, BaseStorageInt
             assert retrieved_content == content
 
             # Delete document
-            delete_result = await handler.delete_source(file_path)
+            delete_result = await handler.delete_source(file_path, f"org-concurrent-{doc_id}")
             assert delete_result is True
 
             return doc_id

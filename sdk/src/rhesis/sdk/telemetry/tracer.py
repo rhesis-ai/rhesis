@@ -61,6 +61,17 @@ def _via_connector() -> bool:
     return via_connector()
 
 
+def _capture_content() -> bool:
+    """Whether spans may carry the call's content: its arguments, result and turn input.
+    Setting ``RHESIS_DISABLE_CONTENT_CAPTURE`` to a truthy value (``1``/``true``/``yes``/``on``)
+    turns it off; any other value, or leaving it unset, keeps it on. Counts, timing and status
+    stay either way."""
+    # Imported here: the integrations package imports every integration.
+    from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
+
+    return content_capture_enabled()
+
+
 #: The root span of the call in progress, which a turn's conversation attributes go on.
 _TURN_ROOT: ContextVar[Optional[trace.Span]] = ContextVar("rhesis_turn_root", default=None)
 
@@ -354,6 +365,8 @@ class Tracer:
             span: OpenTelemetry span
             result: Function result to serialize and capture
         """
+        if not _capture_content():
+            return
         serialized_result = self._serialize_arg_for_trace(result)
         result_str = (
             json.dumps(serialized_result)
@@ -395,23 +408,22 @@ class Tracer:
         span.set_attribute(AIAttributes.FUNCTION_ARGS_COUNT, len(args))
         span.set_attribute(AIAttributes.FUNCTION_KWARGS_COUNT, len(kwargs))
 
+        capture = _capture_content()
+
         # Capture function inputs
-        self._capture_function_inputs(span, args, kwargs)
+        if capture:
+            self._capture_function_inputs(span, args, kwargs)
 
         # Set extra attributes
         if extra_attributes:
             for key, value in extra_attributes.items():
                 span.set_attribute(key, value)
-            if func is not None and (
-                extra_attributes.get(AIAttributes.OPERATION_TYPE)
-                == AIAttributes.OPERATION_TOOL_INVOKE
-            ):
-                self._capture_tool_arguments(span, func, args, kwargs)
-            if func is not None and (
-                extra_attributes.get(AIAttributes.OPERATION_TYPE)
-                == AIAttributes.OPERATION_RETRIEVAL
-            ):
-                record_query(span, retrieval_query(func, args, kwargs))
+            operation = extra_attributes.get(AIAttributes.OPERATION_TYPE)
+            if capture and func is not None:
+                if operation == AIAttributes.OPERATION_TOOL_INVOKE:
+                    self._capture_tool_arguments(span, func, args, kwargs)
+                if operation == AIAttributes.OPERATION_RETRIEVAL:
+                    record_query(span, retrieval_query(func, args, kwargs))
 
         # Inject test context if present
         test_context = get_test_execution_context()
@@ -476,94 +488,104 @@ class Tracer:
         if conv_trace_id and get_root_trace_id() is None:
             parent_context = self._build_conversation_parent_context(conv_trace_id)
 
-        # Start OTEL span (with optional conversation parent context)
-        with self.tracer.start_as_current_span(
-            name=final_span_name,
-            kind=trace.SpanKind.INTERNAL,
-            context=parent_context,
-        ) as span:
-            # Set root trace_id if this is the root span
-            is_root = get_root_trace_id() is None
-            turn_root = _TURN_ROOT.set(span) if is_root else None
-            trace_id = None
-            if is_root:
-                try:
-                    raw_trace_id = span.get_span_context().trace_id
-                    if isinstance(raw_trace_id, int):
-                        if conv_trace_id:
-                            # Use conversation trace_id
-                            trace_id = conv_trace_id
-                        else:
-                            trace_id = format(raw_trace_id, "032x")
-                        set_root_trace_id(trace_id)
-                        logger.debug(f"[Tracer] Set root trace_id: {trace_id} for {function_name}")
-                except (TypeError, AttributeError):
-                    pass
+        # A generator is read after this returns, so the span must not end with
+        # the block. _wrap_generator ends that span; every other path ends it
+        # after the context manager has recorded an exception, if there was one.
+        span = None
+        streaming = False
+        try:
+            with self.tracer.start_as_current_span(
+                name=final_span_name,
+                kind=trace.SpanKind.INTERNAL,
+                context=parent_context,
+                end_on_exit=False,
+            ) as span:
+                # Set root trace_id if this is the root span
+                is_root = get_root_trace_id() is None
+                turn_root = _TURN_ROOT.set(span) if is_root else None
+                trace_id = None
+                if is_root:
+                    try:
+                        raw_trace_id = span.get_span_context().trace_id
+                        if isinstance(raw_trace_id, int):
+                            if conv_trace_id:
+                                # Use conversation trace_id
+                                trace_id = conv_trace_id
+                            else:
+                                trace_id = format(raw_trace_id, "032x")
+                            set_root_trace_id(trace_id)
+                            logger.debug(
+                                f"[Tracer] Set root trace_id: {trace_id} for {function_name}"
+                            )
+                    except (TypeError, AttributeError):
+                        pass
 
-            # Mark as conversation turn root if in conversation
-            if conv_id and is_root:
-                span.set_attribute(
-                    ConvContextConstants.SpanAttributes.IS_TURN_ROOT,
-                    True,
-                )
-                span.set_attribute(
-                    ConvContextConstants.SpanAttributes.CONVERSATION_ID,
-                    conv_id,
-                )
-
-            # Set mapped input on the turn-root span (independent of conv_id
-            # so first-turn captures input even before conversation_id exists)
-            if is_root:
-                mapped_input = get_conversation_mapped_input()
-                if mapped_input:
+                # Mark as conversation turn root if in conversation
+                if conv_id and is_root:
                     span.set_attribute(
-                        ConvContextConstants.SpanAttributes.CONVERSATION_INPUT,
-                        mapped_input[: ConvContextConstants.MAX_IO_LENGTH],
+                        ConvContextConstants.SpanAttributes.IS_TURN_ROOT,
+                        True,
+                    )
+                    span.set_attribute(
+                        ConvContextConstants.SpanAttributes.CONVERSATION_ID,
+                        conv_id,
                     )
 
-            # Set up span attributes
-            self._setup_span_attributes(
-                span, function_name, args, kwargs, extra_attributes, func=func
-            )
+                # Set mapped input on the turn-root span (independent of conv_id
+                # so first-turn captures input even before conversation_id exists)
+                if is_root and _capture_content():
+                    mapped_input = get_conversation_mapped_input()
+                    if mapped_input:
+                        span.set_attribute(
+                            ConvContextConstants.SpanAttributes.CONVERSATION_INPUT,
+                            mapped_input[: ConvContextConstants.MAX_IO_LENGTH],
+                        )
 
-            streaming = False
-            try:
-                # Execute function
-                result = func(*args, **kwargs)
+                # Set up span attributes
+                self._setup_span_attributes(
+                    span, function_name, args, kwargs, extra_attributes, func=func
+                )
 
-                # Handle generator functions
-                if inspect.isgenerator(result):
-                    logger.debug(f"Function {function_name} returned generator")
-                    streaming = True
-                    return self._wrap_generator(span, function_name, result)
+                try:
+                    # Execute function
+                    result = func(*args, **kwargs)
 
-                # Handle regular functions
-                span.set_status(trace.Status(trace.StatusCode.OK))
-                self._capture_function_result(span, result)
+                    # Handle generator functions
+                    if inspect.isgenerator(result):
+                        logger.debug(f"Function {function_name} returned generator")
+                        streaming = True
+                        return self._wrap_generator(
+                            span,
+                            function_name,
+                            result,
+                            close_root=bool(is_root and trace_id),
+                        )
 
-                # CONVERSATION_OUTPUT is backfilled by the backend with the
-                # mapped output (after response_mapping), so we don't set it
-                # here where we only have the raw function return value.
+                    # Handle regular functions
+                    span.set_status(trace.Status(trace.StatusCode.OK))
+                    self._capture_function_result(span, result)
 
-                # For sync functions running in thread pools, context variables
-                # don't propagate back. Store trace_id in thread-safe dict.
-                # Only the connector pops it; a direct call would leave it behind.
-                if is_root and result is not None and trace_id and _via_connector():
-                    store_result_trace_id(result, trace_id)
+                    # CONVERSATION_OUTPUT is backfilled by the backend with the
+                    # mapped output (after response_mapping), so we don't set it
+                    # here where we only have the raw function return value.
 
-                return result
+                    # For sync functions running in thread pools, context variables
+                    # don't propagate back. Store trace_id in thread-safe dict.
+                    # Only the connector pops it; a direct call would leave it behind.
+                    if is_root and result is not None and trace_id and _via_connector():
+                        store_result_trace_id(result, trace_id)
 
-            except Exception as e:
-                # Record error
-                span.set_status(trace.Status(trace.StatusCode.ERROR, description=str(e)))
-                span.record_exception(e)
-                raise
-            finally:
-                if turn_root is not None:
-                    _TURN_ROOT.reset(turn_root)
-                # A stream's spans are still being made while it is read.
-                if is_root and trace_id and not streaming:
-                    _end_direct_root()
+                    return result
+
+                finally:
+                    if turn_root is not None:
+                        _TURN_ROOT.reset(turn_root)
+                    # A stream's spans are still being made while it is read.
+                    if is_root and trace_id and not streaming:
+                        _end_direct_root()
+        finally:
+            if span is not None and not streaming:
+                span.end()
 
     async def trace_execution_async(
         self,
@@ -638,7 +660,7 @@ class Tracer:
 
             # Set mapped input on the turn-root span (independent of conv_id
             # so first-turn captures input even before conversation_id exists)
-            if is_root:
+            if is_root and _capture_content():
                 mapped_input = get_conversation_mapped_input()
                 if mapped_input:
                     span.set_attribute(
@@ -670,11 +692,6 @@ class Tracer:
 
                 return result
 
-            except Exception as e:
-                # Record error
-                span.set_status(trace.Status(trace.StatusCode.ERROR, description=str(e)))
-                span.record_exception(e)
-                raise
             finally:
                 if turn_root is not None:
                     _TURN_ROOT.reset(turn_root)
@@ -686,6 +703,7 @@ class Tracer:
         span: trace.Span,
         function_name: str,
         generator: Generator,
+        close_root: bool = False,
     ) -> Generator:
         """
         Wrap a generator to capture output for tracing.
@@ -726,5 +744,9 @@ class Tracer:
             raise
 
         finally:
-            # Detach context after generator is fully consumed
+            # Detach once the stream has been read, then end the span that was
+            # left open so its status and events were recorded while it ran.
             context.detach(token)
+            span.end()
+            if close_root:
+                _end_direct_root()

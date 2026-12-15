@@ -83,8 +83,8 @@ The same list is available through the API, with the filtering and paging every 
 | `GET /audit-events/` | List events. Supports `$filter`, `$select`, `skip`, `limit` (up to 100), `sort_by`, `sort_order` and `cursor`. The total is in the `X-Total-Count` header |
 | `GET /audit-events/{event_id}` | One event |
 | `GET /audit-events/actions` | Every action the log can hold, with its resource and verb |
-| `GET /audit-events/settings` | Retention and privacy settings |
-| `PATCH /audit-events/settings` | Change them (`audit_log:manage`) |
+| `GET /audit-events/settings` | Retention and privacy settings. `retention_days` is `null` when events are kept forever, and `max_retention_days` is `null` when the plan sets no limit |
+| `PATCH /audit-events/settings` | Change them (`audit_log:manage`). Send `"retention_days": null` to keep events forever |
 
 ### Pulling events into another system
 
@@ -111,7 +111,7 @@ The **Settings** section holds these. Anyone who can read the log can see them; 
 
 | Setting | Default | Effect |
 |---|---|---|
-| Retention | 90 days | Events older than this are deleted by a daily job at 05:00 UTC. Choose 90 days to 10 years, up to your plan's limit. A deletion is recorded as `audit_log.purged` with the count and date range |
+| Retention | 90 days | Events older than this are deleted by a daily job at 05:00 UTC. This is separate from trace retention. Choose 90 days, 6 months, 1 year, 3 years or a custom number of days, up to your plan's limit or 10 years. Options above the limit are hidden; **Need longer? Contact us** asks for more. Where the plan sets no limit, as on a self-hosted deployment, **Keep forever** deletes nothing. A deletion is recorded as `audit_log.purged` with the count and date range |
 | Mask IP addresses | On | Stores only the network part of each address (/24 for IPv4, /48 for IPv6) |
 | Include content | Off | Stores the values of content fields, encrypted. Only the event detail shows them, and only while this is on |
 

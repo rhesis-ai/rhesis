@@ -3,7 +3,6 @@
 import * as React from 'react';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import LinearProgress from '@mui/material/LinearProgress';
 import TablePagination from '@mui/material/TablePagination';
 import GridToolbar, {
@@ -24,6 +23,7 @@ import { InsertChartIcon, SearchIcon } from '@/components/icons';
 import MetricCard, { MetricCardPlaceholders } from './MetricCard';
 import {
   CachedContent,
+  SkeletonMode,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
 import Menu from '@mui/material/Menu';
@@ -138,10 +138,13 @@ export default function MetricsDirectoryTab({
   const { status } = useSession();
   const canCreate = useCan(Capability.Metric.CREATE);
   const canDelete = useCan(Capability.Metric.DELETE);
-  // As the route's loading view: cards drawn as placeholders, no empty states,
-  // unless an earlier visit's metrics are cached.
+  // As the route's loading view, and again when a client-side load lands with
+  // nothing cached: cards drawn as placeholders, no empty states, unless an
+  // earlier visit's metrics are cached.
   const skeleton = useSkeletonMode();
-  const placeholders = skeleton && !fromCache;
+  const loadingView =
+    skeleton || (isLoading && metrics.length === 0 && totalCount === 0);
+  const placeholders = loadingView && !fromCache;
 
   // Dialog state
   const [assignDialogOpen, setAssignDialogOpen] = React.useState(false);
@@ -308,31 +311,6 @@ export default function MetricsDirectoryTab({
     setMetricToDeleteCompletely(null);
   };
 
-  // First load — no data at all yet, show a full-page spinner
-  const isInitialLoad =
-    !skeleton && isLoading && metrics.length === 0 && totalCount === 0;
-
-  if (isInitialLoad) {
-    return (
-      <PageLayout title={PAGE_HEADERS.metrics.title} breadcrumbs={[]}>
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            p: 4,
-            minHeight: theme => theme.spacing(50),
-          }}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <CircularProgress size={24} />
-            <Typography>Loading metrics directory...</Typography>
-          </Box>
-        </Box>
-      </PageLayout>
-    );
-  }
-
   if (error && metrics.length === 0) {
     return (
       <PageLayout title={PAGE_HEADERS.metrics.title} breadcrumbs={[]}>
@@ -343,7 +321,7 @@ export default function MetricsDirectoryTab({
     );
   }
 
-  return (
+  const content = (
     <PageLayout
       title={PAGE_HEADERS.metrics.title}
       description={PAGE_HEADERS.metrics.description}
@@ -397,7 +375,7 @@ export default function MetricsDirectoryTab({
         </FabGroup>
       }
     >
-      <CachedContent active={skeleton && fromCache}>
+      <CachedContent active={loadingView && fromCache}>
         {isTrueEmpty ? (
           <EntityEmptyState
             card
@@ -609,4 +587,6 @@ export default function MetricsDirectoryTab({
       </CachedContent>
     </PageLayout>
   );
+
+  return <SkeletonMode active={loadingView}>{content}</SkeletonMode>;
 }

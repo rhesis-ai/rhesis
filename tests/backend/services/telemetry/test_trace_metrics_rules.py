@@ -1,7 +1,7 @@
 """A project's production rules: which of its traces its trace metrics evaluate.
 
-A trace from a test run is left to the run, a sampling rate keeps the same share of traces
-every time it is asked, and a filter keeps the turns whose root span meets its conditions.
+A trace from a test run is left to the run, the sampling rate (resolved in ``trace_settings``)
+keeps its share, and a filter keeps the turns whose root span meets its conditions.
 """
 
 import uuid
@@ -19,7 +19,6 @@ from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluates,
     meeting_filter,
     produced_by_test_run,
-    sampled,
 )
 
 ON = {"metric_ids": ["m1"]}
@@ -27,20 +26,10 @@ ON = {"metric_ids": ["m1"]}
 
 @pytest.mark.unit
 class TestSampling:
-    def test_the_same_trace_gets_the_same_answer(self):
-        config = {**ON, "sampling_rate": 0.5}
-        trace_ids = [uuid.uuid4().hex for _ in range(50)]
-        assert [sampled(config, t) for t in trace_ids] == [sampled(config, t) for t in trace_ids]
-
-    def test_keeps_about_the_rate(self):
-        config = {**ON, "sampling_rate": 0.25}
-        kept = sum(sampled(config, uuid.uuid4().hex) for _ in range(4000))
-        assert 800 < kept < 1200
-
-    @pytest.mark.parametrize("rate, kept", [(0, False), (0.0, False), (1, True), (None, True)])
-    def test_the_ends(self, rate, kept):
+    @pytest.mark.parametrize("rate, kept", [(0.0, False), (1.0, True), (None, True)])
+    def test_follows_the_resolved_rate(self, rate, kept):
         config = ON if rate is None else {**ON, "sampling_rate": rate}
-        assert sampled(config, uuid.uuid4().hex) is kept
+        assert evaluates(config, uuid.uuid4().hex) is kept
 
     def test_evaluation_off_evaluates_nothing(self):
         assert not evaluates({**ON, "enabled": False}, "t1")
@@ -59,20 +48,20 @@ def test_produced_by_test_run(links, from_run):
 
 @pytest.mark.unit
 class TestTheSettingIsChecked:
-    def test_accepts_a_rate_and_a_filter(self):
+    def test_accepts_a_filter(self):
         condition = {"field": "name", "op": "==", "value": "x"}
-        rules = {**ON, "sampling_rate": 0.1, "filter": [condition]}
+        rules = {**ON, "filter": [condition]}
         assert ProjectUpdate(attributes={"trace_metrics": rules}).attributes["trace_metrics"]
 
     def test_creating_is_checked_too(self):
         with pytest.raises(ValidationError):
-            ProjectCreate(name="p", attributes={"trace_metrics": {**ON, "sampling_rate": 2}})
+            ProjectCreate(name="p", attributes={"trace_metrics": {**ON, "filter": "x"}})
 
     def test_reading_a_stored_setting_is_not(self):
         project = Project(
-            id=uuid.uuid4(), name="p", attributes={"trace_metrics": {"sampling_rate": "0.5"}}
+            id=uuid.uuid4(), name="p", attributes={"trace_metrics": {"filter": "name == x"}}
         )
-        assert project.attributes["trace_metrics"]["sampling_rate"] == "0.5"
+        assert project.attributes["trace_metrics"]["filter"] == "name == x"
 
     def test_a_list_of_metric_ids_still_reads(self):
         ProjectUpdate(attributes={"trace_metrics": ["m1"]})
@@ -80,10 +69,6 @@ class TestTheSettingIsChecked:
     @pytest.mark.parametrize(
         "rules",
         [
-            {"sampling_rate": 1.5},
-            {"sampling_rate": -0.1},
-            {"sampling_rate": "half"},
-            {"sampling_rate": True},
             {"filter": "name == x"},
             {"filter": [{"field": "name", "op": "like", "value": "x"}]},
             {"filter": [{"field": "", "op": "exists"}]},

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@/test-utils';
+import { render, screen, waitFor } from '@/test-utils';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
@@ -53,7 +53,7 @@ const project = (traceMetrics: unknown) =>
   }) as unknown as Project;
 
 describe('TraceMetricsRules', () => {
-  it('saves the sampling rate in the dict form, keeping the metric ids', async () => {
+  it('saves the filter in the dict form, keeping the metric ids', async () => {
     const onProjectUpdate = jest.fn().mockResolvedValue(true);
     const { container } = render(
       <Rules project={project(['m-1'])} onProjectUpdate={onProjectUpdate} />
@@ -61,17 +61,17 @@ describe('TraceMetricsRules', () => {
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByText(/Test runs are never scored here/)).toBeVisible();
 
-    const field = screen.getByLabelText('Score this share of traces');
-    expect(field).toHaveValue(100);
-    fireEvent.change(field, { target: { value: '20' } });
-    fireEvent.blur(field);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Add condition' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove condition 1' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save filter' }));
 
     await waitFor(() =>
       expect(onProjectUpdate).toHaveBeenCalledWith({
-        attributes: {
-          other: 1,
-          trace_metrics: { metric_ids: ['m-1'], sampling_rate: 0.2 },
-        },
+        attributes: { other: 1, trace_metrics: { metric_ids: ['m-1'] } },
       })
     );
   });
@@ -105,44 +105,6 @@ describe('TraceMetricsRules', () => {
     );
   });
 
-  it('keeps a sampling change made just before saving the filter', async () => {
-    const onProjectUpdate = jest.fn().mockResolvedValue(true);
-    render(
-      <Rules project={project(['m-1'])} onProjectUpdate={onProjectUpdate} />
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Add condition' })
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Remove condition 1' })
-    );
-
-    const field = screen.getByLabelText('Score this share of traces');
-    await userEvent.clear(field);
-    await userEvent.type(field, '20');
-    // Leaving the field saves the rate as the filter's save starts.
-    await userEvent.click(screen.getByRole('button', { name: 'Save filter' }));
-
-    await waitFor(() => expect(onProjectUpdate).toHaveBeenCalledTimes(2));
-    expect(onProjectUpdate).toHaveBeenLastCalledWith({
-      attributes: {
-        other: 1,
-        trace_metrics: { metric_ids: ['m-1'], sampling_rate: 0.2 },
-      },
-    });
-  });
-
-  it('takes whole percents only', () => {
-    render(<Rules project={project(['m-1'])} onProjectUpdate={jest.fn()} />);
-
-    const field = screen.getByLabelText('Score this share of traces');
-    fireEvent.change(field, { target: { value: '0.4' } });
-
-    expect(
-      screen.getByText('A whole number from 0 to 100.')
-    ).toBeInTheDocument();
-  });
-
   it('refuses to save an incomplete condition', async () => {
     const onProjectUpdate = jest.fn();
     render(
@@ -169,7 +131,7 @@ describe('TraceMetricsRules', () => {
       />
     );
 
-    expect(screen.getByLabelText('Score this share of traces')).toBeDisabled();
+    expect(screen.getByText(/^kind .* llm$/)).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Add condition' })
     ).not.toBeInTheDocument();

@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from rhesis.backend.app.models.organization_settings import MIN_RETENTION_DAYS
-from rhesis.backend.app.services.audit_retention import MAX_RETENTION_DAYS
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
+from rhesis.backend.app.services.audit_retention import MAX_AUDIT_LOG_RETENTION_DAYS
 
 
 class AuditEventRead(BaseModel):
@@ -67,9 +67,10 @@ class AuditActionRead(BaseModel):
 
 
 class AuditLogSettingsRead(BaseModel):
-    #: The window in force: the org's choice, capped by its plan.
-    retention_days: int
-    max_retention_days: int
+    #: The window in force: the org's choice, capped by its plan. Null: kept forever.
+    retention_days: Optional[int]
+    #: The longest window the plan allows. Null: no cap, so keeping forever is allowed.
+    max_retention_days: Optional[int]
     #: Shorter than the six months the EU AI Act asks of high-risk systems. A warning only.
     below_eu_ai_act_minimum: bool
     mask_ip: bool
@@ -79,11 +80,14 @@ class AuditLogSettingsRead(BaseModel):
 
 
 class AuditLogSettingsUpdate(BaseModel):
-    """Partial update; a field left out or null keeps its value."""
+    """Partial update; left out or null keeps a value, except null ``retention_days``,
+    which keeps events forever."""
 
     model_config = ConfigDict(extra="forbid")
 
-    retention_days: Optional[int] = Field(None, ge=MIN_RETENTION_DAYS, le=MAX_RETENTION_DAYS)
+    retention_days: Optional[int] = Field(
+        None, ge=MIN_AUDIT_LOG_RETENTION_DAYS, le=MAX_AUDIT_LOG_RETENTION_DAYS
+    )
     mask_ip: Optional[bool] = None
     include_content: Optional[bool] = None
 

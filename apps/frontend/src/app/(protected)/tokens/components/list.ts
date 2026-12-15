@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
@@ -30,7 +31,8 @@ const TOKENS_FILTERS = {
 } as const;
 
 export const tokensList = defineList({
-  title: 'API Tokens',
+  title: PAGE_HEADERS.tokens.title,
+  description: PAGE_HEADERS.tokens.description,
   resource: 'API tokens',
   capability: Capability.Token.READ,
   defaultPageSize: 10,

@@ -7,18 +7,13 @@ export const TRACE_METRICS_ATTRIBUTE = 'trace_metrics';
 export const TRACE_METRICS_KEY = {
   ENABLED: 'enabled',
   METRIC_IDS: 'metric_ids',
-  SAMPLING_RATE: 'sampling_rate',
   FILTER: 'filter',
 } as const;
-
-export const FULL_SAMPLING_PERCENT = 100;
 
 /** A project's trace metrics setting. It may be stored as a plain list of metric ids. */
 export interface TraceMetricsConfig {
   [TRACE_METRICS_KEY.ENABLED]?: boolean;
   [TRACE_METRICS_KEY.METRIC_IDS]: string[];
-  /** Share of production traces evaluated, 0 to 1. */
-  [TRACE_METRICS_KEY.SAMPLING_RATE]?: number;
   /** Conditions a turn's root span must meet to be evaluated. */
   [TRACE_METRICS_KEY.FILTER]?: MetricTargetCondition[];
   [key: string]: unknown;
@@ -65,33 +60,5 @@ export function withTraceMetricsConfig(
   if (!config[TRACE_METRICS_KEY.FILTER]?.length) {
     delete config[TRACE_METRICS_KEY.FILTER];
   }
-  const rate = config[TRACE_METRICS_KEY.SAMPLING_RATE];
-  if (rate === undefined || rate >= 1) {
-    delete config[TRACE_METRICS_KEY.SAMPLING_RATE];
-  }
   return { ...(attributes ?? {}), [TRACE_METRICS_ATTRIBUTE]: config };
-}
-
-/** The sampling rate as a whole percent, 100 when unset. */
-export function samplingPercent(config: TraceMetricsConfig): number {
-  const rate = config[TRACE_METRICS_KEY.SAMPLING_RATE];
-  if (typeof rate !== 'number' || !Number.isFinite(rate)) {
-    return FULL_SAMPLING_PERCENT;
-  }
-  const clamped = Math.min(Math.max(rate, 0), 1);
-  return Math.round(clamped * FULL_SAMPLING_PERCENT);
-}
-
-/** A typed percent as the stored rate, or null unless it is a whole number from 0 to 100. */
-export function samplingRateFromPercent(text: string): number | null {
-  if (!text.trim()) return null;
-  const percent = Number(text);
-  if (
-    !Number.isInteger(percent) ||
-    percent < 0 ||
-    percent > FULL_SAMPLING_PERCENT
-  ) {
-    return null;
-  }
-  return percent / FULL_SAMPLING_PERCENT;
 }

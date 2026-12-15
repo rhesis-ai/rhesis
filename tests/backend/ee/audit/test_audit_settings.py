@@ -49,14 +49,14 @@ def _patch(client, token, body: dict):
 
 @contextmanager
 def _plan_retention(days):
-    policy = QuotaPolicy(retention_days=days)
+    policy = QuotaPolicy(audit_log_retention_days=days)
     with patch.object(QuotaRegistry, "get_policy", return_value=policy):
         yield
 
 
 @pytest.fixture(autouse=True)
 def _unlimited_plan():
-    # The test licence's plan caps retention; most tests here are about other limits.
+    # No cap, as on self-hosted; tests that need the plan's cap set one.
     with _plan_retention(None):
         yield
 
@@ -81,7 +81,7 @@ class TestSettings:
         assert resp.status_code == status.HTTP_200_OK, resp.text
         assert resp.json() == {
             "retention_days": 90,
-            "max_retention_days": 3650,
+            "max_retention_days": None,
             # 90 days is under the EU AI Act's six months, so the UI warns until changed.
             "below_eu_ai_act_minimum": True,
             "mask_ip": True,
@@ -95,7 +95,7 @@ class TestSettings:
         assert resp.status_code == status.HTTP_200_OK, resp.text
         assert _get(client, token).json() == {
             "retention_days": 1095,
-            "max_retention_days": 3650,
+            "max_retention_days": None,
             "below_eu_ai_act_minimum": False,
             "mask_ip": True,
             "include_content": True,
@@ -144,6 +144,15 @@ class TestSettings:
         assert resp.status_code == status.HTTP_200_OK
         assert resp.json()["below_eu_ai_act_minimum"] is True
 
+    def test_null_retention_keeps_events_forever(self, client, admin):
+        _, token = admin
+        resp = _patch(client, token, {"retention_days": None})
+        assert resp.status_code == status.HTTP_200_OK, resp.text
+        assert resp.json()["retention_days"] is None
+        assert resp.json()["below_eu_ai_act_minimum"] is False
+        # A later choice replaces it.
+        assert _patch(client, token, {"retention_days": 400}).json()["retention_days"] == 400
+
     def test_unknown_field_is_rejected(self, client, admin):
         _, token = admin
         resp = _patch(client, token, {"retention_days_at_deletion": 9999})
@@ -165,9 +174,17 @@ class TestPlanCap:
         with _plan_retention(365):
             assert _get(client, token).json()["retention_days"] == 365
 
-    def test_an_unlimited_plan_stops_at_10_years(self, client, admin):
+    def test_keeping_forever_is_rejected_under_a_cap(self, client, admin):
         _, token = admin
-        assert _get(client, token).json()["max_retention_days"] == 3650
+        with _plan_retention(365):
+            resp = _patch(client, token, {"retention_days": None})
+        assert resp.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "365" in resp.json()["detail"]
+
+    def test_a_cap_above_10_years_stops_at_10_years(self, client, admin):
+        _, token = admin
+        with _plan_retention(5000):
+            assert _get(client, token).json()["max_retention_days"] == 3650
 
 
 class TestScheduledJobs:
