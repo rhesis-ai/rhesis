@@ -1,4 +1,4 @@
-"""The dcbf595044b7 migration: test embeddings go stale so they are made again.
+"""The dcbf595044b7 migration: test embeddings are dropped so they are made again.
 
 Seeds embeddings at head and runs the data step again on ``admin_test_db``; everything
 rolls back at teardown.
@@ -78,7 +78,7 @@ def _embedding(conn, org, user, model, status, entity_type="Test", entity_id=Non
 
 
 @pytest.mark.unit
-def test_test_embeddings_go_stale_once(conn, test_org_id, authenticated_user_id):
+def test_test_embeddings_are_dropped(conn, test_org_id, authenticated_user_id):
     org, user = test_org_id, authenticated_user_id
     status = _statuses(conn, org, user)
     model = _one(
@@ -88,18 +88,15 @@ def test_test_embeddings_go_stale_once(conn, test_org_id, authenticated_user_id)
         org=org,
         user=user,
     )
-    plain = _embedding(conn, org, user, model, status["active"])
-    twin_entity = uuid.uuid4()
-    twin_stale = _embedding(conn, org, user, model, status["stale"], entity_id=twin_entity)
-    twin_active = _embedding(conn, org, user, model, status["active"], entity_id=twin_entity)
+    entity = uuid.uuid4()
+    _embedding(conn, org, user, model, status["stale"], entity_id=entity)
+    _embedding(conn, org, user, model, status["active"], entity_id=entity)
     chunk = _embedding(conn, org, user, model, status["active"], entity_type="Chunk")
 
     _migration.upgrade()
 
-    rows = dict(
-        conn.execute(
-            sa.text("SELECT id, status_id FROM embedding WHERE id IN (:a, :b, :c, :d)"),
-            {"a": plain, "b": twin_stale, "c": twin_active, "d": chunk},
-        ).all()
-    )
-    assert rows == {plain: status["stale"], twin_stale: status["stale"], chunk: status["active"]}
+    left = conn.execute(
+        sa.text("SELECT id FROM embedding WHERE entity_id = :entity OR id = :chunk"),
+        {"entity": entity, "chunk": chunk},
+    ).scalars()
+    assert list(left) == [chunk]
