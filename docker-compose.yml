@@ -68,6 +68,7 @@ x-rhesis-config: &rhesis-config
   BACKEND_URL: http://backend:8080
   # Where coding agents and the rhesis CLI reach the API; the OAuth issuer for browser sign-in.
   RHESIS_PUBLIC_API_URL: ${RHESIS_PUBLIC_API_URL:-http://localhost:${BACKEND_PORT:-8080}}
+  RHESIS_CLOUD_MODEL: ${RHESIS_CLOUD_MODEL:-}
   DEFAULT_GENERATION_MODEL: ${DEFAULT_GENERATION_MODEL:-}
   DEFAULT_EVALUATION_MODEL: ${DEFAULT_EVALUATION_MODEL:-}
   DEFAULT_EXECUTION_MODEL: ${DEFAULT_EXECUTION_MODEL:-}
