@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from rhesis.backend.app.services.dev_run import run_usage
+from rhesis.backend.app.usage_attribution import run_usage_attribution
 from rhesis.backend.app.utils.usage_tracking import accrue_model_tokens
 
 
@@ -48,7 +49,7 @@ class _Down:
 @pytest.fixture
 def fake_redis():
     client = _FakeRedis()
-    with patch.object(run_usage, "_client", return_value=client):
+    with patch.object(run_usage, "store_client", return_value=client):
         yield client
 
 
@@ -57,7 +58,7 @@ def _prices(model, input_tokens, output_tokens):
 
 
 def test_accumulates_and_prices(fake_redis):
-    with run_usage.bind_run_usage("run-1"):
+    with run_usage_attribution("run-1"):
         run_usage.record_run_usage("openai/gpt-4o", 100, 10)
         run_usage.record_run_usage("openai/gpt-4o", 50, 5)
         run_usage.record_run_usage("unknown/x:y", 7, 3)
@@ -78,18 +79,18 @@ def test_accumulates_and_prices(fake_redis):
 
 
 def test_take_deletes_the_tally(fake_redis):
-    with run_usage.bind_run_usage("run-2"):
+    with run_usage_attribution("run-2"):
         run_usage.record_run_usage("openai/gpt-4o", 1, 1)
     assert run_usage.take_run_usage("run-2") is not None
     assert run_usage.take_run_usage("run-2")["cost_usd"] == 0
 
 
 def test_redis_down_returns_none_and_never_raises():
-    with patch.object(run_usage, "_client", return_value=_Down()):
-        with run_usage.bind_run_usage("run-3"):
+    with patch.object(run_usage, "store_client", return_value=_Down()):
+        with run_usage_attribution("run-3"):
             run_usage.record_run_usage("openai/gpt-4o", 1, 1)
         assert run_usage.take_run_usage("run-3") is None
-    with patch.object(run_usage, "_client", return_value=None):
+    with patch.object(run_usage, "store_client", return_value=None):
         assert run_usage.take_run_usage("run-3") is None
 
 
@@ -102,7 +103,7 @@ class _Model:
 def test_sink_tallies_unmetered_calls_of_a_bound_run(fake_redis):
     usage = {"input_tokens": 12, "output_tokens": 3, "total_tokens": 15}
     with patch("rhesis.backend.app.utils.usage_tracking.usage_coalescer.add"):
-        with run_usage.bind_run_usage("run-4"):
+        with run_usage_attribution("run-4"):
             accrue_model_tokens(usage, _Model())
     assert fake_redis.data["run_usage:run-4"] == {
         "openai/gpt-4o-mini:in": "12",

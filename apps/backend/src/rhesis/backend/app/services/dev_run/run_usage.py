@@ -1,7 +1,7 @@
 """Rhesis-side model usage per test run (Penelope and the judges), tallied in Redis.
 
 The usage sink adds each call's tokens to ``run_usage:{test_run_id}`` while a run is
-bound with :func:`bind_run_usage`; the run's completion step prices the tally with
+bound with ``run_usage_attribution``; the run's completion step prices the tally with
 :func:`take_run_usage` and stores it on the run. A crashed worker loses at most that
 run's tally.
 """
@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Optional, Union
+from typing import Any, Dict, Optional, Union
 from uuid import UUID
 
 from rhesis.backend.app.quota.hosted_pricing import listed_cost_usd, priced_as
 from rhesis.backend.app.services.cache import RedisBackedCache
 from rhesis.backend.app.services.redis_constants import RedisDatabase
-from rhesis.backend.app.usage_attribution import current_usage_run, run_usage_attribution
+from rhesis.backend.app.usage_attribution import current_usage_run
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +27,8 @@ _OUTPUT = "out"
 
 
 class _RunUsageStore(RedisBackedCache):
-    """Only the connection handling of the base: without Redis nothing is tallied."""
+    """Only the connection handling of the base: without Redis nothing is tallied. Also holds
+    the code states of a run's tests (``code_version``)."""
 
     def __init__(self) -> None:
         super().__init__(redis_db=RedisDatabase.RUN_USAGE, cache_name="RunUsage")
@@ -42,7 +42,7 @@ _store: Optional[_RunUsageStore] = None
 _store_lock = threading.Lock()
 
 
-def _client() -> Optional[Any]:
+def store_client() -> Optional[Any]:
     global _store
     if _store is None:
         with _store_lock:
@@ -55,20 +55,13 @@ def _key(test_run_id: str) -> str:
     return f"{KEY_PREFIX}{test_run_id}"
 
 
-@contextmanager
-def bind_run_usage(test_run_id: Optional[Union[str, UUID]]) -> Iterator[None]:
-    """Tally Rhesis-side model usage emitted inside the block against the run."""
-    with run_usage_attribution(test_run_id):
-        yield
-
-
 def record_run_usage(model_name: str, input_tokens: int, output_tokens: int) -> None:
     """Add one call's tokens to the bound run's tally. Best effort, never raises."""
     test_run_id = current_usage_run()
     if not test_run_id or not model_name:
         return
     try:
-        client = _client()
+        client = store_client()
         if client is None:
             return
         key = _key(test_run_id)
@@ -123,7 +116,7 @@ def take_run_usage(test_run_id: Union[str, UUID]) -> Optional[Dict[str, Any]]:
     """The run's priced tally, removed from Redis; zero when the run made no model calls,
     None when Redis is down."""
     try:
-        client = _client()
+        client = store_client()
         if client is None:
             return None
         key = _key(str(test_run_id))

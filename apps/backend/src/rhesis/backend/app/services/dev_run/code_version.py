@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -20,8 +19,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.constants import AGENT_STATE_KEY_PREFIX, RUN_CODE_KEY_PREFIX
 from rhesis.backend.app.crud.code_version import find_by_fingerprint, insert_once
 from rhesis.backend.app.models.code_version import CodeVersion
-from rhesis.backend.app.services.cache import RedisBackedCache
-from rhesis.backend.app.services.redis_constants import RedisDatabase
+from rhesis.backend.app.services.dev_run.run_usage import store_client
 
 logger = logging.getLogger(__name__)
 
@@ -30,28 +28,6 @@ STATE_TTL_SECONDS = 24 * 60 * 60
 _FIRST = "first"
 _SHORT_SHA = 7
 _PATH_LENGTH = 1000
-
-
-class _Store(RedisBackedCache):
-    def __init__(self) -> None:
-        super().__init__(redis_db=RedisDatabase.RUN_USAGE, cache_name="RunCode")
-
-    def client(self) -> Optional[Any]:
-        self.initialize()
-        return self._redis
-
-
-_store: Optional[_Store] = None
-_store_lock = threading.Lock()
-
-
-def _client() -> Optional[Any]:
-    global _store
-    if _store is None:
-        with _store_lock:
-            if _store is None:
-                _store = _Store()
-    return _store.client()
 
 
 # --- The state itself ----------------------------------------------------------------------
@@ -201,7 +177,7 @@ def record_test_code(test_run_id: Optional[str], code: Optional[Dict[str, Any]])
     if not test_run_id or key is None:
         return
     try:
-        client = _client()
+        client = store_client()
         if client is None:
             return
         name = f"{RUN_CODE_KEY_PREFIX}{test_run_id}"
@@ -217,7 +193,7 @@ def record_test_code(test_run_id: Optional[str], code: Optional[Dict[str, Any]])
 def take_run_code(test_run_id: str) -> Optional[Dict[str, Any]]:
     """``{"first": code state, "fingerprints": n}`` for the run's tests, then forget them."""
     try:
-        client = _client()
+        client = store_client()
         if client is None:
             return None
         name = f"{RUN_CODE_KEY_PREFIX}{test_run_id}"
@@ -228,9 +204,5 @@ def take_run_code(test_run_id: str) -> Optional[Dict[str, Any]]:
         return None
     if not raw:
         return None
-    decoded = {
-        (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
-        for k, v in raw.items()
-    }
-    first = decoded.pop(_FIRST, None)
-    return {"first": json.loads(first) if first else None, "fingerprints": len(decoded)}
+    first = raw.pop(_FIRST, None)
+    return {"first": json.loads(first) if first else None, "fingerprints": len(raw)}
