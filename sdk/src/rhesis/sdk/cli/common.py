@@ -87,6 +87,31 @@ def session_parent() -> argparse.ArgumentParser:
     return parent
 
 
+def session_id_of(api: "Api", given: str | None) -> str:
+    """The given session, else the stored one."""
+    session_id = given or api.settings.session_id
+    if not session_id:
+        raise CliError("No session given and none stored.", 'Run `rhesis session start "..."`.')
+    return session_id
+
+
+def session_headers(api: "Api", given: str | None, required: bool = False) -> dict[str, str]:
+    if required:
+        return {SESSION_HEADER: session_id_of(api, given)}
+    session_id = given or api.settings.session_id
+    return {SESSION_HEADER: session_id} if session_id else {}
+
+
+def problem_lines(problems: list[Any]) -> list[str]:
+    lines = []
+    for problem in problems:
+        if isinstance(problem, dict):
+            lines.append(f"Problem: {problem.get('message') or problem.get('code')}")
+            if problem.get("fix"):
+                lines.append(f"Fix: {problem['fix']}")
+    return lines
+
+
 def untrusted_error(exc: credentials.UntrustedInstanceError) -> CliError:
     return CliError("Not sending your Rhesis credentials to an unconfirmed address.", exc.fix)
 

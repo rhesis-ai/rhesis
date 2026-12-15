@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -16,9 +15,17 @@ from rhesis.sdk.cli.common import (
     CliError,
     api_parent,
     output,
+    problem_lines,
+    session_id_of,
     session_parent,
 )
-from rhesis.sdk.repo_settings import SettingKey, ensure_checkout_id, find_repo_root, update_local
+from rhesis.sdk.repo_settings import (
+    SettingKey,
+    ensure_checkout_id,
+    find_repo_root,
+    run_git,
+    update_local,
+)
 
 
 class ApprovalMode(str, Enum):
@@ -56,30 +63,13 @@ def repo_info(cwd: Path | None = None) -> dict[str, Any]:
     cwd = cwd or Path.cwd()
     root = find_repo_root(cwd)
     remote_url = None
-    try:
-        top = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True
-        )
-        if top.returncode == 0:
-            root = Path(top.stdout.strip())
-        remote = subprocess.run(
-            ["git", "config", "--get", "remote.origin.url"],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-        )
-        if remote.returncode == 0 and remote.stdout.strip():
-            remote_url = strip_credentials(remote.stdout.strip())
-    except OSError:
-        pass
+    top = run_git(cwd, "rev-parse", "--show-toplevel")
+    if top is not None and top.returncode == 0:
+        root = Path(top.stdout.strip())
+    remote = run_git(cwd, "config", "--get", "remote.origin.url")
+    if remote is not None and remote.returncode == 0 and remote.stdout.strip():
+        remote_url = strip_credentials(remote.stdout.strip())
     return {"name": root.name, "remote_url": remote_url}
-
-
-def _session_id(api: Api, given: str | None) -> str:
-    session_id = given or api.settings.session_id
-    if not session_id:
-        raise CliError("No session given and none stored.", 'Run `rhesis session start "..."`.')
-    return session_id
 
 
 def cmd_start(args: argparse.Namespace) -> None:
@@ -113,17 +103,12 @@ def cmd_start(args: argparse.Namespace) -> None:
     ]
     if instance and not instance.get("model_ready", True):
         lines.append(f"Models are not ready on this {instance.get('kind', '')} instance.")
-    for problem in problems:
-        if isinstance(problem, dict):
-            lines.append(f"Problem: {problem.get('message') or problem.get('code')}")
-            if problem.get("fix"):
-                lines.append(f"Fix: {problem['fix']}")
-    output(args, result, *lines)
+    output(args, result, *lines, *problem_lines(problems))
 
 
 def cmd_show(args: argparse.Namespace) -> None:
     api = Api()
-    session_id = _session_id(api, args.id or args.session)
+    session_id = session_id_of(api, args.id or args.session)
     result = api.request("GET", f"/dev_sessions/{session_id}", headers={SESSION_HEADER: session_id})
     output(
         args,
@@ -138,7 +123,7 @@ def cmd_show(args: argparse.Namespace) -> None:
 
 def cmd_update(args: argparse.Namespace) -> None:
     api = Api()
-    session_id = _session_id(api, args.id or args.session)
+    session_id = session_id_of(api, args.id or args.session)
     body: dict[str, Any] = {}
     if args.plan_file:
         try:
@@ -196,7 +181,7 @@ def _event_data(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_log(args: argparse.Namespace) -> None:
     api = Api()
-    session_id = _session_id(api, args.id or args.session)
+    session_id = session_id_of(api, args.id or args.session)
     body = {"kind": args.kind, "data": _event_data(args)}
     result = api.request(
         "POST", f"/dev_sessions/{session_id}/events", body, headers={SESSION_HEADER: session_id}

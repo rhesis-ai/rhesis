@@ -9,32 +9,16 @@ from typing import Any
 from urllib.parse import urlencode
 
 from rhesis.sdk.cli.common import (
-    SESSION_HEADER,
     Api,
-    CliError,
     api_parent,
     output,
+    problem_lines,
+    session_headers,
     session_parent,
 )
 
 POLL_SECONDS = 5
 RUNNING = ("queued", "progress")
-
-
-def session_headers(api: Api, given: str | None, required: bool = False) -> dict[str, str]:
-    session_id = given or api.settings.session_id
-    if not session_id and required:
-        raise CliError("No session given and none stored.", 'Run `rhesis session start "..."`.')
-    return {SESSION_HEADER: session_id} if session_id else {}
-
-
-def _problem_lines(problems: list[dict[str, Any]]) -> list[str]:
-    lines = []
-    for problem in problems:
-        lines.append(f"Problem: {problem.get('message')}")
-        if problem.get("fix"):
-            lines.append(f"Fix: {problem['fix']}")
-    return lines
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -69,7 +53,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         if code
         else None,
         f"Models ready: {'yes' if instance.get('model_ready') else 'no'}",
-        *_problem_lines(result.get("problems") or []),
+        *problem_lines(result.get("problems") or []),
     )
 
 

@@ -7,8 +7,14 @@ import argparse
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.agent_commands import session_headers
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output, session_parent
+from rhesis.sdk.cli.common import (
+    Api,
+    CliError,
+    api_parent,
+    output,
+    session_headers,
+    session_parent,
+)
 
 #: Exit code when the verdict named by --fail-on was reached, for CI.
 VERDICT_REACHED = 2

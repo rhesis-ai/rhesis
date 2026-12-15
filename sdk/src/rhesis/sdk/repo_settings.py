@@ -203,7 +203,7 @@ def update_local(root: Path, values: Mapping[str, Any]) -> Path:
     return path
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
     try:
         return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
     except OSError:
@@ -211,17 +211,17 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
 
 
 def is_git_repo(folder: Path) -> bool:
-    result = _git(folder, "rev-parse", "--is-inside-work-tree")
+    result = run_git(folder, "rev-parse", "--is-inside-work-tree")
     return result is not None and result.returncode == 0 and result.stdout.strip() == "true"
 
 
 def is_git_ignored(path: Path) -> bool:
-    result = _git(path.parent, "check-ignore", "-q", str(path))
+    result = run_git(path.parent, "check-ignore", "-q", str(path))
     return result is not None and result.returncode == 0
 
 
 def is_git_tracked(path: Path) -> bool:
-    result = _git(path.parent, "ls-files", "--error-unmatch", str(path))
+    result = run_git(path.parent, "ls-files", "--error-unmatch", str(path))
     return result is not None and result.returncode == 0
 
 
@@ -232,8 +232,8 @@ def ensure_git_excluded(root: Path, path: Path) -> bool:
     """
     if not is_git_repo(root) or is_git_ignored(path):
         return False
-    top = _git(root, "rev-parse", "--show-toplevel")
-    git_path = _git(root, "rev-parse", "--git-path", "info/exclude")
+    top = run_git(root, "rev-parse", "--show-toplevel")
+    git_path = run_git(root, "rev-parse", "--git-path", "info/exclude")
     if top is None or git_path is None or top.returncode or git_path.returncode:
         return False
     toplevel = Path(top.stdout.strip())
