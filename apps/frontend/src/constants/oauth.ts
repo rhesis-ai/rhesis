@@ -1,6 +1,3 @@
-/** Frontend page the backend advertises as its OAuth `authorization_endpoint`. */
-export const OAUTH_AUTHORIZE_PATH = '/oauth/authorize';
-
 /** Mirrors the backend `OAuthScope` enum. */
 export const OAuthScope = {
   FULL: 'full',

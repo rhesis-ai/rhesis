@@ -33,11 +33,8 @@ export function safeReturnTo(
 
 /**
  * Full-page navigation to `value` when it is a same-origin path, otherwise to
- * `fallback`. A function so tests can mock it.
+ * the default page. A function so tests can mock it.
  */
-export function goToReturnTo(
-  value: string | null | undefined,
-  fallback: string = DEFAULT_AUTHENTICATED_PATH
-): void {
-  window.location.assign(safeReturnTo(value, fallback));
+export function goToReturnTo(value: string | null | undefined): void {
+  window.location.assign(safeReturnTo(value));
 }
