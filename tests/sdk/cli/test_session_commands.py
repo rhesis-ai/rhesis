@@ -55,11 +55,12 @@ def test_start(api, api_key, repo, capsys):
 
 def test_start_json_and_no_remote(api, api_key, capsys):
     api.route("POST", "/dev_sessions", Reply(201, START_REPLY))
-    assert main(["session", "start", "x", "--approval-mode", "each_run", "--json"]) == 0
+    assert main(["session", "start", "x", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == START_REPLY
     body = api.calls("POST", "/dev_sessions")[0].json
     assert body["repo"]["remote_url"] is None
-    assert body["approval_mode"] == "each_run"
+    # Only the developer sets the approval mode, on the session page.
+    assert "approval_mode" not in body
 
 
 def _store_session(repo):

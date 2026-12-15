@@ -28,12 +28,6 @@ from rhesis.sdk.repo_settings import (
 )
 
 
-class ApprovalMode(str, Enum):
-    PLAN = "plan"
-    EACH_CREATE = "each_create"
-    EACH_RUN = "each_run"
-
-
 class SessionStatus(str, Enum):
     KEPT = "kept"
     DISCARDED = "discarded"
@@ -79,7 +73,6 @@ def cmd_start(args: argparse.Namespace) -> None:
     optional = {
         "title": args.title,
         "budget_usd": args.budget,
-        "approval_mode": args.approval_mode,
         "project_id": args.project_id or api.settings.project_id,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
@@ -134,7 +127,6 @@ def cmd_update(args: argparse.Namespace) -> None:
         "budget_usd": args.budget,
         "status": args.status,
         "title": args.title,
-        "approval_mode": args.approval_mode,
         "approved": True if args.approved else None,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
@@ -198,7 +190,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("request", help="what the developer asked for, in their words")
     p.add_argument("--title")
     p.add_argument("--budget", type=float, help="budget in USD")
-    p.add_argument("--approval-mode", choices=_values(ApprovalMode))
     p.add_argument("--project-id")
     p.set_defaults(func=cmd_start)
 
@@ -211,7 +202,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--budget", type=float, help="budget in USD")
     p.add_argument("--status", choices=_values(SessionStatus))
     p.add_argument("--title")
-    p.add_argument("--approval-mode", choices=_values(ApprovalMode))
     p.add_argument("--plan-file", help="a JSON file with the plan")
     p.add_argument(
         "--approved",
