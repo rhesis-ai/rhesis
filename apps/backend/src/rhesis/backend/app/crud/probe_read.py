@@ -5,7 +5,6 @@ from typing import Any, Dict, List
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import ProbePhase
 from rhesis.backend.app.models.probe_read import ProbeRead
 from rhesis.backend.app.models.test_result import TestResult
 
@@ -51,18 +50,3 @@ def failed_reads(db: Session, test_run_id: Any) -> List[Dict[str, Any]]:
         .all()
     )
     return [{"probe": name, "tests": tests, "error": error} for name, tests, error in rows]
-
-
-def probe_names(db: Session, test_run_id: Any) -> List[str]:
-    """The probes that read state for the run."""
-    rows = (
-        db.query(ProbeRead.probe_name)
-        .filter(
-            ProbeRead.test_run_id == test_run_id,
-            ProbeRead.phase == ProbePhase.AFTER.value,
-            ProbeRead.deleted_at.is_(None),
-        )
-        .distinct()
-        .all()
-    )
-    return sorted(name for (name,) in rows)
