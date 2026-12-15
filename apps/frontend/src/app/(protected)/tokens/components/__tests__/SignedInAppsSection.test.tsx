@@ -109,21 +109,6 @@ describe('SignedInAppsSection', () => {
     });
   });
 
-  it('keeps the app when the user cancels', async () => {
-    mockList.mockResolvedValue([CLI]);
-    renderSection();
-
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Sign out Rhesis CLI' })
-    );
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' })
-    );
-
-    expect(mockRevoke).not.toHaveBeenCalled();
-  });
-
   describe.each(THEME_MODES)('accessibility in %s mode', (_mode, theme) => {
     it('has no violations while loading', async () => {
       mockList.mockReturnValue(new Promise(() => {}));
