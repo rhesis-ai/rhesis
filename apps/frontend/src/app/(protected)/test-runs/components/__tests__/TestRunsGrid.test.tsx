@@ -115,6 +115,21 @@ jest.mock('../TestRunFilterDrawer', () => ({
   countActiveTestRunFilters: () => 0,
 }));
 
+jest.mock('../RenameBatchDrawer', () => ({
+  __esModule: true,
+  default: ({
+    batchId,
+    currentName,
+  }: {
+    batchId: string;
+    currentName: string;
+  }) => (
+    <div data-testid="rename-batch-drawer">
+      {batchId}: {currentName}
+    </div>
+  ),
+}));
+
 jest.mock('@/components/common/DeleteModal', () => ({
   DeleteModal: ({
     open,
@@ -343,6 +358,34 @@ describe('TestRunsGrid', () => {
         expect.objectContaining({ severity: 'error' })
       )
     );
+  });
+
+  it('renames the batch from a batch row, and opens a single run from its own', async () => {
+    const batchRow = {
+      ...makeTestRun('r-batch', 'first run of the batch'),
+      permitted_actions: ['test_run:read', 'test_run:update'],
+      batch: {
+        batch_id: 'b-1',
+        name: 'amber-heron',
+        test_set_tag: null,
+        test_sets: [],
+      },
+    };
+    mockGetTestRuns.mockResolvedValue(
+      makePaginatedResponse([batchRow, makeTestRun('r-single')])
+    );
+    render(<TestRunsGrid />);
+    await screen.findByTestId('row-r-batch');
+
+    const [batchEdit, singleEdit] = screen.getAllByLabelText('Edit');
+    await userEvent.click(batchEdit);
+    expect(screen.getByTestId('rename-batch-drawer')).toHaveTextContent(
+      'b-1: amber-heron'
+    );
+    expect(mockPush).not.toHaveBeenCalledWith('/test-runs/r-batch');
+
+    await userEvent.click(singleEdit);
+    expect(mockPush).toHaveBeenCalledWith('/test-runs/r-single');
   });
 
   it('has a column for the default sort field', async () => {

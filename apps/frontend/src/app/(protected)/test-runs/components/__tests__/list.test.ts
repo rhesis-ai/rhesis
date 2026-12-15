@@ -75,6 +75,7 @@ describe('testRunsList filters', () => {
       buildListFilter(testRunsList, {
         ...empty,
         runKind: 'tests',
+        grouping: 'batch',
         annotations: 'with',
       })
     ).toBeUndefined();
@@ -129,6 +130,19 @@ describe('testRunsList extraParams', () => {
       filters: { ...empty, annotations: 'without' },
     });
     expect(params2.has_annotations).toBe(false);
+  });
+
+  it('maps the Batches filter to in_batch, and sends nothing for all', () => {
+    const params = (grouping: string) =>
+      listParams(testRunsList, {
+        page: 1,
+        pageSize: 50,
+        sort: testRunsList.defaultSort,
+        filters: { ...empty, grouping },
+      });
+    expect(params('batch').in_batch).toBe(true);
+    expect(params('single').in_batch).toBe(false);
+    expect(params('all')).not.toHaveProperty('in_batch');
   });
 
   it('omits has_experiment/has_annotations entirely when unset', () => {

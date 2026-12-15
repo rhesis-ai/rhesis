@@ -68,7 +68,8 @@ export interface TestRunDetail extends TestRun {
   usage?: TestRunUsage;
   /**
    * Set on a list row standing in for a whole batch (`group_batches`). The row is the
-   * batch's first run; `stats` and `usage` are then summed over the batch.
+   * batch's first run; `stats`, `usage` and `counts` are then summed over the batch, and
+   * `tags` are every run's labels, each once.
    */
   batch?: TestRunBatchSummary;
 }
