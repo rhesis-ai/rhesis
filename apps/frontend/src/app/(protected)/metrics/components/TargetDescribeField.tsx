@@ -27,6 +27,7 @@ import {
   PRIMARY_ON_GREY,
   TARGET_BUTTON_SX,
 } from '@/app/(protected)/metrics/components/target-button-sx';
+import { isImeComposing } from '@/utils/keyboard';
 
 /** The longest description the API reads; the backend's `TARGET_DESCRIPTION_MAX_LENGTH`. */
 export const TARGET_DESCRIPTION_MAX_LENGTH = 1000;
@@ -280,7 +281,7 @@ export default function TargetDescribeField({
             if (
               event.key === 'Enter' &&
               !event.shiftKey &&
-              !event.nativeEvent.isComposing
+              !isImeComposing(event)
             ) {
               event.preventDefault();
               generate();

@@ -62,6 +62,7 @@ import {
   ENDPOINT_AUTH_TYPES,
   type EndpointAuthType,
 } from '@/constants/endpoint-auth';
+import { isImeComposing } from '@/utils/keyboard';
 import {
   EMPTY_CLIENT_CREDENTIALS,
   authPayload,
@@ -627,7 +628,7 @@ const EndpointForm = forwardRef<EndpointFormHandle, EndpointFormProps>(
       if (
         e.key !== 'Enter' ||
         e.shiftKey ||
-        e.nativeEvent.isComposing ||
+        isImeComposing(e) ||
         target.tagName !== 'INPUT' ||
         // React bubbles through portals; ignore the auto-configure drawer's fields.
         !e.currentTarget.contains(target) ||

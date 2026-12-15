@@ -40,6 +40,7 @@ import { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import { stringifyMessageContent } from '@/utils/message-content';
 import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+import { isImeComposing } from '@/utils/keyboard';
 
 interface PlaygroundChatProps {
   /** The endpoint ID to chat with */
@@ -267,7 +268,7 @@ export default function PlaygroundChat({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
       e.preventDefault();
       handleSend();
     }
