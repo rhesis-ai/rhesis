@@ -190,11 +190,12 @@ def read_test_runs(
         "created_at",
         description=(
             "Field to sort by. Any TestRun column, the comments_count/tasks_count/"
-            "tags_count activity counts, endpoint.name, test_set.name, status, "
-            "test_set_type, user.name, or one of "
+            "tags_count/annotated_tests_count activity counts, endpoint.name, "
+            "test_set.name, status, test_set_type, user.name, total_tests, or one of "
             "the usage totals aggregated from the run's traces: total_tokens, "
             "total_input_tokens, total_output_tokens, total_cost_usd, "
-            "total_input_cost_usd, total_output_cost_usd, model."
+            "total_input_cost_usd, total_output_cost_usd, model. With group_batches, "
+            "batch rows sort by their batch's figure, and total_tests is also accepted."
         ),
     ),
     sort_order: str = "desc",

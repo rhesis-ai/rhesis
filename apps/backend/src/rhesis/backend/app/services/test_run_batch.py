@@ -17,6 +17,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.test_configuration import get_test_configuration
+from rhesis.backend.app.models.entity_counts import attach_counts
 from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.schemas.test_run_batch import (
     MAX_BATCH_RUNS,
@@ -484,10 +485,14 @@ def list_batches(
     return _summaries(db, rows, organization_id)[0]
 
 
-def _summed_stats(runs: Iterable[models.TestRun], stats: dict) -> Dict[str, int]:
-    summed = {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
+_STAT_KEYS = ("total", "passed", "failed", "errors", "cancelled")
+
+
+def _summed(runs: Iterable[models.TestRun], per_run: dict, keys: Sequence[str]) -> Dict[str, int]:
+    """*keys* of each run's figures in *per_run*, added up over *runs*."""
+    summed = dict.fromkeys(keys, 0)
     for run in runs:
-        for key, value in (stats.get(str(run.id)) or {}).items():
+        for key, value in (per_run.get(str(run.id)) or {}).items():
             if key in summed:
                 summed[key] += value or 0
     return summed
@@ -525,6 +530,8 @@ def batch_list_page(
     The stats and usage rollups run once, over the page's own runs and every run in
     its batches together, rather than once for the page and again for the batches.
     """
+    from rhesis.backend.app.crud.annotation import get_annotation_statistics_for_runs
+
     leaders = {
         (run.attributes or {}).get("batch_id"): run
         for run in runs
@@ -537,56 +544,39 @@ def batch_list_page(
         organization_id,
         also_run_ids=singles,
     )
-    member_ids = [run.id for members in by_batch.values() for run in members]
-    activity = _batch_activity(db, member_ids)
+    members_all = [run for members in by_batch.values() for run in members]
+    attach_counts(db, members_all)
+    annotations = get_annotation_statistics_for_runs(db, [run.id for run in members_all])
     batch_rows = {}
     for summary in summaries:
         members = by_batch[summary["batch_id"]]
         batch_rows[str(leaders[summary["batch_id"]].id)] = {
             "batch": TestRunBatchSummary.model_validate(summary).model_dump(mode="json"),
-            "stats": _summed_stats(members, stats),
+            "stats": _summed(members, stats, _STAT_KEYS),
             "usage": _summed_usage(members, usage),
-            "counts": _summed_counts(members, activity),
-            "tags": _merged_tags(members, activity.tags),
+            "counts": _summed(members, _activity(members, annotations), _COUNT_KEYS),
+            "tags": _merged_tags(members),
         }
     return BatchListPage(batch_rows, stats, usage)
-
-
-class _Activity(NamedTuple):
-    counts: Dict[str, Dict[str, int]]
-    annotations: Dict[str, Dict[str, int]]
-    tags: Dict[str, list]
-
-
-def _batch_activity(db: Session, run_ids: Sequence[uuid.UUID]) -> _Activity:
-    from rhesis.backend.app.crud.annotation import get_annotation_statistics_for_runs
-
-    return _Activity(
-        test_run_crud.activity_counts_for_runs(db, run_ids),
-        get_annotation_statistics_for_runs(db, list(run_ids)),
-        test_run_crud.tags_for_runs(db, run_ids),
-    )
 
 
 _COUNT_KEYS = ("comments", "tasks", "annotated_tests", "corrected_tests")
 
 
-def _summed_counts(runs: Iterable[models.TestRun], activity: _Activity) -> Dict[str, int]:
-    summed = dict.fromkeys(_COUNT_KEYS, 0)
-    for run in runs:
-        run_id = str(run.id)
-        for source in (activity.counts, activity.annotations):
-            for key, value in (source.get(run_id) or {}).items():
-                if key in summed:
-                    summed[key] += value or 0
-    return summed
+def _activity(runs: Iterable[models.TestRun], annotations: dict) -> Dict[str, dict]:
+    """Each run's comment, task and annotation counts, keyed by run id."""
+    return {
+        str(run.id): {"comments": run.comments_count, "tasks": run.tasks_count}
+        | (annotations.get(str(run.id)) or {})
+        for run in runs
+    }
 
 
-def _merged_tags(runs: Iterable[models.TestRun], tags: Dict[str, list]) -> List[Dict[str, Any]]:
+def _merged_tags(runs: Iterable[models.TestRun]) -> List[Dict[str, Any]]:
     """Every run's labels, each once: a batch's labels go on all of its runs."""
     found: Dict[Any, Dict[str, Any]] = {}
     for run in runs:
-        for tag in tags.get(str(run.id), []):
+        for tag in run.tags:
             found.setdefault(tag.id, TagRead.model_validate(tag).model_dump(mode="json"))
     return list(found.values())
 

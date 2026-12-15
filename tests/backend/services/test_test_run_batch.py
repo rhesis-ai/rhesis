@@ -771,6 +771,14 @@ def test_the_list_can_show_only_batches_or_only_single_runs(
     assert single_total == 1
     assert [row["name"] for row in singles] == ["lone-run"]
 
+    # Without grouping, the filter still keeps only the runs of a batch.
+    response = authenticated_client.get("/test_runs/", params={"in_batch": "true"})
+    assert response.status_code == 200, response.text
+    assert sorted(row["name"] for row in response.json()) == [
+        r.name for r in _runs_of(test_db, batch_id)
+    ]
+    assert int(response.headers["X-Total-Count"]) == 2
+
 
 def _sorted_names(client, sort_by, sort_order="desc"):
     rows, _ = _grouped(client, sort_by=sort_by, sort_order=sort_order)
@@ -870,6 +878,8 @@ def test_a_batch_row_sorts_by_its_name(
     test_db.commit()
 
     assert _sorted_names(authenticated_client, "name", "asc") == ["aardvark", "middle", "zebra"]
+    # The direction is read case-insensitively, as the generic sort reads it.
+    assert _sorted_names(authenticated_client, "name", "DESC") == ["zebra", "middle", "aardvark"]
 
 
 # What a runs-list page reads; auth and savepoints vary with what the worker has cached.

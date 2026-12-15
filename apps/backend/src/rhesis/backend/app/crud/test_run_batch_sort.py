@@ -1,18 +1,12 @@
-"""Sorting the runs list when each batch is one row.
-
-A batch row shows figures summed over its runs, so it has to sort by those sums too,
-not by the run standing in for it. Each sort value is a ``CASE``: a run outside a batch
-keeps its own figure, and a batch row takes its batch's. The batch figure is looked up
-through the partial index on ``attributes->>'batch_id'``, so its cost grows with the
-batch rows being sorted, not with the organization's runs.
-"""
+"""Sorting the runs list when each batch is one row: a batch row sorts by its batch's
+figure, a run outside a batch by its own."""
 
 from __future__ import annotations
 
 from typing import Callable
 from uuid import UUID
 
-from sqlalchemy import Integer, String, asc, case, cast, column, desc, distinct, func, select, true
+from sqlalchemy import Integer, asc, case, cast, column, desc, distinct, func, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Query, aliased
 
@@ -133,7 +127,7 @@ def _batch_figure(sort_by: str, organization_id: str | None):
 
 
 def _ordered(value, sort_order: str):
-    return desc(value) if sort_order == "desc" else asc(value)
+    return desc(value) if sort_order.lower() == "desc" else asc(value)
 
 
 def apply_batch_sort(
@@ -147,7 +141,7 @@ def apply_batch_sort(
         # What the row is called: the batch's name, else its set tag, else the run's name.
         value = func.coalesce(
             func.nullif(run.attributes["batch_name"].astext, ""),
-            func.nullif(cast(run.attributes["batch_set_tag"].astext, String), ""),
+            func.nullif(run.attributes["batch_set_tag"].astext, ""),
             run.name,
         )
         return query.order_by(_ordered(value, sort_order), run.id)

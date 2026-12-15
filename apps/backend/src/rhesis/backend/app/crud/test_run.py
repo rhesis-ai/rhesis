@@ -24,7 +24,7 @@ from sqlalchemy import Integer, String, cast, column, func, literal_column, or_,
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import AISpanAttributes
@@ -300,6 +300,11 @@ def in_batch_filter(in_batch: bool | None):
     return _filter
 
 
+def _list_rows(selection, endpoint_id, in_batch, grouping):
+    """The list's own filters, applied in order, with batch grouping last."""
+    return lambda q: grouping(in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q))))
+
+
 def _narrows_list(*filters) -> bool:
     return any(f not in (None, "") for f in filters)
 
@@ -429,9 +434,7 @@ def get_test_runs(
         ),
     )
 
-    def rows(q):
-        return grouping(in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q))))
-
+    rows = _list_rows(selection, endpoint_id, in_batch, grouping)
     extra_filter = rows
     if group_batches and sort_by in BATCH_SORT_FIELDS:
         # A batch row sorts by its batch's figure, which the generic sort can't see.
@@ -495,9 +498,7 @@ def count_test_runs(
         filter,
         organization_id,
         user_id,
-        extra_filter=lambda q: grouping(
-            in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q)))
-        ),
+        extra_filter=_list_rows(selection, endpoint_id, in_batch, grouping),
     )
 
 
@@ -1153,6 +1154,7 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
             joinedload(models.TestRun.test_configuration)
             .joinedload(models.TestConfiguration.endpoint)
             .load_only(models.Endpoint.id, models.Endpoint.name),
+            selectinload(models.TestRun._tags_relationship).joinedload(models.TaggedItem.tag),
         )
         .filter(_batch_key().in_(list(batch_ids)), models.TestRun.deleted_at.is_(None))
         .order_by(
@@ -1161,48 +1163,3 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
         )
         .all()
     )
-
-
-_RUN_ENTITY = "TestRun"
-
-
-def activity_counts_for_runs(db: Session, run_ids: Sequence) -> Dict[str, Dict[str, int]]:
-    """Comments and tasks on each run, keyed by run id; a run with none is left out."""
-    counts: Dict[str, Dict[str, int]] = {}
-    if not run_ids:
-        return counts
-    for key, model in (("comments", models.Comment), ("tasks", models.Task)):
-        rows = (
-            db.query(model.entity_id, func.count(model.id))
-            .filter(
-                model.entity_type == _RUN_ENTITY,
-                model.entity_id.in_(list(run_ids)),
-                model.deleted_at.is_(None),
-            )
-            .group_by(model.entity_id)
-            .all()
-        )
-        for run_id, count in rows:
-            counts.setdefault(str(run_id), {})[key] = count
-    return counts
-
-
-def tags_for_runs(db: Session, run_ids: Sequence) -> Dict[str, List[models.Tag]]:
-    """The tags on each run, keyed by run id, in the order they were added."""
-    if not run_ids:
-        return {}
-    rows = (
-        db.query(models.TaggedItem.entity_id, models.Tag)
-        .join(models.Tag, models.Tag.id == models.TaggedItem.tag_id)
-        .filter(
-            models.TaggedItem.entity_type == _RUN_ENTITY,
-            models.TaggedItem.entity_id.in_(list(run_ids)),
-            models.TaggedItem.deleted_at.is_(None),
-        )
-        .order_by(models.TaggedItem.created_at)
-        .all()
-    )
-    tags: Dict[str, List[models.Tag]] = {}
-    for run_id, tag in rows:
-        tags.setdefault(str(run_id), []).append(tag)
-    return tags
