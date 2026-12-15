@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
 
 from rhesis.sdk import ProbeContext, ProbePhase, probe
 from rhesis.sdk.connector import manager as manager_module
@@ -10,7 +11,6 @@ from rhesis.sdk.connector.executor import TestExecutor
 from rhesis.sdk.connector.manager import ConnectorManager
 from rhesis.sdk.connector.outbox import run_id_of
 from rhesis.sdk.connector.schemas import ProbeResultMessage, ResultAckMessage
-from rhesis.sdk.probes import MAX_STATE_BYTES
 
 CONTEXT = ProbeContext("run-1", "test-1", 2, ProbePhase.AFTER)
 
@@ -102,7 +102,7 @@ class TestExecutor_:
 
     @pytest.mark.asyncio
     async def test_an_oversize_state_names_the_limit(self):
-        big = {"x": "y" * (MAX_STATE_BYTES + 1)}
+        big = {"x": "y" * (MAX_PROBE_STATE_BYTES + 1)}
         result = await TestExecutor().execute_probe(lambda ctx: big, "p", CONTEXT, True)
         assert result["status"] == "error" and "256 KB limit" in result["error"]
 

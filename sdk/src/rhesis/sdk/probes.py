@@ -5,9 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-#: A probe's state is a JSON object of at most this size, as UTF-8 JSON.
-MAX_STATE_BYTES = 256 * 1024
-
 
 class ProbePhase(str, Enum):
     BEFORE = "before"

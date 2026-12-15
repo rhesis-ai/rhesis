@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from rhesis.sdk import code_state
-from rhesis.sdk.code_state import MAX_DIRTY_FILES, normalise_remote, read_code_state
+from rhesis.sdk.code_state import MAX_DIRTY_FILES, read_code_state
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
@@ -139,17 +139,3 @@ def test_cached_for_two_seconds(repo, monkeypatch):
 def test_cache_hands_out_copies(repo):
     read_code_state(repo)["dirty_files"].append({"path": "x"})
     assert read_code_state(repo)["dirty_files"] == []
-
-
-@pytest.mark.parametrize(
-    "remote,key",
-    [
-        ("git@github.com:Acme/Agent.git", "github.com/Acme/Agent"),
-        ("ssh://git@GitHub.com:22/acme/agent/", "github.com/acme/agent"),
-        ("https://token@gitlab.example.com/a/b.git", "gitlab.example.com/a/b"),
-        ("", None),
-        ("not a remote", None),
-    ],
-)
-def test_normalise_remote(remote, key):
-    assert normalise_remote(remote) == key

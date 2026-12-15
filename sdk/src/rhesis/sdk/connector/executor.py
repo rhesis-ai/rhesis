@@ -10,10 +10,10 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
 from rhesis.sdk.connector.schemas import TestStatus
 from rhesis.sdk.connector.serializer import TypeSerializer
 from rhesis.sdk.decorators.direct_call import connector_call
-from rhesis.sdk.probes import MAX_STATE_BYTES
 from rhesis.sdk.telemetry.tracer import pop_result_trace_id
 from rhesis.telemetry.constants import ConversationContext as ConvContextConstants
 from rhesis.telemetry.constants import TestExecutionContext as TestContextConstants
@@ -53,10 +53,10 @@ def _probe_state(state: Any) -> dict[str, Any]:
     if not isinstance(state, dict):
         raise TypeError(f"a probe must return a dict (a JSON object), got {type(state).__name__}")
     text = json.dumps(state, default=str)
-    if len(text.encode()) > MAX_STATE_BYTES:
+    if len(text.encode()) > MAX_PROBE_STATE_BYTES:
         raise ValueError(
             f"the state is {len(text.encode()) // 1024} KB, over the "
-            f"{MAX_STATE_BYTES // 1024} KB limit; read only this test's rows by ctx.tag"
+            f"{MAX_PROBE_STATE_BYTES // 1024} KB limit; read only this test's rows by ctx.tag"
         )
     return json.loads(text)
 

@@ -9,22 +9,20 @@ from __future__ import annotations
 import copy
 import hashlib
 import os
-import re
 import subprocess
 import threading
 import time
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlsplit
+
+from rhesis.dev_cycle import normalise_remote
 
 REPO_ROOT_ENV = "RHESIS_REPO_ROOT"
 MAX_DIRTY_FILES = 200
 CACHE_SECONDS = 2.0
 _GIT_TIMEOUT_S = 10
 _DEFAULT_BRANCH_REFS = ("refs/remotes/origin/HEAD", "origin/main", "origin/master")
-# git@host:org/repo, with no scheme.
-_SCP_LIKE = re.compile(r"^(?:[^@/]+@)?(?P<host>[^:/]+):(?P<path>.+)$")
 
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
@@ -54,27 +52,6 @@ def empty_state(error: Optional[str] = None) -> dict[str, Any]:
         "on_main": None,
         "error": error,
     }
-
-
-def normalise_remote(remote_url: Optional[str]) -> Optional[str]:
-    """``host/org/repo`` for a git remote, without credentials; matches the backend's key."""
-    url = (remote_url or "").strip()
-    if not url:
-        return None
-    if "://" in url:
-        parts = urlsplit(url)
-        host, path = parts.hostname, parts.path
-    else:
-        match = _SCP_LIKE.match(url)
-        if match is None:
-            return None
-        host, path = match.group("host"), match.group("path")
-    path = path.strip("/")
-    if path.endswith(".git"):
-        path = path[: -len(".git")].rstrip("/")
-    if not host or not path:
-        return None
-    return f"{host.lower()}/{path}"
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:

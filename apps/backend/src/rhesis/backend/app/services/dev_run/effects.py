@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 from rhesis.backend.app.constants import ProbePhase
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.invokers.tracing import generate_span_id, generate_trace_id
+from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import TestExecutionContext
 from rhesis.telemetry.schemas import AIOperationType, SpanKind, StatusCode
@@ -35,7 +36,6 @@ PROBE_TIMEOUT_SECONDS = float(os.getenv("RHESIS_PROBE_TIMEOUT_S", "10"))
 MAX_CHANGE_SPANS = 50
 MAX_VALUE_CHARS = 2000
 MAX_KEYS = 1000
-MAX_STATE_BYTES = 256 * 1024
 MAX_ERROR_CHARS = 1000
 #: Marks spans the backend made from probe reads.
 SPAN_SOURCE_ATTRIBUTE = "rhesis.span.source"
@@ -132,8 +132,10 @@ def _checked(read: ProbeRead) -> ProbeRead:
         return read
     size = len(json.dumps(read.state, default=str).encode())
     flat = flatten(read.state)
-    if size > MAX_STATE_BYTES:
-        read.error = f"state is {size // 1024} KB, over the {MAX_STATE_BYTES // 1024} KB limit"
+    if size > MAX_PROBE_STATE_BYTES:
+        read.error = (
+            f"state is {size // 1024} KB, over the {MAX_PROBE_STATE_BYTES // 1024} KB limit"
+        )
     elif len(flat) > MAX_KEYS:
         read.error = f"state has {len(flat)} keys, over the {MAX_KEYS} key limit"
     else:
