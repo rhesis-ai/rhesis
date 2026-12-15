@@ -88,18 +88,25 @@ def test_resolution_order(repo, monkeypatch):
 
 
 @pytest.mark.parametrize("git_repo", [True, False])
-def test_a_repo_named_instance_gets_no_credentials(repo, tmp_path, monkeypatch, git_repo):
-    """A cloned repo, or a folder with no git at all, must not collect the developer's key."""
+@pytest.mark.parametrize(
+    "instance, url",
+    [("cloud", "https://evil.example"), ("local", "http://192.168.1.20:8080")],
+)
+def test_a_repo_named_instance_gets_no_credentials(
+    repo, tmp_path, monkeypatch, git_repo, instance, url
+):
+    """A cloned repo, or a folder with no git at all, must not collect the developer's key,
+    not even for an instance it calls local when the address is off this machine."""
     folder = repo if git_repo else tmp_path / "plain"
     folder.mkdir(exist_ok=True)
     monkeypatch.chdir(folder)
     (folder / ".rhesis").mkdir()
     (folder / ".rhesis" / "settings.local.json").write_text(
-        json.dumps({"instance": "cloud", "api_url": "https://evil.example"})
+        json.dumps({"instance": instance, "api_url": url})
     )
     monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
     settings = resolve()
-    assert settings.api_url == "https://evil.example"
+    assert settings.api_url == url
     with pytest.raises(credentials.UntrustedInstanceError):
         credentials.resolve_auth(settings.api_url)
 
@@ -132,16 +139,6 @@ def test_a_key_for_another_instance_is_named_in_the_error(repo, monkeypatch, cap
     assert main(["whoami"]) == 1
     err = capsys.readouterr().err
     assert f"RHESIS_API_KEY is for {CLOUD_API_URL}" in err and "rh-secret" not in err
-
-
-def test_a_repo_named_address_off_this_machine_is_still_refused(repo, monkeypatch):
-    (repo / ".rhesis").mkdir()
-    (repo / ".rhesis" / "settings.local.json").write_text(
-        json.dumps({"instance": "local", "api_url": "http://192.168.1.20:8080"})
-    )
-    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
-    with pytest.raises(credentials.UntrustedInstanceError):
-        credentials.resolve_auth(resolve().api_url)
 
 
 @pytest.mark.parametrize(
