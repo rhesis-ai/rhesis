@@ -26,9 +26,7 @@ import {
   type ActivityPresenceFilters,
 } from '@/components/common/presence-filter';
 
-export type RunKindFilter = 'all' | 'tests' | 'experiments';
-/** Runs started as part of a batch, or on their own. */
-export type GroupingFilter = 'all' | 'single' | 'batch';
+export type RunKindFilter = 'all' | 'tests' | 'experiments' | 'batches';
 export type SourceFilter = 'all' | ScheduleTrigger;
 
 export interface TestRunFilters {
@@ -40,10 +38,8 @@ export interface TestRunFilters {
   executor: string;
   /** tags contains */
   tag: string;
-  /** surfaced as `has_experiment` via `extraParams`, see list.ts */
+  /** surfaced as `has_experiment` or `in_batch` via `extraParams`, see list.ts */
   runKind: RunKindFilter;
-  /** surfaced as `in_batch` via `extraParams`, see list.ts */
-  grouping: GroupingFilter;
   /** surfaced as `trigger` via `extraParams`, see list.ts */
   source: SourceFilter;
   tags: ActivityPresenceFilters['tags'];
@@ -58,7 +54,6 @@ export const EMPTY_TEST_RUN_FILTERS: TestRunFilters = {
   executor: '',
   tag: '',
   runKind: 'all',
-  grouping: 'all',
   source: 'all',
   tags: 'all',
   annotations: 'all',
@@ -73,7 +68,6 @@ export function hasActiveTestRunFilters(f: TestRunFilters): boolean {
     f.executor !== '' ||
     f.tag !== '' ||
     f.runKind !== 'all' ||
-    f.grouping !== 'all' ||
     f.source !== 'all' ||
     hasActivePresenceFilters(f)
   );
@@ -86,7 +80,6 @@ export function countActiveTestRunFilters(f: TestRunFilters): number {
     (f.executor !== '' ? 1 : 0) +
     (f.tag !== '' ? 1 : 0) +
     (f.runKind !== 'all' ? 1 : 0) +
-    (f.grouping !== 'all' ? 1 : 0) +
     (f.source !== 'all' ? 1 : 0) +
     countActivePresenceFilters(f)
   );
@@ -95,11 +88,7 @@ export function countActiveTestRunFilters(f: TestRunFilters): number {
 const RUN_KIND_OPTIONS: { label: string; value: RunKindFilter }[] = [
   { label: 'Tests', value: 'tests' },
   { label: 'Experiments', value: 'experiments' },
-];
-
-const GROUPING_OPTIONS: { label: string; value: GroupingFilter }[] = [
-  { label: 'Single runs', value: 'single' },
-  { label: 'Batches', value: 'batch' },
+  { label: 'Batches', value: 'batches' },
 ];
 
 const SOURCE_OPTIONS: { label: string; value: ScheduleTrigger }[] = [
@@ -221,27 +210,6 @@ export default function TestRunFilterDrawer({
                 }))
               }
               sx={filterChipSx(draft.runKind === opt.value)}
-            >
-              {opt.label}
-            </Box>
-          ))}
-        </Box>
-      </FilterSection>
-
-      <FilterSection title="Batches">
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {GROUPING_OPTIONS.map(opt => (
-            <Box
-              key={opt.value}
-              component="button"
-              type="button"
-              onClick={() =>
-                setDraft(prev => ({
-                  ...prev,
-                  grouping: prev.grouping === opt.value ? 'all' : opt.value,
-                }))
-              }
-              sx={filterChipSx(draft.grouping === opt.value)}
             >
               {opt.label}
             </Box>

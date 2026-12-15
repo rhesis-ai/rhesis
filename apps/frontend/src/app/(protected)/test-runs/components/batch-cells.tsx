@@ -1,10 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import GridBadge from '@/components/common/GridBadge';
 import type {
   BatchExperimentRef,
   TestRunBatchSummary,
@@ -16,35 +16,49 @@ export const compactChipSx = {
   '& .MuiChip-label': { px: 0.75 },
 } as const;
 
-/** What a batch's sets have in common as a type, "Mixed" when they differ. */
-export const MIXED_TYPE_LABEL = 'Mixed';
-
 export function batchSetNames(batch: TestRunBatchSummary): string[] {
   return batch.test_sets.map(set => set.name ?? '').filter(Boolean);
 }
 
-export function batchSetType(batch: TestRunBatchSummary): string | null {
-  const types = new Set(batch.test_sets.map(set => set.type).filter(Boolean));
-  if (types.size === 0) return null;
-  return types.size === 1 ? String([...types][0]) : MIXED_TYPE_LABEL;
+/** The types of a batch's sets, each once, in run order. */
+export function batchSetTypes(batch: TestRunBatchSummary): string[] {
+  const types = batch.test_sets.map(set => set.type ?? '').filter(Boolean);
+  return [...new Set(types)];
 }
 
 export function experimentLabel(experiment: BatchExperimentRef): string {
   return [experiment.name, experiment.version].filter(Boolean).join(' ');
 }
 
-/** One name, then "+N"; every name, and the tag that picked them, on hover. */
+/** The first item, then "+N"; every item, under an optional heading, on hover. */
 function FirstAndMore({
-  first,
-  rest,
-  title,
+  items,
+  heading,
+  badge = false,
 }: {
-  first: string;
-  rest: number;
-  title: ReactNode;
+  items: string[];
+  heading?: string;
+  /** Show the first item as a badge, as the Type column does. */
+  badge?: boolean;
 }) {
+  if (items.length === 0) return null;
   return (
-    <Tooltip title={title}>
+    <Tooltip
+      title={
+        <Box>
+          {heading && (
+            <Typography variant="caption" component="div" sx={{ mb: 0.5 }}>
+              {heading}
+            </Typography>
+          )}
+          {items.map(item => (
+            <Typography key={item} variant="caption" component="div">
+              {item}
+            </Typography>
+          ))}
+        </Box>
+      }
+    >
       <Box
         sx={{
           display: 'flex',
@@ -54,12 +68,16 @@ function FirstAndMore({
           minWidth: 0,
         }}
       >
-        <Typography variant="body2" noWrap>
-          {first}
-        </Typography>
-        {rest > 0 && (
+        {badge ? (
+          <GridBadge label={items[0]} />
+        ) : (
+          <Typography variant="body2" noWrap>
+            {items[0]}
+          </Typography>
+        )}
+        {items.length > 1 && (
           <Chip
-            label={`+${rest}`}
+            label={`+${items.length - 1}`}
             size="small"
             variant="outlined"
             sx={{ ...compactChipSx, flexShrink: 0 }}
@@ -70,37 +88,12 @@ function FirstAndMore({
   );
 }
 
-function Lines({ heading, lines }: { heading?: string; lines: string[] }) {
-  return (
-    <Box>
-      {heading && (
-        <Typography variant="caption" component="div" sx={{ mb: 0.5 }}>
-          {heading}
-        </Typography>
-      )}
-      {lines.map(line => (
-        <Typography key={line} variant="caption" component="div">
-          {line}
-        </Typography>
-      ))}
-    </Box>
-  );
-}
-
 export function BatchTestSetsCell({ batch }: { batch: TestRunBatchSummary }) {
-  const names = batchSetNames(batch);
-  if (names.length === 0) return null;
   return (
     <FirstAndMore
-      first={names[0]}
-      rest={names.length - 1}
-      title={
-        <Lines
-          heading={
-            batch.test_set_tag ? `Sets tagged ${batch.test_set_tag}` : undefined
-          }
-          lines={names}
-        />
+      items={batchSetNames(batch)}
+      heading={
+        batch.test_set_tag ? `Sets tagged ${batch.test_set_tag}` : undefined
       }
     />
   );
@@ -111,13 +104,11 @@ export function BatchExperimentsCell({
 }: {
   batch: TestRunBatchSummary;
 }) {
-  const labels = (batch.experiments ?? []).map(experimentLabel);
-  if (labels.length === 0) return null;
   return (
-    <FirstAndMore
-      first={labels[0]}
-      rest={labels.length - 1}
-      title={<Lines lines={labels} />}
-    />
+    <FirstAndMore items={(batch.experiments ?? []).map(experimentLabel)} />
   );
+}
+
+export function BatchTypesCell({ batch }: { batch: TestRunBatchSummary }) {
+  return <FirstAndMore items={batchSetTypes(batch)} badge />;
 }

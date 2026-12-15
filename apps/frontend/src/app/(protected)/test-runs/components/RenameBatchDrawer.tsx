@@ -5,7 +5,7 @@ import { TextField } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { testRunKeys } from '@/constants/query-keys';
+import { testRunBatchKeys, testRunKeys } from '@/constants/query-keys';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
 
@@ -37,8 +37,9 @@ export default function RenameBatchDrawer({
       new ApiClientFactory().getTestRunsClient().renameBatch(batchId, name),
     onSuccess: renamed => {
       onRenamed?.(renamed);
-      // The runs list shows the name too.
+      // The runs list and the batch's page both show the name.
       void queryClient.invalidateQueries({ queryKey: testRunKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: testRunBatchKeys.all() });
       notifications.show('Batch renamed', { severity: 'success' });
       onClose();
     },

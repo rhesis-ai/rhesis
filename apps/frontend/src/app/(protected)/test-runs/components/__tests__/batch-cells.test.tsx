@@ -6,8 +6,8 @@ import type { TestRunBatchSummary } from '@/utils/api-client/interfaces/test-run
 import {
   BatchExperimentsCell,
   BatchTestSetsCell,
-  MIXED_TYPE_LABEL,
-  batchSetType,
+  BatchTypesCell,
+  batchSetTypes,
 } from '../batch-cells';
 
 const batch = (
@@ -60,21 +60,40 @@ describe('batch cells', () => {
     expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
   });
 
-  it('names the type the sets share, Mixed when they differ, nothing when unknown', () => {
-    expect(batchSetType(batch())).toBe('Single-Turn');
+  it('lists each type the sets have once, and nothing when unknown', () => {
+    expect(batchSetTypes(batch())).toEqual(['Single-Turn']);
     expect(
-      batchSetType(
+      batchSetTypes(
         batch({
           test_sets: [
             { id: 's1', name: 'a', type: 'Single-Turn' },
             { id: 's2', name: 'b', type: 'Multi-Turn' },
+            { id: 's3', name: 'c', type: 'Single-Turn' },
           ],
         })
       )
-    ).toBe(MIXED_TYPE_LABEL);
+    ).toEqual(['Single-Turn', 'Multi-Turn']);
     expect(
-      batchSetType(batch({ test_sets: [{ id: 's1', name: 'a', type: null }] }))
-    ).toBeNull();
+      batchSetTypes(batch({ test_sets: [{ id: 's1', name: 'a', type: null }] }))
+    ).toEqual([]);
+  });
+
+  it('shows the first type and how many more, and every type on hover', async () => {
+    render(
+      <BatchTypesCell
+        batch={batch({
+          test_sets: [
+            { id: 's1', name: 'a', type: 'Single-Turn' },
+            { id: 's2', name: 'b', type: 'Multi-Turn' },
+          ],
+        })}
+      />
+    );
+
+    expect(screen.getByText('Single-Turn')).toBeInTheDocument();
+    expect(screen.getByText('+1')).toBeInTheDocument();
+    await userEvent.hover(screen.getByText('Single-Turn'));
+    expect(await screen.findByText('Multi-Turn')).toBeInTheDocument();
   });
 
   it('shows the experiments a batch ran', () => {

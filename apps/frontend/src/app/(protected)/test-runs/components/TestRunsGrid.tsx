@@ -44,8 +44,9 @@ import RenameBatchDrawer from './RenameBatchDrawer';
 import {
   BatchExperimentsCell,
   BatchTestSetsCell,
+  BatchTypesCell,
   batchSetNames,
-  batchSetType,
+  batchSetTypes,
   compactChipSx,
   experimentLabel,
 } from './batch-cells';
@@ -86,7 +87,6 @@ function toFilters(state: EntityGridFilterState<TestRunFilters>) {
     commentsPresence: state.drawer.comments,
     tasksPresence: state.drawer.tasks,
     runKind: state.drawer.runKind,
-    grouping: state.drawer.grouping ?? 'all',
     source: state.drawer.source ?? 'all',
     annotations: state.drawer.annotations ?? 'all',
   };
@@ -195,7 +195,8 @@ export default function TestRunsGrid({
         field: 'test_configuration.test_set.name',
         headerName: 'Test Sets',
         flex: 1.6,
-        minWidth: 100,
+        // Room for a set name beside a batch's "+N".
+        minWidth: 150,
         filterable: true,
         valueGetter: (_, row: TestRunDetail) =>
           row.batch
@@ -267,17 +268,23 @@ export default function TestRunsGrid({
       {
         field: 'test_set_type',
         headerName: 'Type',
-        width: 120,
+        // Room for a badge and a "+1", for a batch whose sets have both types.
+        width: 150,
         flex: 0,
         minWidth: 90,
         filterable: true,
         valueGetter: (_, row: TestRunDetail) =>
-          (row.batch
-            ? batchSetType(row.batch)
-            : row.test_configuration?.test_set?.test_set_type?.type_value) ||
-          '',
-        renderCell: params =>
-          params.value ? <GridBadge label={params.value as string} /> : null,
+          row.batch
+            ? batchSetTypes(row.batch).join(', ')
+            : row.test_configuration?.test_set?.test_set_type?.type_value || '',
+        renderCell: params => {
+          if (params.row.batch) {
+            return <BatchTypesCell batch={params.row.batch} />;
+          }
+          return params.value ? (
+            <GridBadge label={params.value as string} />
+          ) : null;
+        },
       },
       {
         field: 'experiment',
@@ -292,10 +299,11 @@ export default function TestRunsGrid({
               .join(', ');
           }
           if (!row.experiment_id) return '';
-          const name =
-            (row.attributes?.parameter_experiment_name as string) || '';
-          const ver = (row.attributes?.parameter_version as string) || '';
-          return `${name} ${ver}`.trim();
+          return experimentLabel({
+            experiment_id: row.experiment_id,
+            name: row.attributes?.parameter_experiment_name as string,
+            version: row.attributes?.parameter_version as string,
+          });
         },
         renderCell: params => {
           if (params.row.batch) {
@@ -349,7 +357,9 @@ export default function TestRunsGrid({
         sortable: false,
         filterable: false,
         valueGetter: (_, row) => {
-          const info = asVersionInfo(row.attributes?.version_info);
+          const info = row.batch
+            ? null
+            : asVersionInfo(row.attributes?.version_info);
           if (!info) return '';
           return summarizeVersionInfo(info)
             .map(entry => `${entry.key}=${entry.display}`)
@@ -601,7 +611,6 @@ export default function TestRunsGrid({
       }
       highlightSection={NotificationSection.TEST_RUNS}
       editAction={{
-        // On a batch row, editing is renaming the batch.
         onClick: (id: string, row: TestRunDetail) =>
           row.batch ? setRenaming(row.batch) : router.push(`/test-runs/${id}`),
         can: (row: TestRunDetail) =>
