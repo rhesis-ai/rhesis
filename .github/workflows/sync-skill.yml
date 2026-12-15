@@ -3,14 +3,14 @@ name: "[Skill] Sync to rhesis-ai/skills"
 # Publishes skills/rhesis/ to the standalone rhesis-ai/skills repo so users install a small
 # repo instead of cloning this one. The mirror is read-only and rebuilt from scratch each
 # run, so anything committed directly there is discarded.
+#
+# It runs when a platform release is published, not on every merge: the plugin starts
+# `rhesis mcp` from the released SDK and calls the released backend, so a skill from main
+# could need tools users don't have yet.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'skills/rhesis/**'
-      - 'scripts/skill/**'
-      - '.github/workflows/sync-skill.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -22,6 +22,8 @@ permissions:
 
 jobs:
   sync:
+    # Platform releases are tagged vX.Y.Z; component releases (sdk-v..., etc.) are skipped.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - name: Generate a token
