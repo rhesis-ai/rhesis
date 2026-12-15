@@ -31,7 +31,6 @@ from .project_membership import ProjectMembership
 from .prompt import Prompt
 from .prompt_template import PromptTemplate
 from .refresh_token import RefreshToken
-from .run_comparison import RunComparison
 from .report import (
     Report,
     ReportResult,
@@ -39,6 +38,7 @@ from .report import (
     report_test_run_association,
 )
 from .requirement import Requirement, requirement_source_association
+from .run_comparison import RunComparison
 from .saved_target import SavedTarget
 from .source import Source
 
