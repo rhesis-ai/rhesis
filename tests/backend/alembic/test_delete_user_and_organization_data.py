@@ -40,6 +40,9 @@ _OVERRIDES = {
     ("metric_result", "level"): "metric",
     ("dev_session_event", "kind"): "note",
     ("dev_session_item", "role"): "created",
+    ("probe_read", "phase"): "before",
+    ("run_comparison", "baseline_kind"): "merged",
+    ("run_comparison", "verdict"): "better",
 }
 _TYPE_DEFAULTS = {
     "integer": "1",
@@ -296,6 +299,15 @@ def test_deletes_the_org_and_leaves_other_orgs_alone(conn):
     assert _scalar(conn, "SELECT count(*) FROM organization WHERE id = :o", o=doomed["id"]) == 0
     assert _users_left(conn, doomed["owner"], doomed["member"]) == 0
     assert _users_left(conn, other["owner"], other["member"]) == 2
+    # oauth_grant has no organization_id; it goes with its user.
+    assert (
+        _scalar(
+            conn,
+            "SELECT count(*) FROM oauth_grant WHERE user_id = ANY(:ids)",
+            ids=[doomed["owner"], doomed["member"]],
+        )
+        == 0
+    )
     test = conn.execute(
         sa.text("SELECT status_id, owner_id, assignee_id FROM test WHERE id = :t"),
         {"t": other_rows["test"]["id"]},
