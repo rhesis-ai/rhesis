@@ -1,5 +1,5 @@
 -- PROCEDURE: public.delete_user_and_organization_data(text)
--- Installed by migration 926f479a7454; keep the two in sync.
+-- Installed by migration 5c9e2b7d4a13; keep the two in sync.
 -- Run as a role that bypasses row-level security: CALL delete_user_and_organization_data('user@example.com');
 
 CREATE OR REPLACE PROCEDURE public.delete_user_and_organization_data(target_email text)
@@ -12,6 +12,8 @@ DECLARE
     t record;
     fk record;
     deleted bigint;
+    -- Tables whose rows are the user's own (credentials, chats): they never pass to anyone.
+    personal text[] := ARRAY['architect_session', 'subscription', 'token'];
 BEGIN
     SELECT id INTO target_user_id FROM public."user" WHERE email = target_email;
     IF target_user_id IS NULL THEN
@@ -25,7 +27,7 @@ BEGIN
     WHERE id = target_user_id OR organization_id = ANY(org_ids);
 
     -- Each table that loses rows, with the condition picking them ($1 org_ids, $2 user_ids).
-    DROP TABLE IF EXISTS pg_temp.doomed_table, pg_temp.doomed_ref;
+    DROP TABLE IF EXISTS pg_temp.doomed_table, pg_temp.doomed_ref, pg_temp.heir;
     CREATE TEMP TABLE doomed_table ON COMMIT DROP AS
     SELECT c.oid::regclass AS rel, c.relname::text AS name,
            CASE WHEN c.relname IN ('organization', 'user') THEN 'id'
@@ -56,8 +58,33 @@ BEGIN
     WHERE k.contype = 'f' AND k.conparentid = 0
       AND k.confrelid IN (SELECT rel FROM doomed_table);
 
+    -- In an org that stays, what a deleted user made through a NOT NULL key passes to the org's
+    -- owner, or its creator if the owner goes too.
+    CREATE TEMP TABLE heir ON COMMIT DROP AS
+    SELECT id AS organization_id,
+           CASE WHEN owner_id <> ALL(user_ids) THEN owner_id
+                WHEN user_id <> ALL(user_ids) THEN user_id END AS user_id
+    FROM public.organization
+    WHERE id <> ALL(org_ids);
+
+    FOR fk IN
+        SELECT r.src, r.col
+        FROM doomed_ref r
+        JOIN doomed_table tt ON tt.rel = r.target
+        JOIN doomed_table s ON s.rel = r.src
+        WHERE tt.name = 'user' AND r.blocks AND r.single AND NOT r.nullable
+          AND s.key_col = 'organization_id' AND s.name <> ALL(personal)
+    LOOP
+        EXECUTE format(
+            'UPDATE %1$s t SET %2$I = h.user_id FROM pg_temp.heir h'
+            || ' WHERE h.organization_id = t.organization_id AND h.user_id IS NOT NULL'
+            || ' AND t.%2$I = ANY($2)',
+            fk.src, fk.col
+        ) USING org_ids, user_ids;
+    END LOOP;
+
     -- Rows that stay drop their references to rows that go: nullable keys are set to NULL, and
-    -- rows another org holds only through a deleted user (their tokens, links) go with the user.
+    -- the user's personal rows in other orgs (and any row with no heir) go with the user.
     FOR fk IN
         SELECT r.src, r.col, r.target, r.target_col, r.nullable, tt.pred AS target_pred,
                coalesce(s.pred, 'false') AS src_pred
