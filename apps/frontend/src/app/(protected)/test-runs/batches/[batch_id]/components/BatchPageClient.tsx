@@ -28,14 +28,13 @@ import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { RunAgainRequest } from '@/utils/api-client/interfaces/test-run';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
-import { batchHref } from '@/utils/test-run-batch';
+import { batchHref, batchTitle } from '@/utils/test-run-batch';
 import { detailPageTitle } from '@/utils/document-title';
 import BatchConfiguration from './BatchConfiguration';
 import BatchRunsTab from './BatchRunsTab';
 import BatchSummary from './BatchSummary';
 import BatchTitle from './BatchTitle';
 import RunStatusChip from './RunStatusChip';
-import { batchTitle } from '@/utils/test-run-batch';
 import { BATCH_CRUMBS, BATCH_TABS, batchTabIndex } from './tabs';
 
 interface Props {
