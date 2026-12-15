@@ -1,0 +1,127 @@
+/* Users and admin: U1, U2, U4, U5. */
+import path from 'path';
+import { test, core, expect, seed, named, clean, rows, FRONTEND, sleep } from '../fixture';
+import * as h from '../helpers';
+
+
+test('U1 a viewer cannot edit tests or schedules, a member can', core, async ({ sc, browser }) => {
+  const target = await sc.must('POST', '/tests/', { ...h.question(named('U1 role check: where is my parcel?')), project_id: seed.projects.P });
+  const sched = await h.createSchedule(sc, named('U1 schedule'));
+  const allowed = { viewer: false, editor: true };
+  for (const [label, email, role] of [['viewer', 'sc-viewer@local.dev', 'Viewer'], ['editor', 'sc-editor@local.dev', 'Member']] as const) {
+    const userId = await sc.step(`Give ${email} the ${role} role`, () => h.ensureMember(sc, email, role));
+    const { context, page } = await sc.step(`Sign in as the ${label}`, () => h.signInAs(sc, browser, userId, email, label));
+    try {
+      const acts: Record<string, number> = {};
+      const call = async (k: string, m: string, p: string, b?: any) => {
+        const r = await h.apiAs(page, m, p, b);
+        acts[k] = r.status;
+        return r;
+      };
+      await call('read_test', 'GET', `/tests/${target.id}`);
+      await call('edit_test', 'PUT', `/tests/${target.id}`, { test_metadata: { edited_by: label } });
+      const created = await call('create_test', 'POST', '/tests/', { ...h.question(named(`U1 created by ${label}`)), project_id: seed.projects.P });
+      if (created.status < 300 && created.body?.id) await sc.api('DELETE', `/tests/${created.body.id}`);
+      await call('read_schedule', 'GET', `/test_run_schedules/${sched.id}`);
+      await call('edit_schedule', 'PATCH', `/test_run_schedules/${sched.id}`, { name: named(`U1 schedule renamed by ${label}`) });
+      await call('pause_schedule', 'POST', `/test_run_schedules/${sched.id}/pause`);
+      await call('resume_schedule', 'POST', `/test_run_schedules/${sched.id}/resume`);
+      const ns = await call('create_schedule', 'POST', '/test_run_schedules/', {
+        test_set_id: seed.UT1.set, endpoint_id: seed.endpoints.E1, schedule: { name: named(`U1 by ${label}`), cron: '0 5 * * *', timezone: 'UTC' },
+      });
+      const nsId = Array.isArray(ns.body) ? ns.body[0]?.id : ns.body?.id;
+      if (nsId) await sc.api('DELETE', `/test_run_schedules/${nsId}`);
+      sc.fact(`${label}.api`, acts);
+      const can = allowed[label];
+      for (const [k, status] of Object.entries(acts)) {
+        const want = k.startsWith('read') || can ? 200 : 403;
+        expect.soft(status, `${label} ${k}`).toBe(want);
+      }
+      await sc.check(`${label}: test page affordances`, async () => {
+        sc.fact(`${label}.test_page_buttons`, await h.testPageAffordances(page, target.id));
+        await page.screenshot({ path: path.join(sc.dir, `${label}-test-page.png`) });
+      });
+    } finally {
+      await context.close();
+    }
+  }
+  await sc.api('DELETE', `/test_run_schedules/${sched.id}`);
+  await sc.api('DELETE', `/tests/${target.id}`);
+});
+
+test('U2 the audit log shows test, set, schedule and run changes', core, async ({ sc }) => {
+  const t = await sc.must('POST', '/tests/', { ...h.question(named('U2 audited test')), project_id: seed.projects.P });
+  await sc.must('PUT', `/tests/${t.id}`, { test_metadata: { audited: true } });
+  const set = await h.createSet(sc, named('U2 audited set'), [h.question(named('U2 set test: what is your refund policy?'))]);
+  await sc.must('PUT', `/test_sets/${set}`, { description: 'U2 changed' });
+  const sch = await h.createSchedule(sc, named('U2 audited schedule'));
+  await sc.must('POST', `/test_run_schedules/${sch.id}/pause`);
+  const run = await h.runSetByApi(sc, set, seed.endpoints.E1);
+  await sc.waitForRun(run);
+  await sc.must('PUT', `/test_runs/${run}`, { name: named('U2 audited run') });
+  await sc.must('DELETE', `/test_run_schedules/${sch.id}`);
+  await sleep(3000);
+  expect.soft(sc.fact('audit.test', await h.auditFor(sc, t.id))).toEqual(['test.created:success', 'test.updated:success']);
+  expect.soft(sc.fact('audit.set', await h.auditFor(sc, set))).toEqual(['test_set.created:success', 'test_set.updated:success']);
+  expect.soft(sc.fact('audit.schedule', await h.auditFor(sc, sch.id))).toEqual(['test_run_schedule.created:success', 'test_run_schedule.deleted:success', 'test_run_schedule.updated:success']);
+  expect.soft(sc.fact('audit.run', await h.auditFor(sc, run))).toEqual(['test_run.created:success', 'test_run.updated:success']);
+  await sc.check('audit log page', async () => {
+    await sc.page.goto('/organizations/settings?tab=audit-log');
+    const table = sc.page.getByRole('grid').or(sc.page.getByRole('table')).first();
+    await expect(table).toBeVisible({ timeout: 30_000 });
+    expect.soft(sc.fact('page.headers', (await table.getByRole('columnheader').allInnerTexts()).map(clean).filter(Boolean)))
+      .toEqual(expect.arrayContaining(['Actor', 'Action', 'Resource']));
+    expect.soft(await table.getByRole('row').count(), 'rows shown').toBeGreaterThan(1);
+  });
+});
+
+test('U4 sign in, switch project, land on the Architect', core, async ({ sc, browser }) => {
+  const context = await browser.newContext({
+    baseURL: FRONTEND,
+    viewport: { width: 1440, height: 900 },
+    recordVideo: { dir: path.join(sc.dir, 'video-signin'), size: { width: 1440, height: 900 } },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto('/');
+    await page.waitForURL('**/architect', { timeout: 90_000 });
+    expect.soft(sc.fact('landing_path', new URL(page.url()).pathname)).toBe('/architect');
+    await h.switchProjectInSidebar(page, 'Scenario Second');
+    expect.soft(sc.fact('after_switch', new URL(page.url()).pathname)).toBe('/architect');
+    await page.screenshot({ path: path.join(sc.dir, 'after-switch.png') });
+    await h.switchProjectInSidebar(page, 'Scenario Main');
+  } finally {
+    await context.close();
+  }
+});
+
+test('U5 a connector app registers on this SDK, and the PyPI release registers or is told to upgrade', core, async ({ sc }) => {
+  // This checkout's SDK: ./rh scenarios runs servers/connector_app.py as "scenario_echo".
+  const eps = rows((await sc.api('GET', `/endpoints/?$filter=name eq 'scenario_echo'&limit=5`)).body);
+  expect(sc.fact('this_sdk.registered', eps.length)).toBe(1);
+  expect.soft(sc.fact('this_sdk.endpoint', { connection_type: eps[0].connection_type })).toEqual({ connection_type: 'SDK' });
+  const inv = await sc.api('POST', `/endpoints/${eps[0].id}/invoke`, { input: 'hello' });
+  expect.soft(sc.fact('this_sdk.invoke', { status: inv.status, output: clean(String(inv.body?.output ?? '')) })).toEqual({ status: 200, output: 'echo: hello' });
+  await sc.check('endpoint page', async () => {
+    await sc.page.goto(`/endpoints/${eps[0].id}`);
+    await expect(sc.page.getByText('scenario_echo').first()).toBeVisible({ timeout: 30_000 });
+    await sc.checkpoint('endpoint page');
+  });
+
+  // The release on PyPI: users upgrading the platform keep it until they upgrade their app.
+  const name = named('sc_pypi_echo').replace(/\W+/g, '_');
+  const { child, output } = await sc.step('Start the connector app on the PyPI release', () =>
+    h.runReleasedConnector(name, { RHESIS_API_KEY: seed.tokens.K1.token, RHESIS_PROJECT_ID: seed.projects.P, RHESIS_ENVIRONMENT: 'development' }));
+  try {
+    const out = output();
+    sc.fact('pypi.output', out.split('\n').filter(l => /^sdk |start error|connector started|rhesis-sdk/.test(l)).map(clean).slice(0, 5));
+    const registered = rows((await sc.api('GET', `/endpoints/?$filter=name eq '${name}'&limit=5`)).body);
+    const refused = /Install rhesis-sdk [\d.]+ or later/.test(out);
+    sc.fact('pypi.registered', registered.length === 1);
+    sc.fact('pypi.refused_with_upgrade_hint', refused);
+    expect.soft(registered.length === 1 || refused, 'the PyPI SDK either registers or names the version to install').toBe(true);
+    for (const e of registered) await sc.api('DELETE', `/endpoints/${e.id}`);
+  } finally {
+    child.kill();
+  }
+});
