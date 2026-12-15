@@ -7,7 +7,7 @@
 RH_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/rh"
 
 # common.sh and ports.sh first: the others read SCRIPT_DIR and the ports at load time.
-for rh_lib in common ports portcheck portalloc dev quickstart services help; do
+for rh_lib in common ports portcheck portalloc dev quickstart services scenarios help; do
     # shellcheck source=/dev/null
     source "$RH_LIB_DIR/$rh_lib.sh" || {
         echo "❌ Failed to load scripts/rh/$rh_lib.sh" >&2
@@ -75,6 +75,9 @@ case "$1" in
         ;;
     "worktree")
         "$RH_LIB_DIR/worktree.sh" "${@:2}"
+        ;;
+    "scenarios")
+        run_scenarios "${@:2}"
         ;;
     "project-migrate")
         # Standard library only, so plain python3 runs it with no install step.
