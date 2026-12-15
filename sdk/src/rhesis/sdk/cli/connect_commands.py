@@ -12,7 +12,15 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values
 
 from rhesis.environments import checkout_environment
-from rhesis.sdk.cli.common import SESSION_HEADER, Api, CliError, api_parent, output
+from rhesis.sdk import credentials
+from rhesis.sdk.cli.common import (
+    SESSION_HEADER,
+    Api,
+    CliError,
+    api_parent,
+    output,
+    untrusted_error,
+)
 from rhesis.sdk.repo_settings import (
     ENV_API_KEY,
     ENV_BASE_URL,
@@ -23,6 +31,7 @@ from rhesis.sdk.repo_settings import (
     find_repo_root,
     is_git_ignored,
     is_git_repo,
+    is_git_tracked,
 )
 
 FALLBACK_ENV_FILE = ".env.rhesis"
@@ -39,19 +48,25 @@ def _quote(value: str) -> str:
 
 
 def write_env_values(path: Path, values: dict[str, str]) -> None:
-    """Set keys in an env file in place, keeping every other line."""
+    """Set keys in an env file in place, keeping every other line. A key set twice keeps one
+    line, since dotenv reads the last one."""
     lines = path.read_text().splitlines() if path.exists() else []
-    pending = dict(values)
-    for i, line in enumerate(lines):
+    kept: list[str] = []
+    written: set[str] = set()
+    for line in lines:
         match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
-        if match and match.group(1) in pending:
-            key = match.group(1)
-            lines[i] = f"{key}={_quote(pending.pop(key))}"
-    lines.extend(f"{key}={_quote(value)}" for key, value in pending.items())
-    is_new = not path.exists()
-    path.write_text("\n".join(lines) + "\n")
-    if is_new:
-        os.chmod(path, 0o600)
+        key = match.group(1) if match else None
+        if key in values:
+            if key not in written:
+                kept.append(f"{key}={_quote(values[key])}")
+                written.add(key)
+            continue
+        kept.append(line)
+    kept.extend(f"{key}={_quote(value)}" for key, value in values.items() if key not in written)
+    # Created 0600, so the key is never readable by others, even briefly.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write("\n".join(kept) + "\n")
 
 
 def choose_env_file(requested: Path) -> Path:
@@ -60,6 +75,14 @@ def choose_env_file(requested: Path) -> Path:
     if not is_git_repo(folder) or is_git_ignored(requested):
         return requested
     fallback = folder / FALLBACK_ENV_FILE
+    if is_git_tracked(fallback):
+        # Ignoring a file does nothing once git tracks it: the key would be committed.
+        raise CliError(
+            f"{os.path.relpath(requested)} is not ignored by git and "
+            f"{os.path.relpath(fallback)} is tracked by git, so the key was not written.",
+            f"Add {requested.name} to .gitignore, or stop tracking {FALLBACK_ENV_FILE} "
+            f"(`git rm --cached {FALLBACK_ENV_FILE}`), then run rhesis connect again.",
+        )
     ensure_git_excluded(find_repo_root(folder), fallback)
     return fallback
 
@@ -104,17 +127,25 @@ def cmd_connect(args: argparse.Namespace) -> None:
     requested = Path(args.env_file).resolve()
     target = choose_env_file(requested)
     api = Api(require_auth=False)
+    api_url = api.settings.api_url
+    # The code is as good as a key: it only goes to an instance the developer confirmed.
+    if not credentials.instance_trusted(api_url):
+        raise untrusted_error(credentials.UntrustedInstanceError(api_url))
     # Checked before the code is spent, when the session's project is known.
     _refuse_other_project(target, api.settings.project_id)
     code = args.code or _new_code(args.otlp)
     result = api.request("POST", "/connector/enrollments/redeem", {"code": code})
     if not isinstance(result, dict) or not result.get("api_key"):
         raise CliError("Rhesis did not return a key for this code.", "Ask for a new code.")
+    base_url = result.get("base_url") or api_url
+    if not credentials.same_issuer(base_url, api_url):
+        raise CliError(
+            f"Rhesis at {api_url} answered with another address ({base_url}), so nothing "
+            "was written.",
+            "Check `rhesis init --show` names the instance you meant, then ask for a new code.",
+        )
     _refuse_other_project(target, result.get("project_id"))
-    values = {
-        ENV_API_KEY: result["api_key"],
-        ENV_BASE_URL: result.get("base_url") or api.settings.api_url,
-    }
+    values = {ENV_API_KEY: result["api_key"], ENV_BASE_URL: base_url}
     if result.get("project_id"):
         values[ENV_PROJECT_ID] = result["project_id"]
     # This checkout's own environment, so another checkout of the repo never answers its runs.

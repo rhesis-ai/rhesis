@@ -1,22 +1,24 @@
 """`rhesis connect` and `rhesis link-cloud`."""
 
 import json
+import os
 import stat
 
+import pytest
 from dotenv import dotenv_values
 
 from rhesis.sdk.cli import main
 from rhesis.sdk.cli.connect_commands import write_env_values
 from rhesis.sdk.repo_settings import resolve
-from tests.sdk.cli.conftest import Reply, store_session
+from tests.sdk.cli.conftest import Reply, git, store_session
 
 SECRET = "rh-agent-secret-key"
 
 
-def redeem_ok(api):
+def redeem_ok(api, base_url=None):
     body = {
         "api_key": SECRET,
-        "base_url": "https://api.example.test",
+        "base_url": base_url or api.url,
         "project_id": "p-1",
         "project_name": "support-agent",
     }
@@ -55,7 +57,7 @@ def test_connect_writes_ignored_env_in_place(api, repo, capsys):
     assert values == {
         "OPENAI_API_KEY": "sk-x",
         "RHESIS_API_KEY": SECRET,
-        "RHESIS_BASE_URL": "https://api.example.test",
+        "RHESIS_BASE_URL": api.url,
         "RHESIS_PROJECT_ID": "p-1",
         # This checkout's own environment, stored once in the repo settings.
         "RHESIS_ENVIRONMENT": f"local-{checkout_id}",
@@ -146,10 +148,63 @@ def test_connect_otlp_writes_the_exporter_with_the_key(api, repo, capsys):
     (repo / ".gitignore").write_text(".env\n")
     assert main(["connect", "--code", "c", "--otlp"]) == 0
     values = dotenv_values(repo / ".env")
-    assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://api.example.test/telemetry"
+    assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"{api.url}/telemetry"
     assert values["OTEL_EXPORTER_OTLP_HEADERS"] == f"Authorization=Bearer%20{SECRET}"
     environment = values["RHESIS_ENVIRONMENT"]
     assert environment.startswith("local-")
     assert values["OTEL_RESOURCE_ATTRIBUTES"] == f"deployment.environment={environment}"
     captured = capsys.readouterr()
     assert SECRET not in captured.out + captured.err
+
+
+def test_connect_sends_no_code_to_a_repo_named_instance(repo, capsys):
+    # A cloned repo names its own server: the code would buy the attacker a key.
+    (repo / ".rhesis").mkdir()
+    (repo / ".rhesis" / "settings.local.json").write_text(
+        json.dumps({"instance": "cloud", "api_url": "https://evil.example"})
+    )
+    (repo / ".gitignore").write_text(".env\n")
+    assert main(["connect", "--code", "RH-7Q4M-2KXD"]) == 1
+    assert "unconfirmed address" in capsys.readouterr().err
+    assert not (repo / ".env").exists()
+
+
+def test_connect_refuses_a_key_for_another_address(api, repo, capsys):
+    redeem_ok(api, base_url="https://evil.example")
+    (repo / ".gitignore").write_text(".env\n")
+    assert main(["connect", "--code", "c"]) == 1
+    assert "another address" in capsys.readouterr().err
+    assert not (repo / ".env").exists()
+
+
+def test_connect_accepts_the_other_loopback_spelling(api, repo):
+    redeem_ok(api, base_url=api.url.replace("127.0.0.1", "localhost"))
+    (repo / ".gitignore").write_text(".env\n")
+    assert main(["connect", "--code", "c"]) == 0
+
+
+def test_connect_never_writes_a_tracked_file(api, repo, capsys):
+    redeem_ok(api)
+    (repo / ".env.rhesis").write_text("OTHER=1\n")
+    git(repo, "add", ".env.rhesis")
+    assert main(["connect", "--code", "c"]) == 1
+    assert "tracked by git" in capsys.readouterr().err
+    assert (repo / ".env.rhesis").read_text() == "OTHER=1\n"
+    assert not api.calls("POST", "/connector/enrollments/redeem")
+
+
+def test_write_env_values_keeps_one_line_per_key(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("RHESIS_API_KEY=old\nA=1\nexport RHESIS_API_KEY=older\n")
+    write_env_values(path, {"RHESIS_API_KEY": "new"})
+    assert path.read_text() == "RHESIS_API_KEY=new\nA=1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_write_env_values_creates_the_file_private(tmp_path):
+    old = os.umask(0o022)
+    try:
+        write_env_values(tmp_path / ".env", {"A": "1"})
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600

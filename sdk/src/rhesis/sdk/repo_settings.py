@@ -220,6 +220,11 @@ def is_git_ignored(path: Path) -> bool:
     return result is not None and result.returncode == 0
 
 
+def is_git_tracked(path: Path) -> bool:
+    result = _git(path.parent, "ls-files", "--error-unmatch", str(path))
+    return result is not None and result.returncode == 0
+
+
 def ensure_git_excluded(root: Path, path: Path) -> bool:
     """Add `path` to the repo's `info/exclude` unless git already ignores it.
 
