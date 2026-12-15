@@ -47,7 +47,6 @@ class DevSessionStart(_Strict):
     title: Optional[str] = Field(default=None, max_length=200)
     project_id: Optional[UUID4] = Field(default=None, description="Skip matching the repo")
     budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
-    approval_mode: ApprovalMode = ApprovalMode.PLAN
 
 
 class PlanFlow(_Strict):
@@ -87,10 +86,20 @@ class DevSessionUpdate(_Strict):
             "session page."
         ),
     )
-    approval_mode: Optional[ApprovalMode] = None
     status: Optional[DevSessionStatus] = Field(
         default=None, description="kept ends the session; discarded also deletes what it made"
     )
+
+
+class DevSessionApproval(_Strict):
+    """What the page showed when the developer clicked Approve."""
+
+    budget_usd: float = Field(ge=0, le=_MAX_BUDGET_USD)
+    plan_fingerprint: str = Field(max_length=64)
+
+
+class ApprovalModeChange(_Strict):
+    approval_mode: ApprovalMode
 
 
 class DevSessionEventCreate(_Strict):
@@ -192,11 +201,13 @@ class DevSessionUpdated(DevSessionRead):
 class PageApproval(BaseModel):
     state: str = Field(description="approved, needed, no_budget or not_needed")
     budget_usd: Optional[float] = None
+    plan_fingerprint: str = Field(description="Send back with the approval")
     approved_budget_usd: Optional[float] = None
     approved_at: Optional[datetime] = None
     can_approve: bool = Field(
-        False, description="Only a person signed in to the app may approve, never a token"
+        False, description="Only the session's owner, signed in to the app, may approve"
     )
+    can_change_mode: bool = Field(False, description="Who may approve may change approval_mode")
 
 
 class ProjectRef(BaseModel):

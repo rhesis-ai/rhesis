@@ -329,6 +329,8 @@ class DevSessionError(str, Enum):
     INVALID_STATUS_CHANGE = "invalid_status_change"
     INVALID_EVENT_KIND = "invalid_event_kind"
     APPROVAL_NEEDS_BUDGET = "approval_needs_budget"
+    APPROVAL_STALE = "approval_stale"
+    NOT_APPROVED = "not_approved"
 
 
 # Error messages

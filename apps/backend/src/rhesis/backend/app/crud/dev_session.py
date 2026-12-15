@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import SessionItemRole
+from rhesis.backend.app.constants import EntityType, SessionItemRole
 from rhesis.backend.app.models.dev_session import DevSession, DevSessionEvent, DevSessionItem
 
 
@@ -158,6 +158,21 @@ def created_items(db: Session, session_id: uuid.UUID) -> list[tuple[str, uuid.UU
     return [(entity_type, entity_id) for entity_type, entity_id in rows]
 
 
+def last_created_at(
+    db: Session, session_id: uuid.UUID, *, test_runs: bool
+) -> Optional[datetime]:
+    """When the session last created a test run (``test_runs``), or anything else."""
+    is_run = DevSessionItem.entity_type == EntityType.TEST_RUN.value
+    return db.scalar(
+        select(func.max(DevSessionItem.created_at)).where(
+            DevSessionItem.dev_session_id == session_id,
+            DevSessionItem.role == SessionItemRole.CREATED.value,
+            DevSessionItem.deleted_at.is_(None),
+            is_run if test_runs else ~is_run,
+        )
+    )
+
+
 def record_items(
     connection: Connection,
     *,
@@ -179,6 +194,8 @@ def record_items(
             "entity_type": entity_type,
             "entity_id": entity_id,
             "role": role.value,
+            # Approvals are compared with it, and the server's now() is the transaction start.
+            "created_at": _now(),
         }
         for entity_type, entity_id in entities
     ]

@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
-from rhesis.backend.app.auth.rbac import authorize, denial, require_object
+from rhesis.backend.app.auth.rbac import (
+    authorize,
+    authorize_object,
+    denial,
+    project_id_from_scope,
+    require_object,
+)
 from rhesis.backend.app.auth.user_utils import (
     is_interactive_request,
     require_current_user_or_token,
@@ -44,6 +50,8 @@ from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest
 from rhesis.backend.app.schemas.dev_session import (
+    ApprovalModeChange,
+    DevSessionApproval,
     DevSessionDetail,
     DevSessionEventCreate,
     DevSessionEventCreated,
@@ -210,6 +218,38 @@ def _require_own(request: Request, db: Session, user: User, session: DevSession)
     )
 
 
+def _developer_decides(request: Request, db: Session, user: User, session: DevSession) -> bool:
+    """What the approval and approval-mode routes require, so the page shows their buttons
+    only to who may use them: the owner, signed in to the app, allowed to update."""
+    if not is_interactive_request(request):
+        return False
+    principal = resolve_principal_from_request(user, request)
+    return authorize(
+        principal, Permission.DevSession.UPDATE, project_id=session.project_id, db=db
+    ) and authorize_object(
+        principal,
+        Permission.DevSession.UPDATE_OWN,
+        session,
+        project_id=project_id_from_scope(db),
+        db=db,
+    )
+
+
+@contextmanager
+def _as_developer(
+    request: Request, db: Session, user: User, session_id: uuid.UUID
+) -> Iterator[DevSession]:
+    """The session, for a decision only its developer makes in the browser."""
+    with _in_session_project(
+        request, db, user, session_id, Permission.DevSession.UPDATE
+    ) as session:
+        _require_own(request, db, user, session)
+        try:
+            yield session
+        except DevSessionProblem as problem:
+            raise problem.http() from problem
+
+
 @router.get("/{session_id}", response_model=DevSessionDetail)
 def read_dev_session(
     session_id: uuid.UUID,
@@ -236,7 +276,8 @@ def read_dev_session_page(
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.READ
     ) as session:
-        page = session_page(db, session, can_approve=is_interactive_request(request))
+        decides = _developer_decides(request, db, current_user, session)
+        page = session_page(db, session, can_decide=decides)
         return DevSessionPage.model_validate(page)
 
 
@@ -248,7 +289,7 @@ def update_dev_session(
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Change the plan, budget, approval mode or title, or keep or discard the session."""
+    """Change the plan, budget or title, or keep or discard the session."""
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:
@@ -268,21 +309,31 @@ def update_dev_session(
 @router.post("/{session_id}/approval", response_model=DevSessionUpdated)
 def approve_dev_session(
     session_id: uuid.UUID,
+    payload: DevSessionApproval,
     request: Request,
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_interactive_user),
 ):
-    """The developer approves the plan and current budget. Only a person signed in to the
-    app can: API keys, app (OAuth) tokens and delegated tokens are refused with 403, so a
-    coding agent can never approve its own plan."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.UPDATE
-    ) as session:
-        _require_own(request, db, current_user, session)
-        try:
-            approval.approve_in_browser(db, session)
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
+    """The developer approves the plan and budget the page showed them; 409 when either
+    changed since. Only a person signed in to the app can: API keys, app (OAuth) tokens and
+    delegated tokens are refused with 403, so a coding agent can never approve its own plan."""
+    with _as_developer(request, db, current_user, session_id) as session:
+        approval.approve_in_browser(db, session, payload.budget_usd, payload.plan_fingerprint)
+        return DevSessionUpdated.model_validate(session)
+
+
+@router.put("/{session_id}/approval_mode", response_model=DevSessionUpdated)
+def change_approval_mode(
+    session_id: uuid.UUID,
+    payload: ApprovalModeChange,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_interactive_user),
+):
+    """The developer picks when they approve: the plan once, each create, or each run.
+    Refused like the approval for anything but a person signed in to the app."""
+    with _as_developer(request, db, current_user, session_id) as session:
+        approval.set_approval_mode(db, session, payload.approval_mode)
         return DevSessionUpdated.model_validate(session)
 
 

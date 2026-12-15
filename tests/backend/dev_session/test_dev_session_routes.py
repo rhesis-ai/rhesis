@@ -3,14 +3,15 @@
 import uuid
 
 import pytest
-from fastapi import status
+from fastapi import HTTPException, status
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DevSessionStatus
+from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY, DevSessionStatus
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import bypass_tenant_filter
 from tests.backend.dev_session.conftest import (
     SESSIONS,
+    approve,
     browser_headers,
     make_project,
     propose_and_approve,
@@ -289,7 +290,9 @@ class TestApproval:
         authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 3, "approved": True})
 
         # An API key (what the CLI or MCP server would hold) is refused.
-        refused = authenticated_client.post(f"{SESSIONS}{sid}/approval")
+        refused = authenticated_client.post(
+            f"{SESSIONS}{sid}/approval", json={"budget_usd": 3, "plan_fingerprint": "x"}
+        )
         assert refused.status_code == status.HTTP_403_FORBIDDEN
         page = authenticated_client.get(f"{SESSIONS}{sid}/page").json()
         assert page["approval"]["state"] == "needed" and page["approval"]["can_approve"] is False
@@ -297,7 +300,7 @@ class TestApproval:
         browser = browser_headers(test_db, authenticated_user_id)
         before = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
         assert before["approval"]["can_approve"] is True
-        approved = authenticated_client.post(f"{SESSIONS}{sid}/approval", headers=browser)
+        approved = approve(authenticated_client, test_db, authenticated_user_id, sid)
         assert approved.status_code == status.HTTP_200_OK, approved.text
         after = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
         assert after["approval"]["state"] == "approved"
@@ -315,7 +318,9 @@ class TestApproval:
         # What `rhesis login` holds: a session token for an app (azp), not the person's own.
         app_token = create_session_token(user, azp="https://cli.example/client.json", epoch=0)
         response = authenticated_client.post(
-            f"{SESSIONS}{sid}/approval", headers={"Authorization": f"Bearer {app_token}"}
+            f"{SESSIONS}{sid}/approval",
+            json={"budget_usd": 3, "plan_fingerprint": "x"},
+            headers={"Authorization": f"Bearer {app_token}"},
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -338,6 +343,55 @@ class TestApproval:
         ).json()
         assert page["approval"]["state"] == "needed" and page["approval"]["can_approve"]
 
+    def test_an_approval_is_for_the_budget_the_page_showed(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
+        sid = started["session_id"]
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 1, "approved": True})
+        browser = browser_headers(test_db, authenticated_user_id)
+        shown = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        # The agent raises the budget while the developer has the page open.
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 500})
+
+        response = authenticated_client.post(
+            f"{SESSIONS}{sid}/approval",
+            json={"budget_usd": 1, "plan_fingerprint": shown["approval"]["plan_fingerprint"]},
+            headers=browser,
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["detail"]["code"] == "approval_stale"
+        page = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        assert page["approval"]["state"] == "needed"
+
+    def test_a_plan_changed_since_the_page_loaded_is_refused(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
+        sid = started["session_id"]
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 2, "approved": True})
+        browser = browser_headers(test_db, authenticated_user_id)
+        shown = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"plan": {"summary": "Deletes data"}})
+
+        response = authenticated_client.post(
+            f"{SESSIONS}{sid}/approval",
+            json={"budget_usd": 2, "plan_fingerprint": shown["approval"]["plan_fingerprint"]},
+            headers=browser,
+        )
+
+        assert response.json()["detail"]["code"] == "approval_stale"
+
+    def test_changing_the_plan_after_approval_needs_a_new_one(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
+        sid = started["session_id"]
+        propose_and_approve(authenticated_client, test_db, authenticated_user_id, sid)
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"plan": {"summary": "Something else"}})
+        page = authenticated_client.get(
+            f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, authenticated_user_id)
+        ).json()
+        assert page["approval"]["state"] == "needed"
+
     def test_nothing_to_approve_without_a_budget(
         self, authenticated_client, org_scope, readiness, test_db, authenticated_user_id
     ):
@@ -345,7 +399,11 @@ class TestApproval:
         browser = browser_headers(test_db, authenticated_user_id)
         page = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
         assert page["approval"]["state"] == "no_budget" and not page["approval"]["can_approve"]
-        response = authenticated_client.post(f"{SESSIONS}{sid}/approval", headers=browser)
+        response = authenticated_client.post(
+            f"{SESSIONS}{sid}/approval",
+            json={"budget_usd": 0, "plan_fingerprint": page["approval"]["plan_fingerprint"]},
+            headers=browser,
+        )
         assert response.status_code == status.HTTP_409_CONFLICT
 
     def test_keep_ends_the_session(self, authenticated_client, started):
@@ -390,6 +448,111 @@ class TestApproval:
             assert test_db.get(models.TestSet, used.id).deleted_at is None
 
 
+def _create_under(test_db, sid, name):
+    """A create made in the session, as an X-Rhesis-Session request makes it."""
+    from rhesis.backend.app.services.dev_session.scope import bind_dev_session
+
+    bind_dev_session(test_db, sid)
+    try:
+        with test_db.begin_nested():
+            test_db.add(models.TestSet(name=name))
+            test_db.flush()
+    finally:
+        bind_dev_session(test_db, None)
+        test_db.info.pop(DEV_SESSION_INFO_KEY, None)
+
+
+def _set_mode(client, test_db, user_id, sid, mode):
+    return client.put(
+        f"{SESSIONS}{sid}/approval_mode",
+        json={"approval_mode": mode},
+        headers=browser_headers(test_db, user_id),
+    )
+
+
+class TestApprovalMode:
+    def test_agents_cannot_set_it(self, authenticated_client, org_scope, readiness, started):
+        sid = started["session_id"]
+        patched = authenticated_client.patch(f"{SESSIONS}{sid}", json={"approval_mode": "plan"})
+        put = authenticated_client.put(
+            f"{SESSIONS}{sid}/approval_mode", json={"approval_mode": "plan"}
+        )
+        new = start(authenticated_client, unique("mode"), approval_mode="plan")
+
+        assert patched.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert put.status_code == status.HTTP_403_FORBIDDEN
+        assert new.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_the_developer_sets_it_in_the_browser(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
+        sid = started["session_id"]
+        response = _set_mode(authenticated_client, test_db, authenticated_user_id, sid, "each_run")
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["approval_mode"] == "each_run"
+        page = authenticated_client.get(
+            f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, authenticated_user_id)
+        ).json()
+        assert page["approval"]["can_change_mode"] is True
+
+    def test_each_create_needs_an_approval_per_create(
+        self, authenticated_client, started, test_db, test_organization, authenticated_user_id
+    ):
+        sid, project_id = started["session_id"], started["project"]["id"]
+        mode = _set_mode(authenticated_client, test_db, authenticated_user_id, sid, "each_create")
+        assert mode.status_code == status.HTTP_200_OK, mode.text
+
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            with pytest.raises(HTTPException) as refused:
+                _create_under(test_db, sid, "Before approval")
+        assert refused.value.status_code == status.HTTP_409_CONFLICT
+        assert refused.value.detail["code"] == "not_approved"
+        assert refused.value.detail["approve_url"].endswith(f"/sessions/{sid}?approve=1")
+
+        propose_and_approve(authenticated_client, test_db, authenticated_user_id, sid)
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            _create_under(test_db, sid, "Approved")
+
+        # The approval went with that create.
+        page = authenticated_client.get(
+            f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, authenticated_user_id)
+        ).json()
+        assert page["approval"]["state"] == "needed"
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            with pytest.raises(HTTPException):
+                _create_under(test_db, sid, "Second one")
+
+    def test_each_run_needs_an_approval_per_run(
+        self,
+        authenticated_client,
+        started,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+    ):
+        from rhesis.backend.app.constants import EntityType, SessionItemRole
+        from rhesis.backend.app.crud.dev_session import get_dev_session, record_items
+        from rhesis.backend.app.services.dev_session.approval import is_approved
+
+        sid, project_id = started["session_id"], started["project"]["id"]
+        _set_mode(authenticated_client, test_db, authenticated_user_id, sid, "each_run")
+        propose_and_approve(authenticated_client, test_db, authenticated_user_id, sid)
+
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            session = get_dev_session(test_db, uuid.UUID(sid))
+            assert is_approved(test_db, session)
+            record_items(
+                test_db.connection(),
+                dev_session_id=session.id,
+                organization_id=str(test_organization.id),
+                project_id=project_id,
+                entities=[(EntityType.TEST_RUN.value, uuid.uuid4())],
+                role=SessionItemRole.CREATED,
+            )
+            assert not is_approved(test_db, session)
+
+
 class TestOtherMembers:
     def test_another_member_can_read_but_not_change_it(
         self, client, test_db, test_organization, started
@@ -413,6 +576,30 @@ class TestOtherMembers:
         assert read.status_code == status.HTTP_200_OK, read.text
         assert "dev_session:update" not in read.json()["permitted_actions"]
         assert keep.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_another_member_in_the_browser_sees_no_approve_button(
+        self, authenticated_client, client, test_db, test_organization, started
+    ):
+        sid = started["session_id"]
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 3, "approved": True})
+        member = create_test_user(test_db, test_organization.id, f"{unique('m')}@rhesis-test.com")
+        test_db.add(
+            ProjectMembership(
+                project_id=started["project"]["id"],
+                user_id=member.id,
+                organization_id=test_organization.id,
+            )
+        )
+        test_db.flush()
+
+        with scoped(test_db, test_organization.id, member.id):
+            page = client.get(
+                f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, member.id)
+            ).json()
+
+        assert page["approval"]["state"] == "needed"
+        assert page["approval"]["can_approve"] is False
+        assert page["approval"]["can_change_mode"] is False
 
 
 class TestList:

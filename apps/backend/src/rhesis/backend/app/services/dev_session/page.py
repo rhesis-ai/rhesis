@@ -195,8 +195,8 @@ def _items(db: Session, session: DevSession) -> List[Dict[str, Any]]:
     return groups
 
 
-def session_page(db: Session, session: DevSession, can_approve: bool = False) -> Dict[str, Any]:
-    """``can_approve``: the viewer is a person signed in to the app, who alone may approve."""
+def session_page(db: Session, session: DevSession, can_decide: bool = False) -> Dict[str, Any]:
+    """``can_decide``: the viewer may approve and change the approval mode."""
     events = dev_session_crud.events_of_kinds(
         db, session.id, [kind.value for kind in _PAGE_EVENTS], MAX_EVENTS
     )
@@ -220,7 +220,7 @@ def session_page(db: Session, session: DevSession, can_approve: bool = False) ->
         "repo": {"name": session.repo.get("name"), "key": key, "web_url": _repo_web(key)},
         "spent_usd": session_spent(db, session),
         "budget_stop": _budget_stop(session, events),
-        "approval": approval_view(db, session, can_approve),
+        "approval": approval_view(db, session, can_decide),
         "read": _read(by_kind[SessionEventKind.READ.value]),
         "plan": _plan(db, session.plan),
         "runs": [_run(db, run) for run in get_session_runs(db, session.id)],

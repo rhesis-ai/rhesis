@@ -3757,10 +3757,6 @@ tools:
         description: "Use this project instead of matching the repository."
       budget_usd:
         description: "The spending limit the developer gave, in USD. Omit if they gave none yet."
-      approval_mode:
-        description: >
-          "plan" (default: one approval of plan and budget), "each_create"
-          (ask before each thing you create) or "each_run" (ask before each run).
 
   - name: get_session
     label: Reading session
@@ -3784,12 +3780,15 @@ tools:
     requires_confirmation: false
     description: >
       Change a session. Send only what changes: plan (records a plan entry on
-      the timeline), budget_usd, approval_mode, title, or status.
+      the timeline), budget_usd, title, or status.
       approved=true with budget_usd proposes the plan and budget; it does not
       approve them. The answer's approval.url is the session page: send it to
       the developer and wait. Only they can approve, with one click there, and
-      run_agent answers not_approved until they do (raising the budget needs a
-      new approval). status "kept" ends the session and keeps everything it made;
+      run_agent answers not_approved until they do (changing the plan or
+      raising the budget needs a new approval). The developer sets
+      approval_mode on the session page, and you can't: with "each_run" every
+      run needs its own approval, with "each_create" every create does, and
+      either answers not_approved with the link until then. status "kept" ends the session and keeps everything it made;
       "discarded" ends it and deletes what it created (tests, test sets,
       metrics, requirements, targets, runs, tags) to the recycle bin, and
       leaves alone what it only used. Only discard when the developer asks.

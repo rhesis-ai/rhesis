@@ -220,7 +220,8 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
             "nothing can run.",
             "Propose the plan and budget with update_session(plan, budget_usd, approved=true), "
             f"send the developer {approve_url(session.id)} and wait: they approve there with "
-            "one click. Raising the budget needs a new approval.",
+            "one click. Changing the plan or raising the budget needs a new approval, and so "
+            "does each run when the developer set approval_mode to each_run.",
             approve_url=approve_url(session.id),
         )
     if cap is not None and needed > cap:

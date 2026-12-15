@@ -90,7 +90,6 @@ def start_session(
         title=payload.title or _title_from(payload.request),
         request=payload.request,
         repo=repo,
-        approval_mode=payload.approval_mode.value,
         budget_usd=_money(payload.budget_usd),
     )
     db.commit()
@@ -238,8 +237,6 @@ def discard_created(db: Session, session: DevSession, organization_id: str, user
 def _apply_fields(db: Session, session: DevSession, payload: DevSessionUpdate) -> None:
     if payload.title is not None:
         session.title = payload.title
-    if payload.approval_mode is not None:
-        session.approval_mode = payload.approval_mode.value
     if payload.plan is not None:
         session.plan = payload.plan.model_dump(mode="json")
         dev_session_crud.add_event(db, session, SessionEventKind.PLAN.value, session.plan)
