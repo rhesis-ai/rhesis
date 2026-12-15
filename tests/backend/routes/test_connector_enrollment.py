@@ -56,7 +56,8 @@ def test_create_returns_a_code_and_the_command(authenticated_client, redis, proj
     body = response.json()
     assert CODE.match(body["code"])
     assert body["expires_in_s"] == 600
-    assert body["command"] == f"uvx --python 3.12 --from rhesis-sdk rhesis connect --code {body['code']}"
+    command = f"uvx --python 3.12 --from rhesis-sdk rhesis connect --code {body['code']}"
+    assert body["command"] == command
     assert body["env"] == ["RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID"]
     # Stored under a hash: the code itself is not a key in the store.
     assert all(body["code"] not in key for key in redis.data)
@@ -83,7 +84,8 @@ def test_redeem_once_gives_a_project_bound_key(
     assert response.headers["cache-control"] == "no-store"
     row = test_db.query(Token).filter(Token.name == f"Agent in {project.name}").one()
     assert row.project_id == project.id
-    assert row.scopes is None
+    # Everything but making keys, so no key outlives what enrolled it.
+    assert "test_run:execute" in row.scopes and "token:create" not in row.scopes
 
     again = client.post("/connector/enrollments/redeem", json={"code": code})
     assert again.status_code == 410
@@ -124,9 +126,7 @@ def test_normalise_code(raw, expected):
     assert enrollment.normalise_code(raw) == expected
 
 
-def test_create_for_another_language_adds_otlp_and_the_bridge(
-    authenticated_client, redis, project
-):
+def test_create_for_another_language_adds_otlp_and_the_bridge(authenticated_client, redis, project):
     response = authenticated_client.post(
         "/connector/enrollments?runtime=other", headers={"X-Project-Id": str(project.id)}
     )

@@ -13,6 +13,7 @@ from rhesis.backend.app.auth.client_token_hook import get_client_token_check
 from rhesis.backend.app.auth.constants import (
     LOCAL_INSTANCE_ISSUED_FOR,
     LOCAL_INSTANCE_ROUTES,
+    OAUTH_REFRESH_CLIENT_PREFIX,
     UNAUTHORIZED_MESSAGE,
     AuthenticationMethod,
     AuthProviderType,
@@ -270,6 +271,22 @@ def oauth_grant_of(request) -> Optional[str]:
     return getattr(request.state, REQUEST_STATE_OAUTH_GRANT, None)
 
 
+#: ``token.issued_for`` of the ``rh-`` key that authenticated the request.
+REQUEST_STATE_API_TOKEN_ISSUED_FOR = "api_token_issued_for"
+
+
+def revoking_grant(request) -> Optional[str]:
+    """The browser sign-in whose revocation must also end a key this request mints: the
+    app's own grant, or the one an app-enrolled key was issued for."""
+    grant = oauth_grant_of(request)
+    if grant:
+        return grant
+    issued_for = getattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, None) or ""
+    if issued_for.startswith(OAUTH_REFRESH_CLIENT_PREFIX):
+        return issued_for.removeprefix(OAUTH_REFRESH_CLIENT_PREFIX)
+    return None
+
+
 def oauth_grant_allows(payload: dict) -> bool:
     """Whether a browser sign-in token's grant still stands. Runs in a worker thread.
 
@@ -338,8 +355,15 @@ def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
         )
 
 
-def _store_api_token_state(request, project_id: Optional[str], scopes: Optional[frozenset]):
+def _store_api_token_state(
+    request,
+    project_id: Optional[str],
+    scopes: Optional[frozenset],
+    issued_for: Optional[str] = None,
+):
     """Record what an API token carries so downstream dependencies can scope by it."""
+    if issued_for is not None:
+        setattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, issued_for)
     # get_project_context falls back to the token's project_id
     if project_id is not None:
         setattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, project_id)
@@ -485,7 +509,9 @@ async def _resolve_authenticated_user(
             return None
         if resolved:
             user = resolved.user
-            _store_api_token_state(request, resolved.project_id, resolved.scopes)
+            _store_api_token_state(
+                request, resolved.project_id, resolved.scopes, resolved.issued_for
+            )
             record_credential(request, ActorType.API_TOKEN, resolved.token_id, resolved.token_hint)
             if not without_context and not user.organization_id:
                 raise HTTPException(

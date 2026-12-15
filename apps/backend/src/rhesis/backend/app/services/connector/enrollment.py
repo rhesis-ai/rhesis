@@ -13,6 +13,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.auth.capabilities import Permission, get_all_capabilities
 from rhesis.backend.app.auth.principal import AuthKind, Principal
 from rhesis.backend.app.auth.used_token_store import consume_one_use, store_one_use
 from rhesis.backend.app.crud import oauth_grant as grant_crud
@@ -101,6 +102,17 @@ def _grant_active(db: Session, grant_id: str, user_id) -> bool:
     return grant is not None and grant.is_active and grant.user_id == user_id
 
 
+#: An agent key can't make keys, so none outlives the sign-in or key that enrolled it.
+_AGENT_KEY_WITHOUT = frozenset(
+    {Permission.Token.CREATE.value, Permission.Token.UPDATE.value, Permission.Token.MANAGE.value}
+)
+
+
+def _agent_scopes(scopes: Optional[list[str]]) -> list[str]:
+    granted = set(scopes) if scopes is not None else set(get_all_capabilities())
+    return sorted(granted - _AGENT_KEY_WITHOUT)
+
+
 def mint_agent_key(db: Session, payload: dict) -> dict:
     """The project-bound key for the agent process, returned once."""
     user = db.query(User).filter(User.id == uuid.UUID(payload["user_id"])).first()
@@ -126,7 +138,7 @@ def mint_agent_key(db: Session, payload: dict) -> dict:
         user,
         f"Agent in {payload['project_name']}",
         project_id=uuid.UUID(payload["project_id"]),
-        scopes=payload.get("scopes"),
+        scopes=_agent_scopes(payload.get("scopes")),
         issued_for=grant_issued_for(grant_id) if grant_id else None,
     )
     return {

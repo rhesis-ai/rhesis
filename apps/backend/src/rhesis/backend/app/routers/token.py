@@ -13,12 +13,14 @@ from rhesis.backend.app.auth.token_utils import generate_api_token
 from rhesis.backend.app.auth.user_utils import (
     refuse_signed_in_apps,
     require_current_user_or_token,
+    revoking_grant,
 )
 
 # Imported as a module, not by name: the route handlers below are called
 # create_token, update_token, delete_token, ... too, and a bare function
 # import would shadow them.
 from rhesis.backend.app.crud import token as token_crud
+from rhesis.backend.app.crud.oauth_grant import grant_issued_for
 from rhesis.backend.app.dependencies import (
     get_project_context,
     get_tenant_context,
@@ -103,6 +105,8 @@ def create_token(
         "organization_id": organization_id,
         "scopes": requested_scopes,
         "project_id": project_id,
+        # A key minted with an app-enrolled key dies with that app's sign-in too.
+        "issued_for": grant_issued_for(grant) if (grant := revoking_grant(request)) else None,
     }
 
     token_create = TokenCreate(**token_data)

@@ -234,6 +234,59 @@ def test_an_enrolled_agent_key_dies_with_its_grant(client, issuer, person, test_
     assert _whoami(client, key).status_code == 401
 
 
+def test_an_enrolled_key_cannot_mint_a_key_that_outlives_the_grant(
+    client, issuer, person, test_db, monkeypatch
+):
+    from contextlib import contextmanager
+
+    from rhesis.backend.app import dependencies
+
+    @contextmanager
+    def _same_session(*_args, **_kwargs):
+        yield test_db
+
+    monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _same_session)
+    with fake_redis_manager():
+        tokens = _signed_in(client, person)
+        auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+        project = client.post(
+            "/projects/", json={"name": f"agent-{uuid.uuid4().hex[:6]}"}, headers=auth
+        ).json()
+        code = client.post(
+            "/connector/enrollments", headers={**auth, "X-Project-Id": project["id"]}
+        ).json()["code"]
+        k1 = client.post("/connector/enrollments/redeem", json={"code": code}).json()["api_key"]
+        k1_auth = {"Authorization": f"Bearer {k1}"}
+
+        minted = client.post("/tokens/", json={"name": "k2"}, headers=k1_auth)
+        enrolled = client.post(
+            "/connector/enrollments", headers={**k1_auth, "X-Project-Id": project["id"]}
+        )
+
+    assert minted.status_code == 403, minted.text
+    assert enrolled.status_code == 403, enrolled.text
+    row = test_db.query(Token).filter(Token.issued_for.like("oauth:%")).one()
+    assert "token:create" not in row.scopes
+
+
+def test_a_key_minted_by_an_app_enrolled_key_carries_its_grant():
+    """Should an app-enrolled key ever hold token:create, its children still die with the
+    grant."""
+    from starlette.requests import Request
+
+    from rhesis.backend.app.auth.user_utils import (
+        REQUEST_STATE_API_TOKEN_ISSUED_FOR,
+        revoking_grant,
+    )
+
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+    grant = str(uuid.uuid4())
+    setattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, f"oauth:{grant}")
+    assert revoking_grant(request) == grant
+    setattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, "local-instance")
+    assert revoking_grant(request) is None
+
+
 # ---------------------------------------------------------------------------
 # 6. An app's token can't sign the person out everywhere
 
