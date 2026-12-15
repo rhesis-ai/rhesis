@@ -289,6 +289,17 @@ def _test_run_experiment_filter(
     return _filter
 
 
+def in_batch_filter(in_batch: bool | None):
+    """Only runs started as part of a batch, or only runs started on their own."""
+
+    def _filter(q):
+        if in_batch is None:
+            return q
+        return q.filter(_batch_key().isnot(None) if in_batch else _batch_key().is_(None))
+
+    return _filter
+
+
 def _narrows_list(*filters) -> bool:
     return any(f not in (None, "") for f in filters)
 
@@ -395,7 +406,10 @@ def get_test_runs(
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
     group_batches: bool = False,
+    in_batch: bool | None = None,
 ) -> List[models.TestRun]:
+    from rhesis.backend.app.crud.test_run_batch_sort import BATCH_SORT_FIELDS, apply_batch_sort
+
     selection = _test_run_experiment_filter(
         db, experiment_id, parameter_version, has_experiment, has_annotations, trigger
     )
@@ -411,14 +425,22 @@ def get_test_runs(
             has_annotations,
             trigger,
             endpoint_id,
+            in_batch,
         ),
     )
 
     def rows(q):
-        return grouping(endpoint_filter(endpoint_id)(selection(q)))
+        return grouping(in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q))))
 
     extra_filter = rows
-    if sort_by == TOTAL_TESTS_SORT_FIELD:
+    if group_batches and sort_by in BATCH_SORT_FIELDS:
+        # A batch row sorts by its batch's figure, which the generic sort can't see.
+        batch_sort_by, sort_by = sort_by, None
+
+        def extra_filter(q):
+            return apply_batch_sort(rows(q), batch_sort_by, sort_order, organization_id)
+
+    elif sort_by == TOTAL_TESTS_SORT_FIELD:
         # Kept in attributes, which the generic sort can't read.
         total = cast(models.TestRun.attributes[TOTAL_TESTS_SORT_FIELD].astext, Integer)
         order = total.desc() if sort_order.lower() == "desc" else total.asc()
@@ -453,6 +475,7 @@ def count_test_runs(
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
     group_batches: bool = False,
+    in_batch: bool | None = None,
 ) -> int:
     """The list total with the filters ``with_count_header`` can't see."""
     selection = _test_run_experiment_filter(
@@ -463,7 +486,7 @@ def count_test_runs(
         organization_id,
         group_batches,
         filtered=_narrows_list(
-            filter, None, None, has_experiment, has_annotations, trigger, endpoint_id
+            filter, None, None, has_experiment, has_annotations, trigger, endpoint_id, in_batch
         ),
     )
     return count_items(
@@ -472,7 +495,9 @@ def count_test_runs(
         filter,
         organization_id,
         user_id,
-        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
+        extra_filter=lambda q: grouping(
+            in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q)))
+        ),
     )
 
 
@@ -1003,7 +1028,7 @@ def _attach_models_per_run(
 _BATCH_KEYS = frozenset({"batch_id", "batch_index"})
 
 
-def _batch_key(key: str = "batch_id"):
+def _batch_key(key: str = "batch_id", run=models.TestRun):
     """``attributes->>'batch_id'`` (or another batch key) with the key written inline.
 
     A bound key is a parameter in a generic plan, which can't match the partial index on
@@ -1013,7 +1038,7 @@ def _batch_key(key: str = "batch_id"):
     # Written into the SQL, so only known keys.
     if key not in _BATCH_KEYS:
         raise ValueError(f"Not a batch key: {key!r}")
-    return models.TestRun.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
+    return run.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
 
 
 def list_batch_ids(
@@ -1122,7 +1147,9 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
             joinedload(models.TestRun.status),
             joinedload(models.TestRun.test_configuration)
             .joinedload(models.TestConfiguration.test_set)
-            .load_only(models.TestSet.id, models.TestSet.name),
+            .load_only(models.TestSet.id, models.TestSet.name, models.TestSet.test_set_type_id)
+            .joinedload(models.TestSet.test_set_type)
+            .load_only(models.TypeLookup.id, models.TypeLookup.type_value),
             joinedload(models.TestRun.test_configuration)
             .joinedload(models.TestConfiguration.endpoint)
             .load_only(models.Endpoint.id, models.Endpoint.name),
@@ -1134,3 +1161,48 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
         )
         .all()
     )
+
+
+_RUN_ENTITY = "TestRun"
+
+
+def activity_counts_for_runs(db: Session, run_ids: Sequence) -> Dict[str, Dict[str, int]]:
+    """Comments and tasks on each run, keyed by run id; a run with none is left out."""
+    counts: Dict[str, Dict[str, int]] = {}
+    if not run_ids:
+        return counts
+    for key, model in (("comments", models.Comment), ("tasks", models.Task)):
+        rows = (
+            db.query(model.entity_id, func.count(model.id))
+            .filter(
+                model.entity_type == _RUN_ENTITY,
+                model.entity_id.in_(list(run_ids)),
+                model.deleted_at.is_(None),
+            )
+            .group_by(model.entity_id)
+            .all()
+        )
+        for run_id, count in rows:
+            counts.setdefault(str(run_id), {})[key] = count
+    return counts
+
+
+def tags_for_runs(db: Session, run_ids: Sequence) -> Dict[str, List[models.Tag]]:
+    """The tags on each run, keyed by run id, in the order they were added."""
+    if not run_ids:
+        return {}
+    rows = (
+        db.query(models.TaggedItem.entity_id, models.Tag)
+        .join(models.Tag, models.Tag.id == models.TaggedItem.tag_id)
+        .filter(
+            models.TaggedItem.entity_type == _RUN_ENTITY,
+            models.TaggedItem.entity_id.in_(list(run_ids)),
+            models.TaggedItem.deleted_at.is_(None),
+        )
+        .order_by(models.TaggedItem.created_at)
+        .all()
+    )
+    tags: Dict[str, List[models.Tag]] = {}
+    for run_id, tag in rows:
+        tags.setdefault(str(run_id), []).append(tag)
+    return tags

@@ -219,6 +219,11 @@ def read_test_runs(
         None, description="Only runs a schedule started, or only runs a person started"
     ),
     endpoint_id: UUID | None = Query(None, description="Only runs against this endpoint"),
+    in_batch: bool | None = Query(
+        None,
+        description="true = only runs started as part of a batch, false = only runs started "
+        "on their own, omit = all runs",
+    ),
     group_batches: bool = Query(
         False,
         description="One row per batch of runs, standing in for all of them and carrying a "
@@ -244,9 +249,10 @@ def read_test_runs(
         trigger=trigger,
         endpoint_id=endpoint_id,
         group_batches=group_batches,
+        in_batch=in_batch,
     )
     if group_batches or any(
-        f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id)
+        f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id, in_batch)
     ):
         # with_count_header can't see these filters, so the total is counted again with them.
         organization_id, user_id = tenant_context
@@ -261,6 +267,7 @@ def read_test_runs(
                 trigger=trigger,
                 endpoint_id=endpoint_id,
                 group_batches=group_batches,
+                in_batch=in_batch,
             )
         )
 

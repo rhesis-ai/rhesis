@@ -17,6 +17,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.test_configuration import get_test_configuration
+from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.schemas.test_run_batch import (
     MAX_BATCH_RUNS,
     BatchExperiment,
@@ -341,7 +342,30 @@ def _test_sets(runs: Iterable[models.TestRun]) -> List[Dict[str, Any]]:
     for run in runs:
         test_set = run.test_configuration.test_set if run.test_configuration else None
         if test_set is not None:
-            found.setdefault(test_set.id, _named(test_set))
+            set_type = test_set.test_set_type
+            found.setdefault(
+                test_set.id,
+                _named(test_set) | {"type": set_type.type_value if set_type else None},
+            )
+    return list(found.values())
+
+
+def _experiments(runs: Iterable[models.TestRun]) -> List[Dict[str, Any]]:
+    """The experiment versions a batch ran, each once, in run order."""
+    found: Dict[tuple, Dict[str, Any]] = {}
+    for run in runs:
+        if run.experiment_id is None:
+            continue
+        attributes = run.attributes or {}
+        version = attributes.get("parameter_version")
+        found.setdefault(
+            (run.experiment_id, version),
+            {
+                "experiment_id": run.experiment_id,
+                "name": attributes.get("parameter_experiment_name"),
+                "version": version,
+            },
+        )
     return list(found.values())
 
 
@@ -405,6 +429,7 @@ def _summaries(
                 or "any",
                 "status": batch_status(statuses),
                 "test_sets": _test_sets(members),
+                "experiments": _experiments(members),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
                 "endpoint": _named(endpoint),
@@ -512,6 +537,8 @@ def batch_list_page(
         organization_id,
         also_run_ids=singles,
     )
+    member_ids = [run.id for members in by_batch.values() for run in members]
+    activity = _batch_activity(db, member_ids)
     batch_rows = {}
     for summary in summaries:
         members = by_batch[summary["batch_id"]]
@@ -519,23 +546,69 @@ def batch_list_page(
             "batch": TestRunBatchSummary.model_validate(summary).model_dump(mode="json"),
             "stats": _summed_stats(members, stats),
             "usage": _summed_usage(members, usage),
+            "counts": _summed_counts(members, activity),
+            "tags": _merged_tags(members, activity.tags),
         }
     return BatchListPage(batch_rows, stats, usage)
+
+
+class _Activity(NamedTuple):
+    counts: Dict[str, Dict[str, int]]
+    annotations: Dict[str, Dict[str, int]]
+    tags: Dict[str, list]
+
+
+def _batch_activity(db: Session, run_ids: Sequence[uuid.UUID]) -> _Activity:
+    from rhesis.backend.app.crud.annotation import get_annotation_statistics_for_runs
+
+    return _Activity(
+        test_run_crud.activity_counts_for_runs(db, run_ids),
+        get_annotation_statistics_for_runs(db, list(run_ids)),
+        test_run_crud.tags_for_runs(db, run_ids),
+    )
+
+
+_COUNT_KEYS = ("comments", "tasks", "annotated_tests", "corrected_tests")
+
+
+def _summed_counts(runs: Iterable[models.TestRun], activity: _Activity) -> Dict[str, int]:
+    summed = dict.fromkeys(_COUNT_KEYS, 0)
+    for run in runs:
+        run_id = str(run.id)
+        for source in (activity.counts, activity.annotations):
+            for key, value in (source.get(run_id) or {}).items():
+                if key in summed:
+                    summed[key] += value or 0
+    return summed
+
+
+def _merged_tags(runs: Iterable[models.TestRun], tags: Dict[str, list]) -> List[Dict[str, Any]]:
+    """Every run's labels, each once: a batch's labels go on all of its runs."""
+    found: Dict[Any, Dict[str, Any]] = {}
+    for run in runs:
+        for tag in tags.get(str(run.id), []):
+            found.setdefault(tag.id, TagRead.model_validate(tag).model_dump(mode="json"))
+    return list(found.values())
 
 
 def fold_batch_rows(items: List[Dict[str, Any]], page: BatchListPage) -> None:
     """Turn the serialized rows standing in for a batch into batch rows, in place.
 
-    The row keeps its run's id, so only reading is offered: editing, cancelling or
-    deleting it from the list would act on that one run, not the batch.
+    The row keeps its run's id, so cancelling or deleting it from the list would act on
+    that one run, not the batch, and isn't offered. Update stays: on a batch row it
+    renames the batch.
     """
     for item in items:
         row = page.batch_rows.get(str(item.get("id")))
         if row is None:
             continue
+        counts = (item.get("counts") or {}) | row["counts"]
         item.update(row)
+        item["counts"] = counts
         item["permitted_actions"] = [
-            action for action in item.get("permitted_actions") or [] if action.endswith(":read")
+            action
+            for action in item.get("permitted_actions") or []
+            if action.endswith((":read", ":update"))
         ]
 
 
