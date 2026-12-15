@@ -116,11 +116,9 @@ server for your agent using the sections below.
 
 ### Cursor
 
-**One click** — click the badge to install the MCP server config automatically:
+**One click.** The badge adds the MCP server to Cursor:
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJ1cmwiOiJodHRwczovL2FwaS5yaGVzaXMuYWkvbWNwLyIsImhlYWRlcnMiOnsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciBZT1VSX1JIRVNJU19BUElfS0VZIn19)
-
-After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with your actual token. Restart Cursor.
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLXB5dGhvbiIsIjMuMTIiLCItLWZyb20iLCJyaGVzaXMtc2RrQGxhdGVzdCIsInJoZXNpcyIsIm1jcCJdfQ==)
 
 **Or paste manually** into `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
 
@@ -128,14 +126,15 @@ After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with yo
 {
   "mcpServers": {
     "rhesis": {
-      "url": "https://api.rhesis.ai/mcp/",
-      "headers": {
-        "Authorization": "Bearer YOUR_RHESIS_API_KEY"
-      }
+      "command": "uvx",
+      "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
     }
   }
 }
 ```
+
+Then run `rhesis login` once (or let the agent run it) and restart Cursor. The config holds no
+key and no URL; the next section says where they come from.
 
 ### Other agents (Codex, Gemini CLI, OpenCode, etc.)
 
