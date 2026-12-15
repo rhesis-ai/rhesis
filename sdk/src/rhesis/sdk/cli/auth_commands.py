@@ -38,8 +38,9 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 class _CallbackServer(HTTPServer):
-    def __init__(self) -> None:
+    def __init__(self, state: str) -> None:
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
+        self.state = state
         self.params: dict[str, str] | None = None
         self.done = threading.Event()
 
@@ -53,6 +54,10 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         params = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        # Any page on this machine can hit the port; only our own answer ends the wait.
+        if params.get("state") != self.server.state:
+            self.send_error(400)
+            return
         page = PAGE_DONE if "code" in params else PAGE_FAILED
         body = page.encode()
         self.send_response(200)
@@ -118,7 +123,7 @@ def login(
     verifier, challenge = _pkce_pair()
     state = secrets.token_urlsafe(24)
 
-    server = _CallbackServer()
+    server = _CallbackServer(state)
     redirect_uri = f"http://127.0.0.1:{server.server_address[1]}{CALLBACK_PATH}"
     query = urlencode(
         {

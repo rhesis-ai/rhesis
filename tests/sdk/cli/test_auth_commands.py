@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import threading
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 import requests
@@ -112,11 +112,26 @@ def test_login_denied(api):
     assert credentials.get_entry(api.url) is None
 
 
-def test_login_rejects_wrong_state(api):
+def test_login_ignores_a_callback_with_the_wrong_state(api):
     FakeAuthServer(api, state_override="forged")
-    with pytest.raises(CliError, match="did not match"):
-        login(api.url, browser([]), timeout_s=10)
+    with pytest.raises(CliError, match="timed out"):
+        login(api.url, browser([]), timeout_s=1)
     assert credentials.get_entry(api.url) is None
+
+
+def test_a_forged_callback_does_not_end_the_login(api):
+    # Any page on this machine can hit the loopback port first; the real answer still counts.
+    FakeAuthServer(api)
+    pages: list = []
+
+    def open_url(url: str) -> None:
+        redirect_uri = parse_qs(urlsplit(url).query)["redirect_uri"][0]
+        pages.append(requests.get(f"{redirect_uri}?code=evil&state=forged", timeout=10))
+        browser(pages)(url)
+
+    login(api.url, open_url, timeout_s=10)
+    assert pages[0].status_code == 400
+    assert credentials.get_entry(api.url)["access_token"] == "at-secret"
 
 
 def test_login_times_out(api):
