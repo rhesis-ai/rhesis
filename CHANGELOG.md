@@ -19,18 +19,20 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A test is now written as turns, expectations, an optional simulation and its own metrics. Test types, test set types, categories, priority and test status are gone. An older SDK that sends `test_type` to test generation or OWASP generation gets a 422 naming `content`, the field that replaced it, and one that filters test insights by `status_ids` gets a 400.
 - Goal Achievement is a default metric, judged after the run on every test with a goal.
 - Every scope's metrics now judge a test. A run on a set whose tests' requirements have metrics judges those metrics too, so it can make more judge calls than before.
+- A test with nothing to send (no turns, no simulation and no metadata) is left out of runs. Before, it ended with an Error result on every run.
 - A simulated test without a goal now ends with an Error result, "a simulation needs a goal". Before, it was skipped without a message. Add a goal, or turn the simulation off.
 - A re-score is a new run, and the run it judged keeps its results.
 
 ### Upgrading a self-hosted deployment
 
-1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
-2. Upgrade the Rhesis SDK in apps connected through its connector to 0.24.0 or later (`pip install -U rhesis-sdk`), then restart them, right before or right after upgrading the platform. The platform refuses an older connector when it registers, and an older SDK doesn't retry after that, so its endpoints run no tests until the app is updated and restarted. The update also links their conversations to the right endpoint.
-3. Let queued and running test runs finish before upgrading. The worker task that runs them is renamed, so a run queued by the previous release is not picked up.
-4. Remove `test_configuration_id` from any endpoint request mapping that uses it. It is no longer filled in. Use `test_run_id` and `test_id` instead.
-5. Let running trace re-scores finish before upgrading. A re-score is now a test run, and a re-score job queued by the previous release is not picked up.
-6. Update any script or integration that writes tests with `prompt`, `test_type`, `test_configuration` or `category`, generates tests with `test_type`, filters insights by test `status_ids` or groups them by `priority`, or calls `/prompts`, `/categories` or `/prompt_templates`. Those fields are refused with a message naming what replaced them, and the routes are gone. The upgrade drops the prompt, prompt template and category tables; a test's text is already on its turns.
-7. If you choose **Keep forever** for audit log retention, don't roll back to an earlier release afterwards: earlier releases read that setting as 90 days and delete older audit events.
+1. Back up the database before upgrading. The upgrade rewrites every test into the new shape and drops the old fields. A downgrade brings the old tables and columns back empty, so test text, prompts, categories and test types are lost unless you restore the backup.
+2. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
+3. Upgrade the Rhesis SDK in apps connected through its connector to 0.24.0 or later (`pip install -U rhesis-sdk`), then restart them, right before or right after upgrading the platform. The platform refuses an older connector when it registers, and an older SDK doesn't retry after that, so its endpoints run no tests until the app is updated and restarted. The update also links their conversations to the right endpoint.
+4. Let queued and running test runs finish before upgrading. The worker task that runs them is renamed, so a run queued by the previous release is not picked up.
+5. Remove `test_configuration_id` from any endpoint request mapping that uses it. It is no longer filled in. Use `test_run_id` and `test_id` instead.
+6. Let running trace re-scores finish before upgrading. A re-score is now a test run, and a re-score job queued by the previous release is not picked up.
+7. Update any script or integration that writes tests with `prompt`, `test_type`, `test_configuration` or `category`, generates tests with `test_type`, filters insights by test `status_ids` or groups them by `priority`, or calls `/prompts`, `/categories` or `/prompt_templates`. Those fields are refused with a message naming what replaced them, and the routes are gone. The upgrade drops the prompt, prompt template and category tables; a test's text is already on its turns.
+8. If you choose **Keep forever** for audit log retention, don't roll back to an earlier release afterwards: earlier releases read that setting as 90 days and delete older audit events.
 
 ### Added
 

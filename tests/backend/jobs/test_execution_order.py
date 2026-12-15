@@ -45,7 +45,7 @@ def captured(monkeypatch):
 
 
 def _test(test_id):
-    return SimpleNamespace(id=test_id, test_metadata=None)
+    return SimpleNamespace(id=test_id, test_metadata=None, has_nothing_to_send=False)
 
 
 def _run(monkeypatch, captured, tests):

@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    and_,
     case,
     cast,
     func,
@@ -193,6 +194,21 @@ class Test(
     @has_given_turns.expression
     def has_given_turns(cls):
         return func.jsonb_path_exists(cls.turns, cast(GIVEN_TURN_PATH, JSONPATH))
+
+    @hybrid_property
+    def has_nothing_to_send(self):
+        """No turns, no simulation and no metadata, so running it can only error."""
+        metadata = self.test_metadata
+        return not (self.simulate or self.turns or (isinstance(metadata, dict) and metadata))
+
+    @has_nothing_to_send.expression
+    def has_nothing_to_send(cls):
+        metadata = cls.test_metadata
+        has_metadata = func.coalesce(
+            and_(func.jsonb_typeof(metadata) == "object", metadata != func.jsonb_build_object()),
+            False,
+        )
+        return ~or_(cls.simulate, func.jsonb_array_length(cls.turns) > 0, has_metadata)
 
     @hybrid_property
     def content(self):

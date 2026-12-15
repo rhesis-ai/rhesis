@@ -702,7 +702,7 @@ class TestSetExplorerTestMetadata:
 
 
 @pytest.mark.unit
-def test_a_run_counts_tests_but_not_topic_markers(
+def test_a_run_counts_tests_but_not_topic_markers_or_empty_tests(
     test_db: Session, test_org_id: str, authenticated_user_id: str
 ):
     from rhesis.backend.app.services.test_set import count_test_set_tests, count_tests_for
@@ -714,7 +714,15 @@ def test_a_run_counts_tests_but_not_topic_markers(
         test_db, test_set, test_org_id, authenticated_user_id, metadata={"label": "topic_marker"}
     )
     _create_test(test_db, test_set, test_org_id, authenticated_user_id, metadata={"label": "pass"})
-    _create_test(test_db, test_set, test_org_id, authenticated_user_id)
+    _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="Hi")
+    # A simulated test without a goal still runs, and errors.
+    _create_test(test_db, test_set, test_org_id, authenticated_user_id).simulate = True
+    empty = [
+        _create_test(test_db, test_set, test_org_id, authenticated_user_id, metadata=metadata)
+        for metadata in (None, {})
+    ]
+    test_db.flush()
 
-    assert count_tests_for(test_db, test_set.id, None) == 2
-    assert count_test_set_tests(test_db, test_set.id) == 2
+    assert all(test.has_nothing_to_send for test in empty)
+    assert count_tests_for(test_db, test_set.id, None) == 3
+    assert count_test_set_tests(test_db, test_set.id) == 3

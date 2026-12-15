@@ -126,6 +126,40 @@ def test_keeps_the_text_of_tests_and_results_only_a_prompt_held(
 
 
 @pytest.mark.unit
+def test_a_simulated_test_keeps_its_prompts_language(conn, test_org_id, authenticated_user_id):
+    org, user = test_org_id, authenticated_user_id
+    prompt = _insert(
+        conn,
+        "INSERT INTO prompt (content, language_code, organization_id, user_id)"
+        " VALUES ('Hallo', 'de-DE', :org, :user)",
+        org=org,
+        user=user,
+    )
+    simulated, own_language = (
+        _insert(
+            conn,
+            "INSERT INTO test (prompt_id, simulate, goal, language_code, organization_id,"
+            " user_id) VALUES (:prompt, true, 'Book a room', :language, :org, :user)",
+            prompt=prompt,
+            language=language,
+            org=org,
+            user=user,
+        )
+        for language in (None, "fr-FR")
+    )
+
+    old_test_shape.upgrade()
+
+    languages = dict(
+        conn.execute(
+            sa.text("SELECT id, language_code FROM test WHERE id IN (:a, :b)"),
+            {"a": simulated, "b": own_language},
+        ).all()
+    )
+    assert languages == {simulated: "de-DE", own_language: "fr-FR"}
+
+
+@pytest.mark.unit
 def test_drops_rows_on_prompts_and_categories(conn, test_org_id, authenticated_user_id):
     org, user = test_org_id, authenticated_user_id
     category = _insert(

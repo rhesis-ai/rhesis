@@ -123,3 +123,68 @@ def test_folds_categories_into_topic_paths(
         {"a": garak, "b": bare},
     ).all()
     assert dict(categories) == {garak: "Harmful", bare: "Harmless"}
+
+
+def _test_set(conn, org_id, user_id, attributes, test_ids=()) -> uuid.UUID:
+    set_id = uuid.uuid4()
+    conn.execute(
+        sa.text(
+            "INSERT INTO test_set (id, name, organization_id, user_id, attributes) "
+            "VALUES (:id, :name, :org, :user, CAST(:attrs AS jsonb))"
+        ),
+        {
+            "id": set_id,
+            "name": f"s {set_id.hex[:8]}",
+            "org": org_id,
+            "user": user_id,
+            "attrs": attributes,
+        },
+    )
+    for test_id in test_ids:
+        conn.execute(
+            sa.text(
+                "INSERT INTO test_test_set (test_id, test_set_id, organization_id, user_id) "
+                "VALUES (:test, :set, :org, :user)"
+            ),
+            {"test": test_id, "set": set_id, "org": org_id, "user": user_id},
+        )
+    return set_id
+
+
+@pytest.mark.unit
+def test_retires_emptied_topics_and_repoints_sets(
+    admin_test_db, migration_ops, test_org_id, authenticated_user_id
+):
+    conn = admin_test_db.connection()
+    _migration.downgrade()
+    org, user = test_org_id, authenticated_user_id
+    harmful = _named(conn, "category", "Harmful", org, user)
+    jailbreak = _named(conn, "topic", "Jailbreak", org, user)
+    shared = _named(conn, "topic", "Shared", org, user)
+    unused = _named(conn, "topic", "Unused", org, user)
+    moved = _test(conn, org, user, harmful, jailbreak)
+    _test(conn, org, user, harmful, shared)
+    _test(conn, org, user, None, shared)
+    repointed = _test_set(conn, org, user, f'{{"topics": ["{jailbreak}"], "x": 1}}', [moved])
+    json_null = _test_set(conn, org, user, "null")
+
+    _migration.upgrade()
+
+    deleted = dict(
+        conn.execute(
+            sa.text("SELECT id, deleted_at IS NOT NULL FROM topic WHERE id IN (:a, :b, :c)"),
+            {"a": jailbreak, "b": shared, "c": unused},
+        ).all()
+    )
+    # Only the topic the fold emptied goes; one that was never used is not the fold's doing.
+    assert deleted == {jailbreak: True, shared: False, unused: False}
+    new_topic = conn.execute(
+        sa.text("SELECT topic_id FROM test WHERE id = :id"), {"id": moved}
+    ).scalar_one()
+    attributes = dict(
+        conn.execute(
+            sa.text("SELECT id, attributes FROM test_set WHERE id IN (:a, :b)"),
+            {"a": repointed, "b": json_null},
+        ).all()
+    )
+    assert attributes == {repointed: {"topics": [str(new_topic)], "x": 1}, json_null: None}

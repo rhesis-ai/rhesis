@@ -157,7 +157,8 @@ _CONTRACT_TO_EXPECT = (
 _CONTRACT_TO_METADATA = (
     """
     UPDATE test t SET
-        test_metadata = COALESCE(t.test_metadata, CAST('{}' AS jsonb))
+        test_metadata = CASE WHEN jsonb_typeof(t.test_metadata) = 'object'
+                             THEN t.test_metadata ELSE CAST('{}' AS jsonb) END
             || jsonb_build_object('evaluation_contract', t.expect -> 'contract')
     WHERE jsonb_typeof(t.expect -> 'contract') = 'object' AND """
     + _IN_SCOPE

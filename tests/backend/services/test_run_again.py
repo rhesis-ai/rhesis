@@ -46,7 +46,9 @@ def _results(db: Session, run: models.TestRun, outcomes, *, in_set: bool = True)
     """One test and result per (execution, verdict); returns the test ids."""
     test_ids = []
     for execution, verdict in outcomes:
-        test = models.Test(organization_id=run.organization_id, user_id=run.user_id)
+        test = models.Test(
+            turns=[{"input": "Hi"}], organization_id=run.organization_id, user_id=run.user_id
+        )
         db.add(test)
         db.flush()
         if in_set:

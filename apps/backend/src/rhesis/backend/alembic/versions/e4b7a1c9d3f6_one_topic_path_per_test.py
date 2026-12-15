@@ -4,9 +4,11 @@ A test's category becomes its topic path's first part (``Harmful/Jailbreak``), s
 is labelled by a requirement, one topic path and tags. Priority and test status go: no test
 sets them to anything but the default. ``test.origin`` (document, trace, probe, import)
 replaces ``source_id``. The stats views read the category from the topic path. The unused
-``parent_id`` trees on topic and category go.
+``parent_id`` trees on topic and category go. A topic the fold leaves without tests is
+soft-deleted, and a test set's ``topics`` list is rebuilt from its tests' new topics.
 
-Downgrade restores the columns empty; the categories stay in the topic paths.
+Downgrade restores the columns empty; the categories stay in the topic paths and the old
+topics stay deleted.
 
 Revision ID: e4b7a1c9d3f6
 Revises: 5d2b8e4f1a63
@@ -83,6 +85,52 @@ SELECT DISTINCT ON (x.organization_id, x.project_id, x.path)
        substr(md5(random()::text || x.path), 1, 12)
 FROM ({_CATEGORIZED}) x
 WHERE NOT EXISTS (SELECT 1 FROM topic tp WHERE {_SAME_TOPIC})
+"""
+
+# The topics tests are moved off, the topics still in use after the move and each set's
+# topics, gathered across scopes like the labels.
+_FOLD_TABLES = (
+    "CREATE TEMP TABLE _fold_old_topic (id uuid PRIMARY KEY)",
+    "CREATE TEMP TABLE _fold_topic_in_use (id uuid PRIMARY KEY)",
+    "CREATE TEMP TABLE _fold_set_topic (test_set_id uuid, topic_id uuid)",
+)
+
+_OLD_TOPICS = f"""
+INSERT INTO _fold_old_topic
+SELECT DISTINCT t.topic_id FROM test t JOIN _fold_label c ON c.id = t.category_id
+WHERE {_IN_SCOPE} AND t.topic_id IS NOT NULL AND COALESCE(btrim(c.name), '') <> ''
+ON CONFLICT DO NOTHING
+"""
+
+# Deleted tests count too, so a test restored later still has its topic.
+_TOPICS_IN_USE = f"""
+INSERT INTO _fold_topic_in_use
+SELECT DISTINCT t.topic_id FROM test t WHERE {_IN_SCOPE} AND t.topic_id IS NOT NULL
+ON CONFLICT DO NOTHING
+"""
+
+_SET_TOPICS = f"""
+INSERT INTO _fold_set_topic
+SELECT DISTINCT tts.test_set_id, t.topic_id
+FROM test t JOIN test_test_set tts ON tts.test_id = t.id
+WHERE {_IN_SCOPE} AND t.topic_id IS NOT NULL AND t.deleted_at IS NULL
+"""
+
+_RETIRE_TOPICS = f"""
+UPDATE topic t SET deleted_at = now()
+WHERE {_IN_SCOPE} AND t.deleted_at IS NULL
+  AND t.id IN (SELECT id FROM _fold_old_topic)
+  AND t.id NOT IN (SELECT id FROM _fold_topic_in_use)
+"""
+
+_REPOINT_SETS = f"""
+UPDATE test_set t SET attributes = jsonb_set(t.attributes, '{{topics}}', COALESCE(
+    (SELECT jsonb_agg(DISTINCT CAST(st.topic_id AS text)) FROM _fold_set_topic st
+     WHERE st.test_set_id = t.id),
+    '[]'::jsonb))
+WHERE {_IN_SCOPE} AND jsonb_typeof(t.attributes -> 'topics') = 'array'
+  AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.attributes -> 'topics') AS e(id)
+              JOIN _fold_old_topic o ON CAST(o.id AS text) = e.id)
 """
 
 _POINT_TESTS = f"""
@@ -193,8 +241,13 @@ def upgrade() -> None:
     )
     op.execute(_LABELS)
     _each_scope(_GATHER.format(table="category"), _GATHER.format(table="topic"))
-    _each_scope(_NEW_TOPICS, _POINT_TESTS, _ORIGIN)
-    op.execute("DROP TABLE _fold_label")
+    for table in _FOLD_TABLES:
+        op.execute(table)
+    _each_scope(_OLD_TOPICS, _NEW_TOPICS, _POINT_TESTS, _ORIGIN)
+    _each_scope(_TOPICS_IN_USE, _SET_TOPICS)
+    _each_scope(_RETIRE_TOPICS, _REPOINT_SETS)
+    for table in ("_fold_label", "_fold_old_topic", "_fold_topic_in_use", "_fold_set_topic"):
+        op.execute(f"DROP TABLE {table}")
 
     for view in _VIEWS:
         _rewrite_view(

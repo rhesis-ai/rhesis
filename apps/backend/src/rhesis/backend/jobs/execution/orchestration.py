@@ -63,8 +63,8 @@ def execute_test_cases(
         filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match),
         key=lambda test: str(test.id),
     )
-    # The explorer's topic markers hold its tree, not something to send.
-    tests = [t for t in tests if not _is_topic_marker(t)]
+    # The explorer's topic markers hold its tree, and an empty test has nothing to send.
+    tests = [t for t in tests if not (_is_topic_marker(t) or t.has_nothing_to_send)]
     only = only_test_ids(test_run)
     if only is not None:
         tests = [t for t in tests if t.id in only]
