@@ -110,16 +110,9 @@ Each handoff span carries `ai.agent.handoff.to` and, when it can be resolved, `a
 
 ## Content Capture and Privacy
 
-By default, the integration captures message content (prompts, completions, tool arguments and results) so traces show what each agent actually sent and received.
+The integration supports disabling message content capture through the `RHESIS_DISABLE_CONTENT_CAPTURE` environment variable.
 
-To omit message content - for example in production or regulated environments - set `RHESIS_DISABLE_CONTENT_CAPTURE` before initializing:
-
-<CodeBlock filename="terminal" language="bash">
-{`export RHESIS_DISABLE_CONTENT_CAPTURE=1`}
-</CodeBlock>
-
-Accepted truthy values: `1`, `true`, `yes`, `on` (case-insensitive). When disabled, spans are still exported with structural metadata (model, provider, token counts, agent names, operation types), but no prompt, completion, or tool input/output payloads are recorded.
-
+For configuration instructions, supported values, and the impact on recorded trace data, see [Content Capture](/docs/tracing/content-capture).
 ## Workflow Span Verbosity
 
 To keep traces readable, the integration trims low-value workflow infrastructure spans (`edge_group.*`, `message.send` and `workflow.build`) by default while keeping the structural `executor.*` spans that parent agent activations.
