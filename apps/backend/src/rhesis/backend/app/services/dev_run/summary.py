@@ -41,7 +41,7 @@ GROUP_WHAT_CHARS = 100
 _SURFACE_ID = 6
 _WARNING_FIXES = {
     RunWarning.NO_CODE_VERSION: (
-        "Upgrade rhesis-sdk in the agent (run /rhesis:update in your coding agent) and run it "
+        "Upgrade rhesis-sdk in the agent (run /rhesis-update in your coding agent) and run it "
         "from its git repository, so runs record their code."
     ),
     RunWarning.CODE_CHANGED_DURING_RUN: (
