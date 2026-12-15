@@ -321,6 +321,49 @@ def test_every_required_user_key_is_classified(conn):
     assert _required_user_keys(conn, _Schema(conn)) == _KEPT_FOR_OWNER | _DELETED_WITH_USER
 
 
+def test_only_the_private_experiment_name_index_holds_a_moved_key(conn):
+    # The procedure renames clashes for this index alone; another would abort the deletion.
+    rows = conn.execute(
+        sa.text(
+            "SELECT c.relname AS tbl, a.attname AS col, i.relname AS idx "
+            "FROM pg_index x JOIN pg_class c ON c.oid = x.indrelid "
+            "JOIN pg_class i ON i.oid = x.indexrelid "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(x.indkey) "
+            "WHERE x.indisunique AND c.relnamespace = 'public'::regnamespace"
+        )
+    )
+    held = {(r.idx, r.col) for r in rows if (r.tbl, r.col) in _KEPT_FOR_OWNER}
+    assert held == {("uq_experiment_private_name", "owner_user_id")}
+
+
+def test_renames_an_inherited_experiment_that_clashes_with_the_heirs(conn):
+    schema = _Schema(conn)
+    doomed, _ = _seed_org(conn, schema)
+    other, other_rows = _seed_org(conn, schema)
+    kept = other_rows["experiment"]
+    # Two deleted users' private experiments with the owner's experiment's name and project.
+    for user in (doomed["owner"], doomed["member"]):
+        conn.execute(
+            sa.text(
+                "INSERT INTO experiment (organization_id, project_id, owner_user_id, name) "
+                "SELECT organization_id, project_id, :u, name FROM experiment WHERE id = :e"
+            ),
+            {"u": user, "e": kept["id"]},
+        )
+
+    _delete(conn, doomed["owner"])
+
+    rows = conn.execute(
+        sa.text("SELECT id, owner_user_id, name FROM experiment WHERE organization_id = :o"),
+        {"o": other["id"]},
+    ).all()
+    assert {r.owner_user_id for r in rows} == {other["owner"]}
+    assert {r.id: r.name for r in rows} == {
+        r.id: kept["name"] if r.id == kept["id"] else f"{kept['name']} ({r.id})" for r in rows
+    }
+    assert len(rows) == 3
+
+
 def test_keeps_what_the_user_created_in_an_org_that_stays(conn):
     schema = _Schema(conn)
     doomed, _ = _seed_org(conn, schema)

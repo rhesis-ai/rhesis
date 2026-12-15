@@ -67,6 +67,19 @@ BEGIN
     FROM public.organization
     WHERE id <> ALL(org_ids);
 
+    -- uq_experiment_private_name is the only unique index holding a key moved below: rename the
+    -- private experiments that would clash with the heir's (the id keeps the new name unique).
+    UPDATE public.experiment e SET name = e.name || ' (' || e.id || ')'
+    FROM pg_temp.heir h
+    WHERE h.organization_id = e.organization_id AND h.user_id IS NOT NULL
+      AND e.owner_user_id = ANY(user_ids) AND e.visibility = 'private' AND e.deleted_at IS NULL
+      AND EXISTS (
+          SELECT 1 FROM public.experiment o
+          WHERE o.id <> e.id AND o.project_id = e.project_id AND o.name = e.name
+            AND o.visibility = 'private' AND o.deleted_at IS NULL
+            AND (o.owner_user_id = h.user_id OR o.owner_user_id = ANY(user_ids))
+      );
+
     FOR fk IN
         SELECT r.src, r.col
         FROM doomed_ref r
