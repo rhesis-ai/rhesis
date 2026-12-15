@@ -43,7 +43,8 @@ Penelope and the judges run with no provider key, within the account's usage lim
   on another machine: the link only works while that command is still waiting. Tell the developer the
   page opened; do not hand them the command. The session is stored for the CLI and `rhesis mcp`.
   `rhesis whoami` shows who is signed in.
-- `RHESIS_API_KEY` in the environment still works and wins over the stored sign-in.
+- `RHESIS_API_KEY` in the environment still works and wins over the stored sign-in. It is sent
+  only to `RHESIS_BASE_URL`, or to Rhesis cloud when that is unset.
 - Never ask the developer to paste a key into the chat, and never print one. The agent's own key
   reaches its `.env` through `rhesis connect`.
 
@@ -56,4 +57,5 @@ Penelope and the judges run with no provider key, within the account's usage lim
 | `ambiguous_project` | Ask which project, then `start_session(..., project_id=...)` |
 | `no_model` | The two fixes above |
 | `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |
-| `not_approved` | Send the developer `approve_url` (the session page) and wait for their click |
+| `not_approved` | Send the developer `approval.url` (the session page) and wait for their click |
+| The MCP server does not start, Rhesis says the SDK or connector is too old, or `rhesis mcp` reports `RHESIS_MCP_URL` | Run the `update` skill (`/rhesis:update` in Claude Code), then retry |

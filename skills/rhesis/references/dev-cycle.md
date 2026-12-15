@@ -31,14 +31,8 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
 1. **First use in this repo.** Run `rhesis init --show`. If `configured` is true, use it and
    do not ask. If false, ask one question, cloud or local, and end your turn: never pick for
    the developer. Remember the answer with `rhesis init --cloud` or `rhesis init --local`.
-   Recommend cloud as the quicker start.
-   - Cloud: nothing to install. Data is on Rhesis servers.
-   - Local: everything stays on this machine. Needs Docker and a model.
-
-   Sign-in: an MCP client with OAuth opens the browser on the first call. Otherwise run
-   `rhesis login` yourself, do not ask the developer to: it opens their browser and waits up to
-   5 minutes for them to click Allow. Tell them a sign-in page opened. Details:
-   `dev-first-run.md`.
+   Recommend cloud as the quicker start. When not signed in, run `rhesis login` yourself rather
+   than asking the developer to. What each choice needs, and sign-in, are in `dev-first-run.md`.
 2. **Start the session.** `start_session(request, repo)` or `rhesis session start "<request>"`.
    `repo` is `{"name": top folder name, "remote_url": git remote get-url origin}`. Pass
    `session_id` on every later tool call. The CLI remembers it. If `instance.model_ready` is
@@ -54,12 +48,15 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    exists yet to price exactly, so say the exact cost comes before the first run (step 8) and
    that you stop if it does not fit. Record it with `update_session(plan, budget_usd,
    approved=true)` or `rhesis session update --plan-file plan.json --budget 2 --approved`. That
-   is a proposal, not an approval: the answer's `approval.url` opens the session page at an
-   Approve button that only the developer, signed in in their browser, can press. Send them
-   that link, say nothing runs until they approve, and **end your turn there**, even when the
-   request already named a budget or said "fix it". `run_agent` refuses with `not_approved`
-   until they click; raising the budget later needs a new click. If the session's
-   `approval_mode` is `each_create` or `each_run`, also ask before each create or each run.
+   records a proposal. The answer's `approval.url` opens the session page at an Approve button
+   that only the developer, signed in in their browser, can press. Send them that link, say
+   nothing runs until they approve, and **end your turn there**, even when the request already
+   named a budget or said "fix it". `run_agent` refuses with `not_approved` until they click.
+   Changing the plan or raising the budget later needs a new click.
+
+   The developer may set the session's `approval_mode` on the page. With `each_run` they click
+   before every run, and with `each_create` before every create in the session. You cannot
+   change it. When a call answers `not_approved`, send `approval.url` again and wait.
 5. **Create the checks and scenarios** with `session_id`:
    - Requirements: `create_requirement`. Metrics: `create_metric` with a target, linked with
      `add_requirement_to_metric`. Prefer a rule (no model, same verdict every time) on a tool
@@ -81,17 +78,14 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    agent with this checkout's `RHESIS_ENVIRONMENT` rather than going around it. Call
    `connect_agent` and run the `command` it returns in the agent's folder, or run
    `rhesis connect`. It writes the agent's key to its `.env`, so the key never passes through
-   you. It also sets `RHESIS_ENVIRONMENT=local-<checkout id>`, this checkout's own
-   environment, so another worktree or clone of the repo never answers this session's runs.
-   Start the agent with that file loaded and do not change the value. Start it once, in its
+   you, and sets this checkout's `RHESIS_ENVIRONMENT` (`dev-instrument.md`). Start the agent
+   with that file loaded and do not change the value. Start it once, in its
    own background process with its output going to a file (`nohup uv run python app.py >
    agent.log 2>&1 &`), never in the same shell command as `rhesis check` or `rhesis run`: a
    shell tool waits for the agent's output, which never ends, and the command times out.
    Read `agent.log` when you need the agent's own errors.
-   An agent not written in Python needs two pieces, both required: the Python bridge that
-   Rhesis calls, and OpenTelemetry export from the agent itself so its model and tool calls
-   reach Rhesis (`dev-instrument.md`, "Agents not written in Python"). Without the export,
-   checks only see the bridge's input and output.
+   For an agent not written in Python, follow `dev-instrument.md`, "Agents not written in
+   Python". It needs both the bridge and its own OpenTelemetry export.
 7. **Check.** `check_agent(function)` or `rhesis check --function <name>`. Do what each
    problem's `fix` says, then check again. Run nothing until `state` is `connected` and
    `instance.model_ready` is true.

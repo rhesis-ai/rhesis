@@ -115,8 +115,7 @@ Start a session. Rhesis finds the project from the repository: first by its git 
 a project with the same name, else it makes one named after the repository.
 
 **Key parameters:** `request` (the developer's words), `repo` (`{"name", "remote_url"}`, with
-credentials stripped), optional `project_id`, `budget_usd`, `approval_mode` (`plan`,
-`each_create` or `each_run`)
+credentials stripped), optional `project_id`, `budget_usd`
 
 **Returns:** `session_id`, `url` (the session page; give the developer this link), `project`
 (`id`, `name`, `created`), `instance` (`kind`, `model_ready`, `problems`), `budget_usd`,
@@ -135,11 +134,14 @@ comparisons, and counts of what it created or used. Use it to pick up a session 
 ---
 
 ### `update_session`
-Change the plan, budget, approval mode or title, or end the session. `approved=true` with
-`budget_usd` proposes the plan and budget; the answer's `approval.url` is the link to send the
-developer, who approves with one click on the session page (no tool can). `status` ends it: `kept` keeps
-everything; `discarded` moves what the session created to the recycle bin and leaves what it
-only used. Discard only when the developer asks.
+Change the plan, budget or title, or end the session. `approved=true` with `budget_usd` proposes
+the plan and budget. The answer's `approval.url` is the link to send the developer, who approves
+with one click on the session page. No tool can approve, and a change to the plan or budget after
+the approval needs a new one. `approval_mode` is set by the developer on that page, never by a
+tool. With `each_run` every run needs a new click, and with `each_create` every create in the
+session does. `status` ends the session. `kept` keeps everything, and `discarded` moves what the
+session created to the recycle bin and leaves what it only used. Discard only when the developer
+asks.
 
 ---
 
@@ -187,7 +189,8 @@ time).
 
 **Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
 `budget`, `probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url`.
-Errors `over_budget`, `no_budget`, `not_connected`, `function_not_found`, `probe_not_found`.
+Errors `not_approved` (send the developer `approval.url` and wait), `over_budget`,
+`no_budget`, `not_connected`, `function_not_found`, `probe_not_found`.
 
 ### `get_run_summary`
 A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is no longer

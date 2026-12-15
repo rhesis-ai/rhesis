@@ -19,8 +19,7 @@ Then write three lines on what the agent does, in the developer's words.
 ## Pick the riskiest flow first
 
 Rank flows by harm when they go wrong: money moved, data changed or deleted, messages sent to
-people, private data shown. The first check covers one flow with about eight conversations:
-a comparison needs at least 6 tests that both runs played.
+people, private data shown. The first check covers one flow, sized as in `dev-cycle.md` step 4.
 Breadth comes after the developer has seen a result.
 
 ## Turn it into checks

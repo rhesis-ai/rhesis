@@ -13,7 +13,7 @@ This skill teaches your agent how to explore an AI endpoint's capabilities, desi
 ## Prerequisites
 
 - A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai), or Rhesis running on your machine
-- `uv` installed: the MCP server runs as `uvx --python 3.12 --from rhesis-sdk rhesis mcp`
+- `uv` installed: the MCP server runs as `uvx --python 3.12 --from rhesis-sdk@latest rhesis mcp`
 - Sign in through the browser on first use, or run `rhesis login`. An API token from
   [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens) in `RHESIS_API_KEY` also works
 
@@ -78,8 +78,14 @@ operation it performs is a call to this server.
 If instead you are asked to authenticate a connector named "Rhesis AI", the plugin's server is not
 connected — see [Troubleshooting](#troubleshooting).
 
-For Rhesis on your machine, run `uvx --python 3.12 --from rhesis-sdk rhesis init --local` in the repo. The
-choice is kept per repo in `.rhesis/settings.local.json`.
+For a self-hosted Rhesis, run `uvx --python 3.12 --from rhesis-sdk@latest rhesis init --local --url <API URL>`
+in the repo (the URL defaults to `http://localhost:8080`), then `rhesis login` against it. The
+choice is kept per repo in `.rhesis/settings.local.json`. The server no longer reads
+`RHESIS_MCP_URL`; an older setup that set it is moved over by the update skill below.
+
+The plugin also ships the `update` skill. Run `/rhesis:update` when the MCP server fails to start
+or Rhesis says the SDK is too old. It upgrades the `rhesis-sdk` your agent code uses, refreshes
+the server, moves an old `RHESIS_MCP_URL` setup and signs you in.
 
 ---
 
@@ -136,7 +142,7 @@ After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with yo
 Add a stdio MCP server to your agent's MCP config that runs:
 
 ```bash
-uvx --python 3.12 --from rhesis-sdk rhesis mcp
+uvx --python 3.12 --from rhesis-sdk@latest rhesis mcp
 ```
 
 It reads the instance and project from the repo's `.rhesis/` settings (`rhesis init`) and your
@@ -146,7 +152,7 @@ in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.rhesis]
 command = "uvx"
-args = ["--python", "3.12", "--from", "rhesis-sdk", "rhesis", "mcp"]
+args = ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
 ```
 
 An agent whose MCP client supports OAuth can instead connect to `https://api.rhesis.ai/mcp/`
@@ -162,7 +168,7 @@ Paste this into the repo's `AGENTS.md` (or the file your agent reads) so it find
 To test, fix or measure a change to the agent in this repo, follow
 https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md.
 Use the Rhesis MCP tools when they are available; otherwise run the same steps with the
-`rhesis` CLI (`uvx --python 3.12 --from rhesis-sdk rhesis --help`). Ask the developer once to approve the
+`rhesis` CLI (`uvx --python 3.12 --from rhesis-sdk@latest rhesis --help`). Ask the developer once to approve the
 plan and budget, state the cost before every run, and give them the session page link.
 ```
 
@@ -209,6 +215,7 @@ You can also use it for direct operations without the full workflow:
 | Path | Purpose |
 |------|---------|
 | `skills/rhesis/SKILL.md` | Skill instructions — loaded by all compatible agents |
+| `skills/update/SKILL.md` | The `update` skill: keeps the SDK, the MCP server and the sign-in current |
 | `skills/rhesis/.mcp.json` | MCP server config bundled with the Claude Code plugin |
 | `skills/rhesis/references/workflow-index.md` | Router — read first, points at everything below |
 | `skills/rhesis/references/dev-cycle.md` | Build or change an agent from its code, with the MCP tools or the `rhesis` CLI |
@@ -237,6 +244,10 @@ Use the native Architect when you want maximum structural control. Use this skil
 ---
 
 ## Troubleshooting
+
+**The MCP server fails to start, or Rhesis says the SDK or connector is too old:**
+- Run `/rhesis:update` in Claude Code (`update` in other agents). It needs `uv` and Python 3.12,
+  which `uvx` downloads when it is missing.
 
 **MCP server not connecting:**
 - Verify `RHESIS_API_KEY` is set and the token hasn't expired — regenerate at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
