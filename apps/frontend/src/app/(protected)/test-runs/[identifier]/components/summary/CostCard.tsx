@@ -54,8 +54,8 @@ export default function CostCard({
     </Box>
   ) : (
     <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
-      Outputs reused from a previous run
-      {!usage && '. No endpoint calls were made.'}
+      Outputs reused from a previous run.
+      {!usage && ' No endpoint calls were made.'}
     </Box>
   );
 

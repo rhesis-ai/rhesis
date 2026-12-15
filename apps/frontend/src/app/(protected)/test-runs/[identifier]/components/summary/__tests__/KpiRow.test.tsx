@@ -566,8 +566,8 @@ describe('KpiRow', () => {
       attributes: {
         run_config: { is_rescore: true },
       },
-      test_configuration: {
-        ...baseRun.test_configuration!,
+      test_configuration: baseRun.test_configuration && {
+        ...baseRun.test_configuration,
         attributes: {
           reference_test_run_id: 'ref-run-1',
         },
@@ -622,6 +622,9 @@ describe('KpiRow', () => {
       'href',
       '/test-runs/ref-run-1'
     );
+    expect(
+      screen.queryByText(/No endpoint calls were made/)
+    ).not.toBeInTheDocument();
   });
   it('leads the Cost card with cost, explained by tokens and the model', () => {
     mockUsage({
