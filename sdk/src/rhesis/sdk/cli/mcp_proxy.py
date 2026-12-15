@@ -50,7 +50,7 @@ def leftover_mcp_url(settings: RepoSettings) -> str | None:
 def leftover_fix(base_url: str) -> str:
     return (
         f"{OLD_MCP_URL} is set to {os.environ[OLD_MCP_URL]}, but Rhesis no longer reads it, so "
-        "nothing was sent. Run /rhesis:update to move this setup over, or run "
+        "nothing was sent. Run /rhesis-update to move this setup over, or run "
         f"`rhesis init --local --url {base_url}` in this folder and remove {OLD_MCP_URL}."
     )
 

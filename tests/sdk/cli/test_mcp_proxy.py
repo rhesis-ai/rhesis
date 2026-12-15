@@ -199,7 +199,7 @@ def test_a_leftover_mcp_url_is_named_not_sent_to_cloud(monkeypatch, api_key):
     out = by_id(run_proxy(INIT, LIST, CALL))
     assert out[1]["result"]["serverInfo"]["name"] == "Rhesis"
     description = out[2]["result"]["tools"][0]["description"]
-    assert "/rhesis:update" in description
+    assert "/rhesis-update" in description
     assert "rhesis init --local --url http://localhost:8080" in description
     assert out[3]["result"]["isError"] is True
 
