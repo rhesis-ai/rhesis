@@ -84,7 +84,8 @@ WHERE k.contype = 'f' AND k.conparentid = 0 AND k.confrelid = 'public.user'::reg
   AND k.confdeltype IN ('a', 'r') AND cardinality(k.conkey) = 1 AND a.attnotnull
 """
 
-# In an org that stays, these rows pass to the org's owner when the user who made them goes.
+# In an org that stays, these rows pass to the org's owner when the user who made them goes
+# (experiments only when shared).
 _KEPT_FOR_OWNER = {
     ("experiment", "owner_user_id"),
     ("report_requirement", "user_id"),
@@ -321,47 +322,26 @@ def test_every_required_user_key_is_classified(conn):
     assert _required_user_keys(conn, _Schema(conn)) == _KEPT_FOR_OWNER | _DELETED_WITH_USER
 
 
-def test_only_the_private_experiment_name_index_holds_a_moved_key(conn):
-    # The procedure renames clashes for this index alone; another would abort the deletion.
+def test_no_unique_index_holds_a_moved_key(conn):
+    # A moved key in a unique index could clash with the heir's own row and stop the deletion.
     rows = conn.execute(
         sa.text(
-            "SELECT c.relname AS tbl, a.attname AS col, i.relname AS idx "
+            "SELECT c.relname AS tbl, a.attname AS col, i.relname AS idx, "
+            "pg_get_expr(x.indpred, x.indrelid) AS pred "
             "FROM pg_index x JOIN pg_class c ON c.oid = x.indrelid "
             "JOIN pg_class i ON i.oid = x.indexrelid "
             "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(x.indkey) "
             "WHERE x.indisunique AND c.relnamespace = 'public'::regnamespace"
         )
     )
-    held = {(r.idx, r.col) for r in rows if (r.tbl, r.col) in _KEPT_FOR_OWNER}
-    assert held == {("uq_experiment_private_name", "owner_user_id")}
-
-
-def test_renames_an_inherited_experiment_that_clashes_with_the_heirs(conn):
-    schema = _Schema(conn)
-    doomed, _ = _seed_org(conn, schema)
-    other, other_rows = _seed_org(conn, schema)
-    kept = other_rows["experiment"]
-    # Two deleted users' private experiments with the owner's experiment's name and project.
-    for user in (doomed["owner"], doomed["member"]):
-        conn.execute(
-            sa.text(
-                "INSERT INTO experiment (organization_id, project_id, owner_user_id, name) "
-                "SELECT organization_id, project_id, :u, name FROM experiment WHERE id = :e"
-            ),
-            {"u": user, "e": kept["id"]},
-        )
-
-    _delete(conn, doomed["owner"])
-
-    rows = conn.execute(
-        sa.text("SELECT id, owner_user_id, name FROM experiment WHERE organization_id = :o"),
-        {"o": other["id"]},
-    ).all()
-    assert {r.owner_user_id for r in rows} == {other["owner"]}
-    assert {r.id: r.name for r in rows} == {
-        r.id: kept["name"] if r.id == kept["id"] else f"{kept['name']} ({r.id})" for r in rows
+    held = {
+        r.idx
+        for r in rows
+        if (r.tbl, r.col) in _KEPT_FOR_OWNER
+        # Private experiments are deleted with their owner, never moved.
+        and not (r.tbl == "experiment" and "'private'" in (r.pred or ""))
     }
-    assert len(rows) == 3
+    assert held == set()
 
 
 def test_keeps_what_the_user_created_in_an_org_that_stays(conn):
@@ -382,8 +362,22 @@ def test_keeps_what_the_user_created_in_an_org_that_stays(conn):
             sa.text(f'UPDATE "{table}" SET "{col}" = :u WHERE organization_id = :o'),
             {"u": user, "o": other["id"]},
         )
+    # The seeded experiment is shared and passes on; a private one goes with the user.
+    conn.execute(
+        sa.text("UPDATE experiment SET visibility = 'shared' WHERE organization_id = :o"),
+        {"o": other["id"]},
+    )
+    private = _scalar(
+        conn,
+        "INSERT INTO experiment (organization_id, project_id, owner_user_id, name) "
+        "SELECT organization_id, project_id, owner_user_id, 'mine' FROM experiment "
+        "WHERE organization_id = :o RETURNING id",
+        o=other["id"],
+    )
 
     _delete(conn, user)
+
+    assert _scalar(conn, "SELECT count(*) FROM experiment WHERE id = :e", e=private) == 0
 
     def values(table, col, org_id):
         return _scalar(

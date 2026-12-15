@@ -4,7 +4,7 @@ delete_user_and_organization_data deleted every row in another organization that
 pointed at the deleted user through a NOT NULL key, so links and experiments the
 user had made there went with them. Those rows now pass to the organization's
 owner, or its creator if the owner is deleted too. The user's own tokens,
-subscriptions and Architect sessions are still deleted.
+subscriptions, Architect sessions and private experiments are still deleted.
 
 Revision ID: 5c9e2b7d4a13
 Revises: e7c4a1b82f09
@@ -89,18 +89,10 @@ BEGIN
     FROM public.organization
     WHERE id <> ALL(org_ids);
 
-    -- uq_experiment_private_name is the only unique index holding a key moved below: rename the
-    -- private experiments that would clash with the heir's (the id keeps the new name unique).
-    UPDATE public.experiment e SET name = e.name || ' (' || e.id || ')'
-    FROM pg_temp.heir h
-    WHERE h.organization_id = e.organization_id AND h.user_id IS NOT NULL
-      AND e.owner_user_id = ANY(user_ids) AND e.visibility = 'private' AND e.deleted_at IS NULL
-      AND EXISTS (
-          SELECT 1 FROM public.experiment o
-          WHERE o.id <> e.id AND o.project_id = e.project_id AND o.name = e.name
-            AND o.visibility = 'private' AND o.deleted_at IS NULL
-            AND (o.owner_user_id = h.user_id OR o.owner_user_id = ANY(user_ids))
-      );
+    -- A deleted user's private experiments are theirs alone, like their tokens; shared ones pass on.
+    DELETE FROM public.experiment
+    WHERE owner_user_id = ANY(user_ids) AND visibility = 'private'
+      AND organization_id <> ALL(org_ids);
 
     FOR fk IN
         SELECT r.src, r.col
