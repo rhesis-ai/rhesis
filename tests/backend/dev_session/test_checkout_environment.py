@@ -4,8 +4,6 @@ other's runs or checks."""
 import pytest
 from fastapi import status
 
-from rhesis.backend.app import models
-from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.routers import connector_enrollment as router_module
 from rhesis.backend.app.schemas.endpoint import EndpointCreate
 from rhesis.backend.app.services.connector.manager import (
@@ -13,99 +11,21 @@ from rhesis.backend.app.services.connector.manager import (
     _register_scope,
 )
 from rhesis.backend.app.services.dev_run import start as start_module
-from tests.backend.dev_session.conftest import SESSIONS, propose_and_approve, scoped, unique
+from tests.backend.dev_session.conftest import SESSIONS, scoped, sdk_endpoint, start, unique
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
 
 CHECKOUT = "ab12cd34"
 ENV = f"local-{CHECKOUT}"
 
 
-@pytest.fixture(autouse=True)
-def project_check_uses_test_db(test_db, monkeypatch):
-    """The session checks open their own session, which can't see uncommitted rows."""
-    from contextlib import contextmanager
-
-    from rhesis.backend.app import dependencies
-
-    @contextmanager
-    def _same_session(*_args, **_kwargs):
-        yield test_db
-
-    monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _same_session)
-
-
-@pytest.fixture
-def readiness(monkeypatch):
-    from rhesis.backend.app.routers import dev_session as dev_session_router
-    from rhesis.backend.app.services.dev_run import check as check_module
-
-    ready = {"kind": "local", "model_ready": True}
-    monkeypatch.setattr(dev_session_router, "instance_readiness", lambda db, user: ready)
-    monkeypatch.setattr(check_module, "instance_readiness", lambda db, user: ready)
-
-
 def _start(client, checkout_id=CHECKOUT):
-    repo = {"name": unique("support-agent")}
-    if checkout_id:
-        repo["checkout_id"] = checkout_id
-    body = {"request": "Test the refund flow", "repo": repo, "budget_usd": 2}
-    return client.post(SESSIONS, json=body)
+    return start(client, unique("support-agent"), checkout_id=checkout_id, budget_usd=2)
 
 
 @pytest.fixture
-def session(authenticated_client, org_scope, readiness, test_db, authenticated_user_id):
-    response = _start(authenticated_client)
-    assert response.status_code == status.HTTP_200_OK, response.text
-    started = response.json()
-    propose_and_approve(authenticated_client, test_db, authenticated_user_id, started["session_id"])
-    return started
-
-
-def _endpoint(test_db, session, org_id, user_id, environment):
-    project_id = session["project"]["id"]
-    with scoped(test_db, org_id, user_id, project_id):
-        test_db.add(
-            models.Endpoint(
-                name="handle",
-                connection_type=EndpointConnectionType.SDK.value,
-                url="",
-                environment=environment,
-                project_id=project_id,
-                organization_id=org_id,
-                user_id=user_id,
-                endpoint_metadata={
-                    "sdk_connection": {
-                        "project_id": project_id,
-                        "environment": environment,
-                        "function_name": "handle",
-                    }
-                },
-            )
-        )
-        test_db.flush()
-
-
-@pytest.fixture
-def test_set(authenticated_client, session):
-    body = {
-        "name": unique("refunds"),
-        "test_set_type": "Single-Turn",
-        "tests": [
-            {
-                "prompt": {"content": f"Refund {n}"},
-                "requirement": "Refunds once",
-                "category": "Functional",
-                "topic": "Refunds",
-            }
-            for n in ("A17", "B2")
-        ],
-    }
-    response = authenticated_client.post(
-        "/test_sets/bulk", json=body, headers={"X-Rhesis-Session": session["session_id"]}
-    )
-    assert response.status_code == status.HTTP_200_OK, response.text
-    return response.json()
+def checkout_id():
+    return CHECKOUT
 
 
 def _dry_run(client, session, test_set, seen, monkeypatch):
@@ -144,7 +64,7 @@ class TestRun:
         authenticated_user_id,
         monkeypatch,
     ):
-        _endpoint(test_db, session, test_organization.id, authenticated_user_id, ENV)
+        sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, ENV)
         seen = []
         response = _dry_run(authenticated_client, session, test_set, seen, monkeypatch)
         assert response.status_code == status.HTTP_200_OK, response.text
@@ -161,8 +81,8 @@ class TestRun:
         monkeypatch,
     ):
         # The same function registered from another checkout, or from an older plain-local one.
-        _endpoint(test_db, session, test_organization.id, authenticated_user_id, "local-ffff0000")
-        _endpoint(test_db, session, test_organization.id, authenticated_user_id, "local")
+        for environment in ("local-ffff0000", "local"):
+            sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, environment)
         response = _dry_run(authenticated_client, session, test_set, [], monkeypatch)
         assert response.status_code == status.HTTP_404_NOT_FOUND
         detail = response.json()["detail"]

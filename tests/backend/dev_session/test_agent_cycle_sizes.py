@@ -1,7 +1,6 @@
 """check_agent, run_agent's estimate and get_run_summary stay inside contract 14's limits,
 measured with o200k_base as the MCP server sends them; and the summary's own rules."""
 
-import json
 import uuid
 from types import SimpleNamespace
 
@@ -17,16 +16,6 @@ from rhesis.backend.app.services.dev_run.failures import Failure, Group, group_v
 from rhesis.backend.app.services.instance_readiness import no_model_problem
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.fixture(scope="module")
-def count():
-    tiktoken = pytest.importorskip("tiktoken")
-    try:
-        encoding = tiktoken.get_encoding("o200k_base")
-    except Exception as error:  # the encoding is downloaded on first use
-        pytest.skip(f"o200k_base unavailable: {error}")
-    return lambda payload: len(encoding.encode(json.dumps(payload, default=str)))
 
 
 def _failing_check():

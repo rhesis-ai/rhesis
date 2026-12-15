@@ -17,16 +17,6 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import _node, _trace
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture(scope="module")
-def count():
-    tiktoken = pytest.importorskip("tiktoken")
-    try:
-        encoding = tiktoken.get_encoding("o200k_base")
-    except Exception as error:  # the encoding is downloaded on first use
-        pytest.skip(f"o200k_base unavailable: {error}")
-    return lambda payload: len(encoding.encode(json.dumps(payload, default=str)))
-
-
 def _side(passing_share, tests, metrics, repeats=3):
     side = compare_module.Side(
         run=models.TestRun(id=uuid.uuid4(), attributes={"repeats": repeats}), repeats=repeats

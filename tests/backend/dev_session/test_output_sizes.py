@@ -1,7 +1,6 @@
 """start_session and get_session stay small enough to read on every turn (contract 14):
 measured with o200k_base, the tokenizer of the GPT models Codex and Cursor run."""
 
-import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -23,16 +22,6 @@ PROSE = (
     "The refund tool now retries once on a timeout and checks the order state before it "
     "issues a second refund, so a slow payment provider no longer causes double refunds. "
 ) * 20
-
-
-@pytest.fixture(scope="module")
-def count():
-    tiktoken = pytest.importorskip("tiktoken")
-    try:
-        encoding = tiktoken.get_encoding("o200k_base")
-    except Exception as error:  # the encoding is downloaded on first use
-        pytest.skip(f"o200k_base unavailable: {error}")
-    return lambda payload: len(encoding.encode(json.dumps(payload, default=str)))
 
 
 def _ids():

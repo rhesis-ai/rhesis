@@ -8,7 +8,6 @@ from fastapi import status
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import CheckProblem, RunOrigin, RunWarning
 from rhesis.backend.app.models.code_version import CodeVersion
-from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.services.dev_run import check as check_module
 from rhesis.backend.app.services.dev_run import code_version as code_module
 from rhesis.backend.app.services.dev_run import start as start_module
@@ -17,13 +16,11 @@ from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_ru
 from rhesis.backend.app.services.test_set import run_repeats
 from tests.backend.dev_session.conftest import (
     SESSIONS,
-    propose_and_approve,
     scoped,
-    start,
-    unique,
+    sdk_endpoint,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
 
 CODE = {
     "repo_root_name": "support-agent",
@@ -41,85 +38,9 @@ CODE = {
 }
 
 
-@pytest.fixture(autouse=True)
-def project_check_uses_test_db(test_db, monkeypatch):
-    """The X-Project-Id and session checks open their own session, which can't see
-    uncommitted rows."""
-    from contextlib import contextmanager
-
-    from rhesis.backend.app import dependencies
-
-    @contextmanager
-    def _same_session(*_args, **_kwargs):
-        yield test_db
-
-    monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _same_session)
-
-
-@pytest.fixture
-def readiness(monkeypatch):
-    from rhesis.backend.app.routers import dev_session as router_module
-
-    ready = {"kind": "local", "model_ready": True}
-    monkeypatch.setattr(router_module, "instance_readiness", lambda db, user: ready)
-    monkeypatch.setattr(check_module, "instance_readiness", lambda db, user: ready)
-
-
-@pytest.fixture
-def session(authenticated_client, org_scope, readiness, test_db, authenticated_user_id):
-    response = start(authenticated_client, unique("support-agent"), budget_usd=2)
-    assert response.status_code == status.HTTP_200_OK, response.text
-    started = response.json()
-    propose_and_approve(authenticated_client, test_db, authenticated_user_id, started["session_id"])
-    return started
-
-
 @pytest.fixture
 def agent(test_db, session, authenticated_user_id, test_organization):
-    """A local SDK endpoint for function `handle`, as registration leaves it."""
-    project_id = session["project"]["id"]
-    with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-        endpoint = models.Endpoint(
-            name="handle",
-            connection_type=EndpointConnectionType.SDK.value,
-            url="",
-            environment="local",
-            project_id=project_id,
-            organization_id=test_organization.id,
-            user_id=authenticated_user_id,
-            endpoint_metadata={
-                "sdk_connection": {
-                    "project_id": project_id,
-                    "environment": "local",
-                    "function_name": "handle",
-                }
-            },
-        )
-        test_db.add(endpoint)
-        test_db.flush()
-    return endpoint
-
-
-@pytest.fixture
-def test_set(authenticated_client, session):
-    body = {
-        "name": unique("refunds"),
-        "test_set_type": "Single-Turn",
-        "tests": [
-            {
-                "prompt": {"content": text},
-                "requirement": "Refunds once",
-                "category": "Functional",
-                "topic": "Refunds",
-            }
-            for text in ("Refund A17", "Refund B2")
-        ],
-    }
-    response = authenticated_client.post(
-        "/test_sets/bulk", json=body, headers={"X-Rhesis-Session": session["session_id"]}
-    )
-    assert response.status_code == status.HTTP_200_OK, response.text
-    return response.json()
+    return sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id)
 
 
 def _connected(monkeypatch, served=("handle",), code=CODE, probes=(), served_probes=None):

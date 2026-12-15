@@ -33,18 +33,6 @@ def _key(name: str) -> str:
 
 
 @pytest.fixture
-def readiness(monkeypatch):
-    """A ready instance, so the start response does not depend on the test's models."""
-    from rhesis.backend.app.routers import dev_session as router_module
-
-    monkeypatch.setattr(
-        router_module,
-        "instance_readiness",
-        lambda db, user: {"kind": "local", "model_ready": True, "problems": []},
-    )
-
-
-@pytest.fixture
 def started(authenticated_client, org_scope, readiness):
     """A session in a new project, as start_session leaves it."""
     name = unique("support-agent")
