@@ -30,6 +30,7 @@ MAIN_SKILL = "rhesis"
 
 AUTHOR = {"name": "Rhesis AI", "url": "https://rhesis.ai"}
 HOMEPAGE = "https://rhesis.ai"
+PRIVACY_POLICY_URL = "https://rhesis.ai/privacy-policy"
 LICENSE = "MIT"
 KEYWORDS = ["ai-testing", "mcp", "evaluation", "llm-testing", "rhesis"]
 DESCRIPTION = (
@@ -86,6 +87,8 @@ def build_claude_plugin() -> dict:
         "repository": f"https://github.com/{MIRROR_REPO}",
         "license": LICENSE,
         "keywords": KEYWORDS,
+        # Read by Anthropic's plugin directory listing; Claude Code ignores it.
+        "privacyPolicyUrl": PRIVACY_POLICY_URL,
         # skills/ at the plugin root is scanned by default, so no `skills` field is needed.
         # .mcp.json is not at the plugin root, so that one must be declared.
         "mcpServers": f"./skills/{MAIN_SKILL}/.mcp.json",
