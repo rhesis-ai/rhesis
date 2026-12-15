@@ -351,12 +351,15 @@ def count_set_tests(
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
-    With ``only_test_ids``, only those tests. With ``runnable``, not the explorer's topic markers.
+    With ``only_test_ids``, only those tests. With ``runnable``, not the explorer's topic markers
+    nor tests with nothing to send.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
     if runnable:
         label = models.Test.test_metadata["label"].astext
-        query = query.filter(func.coalesce(label, "") != TOPIC_MARKER_LABEL)
+        query = query.filter(
+            func.coalesce(label, "") != TOPIC_MARKER_LABEL, ~models.Test.has_nothing_to_send
+        )
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if only_test_ids is not None:

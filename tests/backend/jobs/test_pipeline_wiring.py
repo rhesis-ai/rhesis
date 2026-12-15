@@ -9,16 +9,17 @@ import pytest
 class TestOrchestrationPassthrough:
     """Tests that execute_test_cases passes params to execution strategies."""
 
-    def test_explorer_topic_markers_are_not_run(self):
-        """The explorer's topic markers hold its tree; only real tests are sent."""
-        marker = MagicMock(test_metadata={"label": "topic_marker"})
-        real = MagicMock(test_metadata={"label": "pass"})
+    def test_explorer_topic_markers_and_empty_tests_are_not_run(self):
+        """Markers hold the explorer's tree and empty tests have nothing to send."""
+        marker = MagicMock(test_metadata={"label": "topic_marker"}, has_nothing_to_send=False)
+        empty = MagicMock(test_metadata=None, has_nothing_to_send=True)
+        real = MagicMock(test_metadata={"label": "pass"}, has_nothing_to_send=False)
 
         with (
             patch("rhesis.backend.jobs.execution.orchestration.get_test_set"),
             patch(
                 "rhesis.backend.jobs.execution.orchestration.filter_tests_by_tags",
-                return_value=[marker, real],
+                return_value=[marker, empty, real],
             ),
             patch("rhesis.backend.jobs.execution.orchestration.only_test_ids", return_value=None),
             patch(

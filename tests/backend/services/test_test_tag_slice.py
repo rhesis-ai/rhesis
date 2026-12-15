@@ -50,7 +50,7 @@ def tagged_set(test_db, test_organization, db_user, db_status):
         ("c", ["smoke", "billing"]),
         ("d", []),
     ):
-        test = Test(user_id=user_id, organization_id=org_id)
+        test = Test(turns=[{"input": "Hi"}], user_id=user_id, organization_id=org_id)
         test_db.add(test)
         test_db.flush()
         test_db.execute(
