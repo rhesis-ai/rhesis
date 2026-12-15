@@ -16,13 +16,15 @@ workflow by hand). See root `AGENTS.md` for repo-wide rules.
   `../../apps/backend/...`, or from one skill into another, works locally and 404s for users.
   `scripts/skill/validate.py` fails the PR on this.
 - **Plugin-level files live in `rhesis/`.** Its `README.md`, `LICENSE` and `.mcp.json` become the
-  mirror's README, LICENSE and the plugin's MCP server.
-- **Don't add plugin manifests.** `.claude-plugin/` and `.cursor-plugin/` are generated at sync
-  time by `scripts/skill/build_mirror.py`. Edit that script to change them.
+  mirror's README, LICENSE and the Claude Code plugin's MCP server. That server is the hosted
+  `/mcp/` with OAuth sign-in, at the address in the plugin's `rhesis_url` setting.
+- **Don't add plugin manifests.** `.claude-plugin/`, `.cursor-plugin/` and Cursor's root
+  `mcp.json` are generated at sync time by `scripts/skill/build_mirror.py`. Edit that script to
+  change them. A `${user_config.KEY}` in `.mcp.json` needs a matching `userConfig` entry there.
 - **Don't add a `version` field anywhere.** Claude Code falls back to the source commit SHA, so
   users get an update on every sync. Adding a version pins them until someone bumps it by hand.
-- **Skills ship with the release they describe.** The plugin runs the released SDK against the
-  released backend, so a skill may name a tool or command from the same release.
+- **Skills ship with the release they describe.** The plugin calls the released backend, so a
+  skill may name a tool or command from the same release.
 
 ## Keeping the tool catalog honest
 

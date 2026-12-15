@@ -47,6 +47,10 @@ BANNER = f"""> [!NOTE]
 
 SOURCE_URL = f"https://github.com/{SOURCE_REPO}"
 
+CLOUD_API_URL = "https://api.rhesis.ai"
+# Cursor finds mcp.json at the plugin root; Claude Code reads .mcp.json, so they don't clash.
+CURSOR_MCP_FILE = "mcp.json"
+
 CONTRIBUTING = f"""# Contributing
 
 This repository is a **read-only mirror**. Its contents are generated from
@@ -85,19 +89,16 @@ def build_claude_plugin() -> dict:
         # skills/ at the plugin root is scanned by default, so no `skills` field is needed.
         # .mcp.json is not at the plugin root, so that one must be declared.
         "mcpServers": f"./skills/{MAIN_SKILL}/.mcp.json",
-        # Optional API key, stored in the OS keychain (`sensitive` keeps it out of
-        # settings.json; `description` is required by the manifest schema). Not `required`:
-        # `rhesis mcp` also takes RHESIS_API_KEY or the `rhesis login` session.
+        # The address .mcp.json connects to. Sign-in is OAuth through /mcp, so no key is asked.
         "userConfig": {
-            "api_key": {
+            "rhesis_url": {
                 "type": "string",
-                "title": "Rhesis API key",
+                "title": "Rhesis address",
                 "description": (
-                    "Optional. Leave blank and run `rhesis login` in a terminal to sign in "
-                    "with your browser, or set RHESIS_API_KEY. To use a key here, generate one "
-                    "at https://app.rhesis.ai/tokens."
+                    "Leave as is for Rhesis cloud. For a self-hosted Rhesis, enter its API "
+                    "address without a trailing slash, such as https://rhesis-api.example.com."
                 ),
-                "sensitive": True,
+                "default": CLOUD_API_URL,
             }
         },
     }
@@ -132,7 +133,14 @@ def build_cursor_plugin() -> dict:
         "keywords": KEYWORDS,
         "category": "developer-tools",
         "skills": "./skills/",
+        "mcpServers": f"./{CURSOR_MCP_FILE}",
     }
+
+
+def build_cursor_mcp() -> dict:
+    """Cursor's plugin variables are set by team admins in its dashboard, not asked of each
+    user, so the URL is the cloud's. The README tells self-hosted users how to add theirs."""
+    return {"mcpServers": {"rhesis": {"url": f"{CLOUD_API_URL}/mcp/"}}}
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -169,6 +177,7 @@ def main() -> int:
     write_json(out / ".claude-plugin" / "plugin.json", build_claude_plugin())
     write_json(out / ".claude-plugin" / "marketplace.json", build_marketplace())
     write_json(out / ".cursor-plugin" / "plugin.json", build_cursor_plugin())
+    write_json(out / CURSOR_MCP_FILE, build_cursor_mcp())
 
     (out / "README.md").write_text(BANNER + (main_skill / "README.md").read_text())
     (out / "CONTRIBUTING.md").write_text(CONTRIBUTING)
