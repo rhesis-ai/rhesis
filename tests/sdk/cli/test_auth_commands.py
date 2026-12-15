@@ -189,7 +189,9 @@ def test_whoami_with_api_key(api, api_key, capsys):
     api.route("GET", "/tokens/current", Reply(body={"user_email": "k@x.io"}))
     assert main(["whoami"]) == 0
     assert "API key" in capsys.readouterr().out
-    assert api.calls("GET", "/tokens/current")[0].headers["authorization"] == f"Bearer {api_key}"
+    headers = api.calls("GET", "/tokens/current")[0].headers
+    assert headers["authorization"] == f"Bearer {api_key}"
+    assert headers["user-agent"].startswith("rhesis-sdk/")
 
 
 def test_whoami_signed_out(api, capsys):

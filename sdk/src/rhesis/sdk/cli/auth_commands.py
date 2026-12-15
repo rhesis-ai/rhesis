@@ -20,6 +20,7 @@ import requests
 
 from rhesis.sdk import credentials
 from rhesis.sdk.cli.common import Api, CliError, api_parent, output, untrusted_error
+from rhesis.sdk.config import backend_headers
 from rhesis.sdk.repo_settings import resolve
 
 LOGIN_TIMEOUT_S = 300
@@ -92,7 +93,7 @@ def _fetch_email(api_url: str, access_token: str) -> str | None:
     try:
         response = requests.get(
             f"{api_url}/tokens/current",
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers=backend_headers(access_token),
             timeout=credentials.HTTP_TIMEOUT_S,
         )
         return response.json().get("user_email") if response.ok else None

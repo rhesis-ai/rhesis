@@ -6,7 +6,7 @@ import argparse
 from typing import Any
 
 from rhesis.sdk import credentials
-from rhesis.sdk.cli.common import CliError, print_json, print_lines
+from rhesis.sdk.cli.common import CliError, output, print_json
 from rhesis.sdk.repo_settings import (
     DEFAULT_API_URLS,
     InstanceKind,
@@ -52,10 +52,9 @@ def cmd_init(args: argparse.Namespace) -> None:
         # Running init is the developer saying this instance may have their credentials.
         credentials.trust_instance(values[SettingKey.API_URL])
     settings = resolve()
-    if args.json:
-        print_json(settings.to_dict())
-        return
-    print_lines(
+    output(
+        args,
+        settings.to_dict(),
         f"Saved to {path}",
         f"Instance: {settings.instance.value} ({settings.api_url})",
         f"Project: {settings.project_id}" if settings.project_id else None,

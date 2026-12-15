@@ -7,7 +7,6 @@ import os
 import re
 import webbrowser
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
@@ -40,7 +39,6 @@ OTEL_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT"
 OTEL_PROTOCOL = "OTEL_EXPORTER_OTLP_PROTOCOL"
 OTEL_HEADERS = "OTEL_EXPORTER_OTLP_HEADERS"
 OTEL_RESOURCE = "OTEL_RESOURCE_ATTRIBUTES"
-LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def _quote(value: str) -> str:
@@ -180,8 +178,9 @@ def cmd_connect(args: argparse.Namespace) -> None:
 
 
 def _is_local(api: Api) -> bool:
-    host = urlsplit(api.settings.api_url).hostname or ""
-    return api.settings.instance == InstanceKind.LOCAL or host in LOOPBACK_HOSTS
+    return api.settings.instance == InstanceKind.LOCAL or credentials.is_loopback_url(
+        api.settings.api_url
+    )
 
 
 def cmd_link_cloud(args: argparse.Namespace) -> None:

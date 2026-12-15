@@ -11,6 +11,7 @@ from typing import Any, Mapping
 import requests
 
 from rhesis.sdk import credentials
+from rhesis.sdk.config import USER_AGENT, backend_headers
 from rhesis.sdk.repo_settings import RepoSettings, ensure_checkout_id, resolve
 
 HTTP_TIMEOUT_S = 60
@@ -207,8 +208,8 @@ class Api:
     def _send(
         self, method: str, url: str, json_body: Any, headers: dict[str, str]
     ) -> requests.Response:
-        if self.auth:
-            headers = {**headers, **self.auth.header}
+        identity = backend_headers(self.auth.token) if self.auth else {"User-Agent": USER_AGENT}
+        headers = {**headers, **identity}
         try:
             return requests.request(
                 method, url, json=json_body, headers=headers, timeout=HTTP_TIMEOUT_S

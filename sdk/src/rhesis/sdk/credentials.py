@@ -115,9 +115,13 @@ def _read_all() -> dict[str, Any]:
 
 
 def _write_all(data: Mapping[str, Any]) -> None:
-    path = credentials_path()
+    _write_json(credentials_path(), data)
+
+
+def _write_json(path: Path, data: Mapping[str, Any]) -> None:
+    """Write *data* to *path* atomically, mode 0600."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".credentials-", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")
     try:
         os.chmod(tmp, 0o600)
         with os.fdopen(fd, "w") as fh:
@@ -171,11 +175,7 @@ def trust_instance(api_url: str) -> None:
     """Remember that the developer confirmed this instance (`rhesis init`)."""
     with store_lock():
         urls = trusted_instances() | {normalize_url(api_url)}
-        path = _trust_path()
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".instances-", suffix=".tmp")
-        with os.fdopen(fd, "w") as fh:
-            json.dump({"trusted": sorted(urls)}, fh, indent=2)
-        os.replace(tmp, path)
+        _write_json(_trust_path(), {"trusted": sorted(urls)})
 
 
 _IPV4_LOOPBACK = ipaddress.ip_network("127.0.0.0/8")
@@ -264,16 +264,13 @@ def same_origin(url: str, other: str) -> bool:
     return (a.scheme, a.netloc) == (b.scheme, b.netloc)
 
 
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-
-
 def same_issuer(issuer: str, other: str) -> bool:
     """Equal issuers; on this machine `localhost` and `127.0.0.1` name the same server, and
     a local instance's issuer follows whichever spelling the request used."""
     a, b = urlsplit(issuer.rstrip("/")), urlsplit(other.rstrip("/"))
     if (a.scheme, a.netloc) == (b.scheme, b.netloc):
         return True
-    loopback = a.hostname in _LOOPBACK_HOSTS and b.hostname in _LOOPBACK_HOSTS
+    loopback = is_loopback_url(issuer) and is_loopback_url(other)
     return loopback and a.scheme == b.scheme and a.port == b.port
 
 
