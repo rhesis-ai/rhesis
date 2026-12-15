@@ -23,23 +23,25 @@ On first use in a repo the coding agent asks one question: Rhesis cloud or Rhesi
 | Data | On Rhesis servers | Stays on your machine |
 | Models | Your account's default Rhesis model | Sign in to your cloud account from the Models page (or `rhesis link-cloud`), or add your own provider |
 
-The answer is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git, so the agent does not ask again. Run `rhesis init --cloud` or `rhesis init --local` to switch. Sign-in happens in the browser: an MCP client that supports OAuth opens it on the first call, and any other agent runs `rhesis login`. An API key in `RHESIS_API_KEY` also works.
+The answer is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git, so the agent does not ask again. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works.
 
 ## What the coding agent does
 
 1. Starts a session for your request. The project is found from the repo's git remote or name, or made for it.
 2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
-3. Proposes a plan: the riskiest flow, the checks with their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. The coding agent sends you a link to the session page, where you approve the plan and budget with one click. Only you can, signed in to Rhesis in your browser: the agent's API key or app token cannot approve. Nothing runs before that, even when your request named a budget, and raising the budget needs a new approval.
+3. Proposes a plan with the riskiest flow, the checks and their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. It sends you a link to the session page, and you approve there with one click. The approval has to come from you, signed in to Rhesis in your browser. The agent's API key or app token cannot give it. Nothing runs before that, even when your request named a budget. Changing the plan or raising the budget afterwards needs a new approval.
 4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
-5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs. An agent in another language also sends its own spans over OpenTelemetry, so checks see its model and tool calls.
+5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
 6. States the cost and time, then runs the conversations against the code on your disk.
 7. Reads the failures grouped by cause, with the file and function they point at, and the failing conversations as compact traces.
 8. Changes the code, restarts the agent, runs again with repeats and compares the two runs.
 9. Reports the verdict with a link to the session page.
 
-It stops and asks before a step would go over the budget. You can ask for an approval before every create or every run instead of one approval for the plan.
+It stops and asks before a step would go over the budget.
 
-Agents written in another language send traces over [OTLP](/docs/tracing/otlp) and are called through a small Python bridge file that `connect_agent` returns.
+On the session page you choose how often the agent must ask. The default is one approval for the plan and budget. You can switch to an approval before every run, or before everything the session creates. Only you can change this setting, and only from the page, so the agent cannot lower it.
+
+Agents written in another language are called through a small Python bridge file that `connect_agent` returns. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
 
 ## Verdicts and noise
 
@@ -52,27 +54,29 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
 | Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
 
-The baseline is a run on merged code when one exists: not run on a developer's machine, on a clean checkout of the default branch. Otherwise it is the session's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
+The baseline is a run on merged code when one exists, meaning a run on a clean checkout of the default branch rather than on a developer's machine. Otherwise it is the session's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
 
 ## The session page
 
-Every link the coding agent gives opens the session page at `/sessions/<id>`. It shows the work in plain words:
+Every link the coding agent gives opens the session page at `/sessions/<id>`. Your sessions are listed under **Sessions** in the navigation. The page has six tabs.
 
-- **Plan**: your request, what the agent read, the flows, checks and probes, and the budget used.
-- **Runs**: each run in order with the code it ran on (commit and changed files), pass counts per check, cost and time.
-- **What went wrong**: the failure groups of a run, each with a sample conversation that opens the trace at the failing step.
-- **Did it help**: each comparison with its verdict, the change per check against the noise band, and the conversations that flipped.
-- **Code changes**: the files the coding agent changed and why, linked to the commit when there is one.
-- **What it made**: everything the session created. Keep it as your suite, or discard it, which moves it to the recycle bin.
+| Tab | Shows |
+| --- | --- |
+| Plan | Your request, what the agent read, the flows, checks and probes, the budget used, and the approval |
+| Runs | Each run in order with the code it ran on (commit and changed files), pass counts per check, cost and time |
+| What went wrong | The failure groups of a run, each with a sample conversation that opens the trace at the failing step |
+| Did it help | Each comparison with its verdict, the change per check against the noise band, and the conversations that flipped |
+| Code changes | The files the coding agent changed and why, linked to the commit when there is one |
+| What it made | Everything the session created. Keep it as your suite, or discard it, which moves it to the recycle bin |
 
 ## Tools and commands
 
-Every MCP tool has a `rhesis` command with the same answer (`--json` prints it), so an agent with only a shell can run the whole cycle. The command comes with `rhesis-sdk`; without installing it, run `uvx --python 3.12 --from rhesis-sdk rhesis <command>`.
+Every MCP tool has a `rhesis` command with the same answer (`--json` prints it), so an agent with only a shell can run the whole cycle. The command comes with `rhesis-sdk`; without installing it, run `uvx --python 3.12 --from rhesis-sdk@latest rhesis <command>`.
 
 | Step | MCP tool | Command |
 | --- | --- | --- |
 | Choose cloud or local | none | `rhesis init --cloud`, `rhesis init --local` |
-| Sign in | browser on first call | `rhesis login` |
+| Sign in | none | `rhesis login` |
 | Start a session | `start_session` | `rhesis session start "<request>"` |
 | Read or change a session | `get_session`, `update_session`, `log_session` | `rhesis session show`, `rhesis session update`, `rhesis session log` |
 | Connect the agent | `connect_agent` | `rhesis connect` |
