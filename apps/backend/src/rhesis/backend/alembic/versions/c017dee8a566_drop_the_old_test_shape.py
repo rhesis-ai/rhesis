@@ -35,9 +35,12 @@ _IN_SCOPE = """
 """
 
 # Row-level security hides a prompt in another project, so every scope's are gathered first.
-_PROMPTS = "CREATE TEMP TABLE _old_prompt (id uuid, content text, expected_response text)"
+_PROMPTS = """CREATE TEMP TABLE _old_prompt (
+    id uuid, content text, expected_response text, language_code text
+)"""
 _GATHER = f"""
-INSERT INTO _old_prompt SELECT p.id, p.content, p.expected_response FROM prompt p
+INSERT INTO _old_prompt SELECT p.id, p.content, p.expected_response, p.language_code
+FROM prompt p
 WHERE {_IN_SCOPE.format(t="p")}
 """
 
@@ -62,6 +65,13 @@ UPDATE test t SET turns = {_FIRST_TURN}
 FROM _old_prompt p
 WHERE p.id = t.prompt_id AND t.metric_id IS NULL AND NOT t.simulate
     AND t.turns = '[]'::jsonb AND btrim(p.content) <> '' AND {_IN_SCOPE.format(t="t")}
+"""
+
+# The turns migration copied the language only onto tests made from their prompt's text.
+_LANGUAGES = f"""
+UPDATE test t SET language_code = p.language_code
+FROM _old_prompt p
+WHERE p.id = t.prompt_id AND t.language_code IS NULL AND {_IN_SCOPE.format(t="t")}
 """
 
 # A result whose test was gone before results stored the test as it ran keeps what it sent.
@@ -140,7 +150,7 @@ def upgrade() -> None:
     op.execute(f"UPDATE permission SET is_retired = true WHERE {_RETIRED_CAPABILITIES}")
     op.execute(_PROMPTS)
     _each_scope(_GATHER)
-    _each_scope(_TUNING_PAYLOADS, _STRANDED_TESTS, _STRANDED_RESULTS, *_CLEANUP)
+    _each_scope(_TUNING_PAYLOADS, _STRANDED_TESTS, _LANGUAGES, _STRANDED_RESULTS, *_CLEANUP)
     op.execute("DROP TABLE _old_prompt")
     for view, columns in _VIEWS.items():
         _rewrite_view(view, [(rf"^\s*t\.{column},\n", "") for column in columns])
