@@ -176,7 +176,7 @@ def cmd_login(args: argparse.Namespace) -> None:
     data = {"api_url": settings.api_url, "email": entry.get("email")}
     who = f" as {entry['email']}" if entry.get("email") else ""
     output(args, data, f"Signed in to {settings.api_url}{who}.")
-    if credentials.api_key():
+    if credentials.api_key(settings.api_url):
         print(
             "Note: RHESIS_API_KEY is set, so commands keep using that key until you unset it.",
             file=sys.stderr,

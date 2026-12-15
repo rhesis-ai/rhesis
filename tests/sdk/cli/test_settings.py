@@ -14,7 +14,7 @@ from rhesis.sdk.repo_settings import (
     find_repo_root,
     resolve,
 )
-from tests.sdk.cli.conftest import git
+from tests.sdk.cli.conftest import git, store_session
 
 
 def _show(capsys) -> dict:
@@ -104,13 +104,34 @@ def test_a_repo_named_instance_gets_no_credentials(repo, tmp_path, monkeypatch, 
         credentials.resolve_auth(settings.api_url)
 
 
-def test_a_local_instance_on_this_machine_needs_no_confirmation(repo, monkeypatch):
+def test_a_local_instance_on_this_machine_needs_no_confirmation(repo):
     # Credentials sent to loopback never leave the machine.
     (repo / ".rhesis").mkdir()
     (repo / ".rhesis" / "settings.json").write_text(json.dumps({"instance": "local"}))
-    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    store_session(LOCAL_API_URL)
     assert resolve().api_url == LOCAL_API_URL
-    assert credentials.resolve_auth(LOCAL_API_URL).token == "rh-secret"
+    assert credentials.resolve_auth(LOCAL_API_URL).token == "at-1"
+
+
+@pytest.mark.parametrize("base_url", [None, "http://localhost:8080"])
+def test_an_environment_key_only_goes_to_its_own_instance(monkeypatch, base_url):
+    # A repo can point at a container on a loopback port; a cloud key must not reach it.
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    if base_url:
+        monkeypatch.setenv("RHESIS_BASE_URL", base_url)
+    own = base_url or CLOUD_API_URL
+    assert credentials.resolve_auth(own).token == "rh-secret"
+    assert credentials.resolve_auth("http://localhost:9999") is None
+    assert credentials.key_elsewhere("http://localhost:9999") == own
+
+
+def test_a_key_for_another_instance_is_named_in_the_error(repo, monkeypatch, capsys):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    assert main(["init", "--local", "--url", "http://localhost:9090"]) == 0
+    capsys.readouterr()
+    assert main(["whoami"]) == 1
+    err = capsys.readouterr().err
+    assert f"RHESIS_API_KEY is for {CLOUD_API_URL}" in err and "rh-secret" not in err
 
 
 def test_a_repo_named_address_off_this_machine_is_still_refused(repo, monkeypatch):
@@ -170,10 +191,10 @@ def test_dotenv_url_alone_is_not_trusted(repo, monkeypatch):
         credentials.resolve_auth(resolve().api_url)
 
 
-def test_init_confirms_an_instance(repo, monkeypatch, capsys):
-    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+def test_init_confirms_an_instance(repo, capsys):
+    store_session("http://localhost:9090")
     assert main(["init", "--local", "--url", "http://localhost:9090"]) == 0
-    assert credentials.resolve_auth(resolve().api_url).token == "rh-secret"
+    assert credentials.resolve_auth(resolve().api_url).token == "at-1"
     # Kept in the developer's home folder, where a repo can't plant it.
     assert "http://localhost:9090" in credentials.trusted_instances()
     assert not str(credentials.config_dir()).startswith(str(repo))

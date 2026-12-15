@@ -1,8 +1,9 @@
 """The `rhesis login` session store and the auth every CLI command and `rhesis mcp` use.
 
 Sessions live in `~/.config/rhesis/credentials.json` (or under `$XDG_CONFIG_HOME`), mode 0600,
-keyed by API URL. Auth order: `RHESIS_API_KEY` from the environment or the working directory's
-`.env`, else the stored session. Either is sent only to a trusted instance (`instance_trusted`).
+keyed by API URL. Auth order: `RHESIS_API_KEY` from the process environment, for its own
+instance only (`key_instance`), else the stored session. Either is sent only to a trusted
+instance (`instance_trusted`).
 On Windows the store is locked with `msvcrt`; elsewhere with `fcntl`.
 """
 
@@ -371,24 +372,36 @@ def session_token(api_url: str) -> str | None:
         return None
 
 
-def api_key(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> str | None:
-    """`RHESIS_API_KEY` from the process environment only. A `.env` in the working folder
-    may come with a cloned repo, and its key must not win over the developer's sign-in."""
-    del cwd  # kept for callers; the folder is deliberately not read
-    process = os.environ if env is None else env
-    return process.get(ENV_API_KEY) or None
+def key_instance() -> str:
+    """The instance an environment `RHESIS_API_KEY` belongs to: `RHESIS_BASE_URL`, else cloud."""
+    return normalize_url(os.environ.get(ENV_BASE_URL) or CLOUD_API_URL)
 
 
-def resolve_auth(
-    api_url: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
-) -> Auth | None:
+def api_key(api_url: str) -> str | None:
+    """`RHESIS_API_KEY` from the process environment, when it belongs to *api_url*.
+
+    A `.env` in the working folder may come with a cloned repo, so it is never read, and the
+    key never goes to another instance, not even one on this machine.
+    """
+    key = os.environ.get(ENV_API_KEY) or None
+    return key if key and normalize_url(api_url) == key_instance() else None
+
+
+def key_elsewhere(api_url: str) -> str | None:
+    """The instance `RHESIS_API_KEY` belongs to, when it is set but not for *api_url*."""
+    if os.environ.get(ENV_API_KEY) and api_key(api_url) is None:
+        return key_instance()
+    return None
+
+
+def resolve_auth(api_url: str) -> Auth | None:
     """The credentials for *api_url*; raises UntrustedInstanceError rather than send them
     to an instance the developer never confirmed."""
-    if not instance_trusted(api_url, env):
-        if api_key(cwd, env) or get_entry(api_url):
+    if not instance_trusted(api_url):
+        if os.environ.get(ENV_API_KEY) or get_entry(api_url):
             raise UntrustedInstanceError(normalize_url(api_url))
         return None
-    key = api_key(cwd, env)
+    key = api_key(api_url)
     if key:
         return Auth(AuthKind.API_KEY, key)
     token = session_token(api_url)

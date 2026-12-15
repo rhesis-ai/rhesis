@@ -18,6 +18,17 @@ SESSION_HEADER = "X-Rhesis-Session"
 FIX_LOGIN = "Run `rhesis login`, or set RHESIS_API_KEY."
 
 
+def login_fix(api_url: str) -> str:
+    """How to sign in, naming the instance an environment key belongs to when it is another."""
+    elsewhere = credentials.key_elsewhere(api_url)
+    if elsewhere is None:
+        return FIX_LOGIN
+    return (
+        f"RHESIS_API_KEY is for {elsewhere}, so it is not sent to {api_url}. Run `rhesis login`, "
+        f"or set RHESIS_BASE_URL={api_url} if the key is for this instance."
+    )
+
+
 class CliError(Exception):
     def __init__(self, message: str, fix: str | None = None):
         super().__init__(message)
@@ -133,7 +144,9 @@ class Api:
         except credentials.UntrustedInstanceError as exc:
             raise untrusted_error(exc) from exc
         if auth is None:
-            raise CliError(f"Not signed in to {self.settings.api_url}.", FIX_LOGIN)
+            raise CliError(
+                f"Not signed in to {self.settings.api_url}.", login_fix(self.settings.api_url)
+            )
         return auth
 
     def request(
