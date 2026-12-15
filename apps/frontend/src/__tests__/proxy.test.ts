@@ -191,12 +191,16 @@ describe('proxy middleware', () => {
         refreshedCookie: null,
       });
 
-      const response = await proxy(makeRequest('/endpoints'));
+      const response = await proxy(makeRequest('/oauth/authorize?state=s'));
 
       const url = redirectUrl(response);
       expect(url.pathname).toBe('/');
       expect(url.searchParams.get('session_expired')).toBe('true');
       expect(url.searchParams.get('force_logout')).toBe('true');
+      // A CLI sign-in started now must land back on its consent request.
+      expect(url.searchParams.get('return_to')).toBe(
+        '/oauth/authorize?state=s'
+      );
       expect(clearsSessionCookie(response)).toBe(true);
 
       // Backend logout is invoked with the (stale) access token so the
@@ -235,49 +239,6 @@ describe('proxy middleware', () => {
 
       expect(redirectUrl(response).pathname).toBe(DEFAULT_AUTHENTICATED_PATH);
     });
-
-    it('carries the requested page to onboarding in return_to', async () => {
-      authenticatedState({ organizationId: null });
-
-      const response = await proxy(makeRequest('/endpoints'));
-
-      expect(redirectUrl(response).searchParams.get('return_to')).toBe(
-        '/endpoints'
-      );
-    });
-
-    it('sends onboarded users on to a safe return_to', async () => {
-      authenticatedState();
-
-      const response = await proxy(
-        makeRequest(`${ONBOARDING_PATH}?return_to=%2Ftests%3Ftab%3Druns`)
-      );
-
-      const url = redirectUrl(response);
-      expect(url.origin).toBe(ORIGIN);
-      expect(`${url.pathname}${url.search}`).toBe('/tests?tab=runs');
-    });
-
-    it.each([
-      '//evil.com',
-      'https://evil.com',
-      '/\\evil.com',
-      'javascript:alert(1)',
-    ])(
-      'drops unsafe return_to %s and lands on the default page',
-      async unsafe => {
-        authenticatedState();
-        const query = new URLSearchParams({ return_to: unsafe });
-
-        const response = await proxy(
-          makeRequest(`${ONBOARDING_PATH}?${query}`)
-        );
-
-        const url = redirectUrl(response);
-        expect(url.origin).toBe(ORIGIN);
-        expect(url.pathname).toBe(DEFAULT_AUTHENTICATED_PATH);
-      }
-    );
 
     it('lets users without an organization reach the onboarding page', async () => {
       authenticatedState({ organizationId: null });

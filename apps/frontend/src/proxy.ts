@@ -182,17 +182,20 @@ export async function proxy(request: NextRequest) {
   // call. getToken() returns null (never throws) for a missing, corrupt, or
   // undecryptable cookie, so no JWT-error handling is needed around this.
   const sessionToken = await getSessionTokenFromRequest(request);
-  if (!sessionToken) {
-    // For users accessing protected routes without any authentication,
-    // redirect to home page which has the unified login experience
+  // The home page has the sign-in. Keep the query in return_to: the OAuth
+  // consent page needs its full request back after signing in again.
+  const signInAgainUrl = (forceLogout: boolean) => {
     const homeUrl = new URL('/', request.url);
-    // Keep the query: the OAuth consent page needs its full request back.
     homeUrl.searchParams.set(
       RETURN_TO_PARAM,
       `${pathname}${request.nextUrl.search}`
     );
     homeUrl.searchParams.set('session_expired', 'true');
-    return NextResponse.redirect(homeUrl);
+    if (forceLogout) homeUrl.searchParams.set('force_logout', 'true');
+    return homeUrl;
+  };
+  if (!sessionToken) {
+    return NextResponse.redirect(signInAgainUrl(false));
   }
 
   // E2E-no-docker seeds a fake token that cannot be refreshed (there's no
@@ -200,10 +203,11 @@ export async function proxy(request: NextRequest) {
   // exactly as before.
   if (isLocalE2EVerificationEnabled()) {
     if (!verifySessionLocally(sessionToken)) {
-      const homeUrl = new URL('/', request.url);
-      homeUrl.searchParams.set('session_expired', 'true');
-      homeUrl.searchParams.set('force_logout', 'true');
-      return await createSessionClearingResponse(homeUrl, true, sessionToken);
+      return await createSessionClearingResponse(
+        signInAgainUrl(true),
+        true,
+        sessionToken
+      );
     }
   }
 
@@ -227,10 +231,11 @@ export async function proxy(request: NextRequest) {
     // genuine refresh failure (revoked/expired refresh token). This is the
     // same signal useSessionGuard reacts to client-side; here we do the
     // equivalent for the initial page request.
-    const homeUrl = new URL('/', request.url);
-    homeUrl.searchParams.set('session_expired', 'true');
-    homeUrl.searchParams.set('force_logout', 'true');
-    return await createSessionClearingResponse(homeUrl, true, sessionToken);
+    return await createSessionClearingResponse(
+      signInAgainUrl(true),
+      true,
+      sessionToken
+    );
   }
 
   const organizationId = decodeJwtUser(accessToken)?.organization_id;
