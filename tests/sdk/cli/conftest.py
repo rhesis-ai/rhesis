@@ -117,7 +117,7 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.fixture(autouse=True)
 def cli_env(set_api_keys, monkeypatch, tmp_path):
     """Run every test in a fresh git repo with its own config dir and no Rhesis env vars."""
-    for name in ("RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID"):
+    for name in ("RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID", "RHESIS_MCP_URL"):
         monkeypatch.delenv(name, raising=False)
     home = tmp_path / "home"
     home.mkdir()

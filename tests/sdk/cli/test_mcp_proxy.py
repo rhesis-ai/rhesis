@@ -191,3 +191,20 @@ def test_stdout_is_only_jsonrpc(api):
     lines = result.stdout.splitlines()
     assert len(lines) == 3
     assert all(json.loads(line)["jsonrpc"] == "2.0" for line in lines)
+
+
+def test_a_leftover_mcp_url_is_named_not_sent_to_cloud(monkeypatch, api_key):
+    # The old plugin setup pointed at a self-hosted instance; going to cloud would fail quietly.
+    monkeypatch.setenv("RHESIS_MCP_URL", "http://localhost:8080/mcp/")
+    out = by_id(run_proxy(INIT, LIST, CALL))
+    assert out[1]["result"]["serverInfo"]["name"] == "Rhesis"
+    description = out[2]["result"]["tools"][0]["description"]
+    assert "/rhesis:update" in description
+    assert "rhesis init --local --url http://localhost:8080" in description
+    assert out[3]["result"]["isError"] is True
+
+
+def test_a_leftover_mcp_url_is_ignored_once_an_instance_is_chosen(api, api_key, monkeypatch):
+    monkeypatch.setenv("RHESIS_MCP_URL", "http://localhost:8080/mcp/")
+    echo_server(api)
+    assert by_id(run_proxy(LIST))[2]["result"] == {"echo": "tools/list"}
