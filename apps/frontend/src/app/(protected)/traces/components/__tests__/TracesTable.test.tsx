@@ -46,8 +46,8 @@ describe('TracesTable toolbar', () => {
     expect(
       await screen.findByPlaceholderText('Search operations…')
     ).toBeInTheDocument();
-    expect(screen.queryByText('Single-Turn')).not.toBeInTheDocument();
-    expect(screen.queryByText('Multi-Turn')).not.toBeInTheDocument();
+    expect(screen.queryByText('One turn')).not.toBeInTheDocument();
+    expect(screen.queryByText('Conversation')).not.toBeInTheDocument();
   });
 
   it('switches to the spans view', async () => {
@@ -92,6 +92,30 @@ describe('TracesTable evaluation column', () => {
 
     expect(await screen.findByText('Skipped')).toBeInTheDocument();
     expect(screen.getByLabelText('Annotated')).toBeInTheDocument();
+  });
+});
+
+describe('TracesTable trace type icon', () => {
+  const trace: TraceSummary = {
+    trace_id: 'trace-1',
+    project_id: 'project-1',
+    environment: 'development',
+    start_time: '2026-11-23T10:00:00Z',
+    duration_ms: 120,
+    span_count: 1,
+    root_operation: 'chat',
+    execution: 'not_run',
+    verdict: null,
+  };
+
+  it('names a trace by its turns, not by the removed test types', async () => {
+    renderTable({}, [
+      trace,
+      { ...trace, trace_id: 'trace-2', conversation_id: 'c' },
+    ]);
+
+    expect(await screen.findByLabelText('One turn')).toBeInTheDocument();
+    expect(screen.getByLabelText('Conversation')).toBeInTheDocument();
   });
 });
 

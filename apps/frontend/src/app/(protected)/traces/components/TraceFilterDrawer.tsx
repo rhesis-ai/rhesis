@@ -25,6 +25,7 @@ import { readActiveProjectId } from '@/utils/active-project';
 import {
   TRACE_METRICS_STATUS,
   TRACE_TYPES,
+  TRACE_TYPE_LABELS,
 } from '@/utils/api-client/interfaces/telemetry';
 import {
   EMPTY_TRACE_DRAWER_FILTERS,
@@ -437,7 +438,7 @@ export default function TraceFilterDrawer({
             </Box>
           </FilterSection>
 
-          <FilterSection title="Conversation">
+          <FilterSection title="Trace type">
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               {TRACE_TYPES.map(type => (
                 <Box
@@ -452,7 +453,7 @@ export default function TraceFilterDrawer({
                   }
                   sx={filterChipSx(draft.traceType === type)}
                 >
-                  {type}
+                  {TRACE_TYPE_LABELS[type]}
                 </Box>
               ))}
             </Box>

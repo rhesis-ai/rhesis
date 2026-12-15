@@ -11,6 +11,7 @@ import {
   TraceSummary,
   TRACE_METRICS_SKIPPED,
   TRACE_METRICS_STATUS,
+  TRACE_TYPE_LABELS,
 } from '@/utils/api-client/interfaces/telemetry';
 import { Box, Stack, Tooltip, Typography } from '@mui/material';
 import GridBadge from '@/components/common/GridBadge';
@@ -85,14 +86,14 @@ export default function TracesTable({
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               {hasConversation ? (
-                <Tooltip title="Multi-turn conversation">
+                <Tooltip title={TRACE_TYPE_LABELS['Multi-Turn']}>
                   <ForumIcon
                     fontSize="small"
                     sx={{ color: 'primary.main', flexShrink: 0 }}
                   />
                 </Tooltip>
               ) : (
-                <Tooltip title="Single-turn conversation">
+                <Tooltip title={TRACE_TYPE_LABELS['Single-Turn']}>
                   <ChatBubbleOutlineIcon
                     fontSize="small"
                     sx={{ color: 'text.secondary', flexShrink: 0 }}
