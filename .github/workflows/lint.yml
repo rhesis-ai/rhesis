@@ -49,7 +49,7 @@ jobs:
             migrations:
               - 'apps/backend/src/rhesis/backend/alembic/versions/**'
             skill:
-              - 'skills/rhesis/**'
+              - 'skills/**'
               - 'scripts/skill/**'
             kubernetes:
               - 'kubernetes/**'

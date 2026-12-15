@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """
-Build the contents of the rhesis-ai/skills mirror from skills/rhesis/ in this monorepo.
+Build the contents of the rhesis-ai/skills mirror from skills/ in this monorepo.
 
-The mirror is a read-only distribution artifact: the skill body is copied verbatim and
+Every folder under skills/ with a SKILL.md is one skill of the `rhesis` plugin, so
+skills/update/ becomes `/rhesis:update` in Claude Code. The main skill, skills/rhesis/, also
+holds the plugin's README, LICENSE and .mcp.json.
+
+The mirror is a read-only distribution artifact: each skill body is copied verbatim and
 every manifest at its root is generated here. No manifest carries a `version` field —
 Claude Code then falls back to the source commit SHA, so users receive an update on every
 sync without anyone bumping anything.
@@ -22,8 +26,7 @@ from pathlib import Path
 SOURCE_REPO = "rhesis-ai/rhesis"
 MIRROR_REPO = "rhesis-ai/skills"
 
-# Contributor instructions for this monorepo — not part of what users install.
-NOT_PUBLISHED = ("AGENTS.md", "CLAUDE.md")
+MAIN_SKILL = "rhesis"
 
 AUTHOR = {"name": "Rhesis AI", "url": "https://rhesis.ai"}
 HOMEPAGE = "https://rhesis.ai"
@@ -36,7 +39,7 @@ DESCRIPTION = (
 
 BANNER = f"""> [!NOTE]
 > **This is a read-only mirror.** The skill is developed in
-> [`{SOURCE_REPO}`](https://github.com/{SOURCE_REPO}/tree/main/skills/rhesis) and synced here
+> [`{SOURCE_REPO}`](https://github.com/{SOURCE_REPO}/tree/main/skills) and synced here
 > automatically. Pull requests opened here cannot be merged — please open them against the
 > source repo instead.
 
@@ -47,7 +50,7 @@ SOURCE_URL = f"https://github.com/{SOURCE_REPO}"
 CONTRIBUTING = f"""# Contributing
 
 This repository is a **read-only mirror**. Its contents are generated from
-[`{SOURCE_REPO}`]({SOURCE_URL}) and refreshed on every change to `skills/rhesis/` there.
+[`{SOURCE_REPO}`]({SOURCE_URL}) and refreshed on every platform release.
 
 Direct pushes to `main` are blocked — only the sync bot can write here, and any content that
 did land out of band would be reverted by the next sync.
@@ -58,13 +61,13 @@ All paths below are in [`{SOURCE_REPO}`]({SOURCE_URL}).
 
 | Change | Where |
 |---|---|
-| Skill instructions, references, MCP guidance | `skills/rhesis/` |
+| Skill instructions, references, MCP guidance | `skills/<skill>/` |
 | Plugin manifests, README banner, this file | `scripts/skill/build_mirror.py` |
 | Bug reports, feature requests | [Open an issue]({SOURCE_URL}/issues) |
 
 ## Local development
 
-Clone the source repo and point your agent at `skills/rhesis/` directly — no need to wait
+Clone the source repo and point your agent at `skills/<skill>/` directly — no need to wait
 for a sync.
 """
 
@@ -81,7 +84,7 @@ def build_claude_plugin() -> dict:
         "keywords": KEYWORDS,
         # skills/ at the plugin root is scanned by default, so no `skills` field is needed.
         # .mcp.json is not at the plugin root, so that one must be declared.
-        "mcpServers": "./skills/rhesis/.mcp.json",
+        "mcpServers": f"./skills/{MAIN_SKILL}/.mcp.json",
         # Optional API key, stored in the OS keychain (`sensitive` keeps it out of
         # settings.json; `description` is required by the manifest schema). Not `required`:
         # `rhesis mcp` also takes RHESIS_API_KEY or the `rhesis login` session.
@@ -137,17 +140,22 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
 
+def skill_dirs(skills_dir: Path) -> list[Path]:
+    return sorted(p.parent for p in skills_dir.glob("*/SKILL.md"))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skill-dir", default=Path("skills/rhesis"), type=Path)
+    parser.add_argument("--skills-dir", default=Path("skills"), type=Path)
     parser.add_argument("--out", required=True, type=Path, help="Directory to build into")
     args = parser.parse_args()
 
-    skill_dir: Path = args.skill_dir
+    skills_dir: Path = args.skills_dir
     out: Path = args.out
+    main_skill = skills_dir / MAIN_SKILL
 
-    if not skill_dir.is_dir():
-        print(f"error: {skill_dir} is not a directory", file=sys.stderr)
+    if not main_skill.is_dir():
+        print(f"error: {main_skill} is not a directory", file=sys.stderr)
         return 2
 
     # Rebuild from scratch so deletions in the source propagate to the mirror.
@@ -155,19 +163,16 @@ def main() -> int:
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    shutil.copytree(
-        skill_dir,
-        out / "skills" / skill_dir.name,
-        ignore=shutil.ignore_patterns(*NOT_PUBLISHED),
-    )
+    for skill_dir in skill_dirs(skills_dir):
+        shutil.copytree(skill_dir, out / "skills" / skill_dir.name)
 
     write_json(out / ".claude-plugin" / "plugin.json", build_claude_plugin())
     write_json(out / ".claude-plugin" / "marketplace.json", build_marketplace())
     write_json(out / ".cursor-plugin" / "plugin.json", build_cursor_plugin())
 
-    (out / "README.md").write_text(BANNER + (skill_dir / "README.md").read_text())
+    (out / "README.md").write_text(BANNER + (main_skill / "README.md").read_text())
     (out / "CONTRIBUTING.md").write_text(CONTRIBUTING)
-    shutil.copyfile(skill_dir / "LICENSE", out / "LICENSE")
+    shutil.copyfile(main_skill / "LICENSE", out / "LICENSE")
 
     print(f"Built mirror contents in {out}")
     for path in sorted(out.rglob("*")):
