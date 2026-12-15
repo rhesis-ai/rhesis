@@ -9,6 +9,7 @@ from rhesis.backend.app.mcp_server.tools import (
     apply_query_overrides,
     format_list_response,
     format_unknown,
+    request_body,
     take_query,
     unknown_arguments,
 )
@@ -87,3 +88,16 @@ class TestUnknownArguments:
         detail = json.loads(format_unknown("list_test_runs", ["project_id"], LIST_OP))["detail"]
         assert "does not take project_id, so nothing was run" in detail
         assert "It takes: filter, limit, skip, test_run_id." in detail
+
+
+def test_leftover_arguments_are_the_body():
+    assert request_body({"baseline": "auto"}, {"has_body": True}) == {"baseline": "auto"}
+
+
+def test_a_post_with_only_optional_fields_still_sends_a_body():
+    # compare_runs called with just its path param answered 422 "Field required".
+    assert request_body({}, {"has_body": True}) == {}
+
+
+def test_a_get_sends_no_body():
+    assert request_body({}, {"has_body": False}) is None

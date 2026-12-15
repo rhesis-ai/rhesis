@@ -15,7 +15,6 @@ from rhesis.backend.app.auth.rbac import (
     set_authorization_provider,
 )
 from tests.backend.oauth.test_oauth import (
-    LOCAL,
     _approve,
     _exchange,
     _session_headers,
@@ -89,23 +88,6 @@ class TestOverHttp:
                 "/projects/", json={"name": f"p-{uuid.uuid4().hex[:6]}"}, headers=auth
             )
             assert response.status_code == 200, response.text
-
-    def test_cloud_link_key_only_reaches_model_routes(
-        self, client, issuer, redis, person, community
-    ):
-        code, verifier, params = _approve(
-            client,
-            person,
-            client_id=LOCAL,
-            redirect_uri="http://localhost:8080/platform/cloud_link/callback",
-        )
-        key = _exchange(client, code, verifier, params).json()["access_token"]
-        auth = {"Authorization": f"Bearer {key}"}
-        assert client.get("/users/settings", headers=auth).status_code == 200
-        # Refused before scopes are looked at: the key only works on its own routes.
-        assert client.get("/projects/", headers=auth).status_code == 401
-        assert client.get("/test_sets/", headers=auth).status_code == 401
-        assert client.post("/tokens/", json={"name": "x"}, headers=auth).status_code == 401
 
 
 def test_the_cloud_link_allowlist_covers_the_model_routes():

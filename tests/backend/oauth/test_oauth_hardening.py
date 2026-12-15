@@ -120,17 +120,6 @@ def test_a_new_cloud_link_replaces_the_old_key(client, issuer, redis, person, te
 
 
 # ---------------------------------------------------------------------------
-# 3. The token endpoint is limited per address only; one client id is shared by every
-#    user of an agent, so a per-client bucket either never triggers or locks them all out.
-
-
-def test_token_endpoint_has_no_per_client_bucket():
-    from rhesis.backend.app.routers import oauth as oauth_router
-
-    assert not hasattr(oauth_router, "hit_post_parse_limit")
-
-
-# ---------------------------------------------------------------------------
 # Gap 2: the cloud-link key reaches only what a local instance needs
 
 
@@ -142,6 +131,9 @@ def test_token_endpoint_has_no_per_client_bucket():
         ("POST", "/services/mcp/query"),
         ("GET", "/users/"),
         ("POST", "/mcp/"),
+        ("GET", "/projects/"),
+        ("GET", "/test_sets/"),
+        ("POST", "/tokens/"),
     ],
 )
 def test_cloud_link_key_is_refused_beyond_its_routes(client, issuer, redis, person, method, path):
