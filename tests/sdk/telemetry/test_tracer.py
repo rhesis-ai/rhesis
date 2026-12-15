@@ -117,9 +117,13 @@ class TestTracer:
         with pytest.raises(ValueError, match="Test error"):
             tracer.trace_execution("failing_func", failing_func, (), {})
 
-        # Verify error was recorded on span
-        mock_span.record_exception.assert_called_once()
-        mock_span.set_status.assert_called()
+        # The span context manager records this exception. A second record here
+        # would be a duplicate event.
+        exit_args = mock_tracer.start_as_current_span.return_value.__exit__.call_args.args
+        assert exit_args[0] is ValueError
+        assert str(exit_args[1]) == "Test error"
+        mock_span.record_exception.assert_not_called()
+        mock_span.end.assert_called_once()
 
     @patch("rhesis.sdk.telemetry.tracer.get_tracer_provider")
     def test_trace_execution_with_args_kwargs(self, mock_get_provider):
