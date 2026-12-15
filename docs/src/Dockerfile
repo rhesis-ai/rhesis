@@ -13,6 +13,8 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 COPY src/package.json src/package-lock.json ./
+# postinstall runs patch-package, which needs the patches present
+COPY src/patches ./patches
 
 RUN npm ci --prefer-offline --no-audit
 

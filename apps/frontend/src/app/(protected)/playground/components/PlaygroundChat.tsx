@@ -40,6 +40,7 @@ import { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import { stringifyMessageContent } from '@/utils/message-content';
 import { ASSISTANT } from '@/utils/spec-from-conversation';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+import { isImeComposing } from '@/utils/keyboard';
 
 /** The messages a test can be saved from, without the failed sends. */
 function toConversationMessages(
@@ -276,7 +277,7 @@ export default function PlaygroundChat({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
       e.preventDefault();
       handleSend();
     }

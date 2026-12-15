@@ -46,6 +46,10 @@ from rhesis.backend.app.services.organization import (
     load_initial_data,
     rollback_initial_data,
 )
+from rhesis.backend.app.services.telemetry import trace_settings
+from rhesis.backend.app.services.telemetry.trace_metrics_config import (
+    default_conversation_quiet_seconds,
+)
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.rate_limit import (
@@ -232,6 +236,12 @@ async def _read_and_apply_branding(
             previous = branding.get(read_key)
 
         org = _current_organization(db, organization_id)
+        days = (updates.get("traces") or {}).get("retention_days")
+        cap = trace_settings.retention_over_cap(org, days)
+        if cap is not None:
+            raise HTTPException(
+                status_code=422, detail=f"Traces can be kept for at most {cap} days on this plan"
+            )
         settings = organization_crud.merge_organization_settings(db, org, updates)
         db.commit()
         return previous, settings
@@ -263,7 +273,37 @@ def get_organization_settings(
     return {
         **(org.organization_settings or {"version": 1, "branding": {}}),
         "permitted_actions": _settings_permitted_actions(request, current_user, db),
+        **trace_settings.retention_limits(org),
+        "conversation_quiet_default_seconds": default_conversation_quiet_seconds(),
     }
+
+
+@router.get(
+    "/settings/traces/retention-preview",
+    response_model=schemas.TraceRetentionPreview,
+    **capability(Permission.Organization.READ),
+)
+def preview_trace_retention(
+    retention_days: int | None = Query(
+        None, ge=1, le=schemas.MAX_TRACE_RETENTION_DAYS, description="Days to keep traces"
+    ),
+    project_id: uuid.UUID | None = Query(
+        None, description="Preview this project's own setting rather than the organization's"
+    ),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """How many traces the next nightly sweep would delete with this retention.
+
+    Counts every trace the new window would delete, including ones an existing window
+    already would. ``retention_days`` unset previews clearing the setting.
+    """
+    organization_id, _ = tenant_context
+    org = _current_organization(db, organization_id)
+    traces = trace_settings.retention_preview(db, org, retention_days, project_id)
+    if traces is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return {"traces": traces}
 
 
 @router.patch(
@@ -296,8 +336,9 @@ async def update_organization_settings(
     # `{"branding": null}` has no meaning — a section is not a value, and every
     # field inside it clears individually. Dropping it here keeps the response
     # model, whose `branding` is non-optional, from rejecting what we stored.
-    if updates.get("branding", {}) is None:
-        del updates["branding"]
+    for section in ("branding", "traces"):
+        if section in updates and updates[section] is None:
+            del updates[section]
     branding_update = updates.get("branding") or {}
     font_touched = "font" in branding_update
     new_font = branding_update.get("font")

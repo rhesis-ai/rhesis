@@ -134,8 +134,8 @@ export const DEFAULT_MODEL_NAMES: Record<string, string> = {
   jev: 'jev-latest',
 };
 
-// Providers where the API key is optional (proxy servers that may not require auth)
-export const PROVIDERS_WITH_OPTIONAL_API_KEY = ['litellm_proxy'];
+// Providers where the API key is optional (self-hosted servers that may not require auth)
+export const PROVIDERS_WITH_OPTIONAL_API_KEY = ['litellm_proxy', 'vllm'];
 
 // Providers whose key field takes something other than a plain API key.
 // Vertex AI authenticates with a service account; the backend rejects anything else.

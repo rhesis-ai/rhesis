@@ -5,13 +5,15 @@ import type { Theme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Tooltip from '@mui/material/Tooltip';
+import Chip from '@mui/material/Chip';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import WorkspacesIcon from '@mui/icons-material/WorkspacesOutlined';
 import ReplayIcon from '@mui/icons-material/Replay';
 import Link from 'next/link';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
+import type { TestRunBatchSummary } from '@/utils/api-client/interfaces/test-run-batch';
 import { SCHEDULE_TRIGGER, scheduleLink } from '@/constants/test-run-schedules';
-import { batchHref } from '@/utils/test-run-batch';
+import { batchTitle } from '@/utils/test-run-batch';
 import type { RunRescoreOrigin } from '@/utils/run-rescore';
 
 export interface RunSchedule {
@@ -38,6 +40,7 @@ export function batchOf(run: TestRunDetail): RunBatch | null {
   const batchId = attributes.batch_id;
   if (typeof batchId !== 'string' || !batchId) return null;
   const tag = attributes.batch_set_tag;
+  const name = attributes.batch_name;
   const index = Number(attributes.batch_index);
   const size = Number(attributes.batch_size);
   const position =
@@ -45,6 +48,7 @@ export function batchOf(run: TestRunDetail): RunBatch | null {
       ? `${index + 1} of ${size}`
       : null;
   const label = [
+    typeof name === 'string' && name ? name : null,
     typeof tag === 'string' && tag ? `Sets tagged ${tag}` : null,
     position,
   ]
@@ -53,15 +57,47 @@ export function batchOf(run: TestRunDetail): RunBatch | null {
   return { batchId, label: label || 'Batch of runs' };
 }
 
+/** A list row standing in for a whole batch: the batch mark first, then its name and size. */
+export function BatchNameCell({ batch }: { batch: TestRunBatchSummary }) {
+  const runs = `${batch.run_count} run${batch.run_count === 1 ? '' : 's'}`;
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.75,
+        height: '100%',
+        minWidth: 0,
+      }}
+    >
+      <WorkspacesIcon
+        titleAccess="Batch"
+        sx={{
+          color: 'primary.main',
+          fontSize: theme => theme.typography.body1.fontSize,
+          flexShrink: 0,
+        }}
+      />
+      <Typography variant="body2" noWrap sx={{ fontWeight: 'medium' }}>
+        {batchTitle(batch)}
+      </Typography>
+      <Chip
+        label={runs}
+        size="small"
+        variant="outlined"
+        sx={{ flexShrink: 0, height: 20, '& .MuiChip-label': { px: 0.75 } }}
+      />
+    </Box>
+  );
+}
+
 export default function RunNameCell({
   name,
   schedule,
-  batch = null,
   rescore = null,
 }: {
   name: string;
   schedule: RunSchedule | null;
-  batch?: RunBatch | null;
   rescore?: RunRescoreOrigin | null;
 }) {
   if (rescore) {
@@ -71,16 +107,6 @@ export default function RunNameCell({
         icon={<ReplayIcon sx={{ fontSize: 'inherit' }} />}
         title={rescore.label}
         href={rescore.href}
-      />
-    );
-  }
-  if (batch) {
-    return (
-      <WithOrigin
-        name={name}
-        icon={<WorkspacesIcon sx={{ fontSize: 'inherit' }} />}
-        title={`In batch: ${batch.label}`}
-        href={batchHref(batch.batchId)}
       />
     );
   }
@@ -107,10 +133,8 @@ const markSx = {
 
 /** The run's name, with a small mark after it for where the run came from.
  *
- * On one line: a second line of caption text pushed every row taller and, at the
- * widths this column actually gets, truncated to the half that says nothing
- * ("In batch: Set…"). The mark is enough to pick batch runs out of the list, and
- * carries the full wording in its tooltip and its accessible name.
+ * On one line, so rows keep one height; the mark carries the full wording in its
+ * tooltip and its accessible name.
  */
 function WithOrigin({
   name,

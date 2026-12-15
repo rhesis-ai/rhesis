@@ -98,6 +98,25 @@ export class OrganizationsClient extends BaseApiClient {
   }
 
   /**
+   * How many traces the next nightly sweep would delete with `retentionDays`:
+   * for one project's own setting, or with no project for the organization's.
+   */
+  async previewTraceRetention(
+    retentionDays: number | null,
+    projectId?: string
+  ): Promise<number> {
+    const params = new URLSearchParams();
+    if (retentionDays !== null)
+      params.set('retention_days', String(retentionDays));
+    if (projectId) params.set('project_id', projectId);
+    const { traces } = await this.fetch<{ traces: number }>(
+      `${API_ENDPOINTS.organizations}/settings/traces/retention-preview?${params}`,
+      { cache: 'no-store' }
+    );
+    return traces;
+  }
+
+  /**
    * Partial update, deep merged server-side. Send only what changed; an
    * explicit `null` clears a field back to the deployment default.
    */

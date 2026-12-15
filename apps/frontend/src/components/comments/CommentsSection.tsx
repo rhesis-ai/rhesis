@@ -19,6 +19,7 @@ import {
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
+import { isImeComposing } from '@/utils/keyboard';
 interface CommentsSectionProps {
   entityType: EntityType;
   entityId: string;
@@ -200,7 +201,7 @@ export function CommentsSection({
                   : undefined
               }
               onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
                   e.preventDefault();
                   handleSubmit(e);
                 }

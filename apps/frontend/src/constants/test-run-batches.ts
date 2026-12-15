@@ -13,6 +13,9 @@ export const BATCH_BACKSTOP_REFETCH_MS = 20_000;
 /** How many earlier groups the Compare with list offers. */
 export const BATCH_COMPARE_LIMIT = 20;
 
+/** What a batch is called when it has neither a name nor a set tag. */
+export const DEFAULT_BATCH_TITLE = 'Test run batch';
+
 export const BATCH_TAB = {
   SUMMARY: 'summary',
   RUNS: 'runs',

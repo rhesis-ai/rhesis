@@ -1,5 +1,6 @@
 """Judges scoring a conversation return the turns their verdict rests on; single-turn ones don't."""
 
+import warnings
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -8,6 +9,7 @@ from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
 from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
+from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
 from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 from rhesis.sdk.metrics.providers.native.turn_references import TURN_REFERENCE_INSTRUCTION
 
@@ -79,6 +81,21 @@ class TestNumericJudge:
         assert TURN_REFERENCE_INSTRUCTION not in call.args[0]
         assert "relevant_turns" not in call.kwargs["schema"].model_fields
 
+    def test_a_conversation_shows_its_goal_and_turns(self, numeric):
+        _, call = _on_conversation(numeric, {"score": 1.0, "reason": "Fine"})
+
+        assert "Conversation Goal:\nEscalate chest pain" in call.args[0]
+        assert "Full Conversation (2 turns):" in call.args[0]
+        assert "Input Query:" not in call.args[0]
+        assert "Expected Response:" not in call.args[0]
+
+    def test_one_turn_shows_its_input_and_expected_response(self, numeric):
+        _, call = _on_one_turn(numeric, {"score": 1.0, "reason": "Fine"})
+
+        assert "Input Query:\nEscalate chest pain" in call.args[0]
+        assert "Expected Response:" in call.args[0]
+        assert "Conversation Goal:" not in call.args[0]
+
 
 class TestCategoricalJudge:
     def test_cites_turns_when_scoring_a_conversation(self, categorical):
@@ -98,10 +115,19 @@ class TestCategoricalJudge:
         assert "relevant_turns" not in call.kwargs["schema"].model_fields
 
 
+def test_conversational_judge_is_deprecated_but_goal_achievement_is_not():
+    with pytest.warns(DeprecationWarning, match="NumericJudge"):
+        ConversationalJudge(evaluation_prompt="Judge escalation")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        GoalAchievementJudge()
+
+
 def test_conversational_judge_always_cites_turns():
-    metric = ConversationalJudge(
-        evaluation_prompt="Judge escalation", min_score=0, max_score=1, threshold=0.5
-    )
+    with pytest.warns(DeprecationWarning):
+        metric = ConversationalJudge(
+            evaluation_prompt="Judge escalation", min_score=0, max_score=1, threshold=0.5
+        )
     with patch.object(metric.model, "a_generate", new_callable=AsyncMock) as a_generate:
         a_generate.return_value = {"score": 0.0, "reason": "Ignored", "relevant_turns": [1]}
         result = metric.evaluate(conversation=_CONVERSATION)

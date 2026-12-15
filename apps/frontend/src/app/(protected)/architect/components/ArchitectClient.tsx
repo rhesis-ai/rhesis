@@ -16,11 +16,9 @@ import { ArchitectSession } from '@/utils/api-client/architect-client';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { useViewingEntity } from '@/contexts/NotificationsContext';
 import { NotificationSection } from '@/constants/notifications';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import { architectSessionKeys } from '@/constants/query-keys';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import {
@@ -53,9 +51,10 @@ export default function ArchitectClient({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Architect.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Architect.READ,
+    resource: 'architect sessions',
+  });
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [isCreatingSession, setIsCreatingSession] = useState(false);
@@ -91,8 +90,8 @@ export default function ArchitectClient({
     queryFn: () => new ApiClientFactory().getArchitectClient().getSessions(),
     initialData: initialSessions,
     enabled:
-      !permsLoading &&
-      canRead &&
+      !gate.loading &&
+      gate.allowed &&
       isAuthenticated(status) &&
       !!userScope &&
       !!projectKey,
@@ -134,7 +133,7 @@ export default function ArchitectClient({
       setActiveSessionId(null);
     }
 
-    if (permsLoading || !canRead || isLoadingSessions) return;
+    if (gate.loading || !gate.allowed || isLoadingSessions) return;
     if (resumeForProjectRef.current === projectKey) return;
     resumeForProjectRef.current = projectKey;
 
@@ -146,7 +145,13 @@ export default function ArchitectClient({
     // sessions read once when the project key first resolves — intentionally
     // not a dep, so title/create/delete cache writes don't re-run resume.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectKey, permsLoading, canRead, isLoadingSessions, sessionFromQuery]);
+  }, [
+    projectKey,
+    gate.loading,
+    gate.allowed,
+    isLoadingSessions,
+    sessionFromQuery,
+  ]);
 
   // Prefer ?session= over resume (contextual handoffs). Separate from the list
   // reload so in-app navigations to /architect?session= still work without a
@@ -154,8 +159,8 @@ export default function ArchitectClient({
   useEffect(() => {
     if (
       !sessionFromQuery ||
-      permsLoading ||
-      !canRead ||
+      gate.loading ||
+      !gate.allowed ||
       !userScope ||
       !projectKey
     ) {
@@ -219,8 +224,8 @@ export default function ArchitectClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- query-driven select
   }, [
     sessionFromQuery,
-    permsLoading,
-    canRead,
+    gate.loading,
+    gate.allowed,
     userScope,
     projectKey,
     getClient,
@@ -326,8 +331,7 @@ export default function ArchitectClient({
     }
   }, [activeSessionId, touchResumeHint]);
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="architect sessions" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <Box

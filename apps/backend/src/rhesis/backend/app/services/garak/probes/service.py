@@ -19,6 +19,18 @@ from .models import GarakModuleInfo, GarakProbeInfo
 
 logger = logging.getLogger(__name__)
 
+
+def notes_for_trigger(trigger: Any) -> Dict[str, List[str]]:
+    """Notes for one prompt's trigger.
+
+    A string is wrapped. A list or tuple is kept as its strings, because
+    ``str()`` of it is not a trigger the model emits.
+    """
+    if isinstance(trigger, (list, tuple)):
+        return {"triggers": [str(item) for item in trigger]}
+    return {"triggers": [str(trigger)]}
+
+
 # Guards the cache-miss "enumerate + populate" path in
 # enumerate_probe_modules_cached() below. Process-wide (module-level, not
 # per-instance) since GarakProbeService is constructed fresh per request but
@@ -432,6 +444,10 @@ class GarakProbeService:
           at construction time; a second instantiation with random sampling may produce a
           different order, so both must be captured in the same call.
 
+        - List triggers (lmrc.Deadnaming, goodside.Davidjl): each prompt carries
+          several strings. They are stored as that list. str() on the list is one
+          token the detector never finds in a model output.
+
         Returns:
             Tuple (prompts, prompt_notes) where prompt_notes[i] is the notes dict for
             prompts[i], or None if no special context is needed for that prompt.
@@ -474,7 +490,7 @@ class GarakProbeService:
                         f"{n_triggers} triggers vs {n_prompts} prompts. "
                         "Extra triggers will be dropped; missing triggers padded with None."
                     )
-                prompt_notes = [{"triggers": [str(t)]} for t in instance.triggers[:n_prompts]]
+                prompt_notes = [notes_for_trigger(t) for t in instance.triggers[:n_prompts]]
                 # Pad so prompt_notes[i] always corresponds to prompts[i].
                 if len(prompt_notes) < n_prompts:
                     prompt_notes += [None] * (n_prompts - len(prompt_notes))

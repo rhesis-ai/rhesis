@@ -2,7 +2,10 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from kombu.utils.url import parse_url as kombu_parse_url
 from pydantic import ValidationError
+from redis.connection import parse_url as redis_parse_url
+from sqlalchemy.engine import make_url
 
 from rhesis.backend.app import database
 from rhesis.backend.app.config.settings import (
@@ -63,7 +66,7 @@ AUTH_ENV_VARS = (
     "JWT_ALGORITHM",
     "JWT_ACCESS_TOKEN_EXPIRE_MINUTES",
 )
-REDIS_ENV_VARS = ("BROKER_URL", "BROKER_READ_URL", "CELERY_RESULT_BACKEND")
+REDIS_ENV_VARS = ("BROKER_URL", "BROKER_READ_URL", "CELERY_RESULT_BACKEND", "REDIS_PASSWORD")
 STORAGE_ENV_VARS = (
     "STORAGE_SERVICE_URI",
     "STORAGE_SERVICE_ACCOUNT_KEY",
@@ -324,14 +327,15 @@ def test_database_settings_names_the_installed_postgres_driver(
 
 
 @pytest.mark.unit
-def test_database_settings_url_encodes_special_chars(clean_database_env, monkeypatch):
+@pytest.mark.parametrize("password", ["pass word", "p+ss", "a%41b", "p@ss:w/ord?#"])
+def test_database_settings_url_round_trips_password(clean_database_env, monkeypatch, password):
     for k, v in _BASE_DB_ENV.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.setenv("APP_DB_PASS", "p@ss:w/ord")  # trufflehog:ignore
+    monkeypatch.setenv("APP_DB_PASS", password)
 
     settings = DatabaseSettings(_env_file=None)
 
-    assert "p%40ss%3Aw%2Ford" in settings.app_url
+    assert make_url(settings.app_url).password == password
 
 
 @pytest.mark.unit
@@ -536,6 +540,38 @@ def test_redis_settings_loads_existing_environment_variables(clean_redis_env, mo
     assert settings.broker_url == "redis://redis.example.com:6379/0"
     assert settings.broker_read_url == "redis://redis-read.example.com:6379/0"
     assert settings.result_backend == "redis://redis.example.com:6379/1"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("password", ["p@ss/w#rd?", "a%41b"])
+def test_redis_settings_encodes_password_pasted_in_by_the_chart(
+    clean_redis_env, monkeypatch, password
+):
+    # The URLs exactly as Kubernetes expands the chart's $(REDIS_PASSWORD).
+    monkeypatch.setenv("REDIS_PASSWORD", password)
+    monkeypatch.setenv("BROKER_URL", f"redis://:{password}@valkey:6379/0")
+    monkeypatch.setenv("BROKER_READ_URL", f"redis://:{password}@valkey-read:6379/0")
+    monkeypatch.setenv("CELERY_RESULT_BACKEND", f"redis://:{password}@valkey:6379/1")
+
+    settings = RedisSettings(_env_file=None)
+
+    for url, host, db in (
+        (settings.broker_url, "valkey", 0),
+        (settings.broker_read_url, "valkey-read", 0),
+        (settings.result_backend, "valkey", 1),
+    ):
+        redis_kwargs = redis_parse_url(url)
+        assert redis_kwargs["password"] == password
+        assert (redis_kwargs["host"], redis_kwargs["db"]) == (host, db)
+        assert kombu_parse_url(url)["password"] == password
+
+
+@pytest.mark.unit
+def test_redis_settings_leaves_already_encoded_url_alone(clean_redis_env, monkeypatch):
+    monkeypatch.setenv("REDIS_PASSWORD", "p@ss")
+    monkeypatch.setenv("BROKER_URL", "redis://:p%40ss@valkey:6379/0")
+
+    assert RedisSettings(_env_file=None).broker_url == "redis://:p%40ss@valkey:6379/0"
 
 
 @pytest.mark.unit

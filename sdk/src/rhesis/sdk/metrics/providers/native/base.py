@@ -109,7 +109,12 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         only its context is passed beside it.
         """
         if trace.is_conversation:
-            return {"context": trace.context, "metadata_text": None, "tool_calls_text": None}
+            return {
+                "context": trace.context,
+                "metadata_text": None,
+                "tool_calls_text": None,
+                "conversation_turns": len(trace._turn_roots()),
+            }
         metadata, tool_calls = trace.metadata, trace.tool_calls
         return {
             "context": trace.context,

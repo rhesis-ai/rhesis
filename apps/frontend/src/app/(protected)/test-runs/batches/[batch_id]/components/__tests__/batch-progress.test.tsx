@@ -88,6 +88,7 @@ const batchOf = (runs: TestRunBatchRun[], status = 'Completed') =>
     test_set_tag: 'pre-release',
     tests_tagged: [],
     status,
+    test_sets: [],
     run_count: runs.length,
     runs_done: runs.length,
     endpoint: null,

@@ -307,7 +307,7 @@ class TestEvaluateTurnTraceMetrics:
         assert out["status"] == "success"
         mock_load.assert_called_once()
         config_arg = mock_load.call_args.args[2]
-        assert config_arg == {"metric_ids": ["metric-id-1", "metric-id-2"]}
+        assert config_arg["metric_ids"] == ["metric-id-1", "metric-id-2"]
 
     def test_multi_turn_with_conversation_id(self):
         project = _mock_project()
@@ -387,11 +387,13 @@ class TestEvaluateTurnTraceMetrics:
         assert out == {"status": "skipped", "trace_id": TRACE_ID}
         mock_load.assert_not_called()
 
-    def test_sampling_rate_zero(self):
-        project = _mock_project({"metric_ids": ["m1-id"], "sampling_rate": 0.0})
+    def test_a_trace_sampled_out_is_skipped(self):
+        project = _mock_project()
+        project.attributes["trace_sampling_rate"] = 0.5
         db = _db_mock_turn(project, None, None)
 
         with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.sampled_in", return_value=False),
             patch(
                 "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
                 return_value=db,
@@ -746,7 +748,7 @@ class TestRescoreEvaluation:
         schedule.assert_not_called()
 
     def test_it_runs_when_the_projects_evaluation_is_off(self):
-        project = _mock_project({"metric_ids": ["m1-id"], "enabled": False, "sampling_rate": 0})
+        project = _mock_project({"metric_ids": ["m1-id"], "enabled": False})
 
         out, *_ = self._run(project, _mock_root_span(), [_mock_metric_model()])
 

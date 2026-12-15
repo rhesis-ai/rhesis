@@ -315,7 +315,6 @@ def _authenticate_email_user(db: Session, provider, email: str, password: str) -
     """
     auth_user = provider.authenticate_sync(email, password, db)
     user = find_or_create_user_from_auth(db, auth_user)
-    # After the password check, so the lock says nothing about accounts the caller can't open.
     refuse_if_verification_lapsed(user)
     return user, str(user.id)
 

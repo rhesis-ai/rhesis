@@ -51,7 +51,7 @@ def read_settings(org: Organization) -> AuditLogSettingsRead:
     return AuditLogSettingsRead(
         retention_days=days,
         max_retention_days=max_retention_days(org),
-        below_eu_ai_act_minimum=days < EU_AI_ACT_MIN_DAYS,
+        below_eu_ai_act_minimum=days is not None and days < EU_AI_ACT_MIN_DAYS,
         mask_ip=stored.mask_ip,
         include_content=stored.include_content,
         scheduled_jobs_running=beat_signal.running(),
@@ -63,11 +63,13 @@ def update_settings(
 ) -> AuditLogSettingsRead:
     """Merge the fields sent. Raises ``RetentionAboveCap`` past the plan's cap."""
     changes = update.model_dump(exclude_none=True)
-    days = changes.get("retention_days")
-    if days is not None and days > max_retention_days(org):
-        raise RetentionAboveCap(
-            f"retention_days can be at most {max_retention_days(org)} on this plan"
-        )
+    if "retention_days" in update.model_fields_set:
+        days = update.retention_days
+        cap = max_retention_days(org)
+        if cap is not None and (days is None or days > cap):
+            raise RetentionAboveCap(f"retention_days can be at most {cap} on this plan")
+        # Stored as null, which keeps events forever; a missing key is the 90-day default.
+        changes["retention_days"] = days
     if changes:
         merge_organization_settings(db, org, {"audit_log": changes})
     return read_settings(org)

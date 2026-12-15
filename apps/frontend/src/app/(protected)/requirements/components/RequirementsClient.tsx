@@ -3,8 +3,6 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import CircularProgress from '@mui/material/CircularProgress';
 import LinearProgress from '@mui/material/LinearProgress';
 import Alert from '@mui/material/Alert';
 import TablePagination from '@mui/material/TablePagination';
@@ -36,6 +34,7 @@ import RequirementCard, {
 } from './RequirementCard';
 import {
   CachedContent,
+  SkeletonMode,
   SkeletonSlot,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
@@ -88,8 +87,8 @@ export default function RequirementsClient({
 }: RequirementsClientProps) {
   const router = useRouter();
   const notifications = useNotifications();
-  // As the route's loading view: no list fetch, cards drawn as placeholders
-  // unless an earlier visit's requirements are cached (`placeholders` below).
+  // True only as the route's loading view, which does no list fetch. What to
+  // draw as placeholders is `loadingView` below, a wider condition.
   const skeleton = useSkeletonMode();
   const canCreateRequirement = useCan(Capability.Requirement.CREATE);
   const canManageOptions = useCan(Capability.Requirement.UPDATE);
@@ -541,34 +540,15 @@ export default function RequirementsClient({
     { value: 'no_metrics', label: 'No Metrics' },
   ];
 
-  const placeholders = skeleton && !fromCache;
-
-  // First load — no data at all yet, show a full-page spinner
-  const isInitialLoad =
-    !skeleton && isLoading && requirements.length === 0 && totalCount === 0;
-
-  if (isInitialLoad) {
-    return (
-      <PageLayout title={PAGE_HEADERS.requirements.title} breadcrumbs={[]}>
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            py: 8,
-            gap: 2,
-          }}
-        >
-          <CircularProgress size={24} />
-          <Typography>Loading requirements...</Typography>
-        </Box>
-      </PageLayout>
-    );
-  }
+  // The route's loading view, and again when a client-side load lands with
+  // nothing cached: the page draws itself as placeholders either way.
+  const loadingView =
+    skeleton || (isLoading && requirements.length === 0 && totalCount === 0);
+  const placeholders = loadingView && !fromCache;
 
   if (!ready) return gateNode;
 
-  return (
+  const content = (
     <PageLayout
       title={PAGE_HEADERS.requirements.title}
       description={PAGE_HEADERS.requirements.description}
@@ -586,7 +566,7 @@ export default function RequirementsClient({
         </FabGroup>
       }
     >
-      <CachedContent active={skeleton && fromCache}>
+      <CachedContent active={loadingView && fromCache}>
         <GridToolbar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -831,4 +811,6 @@ export default function RequirementsClient({
       />
     </PageLayout>
   );
+
+  return <SkeletonMode active={loadingView}>{content}</SkeletonMode>;
 }

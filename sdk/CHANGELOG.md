@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
+- The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
 - A target on each turn leaves out given turns (root spans with `rhesis.turn.source` set to `given`): their replies were written in the test, not given by the endpoint. Conversation metrics still read them.
 - `Traces.rescore()` takes `evaluation_model_id`, the judge for a production re-score; the project's evaluation model judges otherwise.
@@ -100,9 +102,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `UnsupportedTarget`: a target this SDK can't read, such as one a newer Rhesis version wrote, raises it with the valid targets and a note to upgrade `rhesis-sdk`, instead of a validation error.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
 
+### Deprecated
+
+- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
+
+### Removed
+
+- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
+
 ### Fixed
 
-- `MCPClient.list_tools` follows `nextCursor`, so agents see every tool of a server that paginates `tools/list`, not only the first page.
+- A sync generator traced with `@observe` records its span when the stream is read: status OK and `function.output_chunks` when it finishes, status ERROR and an exception event when it raises. The next direct call then starts a trace of its own. A normal call that raises records that exception once.
+- `MCPClient.list_tools` and `MCPClient.list_resources` follow `nextCursor`, so they return every tool and resource of a server that paginates its lists, not only the first page.
 - **Generated metrics name the steps they read**: `MetricSynthesizer.generate()` asks the model which steps the description is about. With a report that marks one of them `not_possible`, the proposed target is that step, not the turn or the conversation, so the platform answers with what to map. The Architect's `save_plan` takes a metric's `requirement` as its mapping, which it used to drop and then refuse the plan on every retry.
 - `PlatformRefusedCall`, `PlatformThrottledCall` and the MCP errors now survive pickling, so they reach a Celery job result as themselves. Other exceptions that take more than a message can use `rhesis.errors.RebuiltFromInitArgs` for the same.
 - An `@endpoint` function called directly by the application, not through Rhesis, records the turn's input and output (`rhesis.conversation.input` and `rhesis.conversation.output`) on its root span, read through its `request_mapping` and `response_mapping`. Production traces from such calls had neither, so trace metrics never judged them.

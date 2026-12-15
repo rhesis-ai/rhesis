@@ -35,7 +35,6 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
-import ConversationQuietSetting from './ConversationQuietSetting';
 import TraceMetricsRules from '@/app/(protected)/projects/[identifier]/components/TraceMetricsRules';
 import { useTraceMetricsSave } from '@/app/(protected)/projects/[identifier]/components/useTraceMetricsSave';
 import GridBadge from '@/components/common/GridBadge';
@@ -384,12 +383,6 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
               />
             </Box>
           )}
-
-          <ConversationQuietSetting
-            project={project}
-            onProjectUpdate={onProjectUpdate}
-            disabled={!canUpdateProject}
-          />
 
           <TraceMetricsRules
             project={project}

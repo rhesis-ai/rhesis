@@ -17,10 +17,8 @@ import ProjectDetailsStep from './ProjectDetailsStep';
 import FinishStep from './FinishStep';
 import { ProjectCreate } from '@/utils/api-client/interfaces/project';
 import { useOpenNewProject } from '@/hooks/useOpenNewProject';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import type { UUID } from 'crypto';
 import { useCreateProject } from '@/hooks/useEndpoints';
 
@@ -47,9 +45,10 @@ export default function CreateProjectClient({
   userImage,
 }: CreateProjectClientProps) {
   const theme = useTheme();
-  const { allowed: canCreate, loading: permsLoading } = useCanWithStatus(
-    Capability.Project.CREATE
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Project.CREATE,
+    resource: 'the project creation page',
+  });
   const [activeStep, setActiveStep] = React.useState(0);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -179,8 +178,7 @@ export default function CreateProjectClient({
   // Final defence against direct URL access: project:create is org-scoped, and
   // the built-in Member role does not hold it. Without this the wizard renders
   // fine and only fails with a 403 on submit, after the form is filled in.
-  if (permsLoading) return <PageLoadingState />;
-  if (!canCreate) return <AccessDenied resource="the project creation page" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <Container
