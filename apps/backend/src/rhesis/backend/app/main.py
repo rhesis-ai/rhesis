@@ -64,6 +64,7 @@ from rhesis.backend.app.quota.enforcement import QuotaExceededError, quota_excee
 from rhesis.backend.app.quota.hosted_spend import seconds_until_reset
 from rhesis.backend.app.routers import routers
 from rhesis.backend.app.routers.base import first_dependency_of
+from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException, ItemNotFoundException
 from rhesis.backend.app.utils.foreign_refs import ForeignReferenceError
 from rhesis.backend.app.utils.git_utils import get_version_info
@@ -725,6 +726,12 @@ async def not_found_item_exception_handler(request: Request, exc: ItemNotFoundEx
     }
 
     return JSONResponse(status_code=404, content=response_content)
+
+
+# A dev session or dev run route's ``{code, message, fix}`` error.
+@app.exception_handler(DevSessionProblem)
+async def dev_session_problem_handler(request: Request, exc: DevSessionProblem):
+    return await http_exception_handler(request, exc.http())
 
 
 # A foreign id the caller may not use. Most routers already map ValueError to 400;

@@ -152,10 +152,7 @@ def start_dev_session(
     """Start a session for a request, in the project of the repository it is about."""
     repo = repo_record(payload.repo.name, payload.repo.remote_url)
     org_id, user_id = str(organization.id), str(current_user.id)
-    try:
-        project, created = _project_for(request, db, payload, repo, organization, current_user)
-    except DevSessionProblem as problem:
-        raise problem.http() from problem
+    project, created = _project_for(request, db, payload, repo, organization, current_user)
     session_repo = {**repo, CHECKOUT_ID_KEY: payload.repo.checkout_id}
     with temporary_project_scope(db, org_id, user_id, str(project.id)):
         session = service.start_session(
@@ -194,10 +191,7 @@ def _in_session_project(
 ) -> Iterator[DevSession]:
     """The session, with *db* scoped to its project for the block."""
     org_id, user_id = str(user.organization_id), str(user.id)
-    try:
-        session = locate_session(db, org_id, user_id, session_id)
-    except DevSessionProblem as problem:
-        raise problem.http() from problem
+    session = locate_session(db, org_id, user_id, session_id)
     # Refuses a token bound to another project.
     assert_project_access(request, user, str(session.project_id), db)
     principal = resolve_principal_from_request(user, request)
@@ -244,10 +238,7 @@ def _as_developer(
         request, db, user, session_id, Permission.DevSession.UPDATE
     ) as session:
         _require_own(request, db, user, session)
-        try:
-            yield session
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
+        yield session
 
 
 @router.get("/{session_id}", response_model=DevSessionDetail)
@@ -294,12 +285,9 @@ def update_dev_session(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:
         _require_own(request, db, current_user, session)
-        try:
-            service.update_session(
-                db, session, payload, str(current_user.organization_id), str(current_user.id)
-            )
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
+        service.update_session(
+            db, session, payload, str(current_user.organization_id), str(current_user.id)
+        )
         updated = DevSessionUpdated.model_validate(session)
         if payload.approved and not approval.is_approved(db, session):
             updated.approval = approval.waiting_for_developer(session)
@@ -353,9 +341,7 @@ def run_agent(
         _require_own(request, db, current_user, session)
         try:
             return start.run_agent(db, current_user, session, payload)
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
-        except HTTPException:
+        except (DevSessionProblem, HTTPException):
             raise
         except Exception as error:
             raise handle_execution_error(error, operation="run the agent") from error
@@ -378,8 +364,5 @@ def log_dev_session_event(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:
         _require_own(request, db, current_user, session)
-        try:
-            event = service.log_event(db, session, payload.kind, payload.data)
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
+        event = service.log_event(db, session, payload.kind, payload.data)
         return DevSessionEventCreated(event_id=event.id)

@@ -362,13 +362,11 @@ def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
         db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
     )
     if db_test_run is None:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": DevRunError.RUN_NOT_FOUND.value,
-                "message": "No test run with this id in a project you can read.",
-                "fix": "Pass the test_run_id run_agent returned, with the same session_id.",
-            },
+        raise DevSessionProblem(
+            404,
+            DevRunError.RUN_NOT_FOUND,
+            "No test run with this id in a project you can read.",
+            "Pass the test_run_id run_agent returned, with the same session_id.",
         )
     return db_test_run
 
@@ -398,10 +396,7 @@ def read_test_run_failure_groups(
     """A run's failures grouped by cause, most failing first, with sample trace and span ids.
     With ``key``, that one group with up to 10 samples and each sample's reason."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
-    try:
-        return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
-    except DevSessionProblem as problem:
-        raise problem.http() from problem
+    return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
 
 
 @router.post("/{test_run_id}/comparisons", **capability(Permission.TestRun.READ))
@@ -415,10 +410,7 @@ def compare_test_run(
     """Compare a run with a baseline against noise: better, worse, not distinguishable, or
     too few tests, per metric and overall, with flipped tests and effect changes."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
-    try:
-        return compare_runs(db, db_test_run, body.baseline, body.metric_ids)
-    except DevSessionProblem as problem:
-        raise problem.http() from problem
+    return compare_runs(db, db_test_run, body.baseline, body.metric_ids)
 
 
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])

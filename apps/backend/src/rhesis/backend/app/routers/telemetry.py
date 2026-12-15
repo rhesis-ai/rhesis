@@ -66,7 +66,6 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceType,
 )
 from rhesis.backend.app.services.dev_run import compact_trace
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.metric_results import attach_trace_results
 from rhesis.backend.app.services.project_membership import list_other_member_projects
 from rhesis.backend.app.services.telemetry.admission import InflightSlot, IngestRejected
@@ -813,18 +812,15 @@ def get_trace_compact(
     with _requested_project(
         request, current_user, db, tenant_context, project_id, scope_project_id
     ) as effective_project_id:
-        try:
-            return compact_trace.compact_trace(
-                db,
-                trace_id,
-                tenant_context[0],
-                effective_project_id,
-                focus_span_id=focus_span_id,
-                turn=turn,
-                max_tokens=max_tokens,
-            )
-        except DevSessionProblem as problem:
-            raise problem.http() from problem
+        return compact_trace.compact_trace(
+            db,
+            trace_id,
+            tenant_context[0],
+            effective_project_id,
+            focus_span_id=focus_span_id,
+            turn=turn,
+            max_tokens=max_tokens,
+        )
 
 
 @router.get("/traces/{trace_id}/tool_calls", response_model=TraceToolCalls)
