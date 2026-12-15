@@ -91,7 +91,10 @@ export default function CloudLinkPrompt() {
       const { authorize_url } = await new ApiClientFactory()
         .getOAuthClient()
         .startCloudLink();
-      navigateTo(authorize_url);
+      if (!navigateTo(authorize_url)) {
+        setError(START_FALLBACK);
+        setStarting(false);
+      }
     } catch (err) {
       setError(
         errorStatus(err) === 404

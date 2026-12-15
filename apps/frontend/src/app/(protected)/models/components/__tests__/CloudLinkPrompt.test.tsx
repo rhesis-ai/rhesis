@@ -82,7 +82,7 @@ function renderPrompt(theme = THEME_MODES[0][1]) {
 
 beforeEach(() => {
   mockStart.mockReset();
-  mockNavigate.mockReset();
+  mockNavigate.mockReset().mockReturnValue(true);
   mockShow.mockReset();
   mockReplace.mockReset();
   mockQuery = '';
@@ -92,43 +92,37 @@ beforeEach(() => {
 });
 
 describe('CloudLinkPrompt', () => {
-  it('offers the cloud sign-in when there is no working key', () => {
+  it.each<[string, () => void, boolean]>([
+    ['with no working key', () => {}, true],
+    [
+      'when the stored key does not validate',
+      () => (mockStatus = { ...WORKING_KEY, valid: false }),
+      true,
+    ],
+    ['when the key works', () => (mockStatus = WORKING_KEY), false],
+    [
+      'with a working key when the URL asks',
+      () => {
+        mockStatus = WORKING_KEY;
+        mockQuery = 'link=cloud';
+      },
+      true,
+    ],
+    ['without platform:manage', () => (mockCanManage = false), false],
+    [
+      'when the platform routes are off',
+      () => {
+        mockRhesisKeyEnabled = false;
+        mockStatus = undefined;
+      },
+      false,
+    ],
+  ])('decides whether to offer the sign-in %s', (_name, arrange, shown) => {
+    arrange();
     renderPrompt();
-    expect(screen.getByRole('button', BUTTON)).toBeInTheDocument();
-  });
-
-  it('offers it when the stored key does not validate', () => {
-    mockStatus = { ...WORKING_KEY, valid: false };
-    renderPrompt();
-    expect(screen.getByRole('button', BUTTON)).toBeInTheDocument();
-  });
-
-  it('stays hidden when the key works', () => {
-    mockStatus = WORKING_KEY;
-    renderPrompt();
-    expect(screen.queryByRole('button', BUTTON)).not.toBeInTheDocument();
-  });
-
-  it('shows it with a working key when the URL asks, without navigating', () => {
-    mockStatus = WORKING_KEY;
-    mockQuery = 'link=cloud';
-    renderPrompt();
-    expect(screen.getByRole('button', BUTTON)).toBeInTheDocument();
+    expect(screen.queryByRole('button', BUTTON) !== null).toBe(shown);
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  it('stays hidden without platform:manage', () => {
-    mockCanManage = false;
-    renderPrompt();
-    expect(screen.queryByRole('button', BUTTON)).not.toBeInTheDocument();
-  });
-
-  it('stays hidden when the platform routes are off', () => {
-    mockRhesisKeyEnabled = false;
-    mockStatus = undefined;
-    renderPrompt();
-    expect(screen.queryByRole('button', BUTTON)).not.toBeInTheDocument();
   });
 
   it('starts the sign-in and goes to the cloud', async () => {
@@ -157,6 +151,21 @@ describe('CloudLinkPrompt', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', BUTTON)).toBeEnabled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('says so and lets the user retry when the URL is refused', async () => {
+    mockStart.mockResolvedValue({ authorize_url: 'javascript:alert(1)' });
+    mockNavigate.mockReturnValue(false);
+    renderPrompt();
+
+    await userEvent.click(screen.getByRole('button', BUTTON));
+
+    expect(
+      await screen.findByText(
+        'Could not reach Rhesis cloud. Check your connection and try again.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', BUTTON)).toBeEnabled();
   });
 
   it('says when the feature is off on this instance', async () => {
