@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import CheckProblem, CheckState
+from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.models.user import User
@@ -32,20 +32,6 @@ def function_name_of(endpoint: Endpoint) -> Optional[str]:
     return sdk.get("function_name")
 
 
-def registered_functions(db: Session, project_id: Any, environment: str) -> List[Endpoint]:
-    return (
-        db.query(Endpoint)
-        .filter(
-            Endpoint.project_id == project_id,
-            Endpoint.connection_type == EndpointConnectionType.SDK.value,
-            Endpoint.environment == environment,
-            Endpoint.deleted_at.is_(None),
-        )
-        .order_by(Endpoint.name)
-        .all()
-    )
-
-
 def latest_traces(db: Session, project_id: Any, environment: str) -> Dict[str, Any]:
     """When the newest span of the project and environment arrived, and who sent it."""
     span = (
@@ -65,11 +51,11 @@ def latest_traces(db: Session, project_id: Any, environment: str) -> Dict[str, A
 
 
 def _functions(
-    endpoints: List[Endpoint], served: set, wanted: Optional[str]
+    endpoints: Dict[str, Endpoint], served: set, wanted: Optional[str]
 ) -> List[Dict[str, Any]]:
     """The served functions, plus the one asked about. Endpoints left from older
     registrations are not listed: they say nothing about the running process."""
-    ids = {function_name_of(e): str(e.id) for e in endpoints}
+    ids = {name: str(e.id) for name, e in endpoints.items()}
     names = set(served) | ({wanted} if wanted else set())
     return [
         {"name": name, "endpoint_id": ids.get(name), "connected": name in served}
@@ -185,7 +171,8 @@ def check_agent(
 ) -> Dict[str, Any]:
     """The check's answer from what the connector reported and what the database holds."""
     readiness = instance_readiness(db, user)
-    functions = _functions(registered_functions(db, project.id, environment), served, function)
+    registered = sdk_endpoints_by_function(db, str(project.id), environment)
+    functions = _functions(registered, served, function)
     if function:
         functions = [row for row in functions if row["name"] == function]
     traces = latest_traces(db, project.id, environment)

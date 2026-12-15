@@ -425,7 +425,7 @@ class TestCheckAgent:
         assert CheckProblem.SDK_TOO_OLD.value in codes
 
     def test_functions_list_what_is_served_and_what_was_asked(self, agent):
-        rows = check_module._functions([agent], {"handle"}, "missing")
+        rows = check_module._functions({"handle": agent}, {"handle"}, "missing")
         assert rows == [
             {"name": "handle", "endpoint_id": str(agent.id), "connected": True},
             {"name": "missing", "endpoint_id": None, "connected": False},

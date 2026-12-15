@@ -23,6 +23,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test, test_test_set_association
@@ -30,7 +31,7 @@ from rhesis.backend.app.models.test_set import TestSet, test_set_metric_associat
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunEstimate, RunStarted
 from rhesis.backend.app.services.connector.manager import connection_manager
-from rhesis.backend.app.services.dev_run.check import function_name_of, registered_functions
+from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
@@ -78,11 +79,10 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
             )
         return endpoint
     environment = session_environment(session)
-    endpoints = registered_functions(db, session.project_id, environment)
-    for endpoint in endpoints:
-        if function_name_of(endpoint) == request.function:
-            return endpoint
-    known = sorted(filter(None, (function_name_of(e) for e in endpoints)))
+    endpoints = sdk_endpoints_by_function(db, str(session.project_id), environment)
+    if request.function in endpoints:
+        return endpoints[request.function]
+    known = sorted(endpoints)
     listed = f" Registered: {', '.join(known)}." if known else ""
     elsewhere = _environments_serving(db, session, request.function, environment)
     if elsewhere:
