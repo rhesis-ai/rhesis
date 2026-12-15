@@ -4,8 +4,9 @@ name: "[Skill] Sync to rhesis-ai/skills"
 # repo instead of cloning this one. The mirror is read-only and rebuilt from scratch each
 # run, so anything committed directly there is discarded.
 #
-# It runs when a platform release is published, not on every merge: the plugin calls the
-# released backend's MCP server, so a skill from main could need tools users don't have yet.
+# It runs when a platform release is published, not on every merge: the Claude Code plugin
+# calls the released backend's MCP server and the Cursor plugin runs `rhesis mcp` from the
+# released SDK, so a skill from main could need tools users don't have yet.
 
 on:
   release:

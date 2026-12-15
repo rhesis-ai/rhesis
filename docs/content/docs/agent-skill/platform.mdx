@@ -104,23 +104,25 @@ The skills run as `/rhesis` and `/rhesis-update`, or when you ask for them by na
 **Step 2: the MCP server.** `npx skills` installs the skill instructions only, and the skill
 cannot do anything without the server. Add the hosted server at `https://api.rhesis.ai/mcp/`, or
 `<API address>/mcp/` for a self-hosted Rhesis, and sign in through your agent's OAuth prompt.
+Cursor is the exception.
 
 ### Cursor
 
-Add the server to `.cursor/mcp.json` (project-level) or `~/.cursor/mcp.json` (global), then sign
-in when Cursor asks:
+Cursor uses `rhesis mcp` because Cursor's MCP sign-in doesn't yet support how Rhesis registers
+clients. It uses the sign-in from `rhesis login` and reads the instance from each repo's
+`.rhesis/` settings, as described under [Agents without MCP sign-in](#agents-without-mcp-sign-in).
+Add it to `.cursor/mcp.json` (project-level) or `~/.cursor/mcp.json` (global):
 
 <CodeBlock filename=".cursor/mcp.json" language="json">
 {`{
   "mcpServers": {
     "rhesis": {
-      "url": "https://api.rhesis.ai/mcp/"
+      "command": "uvx",
+      "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
     }
   }
 }`}
 </CodeBlock>
-
-If Cursor can't complete the sign-in, use [`rhesis mcp`](#agents-without-mcp-sign-in) instead.
 
 ### Codex
 

@@ -72,7 +72,8 @@ The skills run as `/rhesis` and `/rhesis-update`, or when you ask for them by na
 
 **Step 2: the MCP server.** `npx skills` installs the skill instructions only. Add the hosted
 server at `https://api.rhesis.ai/mcp/` (for a self-hosted Rhesis, `<API address>/mcp/`) and sign
-in through your agent's OAuth prompt. The config holds no key.
+in through your agent's OAuth prompt. The config holds no key. Cursor is the exception and runs
+`rhesis mcp`, as described below.
 
 ---
 
@@ -82,7 +83,7 @@ in through your agent's OAuth prompt. The config holds no key.
 
 **One click.** The badge adds the MCP server to Cursor:
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJ1cmwiOiJodHRwczovL2FwaS5yaGVzaXMuYWkvbWNwLyJ9)
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLXB5dGhvbiIsIjMuMTIiLCItLWZyb20iLCJyaGVzaXMtc2RrQGxhdGVzdCIsInJoZXNpcyIsIm1jcCJdfQ==)
 
 **Or paste manually** into `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
 
@@ -90,16 +91,17 @@ in through your agent's OAuth prompt. The config holds no key.
 {
   "mcpServers": {
     "rhesis": {
-      "url": "https://api.rhesis.ai/mcp/"
+      "command": "uvx",
+      "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
     }
   }
 }
 ```
 
-Sign in when Cursor asks. For a self-hosted Rhesis, put your instance's `<API address>/mcp/` in
-`url`. The Rhesis plugin for Cursor always connects to Rhesis cloud, so for a
-self-hosted Rhesis turn its `rhesis` server off in Cursor's MCP settings and add your own as above.
-If Cursor can't complete the sign-in, use `rhesis mcp` (below).
+Cursor uses `rhesis mcp` because Cursor's MCP sign-in doesn't yet support how Rhesis registers
+clients. It needs `uv`, uses the sign-in from `rhesis login` and reads the instance from each
+repo's `.rhesis/` settings, so a self-hosted Rhesis is set with `rhesis init --local --url <API URL>`
+(see [below](#agents-without-mcp-sign-in)). The Rhesis plugin for Cursor runs the same command.
 
 ### Codex
 

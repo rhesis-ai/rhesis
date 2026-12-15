@@ -138,9 +138,16 @@ def build_cursor_plugin() -> dict:
 
 
 def build_cursor_mcp() -> dict:
-    """Cursor's plugin variables are set by team admins in its dashboard, not asked of each
-    user, so the URL is the cloud's. The README tells self-hosted users how to add theirs."""
-    return {"mcpServers": {"rhesis": {"url": f"{CLOUD_API_URL}/mcp/"}}}
+    """Cursor runs `rhesis mcp`: its MCP sign-in needs dynamic client registration, and Rhesis
+    identifies clients by metadata document (CIMD) instead."""
+    return {
+        "mcpServers": {
+            "rhesis": {
+                "command": "uvx",
+                "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"],
+            }
+        }
+    }
 
 
 def write_json(path: Path, payload: dict) -> None:
