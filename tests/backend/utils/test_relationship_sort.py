@@ -1,6 +1,8 @@
 import pytest
 from fastapi import HTTPException
 
+from rhesis.backend.app.models.experiment import Experiment
+from rhesis.backend.app.models.job import Job
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
@@ -8,7 +10,6 @@ from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 from rhesis.backend.app.utils.query_validation import validate_sort_field
 from rhesis.backend.app.utils.relationship_sort import (
     apply_virtual_relationship_sort,
-    is_virtual_relationship_sort,
     model_supports_relationship_sort,
 )
 
@@ -24,8 +25,8 @@ from rhesis.backend.app.utils.relationship_sort import (
     ],
 )
 def test_virtual_relationship_sort_detection(sort_by):
-    assert is_virtual_relationship_sort(sort_by)
-    assert not is_virtual_relationship_sort("requirement_id")
+    assert model_supports_relationship_sort(Test, sort_by)
+    assert not model_supports_relationship_sort(Test, "requirement_id")
 
 
 @pytest.mark.parametrize(
@@ -116,12 +117,11 @@ def test_apply_relationship_sort_keeps_query_unchanged_when_unsupported(test_db)
     assert apply_virtual_relationship_sort(query, Requirement, "topic.name", "asc") is query
 
 
-TEST_RUN_SORT_FIELDS = ["endpoint.name", "test_set.name"]
+TEST_RUN_SORT_FIELDS = ["endpoint.name", "test_set.name", "test_set_type"]
 
 
 @pytest.mark.parametrize("sort_by", TEST_RUN_SORT_FIELDS)
 def test_test_run_relationship_sort_validation(sort_by):
-    assert is_virtual_relationship_sort(sort_by)
     assert model_supports_relationship_sort(TestRun, sort_by)
     validate_sort_field(TestRun, sort_by)
     with pytest.raises(HTTPException) as exc_info:
@@ -151,3 +151,20 @@ def test_test_run_sort_joins_through_test_configuration(
     direction = " desc" if sort_order == "desc" else ""
     assert f"order by {table}_1.name{direction}, test_run.id" in compiled
     query.all()
+
+
+def test_a_plain_status_column_still_sorts_as_itself(test_db):
+    validate_sort_field(Job, "status")
+    query = QueryBuilder(test_db, Job).with_sorting("status", "asc").build()
+
+    compiled = str(query.statement.compile(compile_kwargs={"literal_binds": True})).lower()
+    assert "order by job.status, job.id" in compiled
+    assert "join status" not in compiled
+
+
+def test_a_user_id_property_is_not_a_relationship_sort():
+    # Experiment.user_id is a property, not a column, so there is nothing to join on.
+    assert not model_supports_relationship_sort(Experiment, "user.name")
+    with pytest.raises(HTTPException) as exc_info:
+        validate_sort_field(Experiment, "user.name")
+    assert exc_info.value.status_code == 400
