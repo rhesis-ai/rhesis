@@ -48,16 +48,18 @@ def list_active_grants(db: Session, user_id: uuid.UUID) -> list[OAuthGrant]:
     )
 
 
-def get_active_user_grant(db: Session, user_id: uuid.UUID, grant_id: uuid.UUID):
-    return (
-        db.query(OAuthGrant)
-        .filter(
-            OAuthGrant.id == grant_id,
-            OAuthGrant.user_id == user_id,
-            OAuthGrant.revoked_at.is_(None),
-        )
-        .first()
-    )
+def get_active_grant(db: Session, grant_id, user_id=None) -> OAuthGrant | None:
+    """The grant while it stands: None for a malformed id, an ended grant, or one that
+    belongs to another user than *user_id*."""
+    try:
+        grant = get_grant(db, uuid.UUID(str(grant_id)))
+    except ValueError:
+        return None
+    if grant is None or not grant.is_active:
+        return None
+    if user_id is not None and str(grant.user_id) != str(user_id):
+        return None
+    return grant
 
 
 def grant_issued_for(grant_id) -> str:

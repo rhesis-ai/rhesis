@@ -94,14 +94,6 @@ async def claim(raw_code: str) -> dict:
     return payload
 
 
-def _grant_active(db: Session, grant_id: str, user_id) -> bool:
-    try:
-        grant = grant_crud.get_grant(db, uuid.UUID(grant_id))
-    except ValueError:
-        return False
-    return grant is not None and grant.is_active and grant.user_id == user_id
-
-
 #: An agent key can't make keys, so none outlives the sign-in or key that enrolled it.
 _AGENT_KEY_WITHOUT = frozenset(
     {Permission.Token.CREATE.value, Permission.Token.UPDATE.value, Permission.Token.MANAGE.value}
@@ -127,7 +119,7 @@ def mint_agent_key(db: Session, payload: dict) -> dict:
             "Ask your coding agent for a new code.",
         )
     grant_id = payload.get("grant_id")
-    if grant_id and not _grant_active(db, grant_id, user.id):
+    if grant_id and grant_crud.get_active_grant(db, grant_id, user.id) is None:
         raise EnrollmentError(
             "enrollment_invalid",
             "The app that asked for this code was signed out.",

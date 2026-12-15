@@ -1,6 +1,5 @@
 import logging
 import time
-import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple
 
@@ -294,19 +293,11 @@ def oauth_grant_allows(payload: dict) -> bool:
     and not be newer than the token. This is what makes revoking a grant end its
     access tokens at once instead of when they expire.
     """
-    from rhesis.backend.app.models.oauth_grant import OAuthGrant
+    from rhesis.backend.app.crud.oauth_grant import get_active_grant
 
-    try:
-        grant_id = uuid.UUID(str(payload["grant"]))
-    except (KeyError, ValueError):
-        return False
     with get_db() as db:
-        grant = db.query(OAuthGrant).filter(OAuthGrant.id == grant_id).first()
-        if grant is None or not grant.is_active:
-            return False
-        if str(grant.user_id) != str(payload.get("sub")):
-            return False
-        if grant.client_id != payload.get("azp"):
+        grant = get_active_grant(db, payload.get("grant"), str(payload.get("sub")))
+        if grant is None or grant.client_id != payload.get("azp"):
             return False
         return int(payload.get("iat", 0)) >= int(grant.token_epoch.timestamp())
 

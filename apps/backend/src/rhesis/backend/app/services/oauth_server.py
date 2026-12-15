@@ -1,11 +1,8 @@
 """The OAuth 2.1 authorization server behind browser sign-in.
 
-Coding agents, the ``rhesis`` CLI and a local instance's cloud link sign in here
-with the authorization code grant and PKCE. The design is in
-``playground/mcp-oauth/README.md``; the two traps it names are handled here:
-every access token carries ``azp``, ``aud`` and ``epoch`` (``create_session_token``
-then enforces audience and revocation), and every access token carries its
-grant, which authentication re-checks on each request.
+Coding agents, the ``rhesis`` CLI and a local instance's cloud link sign in here with the
+authorization code grant and PKCE. Every access token carries ``azp``, ``aud``, ``epoch`` and
+its grant, so authentication can enforce audience and revocation on each request.
 """
 
 from __future__ import annotations
@@ -23,6 +20,7 @@ from typing import Iterable, Optional
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.constants import (
@@ -144,16 +142,15 @@ def authorization_server_metadata(issuer: str, frontend_url: str) -> dict:
 # Authorize
 
 
-@dataclass
-class AuthorizeRequest:
-    client_id: str = ""
-    redirect_uri: str = ""
-    response_type: str = ""
-    code_challenge: str = ""
-    code_challenge_method: str = ""
-    state: Optional[str] = None
-    scope: Optional[str] = None
-    resource: Optional[str] = None
+class AuthorizeRequest(BaseModel):
+    client_id: str = Field("", max_length=2048)
+    redirect_uri: str = Field("", max_length=2048)
+    response_type: str = Field("", max_length=32)
+    code_challenge: str = Field("", max_length=128)
+    code_challenge_method: str = Field("", max_length=16)
+    state: Optional[str] = Field(None, max_length=1024)
+    scope: Optional[str] = Field(None, max_length=255)
+    resource: Optional[str] = Field(None, max_length=2048)
 
 
 @dataclass
@@ -309,16 +306,8 @@ def _active_user(db: Session, user_id) -> User:
 
 
 def _active_grant(db: Session, grant_id, *, user_id=None, client_id=None) -> OAuthGrant:
-    try:
-        grant_uuid = uuid.UUID(str(grant_id))
-    except ValueError:
-        raise OAuthFailure(OAuthError.INVALID_GRANT)
-    grant = grant_crud.get_grant(db, grant_uuid)
-    if grant is None or not grant.is_active:
-        raise OAuthFailure(OAuthError.INVALID_GRANT)
-    if user_id is not None and str(grant.user_id) != str(user_id):
-        raise OAuthFailure(OAuthError.INVALID_GRANT)
-    if client_id is not None and grant.client_id != client_id:
+    grant = grant_crud.get_active_grant(db, grant_id, user_id)
+    if grant is None or (client_id is not None and grant.client_id != client_id):
         raise OAuthFailure(OAuthError.INVALID_GRANT)
     return grant
 
@@ -483,12 +472,8 @@ def revoke_token(db: Session, token: str, client_id: Optional[str]) -> None:
     revoke_grant(db, grant)
 
 
-def list_grants(db: Session, user: User) -> list[OAuthGrant]:
-    return grant_crud.list_active_grants(db, user.id)
-
-
 def revoke_user_grant(db: Session, user: User, grant_id: uuid.UUID) -> bool:
-    grant = grant_crud.get_active_user_grant(db, user.id, grant_id)
+    grant = grant_crud.get_active_grant(db, grant_id, user.id)
     if grant is None:
         return False
     revoke_grant(db, grant)

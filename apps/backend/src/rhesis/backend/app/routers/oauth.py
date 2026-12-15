@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import fields
 from datetime import datetime
 from functools import partial
 from typing import Optional
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.constants import OAuthError, OAuthGrantType
@@ -28,6 +29,7 @@ from rhesis.backend.app.auth.oauth_clients import (
 )
 from rhesis.backend.app.auth.user_utils import require_interactive_user
 from rhesis.backend.app.config.settings import get_frontend_settings
+from rhesis.backend.app.crud.oauth_grant import list_active_grants
 from rhesis.backend.app.dependencies import (
     OffLoopSession,
     get_db_session,
@@ -102,21 +104,7 @@ def first_party_client(request: Request) -> dict:
 # Consent (called by the frontend page through the BFF)
 
 
-class AuthorizeParams(BaseModel):
-    client_id: str = Field("", max_length=2048)
-    redirect_uri: str = Field("", max_length=2048)
-    response_type: str = Field("", max_length=32)
-    code_challenge: str = Field("", max_length=128)
-    code_challenge_method: str = Field("", max_length=16)
-    state: Optional[str] = Field(None, max_length=1024)
-    scope: Optional[str] = Field(None, max_length=255)
-    resource: Optional[str] = Field(None, max_length=2048)
-
-    def to_request(self) -> AuthorizeRequest:
-        return AuthorizeRequest(**self.model_dump())
-
-
-class DecisionParams(AuthorizeParams):
+class DecisionParams(AuthorizeRequest):
     approve: bool
 
 
@@ -137,20 +125,20 @@ def _consent_error(failure: OAuthFailure) -> JSONResponse:
 @limiter.limit(OAUTH_AUTHORIZE_LIMIT)
 async def authorize_preview(
     request: Request,
-    params: AuthorizeParams,
+    params: AuthorizeRequest,
     current_user: User = Depends(require_interactive_user),
 ):
     """Check an authorization request and say who is asking for what."""
     _require_json(request)
     issuer = _issuer(request)
     try:
-        valid = await oauth_server.validate_authorize(params.to_request(), issuer)
+        valid = await oauth_server.validate_authorize(params, issuer)
     except OAuthFailure as failure:
         if failure.redirectable:
             # The page sends the browser back on its own only for first-party clients;
             # for others it shows the error with a link.
             return {
-                "redirect_to": oauth_server.error_redirect(params.to_request(), failure, issuer),
+                "redirect_to": oauth_server.error_redirect(params, failure, issuer),
                 "error": failure.error.value,
                 "first_party": failure.first_party,
             }
@@ -182,7 +170,7 @@ async def authorize_decision(
     if not current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No organization")
     issuer = _issuer(request)
-    authorize = AuthorizeParams(**params.model_dump(exclude={"approve"})).to_request()
+    authorize = AuthorizeRequest(**params.model_dump(exclude={"approve"}))
     try:
         valid = await oauth_server.validate_authorize(authorize, issuer)
         if not params.approve:
@@ -229,15 +217,8 @@ async def _read_form(request: Request) -> dict[str, str]:
 
 
 def _token_request(form: dict[str, str]) -> TokenRequest:
-    return TokenRequest(
-        grant_type=form.get("grant_type", ""),
-        code=form.get("code", ""),
-        redirect_uri=form.get("redirect_uri", ""),
-        client_id=form.get("client_id", ""),
-        code_verifier=form.get("code_verifier", ""),
-        refresh_token=form.get("refresh_token", ""),
-        resource=form.get("resource") or None,
-    )
+    values = {field.name: form.get(field.name, "") for field in fields(TokenRequest)}
+    return TokenRequest(**{**values, "resource": form.get("resource") or None})
 
 
 @router.post("/oauth/token", include_in_schema=False)
@@ -283,6 +264,8 @@ async def revoke(request: Request, db: OffLoopSession = Depends(get_off_loop_db_
 
 
 class GrantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     client_id: str
     client_name: str
@@ -297,17 +280,7 @@ def list_grants(
     current_user: User = Depends(require_interactive_user),
 ):
     """Apps this person signed in to with their browser."""
-    return [
-        GrantRead(
-            id=grant.id,
-            client_id=grant.client_id,
-            client_name=grant.client_name,
-            scope=grant.scope,
-            created_at=grant.created_at,
-            last_used_at=grant.last_used_at,
-        )
-        for grant in oauth_server.list_grants(db, current_user)
-    ]
+    return list_active_grants(db, current_user.id)
 
 
 @router.delete("/oauth/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
