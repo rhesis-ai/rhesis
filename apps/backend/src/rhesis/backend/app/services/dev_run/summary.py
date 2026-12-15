@@ -24,10 +24,14 @@ from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.estimate import run_seconds
-from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view
-from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY, WARNINGS_KEY
+from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view, prune
+from rhesis.backend.app.services.dev_run.finalize import (
+    RHESIS_USAGE_KEY,
+    WARNINGS_KEY,
+    recorded_rhesis_cost,
+)
 from rhesis.backend.app.services.dev_session.service import session_url
-from rhesis.backend.jobs.enums import RunStatus
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 
 MAX_METRICS = 8
 MAX_GROUPS = 5
@@ -35,12 +39,6 @@ MAX_GROUPS = 5
 # trace names it), so five groups fit beside eight metrics.
 GROUP_WHAT_CHARS = 100
 _SURFACE_ID = 6
-_FINISHED = {
-    RunStatus.COMPLETED.value,
-    RunStatus.PARTIAL.value,
-    RunStatus.FAILED.value,
-    RunStatus.CANCELLED.value,
-}
 _WARNING_FIXES = {
     RunWarning.NO_CODE_VERSION: (
         "Upgrade rhesis-sdk in the agent (run /rhesis:update in your coding agent) and run it "
@@ -94,15 +92,13 @@ def _metric_counts(results: List[TestResult]) -> List[Dict[str, Any]]:
             judged[name] += 1
             passed[name] += 1 if entry["is_successful"] else 0
     rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]
-    # Worst first: the metrics the developer needs to read come first.
     return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
 
 
 def _cost(db: Session, test_run: TestRun) -> Optional[float]:
     usage = get_usage_statistics_for_runs(db, [test_run.id], str(test_run.organization_id))
     agent = float(usage.get(str(test_run.id), {}).get("total_cost_usd") or 0.0)
-    rhesis = ((test_run.attributes or {}).get(RHESIS_USAGE_KEY) or {}).get("cost_usd") or 0.0
-    total = agent + float(rhesis)
+    total = agent + recorded_rhesis_cost(test_run.attributes)
     return round(total, 4) if total else None
 
 
@@ -173,16 +169,10 @@ def _code(db: Session, test_run: TestRun) -> Optional[Dict[str, Any]]:
     code = code_summary(db.get(CodeVersion, code_version_id) if code_version_id else None)
     if code is None:
         return None
-    code.pop("on_main", None)
     surface = db.get(AgentSurface, test_run.surface_id) if test_run.surface_id else None
     if surface is not None:
         code["surface"] = surface.fingerprint[:_SURFACE_ID]
     return code
-
-
-def _prune(value: Dict[str, Any]) -> Dict[str, Any]:
-    """Leave out null and empty fields, which keeps the common case small."""
-    return {k: v for k, v in value.items() if v is not None and v != []}
 
 
 def _failures(db: Session, test_run: TestRun) -> Tuple[List[Dict[str, Any]], Optional[int]]:
@@ -219,11 +209,12 @@ def _verdict(results: List[TestResult]) -> str:
     return line
 
 
-def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
+def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[str, Any]:
+    """``failures=False`` leaves the failure groups out, for a caller that lists its own."""
     attributes = test_run.attributes or {}
     status = _status(test_run)
     results = _results(db, test_run)
-    if status not in _FINISHED:
+    if status not in TERMINAL_RUN_STATUSES:
         return {
             "run": {
                 "id": str(test_run.id),
@@ -234,8 +225,8 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
             "url": run_url(test_run),
         }
     metrics = _metric_counts(results)
-    failures, more_groups = _failures(db, test_run)
-    run = _prune(
+    groups, more_groups = _failures(db, test_run) if failures else (None, None)
+    run = prune(
         {
             "id": str(test_run.id),
             "status": status.lower(),
@@ -252,7 +243,7 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
         "verdict": _verdict(results),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
-        "failures": failures,
+        "failures": groups,
         "more_groups": more_groups,
         "effects": _effects(db, test_run),
         "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
@@ -262,4 +253,4 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
         + _probe_warnings(db, test_run),
         "url": run_url(test_run),
     }
-    return _prune(summary)
+    return prune(summary, empty=True)

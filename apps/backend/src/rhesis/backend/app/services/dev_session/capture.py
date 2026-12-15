@@ -8,20 +8,11 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY, EntityType, SessionItemRole
 from rhesis.backend.app.crud.dev_session import get_dev_session, record_items
 from rhesis.backend.app.services.dev_session.approval import require_approval_to_create
+from rhesis.backend.app.services.dev_session.service import DISCARD_ORDER
 
 #: Models whose new rows a session owns; keep and discard act on them. Class names equal
 #: their ``EntityType`` values.
-CAPTURED_TYPES = frozenset(
-    {
-        EntityType.TEST_SET.value,
-        EntityType.TEST.value,
-        EntityType.METRIC.value,
-        EntityType.REQUIREMENT.value,
-        EntityType.SAVED_TARGET.value,
-        EntityType.TEST_RUN.value,
-        EntityType.TAG.value,
-    }
-)
+CAPTURED_TYPES = frozenset(entity_type for entity_type, _ in DISCARD_ORDER)
 
 
 def record_new_rows(

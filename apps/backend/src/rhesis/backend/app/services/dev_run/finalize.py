@@ -33,6 +33,11 @@ WARNINGS_KEY = "run_warnings"
 RHESIS_USAGE_KEY = "rhesis_usage"
 
 
+def recorded_rhesis_cost(attributes: Optional[Dict[str, Any]]) -> float:
+    """What a finished run's Penelope and judge calls cost, as completion stored it."""
+    return float(((attributes or {}).get(RHESIS_USAGE_KEY) or {}).get("cost_usd") or 0.0)
+
+
 def _add_warning(attributes: Dict[str, Any], warning: RunWarning) -> None:
     attributes[WARNINGS_KEY] = list(dict.fromkeys([*attributes.get(WARNINGS_KEY, []), warning]))
 
@@ -64,7 +69,7 @@ def _log_run(db: Session, test_run: TestRun, summary: Dict[str, Any]) -> None:
     code = code_summary(db.get(CodeVersion, test_run.code_version_id))
     data = {
         "test_run_id": str(test_run.id),
-        "code": {k: v for k, v in code.items() if k != "on_main"} if code else None,
+        "code": code,
         "passed": summary.get("tests_passed", 0),
         "of": summary.get("total_tests", 0),
     }

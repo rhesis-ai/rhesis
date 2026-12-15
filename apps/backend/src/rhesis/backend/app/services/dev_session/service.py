@@ -26,11 +26,13 @@ from rhesis.backend.app.models.dev_session import DevSession, DevSessionEvent
 from rhesis.backend.app.schemas.dev_session import (
     ApprovalEventData,
     ChangeEventData,
+    DevSessionRead,
     DevSessionStart,
     DevSessionUpdate,
     NoteEventData,
     ReadEventData,
 )
+from rhesis.backend.app.services.dev_run.failures import clip
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
@@ -50,7 +52,7 @@ _EVENT_DATA: dict[SessionEventKind, type[BaseModel]] = {
 }
 
 # Runs first, so their results go before the tests and metrics they point at.
-_DISCARD_ORDER: tuple[tuple[str, type], ...] = (
+DISCARD_ORDER: tuple[tuple[str, type], ...] = (
     (EntityType.TEST_RUN.value, models.TestRun),
     (EntityType.TEST_SET.value, models.TestSet),
     (EntityType.TEST.value, models.Test),
@@ -100,8 +102,7 @@ def start_session(
 
 
 def _clip(text: Optional[str], limit: int = _LINE_TEXT) -> str:
-    text = " ".join((text or "").split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    return clip(text, limit) or ""
 
 
 def _files(files: list) -> str:
@@ -172,21 +173,22 @@ def _item_counts(db: Session, session_id) -> dict[str, dict[str, int]]:
     return dict(counts)
 
 
+def session_header(session: DevSession) -> dict:
+    """The session's ``DevSessionRead`` fields."""
+    return {
+        name: getattr(session, name)
+        for name in DevSessionRead.model_fields
+        if name != "permitted_actions"
+    }
+
+
 def session_detail(db: Session, session: DevSession) -> dict:
     """What ``get_session`` returns. Runs and comparisons are in the events; the page
     lists them all."""
-    events = dev_session_crud.recent_events(db, session.id, RECENT_EVENTS)
+    events = dev_session_crud.events_of_kinds(db, session.id, None, RECENT_EVENTS)
     project = project_crud.find_project(db, str(session.project_id))
     return {
-        "id": session.id,
-        "user_id": session.user_id,
-        "project_id": session.project_id,
-        "title": session.title,
-        "status": session.status,
-        "approval_mode": session.approval_mode,
-        "budget_usd": session.budget_usd,
-        "created_at": session.created_at,
-        "ended_at": session.ended_at,
+        **session_header(session),
         "url": session_url(session.id),
         "request": _clip(session.request, _REQUEST_TEXT),
         "project": {"id": session.project_id, "name": project.name},
@@ -229,7 +231,7 @@ def discard_created(db: Session, session: DevSession, organization_id: str, user
     by_type: dict[str, list] = defaultdict(list)
     for entity_type, entity_id in dev_session_crud.created_items(db, session.id):
         by_type[entity_type].append(entity_id)
-    for entity_type, model in _DISCARD_ORDER:
+    for entity_type, model in DISCARD_ORDER:
         if by_type.get(entity_type):
             bulk_delete_by_ids(db, model, by_type[entity_type], organization_id, user_id)
 

@@ -69,19 +69,18 @@ def _shown(paths: List[str]) -> Dict[str, Any]:
 
 
 def code_summary(code_version: Optional[CodeVersion]) -> Optional[Dict[str, Any]]:
-    """``{"sha", "dirty", "on_main"}`` as tools show it: a short sha and the first dirty
-    paths, with ``dirty_count`` when there are more."""
+    """``{"sha", "dirty"}`` as tools show it: a short sha and the first dirty paths, with
+    ``dirty_count`` when there are more."""
     if code_version is None:
         return None
     return {
         "sha": (code_version.git_sha or "")[:_SHORT_SHA] or None,
         **_shown([f["path"] for f in code_version.dirty_files or []]),
-        "on_main": code_version.on_main,
     }
 
 
 def state_summary(code: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The same shape from an SDK report that is not stored yet."""
+    """The same shape, plus ``on_main``, from an SDK report that is not stored yet."""
     if not isinstance(code, dict) or code.get("error") or not code.get("git_sha"):
         return None
     return {

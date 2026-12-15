@@ -19,7 +19,6 @@ def test_a_few_dirty_files_are_all_listed():
     assert code_summary(_version(["agent.py"])) == {
         "sha": "80e54f2",
         "dirty": ["agent.py"],
-        "on_main": False,
     }
 
 

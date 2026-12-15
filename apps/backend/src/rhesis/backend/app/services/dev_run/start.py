@@ -17,7 +17,6 @@ from rhesis.backend.app.constants import (
     DevSessionStatus,
     EntityType,
     ExecutionMode,
-    RunOrigin,
     SessionEventKind,
     SessionItemRole,
 )
@@ -316,9 +315,7 @@ def run_agent(
     )
     attributes = {
         REPEATS_KEY: request.repeats,
-        DEV_RUN_KEY: dev_run_attributes(
-            RunOrigin.LOCAL, session.id, code_version, estimate.cost_usd.high
-        ),
+        DEV_RUN_KEY: dev_run_attributes(session.id, code_version, estimate.cost_usd.high),
     }
     if estimate.probes:
         attributes[PROBES_KEY] = estimate.probes

@@ -95,6 +95,11 @@ class Group:
     failures: List[Failure] = field(default_factory=list)
 
 
+def prune(value: Dict[str, Any], *, empty: bool = False) -> Dict[str, Any]:
+    """Leave out null fields, and with ``empty`` empty lists too, to keep answers small."""
+    return {k: v for k, v in value.items() if v is not None and not (empty and v == [])}
+
+
 def clip(text: Optional[str], limit: int) -> Optional[str]:
     """``text`` on one line, at most ``limit`` characters; None when empty."""
     if not text:
@@ -371,7 +376,7 @@ def _sample(
     }
     if with_reason:
         sample["reason"] = clip(failure.reason, REASON_CHARS)
-    return {k: v for k, v in sample.items() if v is not None}
+    return prune(sample)
 
 
 def group_view(
@@ -401,7 +406,7 @@ def group_view(
         view["sample"] = shaped[0] if shaped else None
     else:
         view["samples"] = shaped
-    return {k: v for k, v in view.items() if v is not None}
+    return prune(view)
 
 
 def failure_groups(db: Session, test_run_id: Any) -> List[Group]:

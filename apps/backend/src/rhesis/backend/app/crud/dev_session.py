@@ -73,30 +73,18 @@ def add_event(
     return event
 
 
-def recent_events(db: Session, session_id: uuid.UUID, limit: int) -> list[DevSessionEvent]:
-    """The last *limit* events, oldest first."""
-    rows = db.scalars(
-        select(DevSessionEvent)
-        .where(DevSessionEvent.dev_session_id == session_id, DevSessionEvent.deleted_at.is_(None))
-        .order_by(DevSessionEvent.created_at.desc(), DevSessionEvent.id.desc())
-        .limit(limit)
-    ).all()
-    return list(reversed(rows))
-
-
 def events_of_kinds(
-    db: Session, session_id: uuid.UUID, kinds: Iterable[str], limit: int
+    db: Session, session_id: uuid.UUID, kinds: Optional[Iterable[str]], limit: int
 ) -> list[DevSessionEvent]:
-    """The session's events of *kinds*, oldest first, at most the last *limit*."""
+    """The session's events of *kinds* (all when None), oldest first, at most the last
+    *limit*."""
+    query = select(DevSessionEvent).where(
+        DevSessionEvent.dev_session_id == session_id, DevSessionEvent.deleted_at.is_(None)
+    )
+    if kinds is not None:
+        query = query.where(DevSessionEvent.kind.in_(list(kinds)))
     rows = db.scalars(
-        select(DevSessionEvent)
-        .where(
-            DevSessionEvent.dev_session_id == session_id,
-            DevSessionEvent.kind.in_(list(kinds)),
-            DevSessionEvent.deleted_at.is_(None),
-        )
-        .order_by(DevSessionEvent.created_at.desc(), DevSessionEvent.id.desc())
-        .limit(limit)
+        query.order_by(DevSessionEvent.created_at.desc(), DevSessionEvent.id.desc()).limit(limit)
     ).all()
     return list(reversed(rows))
 
@@ -158,9 +146,7 @@ def created_items(db: Session, session_id: uuid.UUID) -> list[tuple[str, uuid.UU
     return [(entity_type, entity_id) for entity_type, entity_id in rows]
 
 
-def last_created_at(
-    db: Session, session_id: uuid.UUID, *, test_runs: bool
-) -> Optional[datetime]:
+def last_created_at(db: Session, session_id: uuid.UUID, *, test_runs: bool) -> Optional[datetime]:
     """When the session last created a test run (``test_runs``), or anything else."""
     is_run = DevSessionItem.entity_type == EntityType.TEST_RUN.value
     return db.scalar(

@@ -801,7 +801,9 @@ def get_trace_compact(
     project_id: str = Query(..., description="Project ID"),
     focus_span_id: Optional[str] = Query(None, max_length=16),
     turn: Optional[int] = Query(None, ge=1),
-    max_tokens: int = Query(compact_trace.DEFAULT_TOKENS, ge=1_000, le=12_000),
+    max_tokens: int = Query(
+        compact_trace.DEFAULT_TOKENS, ge=compact_trace.MIN_TOKENS, le=compact_trace.MAX_TOKENS
+    ),
     current_user: User = Depends(require_current_user_or_token),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),

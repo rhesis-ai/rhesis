@@ -26,8 +26,9 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.hosted_pricing import cost_usd, priced_as
 from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import noise
-from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY
+from rhesis.backend.app.services.dev_run.finalize import recorded_rhesis_cost
 from rhesis.backend.app.services.dev_run.origin import ESTIMATE_KEY
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 from rhesis.backend.app.utils.user_model_utils import model_name_for
 from rhesis.backend.jobs.enums import RunStatus
 
@@ -37,12 +38,6 @@ DEFAULT_MAX_TURNS = 10
 # Typical prompt sizes for one Penelope turn and one judge call.
 PENELOPE_TOKENS = (2500, 300)
 JUDGE_TOKENS = (3000, 400)
-_FINISHED = (
-    RunStatus.COMPLETED.value,
-    RunStatus.PARTIAL.value,
-    RunStatus.FAILED.value,
-    RunStatus.CANCELLED.value,
-)
 
 
 @dataclass(frozen=True)
@@ -142,10 +137,9 @@ def rhesis_cost(db: Session, user: User, shape: RunShape) -> Range:
 
 def _run_cost(run: TestRun, usage: Dict[str, Any]) -> float:
     attributes = run.attributes or {}
-    if (attributes.get("status") or "") not in _FINISHED:
+    if (attributes.get("status") or "") not in TERMINAL_RUN_STATUSES:
         return float(attributes.get(ESTIMATE_KEY) or 0.0)
-    rhesis = (attributes.get(RHESIS_USAGE_KEY) or {}).get("cost_usd") or 0.0
-    return float(usage.get("total_cost_usd") or 0.0) + float(rhesis)
+    return float(usage.get("total_cost_usd") or 0.0) + recorded_rhesis_cost(attributes)
 
 
 def session_spent(db: Session, session: DevSession) -> float:

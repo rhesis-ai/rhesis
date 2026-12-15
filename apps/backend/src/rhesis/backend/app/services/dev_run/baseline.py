@@ -96,24 +96,20 @@ def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
     return query.filter(TestRun.user_id == run.user_id).first()
 
 
-def _problem(status: int, code: DevRunError, message: str, fix: str) -> DevSessionProblem:
-    return DevSessionProblem(status, code, message, fix)
-
-
 def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
     try:
         found = db.get(TestRun, UUID(baseline_id))
     except ValueError:
         found = None
     if found is None or found.deleted_at is not None:
-        raise _problem(
+        raise DevSessionProblem(
             404,
             DevRunError.RUN_NOT_FOUND,
             f"No baseline run {baseline_id} in a project you can read.",
             "Pass baseline as auto, merged, previous, or the id of an earlier run.",
         )
     if found.id == run.id or found.project_id != run.project_id:
-        raise _problem(
+        raise DevSessionProblem(
             422,
             DevRunError.BASELINE_NOT_COMPARABLE,
             "A run can only be compared with another run of the same project.",
@@ -131,7 +127,7 @@ def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, 
         if found is not None:
             return found, BaselineKind.MERGED
         if kind == BaselineKind.MERGED:
-            raise _problem(
+            raise DevSessionProblem(
                 404,
                 DevRunError.NO_MERGED_BASELINE,
                 "No completed run of this test set on a clean checkout of main.",
@@ -140,7 +136,7 @@ def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, 
             )
     found = previous_baseline(db, run)
     if found is None:
-        raise _problem(
+        raise DevSessionProblem(
             404,
             DevRunError.NO_BASELINE,
             "No earlier completed run of this test set on another code version.",

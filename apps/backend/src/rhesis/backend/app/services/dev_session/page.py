@@ -30,6 +30,7 @@ from rhesis.backend.app.services.dev_run.failures import (
 )
 from rhesis.backend.app.services.dev_run.summary import run_summary
 from rhesis.backend.app.services.dev_session.approval import approval_view
+from rhesis.backend.app.services.dev_session.service import session_header
 
 # Each part is capped so a long session still loads quickly.
 MAX_EVENTS = 200
@@ -154,9 +155,7 @@ def _failures(db: Session, test_run: models.TestRun) -> Dict[str, Any]:
 
 
 def _run(db: Session, test_run: models.TestRun) -> Dict[str, Any]:
-    summary = run_summary(db, test_run)
-    summary.pop("failures", None)
-    summary.pop("more_groups", None)
+    summary = run_summary(db, test_run, failures=False)
     configuration = test_run.test_configuration
     test_set = configuration.test_set if configuration else None
     view = {
@@ -206,15 +205,7 @@ def session_page(db: Session, session: DevSession, can_decide: bool = False) -> 
     key = session.repo.get("key")
     project = project_crud.find_project(db, str(session.project_id))
     return {
-        "id": session.id,
-        "user_id": session.user_id,
-        "project_id": session.project_id,
-        "title": session.title,
-        "status": session.status,
-        "approval_mode": session.approval_mode,
-        "budget_usd": session.budget_usd,
-        "created_at": session.created_at,
-        "ended_at": session.ended_at,
+        **session_header(session),
         "request": session.request,
         "project": {"id": session.project_id, "name": project.name},
         "repo": {"name": session.repo.get("name"), "key": key, "web_url": _repo_web(key)},

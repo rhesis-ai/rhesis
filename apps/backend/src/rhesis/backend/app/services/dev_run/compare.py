@@ -34,15 +34,14 @@ from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.baseline import choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
-from rhesis.backend.app.services.dev_run.failures import clip, test_labels
-from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY
-from rhesis.backend.app.services.dev_run.summary import run_url
+from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
+from rhesis.backend.app.services.dev_run.finalize import recorded_rhesis_cost
+from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
 
-MAX_METRICS = 8
 MAX_FLIPPED = 3
 MAX_EFFECTS = 3
 FLIPPED_LABEL_CHARS = 40
@@ -278,7 +277,7 @@ def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
             "trace_id": trace_id,
             "span_id": span_id,
         }
-        return {k: v for k, v in view.items() if v is not None}
+        return prune(view)
 
     flipped: Dict[str, Any] = {"to_fail": [entry(t, after) for t in to_fail[:MAX_FLIPPED]]}
     if len(to_fail) > MAX_FLIPPED:
@@ -313,10 +312,7 @@ def _surface(db: Session, before: TestRun, after: TestRun) -> Optional[Dict[str,
 
 
 def _code(db: Session, run: TestRun) -> Optional[Dict[str, Any]]:
-    code = code_summary(db.get(CodeVersion, run.code_version_id) if run.code_version_id else None)
-    if code is not None:
-        code.pop("on_main", None)
-    return code
+    return code_summary(db.get(CodeVersion, run.code_version_id) if run.code_version_id else None)
 
 
 def _run_view(db: Session, side: Side, kind: Optional[str] = None) -> Dict[str, Any]:
@@ -326,7 +322,7 @@ def _run_view(db: Session, side: Side, kind: Optional[str] = None) -> Dict[str, 
         "code": _code(db, side.run),
         "repeats": side.repeats,
     }
-    return {k: v for k, v in view.items() if v is not None}
+    return prune(view)
 
 
 # --- Close calls -------------------------------------------------------------------------
@@ -334,9 +330,8 @@ def _run_view(db: Session, side: Side, kind: Optional[str] = None) -> Dict[str, 
 
 def _cost_per_conversation(side: Side) -> float:
     agent = sum(sum(costs) for costs in side.cost.values())
-    rhesis = ((side.run.attributes or {}).get(RHESIS_USAGE_KEY) or {}).get("cost_usd") or 0.0
     results = sum(len(v) for v in side.seconds.values()) or len(side.all_tests) or 1
-    return (agent + float(rhesis)) / results
+    return (agent + recorded_rhesis_cost(side.run.attributes)) / results
 
 
 def _settle(measured: Measured, after: Side) -> Optional[Dict[str, Any]]:
@@ -415,14 +410,10 @@ def _method(k: int, before: Side, after: Side, metrics: int, exact: bool) -> str
 # --- The tool ----------------------------------------------------------------------------
 
 
-def _problem(status: int, code: DevRunError, message: str, fix: str) -> DevSessionProblem:
-    return DevSessionProblem(status, code, message, fix)
-
-
 def _require_finished(run: TestRun) -> None:
     status = run.status.name if run.status else None
     if status != RunStatus.COMPLETED.value:
-        raise _problem(
+        raise DevSessionProblem(
             409,
             DevRunError.RUN_NOT_FINISHED,
             f"Run {run.id} is {(status or 'queued').lower()}, not completed.",
@@ -473,7 +464,7 @@ def comparison_result(
         "surface": _surface(db, before.run, after.run),
         "settle": settle[:MAX_METRICS],
     }
-    return verdict, {k: v for k, v in result.items() if v is not None and v != []}
+    return verdict, prune(result, empty=True)
 
 
 def compare(

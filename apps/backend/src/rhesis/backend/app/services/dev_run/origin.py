@@ -22,13 +22,13 @@ ESTIMATE_KEY = "estimate_usd"
 
 
 def dev_run_attributes(
-    origin: RunOrigin,
     dev_session_id: Any,
     code_version: Optional[CodeVersion],
     estimate_usd: Optional[float] = None,
 ) -> Dict[str, Any]:
+    """What a local run started from a session carries."""
     return {
-        "origin": origin.value,
+        "origin": RunOrigin.LOCAL.value,
         "dev_session_id": str(dev_session_id) if dev_session_id else None,
         "code_version_id": str(code_version.id) if code_version else None,
         ESTIMATE_KEY: estimate_usd,

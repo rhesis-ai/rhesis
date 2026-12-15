@@ -32,10 +32,6 @@ REASON_CHARS = 300
 MARK_CHARS = 120
 
 
-def _problem(status: int, code: DevRunError, message: str, fix: str) -> DevSessionProblem:
-    return DevSessionProblem(status, code, message, fix)
-
-
 def _verdict(row: Any) -> str:
     if row.not_applicable:
         return "not applicable"
@@ -115,7 +111,7 @@ def _focused(trace: Trace, focus_span_id: Optional[str], turn: Optional[int]) ->
     if turn is not None:
         roots = trace._turn_roots()
         if not 1 <= turn <= len(roots):
-            raise _problem(
+            raise DevSessionProblem(
                 422,
                 DevRunError.INVALID_REQUEST,
                 f"The trace has {len(roots)} turns; turn {turn} is not one of them.",
@@ -131,7 +127,7 @@ def _focused(trace: Trace, focus_span_id: Optional[str], turn: Optional[int]) ->
             current_root = numbered.span.span_id
         root_of[numbered.span.span_id] = current_root
     if focus_span_id not in root_of:
-        raise _problem(
+        raise DevSessionProblem(
             404,
             DevRunError.TRACE_NOT_FOUND,
             f"Span {focus_span_id} is not in trace {trace.trace_id}.",
@@ -158,7 +154,7 @@ def compact_trace(
 ) -> Dict[str, Any]:
     trace = stored_evaluation_trace(db, trace_id, organization_id, project_id)
     if trace is None:
-        raise _problem(
+        raise DevSessionProblem(
             404,
             DevRunError.TRACE_NOT_FOUND,
             f"No trace {trace_id} in this project.",
