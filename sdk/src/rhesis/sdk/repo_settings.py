@@ -18,13 +18,14 @@ from typing import Any, Mapping
 
 from dotenv import dotenv_values
 
-from rhesis.environments import checkout_environment, is_checkout_id, new_checkout_id
+from rhesis.environments import is_checkout_id, new_checkout_id
+from rhesis.sdk.config import DEFAULT_BASE_URL
 
 SETTINGS_DIR = ".rhesis"
 SHARED_FILE = "settings.json"
 LOCAL_FILE = "settings.local.json"
 
-CLOUD_API_URL = "https://api.rhesis.ai"
+CLOUD_API_URL = DEFAULT_BASE_URL
 LOCAL_API_URL = "http://localhost:8080"
 
 ENV_API_KEY = "RHESIS_API_KEY"
@@ -59,11 +60,6 @@ class RepoSettings:
     configured: bool
     repo_root: str
     checkout_id: str | None = None
-
-    @property
-    def environment(self) -> str:
-        """The environment this checkout's agent registers under: ``local-<checkout id>``."""
-        return checkout_environment(self.checkout_id)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -106,13 +102,6 @@ def read_dotenv(cwd: Path | None = None) -> dict[str, str]:
     return {k: v for k, v in dotenv_values(path).items() if v}
 
 
-def environment(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Process environment over the working directory's `.env`."""
-    merged = read_dotenv(cwd)
-    merged.update({k: v for k, v in (os.environ if env is None else env).items() if v})
-    return merged
-
-
 def read_files(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     folder = root / SETTINGS_DIR
     return _read_json(folder / SHARED_FILE), _read_json(folder / LOCAL_FILE)
@@ -148,7 +137,7 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
     cwd = cwd or Path.cwd()
     root = find_repo_root(cwd)
     shared, local = read_files(root)
-    environ = environment(cwd, env)
+    process = os.environ if env is None else env
 
     def pick(key: SettingKey) -> Any:
         return local.get(key.value) or shared.get(key.value)
@@ -159,7 +148,11 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
     return RepoSettings(
         instance=instance,
         api_url=normalize_url(api_url),
-        project_id=environ.get(ENV_PROJECT_ID) or pick(SettingKey.PROJECT_ID),
+        project_id=(
+            process.get(ENV_PROJECT_ID)
+            or read_dotenv(cwd).get(ENV_PROJECT_ID)
+            or pick(SettingKey.PROJECT_ID)
+        ),
         project_name=pick(SettingKey.PROJECT_NAME),
         session_id=pick(SettingKey.SESSION_ID),
         configured=file_instance is not None,
@@ -225,17 +218,15 @@ def is_git_tracked(path: Path) -> bool:
     return result is not None and result.returncode == 0
 
 
-def ensure_git_excluded(root: Path, path: Path) -> bool:
-    """Add `path` to the repo's `info/exclude` unless git already ignores it.
-
-    Returns True when a line was added. Outside a git repo it does nothing.
-    """
+def ensure_git_excluded(root: Path, path: Path) -> None:
+    """Add `path` to the repo's `info/exclude` unless git already ignores it. Outside a git
+    repo it does nothing."""
     if not is_git_repo(root) or is_git_ignored(path):
-        return False
+        return
     top = run_git(root, "rev-parse", "--show-toplevel")
     git_path = run_git(root, "rev-parse", "--git-path", "info/exclude")
     if top is None or git_path is None or top.returncode or git_path.returncode:
-        return False
+        return
     toplevel = Path(top.stdout.strip())
     exclude = Path(git_path.stdout.strip())
     if not exclude.is_absolute():
@@ -244,8 +235,7 @@ def ensure_git_excluded(root: Path, path: Path) -> bool:
     exclude.parent.mkdir(parents=True, exist_ok=True)
     existing = exclude.read_text() if exclude.exists() else ""
     if entry in existing.splitlines():
-        return False
+        return
     prefix = "" if not existing or existing.endswith("\n") else "\n"
     with exclude.open("a") as fh:
         fh.write(f"{prefix}{entry}\n")
-    return True
