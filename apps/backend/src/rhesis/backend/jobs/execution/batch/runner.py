@@ -539,6 +539,22 @@ def _effects_target(ctx: ExecutionContext) -> Optional[ProbeTarget]:
     )
 
 
+async def _run_within_limit(
+    ctx: ExecutionContext,
+    per_test_limit: asyncio.Timeout,
+    test_execution_context: Dict[str, Any],
+    *run_args: Any,
+) -> Dict[str, Any]:
+    """``run_test`` under the test's time limit. Probes read state around live calls only,
+    outside that limit."""
+    effects = await start_effects(_effects_target(ctx), test_execution_context)
+    coro = run_test(ctx, *run_args)
+    async with per_test_limit:
+        result = await coro
+    await finish_effects(effects, result.get("output", {}))
+    return result
+
+
 async def _execute_single_test(
     ctx: ExecutionContext,
     test_id: str,
@@ -601,13 +617,13 @@ async def _execute_single_test(
         metrics_results: Dict[str, Any] = {}
 
         per_test_limit = asyncio.timeout(ctx.per_test_timeout)
-        # Probes read state around live calls only, outside the test's own time limit.
-        effects = await start_effects(_effects_target(ctx), test_execution_context)
         try:
             # --- Run the test ---
             try:
-                coro = run_test(
+                result = await _run_within_limit(
                     ctx,
+                    per_test_limit,
+                    test_execution_context,
                     test,
                     test_id,
                     prompt_content,
@@ -616,10 +632,7 @@ async def _execute_single_test(
                     deferred_traces,
                     penelope_agent,
                 )
-                async with per_test_limit:
-                    result = await coro
                 output = result.get("output", {})
-                await finish_effects(effects, output)
                 penelope_metrics = result.get("penelope_metrics", {})
                 deferred_traces = result.get("deferred_traces", deferred_traces)
                 # Absent for single-turn tests, which have no evaluation contract concept.

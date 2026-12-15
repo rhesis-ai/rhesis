@@ -329,6 +329,17 @@ def _tenant_options(organization_id, project_id) -> tuple:
     return options
 
 
+def record_dev_session_items(session, flush_context):
+    """What a request made under a dev session (X-Rhesis-Session) becomes the session's
+    items."""
+    if _kill_switch_active() or not session.info.get(DEV_SESSION_INFO_KEY):
+        return
+    from rhesis.backend.app.services.dev_session.capture import record_new_rows
+
+    scope = _scope_from_session(session)
+    record_new_rows(session, scope.organization_id, scope.project_id)
+
+
 def setup_scope_listeners():
     """
     Register auto-filter and auto-stamp event listeners.
@@ -421,16 +432,8 @@ def setup_scope_listeners():
             if "project_id" in col_names and getattr(target, "project_id", None) is None:
                 target.project_id = scope.project_id
 
-    # Listener 3: what a request made under a dev session (X-Rhesis-Session) becomes the
-    # session's items. after_flush, so the new rows have their ids.
-    @event.listens_for(Session, "after_flush")
-    def record_dev_session_items(session, flush_context):
-        if _kill_switch_active() or not session.info.get(DEV_SESSION_INFO_KEY):
-            return
-        from rhesis.backend.app.services.dev_session.capture import record_new_rows
-
-        scope = _scope_from_session(session)
-        record_new_rows(session, scope.organization_id, scope.project_id)
+    # Listener 3: after_flush, so the new rows have their ids.
+    event.listen(Session, "after_flush", record_dev_session_items)
 
     _listeners_registered = True
     logger.info("Scope event listeners registered (auto-filter + auto-stamp)")

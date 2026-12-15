@@ -80,6 +80,30 @@ def _rollback_after_failure(session: Session) -> None:
         logger.warning("Rollback after a failed test did not succeed", exc_info=True)
 
 
+def _run_items(test_config: TestConfiguration, tests: List) -> List[tuple]:
+    """(test, repeat) pairs, repeat-major (every test once, then again), so a stopped run
+    still has whole repeats."""
+    from rhesis.backend.app.services.test_set import run_repeats
+
+    return [(test, r) for r in range(run_repeats(test_config.attributes)) for test in tests]
+
+
+def _with_repeat(result: Any, repeat_index: int) -> Any:
+    if isinstance(result, dict):
+        result["repeat_index"] = repeat_index
+    return result
+
+
+def _cut_off(items: List, results: List) -> List:
+    """The (test, repeat) pairs the run deadline stopped mid-call."""
+    stopped = {
+        (r["test_id"], r.get("repeat_index", 0))
+        for r in results
+        if r.get("error") == RUN_TIME_LIMIT_ERROR
+    }
+    return [item for item in items if (str(item[0].id), item[1]) in stopped]
+
+
 def _record_time_limit_errors(
     session: Session, test_config: TestConfiguration, test_run: TestRun, items: List
 ) -> None:
@@ -154,10 +178,7 @@ def execute_tests_sequentially(
             between invocation and metric evaluation, just three call frames
             deeper here than in batch.
     """
-    from rhesis.backend.app.services.test_set import run_repeats
-
-    # Repeat-major (every test once, then again), so a stopped run still has whole repeats.
-    items = [(test, r) for r in range(run_repeats(test_config.attributes)) for test in tests]
+    items = _run_items(test_config, tests)
     total = len(items)
     logger.info(f"Starting sequential execution for test run {test_run.id} with {total} tests")
 
@@ -249,9 +270,7 @@ def execute_tests_sequentially(
                     timeout=remaining,
                 )
             )
-            if isinstance(result, dict):
-                result["repeat_index"] = repeat_index
-            results.append(result)
+            results.append(_with_repeat(result, repeat_index))
 
             _narrate_completion(result, i, total, on_progress, on_emit)
 
@@ -261,9 +280,7 @@ def execute_tests_sequentially(
                 e = TimeoutError(RUN_TIME_LIMIT_ERROR)  # wait_for's own error has no message
             logger.error(f"Test {i}/{total} failed: {str(e)}")
             # Create failure result using shared utility
-            failure_result = create_failure_result(str(test.id), e)
-            failure_result["repeat_index"] = repeat_index
-            results.append(failure_result)
+            results.append(_with_repeat(create_failure_result(str(test.id), e), repeat_index))
             if on_progress:
                 on_progress(i, total)
             if on_emit:
@@ -277,17 +294,7 @@ def execute_tests_sequentially(
                 except Exception:
                     logger.debug("on_test_phase(done) failed", exc_info=True)
 
-    cut_off = {
-        (r["test_id"], r.get("repeat_index", 0))
-        for r in results
-        if r.get("error") == RUN_TIME_LIMIT_ERROR
-    }
-    _record_time_limit_errors(
-        session,
-        test_config,
-        test_run,
-        [item for item in items if (str(item[0].id), item[1]) in cut_off] + not_run,
-    )
+    _record_time_limit_errors(session, test_config, test_run, _cut_off(items, results) + not_run)
 
     end_time = datetime.now(timezone.utc)
     execution_time = (end_time - start_time).total_seconds()
