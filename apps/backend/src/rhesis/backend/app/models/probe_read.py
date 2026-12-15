@@ -1,6 +1,7 @@
-from sqlalchemy import Column, ForeignKey, Index, Integer, SmallInteger, String
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, SmallInteger, String
 from sqlalchemy.dialects.postgresql import JSONB
 
+from rhesis.backend.app.constants import ProbePhase
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
@@ -15,6 +16,10 @@ class ProbeRead(Base, ProjectMixin, OrganizationMixin):
     __audit__ = NOT_AUDITED
     __table_args__ = (
         Index("ix_probe_read_run_test_repeat", "test_run_id", "test_id", "repeat_index"),
+        CheckConstraint(
+            "phase IN ({})".format(",".join(f"'{phase.value}'" for phase in ProbePhase)),
+            name="ck_probe_read_phase",
+        ),
     )
 
     test_run_id = Column(GUID(), ForeignKey("test_run.id", ondelete="CASCADE"), nullable=False)
@@ -24,7 +29,6 @@ class ProbeRead(Base, ProjectMixin, OrganizationMixin):
     test_id = Column(GUID(), nullable=False)
     repeat_index = Column(SmallInteger, nullable=False, default=0)
     probe_name = Column(String(128), nullable=False)
-    # ProbePhase
     phase = Column(String(8), nullable=False)
     # Null when the read failed or was over the size limit.
     state = Column(JSONB, nullable=True)
