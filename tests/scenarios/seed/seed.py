@@ -420,8 +420,9 @@ def variants(state, P):
             question("UT1 with files: is this receipt enough for a refund?"),
         ],
     )
-    file_test = next(t["id"] for t in set_tests(P, ut1) if "with files" in first_input(t))
-    upload(P, file_test, "receipt.png")
+    if "UT1" not in state:  # previous.py seeded it, receipt included
+        file_test = next(t["id"] for t in set_tests(P, ut1) if "with files" in first_input(t))
+        upload(P, file_test, "receipt.png")
     state["UT1"] = {"set": ut1}
 
     # Two tests asking the same question (T11 searches for it).

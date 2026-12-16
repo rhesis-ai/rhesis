@@ -25,6 +25,7 @@ From the checkout you want to test (a worktree from `./rh worktree` has its own 
 ./rh scenarios --tier full-only     # only the real-model scenarios, after a core run
 ./rh scenarios --only T1,R2         # just these ids (in the chosen tier)
 ./rh scenarios --seed               # seed again first (safe to repeat)
+./rh scenarios --from upgrade       # start from the last release's data instead (see below)
 ```
 
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
@@ -43,6 +44,19 @@ port stops the run.
 
 The real-model scenarios (Penelope conversations, generation, the Architect, the travel agent)
 make a few hundred calls on a small, cheap model.
+
+## Upgrade
+
+`--from upgrade` checks the migrations on real data. It empties this checkout's database, starts
+the last release (the release tool's last `v*` tag) from its GHCR backend and worker images, and
+seeds it through its own API with `seed/previous.py`, in the test shape that release takes. Then it
+runs this checkout's migrations and stops if one fails (output in `out/logs/upgrade-migrate.log`).
+It starts this checkout's backend and worker itself and checks that the release's tests (what each
+asks and expects), run verdicts, file, annotation and report read back whole. If they don't, the
+scenarios still run and the run fails at the end. `seed.py` adds the rest of the seed, then the
+tier runs. Stop your own backend and worker first and leave the frontend running. It needs Docker
+Desktop, because the release's containers reach the helpers on `host.docker.internal` and on Linux
+the helpers listen only on 127.0.0.1.
 
 ## Output
 
@@ -121,7 +135,7 @@ Ids follow the original scenario list. R11 is R3's real-agent half, split out so
 deterministic. Not carried over:
 
 - R10 (usage limits near the cap) and U3 (deleting an org) need their own stack settings and come
-  later. Starting from the last release's data and upgrading (migration checks) comes later too.
+  later.
 - G5 (Claude Code with the Rhesis skill builds a suite) needs a signed-in Claude Code and spends
   that account's quota.
 - Checks that only compared the old test shape with the new one, such as T10's refusal to mix

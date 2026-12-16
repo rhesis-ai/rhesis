@@ -9,7 +9,7 @@ SCENARIO_PIDS=()
 
 scenarios_usage() {
     cat <<EOF
-Usage: ./rh scenarios [--tier core|full|full-only] [--only <ids>] [--seed] [--run <name>]
+Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--only <ids>] [--seed] [--run <name>]
 
   --tier core   Deterministic scenarios only: mock judge, stubs, no real model (default)
   --tier full   Core plus the scenarios that need the stack's real model
@@ -17,8 +17,10 @@ Usage: ./rh scenarios [--tier core|full|full-only] [--only <ids>] [--seed] [--ru
   --only T1,R2  Run only these scenario ids
   --seed        Seed the stack first (done automatically when it was never seeded)
   --run <name>  Name of the output folder under tests/scenarios/out (default: <tier>-<time>)
+  --from upgrade  Run on the last release's data, upgraded to this checkout (empties the database)
 
 Needs ./rh dev up plus ./rh dev backend, worker and frontend running in this checkout.
+--from upgrade needs the backend and worker stopped, since it starts its own.
 See tests/scenarios/README.md.
 EOF
 }
@@ -131,18 +133,20 @@ PY
 }
 
 run_scenarios() {
-    local tier="core" only="" seed=false run=""
+    local tier="core" only="" seed=false run="" from="fresh"
     while [ $# -gt 0 ]; do
         case "$1" in
             --tier) tier="$2"; shift 2 ;;
             --only) only="$2"; shift 2 ;;
             --seed) seed=true; shift ;;
             --run) run="$2"; shift 2 ;;
+            --from) from="$2"; shift 2 ;;
             -h|--help) scenarios_usage; return 0 ;;
             *) err "Unknown option: $1"; scenarios_usage; exit 1 ;;
         esac
     done
     case "$tier" in core|full|full-only) ;; *) die "--tier is core, full or full-only, not '$tier'" ;; esac
+    case "$from" in fresh|upgrade) ;; *) die "--from is fresh or upgrade, not '$from'" ;; esac
     run="${run:-$tier-$(date +%Y%m%d-%H%M)}"
 
     export BACKEND_URL FRONTEND_URL STUB_URL MOCK_JUDGE_URL TRAVEL_URL PG_CONTAINER SCENARIO_RUN SCENARIO_TIER
@@ -157,7 +161,7 @@ run_scenarios() {
 
     head1 "Release scenarios: tier $tier, run $run"
     note "   backend $BACKEND_URL, frontend $FRONTEND_URL, postgres $PG_CONTAINER"
-    curl -sf -o /dev/null "$BACKEND_URL/docs" \
+    [ "$from" = upgrade ] || curl -sf -o /dev/null "$BACKEND_URL/docs" \
         || die "The backend is not answering on $BACKEND_URL" "Start the stack: ./rh dev up, then ./rh dev backend, worker and frontend"
     curl -s -o /dev/null "$FRONTEND_URL" \
         || die "The frontend is not answering on $FRONTEND_URL" "Start it: ./rh dev frontend"
@@ -173,6 +177,8 @@ run_scenarios() {
     STUB_PORT=$SCENARIO_STUB_PORT start_helper support_stub "$SCENARIO_STUB_PORT" /health "$SCRIPT_DIR/apps/backend" \
         uv run python "$SCENARIOS_DIR/servers/support_stub.py"
 
+    # seed.py adds what the release couldn't express.
+    [ "$from" = upgrade ] && { upgrade_start; seed=true; }
     if ! seed_is_current; then
         rm -f "$SCENARIOS_STATE"
         seed=true
@@ -203,6 +209,7 @@ run_scenarios() {
     local out="$SCENARIOS_DIR/out/$run"
     scenarios_summary "$out/_report.json" "$out"
     local rc=$?
+    [ -z "$UPGRADE_DATA_BROKEN" ] || { err "$UPGRADE_DATA_BROKEN"; rc=1; }
     note "Outcomes, videos and traces: $out"
     note "Helper logs: $SCENARIOS_LOGS"
     return $rc
