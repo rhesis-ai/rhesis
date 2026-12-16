@@ -67,3 +67,19 @@ def test_describe_prints_the_description_and_input_schema(api, api_key, repo, ca
     out = capsys.readouterr().out
     assert out.startswith("Change the plan.\n") and json.loads(out.split("\n", 1)[1]) == schema
     assert main(["tool", "no_such_tool", "--describe"]) == 1
+
+
+def test_an_event_stream_is_read_as_utf8(api, api_key, repo, capsys):
+    # text/event-stream carries no charset; read as Latin-1 an em dash came out as "â".
+    tool = {
+        "name": "create_metric",
+        "description": "Rules — not judges — first. 21 €.",
+        "inputSchema": {},
+    }
+    payload = {"jsonrpc": "2.0", "id": 1, "result": {"tools": [tool]}}
+    stream = f"event: message\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+    api.route("POST", "/mcp/", Reply(raw=stream, headers={"Content-Type": "text/event-stream"}))
+
+    assert main(["tool", "create_metric", "--describe"]) == 0
+
+    assert capsys.readouterr().out.startswith("Rules — not judges — first. 21 €.\n")

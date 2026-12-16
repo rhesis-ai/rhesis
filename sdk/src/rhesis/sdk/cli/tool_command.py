@@ -43,6 +43,8 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     if response.status_code >= 400:
         raise error_from_response(response)
     if response.headers.get("Content-Type", "").startswith("text/event-stream"):
+        # Event streams are UTF-8; with no charset, requests would read them as Latin-1.
+        response.encoding = "utf-8"
         payloads = list(iter_sse_messages(response.text.splitlines()))
     else:
         payloads = [response.json()]

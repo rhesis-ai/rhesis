@@ -98,6 +98,14 @@ def test_sse_responses(api, api_key):
     assert out[1] == {"jsonrpc": "2.0", "id": 2, "result": {"echo": "tools/list"}}
 
 
+def test_sse_is_read_as_utf8(api, api_key):
+    text = "Rules — not judges — first. 21 €."
+    answer = {"jsonrpc": "2.0", "id": 2, "result": {"text": text}}
+    raw = f"data: {json.dumps(answer, ensure_ascii=False)}\n\n".encode()
+    api.route("POST", "/mcp/", Reply(raw=raw, headers={"Content-Type": "text/event-stream"}))
+    assert run_proxy(LIST)[0]["result"]["text"] == text
+
+
 def test_sse_parser_joins_multiline_data():
     lines = ['data: {"a":', "data: 1}", "", ": comment", 'data:{"b":2}']
     assert list(iter_sse_messages(lines)) == [{"a": 1}, {"b": 2}]
