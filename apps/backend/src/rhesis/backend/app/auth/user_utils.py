@@ -363,7 +363,7 @@ async def get_user_from_jwt(token: str, secret_key: str) -> Optional[User]:
         user_id = user_info.get("id")
 
         if user_id:
-            if payload.get("azp") and not await anyio.to_thread.run_sync(
+            if "azp" in payload and not await anyio.to_thread.run_sync(
                 client_token_current, *client_token_claims(payload)
             ):
                 return None

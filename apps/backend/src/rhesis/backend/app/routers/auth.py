@@ -1963,7 +1963,7 @@ async def verify_auth(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Session has been invalidated",
                 )
-        if payload.get("azp") and not await anyio.to_thread.run_sync(
+        if "azp" in payload and not await anyio.to_thread.run_sync(
             client_token_current, *client_token_claims(payload)
         ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")

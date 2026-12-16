@@ -57,7 +57,7 @@ def credential_from_bearer(token: str, user_id: str, is_session: bool) -> Socket
         from rhesis.backend.app.auth.user_utils import client_token_claims, get_secret_key
 
         payload = verify_jwt_token(token, get_secret_key())
-        if payload.get("azp"):
+        if "azp" in payload:
             return SocketCredential(user_id=user_id, client_token=client_token_claims(payload))
         if is_session:
             return SocketCredential(user_id=user_id, session_issued_at=int(payload["iat"]))
