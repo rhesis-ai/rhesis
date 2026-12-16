@@ -1,6 +1,6 @@
 ---
 description: How a coding agent tests, changes and measures an agent from its source code with Rhesis.
-keywords: [coding agent, Claude Code, Codex, Cursor, session, compare runs, noise, probes, rhesis CLI]
+keywords: [coding agent, Claude Code, Codex, Cursor, branch, compare runs, noise, probes, rhesis CLI]
 ---
 
 # Development cycle
@@ -27,7 +27,7 @@ The answer is kept in `.rhesis/settings.local.json` at the repo root, which is k
 
 ## What the coding agent does
 
-1. Starts a session for your request. The project is found from the repo's git remote or name, or made for it.
+1. Runs `rhesis init --show` in the repo. Rhesis finds the project from the repo's git remote or name, or makes one for it. There is nothing to start or name: Rhesis groups the work by checkout and git branch on its own.
 2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
 3. Tells you its plan: the riskiest flow, the checks and their pass rules, about eight conversations (a comparison needs at least six) and probes for what the agent changes. Then it goes on. Ask to see the plan first if you want to review it.
 4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
@@ -52,11 +52,11 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
 | Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
 
-The baseline is a run on merged code when one exists, meaning a run on a clean checkout of the default branch rather than on a developer's machine. Otherwise it is the session's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
+The baseline is a run on merged code when one exists, meaning a run on a clean checkout of the default branch rather than on a developer's machine. Otherwise it is the branch's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
 
 ## Where the results are
 
-A session groups the runs and everything the coding agent created for your request. The links it gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side. When you are done, the agent asks whether to keep what the session created as your suite or discard it, which moves it to the recycle bin.
+Rhesis groups the runs and everything the coding agent created by checkout and git branch, so one branch is one piece of work. The links the agent gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side, with the verdict at the top. What the agent made stays as your suite. Ask it to discard the branch's work to move it to the recycle bin.
 
 ## Tools and commands
 
@@ -64,17 +64,16 @@ Every MCP tool has a `rhesis` command with the same answer (`--json` prints it),
 
 | Step | MCP tool | Command |
 | --- | --- | --- |
-| Choose cloud or local | none | `rhesis init --cloud`, `rhesis init --local` |
+| Choose cloud or local, and tell Rhesis which checkout | none | `rhesis init --cloud`, `rhesis init --local`, `rhesis init --show` |
 | Sign in | none | `rhesis login` |
-| Start a session | `start_session` | `rhesis session start "<request>"` |
-| Read or change a session | `get_session`, `update_session`, `log_session` | `rhesis session show`, `rhesis session update`, `rhesis session log` |
 | Connect the agent | `connect_agent` | `rhesis connect` |
 | Check the connection | `check_agent` | `rhesis check --function <name>` |
-| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait]` |
+| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait] [--title <text>]` |
 | Read a run | `get_run_summary` | `rhesis summary <run_id>` |
 | Failures by cause | `list_failure_groups` | `rhesis failures <run_id>` |
 | One failing trace | `get_trace_compact` | `rhesis trace <trace_id> --span <span_id>` |
 | Compare against noise | `compare_runs` | `rhesis compare <run_id> [--fail-on worse]` |
+| Discard this branch's work | `discard_work` | `rhesis discard` |
 | Any other tool, such as `create_metric` | the tool | `rhesis tool <name> --args '<json>'` |
 
 `rhesis compare --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI.

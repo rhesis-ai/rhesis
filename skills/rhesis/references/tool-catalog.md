@@ -102,52 +102,27 @@ See `references/exploration-strategies.md` for strategy details.
 
 ---
 
-## Sessions
+## Building or changing an agent from its code
 
-A session is one piece of work for one request, such as testing a flow of an agent you are
-changing in its code. Every tool except `list_projects`, `get_project`, `create_project`,
-`get_job_status` and `start_session` takes an optional `session_id`. Pass it on every call
-during a session. It sets the project, so you never pass a project, and it groups what you
-create so the developer can keep or discard it in one step.
+Rhesis groups this work by the repository's checkout and git branch on its own: there is
+nothing to start, name or pass along. The `rhesis` CLI and `rhesis mcp` say which checkout and
+branch each call comes from. The plugin's MCP server acts for the checkout where `rhesis init
+--show` or `rhesis login` ran last, so run `rhesis init --show` in the repository first. The
+project is found from the repository (its git remote, then its name), or made and named after
+it. What you create is grouped with the branch's work, so the developer can discard it in one
+step.
 
-### `start_session`
-Start a session. Rhesis finds the project from the repository: first by its git remote, then by
-a project with the same name, else it makes one named after the repository.
+### `discard_work`
+Move what you created on this checkout and branch (tests, test sets, metrics, requirements,
+targets, runs, tags) to the recycle bin, and leave what you only used. The next call on the
+branch starts afresh. Only when the developer asks to discard or clean up. CLI: `rhesis discard`.
 
-**Key parameters:** `request` (the developer's words), `repo` (`{"name", "remote_url"}`, with
-credentials stripped), optional `project_id`
-
-**Returns:** `session_id`, `project` (`id`, `name`, `created`), `instance` (`kind`,
-`model_ready`, `problems`), `environment`.
-
-When `model_ready` is false, `problems` holds a `no_model` entry with the fix: sign in to Rhesis
-cloud from the Models page, or add a provider there. Pass it on before planning a run. An
-`ambiguous_project` error lists the candidates; ask which one and call again with `project_id`.
+**Returns:** `branch`, `deleted` (counts by type).
 
 ---
-
-### `get_session`
-Read a session: status, plan, the last 20 timeline entries (one line each), runs,
-comparisons, and counts of what it created or used. Use it to pick up a session after a break.
-
----
-
-### `update_session`
-Change the plan or title, or end the session. There is no approval step: tell the developer
-the plan in the chat. `status` ends the session. `kept` keeps everything, and `discarded` moves what the
-session created to the recycle bin and leaves what it only used. Discard only when the developer
-asks.
-
----
-
-### `log_session`
-Add a timeline entry to the session.
-
-**Kinds:** `read` (`files` with `path` and `why`, `summary`), `change` (`files`, `summary`,
-`sha`), `note` (`text`). Runs and comparisons are logged by Rhesis.
 
 ### `connect_agent`
-Get a one-use code that connects the developer's agent to the session's project. Run the
+Get a one-use code that connects the developer's agent to the repository's project. Run the
 returned `command` (`rhesis connect --code ...`) in the agent's folder. It writes
 `RHESIS_API_KEY`, `RHESIS_BASE_URL` and `RHESIS_PROJECT_ID` into the agent's `.env`, or into
 `.env.rhesis` when `.env` is not git-ignored, so the key never passes through you. The code works
@@ -176,8 +151,8 @@ Run a test set on the developer's local agent as it is on disk. Call it with `dr
 first and tell the developer the cost and time. Each test plays `repeats` times inside one run.
 Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
 
-**Key parameters:** `session_id`, `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
-10, default 3), `dry_run`, `max_cost_usd`,
+**Key parameters:** `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
+10, default 3), `dry_run`, `max_cost_usd`, `title` (names the branch's work; default the branch),
 `metrics`, `tests_tagged`, `probes` (default every
 probe the agent registered, `[]` for none; a probe that is not partitioned runs the tests one at a
 time).

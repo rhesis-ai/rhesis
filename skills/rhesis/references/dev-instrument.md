@@ -53,7 +53,7 @@ if __name__ == "__main__":
 
 - `RHESIS_ENVIRONMENT=local-<checkout id>` (from `rhesis connect`) keeps this checkout's
   functions apart from a deployed agent's and from any other checkout of the repo. Runs and
-  checks in the session go to that environment only.
+  checks from this checkout go to that environment only.
 - `@endpoint` on the function a user's message enters. Its return value is the reply.
 - In a web app (FastAPI and the like), do not call `client.connect()`. Call
   `client.start_connector()` from the app's startup (`lifespan`), where the event loop runs.

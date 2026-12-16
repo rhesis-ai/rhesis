@@ -1,7 +1,6 @@
 # From the agent's code to checks
 
-Read only what you need to plan. Log what you read with `log_session(kind="read")` so the
-session records it.
+Read only what you need to plan.
 
 ## What to read
 
