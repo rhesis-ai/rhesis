@@ -5,17 +5,17 @@ keywords: [coding agent, Claude Code, Codex, Cursor, branch, compare runs, noise
 
 # Development cycle
 
-The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and restarts it. Rhesis plays the users, judges the conversations, records what the agent changed in the world, and says whether a change helped or could be noise. The coding agent tells you its plan and starts; you read the result.
+The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and runs it with the `rhesis` command line. Rhesis plays the users, judges the answers, records what the agent changed in the world, and says whether a change helped or could be noise. The coding agent tells you its plan and starts; you read the result.
 
 ## Start
 
-Install the skill and the MCP server as described in [Platform workflow](/docs/agent-skill/platform), then ask in your own words:
+Install the skill as described in [Platform workflow](/docs/agent-skill/platform), then ask in your own words:
 
 ```text
 The refund flow sometimes refunds twice. Fix it, and prove it.
 ```
 
-On first use in a repo the coding agent asks one question: Rhesis cloud or Rhesis on your machine.
+The coding agent works out where Rhesis runs from what it has: an address you give ("Rhesis runs at http://localhost:8080"), `RHESIS_BASE_URL`, or the Rhesis address set in the Claude Code plugin. It tells you which one it uses, and asks only when nothing says.
 
 | | Cloud | On your machine |
 | --- | --- | --- |
@@ -23,23 +23,21 @@ On first use in a repo the coding agent asks one question: Rhesis cloud or Rhesi
 | Data | On Rhesis servers | Stays on your machine |
 | Models | Your account's default Rhesis model | Sign in to your cloud account from the Models page (or `rhesis link-cloud`), or add your own provider |
 
-The answer is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git, so the agent does not ask again. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works. This choice is for the `rhesis` CLI and `rhesis mcp`; the Claude Code plugin's MCP server uses the one address set in the plugin. To switch the MCP server per repo, see [Switch between cloud and a local instance per repo](/docs/agent-skill/platform#switch-between-cloud-and-a-local-instance-per-repo).
+The choice is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works.
 
 ## What the coding agent does
 
-1. Runs `rhesis init --show` in the repo. Rhesis finds the project from the repo's git remote or name, or makes one for it. There is nothing to start or name: Rhesis groups the work by checkout and git branch on its own.
-2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
-3. Tells you its plan: the riskiest flow, the checks and their pass rules, about eight conversations (a comparison needs at least six) and probes for what the agent changes. Then it goes on. Ask to see the plan first if you want to review it.
-4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
-5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
-6. States the cost and time, then runs the conversations against the code on your disk.
-7. Reads the failures grouped by cause, with the file and function they point at, and the failing conversations as compact traces.
-8. Changes the code, restarts the agent, runs again with repeats and compares the two runs.
-9. Reports the verdict with a link to the comparison of the two runs.
+1. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does and what it will check. Then it goes on. Ask to see the plan first if you want to review it.
+2. Creates the tests. For answers that must state known facts, each test carries its expected answer and the set uses the built-in judge **Matches the expected answer**, so there is nothing else to set up. Rules for limits the code must keep and judges of its own come when the flow needs them.
+3. Adds a few lines to your code, shown as a diff: `@endpoint` on the entry function, keeping its signature, and `@probe` functions that read what a test changed.
+4. Starts your agent with `rhesis serve`. It writes the agent's key to `.env` without the key passing through the coding agent, runs the agent in the background with its own Python, and restarts it whenever the code changes. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
+5. Runs the tests with `rhesis run`: each test three times, against the code on your disk. The output has the cost, the checks, the failures grouped by cause with the file and function they point at, and the verdict against the previous run.
+6. Changes the code and runs again. Rhesis compares the two runs.
+7. Reports the verdict with a link to the comparison and what the runs cost.
 
-Every run comes with an estimate of its conversations, cost and time, and the coding agent tells you what each run cost. Nothing asks you to approve a run.
+Rhesis groups everything by checkout and git branch on its own, so there is nothing to start, name or approve. Nothing refuses a run on cost; the coding agent reports what each run cost.
 
-Agents written in another language are called through a small Python bridge file that `connect_agent` returns. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
+Agents written in another language are called through a small Python bridge file that `rhesis connect --otlp` writes. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
 
 ## Verdicts and noise
 
@@ -52,30 +50,30 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
 | Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
 
-The baseline is a run on merged code when one exists, meaning a run on a clean checkout of the default branch rather than on a developer's machine. Otherwise it is the branch's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
+The baseline is the newest earlier run of the same tests on the same git branch and other code. The first run on a branch is its baseline. A run on another branch is never the baseline, since its code differs for other reasons too.
 
 ## Where the results are
 
-Rhesis groups the runs and everything the coding agent created by checkout and git branch, so one branch is one piece of work. The links the agent gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side, with the verdict at the top. What the agent made stays as your suite. Ask it to discard the branch's work to move it to the recycle bin.
+One branch is one piece of work. The links the agent gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side, with the verdict at the top. What the agent made stays as your suite. Ask it to discard the branch's work to move it to the recycle bin.
 
-## Tools and commands
+## Commands
 
-Every MCP tool has a `rhesis` command with the same answer (`--json` prints it), so an agent with only a shell can run the whole cycle. The command comes with `rhesis-sdk`; without installing it, run `uvx --python 3.12 --from rhesis-sdk@latest rhesis <command>`.
+The commands come with `rhesis-sdk`: install them once with `uv tool install rhesis-sdk`, or run `uvx --python 3.12 --from rhesis-sdk@latest rhesis <command>`. `--json` prints the JSON answer.
 
-| Step | MCP tool | Command |
-| --- | --- | --- |
-| Choose cloud or local, and tell Rhesis which checkout | none | `rhesis init --cloud`, `rhesis init --local`, `rhesis init --show` |
-| Sign in | none | `rhesis login` |
-| Connect the agent | `connect_agent` | `rhesis connect` |
-| Check the connection | `check_agent` | `rhesis check --function <name>` |
-| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait] [--title <text>]` |
-| Read a run | `get_run_summary` | `rhesis summary <run_id>` |
-| Failures by cause | `list_failure_groups` | `rhesis failures <run_id>` |
-| One failing trace | `get_trace_compact` | `rhesis trace <trace_id> --span <span_id>` |
-| Compare against noise | `compare_runs` | `rhesis compare <run_id> [--fail-on worse]` |
-| Discard this branch's work | `discard_work` | `rhesis discard` |
-| Any other tool, such as `create_metric` | the tool | `rhesis tool <name> --args '<json>'` |
+| Step | Command |
+| --- | --- |
+| Choose cloud or local | `rhesis init --cloud`, `rhesis init --local --url <API URL>`, `rhesis init --show` |
+| Sign in | `rhesis login` |
+| Start the agent, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
+| Check the connection | `rhesis check` |
+| Run, wait, and compare with the last run | `rhesis run` (`--test-set`, `--function`, `--repeats`, `--title`, `--no-wait`) |
+| Read a run | `rhesis summary <run_id>` |
+| Failures by cause | `rhesis failures <run_id>` |
+| One failing trace | `rhesis trace <trace_id> --span <span_id>` |
+| Compare two runs | `rhesis compare <run_id> [--baseline <run_id>] [--fail-on worse]` |
+| Discard this branch's work | `rhesis discard` |
+| Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool list` lists them) |
 
-`rhesis compare --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI.
+`rhesis run` takes the test set this branch's work last ran or created and the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. `rhesis compare --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI.
 
 The skill's own instructions are in [`skills/rhesis/references/dev-cycle.md`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis/references/dev-cycle.md). An agent without skills support finds them through a snippet in your repo's `AGENTS.md`; see the skill's [README](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#agents-without-skills-support).

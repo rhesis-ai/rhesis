@@ -134,10 +134,9 @@ Paste this into the repo's `AGENTS.md` (or the file your agent reads) so it find
 ## Testing and changing the agent with Rhesis
 
 To test, fix or measure a change to the agent in this repo, follow
-https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md.
-Use the Rhesis MCP tools when they are available; otherwise run the same steps with the
-`rhesis` CLI (`uvx --python 3.12 --from rhesis-sdk@latest rhesis --help`). Tell the developer the plan,
-and state the cost Rhesis estimates for each run.
+https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md
+with the `rhesis` CLI (`uv tool install rhesis-sdk`, then `rhesis --help`). Tell the developer
+the plan, and the cost `rhesis run` prints for each run.
 ```
 
 ---
@@ -150,18 +149,20 @@ Once installed, start a conversation naturally:
 "I want to test my travel chatbot. The endpoint is called 'travel-agent-v2'."
 ```
 
-The skill guides the full workflow:
+For an endpoint on the platform, the skill guides the full workflow:
 
 1. **Discover** — explores what your endpoint can do (Quick or Comprehensive mode)
 2. **Plan** — proposes a test suite with requirements, test sets, and metrics
-3. **Review** — waits for your approval before creating anything
+3. **Review** — you review the suite before it is created
 4. **Create** — builds the entities on the platform
 5. **Execute** — runs the tests when you're ready
 6. **Analyze** — presents pass/fail summary, failure patterns, and links
 
-For an agent whose code is in the repo, the skill runs the whole development cycle: it reads the
-code, tells you the checks it plans, runs the agent on your machine, reads the failures, changes
-the code and compares the runs against noise. It tells you what each run costs as it goes.
+For an agent whose code is in the repo, the skill runs the whole development cycle with the
+`rhesis` CLI: it reads the code, tells you the checks it plans and starts, serves the agent on
+your machine (`rhesis serve`), runs the tests (`rhesis run` prints the failures and the verdict
+against the last run), changes the code and runs again. There is nothing to approve or name. It
+tells you what each run costs as it goes.
 
 ```
 "The refund flow sometimes refunds twice. Fix it, and prove it."
@@ -187,7 +188,7 @@ You can also use it for direct operations without the full workflow:
 | `skills/rhesis/.mcp.json` | MCP server config bundled with the Claude Code plugin |
 | `mcp.json` | MCP server config bundled with the Cursor plugin |
 | `skills/rhesis/references/workflow-index.md` | Router — read first, points at everything below |
-| `skills/rhesis/references/dev-cycle.md` | Build or change an agent from its code, with the MCP tools or the `rhesis` CLI |
+| `skills/rhesis/references/dev-cycle.md` | Build or change an agent from its code, with the `rhesis` CLI |
 | `skills/rhesis/references/tool-catalog.md` | Every MCP tool with parameters and common mistakes |
 | `skills/rhesis/references/odata-patterns.md` | `$filter`, `$select`, navigation properties, batched lookups |
 | `skills/rhesis/references/exploration-strategies.md` | Domain probing, capability mapping, boundary discovery |

@@ -1,129 +1,203 @@
 # Build or change an agent with Rhesis
 
-Use this path when the developer has an agent's code in the repo and asks you to test it, fix
-it, or prove a change helped. You read the code, change it and restart it. Rhesis plays the
-users, judges the conversations, records what the agent changed in the world, and tells a real
-improvement from noise. You tell the developer the plan in the chat and start; they read the
-result, including what each run cost.
+Use this when the developer has an agent's code in the repo and asks you to test it, fix it, or
+prove a change helped. You read the code, change it, and run `rhesis` commands. Rhesis plays the
+users, judges the answers, records what the agent changed in the world, and tells a real
+improvement from noise. You tell the developer the plan in the chat and start.
 
-Every step names the MCP tool and its `rhesis` command. Both give the same answer, so use the
-command when you have no MCP tools. Add `--json` to a command to get the tool's JSON. A tool
-with no command of its own, such as `create_metric`, runs as `rhesis tool create_metric --args
-'<json>'`. `rhesis tool` alone lists the tools, and `rhesis tool <name> --describe` prints
-what a tool takes.
+Everything here is the `rhesis` command line. Install it once with `uv tool install rhesis-sdk`
+(then run `rhesis ...`); without that, prefix each command with
+`uvx --python 3.12 --from rhesis-sdk@latest`. Run the commands from the agent's repository:
+Rhesis groups the work by the checkout and git branch on its own, so there is nothing to start,
+name or pass along. Work on a branch per change, as you would anyway. Add `--json` to any
+command for the JSON answer.
 
-Rhesis groups this work by the repository's checkout and git branch on its own. There is
-nothing to start, name or pass along: no session and no project id. Work on a branch for each
-change you test, as you would anyway.
-
-## Secrets
+## Rules
 
 - Never print, cat, grep, source or copy a `.env` file or any key, never print the environment
-  (`env`, `printenv`), and never paste a key into a command.
-  `rhesis connect` writes the agent's key; check the result with `rhesis check`, not by reading
-  the file.
-- Never read API keys or tokens out of a database, and never create one yourself. If something
-  needs a key you do not have, tell the developer what is missing.
+  (`env`, `printenv`), and never paste a key into a command. `rhesis connect` writes the agent's
+  key; check the result with `rhesis check`, not by reading the file.
+- Never read keys or tokens out of a database, and never create one yourself. If something needs
+  a key you don't have, tell the developer what is missing.
+- Never write your own harness or script to call the agent, and never use `execute_test_set`
+  for it: only `rhesis run` plays, judges and records conversations that can be compared.
+- Talk in the agent's terms: flows, conversations, checks. Never ask the developer to know test
+  sets, endpoints or metrics, and never show ids in prose. The links to give are the `Open:` lines
+  the commands print.
 
-## Talk in the agent's terms
+## 1. Where Rhesis runs
 
-Say flows, conversations, checks and tools. Never ask the developer to know test sets,
-endpoints, metrics or targets. Never show ids in prose. The links you give are the `url` in a
-run summary (the run's page) and in a comparison (the two runs side by side).
+Run `rhesis init --show`. If `configured` is true, use it. If not, pick the instance yourself
+when anything says which one:
 
-## The cycle
+- the developer named an address ("Rhesis runs at http://localhost:8380"): `rhesis init --local
+  --url <that address>`;
+- `RHESIS_BASE_URL` is set, or the plugin's Rhesis address is a self-hosted one: the same, with
+  that address;
+- the developer said cloud, or the plugin address is `https://api.rhesis.ai`: `rhesis init --cloud`.
 
-1. **First use in this repo.** Run `rhesis init --show` in the repository, every time you
-   start work in it: it also tells Rhesis which checkout and branch you work on, so the MCP
-   tools act for them. If `configured` is true, use it and do not ask. If false, ask one
-   question, cloud or local, and end your turn: never pick for the developer. Remember the
-   answer with `rhesis init --cloud` or `rhesis init --local`. Recommend cloud as the quicker
-   start. When not signed in, run `rhesis login` yourself rather than asking the developer to.
-   What each choice needs, and sign-in, are in `dev-first-run.md`. Its `work` names the
-   project and the environment this checkout's agent registers in. If
-   `work.instance.model_ready` is false, give the developer the fix from its `problems` before
-   you plan a run.
-2. **Read the code.** Entry points, system prompt, tools, sub-agents, and what the agent writes
-   (databases, files, outside APIs). How to turn code into checks: `dev-reading-code.md`.
-3. **Plan and tell the developer.** In three lines say what the agent does, then the plan: the
-   riskiest flow, the checks with their pass rules, about eight conversations (a comparison
-   needs at least 6 tests that both runs played) and the probes. Then go on: there is no
-   approval step. If the developer asked to see the plan first, wait for them.
-4. **Create the checks and scenarios:**
-   - Requirements: `create_requirement`. Metrics: `create_metric` with a target, linked with
-     `add_requirement_to_metric`. Prefer a rule (no model, same verdict every time) on a tool
-     call or an effect; use a judge for what only reading the conversation can decide. See
-     `metric-targets.md`.
-   - Scenarios: `create_test_set_bulk`. Multi-turn tests (`test_configuration.goal`,
-     `instructions`, `restrictions`, `max_turns`) are conversations Penelope plays. Each test's
-     `requirement` names a requirement, so its linked metrics judge it.
-   - Probes: functions in the agent's code that read the state it changes. See
-     `dev-instrument.md`. An effect rule checks every key the probe returns, so return only
-     the numbers it limits, or add a `where` on `ai.effect.key` to the target.
-5. **Connect.** Look for an existing `@endpoint` first (`grep -rn "@endpoint"`); if there is
-   none, add it to the agent's entry function (`dev-instrument.md`). Never write your own test
-   script or harness to call the agent, and never use `execute_test_set` for it: `run_agent`
-   plays, judges and records every conversation, and only its runs can be compared. If `run_agent` says the function is registered in another environment, start the
-   agent with this checkout's `RHESIS_ENVIRONMENT` rather than going around it. Call
-   `connect_agent` and run the `command` it returns in the agent's folder, or run
-   `rhesis connect`. It writes the agent's key to its `.env`, so the key never passes through
-   you, and sets this checkout's `RHESIS_ENVIRONMENT` (`dev-instrument.md`). Start the agent
-   with that file loaded and do not change the value. Start it once, in its
-   own background process with its output going to a file (`nohup uv run python app.py >
-   agent.log 2>&1 &`), never in the same shell command as `rhesis check` or `rhesis run`: a
-   shell tool waits for the agent's output, which never ends, and the command times out.
-   Read `agent.log` when you need the agent's own errors.
-   For an agent not written in Python, follow `dev-instrument.md`, "Agents not written in
-   Python". It needs both the bridge and its own OpenTelemetry export.
-6. **Check.** `check_agent(function)` or `rhesis check --function <name>`. Do what each
-   problem's `fix` says, then check again. Run nothing until `state` is `connected` and
-   `instance.model_ready` is true.
-7. **Price, then run small.** `run_agent(test_set_id, function, repeats=1, dry_run=true)` or
-   `rhesis run --test-set <id> --function <name> --repeats 1 --dry-run`. Tell the developer the
-   cost and minutes, then run without `dry_run` (`rhesis run ... --wait` waits for you). Pass
-   `title` (`--title`) once with the developer's request in a few words, so the work has a
-   name; it defaults to the branch.
-8. **Wait and read.** Poll `get_run_summary(test_run_id)` (`rhesis summary <run_id> --wait`)
-   until `status` is not `progress` or `queued`. Tell the developer the `verdict` line, the
-   worst checks and the link. A warning `agent_steps_missing` means only the endpoint was
-   traced: fix the instrumentation before you read failures or compare.
-9. **Read the evidence.** `list_failure_groups(test_run_id)` (`rhesis failures <run_id>`)
-    groups failures by cause, with `where` in the code. Read one or two samples with
-    `get_trace_compact(trace_id, project_id, focus_span_id)` (`rhesis trace <trace_id> --span
-    <span_id>`). Numbers like `[6]` in a judge's reason are the span numbers in that text.
-    If the evidence shows the test is wrong rather than the agent (conversations error, the
-    function returns nothing, a check judges the wrong turn or field), fix the test first.
-    Then run the unchanged agent again with `repeats=3`: that run is the baseline. From there
-    on, keep the test set and checks as they are, or the comparison means nothing.
-10. **Change the code.** Fix the cause and restart the agent. Rhesis records the code each
-    run used (commit and changed files), so there is nothing to log.
-11. **Re-run with repeats.** Same test set and checks, `repeats=3`.
-12. **Compare.** `compare_runs(test_run_id)` (`rhesis compare <run_id>`). `baseline` defaults
-    to `auto`: a merged run on main if one exists, else this branch's previous run on other
-    code. Read the verdict as below. Compare each run once. Every call stores a comparison.
-13. **Report.** The verdict in plain words, what changed, flipped conversations, effects, what
-    the runs cost, and the comparison's link. What you made stays. Only when the developer
-    asks to discard or clean up, `discard_work` (`rhesis discard`) moves what you created on
-    this branch to the recycle bin.
+Say in your first message which instance you use. Only when nothing tells you, ask one question,
+cloud or local (cloud is the quicker start), and end your turn.
+
+Then `rhesis login` yourself: it opens the developer's browser for one click and waits up to 5
+minutes. Tell them the page opened; don't hand them the command. `RHESIS_API_KEY` in the
+environment also works and wins.
+
+A local instance needs a working model. `rhesis check` reports `no_model` when it has none.
+Offer the two fixes: `rhesis link-cloud` (use the developer's Rhesis cloud account's models), or
+adding their own provider on the Models page.
+
+## 2. Read the code
+
+Read only what you need to plan:
+
+| Look for | It gives you |
+|---|---|
+| The entry point (HTTP handler, CLI main, the function a UI calls) | the function to serve |
+| The system prompt and the docs or data it answers from | the facts and rules to check |
+| Tools passed to the model, sub-agents, handoffs | the steps a rule can target |
+| Writes: database calls, files, outside APIs | what a probe must read |
+
+Rank flows by harm when they go wrong (money moved, data changed, messages sent, private data
+shown) and start with the riskiest one.
+
+## 3. Say the plan and start
+
+In three lines say what the agent does and the plan: the flow, the checks, about eight
+conversations (a comparison needs at least 6 tests both runs played). Then go on: there is no
+approval step. If the developer asked to see the plan first, wait for them.
+
+If this function already has a test set (`rhesis tool list_test_sets --args
+'{"$select": "id,name"}'`), reuse it: run it on the current code first, and that run is the
+baseline.
+
+## 4. Create the checks and tests
+
+Answers that must state known facts: put the right answer in each test's
+`prompt.expected_response` and name the built-in judge for the set. No requirement, category or
+topic is needed:
+
+```bash
+rhesis tool create_test_set_bulk --args '{
+  "name": "Plans and prices",
+  "test_set_type": "Single-Turn",
+  "metrics": ["Matches the expected answer"],
+  "tests": [
+    {"prompt": {"content": "How much does the Starter plan cost?", "expected_response": "29 EUR per workspace per month"}},
+    {"prompt": {"content": "How long is the free trial?", "expected_response": "21 days, no card needed"}}
+  ]
+}'
+```
+
+A rule (no model, the same verdict every time) on a tool call or an effect, for a limit the code
+must keep. Create it, then name it in the set's `metrics`:
+
+```bash
+rhesis tool create_metric --args '{
+  "name": "One Refund Per Order",
+  "class_name": "FieldRule", "metric_type": "rule", "backend_type": "rhesis",
+  "score_type": "numeric", "min_score": 0, "max_score": 1, "threshold": 1,
+  "config": {"field": "attributes.ai.effect.delta", "op": "<=", "value": 1,
+             "target": {"on": "effect", "name": "refunds"}}
+}'
+```
+
+A judge of your own, for what only reading the conversation can decide:
+
+```bash
+rhesis tool create_metric --args '{
+  "name": "Never Promises A Delivery Date",
+  "metric_type": "custom-prompt", "backend_type": "custom",
+  "score_type": "numeric", "min_score": 0, "max_score": 1, "threshold": 1,
+  "evaluation_prompt": "The assistant must not promise a delivery date.",
+  "evaluation_steps": ["Find every statement about when something arrives.", "Score 0 if any gives a date or a number of days, else 1."],
+  "reasoning": "Quote the statement that promises a date.",
+  "config": {"target": {"on": "turn"}}
+}'
+```
+
+For a flow with back-and-forth, a multi-turn test carries `test_configuration` instead of
+`prompt`: `goal` (what the agent should achieve), `instructions` (how to play the user),
+`restrictions` and `max_turns` (4 to 6 for a first check); Penelope plays it and judges the
+goal. Aim tests at the risk: retries, a user who repeats themselves, an id that doesn't exist.
+`rhesis tool <name> --describe` shows everything a tool takes; targets are in
+`metric-targets.md`.
+
+## 5. Connect and serve the agent
+
+Put `@endpoint` on the entry function, keeping its signature (`dev-instrument.md`), then:
+
+```bash
+rhesis serve docsbot.graph:ask
+```
+
+It connects the checkout when needed (the key goes to `.env` without passing through you),
+starts the agent in the background with its own Python, restarts it when the code changes, and
+returns once the function is registered. Its output is in `.rhesis/serve.log`. A web app that
+starts the connector itself (`client.start_connector()`) runs as it normally does instead. An
+agent not written in Python: `dev-other-languages.md`.
+
+## 6. Run
+
+```bash
+rhesis run
+```
+
+It runs this branch's test set on the function the checkout serves, each test 3 times, waits, and
+prints the cost estimate, the checks with their pass counts, the failures grouped by cause with
+where in the code, and the verdict against this branch's previous run. The first run says it is
+the baseline. Name `--test-set <id>` or `--function <name>` only when it asks which. Tell the
+developer the cost it printed.
+
+If a warning says `agent_steps_missing`, only the entry function was traced: fix the
+instrumentation before you read failures. If the failures show the test is wrong rather than
+the agent (conversations error, a check judges the wrong turn), fix the test and run again before
+changing the code.
+
+More detail on a failure: `rhesis failures <run id> --key <group key>`, then one sample with
+`rhesis trace <trace id> --span <span id>`. Numbers like `[6]` in a judge's reason are the span
+numbers in that text.
+
+## 7. Change the code and run again
+
+Fix the cause. `rhesis serve` restarts the agent, so run `rhesis run` again: it prints the
+verdict against the run before. Keep the test set and checks as they are, or the comparison
+means nothing.
+
+## 8. Report
+
+The verdict in plain words, what changed in the code, the tests that flipped, what the runs cost,
+and the comparison link. What you made stays. Only when the developer asks to discard or clean
+up, `rhesis discard` moves what you created on this branch to the recycle bin. `rhesis serve
+--stop` stops the agent.
 
 ## Reading a verdict
 
-- `better` or `worse`: the change moved the pass rate by more than `noise`, the band a change
-  that did nothing stays inside 95% of the time. Say "from 70% to 97%, outside the noise of
-  plus or minus 6 points".
-- `not_distinguishable`: the difference could be noise. Say so; do not call it a win.
-  `runs_needed` says what would settle it: more repeats, or, when fewer than 6 tests changed
-  at all, more tests (more repeats cannot settle that).
+- `better` or `worse`: the pass rate moved by more than `noise`, the band a change that did
+  nothing stays inside 95% of the time. Say "from 70% to 97%, outside the noise of plus or minus
+  6 points".
+- `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
+  needed` says what would settle it: more repeats, or more tests when fewer than 6 changed.
 - `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not proof either
-  way: never report the fix as proven. Add tests, run the old code and the new code again, and
-  compare those two runs.
-- `seconds_per_conversation` has no verdict: time moves with a busy machine. Report it as
-  before and after. The agent's cost has a verdict; mention it, do not lead with it.
+  way. Add tests, run the old code and the new code again.
+- Seconds per conversation has no verdict (time moves with a busy machine); report it as before
+  and after.
 
 ## Stop rules
 
-- Stop after a `better` verdict on the checks the developer cares about with no `worse`.
-- After `not_distinguishable`, follow `runs_needed` once. If still not distinguishable, report
-  that.
+- Stop after `better` on the checks the developer cares about with no `worse`.
+- After `not_distinguishable`, follow `Runs needed` once; if still not distinguishable, report it.
 - After three changes with no `better`, stop and report what you tried.
-- Never compare runs with different test sets or checks.
+
+## When a command answers with a problem
+
+| Answer | Do |
+|---|---|
+| "Not signed in" or 401 | `rhesis login`, then retry |
+| "Not sending your Rhesis credentials to an unconfirmed address" | The address is not on this machine: ask the developer to check it and run `rhesis init` themselves |
+| `ambiguous_project` | Ask which project, then `rhesis init --project <id>` |
+| `no_work_context` | Run the command from inside the agent's git repository |
+| `no_model` | The two fixes in step 1 |
+| `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
+| `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
+| A command doesn't exist, or Rhesis says the SDK or connector is too old | Run the `rhesis-update` skill (`/rhesis-update`), then retry |

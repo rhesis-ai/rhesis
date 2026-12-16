@@ -67,7 +67,7 @@ opens their browser for one click. Never ask for a key, and never look for one.
 
 ## 5. Confirm
 
-Call `list_projects`. When the agent uses the SDK, call `check_agent`. Tell the developer which
+Call `list_projects`. When the agent uses the SDK, run `rhesis check` in its repository. Tell the developer which
 versions you found, what changed and what they still need to do, such as restarting the agent.
 
 ## What this skill never does

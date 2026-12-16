@@ -52,4 +52,4 @@ Set `partitioned=True` only when the probe reads by `ctx.tag`, so it sees this t
 
 ## Run with probes
 
-A test run reads every probe the agent registered, unless the run names the ones to read. The development cycle's `run_agent` tool and `rhesis run --probe <name>` do. The changes appear in the trace as `ai.effect` and `ai.effect.change` spans, described in [Semantic Conventions](/docs/tracing/semantic-conventions#effect-spans).
+A test run reads every probe the agent registered, unless the run names the ones to read. In the development cycle, `rhesis run --probe <name>` does. The changes appear in the trace as `ai.effect` and `ai.effect.change` spans, described in [Semantic Conventions](/docs/tracing/semantic-conventions#effect-spans).
