@@ -1357,3 +1357,83 @@ class TestConnectivityBranchStaysOffTheLoop:
 
         assert result.status == PreflightCheckStatus.FAILED
         assert result.message == "Unexpected error during connectivity check"
+
+
+class TestCheckModelThatDoesNotExist:
+    """A model id that names no model in the org fails; the run would quietly use the default."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("purpose", ["execution", "evaluation"])
+    async def test_a_missing_model_id_fails(self, test_db, authenticated_user, purpose):
+        from rhesis.backend.app.services.preflight import checks
+
+        check = getattr(checks, f"check_{purpose}_model")
+        with (
+            patch(
+                "rhesis.backend.app.utils.user_model_utils.resolve_default_hosted_model",
+                return_value=MagicMock(),
+            ),
+            patch(f"{_CHECKS}._verify_model_responds", new_callable=AsyncMock),
+        ):
+            result = await check(
+                PreflightDbGate(test_db), authenticated_user, str(uuid4()), publish=False
+            )
+
+        assert result.status == PreflightCheckStatus.FAILED
+        assert result.message == f"{purpose.capitalize()} model not found"
+        # Not the "set up a model" prompt: the org has models, this run named a wrong one.
+        assert result.error_code is None
+
+    @pytest.mark.asyncio
+    async def test_a_model_id_that_exists_is_built_and_called(self):
+        from rhesis.backend.app.services.preflight.checks import check_execution_model
+
+        user = MagicMock(organization_id=uuid4())
+        with (
+            patch(f"{_CHECKS}._get_requested_model_label", return_value="Mine"),
+            patch(TestCheckEvaluationModel.MODEL_UTIL, return_value=MagicMock()) as resolve,
+            patch(f"{_CHECKS}._verify_model_responds", new_callable=AsyncMock),
+        ):
+            result = await check_execution_model(
+                _off_loop(MagicMock()), user, str(uuid4()), publish=False
+            )
+
+        assert result.status == PreflightCheckStatus.PASSED
+        resolve.assert_called_once()
+
+
+class TestCheckOutputMapping:
+    """An output mapping that finds nothing in the probe's answer warns, naming the path."""
+
+    @staticmethod
+    async def _probe(path: str):
+        from rhesis.backend.app.services.invokers.templating.response_mapper import (
+            ResponseMapper,
+        )
+        from rhesis.backend.app.services.preflight.checks import check_endpoint_connectivity
+
+        mapping = {"output": path}
+        answer = {"reply": "Hello!"}
+        mapped = ResponseMapper().map_response(answer, mapping) | {"raw_response": answer}
+        endpoint = MagicMock(response_mapping=mapping, timeout_seconds=30)
+        invoker = MagicMock(invoke=AsyncMock(return_value=mapped))
+
+        with (
+            patch(TestCheckEndpointConnectivity.CONV_TRACKER, return_value=False),
+            patch(TestCheckEndpointConnectivity.CREATE_INVOKER, return_value=invoker),
+        ):
+            return await check_endpoint_connectivity(endpoint, publish=False)
+
+    @pytest.mark.asyncio
+    async def test_an_output_mapping_that_matches_passes(self):
+        result = await self._probe("$.reply")
+
+        assert result.status == PreflightCheckStatus.PASSED
+
+    @pytest.mark.asyncio
+    async def test_an_output_mapping_that_finds_nothing_warns(self):
+        result = await self._probe("$.nothing_here")
+
+        assert result.status == PreflightCheckStatus.WARNING
+        assert "$.nothing_here" in result.detail
+        assert "Hello!" in result.detail
