@@ -75,8 +75,8 @@ Before showing the menu, detect intent:
 On the development cycle, three rules hold even if nothing else is read:
 - When `rhesis init --show` says `configured: false`, ask the developer cloud or local and end
   your turn. Never pick for them.
-- When `run_agent` answers `large_run_needs_confirmation`, tell the developer the cost and ask.
-  Send `confirm_large_run=true` only after their yes.
+- Tell the developer the estimate `run_agent` gives (conversations, cost, time) as part of your
+  report. When unsure what a run costs, call it with `dry_run` first.
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
 

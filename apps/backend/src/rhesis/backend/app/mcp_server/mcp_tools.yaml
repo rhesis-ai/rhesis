@@ -3866,16 +3866,13 @@ tools:
       returns test_run_id at once; poll get_run_summary until status is not
       "progress" or "queued". Each test plays repeats times inside one run
       (default 3; use 1 for a first small check). Runs are tagged local: they
-      compare with each other but never become the project's baseline. A
-      run that could cost more than 1 USD (the estimate's high end) answers
-      large_run_needs_confirmation: tell the developer the conversations,
-      cost and time, ask, and only after their yes call again with
-      confirm_large_run=true. The answer's url is the run's page in Rhesis.
+      compare with each other but never become the project's baseline.
+      The answer's url is the run's page in Rhesis.
       Every probe the agent registered (@probe) reads its state before and
       after each test; the changes become effect spans that rules can target
       with on "effect". A probe that is not partitioned makes the run go one
       test at a time; the estimate's execution says so.
-      Errors: over_budget (above your max_cost_usd), large_run_needs_confirmation,
+      Errors: over_budget (above your max_cost_usd),
       not_connected (call check_agent), probe_not_found.
     parameters:
       session_id:
@@ -3890,8 +3887,6 @@ tools:
         description: "true returns only the estimate; nothing runs or is spent."
       max_cost_usd:
         description: "Refuse when the estimate's high end is above this."
-      confirm_large_run:
-        description: "true only after the developer said yes in the chat to this large run."
       probes:
         description: "Probe names to read. Default: every registered probe; [] for none."
 

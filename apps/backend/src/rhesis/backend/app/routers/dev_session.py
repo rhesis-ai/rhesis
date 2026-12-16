@@ -243,9 +243,7 @@ def run_agent(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Run a test set on the developer's local agent, tagged local, with repeats. With
-    dry_run, only the cost and time estimate. A run that could cost more than
-    ``LARGE_RUN_USD`` needs confirm_large_run, which the agent sends after the developer's
-    yes."""
+    dry_run, only the cost and time estimate."""
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:

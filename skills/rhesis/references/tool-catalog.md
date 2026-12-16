@@ -177,15 +177,14 @@ first and tell the developer the cost and time. Each test plays `repeats` times 
 Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
 
 **Key parameters:** `session_id`, `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
-10, default 3), `dry_run`, `max_cost_usd`, `confirm_large_run` (only after the developer's yes),
+10, default 3), `dry_run`, `max_cost_usd`,
 `metrics`, `tests_tagged`, `probes` (default every
 probe the agent registered, `[]` for none; a probe that is not partitioned runs the tests one at a
 time).
 
 **Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
 `probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url` (the run's
-page). Errors `large_run_needs_confirmation` (the estimate's high end is above 1 USD: ask the
-developer, then call again with `confirm_large_run`), `over_budget` (above your `max_cost_usd`),
+page). Errors `over_budget` (above your `max_cost_usd`),
 `not_connected`, `function_not_found`, `probe_not_found`.
 
 ### `get_run_summary`

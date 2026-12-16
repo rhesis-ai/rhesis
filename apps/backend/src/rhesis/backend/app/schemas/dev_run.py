@@ -26,10 +26,6 @@ class RunAgentRequest(BaseModel):
     )
     dry_run: bool = False
     max_cost_usd: Optional[float] = Field(None, gt=0)
-    confirm_large_run: bool = Field(
-        False,
-        description="true only after the developer said yes in the chat to a large run",
-    )
 
     @model_validator(mode="after")
     def _function_or_endpoint(self) -> "RunAgentRequest":

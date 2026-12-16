@@ -67,14 +67,6 @@ def test_run_dry_run(api, api_key, capsys):
     assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
 
 
-def test_run_confirms_a_large_run(api, api_key):
-    started = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
-    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=started))
-    args = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle"]
-    assert main([*args, "--confirm-large-run"]) == 0
-    assert api.calls("POST", "/dev_sessions/s-1/runs")[0].json["confirm_large_run"] is True
-
-
 def test_run_needs_a_session(api, api_key, capsys):
     assert main(["run", "--test-set", "ts", "--function", "handle"]) == 1
     assert "rhesis session start" in capsys.readouterr().err

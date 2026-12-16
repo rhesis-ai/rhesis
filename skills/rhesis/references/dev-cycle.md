@@ -4,7 +4,7 @@ Use this path when the developer has an agent's code in the repo and asks you to
 it, or prove a change helped. You read the code, change it and restart it. Rhesis plays the
 users, judges the conversations, records what the agent changed in the world, and tells a real
 improvement from noise. You tell the developer the plan in the chat and start; they read the
-result. Rhesis asks them only before a run that could cost more than 1 USD.
+result, including what each run cost.
 
 Every step names the MCP tool and its `rhesis` command. Both give the same answer, so use the
 command when you have no MCP tools. Add `--json` to a command to get the tool's JSON. A tool
@@ -81,10 +81,7 @@ run summary (the run's page) and in a comparison (the two runs side by side).
    `instance.model_ready` is true.
 8. **Price, then run small.** `run_agent(test_set_id, function, repeats=1, dry_run=true)` or
    `rhesis run --test-set <id> --function <name> --repeats 1 --dry-run`. Tell the developer the
-   cost and minutes, then run without `dry_run` (`rhesis run ... --wait` waits for you). A run
-   whose estimate could pass 1 USD answers `large_run_needs_confirmation`: tell the developer
-   the conversations, cost and time, ask, and end your turn. Only after their yes, call again
-   with `confirm_large_run=true` (`--confirm-large-run`). Never send it on your own.
+   cost and minutes, then run without `dry_run` (`rhesis run ... --wait` waits for you).
 9. **Wait and read.** Poll `get_run_summary(test_run_id)` (`rhesis summary <run_id> --wait`)
    until `status` is not `progress` or `queued`. Tell the developer the `verdict` line, the
    worst checks and the link. A warning `agent_steps_missing` means only the endpoint was
@@ -126,8 +123,6 @@ run summary (the run's page) and in a comparison (the two runs side by side).
 
 ## Stop rules
 
-- Stop and ask on `large_run_needs_confirmation`. Never send `confirm_large_run` without the
-  developer's yes.
 - Stop after a `better` verdict on the checks the developer cares about with no `worse`.
 - After `not_distinguishable`, follow `runs_needed` once. If still not distinguishable, report
   that.

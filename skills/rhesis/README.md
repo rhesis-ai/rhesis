@@ -137,7 +137,7 @@ To test, fix or measure a change to the agent in this repo, follow
 https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md.
 Use the Rhesis MCP tools when they are available; otherwise run the same steps with the
 `rhesis` CLI (`uvx --python 3.12 --from rhesis-sdk@latest rhesis --help`). Tell the developer the plan,
-state the cost before every run, and ask before a run Rhesis says could cost more than 1 USD.
+and state the cost Rhesis estimates for each run.
 ```
 
 ---
@@ -161,8 +161,7 @@ The skill guides the full workflow:
 
 For an agent whose code is in the repo, the skill runs the whole development cycle: it reads the
 code, tells you the checks it plans, runs the agent on your machine, reads the failures, changes
-the code and compares the runs against noise. It asks you only before a run that could cost more
-than 1 USD.
+the code and compares the runs against noise. It tells you what each run costs as it goes.
 
 ```
 "The refund flow sometimes refunds twice. Fix it, and prove it."

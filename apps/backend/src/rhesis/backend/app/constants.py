@@ -236,7 +236,6 @@ class DevRunError(str, Enum):
     """``detail.code`` of the errors ``run_agent`` and ``check_agent`` return."""
 
     OVER_BUDGET = "over_budget"
-    LARGE_RUN_NEEDS_CONFIRMATION = "large_run_needs_confirmation"
     FUNCTION_NOT_FOUND = "function_not_found"
     ENDPOINT_NOT_FOUND = "endpoint_not_found"
     TEST_SET_NOT_FOUND = "test_set_not_found"
@@ -293,8 +292,6 @@ class FailureKind(str, Enum):
 
 #: Most repeats one run may ask for.
 MAX_RUN_REPEATS = 10
-#: run_agent asks the developer before a run whose estimate's high end is above this.
-LARGE_RUN_USD = 1.0
 #: Redis key prefix for the SDK version and code state a connection reported at register.
 AGENT_STATE_KEY_PREFIX = "ws:agent:"
 #: Redis key prefix for the code states the tests of one run reported.

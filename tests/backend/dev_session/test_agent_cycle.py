@@ -115,42 +115,14 @@ class TestRunAgent:
             lambda db, user, shape: estimate_module.Range(low=high / 2, high=high),
         )
 
-    def test_a_large_run_asks_the_developer_first(
+    def test_an_expensive_run_is_not_held_back(
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
-        self._priced(monkeypatch, 1.5)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
-
-        assert response.status_code == status.HTTP_409_CONFLICT, response.text
-        detail = response.json()["detail"]
-        assert detail["code"] == "large_run_needs_confirmation"
-        assert detail["needed_usd"] == 1.5
-        assert "confirm_large_run=true" in detail["fix"]
-
-    def test_a_large_run_starts_once_confirmed(
-        self, authenticated_client, session, agent, test_set, monkeypatch
-    ):
-        self._priced(monkeypatch, 1.5)
-        _connected(monkeypatch)
-        monkeypatch.setattr(
-            start_module,
-            "execute_test_set_on_endpoint",
-            lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
-        )
-        response = _run(
-            authenticated_client, session, test_set_id=test_set["id"], confirm_large_run=True
-        )
-
-        assert response.status_code == status.HTTP_200_OK, response.text
-
-    def test_a_small_run_never_asks(
-        self, authenticated_client, session, agent, test_set, monkeypatch
-    ):
-        self._priced(monkeypatch, 0.9)
+        self._priced(monkeypatch, 50)
         _connected(monkeypatch, served=())
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
-        # Past the cost checks to the connection check.
+        # Only the caller's own max_cost_usd refuses on cost.
         assert response.json()["detail"]["code"] == "not_connected"
 
     def test_not_connected_is_refused(

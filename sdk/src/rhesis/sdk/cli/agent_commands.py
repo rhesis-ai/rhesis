@@ -123,8 +123,6 @@ def cmd_run(args: argparse.Namespace) -> None:
     body.update({"function": args.function} if args.function else {"endpoint_id": args.endpoint})
     if args.max_cost is not None:
         body["max_cost_usd"] = args.max_cost
-    if args.confirm_large_run:
-        body["confirm_large_run"] = True
     if args.tag:
         body["tests_tagged"] = args.tag
     if args.no_probes:
@@ -171,11 +169,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--dry-run", action="store_true", help="only the cost and time estimate")
     p.add_argument("--max-cost", type=float, help="refuse above this many USD")
-    p.add_argument(
-        "--confirm-large-run",
-        action="store_true",
-        help="the developer said yes to a run that could cost more than 1 USD",
-    )
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
     probes.add_argument(

@@ -37,7 +37,7 @@ The answer is kept in `.rhesis/settings.local.json` at the repo root, which is k
 8. Changes the code, restarts the agent, runs again with repeats and compares the two runs.
 9. Reports the verdict with a link to the comparison of the two runs.
 
-Before a run that could cost more than 1 USD, Rhesis refuses until the coding agent has asked you. It tells you the conversations, the cost and the time, and starts the run only after your yes. Smaller runs start without asking.
+Every run comes with an estimate of its conversations, cost and time, and the coding agent tells you what each run cost. Nothing asks you to approve a run.
 
 Agents written in another language are called through a small Python bridge file that `connect_agent` returns. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
 
@@ -70,7 +70,7 @@ Every MCP tool has a `rhesis` command with the same answer (`--json` prints it),
 | Read or change a session | `get_session`, `update_session`, `log_session` | `rhesis session show`, `rhesis session update`, `rhesis session log` |
 | Connect the agent | `connect_agent` | `rhesis connect` |
 | Check the connection | `check_agent` | `rhesis check --function <name>` |
-| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait] [--confirm-large-run]` |
+| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait]` |
 | Read a run | `get_run_summary` | `rhesis summary <run_id>` |
 | Failures by cause | `list_failure_groups` | `rhesis failures <run_id>` |
 | One failing trace | `get_trace_compact` | `rhesis trace <trace_id> --span <span_id>` |

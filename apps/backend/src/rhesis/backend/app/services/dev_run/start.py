@@ -1,8 +1,7 @@
 """``run_agent``: run a session's test set on the developer's local agent (contract 7.1).
 
 The run is tagged local, carries the code the agent reported, and repeats each test inside
-one run. A run that could cost more than ``LARGE_RUN_USD`` starts only once the developer
-said yes.
+one run.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ import anyio
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
-    LARGE_RUN_USD,
     DevRunError,
     DevSessionStatus,
     EntityType,
@@ -201,7 +199,7 @@ def plan_estimate(
 
 
 def _refuse_costly(estimate: RunEstimate, request: RunAgentRequest) -> None:
-    """Over the caller's max_cost_usd, or a large run the developer hasn't said yes to."""
+    """Over the caller's own max_cost_usd."""
     needed = estimate.cost_usd.high
     cap = request.max_cost_usd
     if cap is not None and needed > cap:
@@ -212,18 +210,6 @@ def _refuse_costly(estimate: RunEstimate, request: RunAgentRequest) -> None:
             "Run fewer tests or repeats, or raise max_cost_usd.",
             needed_usd=needed,
         )
-    if needed <= LARGE_RUN_USD or request.confirm_large_run:
-        return
-    raise _problem(
-        409,
-        DevRunError.LARGE_RUN_NEEDS_CONFIRMATION,
-        f"This run plays {estimate.conversations} conversations and could cost up to "
-        f"{needed:.2f} USD, so the developer decides.",
-        f"Tell the developer the conversations, the cost ({estimate.cost_usd.low:.2f} to "
-        f"{needed:.2f} USD) and the time, and ask. Only if they say yes, call run_agent again "
-        "with confirm_large_run=true.",
-        needed_usd=needed,
-    )
 
 
 def _require_served(
