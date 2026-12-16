@@ -10,6 +10,7 @@ SCENARIO_PIDS=()
 scenarios_usage() {
     cat <<EOF
 Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--only <ids>] [--seed] [--run <name>]
+       ./rh scenarios --install
 
   --tier core   Deterministic scenarios only: mock judge, stubs, no real model (default)
   --tier full   Core plus the scenarios that need the stack's real model
@@ -18,9 +19,10 @@ Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--onl
   --seed        Seed the stack first (done automatically when it was never seeded)
   --run <name>  Name of the output folder under tests/scenarios/out (default: <tier>-<time>)
   --from upgrade  Run on the last release's data, upgraded to this checkout (empties the database)
+  --install     Only check a new user's ./rh start on the last release's images
 
 Needs ./rh dev up plus ./rh dev backend, worker and frontend running in this checkout.
---from upgrade needs the backend and worker stopped, since it starts its own.
+--from upgrade needs the backend and worker stopped, since it starts its own. --install needs nothing.
 See tests/scenarios/README.md.
 EOF
 }
@@ -141,6 +143,7 @@ run_scenarios() {
             --seed) seed=true; shift ;;
             --run) run="$2"; shift 2 ;;
             --from) from="$2"; shift 2 ;;
+            --install) install_check; return ;;
             -h|--help) scenarios_usage; return 0 ;;
             *) err "Unknown option: $1"; scenarios_usage; exit 1 ;;
         esac

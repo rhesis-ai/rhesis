@@ -1,6 +1,6 @@
 #!/bin/bash
-# ./rh scenarios --from upgrade: seed the last release on its images, then upgrade it to this
-# checkout.
+# The release scenarios on the last release's images: ./rh scenarios --from upgrade seeds that
+# release and upgrades it to this checkout; ./rh scenarios --install runs a new user's ./rh start.
 
 UPGRADE_DB="rhesis-db"
 UPGRADE_DATA_BROKEN=""
@@ -120,4 +120,25 @@ upgrade_start() {
     # shellcheck disable=SC2034  # run_scenarios reads it
     (cd "$SCRIPT_DIR/apps/backend" && uv run python "$previous_seed" check) \
         || UPGRADE_DATA_BROKEN="Release $version's data did not read back whole after the upgrade"
+}
+
+# A new user's install, as the Quick Start CI runs it: a clean copy of this checkout, ./rh start
+# on the last release's images (a release branch pins images not yet published), ./rh check.
+# Its own compose project and free ports, so it leaves any Quick Start of yours alone.
+install_check() {
+    local version dir="$SCENARIOS_DIR/out/install" rc=0
+    version=$(release_version) || exit 1
+    export RHESIS_VERSION="$version" RHESIS_QUICKSTART_PROJECT="${RHESIS_DEV_PREFIX}-install"
+    head1 "Install check: ./rh start on release $version's images"
+    docker compose -p "$RHESIS_QUICKSTART_PROJECT" down -v >/dev/null 2>&1
+    # shellcheck disable=SC2064  # expanded now: the locals are gone when it fires
+    trap "docker compose -p '$RHESIS_QUICKSTART_PROJECT' down -v >/dev/null 2>&1; rm -rf '$dir'" EXIT
+    rm -rf "$dir" && mkdir -p "$dir"
+    # Tracked and new files as they are on disk, nothing gitignored (no .env files, no state).
+    (cd "$SCRIPT_DIR" && git ls-files -z -co --exclude-standard | tar --null -T - -cf - 2>/dev/null) \
+        | tar -x -C "$dir" || die "Could not copy this checkout"
+    (cd "$dir" && ./rh start </dev/null && ./rh check) || rc=$?
+    [ "$rc" = 0 ] || docker compose -p "$RHESIS_QUICKSTART_PROJECT" logs --tail 40
+    [ "$rc" = 0 ] || die "A new install of release $version on this checkout's config failed" "See the output above"
+    ok "./rh start on release $version's images installs and answers"
 }

@@ -26,6 +26,7 @@ From the checkout you want to test (a worktree from `./rh worktree` has its own 
 ./rh scenarios --only T1,R2         # just these ids (in the chosen tier)
 ./rh scenarios --seed               # seed again first (safe to repeat)
 ./rh scenarios --from upgrade       # start from the last release's data instead (see below)
+./rh scenarios --install            # only check a new user's ./rh start (see below)
 ```
 
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
@@ -45,7 +46,7 @@ port stops the run.
 The real-model scenarios (Penelope conversations, generation, the Architect, the travel agent)
 make a few hundred calls on a small, cheap model.
 
-## Upgrade
+## Upgrade and install
 
 `--from upgrade` checks the migrations on real data. It empties this checkout's database, starts
 the last release (the release tool's last `v*` tag) from its GHCR backend and worker images, and
@@ -57,6 +58,11 @@ scenarios still run and the run fails at the end. `seed.py` adds the rest of the
 tier runs. Stop your own backend and worker first and leave the frontend running. It needs Docker
 Desktop, because the release's containers reach the helpers on `host.docker.internal` and on Linux
 the helpers listen only on 127.0.0.1.
+
+`--install` runs what the Quick Start CI runs. It copies this checkout without its gitignored
+files, runs `./rh start` there on the last release's images and `./rh check`, then removes it all.
+It uses its own compose project and free ports, so your own Quick Start is left alone. It needs no
+dev stack.
 
 ## Output
 

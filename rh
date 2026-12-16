@@ -37,6 +37,9 @@ case "$1" in
     "secrets")
         generate_docker_secrets
         ;;
+    "check")
+        check_all
+        ;;
     "dev")
         case "$2" in
             "init") dev_init ;;
