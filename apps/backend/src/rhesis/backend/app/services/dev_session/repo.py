@@ -32,10 +32,12 @@ def _without_credentials(remote_url: str) -> str:
 
 
 def repo_record(name: str, remote_url: Optional[str]) -> dict:
-    """What a session and its project store about the repository, never with credentials."""
+    """What a session and its project store about the repository, never with credentials.
+    With a remote, the name is the remote's repository name: the checkout's folder may be
+    called anything (``repo``, ``app``, a worktree name)."""
     key = normalise_remote(remote_url)
     return {
-        "name": name,
+        "name": key.rsplit("/", 1)[-1] if key else name,
         "key": key,
         "remote_url": _without_credentials(remote_url.strip()) if key else None,
     }

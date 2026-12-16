@@ -25,5 +25,9 @@ class TestRepoRecord:
         record = repo_record("support-agent", "git@github.com:acme/support-agent.git")
         assert record["remote_url"] == "git@github.com:acme/support-agent.git"
 
+    def test_named_after_the_remote_not_the_folder(self):
+        record = repo_record("repo", "https://github.com/acme/support-agent.git")
+        assert record["name"] == "support-agent"
+
     def test_no_remote(self):
         assert repo_record("agent", None) == {"name": "agent", "key": None, "remote_url": None}
