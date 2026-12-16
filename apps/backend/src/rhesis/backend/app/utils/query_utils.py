@@ -6,6 +6,7 @@ from sqlalchemy import desc, func, inspect, or_
 from sqlalchemy.orm import Query, Session, joinedload, selectinload
 
 # Removed unused imports - legacy tenant functions no longer needed
+from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.utils.odata import apply_odata_filter
 from rhesis.backend.app.utils.query_validation import (
     validate_odata_filter,
@@ -206,16 +207,21 @@ class QueryBuilder:
         Raises:
             ValueError: If organization_id is required but not provided
         """
-        if not has_organization_id(self.model):
-            return self
-
         provided = organization_id and (
             not isinstance(organization_id, str) or organization_id.strip()
         )
+        if self.model is Organization:
+            # An organization is its own tenant: the caller's org is the only row in scope.
+            if provided:
+                self.query = self.query.filter(self.model.id == organization_id)
+            return self
+        if not has_organization_id(self.model):
+            return self
+
         if provided:
             self.query = self.query.filter(self.model.organization_id == organization_id)
             self._organization_id = str(organization_id)
-        elif self.model.__name__ not in ("User", "Organization", "Token"):
+        elif self.model.__name__ not in ("User", "Token"):
             # SECURITY: organization_id must be provided for non-exempt models
             # that have it, to prevent data leakage across organizations.
             raise ValueError(

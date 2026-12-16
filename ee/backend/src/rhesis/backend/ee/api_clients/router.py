@@ -75,6 +75,7 @@ from rhesis.backend.ee.api_clients.schemas import (
     AuthClientCreatedResponse,
     AuthClientResponse,
 )
+from rhesis.backend.ee.api_clients.token_check import forget_client
 from rhesis.backend.ee.sso.rate_limits import SSO_ADMIN_RATE_LIMIT
 
 logger = logging.getLogger(__name__)
@@ -228,6 +229,8 @@ def _create_client(
                 "An API client with that identifier or name already exists in this organization."
             ),
         )
+    # A client recreated under a deleted one's id must not inherit its cached refusal.
+    forget_client(row.organization_id, row.client_id)
 
     return AuthClientResponse.model_validate(row), plaintext_secret, secret_hash
 
@@ -278,6 +281,7 @@ def _rotate_client(db: Session, org_id: str, client_pk: str) -> tuple[AuthClient
     # invalidated, which is the desired behaviour anyway.
     row.token_epoch = datetime.now(timezone.utc) + timedelta(seconds=1)
     db.commit()
+    forget_client(row.organization_id, row.client_id)
     db.refresh(row)
 
     return AuthClientResponse.model_validate(row), plaintext_secret, new_hash
@@ -294,6 +298,7 @@ def _set_client_disabled(
     if changed:
         row.disabled = disabled
         db.commit()
+        forget_client(row.organization_id, row.client_id)
         db.refresh(row)
 
     return AuthClientResponse.model_validate(row), changed
@@ -314,6 +319,7 @@ def _delete_client(db: Session, org_id: str, client_pk: str) -> tuple[str, str]:
     org_for_audit = str(row.organization_id)
     row.soft_delete()
     db.commit()
+    forget_client(org_for_audit, client_id_for_audit)
     return org_for_audit, client_id_for_audit
 
 
@@ -408,10 +414,8 @@ async def rotate_auth_client_secret(
 ):
     """Rotate the secret. Old hash is overwritten immediately (no overlap).
 
-    Also bumps ``token_epoch`` (via the ``iat >= epoch`` check in
-    :func:`verify_jwt_token`) which invalidates every Rhesis JWT
-    issued before the rotation. That is the only coarse-revocation
-    lever in v1; per-token revocation lands later.
+    Also bumps ``token_epoch``, which invalidates every Rhesis JWT
+    issued before the rotation (see ``token_check``).
     """
     user = await _require_org_admin_for(request, org_id)
     response, plaintext_secret, new_hash = await anyio.to_thread.run_sync(

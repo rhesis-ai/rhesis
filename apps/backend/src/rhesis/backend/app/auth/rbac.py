@@ -128,8 +128,8 @@ def rbac_active_for(organization_id: Optional[UUID], db: Session) -> bool:
 
     Single source of truth so callers outside the provider (e.g. token scope
     validation) don't have to re-derive it. Cached (same store/TTL as
-    permission decisions, no explicit bust — no bust hook exists yet for a
-    plan/license change) since this runs on every ``authorize()`` call.
+    permission decisions) since this runs on every ``authorize()`` call;
+    issuing a licence busts it via ``PermissionCache.bust_org_license``.
     """
     from sqlalchemy import text
 

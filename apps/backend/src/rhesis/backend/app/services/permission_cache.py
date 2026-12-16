@@ -224,6 +224,11 @@ class PermissionCache(RedisBackedCache):
 
         self._delete_matching(f"{_KEY_PREFIX}:*:{org}:*", in_org, refine=True)
 
+    def bust_org_license(self, org_id: UUID) -> None:
+        """Drop the org's RBAC flag and every cached decision, after a licence change."""
+        self._delete(f"{_RBAC_ACTIVE_KEY_PREFIX}:{org_id}")
+        self.bust_org(org_id)
+
     def clear_all(self) -> None:
         """Clear every entry in this cache.
 

@@ -25,7 +25,7 @@ from itsdangerous import TimestampSigner
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.auth import session_invalidation
+from rhesis.backend.app.auth import client_token_hook, session_invalidation
 from rhesis.backend.app.auth.constants import AuthProviderType
 from rhesis.backend.app.auth.refresh_token_utils import create_refresh_token
 from rhesis.backend.app.auth.session_utils import SESSION_ISSUED_AT_KEY
@@ -381,8 +381,10 @@ class TestChangePasswordNeedsInteractiveSession:
         assert user.password_hash is None
 
     def test_exchanged_jwt_cannot_set_a_password(
-        self, client: TestClient, test_db: Session, test_org_id: str
+        self, client: TestClient, test_db: Session, test_org_id: str, monkeypatch
     ):
+        # Let the token through authentication, so the interactive-session check decides.
+        monkeypatch.setattr(client_token_hook, "_check", lambda *_: True)
         user = _user(test_db, test_org_id, password=False)
         token = create_session_token(user, azp="test-client", epoch=0, scope="openid")
         assert self._set_password(client, token).status_code == status.HTTP_403_FORBIDDEN

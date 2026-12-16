@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from rhesis.backend.app.auth import client_token_hook
 from rhesis.backend.app.auth.token_utils import RHESIS_TOKEN_AUDIENCE, create_session_token
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
@@ -41,7 +42,8 @@ def test_an_api_key_gets_no_session_token(client, member):
     assert "session_token" not in response.json()
 
 
-def test_an_app_token_gets_no_session_token(client, member):
+def test_an_app_token_gets_no_session_token(client, member, monkeypatch):
+    monkeypatch.setattr(client_token_hook, "_check", lambda *_: True)
     user, _ = member
     app_token = create_session_token(
         user,
@@ -51,4 +53,5 @@ def test_an_app_token_gets_no_session_token(client, member):
         epoch=datetime.now(timezone.utc) - timedelta(seconds=5),
     )
     response = _update_self(client, user, app_token)
+    assert response.status_code == 200, response.text
     assert "session_token" not in response.json()
