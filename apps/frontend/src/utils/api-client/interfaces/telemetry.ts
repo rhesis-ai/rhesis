@@ -200,12 +200,15 @@ export interface TraceListResponse {
  */
 export type TraceSource = 'all' | 'test' | 'operation';
 
-/**
- * Trace type filter enum (single-turn vs multi-turn)
- */
 /** Trace types the telemetry API filters by: one exchange or a conversation. */
 export const TRACE_TYPES = ['Single-Turn', 'Multi-Turn'] as const;
 export type TraceType = 'all' | (typeof TRACE_TYPES)[number];
+
+/** What the app calls each trace type. The API values read like the removed test types. */
+export const TRACE_TYPE_LABELS: Record<(typeof TRACE_TYPES)[number], string> = {
+  'Single-Turn': 'One turn',
+  'Multi-Turn': 'Conversation',
+};
 
 /**
  * Evaluation status for trace metrics (Pass/Fail/Error, or Skipped)
@@ -314,7 +317,7 @@ export interface SpanFilterParams {
   test_run_id?: string;
   test_result_id?: string;
   test_id?: string;
-  trace_type?: TraceType;
+  trace_type?: TraceType; // Filter by trace type (all/Single-Turn/Multi-Turn)
   trace_source?: TraceSource;
   model?: string[];
   provider?: string[];

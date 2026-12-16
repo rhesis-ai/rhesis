@@ -66,11 +66,27 @@ function renderDrawer(
   return { onApply };
 }
 
-describe('TraceFilterDrawer conversation filter', () => {
+describe('TraceFilterDrawer trace type filter', () => {
+  it('names the types by turns, not by the removed test types', async () => {
+    renderDrawer();
+
+    expect(
+      await screen.findByRole('button', { name: 'One turn' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Single-Turn' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Multi-Turn' })
+    ).not.toBeInTheDocument();
+  });
+
   it('applies the picked turn type', async () => {
     const { onApply } = renderDrawer();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Multi-Turn' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Conversation' })
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(onApply).toHaveBeenCalledWith(
@@ -83,7 +99,9 @@ describe('TraceFilterDrawer conversation filter', () => {
       filters: { ...EMPTY_TRACE_DRAWER_FILTERS, traceType: 'Multi-Turn' },
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Multi-Turn' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Conversation' })
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(onApply.mock.calls[0][0].traceType).toBeUndefined();
@@ -93,9 +111,9 @@ describe('TraceFilterDrawer conversation filter', () => {
     renderDrawer({ fixedTestRunId: 'run-1' });
 
     expect(await screen.findByText('Evaluation')).toBeInTheDocument();
-    expect(screen.queryByText('Conversation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Trace type')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Single-Turn' })
+      screen.queryByRole('button', { name: 'One turn' })
     ).not.toBeInTheDocument();
   });
 });
