@@ -18,6 +18,8 @@ const GRID_TO_API_SORT_FIELD: Record<string, string> = {
   models: 'model',
   'test_configuration.endpoint.name': 'endpoint.name',
   'test_configuration.test_set.name': 'test_set.name',
+  // The jobs grid shows the starter's display name, a property; sort by their name.
+  user_display_name: 'user.name',
 };
 
 export function gridSortToApiParams(sortModel: GridSortModel): {
