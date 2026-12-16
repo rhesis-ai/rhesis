@@ -14,11 +14,11 @@ from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
 # Insert order differs from every sorted order, so a passing sort is not insert order.
-# (endpoint, test set, run status, test set type, executor)
+# (endpoint, test set, run status, test set type, executor, total tests)
 RUNS = [
-    ("bravo", "yankee", "Queued", "Multi-Turn", "Quinn"),
-    ("alpha", "zulu", "Completed", "Single-Turn", "Morgan"),
-    ("charlie", "xray", "Failed", "Agentic", "Avery"),
+    ("bravo", "yankee", "Queued", "Multi-Turn", "Quinn", 20),
+    ("alpha", "zulu", "Completed", "Single-Turn", "Morgan", 5),
+    ("charlie", "xray", "Failed", "Agentic", "Avery", 12),
 ]
 
 
@@ -32,7 +32,7 @@ def _make_runs(db: Session, org, user) -> None:
     db.flush()
     scope_to_project(db, project.id)
 
-    for endpoint_name, test_set_name, status_name, set_type, executor in RUNS:
+    for endpoint_name, test_set_name, status_name, set_type, executor, total_tests in RUNS:
         runner = models.User(
             email=f"{executor.lower()}@relationship-sort.com", name=executor, organization_id=org.id
         )
@@ -70,6 +70,7 @@ def _make_runs(db: Session, org, user) -> None:
         db.add(
             models.TestRun(
                 name=f"run-{endpoint_name}",
+                attributes={"total_tests": total_tests},
                 user_id=runner.id,
                 organization_id=org.id,
                 status_id=status.id,
@@ -92,6 +93,8 @@ def _run_names(response) -> list[str]:
         ("status", ["run-alpha", "run-charlie", "run-bravo"]),
         ("test_set_type", ["run-charlie", "run-bravo", "run-alpha"]),
         ("user.name", ["run-charlie", "run-alpha", "run-bravo"]),
+        # Kept in the run's attributes, not a column.
+        ("total_tests", ["run-alpha", "run-charlie", "run-bravo"]),
     ],
 )
 def test_test_runs_sort_by_related_name(client: TestClient, test_db: Session, sort_by, ascending):
@@ -117,6 +120,14 @@ def test_test_runs_sort_by_related_name(client: TestClient, test_db: Session, so
         headers=_auth(token),
     )
     assert _run_names(second_page) == [ascending[1]]
+
+
+def test_sorting_by_a_relationship_itself_is_refused(client: TestClient, test_db: Session):
+    org, user, token = create_test_organization_and_user(
+        test_db, "Bare Relationship Org", "owner@bare-relationship.com", "Owner"
+    )
+    response = client.get("/test_sets/", params={"sort_by": "test_set_type"}, headers=_auth(token))
+    assert response.status_code == 400, response.text
 
 
 def test_tests_sort_by_topic_name(client: TestClient, test_db: Session):

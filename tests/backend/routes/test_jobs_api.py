@@ -104,6 +104,18 @@ class TestListJobs:
         assert body[0]["is_terminal"] is True
         assert body[0]["cancellable"] is False
 
+    @pytest.mark.parametrize("sort_by", ["user.name", "status"])
+    def test_sorts_by_starter_and_status(self, client: TestClient, test_db: Session, sort_by):
+        org, user, token = create_test_organization_and_user(
+            test_db, "Jobs API Org Sort", "sort@jobs-api.com", "Sort User"
+        )
+        _make_job(test_db, org, user)
+
+        response = client.get("/jobs/", params={"sort_by": sort_by}, headers=_auth(token))
+
+        assert response.status_code == 200, response.text
+        assert len(response.json()) == 1
+
 
 class TestJobDetail:
     def test_returns_the_job(self, client: TestClient, test_db: Session):
@@ -207,12 +219,8 @@ class TestCancelJob:
         assert response.status_code == 200
         assert response.json()["status"] == JobStatus.CANCELLING.value
 
-    @pytest.mark.parametrize(
-        "status", [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED]
-    )
-    def test_terminal_job_cannot_be_cancelled(
-        self, client: TestClient, test_db: Session, status
-    ):
+    @pytest.mark.parametrize("status", [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED])
+    def test_terminal_job_cannot_be_cancelled(self, client: TestClient, test_db: Session, status):
         org, user, token = create_test_organization_and_user(
             test_db,
             f"Jobs API Org Term {status.value}",
