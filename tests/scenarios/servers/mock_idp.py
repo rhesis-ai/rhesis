@@ -26,7 +26,8 @@ from pydantic import BaseModel
 PORT = int(os.environ["IDP_PORT"])
 ISSUER = f"http://localhost:{PORT}"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-KID = "scenarios"
+# A new key per start needs a new kid, so a backend that cached the last one fetches again.
+KID = f"scenarios-{secrets.token_hex(4)}"
 
 app = FastAPI()
 next_login: dict = {}
