@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
-from sqlalchemy import String, cast, distinct, exists, func, or_, select
+from sqlalchemy import String, cast, distinct, exists, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -446,6 +446,27 @@ def annotated_tests_count_expr(test_run_id_column):
         )
         .correlate_except(models.Annotation, models.TestResult)
         .scalar_subquery()
+    )
+
+
+def annotated_tests_per_batch(member, batch_key):
+    """``annotated_tests_count_expr`` summed over each batch's runs, one row per batch.
+
+    *member* is the alias of TestRun the caller scopes; *batch_key* its batch id. Counted
+    as distinct (run, test) pairs, so a test annotated in two runs counts twice, as it
+    does when the runs' own counts are added up.
+    """
+    return (
+        select(
+            batch_key.label("batch_id"),
+            func.count(
+                distinct(tuple_(models.TestResult.test_run_id, models.TestResult.test_id))
+            ).label("value"),
+        )
+        .select_from(member)
+        .join(models.TestResult, models.TestResult.test_run_id == member.id)
+        .join(models.Annotation, _ON_TEST_RESULT)
+        .where(models.TestResult.deleted_at.is_(None))
     )
 
 

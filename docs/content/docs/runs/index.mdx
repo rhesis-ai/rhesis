@@ -28,10 +28,13 @@ Open the filter drawer and set **Annotations** to **With** or **Without** to
 include only runs that have annotations or only runs that do not.
 
 Runs that started together as a [batch](/docs/runs/starting#the-batch-page) take one row,
-marked with the batch icon and the number of runs. The row shows the batch's name, its status, and
-its tests, pass rate, tokens and cost summed over every run. Clicking it opens the batch page. A
-search or filter lists a batch when any of its runs matches, and also matches the batch's name and
-the set tag it ran.
+marked with the number of runs. The row shows the batch's name and status, and its test sets and
+experiments, each as the first one and a count of the rest (hover for all of them). Tests, pass
+rate, tokens, cost, annotations, comments and tasks are summed over every run, and the row lists
+each run's tags once. Sorting by name, tests, usage or activity orders a batch by its totals.
+Clicking the row opens the batch page, and its edit action renames the batch. A search or filter
+lists a batch when any of its runs matches, and also matches the batch's name and the set tag it
+ran. Set **Run Type** in the filter drawer to **Batches** to list only batches.
 
 A [re-score](/docs/runs/re-scoring) has a replay mark beside its name. Hover it to read "Re-score of"
 and what it judged again; for a re-score of a test run, the mark links to that run.

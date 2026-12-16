@@ -23,12 +23,31 @@ from rhesis.backend.app.schemas.endpoint import (
     AutoConfigureRequest,
     AutoConfigureResult,
 )
+from rhesis.backend.app.services.invokers.templating.response_mapper import ResponseMapper
 from rhesis.backend.app.utils.ssrf_http_client import SSRFError, guarded_async_client
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).parent.parent.parent / "templates"
+
+
+def _check_output_mapping(result: AutoConfigureResult) -> None:
+    """Downgrade a result whose output mapping finds nothing in the probe's own answer."""
+    output_mapping = (result.response_mapping or {}).get("output")
+    answer = result.probe_response
+    if not output_mapping or not isinstance(answer, dict):
+        return
+    output = ResponseMapper().map_response(answer, {"output": output_mapping})["output"]
+    if output not in (None, ""):
+        return
+    result.confidence = min(result.confidence, 0.5)
+    if result.status == "success":
+        result.status = "partial"
+    result.warnings.append(
+        f"The output mapping {output_mapping!r} found nothing in the endpoint's response "
+        f"(fields: {', '.join(sorted(answer)) or 'none'})."
+    )
 
 
 @dataclass
@@ -282,6 +301,7 @@ class AutoConfigureService:
                 result.probe_success = True
                 result.probe_error = None
                 logger.info("Probe succeeded on attempt %d", result.probe_attempts)
+                _check_output_mapping(result)
                 return result
 
             result.probe_error = probe.error

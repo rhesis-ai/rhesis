@@ -107,10 +107,9 @@ class AuthClient(Base):
       to express in pure SQL. Switching to a JSON column would force
       Python-side validation and lose the at-rest invariant.
     - ``token_epoch`` is the lever for **coarse revocation**. Bumping
-      it invalidates every Rhesis JWT issued before that instant
-      because :func:`verify_jwt_token` enforces ``iat >= epoch``. No
-      DB lookup is needed at verify time; the comparison is against
-      the integer ``epoch`` claim embedded in the JWT.
+      it invalidates every Rhesis JWT issued before that instant:
+      :mod:`~rhesis.backend.ee.api_clients.token_check` compares each
+      token's ``iat`` with the client's current epoch.
     - ``disabled`` is a soft-disable flag separate from the soft-delete
       ``deleted_at`` inherited from :class:`Base`. Soft-disable lets
       an admin pause an integration without losing audit history;

@@ -38,6 +38,8 @@ type TestRunsQueryParams = Partial<PaginationParams> & {
   select?: string[];
   /** One row per batch of runs, carrying `batch`; see `TestRunDetail.batch`. */
   group_batches?: boolean;
+  /** Only runs started as part of a batch (true), or on their own (false). */
+  in_batch?: boolean;
 };
 
 const DEFAULT_PAGINATION: PaginationParams = {
@@ -58,6 +60,7 @@ export class TestRunsClient extends BaseApiClient {
       trigger,
       select,
       group_batches,
+      in_batch,
       ...paginationParams
     } = params;
 
@@ -69,6 +72,7 @@ export class TestRunsClient extends BaseApiClient {
       has_annotations?: boolean;
       trigger?: ScheduleTrigger;
       group_batches?: boolean;
+      in_batch?: boolean;
     } = {
       ...DEFAULT_PAGINATION,
       ...paginationParams,
@@ -92,6 +96,10 @@ export class TestRunsClient extends BaseApiClient {
 
     if (group_batches) {
       fetchParams.group_batches = true;
+    }
+
+    if (in_batch !== undefined) {
+      fetchParams.in_batch = in_batch;
     }
 
     if (select?.length) {

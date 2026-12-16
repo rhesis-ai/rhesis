@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -381,6 +383,7 @@ def _batch_of(
     minutes_ago=0,
     batch_name=None,
     set_tag=None,
+    total_tests=0,
 ):
     """Real test run rows for one batch over the named sets.
 
@@ -406,6 +409,7 @@ def _batch_of(
                 "batch_id": batch_id,
                 "batch_size": len(names),
                 "batch_index": index,
+                "total_tests": total_tests,
                 **extra,
             },
         )
@@ -457,7 +461,7 @@ def test_routes_read_batches(authenticated_client):
 # --- one row per batch in the runs list ---------------------------------------------------------
 
 
-def _single_run(test_db, org_sets, db_user, db_status, db_endpoint, name):
+def _single_run(test_db, org_sets, db_user, db_status, db_endpoint, name, total_tests=1):
     from rhesis.backend.app import models as m
 
     test_db.add(
@@ -468,7 +472,7 @@ def _single_run(test_db, org_sets, db_user, db_status, db_endpoint, name):
             status_id=db_status.id,
             endpoint_id=db_endpoint.id,
             test_set_id=org_sets["gamma"].id,
-            attributes={"total_tests": 1},
+            attributes={"total_tests": total_tests},
         )
     )
     test_db.flush()
@@ -497,7 +501,8 @@ def test_a_batch_is_one_row_in_the_runs_list(
     # The first run stands in for the batch.
     assert batch_row["name"] == f"{batch_id[:6]}-alpha"
     assert set(batch_row["stats"]) >= {"total", "passed", "failed", "errors"}
-    assert all(action.endswith(":read") for action in batch_row["permitted_actions"])
+    # Update stays, for renaming the batch; delete would remove only the first run.
+    assert not any(a.endswith(":delete") for a in batch_row["permitted_actions"])
     single = next(row for row in rows if not row.get("batch"))
     assert single["name"] == "lone-run"
 
@@ -609,3 +614,304 @@ def test_a_batch_whose_first_run_is_deleted_is_led_by_the_next(
     for rows in (unfiltered, searched):
         assert [row["name"] for row in rows] == [f"{batch_id[:6]}-beta"]
         assert rows[0]["batch"]["run_count"] == 1
+
+
+def _runs_of(test_db, batch_id):
+    from rhesis.backend.app import models as m
+
+    return (
+        test_db.query(m.TestRun)
+        .filter(m.TestRun.attributes["batch_id"].astext == batch_id)
+        .order_by(m.TestRun.name)
+        .all()
+    )
+
+
+def _run_named(test_db, name):
+    from rhesis.backend.app import models as m
+
+    return test_db.query(m.TestRun).filter(m.TestRun.name == name).one()
+
+
+def _comment_on(test_db, run, db_user):
+    from rhesis.backend.app import models as m
+
+    test_db.add(
+        m.Comment(
+            content="looked at it",
+            entity_id=run.id,
+            entity_type="TestRun",
+            organization_id=db_user.organization_id,
+            user_id=db_user.id,
+        )
+    )
+
+
+def _label(test_db, run, tag_name, db_user):
+    tag = test_db.query(Tag).filter(Tag.name == tag_name).first()
+    if tag is None:
+        tag = Tag(name=tag_name, organization_id=db_user.organization_id, user_id=db_user.id)
+        test_db.add(tag)
+        test_db.flush()
+    test_db.add(
+        TaggedItem(
+            tag_id=tag.id,
+            entity_id=run.id,
+            entity_type="TestRun",
+            organization_id=db_user.organization_id,
+            user_id=db_user.id,
+        )
+    )
+
+
+def test_a_batch_row_sums_its_runs_activity_and_merges_their_labels(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    first, second = _runs_of(test_db, batch_id)
+    _comment_on(test_db, first, db_user)
+    _comment_on(test_db, second, db_user)
+    _comment_on(test_db, second, db_user)
+    # A batch's labels go on every run, so they show once.
+    for run in (first, second):
+        _label(test_db, run, "release", db_user)
+    _label(test_db, second, "flaky", db_user)
+    test_db.commit()
+
+    rows, _ = _grouped(authenticated_client)
+
+    row = rows[0]
+    assert row["counts"]["comments"] == 3
+    assert row["counts"]["tasks"] == 0
+    assert sorted(tag["name"] for tag in row["tags"]) == ["flaky", "release"]
+
+
+def test_a_batch_row_names_each_set_and_the_experiments_it_ran(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    for run in _runs_of(test_db, batch_id):
+        run.run_config = {
+            **(run.run_config or {}),
+            "parameter_experiment_name": "prompt-v2",
+            "parameter_version": "abc123",
+        }
+    test_db.commit()
+    experiment_id = _attach_experiment(test_db, batch_id, db_user, db_endpoint)
+
+    rows, _ = _grouped(authenticated_client)
+
+    batch = rows[0]["batch"]
+    assert [s["name"] for s in batch["test_sets"]] == ["alpha", "beta"]
+    assert batch["experiments"] == [
+        {"experiment_id": experiment_id, "name": "prompt-v2", "version": "abc123"}
+    ]
+
+
+def _attach_experiment(test_db, batch_id, db_user, db_endpoint):
+    from rhesis.backend.app import models as m
+
+    experiment = m.Experiment(
+        name="prompt-v2",
+        organization_id=db_user.organization_id,
+        project_id=db_endpoint.project_id,
+        owner_user_id=db_user.id,
+    )
+    test_db.add(experiment)
+    test_db.flush()
+    for run in _runs_of(test_db, batch_id):
+        run.experiment_id = experiment.id
+    test_db.commit()
+    return str(experiment.id)
+
+
+def test_the_list_can_show_only_batches_or_only_single_runs(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "lone-run")
+    test_db.commit()
+
+    batches, batch_total = _grouped(authenticated_client, in_batch="true")
+    singles, single_total = _grouped(authenticated_client, in_batch="false")
+
+    assert batch_total == 1
+    assert [row["batch"]["batch_id"] for row in batches] == [batch_id]
+    assert single_total == 1
+    assert [row["name"] for row in singles] == ["lone-run"]
+
+    # Without grouping, the filter still keeps only the runs of a batch.
+    response = authenticated_client.get("/test_runs/", params={"in_batch": "true"})
+    assert response.status_code == 200, response.text
+    assert sorted(row["name"] for row in response.json()) == [
+        r.name for r in _runs_of(test_db, batch_id)
+    ]
+    assert int(response.headers["X-Total-Count"]) == 2
+
+
+def _sorted_names(client, sort_by, sort_order="desc"):
+    rows, _ = _grouped(client, sort_by=sort_by, sort_order=sort_order)
+    return [row["batch"]["name"] if row.get("batch") else row["name"] for row in rows]
+
+
+def test_a_batch_row_sorts_by_its_total_tests_not_its_first_runs(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    # 3 + 3 for the batch: more than the single run, though each of its runs has less.
+    _batch_of(
+        test_db,
+        org_sets,
+        db_user,
+        db_status,
+        db_endpoint,
+        "alpha",
+        "beta",
+        batch_name="batch",
+        total_tests=3,
+    )
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "single", total_tests=5)
+    test_db.commit()
+
+    assert _sorted_names(authenticated_client, "total_tests") == ["batch", "single"]
+    assert _sorted_names(authenticated_client, "total_tests", "asc") == ["single", "batch"]
+
+
+def test_a_batch_row_sorts_by_its_comments_and_labels(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", batch_name="batch"
+    )
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "single")
+    single = _run_named(test_db, "single")
+    first, second = _runs_of(test_db, batch_id)
+    # The single run has more than the batch's first run, less than the whole batch.
+    _comment_on(test_db, single, db_user)
+    _comment_on(test_db, single, db_user)
+    _comment_on(test_db, first, db_user)
+    for _ in range(3):
+        _comment_on(test_db, second, db_user)
+    _label(test_db, single, "a", db_user)
+    _label(test_db, first, "b", db_user)
+    _label(test_db, second, "c", db_user)
+    _label(test_db, second, "b", db_user)
+    test_db.commit()
+
+    assert _sorted_names(authenticated_client, "comments_count") == ["batch", "single"]
+    # b and c: the label on both runs counts once.
+    assert _sorted_names(authenticated_client, "tags_count") == ["batch", "single"]
+
+
+def test_a_batch_row_sorts_by_what_its_runs_spent(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    from rhesis.backend.app import models as m
+
+    batch_id = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", batch_name="batch"
+    )
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "single")
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "untraced")
+    first, second = _runs_of(test_db, batch_id)
+    spend_by_run = {_run_named(test_db, "single").id: 3.0, first.id: 1.0, second.id: 4.0}
+    for run_id, cost in spend_by_run.items():
+        test_db.add(
+            m.TraceUsage(
+                organization_id=db_user.organization_id,
+                project_id=db_endpoint.project_id,
+                trace_id=uuid.uuid4().hex,
+                test_run_id=run_id,
+                total_tokens=int(cost * 100),
+                total_cost_usd=cost,
+                models=[["gpt-4o" if run_id == second.id else "claude", "openai"]],
+            )
+        )
+    test_db.commit()
+
+    assert _sorted_names(authenticated_client, "total_cost_usd") == ["batch", "single", "untraced"]
+    assert _sorted_names(authenticated_client, "total_tokens", "asc") == [
+        "single",
+        "batch",
+        "untraced",
+    ]
+
+
+def test_a_batch_row_sorts_by_its_name(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", batch_name="middle"
+    )
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "aardvark")
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "zebra")
+    test_db.commit()
+
+    assert _sorted_names(authenticated_client, "name", "asc") == ["aardvark", "middle", "zebra"]
+    # The direction is read case-insensitively, as the generic sort reads it.
+    assert _sorted_names(authenticated_client, "name", "DESC") == ["zebra", "middle", "aardvark"]
+
+
+# What a runs-list page reads; auth and savepoints vary with what the worker has cached.
+_LIST_TABLES = re.compile(
+    r"\b(test_run|test_set|comment|task|tagged_item|tag"
+    r"|annotation|test_result|trace_usage)\b"
+)
+# A longer IN list is the same statement, not another one.
+_IN_LIST = re.compile(r"IN \((?:__\[POSTCOMPILE_\w+\]|%\(\w+\)s(?:::\w+)?(?:, )?)+\)")
+_PARAM = re.compile(r"%\(\w+\)s")
+
+
+def _statements_for_a_page(client):
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    statements = []
+
+    def record(conn, cursor, statement, *args):
+        if _LIST_TABLES.search(statement):
+            statements.append(_PARAM.sub("?", _IN_LIST.sub("IN (?)", statement)))
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        _grouped(client)
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+    return Counter(statements)
+
+
+def test_more_batches_on_a_page_cost_no_more_queries(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    """Each batch row's sets, counts and labels come from the page's queries,
+    not from a lazy load per run."""
+
+    def add_batches(count, offset):
+        for index in range(count):
+            batch_id = _batch_of(
+                test_db,
+                org_sets,
+                db_user,
+                db_status,
+                db_endpoint,
+                "alpha",
+                "beta",
+                minutes_ago=offset + index + 1,
+            )
+            for run in _runs_of(test_db, batch_id):
+                _comment_on(test_db, run, db_user)
+                _label(test_db, run, f"label-{offset + index}", db_user)
+        test_db.commit()
+
+    def measure():
+        # The client shares this session: rows already in it would hide a lazy load.
+        test_db.expire_all()
+        return _statements_for_a_page(authenticated_client)
+
+    add_batches(2, 0)
+    few = measure()
+    add_batches(4, 10)
+    many = measure()
+
+    assert sum(few.values()) > 0
+    extra = many - few
+    assert not extra, "\n\n".join(f"{n}x {sql[:400]}" for sql, n in extra.items())

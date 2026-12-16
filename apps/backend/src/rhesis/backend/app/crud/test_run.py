@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import Integer, String, bindparam, cast, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import AISpanAttributes, MetricResultLevel
@@ -247,6 +247,22 @@ def _test_run_experiment_filter(
     return _filter
 
 
+def in_batch_filter(in_batch: bool | None):
+    """Only runs started as part of a batch, or only runs started on their own."""
+
+    def _filter(q):
+        if in_batch is None:
+            return q
+        return q.filter(_batch_key().isnot(None) if in_batch else _batch_key().is_(None))
+
+    return _filter
+
+
+def _list_rows(selection, endpoint_id, in_batch, grouping):
+    """The list's own filters, applied in order, with batch grouping last."""
+    return lambda q: grouping(in_batch_filter(in_batch)(endpoint_filter(endpoint_id)(selection(q))))
+
+
 def _narrows_list(*filters) -> bool:
     return any(f not in (None, "") for f in filters)
 
@@ -333,6 +349,10 @@ def batch_rows_filter(
     return _filter
 
 
+# Stored in each run's attributes rather than as a column.
+TOTAL_TESTS_SORT_FIELD = "total_tests"
+
+
 def get_test_runs(
     db: Session,
     skip: int = 0,
@@ -349,7 +369,10 @@ def get_test_runs(
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
     group_batches: bool = False,
+    in_batch: bool | None = None,
 ) -> List[models.TestRun]:
+    from rhesis.backend.app.crud.test_run_batch_sort import BATCH_SORT_FIELDS, apply_batch_sort
+
     selection = _test_run_experiment_filter(
         db, experiment_id, parameter_version, has_experiment, has_annotations, trigger
     )
@@ -365,8 +388,28 @@ def get_test_runs(
             has_annotations,
             trigger,
             endpoint_id,
+            in_batch,
         ),
     )
+
+    rows = _list_rows(selection, endpoint_id, in_batch, grouping)
+    extra_filter = rows
+    if group_batches and sort_by in BATCH_SORT_FIELDS:
+        # A batch row sorts by its batch's figure, which the generic sort can't see.
+        batch_sort_by, sort_by = sort_by, None
+
+        def extra_filter(q):
+            return apply_batch_sort(rows(q), batch_sort_by, sort_order, organization_id)
+
+    elif sort_by == TOTAL_TESTS_SORT_FIELD:
+        # Kept in attributes, which the generic sort can't read.
+        total = cast(models.TestRun.attributes[TOTAL_TESTS_SORT_FIELD].astext, Integer)
+        order = total.desc() if sort_order.lower() == "desc" else total.asc()
+        sort_by = None
+
+        def extra_filter(q):
+            return rows(q).order_by(order.nullslast(), models.TestRun.id)
+
     return get_items_detail(
         db,
         models.TestRun,
@@ -378,7 +421,7 @@ def get_test_runs(
         related_fields=_TEST_RUN_RELATED_FIELDS,
         organization_id=organization_id,
         user_id=user_id,
-        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
+        extra_filter=extra_filter,
         hydrate_filter=_defer_endpoint_last_token,
     )
 
@@ -393,6 +436,7 @@ def count_test_runs(
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
     group_batches: bool = False,
+    in_batch: bool | None = None,
 ) -> int:
     """The list total with the filters ``with_count_header`` can't see."""
     selection = _test_run_experiment_filter(
@@ -403,7 +447,7 @@ def count_test_runs(
         organization_id,
         group_batches,
         filtered=_narrows_list(
-            filter, None, None, has_experiment, has_annotations, trigger, endpoint_id
+            filter, None, None, has_experiment, has_annotations, trigger, endpoint_id, in_batch
         ),
     )
     return count_items(
@@ -412,7 +456,7 @@ def count_test_runs(
         filter,
         organization_id,
         user_id,
-        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
+        extra_filter=_list_rows(selection, endpoint_id, in_batch, grouping),
     )
 
 
@@ -970,7 +1014,7 @@ def _attach_models_per_run(
 _BATCH_KEYS = frozenset({"batch_id", "batch_index"})
 
 
-def _batch_key(key: str = "batch_id"):
+def _batch_key(key: str = "batch_id", run=models.TestRun):
     """``attributes->>'batch_id'`` (or another batch key) with the key written inline.
 
     A bound key is a parameter in a generic plan, which can't match the partial index on
@@ -980,7 +1024,7 @@ def _batch_key(key: str = "batch_id"):
     # Written into the SQL, so only known keys.
     if key not in _BATCH_KEYS:
         raise ValueError(f"Not a batch key: {key!r}")
-    return models.TestRun.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
+    return run.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
 
 
 def list_batch_ids(
@@ -1086,6 +1130,7 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
             joinedload(models.TestRun.status),
             joinedload(models.TestRun.test_set).load_only(models.TestSet.id, models.TestSet.name),
             joinedload(models.TestRun.endpoint).load_only(models.Endpoint.id, models.Endpoint.name),
+            selectinload(models.TestRun._tags_relationship).joinedload(models.TaggedItem.tag),
         )
         .filter(_batch_key().in_(list(batch_ids)), models.TestRun.deleted_at.is_(None))
         .order_by(

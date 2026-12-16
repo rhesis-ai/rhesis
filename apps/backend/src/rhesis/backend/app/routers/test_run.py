@@ -192,10 +192,12 @@ def read_test_runs(
         "created_at",
         description=(
             "Field to sort by. Any TestRun column, the comments_count/tasks_count/"
-            "tags_count activity counts, endpoint.name, test_set.name, or one of "
+            "tags_count/annotated_tests_count activity counts, endpoint.name, "
+            "test_set.name, status, user.name, total_tests, or one of "
             "the usage totals aggregated from the run's traces: total_tokens, "
             "total_input_tokens, total_output_tokens, total_cost_usd, "
-            "total_input_cost_usd, total_output_cost_usd, model."
+            "total_input_cost_usd, total_output_cost_usd, model. With group_batches, "
+            "batch rows sort by their batch's figure."
         ),
     ),
     sort_order: str = "desc",
@@ -220,6 +222,11 @@ def read_test_runs(
         None, description="Only runs a schedule started, or only runs a person started"
     ),
     endpoint_id: UUID | None = Query(None, description="Only runs against this endpoint"),
+    in_batch: bool | None = Query(
+        None,
+        description="true = only runs started as part of a batch, false = only runs started "
+        "on their own, omit = all runs",
+    ),
     group_batches: bool = Query(
         False,
         description="One row per batch of runs, standing in for all of them and carrying a "
@@ -245,9 +252,10 @@ def read_test_runs(
         trigger=trigger,
         endpoint_id=endpoint_id,
         group_batches=group_batches,
+        in_batch=in_batch,
     )
     if group_batches or any(
-        f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id)
+        f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id, in_batch)
     ):
         # with_count_header can't see these filters, so the total is counted again with them.
         organization_id, user_id = tenant_context
@@ -262,6 +270,7 @@ def read_test_runs(
                 trigger=trigger,
                 endpoint_id=endpoint_id,
                 group_batches=group_batches,
+                in_batch=in_batch,
             )
         )
 

@@ -189,6 +189,37 @@ class TestProbe:
             assert result.probe_response is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body,expected_status",
+        [
+            ({"reply": "Hi"}, "partial"),
+            ({"choices": [{"message": {"content": "Hi"}}]}, "success"),
+        ],
+    )
+    async def test_probe_checks_output_mapping_against_the_answer(
+        self, service, sample_result, body, expected_status
+    ):
+        from rhesis.backend.app.services.endpoint.auto_configure import ProbeOutcome
+
+        with patch.object(
+            service,
+            "_probe_endpoint",
+            new_callable=AsyncMock,
+            return_value=ProbeOutcome(True, body, 200, None),
+        ):
+            request = AutoConfigureRequest(input_text="code", url="https://api.example.com")
+            result = await service._probe_with_retries(sample_result, request)
+
+        assert result.probe_success is True
+        assert result.status == expected_status
+        if expected_status == "partial":
+            assert result.confidence <= 0.5
+            assert "reply" in result.warnings[-1]
+        else:
+            assert result.confidence == 0.9
+            assert result.warnings == []
+
+    @pytest.mark.asyncio
     async def test_probe_failure_then_correction(self, service, mock_llm, sample_result):
         """Failed probe triggers LLM correction; second probe succeeds."""
         from rhesis.backend.app.services.endpoint.auto_configure import (

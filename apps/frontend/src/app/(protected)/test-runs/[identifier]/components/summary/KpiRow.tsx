@@ -16,7 +16,7 @@ import {
 } from './verdict-timeline';
 import { describeStrip } from './verdict-strip-render';
 import { STRIP_HEIGHTS } from './summary-tokens';
-import { useTestRunUsage } from '../../hooks/useTestRunUsage';
+import { useTestRunUsageQueryState } from '../../hooks/useTestRunUsage';
 import { hasTracedUsage } from '@/utils/trace-utils';
 import type {
   VerdictMatrix,
@@ -41,7 +41,12 @@ export default function KpiRow({
   onViewFailures,
 }: KpiRowProps) {
   const { kpis } = matrix;
-  const usage = useTestRunUsage(testRun.id, isRunning);
+  const { usage, isSuccess: usageLoaded } = useTestRunUsageQueryState(
+    testRun.id,
+    isRunning
+  );
+  const isRescore = Boolean(testRun.run_config?.rescore);
+  const referenceTestRunId = testRun.rescore_source?.id;
 
   const durationDisplay = useMemo(() => {
     if (isRunning) return undefined;
@@ -191,14 +196,16 @@ export default function KpiRow({
           />
         </Grid>
 
-        {/* Held back until the numbers arrive rather than shown as zeros, the
-            same way the rollup tiles on the Traces page behave, and held back
-            entirely for a run that traced nothing. */}
-        {usage && hasTracedUsage(usage) && (
+        {/* Cost is shown once usage is available, or after a successful
+            usage response confirms that a rescore made no endpoint calls. */}
+        {(usage && hasTracedUsage(usage)) || (isRescore && usageLoaded) ? (
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <CostCard usage={usage} />
+            <CostCard
+              usage={usage}
+              referenceTestRunId={isRescore ? referenceTestRunId : undefined}
+            />
           </Grid>
-        )}
+        ) : null}
       </Grid>
     </Box>
   );

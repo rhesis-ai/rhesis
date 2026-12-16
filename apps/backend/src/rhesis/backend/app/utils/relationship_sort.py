@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from sqlalchemy import desc
+from sqlalchemy import desc, inspect
 from sqlalchemy.orm import Query, aliased
 
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.requirement import Requirement
+from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.topic import Topic
+from rhesis.backend.app.models.user import User
 
 # sort field -> (hops, column). Each hop is (model, fk on the previous model);
 # the first fk lives on the model being sorted, the column on the last hop's model.
@@ -17,12 +19,11 @@ _RELATIONSHIP_SORT_FIELDS = {
     "topic.name": (((Topic, "topic_id"),), "name"),
     "endpoint.name": (((Endpoint, "endpoint_id"),), "name"),
     "test_set.name": (((TestSet, "test_set_id"),), "name"),
+    "user.name": (((User, "user_id"),), "name"),
+    # Only where status is a relationship; a plain status column sorts as itself.
+    "status": (((Status, "status_id"),), "name"),
 }
 VIRTUAL_RELATIONSHIP_SORT_FIELDS = frozenset(_RELATIONSHIP_SORT_FIELDS)
-
-
-def is_virtual_relationship_sort(sort_by: str | None) -> bool:
-    return sort_by in VIRTUAL_RELATIONSHIP_SORT_FIELDS
 
 
 def model_supports_relationship_sort(model, sort_by: str) -> bool:
@@ -30,7 +31,8 @@ def model_supports_relationship_sort(model, sort_by: str) -> bool:
     if relationship_sort is None:
         return False
     hops, _column = relationship_sort
-    return hasattr(model, hops[0][1])
+    # A mapped column: some models stand a plain property in for user_id.
+    return hops[0][1] in inspect(model).columns
 
 
 def apply_virtual_relationship_sort(

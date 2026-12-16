@@ -555,10 +555,14 @@ def update_organization(
     organization_id: uuid.UUID,
     organization: schemas.OrganizationUpdate,
     db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
     db_organization = organization_crud.update_organization(
-        db, organization_id=organization_id, organization=organization
+        db,
+        organization_id=organization_id,
+        organization=organization,
+        tenant_organization_id=tenant_context[0],
     )
     if db_organization is None:
         raise HTTPException(status_code=404, detail="Organization not found")
@@ -574,11 +578,14 @@ def initialize_organization_data(
     organization_id: uuid.UUID,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Load initial data for an organization if onboarding is not complete."""
     try:
-        org = organization_crud.get_organization(db, organization_id=organization_id)
+        org = organization_crud.get_organization(
+            db, organization_id=organization_id, tenant_organization_id=tenant_context[0]
+        )
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
 
@@ -680,12 +687,15 @@ def initialize_organization_data(
 def rollback_organization_data(
     organization_id: uuid.UUID,
     db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Rollback initial data for an organization."""
     try:
         print(f"Rolling back initial data for organization {organization_id}")
-        org = organization_crud.get_organization(db, organization_id=organization_id)
+        org = organization_crud.get_organization(
+            db, organization_id=organization_id, tenant_organization_id=tenant_context[0]
+        )
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
 

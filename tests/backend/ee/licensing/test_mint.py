@@ -14,6 +14,7 @@ keypair; here we additionally expose the *private* key as
 from __future__ import annotations
 
 import base64
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -622,6 +623,26 @@ class TestIssue:
         assert ent is not None
         assert ent.edition is LicenseEdition.TEAM
         assert ent.sub == self.ORG_ID
+
+    def test_live_issue_drops_cached_permission_answers(self, private_key_env):
+        """A new licence is honoured at once, not after the permission cache expires."""
+        from rhesis.backend.app.services.permission_cache import get_permission_cache
+        from rhesis.backend.ee.licensing.mint import issue
+
+        org_id = uuid.UUID(self.ORG_ID)
+        user_id, other_org = uuid.uuid4(), uuid.uuid4()
+        cache = get_permission_cache()
+        cache.set_rbac_active(org_id, False)
+        cache.set(user_id, org_id, None, "test_set:create", True, scope_fingerprint="read")
+        cache.set_rbac_active(other_org, False)
+
+        db, _ = self._make_db()
+        with patch("rhesis.backend.app.database.bind_scope_to_session"):
+            issue(db, org_id=self.ORG_ID, edition=LicenseEdition.ENTERPRISE, kid="test-v1")
+
+        assert cache.get_rbac_active(org_id) is None
+        assert cache.get(user_id, org_id, None, "test_set:create", "read") is None
+        assert cache.get_rbac_active(other_org) is False
 
 
 class TestDeliverToSecretManager:
