@@ -195,7 +195,7 @@ def read_test_runs(
             "the usage totals aggregated from the run's traces: total_tokens, "
             "total_input_tokens, total_output_tokens, total_cost_usd, "
             "total_input_cost_usd, total_output_cost_usd, model. With group_batches, "
-            "batch rows sort by their batch's figure, and total_tests is also accepted."
+            "batch rows sort by their batch's figure."
         ),
     ),
     sort_order: str = "desc",
