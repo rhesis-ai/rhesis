@@ -80,6 +80,14 @@ class DisabledClient:
         return
 
 
+def default_environment() -> str:
+    """RHESIS_ENVIRONMENT when set; else this checkout's environment, so an agent started in a
+    checkout `rhesis connect` set up registers where its runs look; else "development"."""
+    from rhesis.sdk.repo_settings import checkout_environment_here
+
+    return os.getenv("RHESIS_ENVIRONMENT") or checkout_environment_here() or "development"
+
+
 class RhesisClient:
     """
     Rhesis client with observability and telemetry capabilities.
@@ -123,8 +131,9 @@ class RhesisClient:
             project_id: Optional project ID. The project is the API key's, so this
                        only confirms it: the connector is refused if it differs. If not
                        provided, read from RHESIS_PROJECT_ID, else looked up from the key.
-            environment: Optional environment name. If not provided, will try to get
-                        from RHESIS_ENVIRONMENT environment variable (default: "development").
+            environment: Optional environment name. If not provided, RHESIS_ENVIRONMENT,
+                        else this checkout's ``local-<checkout id>`` when `rhesis init` or
+                        `rhesis connect` set it up, else "development".
             identity_override: Optional ``EndpointContext`` to use for
                 connector-invoked endpoints in place of the org/user identity
                 sent by the remote backend on connect. See
@@ -138,7 +147,7 @@ class RhesisClient:
 
         # Observability configuration
         self.project_id = project_id or os.getenv("RHESIS_PROJECT_ID")
-        self.environment = environment or os.getenv("RHESIS_ENVIRONMENT", "development")
+        self.environment = environment or default_environment()
         self._identity_override = identity_override
 
         if not self.project_id and self.api_key:
@@ -234,7 +243,7 @@ class RhesisClient:
         return cls(
             project_id=project_id,
             api_key=api_key,
-            environment=os.getenv("RHESIS_ENVIRONMENT") or "development",
+            environment=default_environment(),
             base_url=os.getenv("RHESIS_BASE_URL") or "http://localhost:8080",
             identity_override=identity_override,
         )

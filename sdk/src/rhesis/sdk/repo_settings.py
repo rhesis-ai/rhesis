@@ -18,7 +18,7 @@ from typing import Any, Mapping
 
 from dotenv import dotenv_values
 
-from rhesis.environments import is_checkout_id, new_checkout_id
+from rhesis.environments import checkout_environment, is_checkout_id, new_checkout_id
 from rhesis.sdk.config import DEFAULT_BASE_URL
 
 SETTINGS_DIR = ".rhesis"
@@ -72,6 +72,18 @@ def find_repo_root(start: Path | None = None) -> Path:
         if (folder / SETTINGS_DIR).is_dir() or (folder / ".git").exists():
             return folder
     return start
+
+
+def checkout_environment_here(start: Path | None = None) -> str | None:
+    """``local-<checkout id>`` when this process runs inside a checkout that `rhesis init` or
+    `rhesis connect` set up, else None. The id lives in `.rhesis/settings.local.json`, which
+    is never committed, so a deployed copy of the repo never takes a local environment."""
+    try:
+        _, local = read_files(find_repo_root(start))
+    except SettingsError:
+        return None
+    checkout = local.get(SettingKey.CHECKOUT_ID.value)
+    return checkout_environment(checkout) if is_checkout_id(checkout) else None
 
 
 def normalize_url(url: str) -> str:
