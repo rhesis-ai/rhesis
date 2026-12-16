@@ -46,9 +46,15 @@ def approve_url(session_id: Any) -> str:
     return f"{session_url(session_id)}?{APPROVE_QUERY}"
 
 
+#: The ids of what the agent created under the approved plan. Sending them back (the skill's
+#: step after creating) records the plan's progress, not a new plan.
+_PLAN_PROGRESS_FIELDS = ("requirement_ids", "metric_ids", "test_set_ids")
+
+
 def plan_fingerprint(session: DevSession) -> str:
     """Changes whenever the stored plan does, so an approval can't carry over to a new plan."""
-    body = json.dumps(session.plan, sort_keys=True, separators=(",", ":"))
+    plan = {k: v for k, v in (session.plan or {}).items() if k not in _PLAN_PROGRESS_FIELDS}
+    body = json.dumps(plan, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
