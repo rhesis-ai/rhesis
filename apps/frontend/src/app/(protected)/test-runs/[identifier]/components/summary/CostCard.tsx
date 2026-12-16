@@ -21,6 +21,8 @@ import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemet
 
 const RESCORE_NO_USAGE_TOOLTIP =
   'This rescore reused outputs from a previous test run. No endpoint calls were made.';
+const TRACE_RESCORE_NO_USAGE_TOOLTIP =
+  'This rescore judged existing production traces again. No endpoint calls were made.';
 
 /**
  * What a test run spent, and on what.
@@ -34,9 +36,12 @@ const RESCORE_NO_USAGE_TOOLTIP =
 export default function CostCard({
   usage,
   referenceTestRunId,
+  rescoredTraces = false,
 }: {
   usage: TraceMetricsResponse | null;
   referenceTestRunId?: string;
+  /** A rescore of production traces, which has no previous run to point at. */
+  rescoredTraces?: boolean;
 }) {
   const { format: money } = useCurrency();
 
@@ -54,7 +59,9 @@ export default function CostCard({
     </Box>
   ) : (
     <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
-      Outputs reused from a previous run.
+      {rescoredTraces
+        ? 'Judged existing production traces again.'
+        : 'Outputs reused from a previous run.'}
       {!usage && ' No endpoint calls were made.'}
     </Box>
   );
@@ -67,7 +74,11 @@ export default function CostCard({
         valueVariant="h6"
         valueColor="text.secondary"
         subtitle={reuseNote}
-        infoTooltip={RESCORE_NO_USAGE_TOOLTIP}
+        infoTooltip={
+          rescoredTraces
+            ? TRACE_RESCORE_NO_USAGE_TOOLTIP
+            : RESCORE_NO_USAGE_TOOLTIP
+        }
       />
     );
   }
