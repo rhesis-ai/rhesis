@@ -29,6 +29,7 @@ from rhesis.backend.app.schemas.dev_session import (
     DevSessionUpdate,
     NoteEventData,
     ReadEventData,
+    SessionPlan,
 )
 from rhesis.backend.app.services.dev_run.failures import clip
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
@@ -42,6 +43,7 @@ _LINE_TEXT = 64
 _REQUEST_TEXT = 200
 _PLAN_TEXT = 160
 _PLAN_LIST = 3
+_PLAN_FIELDS = frozenset(SessionPlan.model_fields)
 
 _EVENT_DATA: dict[SessionEventKind, type[BaseModel]] = {
     SessionEventKind.READ: ReadEventData,
@@ -148,6 +150,8 @@ def _compact_plan(plan: Optional[dict]) -> Optional[dict]:
         "test_set_ids": (plan.get("test_set_ids") or [])[:_PLAN_LIST],
         "probes": [_clip(p.get("name"), 40) for p in (plan.get("probes") or [])[:_PLAN_LIST]],
         "first_check": plan.get("first_check"),
+        # The agent's own fields, by name only: stored as written, read in full elsewhere.
+        "other": [_clip(k, 40) for k in plan if k not in _PLAN_FIELDS][:_PLAN_LIST],
     }
 
 

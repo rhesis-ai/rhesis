@@ -275,6 +275,36 @@ class TestUpdate:
         assert detail["plan"]["flows"][0]["name"] == "Refunds"
         assert detail["events"][0].endswith(" plan: Answers support chats. Issues refunds")
 
+    def test_a_plan_in_the_agents_own_words_is_kept(self, authenticated_client, started):
+        """A plan is a note on the record: fields an agent adds are stored, not refused."""
+        sid = started["session_id"]
+        plan = {
+            "summary": "Help bot quotes old prices.",
+            "flow": "pricing questions",
+            "checks": [{"name": "Factual accuracy"}],
+            "flows": [{"name": "Pricing"}],
+        }
+
+        response = authenticated_client.patch(f"{SESSIONS}{sid}", json={"plan": plan})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        detail = authenticated_client.get(f"{SESSIONS}{sid}").json()
+        assert detail["plan"]["other"] == ["flow", "checks"]
+        assert detail["plan"]["flows"][0]["name"] == "Pricing"
+
+    def test_a_plan_still_needs_a_summary_and_real_ids(self, authenticated_client, started):
+        sid = started["session_id"]
+        for plan in ({"flow": "x"}, {"summary": "x", "test_set_ids": ["not-an-id"]}):
+            response = authenticated_client.patch(f"{SESSIONS}{sid}", json={"plan": plan})
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, plan
+
+    def test_a_plan_s_own_fields_are_capped(self, authenticated_client, started):
+        sid = started["session_id"]
+        plan = {"summary": "x", "notes": "y" * 30_000}
+        response = authenticated_client.patch(f"{SESSIONS}{sid}", json={"plan": plan})
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "notes" in response.text
+
     def test_there_is_no_budget_or_approval(self, authenticated_client, started):
         sid = started["session_id"]
         for field in ({"budget_usd": 2}, {"approved": True}, {"approval_mode": "each_run"}):

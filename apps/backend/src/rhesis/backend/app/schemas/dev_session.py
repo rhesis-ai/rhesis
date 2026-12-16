@@ -1,9 +1,10 @@
 """Dev session requests and responses, sized for an agent's context."""
 
+import json
 from datetime import datetime
 from typing import ClassVar, Dict, List, Optional
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field
+from pydantic import UUID4, BaseModel, ConfigDict, Field, model_validator
 
 from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.constants import DevSessionStatus, SessionEventKind
@@ -44,23 +45,34 @@ class DevSessionStart(_Strict):
     project_id: Optional[UUID4] = Field(default=None, description="Skip matching the repo")
 
 
-class PlanFlow(_Strict):
+class _Lenient(BaseModel):
+    """A plan is a note on the record, written in the agent's own words: fields it adds are
+    kept as written rather than refused."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+#: What a plan's own extra fields may add up to, as JSON.
+PLAN_EXTRA_CHARS = 20_000
+
+
+class PlanFlow(_Lenient):
     name: str = Field(max_length=200)
-    risk: str = Field(max_length=16)
+    risk: Optional[str] = Field(default=None, max_length=16)
     why: Optional[str] = Field(default=None, max_length=500)
 
 
-class PlanProbe(_Strict):
+class PlanProbe(_Lenient):
     name: str = Field(max_length=128)
     reads: Optional[str] = Field(default=None, max_length=500)
 
 
-class FirstCheck(_Strict):
+class FirstCheck(_Lenient):
     conversations: int = Field(ge=0, le=10_000)
     estimate_usd: Optional[float] = Field(default=None, ge=0)
 
 
-class SessionPlan(_Strict):
+class SessionPlan(_Lenient):
     summary: str = Field(max_length=2_000)
     flows: List[PlanFlow] = Field(default_factory=list, max_length=20)
     requirement_ids: List[UUID4] = Field(default_factory=list, max_length=_MAX_IDS)
@@ -68,6 +80,16 @@ class SessionPlan(_Strict):
     test_set_ids: List[UUID4] = Field(default_factory=list, max_length=_MAX_IDS)
     probes: List[PlanProbe] = Field(default_factory=list, max_length=20)
     first_check: Optional[FirstCheck] = None
+
+    @model_validator(mode="after")
+    def extra_fields_fit(self) -> "SessionPlan":
+        extra = json.dumps(self.model_extra or {}, default=str)
+        if len(extra) > PLAN_EXTRA_CHARS:
+            raise ValueError(
+                f"The plan's own fields ({', '.join(self.model_extra or {})}) are "
+                f"{len(extra)} characters; keep them under {PLAN_EXTRA_CHARS}."
+            )
+        return self
 
 
 class DevSessionUpdate(_Strict):
