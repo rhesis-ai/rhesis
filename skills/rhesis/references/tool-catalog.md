@@ -424,7 +424,7 @@ Use this **only** when importing specific user-provided test prompts that must b
   - Simulated conversation: `{"simulation": {"instructions": "...", "scenario": "...", "max_turns": 10}, "expect": {"goal": "...", "restrictions": "..."}, "requirement": "name", "topic": "Category > Topic"}`
 - `priority` — integer (1, 2, 3), not a string
 
-A test takes `turns` (written user messages, each with its own `expect`), `simulation` (a simulated user that carries on after the written turns), `expect` (the test's `goal`, `restrictions` and `tool_calls`) and, rarely, `metrics` of its own. A simulation needs `expect.goal`. A turn with a `reply` is given history: it is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`.
+A test takes `turns` (written user messages, each with its own `expect`), `simulation` (a simulated user that carries on after the written turns), `expect` (the test's `goal`, `restrictions` and `tool_calls`) and, rarely, `metrics` of its own. A simulation needs `expect.goal`. A turn with a `reply` is given history: it is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. For conversation tests, use a `simulation` and a `goal`. Never write replies yourself; they are only for history the user gave you.
 
 The old fields (`prompt`, `test_configuration`, `test_type`, `category`) are refused with an error naming what replaced each. A written first turn next to a `simulation` runs that turn, then the simulation.
 
