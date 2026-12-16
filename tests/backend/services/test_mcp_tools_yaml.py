@@ -1760,3 +1760,28 @@ class TestSavedTargetTools:
 
         assert "suggested_name" in TargetPreview.model_fields
         assert "suggested_name" in self._cfg("preview_target")["description"]
+
+
+@pytest.mark.unit
+class TestBulkWritersDescribeTheTestShapes:
+    """The Architect often loads add_tests_bulk without create_test_set_bulk.
+    With only a pointer to the other tool's description, it wrote conversation
+    tests as turns with made-up replies, which run only on endpoints with
+    {{ messages }}."""
+
+    @staticmethod
+    def _tests_doc(name):
+        config = {tc["name"]: tc for tc in load_tool_configs()}[name]
+        return config["parameters"]["tests"]["description"]
+
+    def test_both_bulk_writers_share_one_description(self):
+        assert self._tests_doc("add_tests_bulk") == self._tests_doc("create_test_set_bulk")
+
+    def test_conversation_tests_are_simulations_not_written_replies(self):
+        doc = self._tests_doc("add_tests_bulk")
+        assert "For conversation tests, use a simulation and a goal" in doc
+        assert "Never write replies yourself" in doc
+
+    def test_update_test_says_the_same_about_replies(self):
+        turns = {tc["name"]: tc for tc in load_tool_configs()}["update_test"]["parameters"]["turns"]
+        assert "Never write replies yourself" in turns["description"]

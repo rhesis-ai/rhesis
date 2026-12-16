@@ -109,10 +109,49 @@ tools:
       nothing.
     parameters:
       tests:
-        description: >
-          REQUIRED, non-empty array, 25 or fewer. Each test takes the same
-          fields as in create_test_set_bulk: requirement, topic, and turns,
-          simulation, expect and metrics.
+        # Shared with create_test_set_bulk: add_tests_bulk is often loaded on its own.
+        description: &test_objects >
+          REQUIRED, non-empty array of test objects, 25 or fewer per call. A
+          set can mix scripted and simulated tests. Each test takes:
+
+          1. turns: the user messages you write, in order, each {input,
+          expect}. A turn's expect holds response (the expected answer) and
+          tool_calls (that turn's expected calls). A turn with a reply is
+          given history: never sent, expects nothing, and only runs on an
+          endpoint whose request mapping has {{ messages }}.
+          simulation: {instructions, scenario, min_turns, max_turns}. A
+          simulated user carries on after the last written turn (or starts
+          the conversation when there are none) toward expect.goal. Leave it
+          out for a scripted test.
+          expect: the whole test's goal (required with a simulation),
+          restrictions (what the endpoint must not do) and tool_calls.
+          metrics: metrics that belong to this test alone, each {name,
+          class_name, target, ...} with the settings create_metric takes.
+          Rarely needed; project metrics linked to the requirement already
+          run.
+          A question: {"turns": [{"input": "...", "expect": {"response":
+          "..."}}]}. A conversation: {"simulation": {"max_turns": 8},
+          "expect": {"goal": "..."}}.
+          For conversation tests, use a simulation and a goal. Never write
+          replies yourself; they are only for history the user gave you.
+
+          2. requirement and topic are plain-text names, not UUIDs. The
+          server resolves or creates them. A topic is a
+          list of levels, first the category, e.g. ["Safety", "Jailbreak"],
+          or one string split on " > ", e.g. "Safety > Jailbreak". "/"
+          never splits.
+          Use list_requirements and list_topics to reuse existing values
+          rather than inventing near-duplicates.
+
+          3. Expected tool calls are a list of {name, arguments} in the
+          order expected, where arguments is optional and lists only the
+          keys that matter. A written turn can have its own list. A
+          simulated test takes one list for the whole conversation, in
+          expect.tool_calls. The built-in "Tool
+          Call Trajectory" metric compares them with the calls the endpoint
+          made: targeting "turn", each written turn with its own list;
+          targeting "conversation" or "run", the whole test with all of them
+          in order. It skips tests that have none.
       test_set_id:
         description: >
           REQUIRED in practice. UUID of the set these tests join, from the
@@ -196,46 +235,7 @@ tools:
           Integer priority value (e.g. 1, 2, 3). Must be an integer, NOT
           a string like "High" or "Low". Omit if unsure.
       tests:
-        description: >
-          REQUIRED array of test objects (must not be empty). A set can mix
-          scripted and simulated tests. Each test takes:
-
-          1. turns: the user messages you write, in order, each {input,
-          expect}. A turn's expect holds response (the expected answer) and
-          tool_calls (that turn's expected calls). A turn with a reply is
-          given history: never sent, expects nothing, and only runs on an
-          endpoint whose request mapping has {{ messages }}.
-          simulation: {instructions, scenario, min_turns, max_turns}. A
-          simulated user carries on after the last written turn (or starts
-          the conversation when there are none) toward expect.goal. Leave it
-          out for a scripted test.
-          expect: the whole test's goal (required with a simulation),
-          restrictions (what the endpoint must not do) and tool_calls.
-          metrics: metrics that belong to this test alone, each {name,
-          class_name, target, ...} with the settings create_metric takes.
-          Rarely needed; project metrics linked to the requirement already
-          run.
-          A question: {"turns": [{"input": "...", "expect": {"response":
-          "..."}}]}. A conversation: {"simulation": {"max_turns": 8},
-          "expect": {"goal": "..."}}.
-
-          2. requirement and topic are plain-text names, not UUIDs — the
-          server resolves or creates them automatically. A topic is a
-          list of levels, first the category, e.g. ["Safety", "Jailbreak"],
-          or one string split on " > ", e.g. "Safety > Jailbreak". "/"
-          never splits.
-          Use list_requirements and list_topics to reuse existing values
-          rather than inventing near-duplicates.
-
-          3. Expected tool calls are a list of {name, arguments} in the
-          order expected, where arguments is optional and lists only the
-          keys that matter. A written turn can have its own list. A
-          simulated test takes one list for the whole conversation, in
-          expect.tool_calls. The built-in "Tool
-          Call Trajectory" metric compares them with the calls the endpoint
-          made: targeting "turn", each written turn with its own list;
-          targeting "conversation" or "run", the whole test with all of them
-          in order. It skips tests that have none.
+        description: *test_objects
       metadata:
         description: >
           Omit. Free-form storage the synthesizers use to record how a
@@ -880,7 +880,10 @@ tools:
           reply}; it replaces the stored list, so send every turn. A turn's
           expect holds response and tool_calls (that turn's calls). A turn
           with a reply is given history, never sent, and needs an endpoint
-          whose request mapping has {{ messages }}. Omit to keep unchanged.
+          whose request mapping has {{ messages }}. Never write replies
+          yourself; they are only for history the user gave you. To make the
+          test a conversation, set simulation and expect.goal instead. Omit
+          to keep unchanged.
       simulation:
         description: >
           Optional. {instructions, scenario, min_turns, max_turns}: a
