@@ -102,6 +102,33 @@ class TestBulkCreateTestSetReportsItsSize:
         assert claimed == len(listed.json())
 
 
+class TestBulkCreateKeepsTheExpectedResponse:
+    def test_a_test_level_expected_response_goes_on_the_prompt(
+        self, authenticated_client: TestClient
+    ):
+        """Dropped, the judge has no right answer and passes every test."""
+        payload = _payload("Expected set", ["How long is the free trial?"])
+        payload["tests"][0]["expected_response"] = "21 days"
+
+        created = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert created.status_code == status.HTTP_200_OK, created.text
+        tests = authenticated_client.get(f"/test_sets/{created.json()['id']}/tests").json()
+        assert tests[0]["prompt"]["expected_response"] == "21 days"
+
+    def test_without_a_prompt_it_is_refused(self, authenticated_client: TestClient):
+        payload = _payload("Multi set", ["unused"])
+        test = payload["tests"][0]
+        del test["prompt"]
+        test["test_configuration"] = {"goal": "Ask about the trial"}
+        test["expected_response"] = "21 days"
+
+        response = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "prompt.expected_response" in response.text
+
+
 class TestBulkCreateReusesRequirements:
     def test_a_name_in_other_case_reuses_the_requirement(self, authenticated_client: TestClient):
         """Tests naming "correct api limits" belong to "Correct API Limits", or they get a

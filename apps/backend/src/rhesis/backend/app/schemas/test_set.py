@@ -109,6 +109,24 @@ class TestData(BaseModel):
     priority: Optional[int] = None
     metadata: Optional[Dict[str, Any]] = {}
 
+    @model_validator(mode="before")
+    @classmethod
+    def expected_response_belongs_to_the_prompt(cls, data: Any) -> Any:
+        """A test-level expected_response moves into the prompt. Dropping it would leave the
+        judge without the right answer, so every test would pass."""
+        if not isinstance(data, dict) or data.get("expected_response") is None:
+            return data
+        data = dict(data)
+        expected = data.pop("expected_response")
+        prompt = data.get("prompt")
+        if not isinstance(prompt, dict):
+            raise ValueError(
+                "expected_response belongs in prompt.expected_response, for single-turn tests."
+            )
+        if prompt.get("expected_response") is None:
+            data["prompt"] = {**prompt, "expected_response": expected}
+        return data
+
     @field_validator("test_type", mode="before")
     @classmethod
     def validate_test_type(cls, v: Optional[str]) -> Optional[str]:

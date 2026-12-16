@@ -208,7 +208,8 @@ tools:
           REQUIRED array of test objects (must not be empty). The item
           fields are listed below; two things the schema cannot express:
 
-          1. A Single-Turn test carries "prompt". A Multi-Turn test sets
+          1. A Single-Turn test carries "prompt", with the right answer in
+          prompt.expected_response. A Multi-Turn test sets
           test_type to "Multi-Turn" and carries "test_configuration"
           INSTEAD of prompt — never send both on the same test. The
           test_configuration object takes: goal (required — what the
