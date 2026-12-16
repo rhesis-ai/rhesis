@@ -32,10 +32,13 @@ test('G2 the Architect adds three conversation tests to an existing set', full, 
   await h.architectOpen(sc);
   await sc.step('Ask for three conversation tests in the existing set', () =>
     h.architectSend(sc, 'Add three conversation tests for refunds to the existing "Refund questions" test set. Do not run them.'));
-  const gained = async () => ((await h.projectInventory(sc, projectId)).sets.find(s => s.name === 'Refund questions')?.simulated ?? 0) > 0;
-  sc.fact('drive', await h.architectUntil(sc, gained, 12 * 60_000));
+  const gained = async () => ((await h.projectInventory(sc, projectId)).sets.find(s => s.name === 'Refund questions')?.simulated ?? 0) >= 3;
+  // The default nudge ("go ahead with all of it") would approve a run.
+  sc.fact('drive', await h.architectUntil(sc, gained, 12 * 60_000, 'Yes, add them as asked. Do not run anything.'));
   const inv = sc.fact('inventory', await h.projectInventory(sc, projectId));
-  expect.soft(inv.sets.find(s => s.name === 'Refund questions')?.simulated ?? 0, 'conversations went into the same set').toBeGreaterThan(0);
+  const set = inv.sets.find(s => s.name === 'Refund questions');
+  expect.soft(set, 'three conversations went into the same set').toMatchObject({ tests: 5, simulated: 3, given: 0 });
+  expect.soft(inv.runs, 'nothing was run').toBe(0);
 });
 
 test('G3 MCP builds a set, runs it and reads results and insights', core, async ({ sc }) => {
