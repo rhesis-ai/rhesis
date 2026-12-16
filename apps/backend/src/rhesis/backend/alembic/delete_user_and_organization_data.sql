@@ -13,7 +13,7 @@ DECLARE
     fk record;
     deleted bigint;
     -- Tables whose rows are the user's own (credentials, chats): they never pass to anyone.
-    personal text[] := ARRAY['architect_session', 'subscription', 'token'];
+    personal text[] := ARRAY['architect_session', 'dev_session', 'subscription', 'token'];
 BEGIN
     SELECT id INTO target_user_id FROM public."user" WHERE email = target_email;
     IF target_user_id IS NULL THEN
