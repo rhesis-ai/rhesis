@@ -144,6 +144,14 @@ a verdict present, the asked kind of test), never text.
 | U2 | core | The audit log records test, set, schedule and run changes |
 | U4 | core | Sign in, switch project, land on the Architect |
 | U5 | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install |
+| S1 | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test |
+| S2 | core | Test an unsaved and a saved endpoint, and from the endpoint page |
+| S3 | full | Auto-configure an endpoint from its URL; the mapping it finds answers |
+| S4 | core | Create an API token on the tokens page, use it, refresh it (the old one stops working), delete it |
+| S5 | core | Invite a member from the team page; they sign in from the mail; making them a viewer stops their writes |
+| S6 | core | Create a project in the wizard, switch to it; its sets stay out of other projects |
+| S7 | core | Organization settings: the product name saves from the Branding tab, a partial update keeps the rest, a bad colour is refused |
+| S8 | core | A new user signs in from the mail and sets up an organization and project in onboarding |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
