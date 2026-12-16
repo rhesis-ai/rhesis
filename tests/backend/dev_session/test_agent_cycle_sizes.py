@@ -18,6 +18,16 @@ from rhesis.backend.app.services.instance_readiness import no_model_problem
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _seeded_ids(monkeypatch):
+    """Random ids tokenize to a different count each run, enough to move a summary at its
+    caps across the limit. Seeded ids keep each measurement the same."""
+    import random
+
+    rng = random.Random(14)
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=rng.getrandbits(128), version=4))
+
+
 def _failing_check():
     project = Project(id=uuid.uuid4(), name="support-agent")
     problems = check_module._connection_problems(
