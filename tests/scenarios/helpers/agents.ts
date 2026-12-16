@@ -25,10 +25,16 @@ export async function projectInventory(sc: Scenario, projectId: string) {
   const only = (xs: any[]) => xs.filter(x => !x.project_id || x.project_id === projectId);
   const reqs = rows((await sc.api('GET', '/requirements/?limit=100')).body).filter((r: any) => r.project_id === projectId);
   const metrics = rows((await sc.api('GET', '/metrics/?limit=100')).body).filter((m: any) => m.project_id === projectId);
-  const sets: { name: string; tests: number; simulated: number }[] = [];
+  const sets: { name: string; tests: number; simulated: number; given: number }[] = [];
   for (const s of only(rows((await sc.api('GET', '/test_sets/?limit=100')).body))) {
     const tests = rows((await sc.api('GET', `/test_sets/${s.id}/tests?limit=100`)).body);
-    sets.push({ name: clean(s.name), tests: tests.length, simulated: tests.filter((t: any) => !!t.simulation).length });
+    sets.push({
+      name: clean(s.name),
+      tests: tests.length,
+      simulated: tests.filter((t: any) => !!t.simulation).length,
+      // Tests with a written reply on a turn: history the writer made up unless the user gave it.
+      given: tests.filter((t: any) => (t.turns ?? []).some((turn: any) => turn.reply != null)).length,
+    });
   }
   // The Architect can link existing org-wide metrics instead of creating project ones.
   const linked = new Set<string>();
@@ -83,8 +89,8 @@ async function architectSettle(sc: Scenario, maxMs: number) {
   }
 }
 
-/** Drive the Architect until `done`, accepting plans and answering questions with "go ahead". */
-export async function architectUntil(sc: Scenario, done: () => Promise<boolean>, budgetMs: number) {
+/** Drive the Architect until `done`, accepting plans and answering questions with `nudge`. */
+export async function architectUntil(sc: Scenario, done: () => Promise<boolean>, budgetMs: number, nudge = 'Yes, go ahead with all of it, no more questions.') {
   const t0 = Date.now();
   let accepts = 0;
   let nudges = 0;
@@ -99,7 +105,7 @@ export async function architectUntil(sc: Scenario, done: () => Promise<boolean>,
     }
     if (nudges >= 4) break;
     nudges += 1;
-    await architectSend(sc, 'Yes, go ahead with all of it, no more questions.');
+    await architectSend(sc, nudge);
   }
   return { done: await done(), accepts, nudges };
 }
