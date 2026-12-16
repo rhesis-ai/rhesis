@@ -48,6 +48,8 @@ def test_lists_tools_and_refuses_bad_arguments(api, api_key, repo, capsys):
 
     assert main(["tool"]) == 0
     assert capsys.readouterr().out.split() == ["a_tool", "b_tool"]
+    assert main(["tool", "list"]) == 0
+    assert capsys.readouterr().out.split() == ["a_tool", "b_tool"]
     assert main(["tool", "create_metric", "--args", "[1]"]) == 1
 
 

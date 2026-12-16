@@ -85,7 +85,7 @@ def choose_env_file(requested: Path) -> Path:
 
 
 def _new_code(otlp: bool) -> str:
-    """Ask for a code as connect_agent does, so a signed-in shell needs no coding agent."""
+    """Ask for a one-use code, so a signed-in shell needs nothing else."""
     api = Api()
     headers = {}
     if api.settings.project_id:
@@ -121,7 +121,9 @@ def _refuse_other_project(path: Path, project_id: str | None) -> None:
 
 
 def cmd_connect(args: argparse.Namespace) -> None:
-    requested = Path(args.env_file).resolve()
+    # Not resolve(): a .env linked from elsewhere is still this repo's file, and its path in
+    # the repo is the one to check against git and to show.
+    requested = Path(args.env_file).absolute()
     target = choose_env_file(requested)
     api = Api(require_auth=False)
     api_url = api.settings.api_url
@@ -200,7 +202,7 @@ def cmd_link_cloud(args: argparse.Namespace) -> None:
 
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("connect", parents=[api_parent()], help="write your agent's key to .env")
-    p.add_argument("--code", help="the code connect_agent gave you; omit to get one yourself")
+    p.add_argument("--code", help="a one-use code from Rhesis; omit to get one yourself")
     p.add_argument("--otlp", action="store_true", help="also write OpenTelemetry exporter settings")
     p.add_argument("--env-file", default=".env", help="env file to write (default .env)")
     p.set_defaults(func=cmd_connect)

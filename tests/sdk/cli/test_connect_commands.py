@@ -69,6 +69,23 @@ def test_connect_writes_ignored_env_in_place(api, repo, capsys):
     assert not (repo / ".env.rhesis").exists()
 
 
+def test_connect_shows_a_linked_env_file_by_its_path_here(api, repo, capsys, tmp_path_factory):
+    """A .env linked from elsewhere is still this repo's file: shown as `.env`, not as a long
+    path out of the repo, and checked against this repo's ignore rules."""
+    redeem_ok(api)
+    (repo / ".gitignore").write_text(".env\n")
+    elsewhere = tmp_path_factory.mktemp("keys") / "bot.env"
+    elsewhere.write_text("GOOGLE_API_KEY=g\n")
+    (repo / ".env").symlink_to(elsewhere)
+
+    assert main(["connect", "--code", "RH-7Q4M-2KXD"]) == 0
+
+    out = capsys.readouterr().out
+    assert "to .env." in out and ".." not in out
+    assert dotenv_values(elsewhere)["GOOGLE_API_KEY"] == "g"
+    assert dotenv_values(elsewhere)["RHESIS_API_KEY"] == SECRET
+
+
 def test_connect_uses_fallback_when_env_not_ignored(api, repo, capsys):
     redeem_ok(api)
     (repo / ".env").write_text("OTHER=1\n")
