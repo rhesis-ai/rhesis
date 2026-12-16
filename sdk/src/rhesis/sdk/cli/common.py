@@ -12,10 +12,10 @@ import requests
 
 from rhesis.sdk import credentials
 from rhesis.sdk.config import USER_AGENT, backend_headers
-from rhesis.sdk.repo_settings import RepoSettings, ensure_checkout_id, resolve
+from rhesis.sdk.repo_settings import RepoSettings, resolve
+from rhesis.sdk.work_context import work_headers
 
 HTTP_TIMEOUT_S = 60
-SESSION_HEADER = "X-Rhesis-Session"
 FIX_LOGIN = "Run `rhesis login`, or set RHESIS_API_KEY."
 #: Sign-in goes to Rhesis cloud until the repo names another instance.
 LOCAL_FIRST = "For a local or self-hosted Rhesis, run `rhesis init --local --url <address>` first."
@@ -37,21 +37,6 @@ class CliError(Exception):
         super().__init__(message)
         self.message = message
         self.fix = fix
-
-
-#: The tool that starts a session; its repo record carries this checkout's id.
-START_SESSION_TOOL = "start_session"
-
-
-def with_checkout_id(tool: str, arguments: Any, repo_root: str) -> Any:
-    """``start_session`` arguments with this checkout's id in ``repo``, so the session's runs
-    and checks go to this checkout's own environment. Other tools pass unchanged."""
-    if tool != START_SESSION_TOOL or not isinstance(arguments, dict):
-        return arguments
-    repo = arguments.get("repo")
-    if not isinstance(repo, dict) or repo.get("checkout_id"):
-        return arguments
-    return {**arguments, "repo": {**repo, "checkout_id": ensure_checkout_id(Path(repo_root))}}
 
 
 def print_json(data: Any) -> None:
@@ -82,27 +67,6 @@ def api_parent() -> argparse.ArgumentParser:
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument("--json", action="store_true", help="print the route's JSON")
     return parent
-
-
-def session_parent() -> argparse.ArgumentParser:
-    parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--session", help="session id (default: the stored one)")
-    return parent
-
-
-def session_id_of(api: "Api", given: str | None) -> str:
-    """The given session, else the stored one."""
-    session_id = given or api.settings.session_id
-    if not session_id:
-        raise CliError("No session given and none stored.", 'Run `rhesis session start "..."`.')
-    return session_id
-
-
-def session_headers(api: "Api", given: str | None, required: bool = False) -> dict[str, str]:
-    if required:
-        return {SESSION_HEADER: session_id_of(api, given)}
-    session_id = given or api.settings.session_id
-    return {SESSION_HEADER: session_id} if session_id else {}
 
 
 def problem_lines(problems: list[Any]) -> list[str]:
@@ -163,6 +127,8 @@ class Api:
         self.auth: credentials.Auth | None = None
         if require_auth:
             self.auth = self._auth()
+        # Every call says which checkout and branch it is for, so Rhesis groups the work.
+        self.work_headers = work_headers(Path(self.settings.repo_root))
 
     def _auth(self) -> credentials.Auth:
         try:
@@ -185,7 +151,7 @@ class Api:
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         url = self.settings.api_url + path
-        all_headers = {"Accept": "application/json", **(headers or {})}
+        all_headers = {"Accept": "application/json", **self.work_headers, **(headers or {})}
         response = self._send(method, url, json_body, all_headers)
         if (
             response.status_code == 401

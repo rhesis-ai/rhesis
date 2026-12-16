@@ -27,6 +27,7 @@ from rhesis.sdk.cli.common import (
     output,
     untrusted_error,
 )
+from rhesis.sdk.cli.work import work_context, work_lines
 from rhesis.sdk.config import backend_headers
 from rhesis.sdk.repo_settings import resolve
 
@@ -190,7 +191,9 @@ def cmd_login(args: argparse.Namespace) -> None:
     entry = login(settings.api_url, None if args.no_browser else webbrowser.open)
     data = {"api_url": settings.api_url, "email": entry.get("email")}
     who = f" as {entry['email']}" if entry.get("email") else ""
-    output(args, data, f"Signed in to {settings.api_url}{who}.")
+    work = work_context(settings)
+    signed_in = f"Signed in to {settings.api_url}{who}."
+    output(args, {**data, "work": work}, signed_in, *work_lines(work))
     if credentials.api_key(settings.api_url):
         print(
             "Note: RHESIS_API_KEY is set, so commands keep using that key until you unset it.",

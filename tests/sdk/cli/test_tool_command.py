@@ -6,17 +6,11 @@ from rhesis.sdk.cli import main
 from tests.sdk.cli.conftest import Reply
 
 
-def _store_session(repo):
-    (repo / ".rhesis").mkdir(exist_ok=True)
-    (repo / ".rhesis" / "settings.local.json").write_text(json.dumps({"session_id": "s-1"}))
-
-
 def _answer(result):
     return Reply(body={"jsonrpc": "2.0", "id": 1, "result": result})
 
 
-def test_calls_a_tool_with_the_stored_session(api, api_key, repo, capsys):
-    _store_session(repo)
+def test_calls_a_tool_from_this_checkout(api, api_key, repo, capsys):
     api.route("POST", "/mcp/", _answer({"content": [{"type": "text", "text": '{"id": "m-1"}'}]}))
 
     assert main(["tool", "create_metric", "--args", '{"name": "Refunds"}']) == 0
@@ -25,9 +19,11 @@ def test_calls_a_tool_with_the_stored_session(api, api_key, repo, capsys):
     assert call.json["method"] == "tools/call"
     assert call.json["params"] == {
         "name": "create_metric",
-        "arguments": {"name": "Refunds", "session_id": "s-1"},
+        "arguments": {"name": "Refunds"},
     }
     assert "text/event-stream" in call.headers["accept"]
+    # The checkout and branch go as headers, so what the tool creates joins this branch's work.
+    assert {k.lower() for k in call.headers} >= {"x-rhesis-checkout", "x-rhesis-branch"}
     assert capsys.readouterr().out.strip() == '{"id": "m-1"}'
 
 
@@ -57,15 +53,15 @@ def test_lists_tools_and_refuses_bad_arguments(api, api_key, repo, capsys):
 
 def test_describe_prints_the_description_and_input_schema(api, api_key, repo, capsys):
     schema = {"type": "object", "properties": {"plan": {"type": "object"}}}
-    tool = {"name": "update_session", "description": "Change the plan.", "inputSchema": schema}
+    tool = {"name": "run_agent", "description": "Run a test set.", "inputSchema": schema}
     api.route("POST", "/mcp/", _answer({"tools": [tool]}))
 
-    assert main(["tool", "update_session", "--describe"]) == 0
+    assert main(["tool", "run_agent", "--describe"]) == 0
 
     [call] = api.calls("POST", "/mcp/")
     assert call.json["method"] == "tools/list"
     out = capsys.readouterr().out
-    assert out.startswith("Change the plan.\n") and json.loads(out.split("\n", 1)[1]) == schema
+    assert out.startswith("Run a test set.\n") and json.loads(out.split("\n", 1)[1]) == schema
     assert main(["tool", "no_such_tool", "--describe"]) == 1
 
 

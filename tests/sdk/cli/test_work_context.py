@@ -1,15 +1,18 @@
-"""`rhesis session start|show|update|log`."""
+"""Every call says which checkout and branch it is from; `rhesis discard`; and init and login
+telling Rhesis about this checkout's work."""
 
 import json
 
 from rhesis.sdk.cli import main
-from rhesis.sdk.cli.session_commands import strip_credentials
 from rhesis.sdk.repo_settings import resolve
+from rhesis.sdk.work_context import strip_credentials
 from tests.sdk.cli.conftest import Reply, git
 
-START_REPLY = {
-    "session_id": "s-1",
+WORK = {
     "project": {"id": "p-1", "name": "support-agent", "created": True},
+    "branch": "fix/refunds",
+    "title": "fix/refunds",
+    "environment": "local-ab12cd34",
     "instance": {
         "kind": "local",
         "model_ready": False,
@@ -18,126 +21,79 @@ START_REPLY = {
 }
 
 
+def _headers(request) -> dict[str, str]:
+    return {k.lower(): v for k, v in request.headers.items()}
+
+
 def test_strip_credentials():
     assert strip_credentials("https://user:tok@github.com/o/r.git") == "https://github.com/o/r.git"
     assert strip_credentials("https://github.com/o/r") == "https://github.com/o/r"
     assert strip_credentials("git@github.com:o/r.git") == "git@github.com:o/r.git"
 
 
-def test_start(api, api_key, repo, capsys):
+def test_every_call_names_the_checkout_and_branch(api, api_key, repo):
+    git(repo, "checkout", "-q", "-b", "fix/refunds")
     git(repo, "remote", "add", "origin", "https://x-token:secret@github.com/acme/support-agent.git")
-    api.route("POST", "/dev_sessions", Reply(201, START_REPLY))
-    assert main(["session", "start", "make refunds safe", "--title", "T"]) == 0
-    body = api.calls("POST", "/dev_sessions")[0].json
-    assert body == {
-        "request": "make refunds safe",
-        "repo": {
-            "name": "support-agent",
-            "remote_url": "https://github.com/acme/support-agent.git",
-            "checkout_id": resolve().checkout_id,
-        },
-        "title": "T",
-    }
-    out = capsys.readouterr().out
-    assert "s-1" in out and "support-agent (new)" in out and "Fix: Run link-cloud." in out
-    settings = resolve()
-    assert (settings.session_id, settings.project_id, settings.project_name) == (
-        "s-1",
-        "p-1",
-        "support-agent",
+    api.route("GET", "/test_runs/r-1/summary", Reply(200, {"run": {"status": "completed"}}))
+
+    assert main(["summary", "r-1"]) == 0
+
+    headers = _headers(api.calls("GET", "/test_runs/r-1/summary")[0])
+    assert headers["x-rhesis-checkout"] == resolve().checkout_id
+    assert headers["x-rhesis-branch"] == "fix/refunds"
+    assert headers["x-rhesis-repo-name"] == "support-agent"
+    assert headers["x-rhesis-remote"] == "https://github.com/acme/support-agent.git"
+    assert "x-rhesis-session" not in headers
+
+
+def test_outside_a_checkout_no_context_is_sent(api, api_key, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "not-a-repo"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    api.route("GET", "/test_runs/r-1/summary", Reply(200, {"run": {"status": "completed"}}))
+
+    assert main(["summary", "r-1"]) == 0
+
+    headers = _headers(api.calls("GET", "/test_runs/r-1/summary")[0])
+    assert not {"x-rhesis-checkout", "x-rhesis-branch", "x-rhesis-remote"} & set(headers)
+
+
+def test_discard(api, api_key, capsys):
+    api.route(
+        "POST",
+        "/dev_sessions/discard",
+        Reply(200, {"branch": "main", "deleted": {"Requirement": 2, "TestSet": 1}}),
     )
-    assert "/.rhesis/settings.local.json" in (repo / ".git/info/exclude").read_text()
+
+    assert main(["discard"]) == 0
+
+    out = capsys.readouterr().out
+    assert "2 Requirement, 1 TestSet" in out and "recycle bin" in out
 
 
-def test_start_json_and_no_remote(api, api_key, capsys):
-    api.route("POST", "/dev_sessions", Reply(201, START_REPLY))
-    assert main(["session", "start", "x", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == START_REPLY
-    body = api.calls("POST", "/dev_sessions")[0].json
-    assert body["repo"]["remote_url"] is None
+def test_init_show_includes_this_checkouts_work(api, api_key, capsys):
+    api.route("POST", "/dev_sessions/current", Reply(200, WORK))
+
+    assert main(["init", "--show"]) == 0
+
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["work"] == WORK
+    assert "session_id" not in shown
 
 
-def _store_session(repo):
-    (repo / ".rhesis").mkdir(exist_ok=True)
-    (repo / ".rhesis" / "settings.local.json").write_text(json.dumps({"session_id": "s-1"}))
+def test_init_show_without_sign_in_still_answers(api, capsys):
+    assert main(["init", "--show"]) == 0
+
+    assert json.loads(capsys.readouterr().out)["work"] is None
+    assert api.calls("POST", "/dev_sessions/current") == []
 
 
-def test_show_uses_stored_session(api, api_key, repo, capsys):
-    _store_session(repo)
-    reply = {"session_id": "s-1", "title": "T", "status": "active"}
-    api.route("GET", "/dev_sessions/s-1", Reply(body=reply))
-    api.route("GET", "/dev_sessions/s-2", Reply(body={"session_id": "s-2"}))
-    assert main(["session", "show"]) == 0
-    assert "Status: active" in capsys.readouterr().out
-    assert api.calls("GET", "/dev_sessions/s-1")[0].headers["x-rhesis-session"] == "s-1"
-    assert main(["session", "show", "--session", "s-2", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"session_id": "s-2"}
+def test_init_names_the_project_and_environment(api, api_key, capsys):
+    api.route("POST", "/dev_sessions/current", Reply(200, WORK))
 
+    assert main(["init", "--local", "--url", api.url]) == 0
 
-def test_show_without_session(api, api_key, capsys):
-    assert main(["session", "show"]) == 1
-    assert "rhesis session start" in capsys.readouterr().err
-
-
-def test_update(api, api_key, repo, capsys):
-    plan = {"summary": "Answers support chats.", "flows": []}
-    (repo / "plan.json").write_text(json.dumps(plan))
-    api.route("PATCH", "/dev_sessions/s-9", Reply(body={"session_id": "s-9"}))
-    argv = ["session", "update", "s-9", "--plan-file", "plan.json", "--status", "kept"]
-    assert main(argv) == 0
-    body = api.calls("PATCH", "/dev_sessions/s-9")[0].json
-    assert body == {"plan": plan, "status": "kept"}
-    assert "Updated session s-9: plan, status." in capsys.readouterr().out
-    assert main(["session", "update", "s-9"]) == 1
-
-
-def test_log_kinds(api, api_key, repo):
-    _store_session(repo)
-    api.route("POST", "/dev_sessions/s-1/events", Reply(201, {"event_id": "e-1"}))
-    read = ["--kind", "read", "--file", "a.py=entry point", "--file", "b.py", "--summary", "S"]
-    assert main(["session", "log", *read]) == 0
-    change = ["--kind", "change", "--file", "a.py", "--file", "b.py", "--sha", "abc1234"]
-    assert main(["session", "log", *change]) == 0
-    assert main(["session", "log", "--kind", "note", "--text", "hello"]) == 0
-    assert main(["session", "log", "--kind", "note"]) == 1
-    bodies = [c.json for c in api.calls("POST", "/dev_sessions/s-1/events")]
-    assert bodies == [
-        {
-            "kind": "read",
-            "data": {
-                "files": [{"path": "a.py", "why": "entry point"}, {"path": "b.py"}],
-                "summary": "S",
-            },
-        },
-        {"kind": "change", "data": {"files": ["a.py", "b.py"], "summary": None, "sha": "abc1234"}},
-        {"kind": "note", "data": {"text": "hello"}},
-    ]
-
-
-def test_server_error_detail(api, api_key, capsys):
-    detail = {
-        "code": "ambiguous_project",
-        "message": "Two projects match.",
-        "fix": "Pass --project-id.",
-    }
-    api.route("POST", "/dev_sessions", Reply(409, {"detail": detail}))
-    assert main(["session", "start", "x"]) == 1
-    err = capsys.readouterr().err
-    assert "Two projects match." in err and "Pass --project-id." in err
-
-
-def test_a_refused_plan_names_the_fields(api, api_key, repo, capsys):
-    (repo / "plan.json").write_text(json.dumps({"riskiest_flow": "x"}))
-    errors = [
-        {
-            "type": "extra_forbidden",
-            "loc": ["body", "plan", "riskiest_flow"],
-            "msg": "Extra inputs are not permitted",
-        },
-        {"type": "missing", "loc": ["body", "plan", "summary"], "msg": "Field required"},
-    ]
-    api.route("PATCH", "/dev_sessions/s-9", Reply(422, {"detail": errors}))
-    assert main(["session", "update", "s-9", "--plan-file", "plan.json"]) == 1
-    err = capsys.readouterr().err
-    assert "plan.riskiest_flow: Extra inputs are not permitted" in err
-    assert "plan.summary: Field required" in err
+    out = capsys.readouterr().out
+    assert "Project: support-agent (new)" in out
+    assert "registers as local-ab12cd34" in out
+    assert "Fix: Run link-cloud." in out

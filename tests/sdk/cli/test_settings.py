@@ -248,17 +248,9 @@ def test_repo_root_from_subfolder(repo, monkeypatch):
 def test_project_and_switching_instance(repo, capsys):
     assert main(["init", "--cloud", "--project", "p-1"]) == 0
     assert resolve().project_id == "p-1"
-    path = repo / ".rhesis" / "settings.local.json"
-    data = json.loads(path.read_text())
-    data["session_id"] = "s-1"
-    path.write_text(json.dumps(data))
 
-    assert main(["init", "--project", "p-1"]) == 0
-    assert resolve().session_id == "s-1"  # same project keeps the session
     assert main(["init", "--local"]) == 0
-    settings = resolve()
-    assert settings.project_id is None  # a cloud project means nothing on a local instance
-    assert settings.session_id is None
+    assert resolve().project_id is None  # a cloud project means nothing on a local instance
 
 
 def test_url_needs_instance(repo, capsys):

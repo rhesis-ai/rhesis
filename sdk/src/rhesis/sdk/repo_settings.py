@@ -43,7 +43,6 @@ class SettingKey(str, Enum):
     API_URL = "api_url"
     PROJECT_ID = "project_id"
     PROJECT_NAME = "project_name"
-    SESSION_ID = "session_id"
     CHECKOUT_ID = "checkout_id"
 
 
@@ -56,7 +55,6 @@ class RepoSettings:
     api_url: str
     project_id: str | None
     project_name: str | None
-    session_id: str | None
     configured: bool
     repo_root: str
     checkout_id: str | None = None
@@ -154,7 +152,6 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
             or pick(SettingKey.PROJECT_ID)
         ),
         project_name=pick(SettingKey.PROJECT_NAME),
-        session_id=pick(SettingKey.SESSION_ID),
         configured=file_instance is not None,
         repo_root=str(root),
         # Only the local file: an id in the shared file would be the same in every clone.

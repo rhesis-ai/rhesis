@@ -7,14 +7,7 @@ import argparse
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import (
-    Api,
-    CliError,
-    api_parent,
-    output,
-    session_headers,
-    session_parent,
-)
+from rhesis.sdk.cli.common import Api, CliError, api_parent, output
 
 #: Exit code when the verdict named by --fail-on was reached, for CI.
 VERDICT_REACHED = 2
@@ -50,7 +43,7 @@ def cmd_failures(args: argparse.Namespace) -> None:
     api = Api()
     query = {"key": args.key} if args.key else {"skip": args.skip}
     path = f"/test_runs/{args.run_id}/failure_groups?{urlencode(query)}"
-    result = api.request("GET", path, headers=session_headers(api, args.session))
+    result = api.request("GET", path)
     groups = [result] if isinstance(result, dict) else result
     lines = [line for group in groups for line in _group_lines(group)]
     output(args, result, *(lines or ["No failures."]))
@@ -67,7 +60,7 @@ def cmd_trace(args: argparse.Namespace) -> None:
     if args.turn:
         query["turn"] = args.turn
     path = f"/telemetry/traces/{args.trace_id}/compact?{urlencode(query)}"
-    result = api.request("GET", path, headers=session_headers(api, args.session))
+    result = api.request("GET", path)
     output(args, result, result.get("text"))
 
 
@@ -117,7 +110,6 @@ def cmd_compare(args: argparse.Namespace) -> int:
         "POST",
         f"/test_runs/{args.run_id}/comparisons",
         body,
-        headers=session_headers(api, args.session),
     )
     output(args, result, *_comparison_lines(result))
     if args.fail_on and result.get("verdict") in FAIL_ON[args.fail_on]:
@@ -126,7 +118,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    parents = [api_parent(), session_parent()]
+    parents = [api_parent()]
 
     p = sub.add_parser("failures", parents=parents, help="a run's failures grouped by cause")
     p.add_argument("run_id")

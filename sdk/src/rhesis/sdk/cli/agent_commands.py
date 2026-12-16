@@ -1,5 +1,6 @@
-"""`rhesis check`, `rhesis run` and `rhesis summary`: the check_agent, run_agent and
-get_run_summary tools from a shell. `--json` prints the tool's JSON."""
+"""`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the check_agent,
+run_agent, get_run_summary and discard_work tools from a shell. `--json` prints the tool's
+JSON. Each call says which checkout and branch it is from, so Rhesis groups the work."""
 
 from __future__ import annotations
 
@@ -8,14 +9,7 @@ import time
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import (
-    Api,
-    api_parent,
-    output,
-    problem_lines,
-    session_headers,
-    session_parent,
-)
+from rhesis.sdk.cli.common import Api, api_parent, output, problem_lines
 
 POLL_SECONDS = 5
 RUNNING = ("queued", "progress")
@@ -23,13 +17,11 @@ RUNNING = ("queued", "progress")
 
 def cmd_check(args: argparse.Namespace) -> None:
     api = Api()
-    # Without --environment the session's checkout environment is used.
+    # Without --environment this checkout's environment is used.
     query = {"environment": args.environment} if args.environment else {}
     if args.function:
         query["function"] = args.function
-    result = api.request(
-        "GET", f"/connector/check?{urlencode(query)}", headers=session_headers(api, args.session)
-    )
+    result = api.request("GET", f"/connector/check?{urlencode(query)}")
     functions = ", ".join(
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
         for f in result.get("functions", [])
@@ -99,13 +91,13 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _summary(api: Api, run_id: str, headers: dict[str, str]) -> dict[str, Any]:
-    return api.request("GET", f"/test_runs/{run_id}/summary", headers=headers)
+def _summary(api: Api, run_id: str) -> dict[str, Any]:
+    return api.request("GET", f"/test_runs/{run_id}/summary")
 
 
-def _wait(api: Api, run_id: str, headers: dict[str, str]) -> dict[str, Any]:
+def _wait(api: Api, run_id: str) -> dict[str, Any]:
     while True:
-        summary = _summary(api, run_id, headers)
+        summary = _summary(api, run_id)
         if (summary.get("run") or {}).get("status") not in RUNNING:
             return summary
         time.sleep(POLL_SECONDS)
@@ -113,8 +105,6 @@ def _wait(api: Api, run_id: str, headers: dict[str, str]) -> dict[str, Any]:
 
 def cmd_run(args: argparse.Namespace) -> None:
     api = Api()
-    session_id = args.session or api.settings.session_id
-    headers = session_headers(api, session_id, required=True)
     body: dict[str, Any] = {
         "test_set_id": args.test_set,
         "repeats": args.repeats,
@@ -123,13 +113,15 @@ def cmd_run(args: argparse.Namespace) -> None:
     body.update({"function": args.function} if args.function else {"endpoint_id": args.endpoint})
     if args.max_cost is not None:
         body["max_cost_usd"] = args.max_cost
+    if args.title:
+        body["title"] = args.title
     if args.tag:
         body["tests_tagged"] = args.tag
     if args.no_probes:
         body["probes"] = []
     elif args.probe:
         body["probes"] = args.probe
-    result = api.request("POST", f"/dev_sessions/{session_id}/runs", body, headers=headers)
+    result = api.request("POST", "/dev_sessions/runs", body)
     if args.dry_run:
         output(args, result, *_estimate_lines(result))
         return
@@ -142,23 +134,33 @@ def cmd_run(args: argparse.Namespace) -> None:
             f"Open: {result.get('url')}",
         )
         return
-    summary = _wait(api, result["test_run_id"], headers)
+    summary = _wait(api, result["test_run_id"])
     output(args, summary, *_summary_lines(summary))
 
 
 def cmd_summary(args: argparse.Namespace) -> None:
     api = Api()
-    headers = session_headers(api, args.session)
-    summary = _wait(api, args.run_id, headers) if args.wait else _summary(api, args.run_id, headers)
+    summary = _wait(api, args.run_id) if args.wait else _summary(api, args.run_id)
     output(args, summary, *_summary_lines(summary))
 
 
+def cmd_discard(args: argparse.Namespace) -> None:
+    result = Api().request("POST", "/dev_sessions/discard")
+    deleted = ", ".join(f"{count} {kind}" for kind, count in (result.get("deleted") or {}).items())
+    output(
+        args,
+        result,
+        f"Discarded what this checkout made on {result.get('branch')}: {deleted or 'nothing'}.",
+        "The recycle bin can bring it back.",
+    )
+
+
 def register(sub: argparse._SubParsersAction) -> None:
-    parents = [api_parent(), session_parent()]
+    parents = [api_parent()]
 
     p = sub.add_parser("check", parents=parents, help="check that your agent is connected")
     p.add_argument("--function", help="the @endpoint function you will run")
-    p.add_argument("--environment", help="default: this checkout's, from the session")
+    p.add_argument("--environment", help="default: this checkout's")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("run", parents=parents, help="run a test set on your local agent")
@@ -169,6 +171,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--dry-run", action="store_true", help="only the cost and time estimate")
     p.add_argument("--max-cost", type=float, help="refuse above this many USD")
+    p.add_argument("--title", help="name this branch's work (default: the branch)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
     probes.add_argument(
@@ -182,3 +185,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("run_id")
     p.add_argument("--wait", action="store_true", help="wait until the run ends")
     p.set_defaults(func=cmd_summary)
+
+    p = sub.add_parser(
+        "discard", parents=parents, help="delete what you made for this checkout and branch"
+    )
+    p.set_defaults(func=cmd_discard)

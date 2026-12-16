@@ -13,7 +13,6 @@ from dotenv import dotenv_values
 from rhesis.environments import checkout_environment
 from rhesis.sdk import credentials
 from rhesis.sdk.cli.common import (
-    SESSION_HEADER,
     Api,
     CliError,
     api_parent,
@@ -88,7 +87,7 @@ def choose_env_file(requested: Path) -> Path:
 def _new_code(otlp: bool) -> str:
     """Ask for a code as connect_agent does, so a signed-in shell needs no coding agent."""
     api = Api()
-    headers = {SESSION_HEADER: api.settings.session_id} if api.settings.session_id else {}
+    headers = {}
     if api.settings.project_id:
         headers["X-Project-Id"] = api.settings.project_id
     path = "/connector/enrollments" + ("?runtime=other" if otlp else "")
@@ -129,7 +128,7 @@ def cmd_connect(args: argparse.Namespace) -> None:
     # The code is as good as a key: it only goes to an instance the developer confirmed.
     if not credentials.instance_trusted(api_url):
         raise untrusted_error(credentials.UntrustedInstanceError(api_url))
-    # Checked before the code is spent, when the session's project is known.
+    # Checked before the code is spent, when the repository's project is known.
     _refuse_other_project(target, api.settings.project_id)
     code = args.code or _new_code(args.otlp)
     result = api.request("POST", "/connector/enrollments/redeem", {"code": code})

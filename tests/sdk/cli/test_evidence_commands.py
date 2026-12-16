@@ -50,9 +50,9 @@ COMPARISON = {
 
 def test_failures_prints_the_route_json(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=[GROUP]))
-    assert main(["failures", "r-1", "--session", "s-1", "--json"]) == 0
+    assert main(["failures", "r-1", "--json"]) == 0
     call = api.calls("GET", "/test_runs/r-1/failure_groups")[0]
-    assert call.query == {"skip": "0"} and call.headers["x-rhesis-session"] == "s-1"
+    assert call.query == {"skip": "0"}
     assert json.loads(capsys.readouterr().out) == [GROUP]
 
 

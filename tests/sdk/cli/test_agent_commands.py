@@ -36,28 +36,28 @@ DONE = {
 }
 
 
-def test_check_prints_the_route_json_and_sends_the_session(api, api_key, capsys):
+def test_check_prints_the_route_json_and_sends_the_checkout(api, api_key, capsys):
     api.route("GET", "/connector/check", Reply(body=CHECK))
-    assert main(["check", "--function", "handle", "--session", "s-1", "--json"]) == 0
+    assert main(["check", "--function", "handle", "--json"]) == 0
     call = api.calls("GET", "/connector/check")[0]
-    # No environment: the route uses the session's checkout environment.
+    # No environment: the route uses this checkout's environment.
     assert call.query == {"function": "handle"}
-    assert call.headers["x-rhesis-session"] == "s-1"
+    assert {k.lower() for k in call.headers} >= {"x-rhesis-checkout", "x-rhesis-branch"}
     assert json.loads(capsys.readouterr().out) == CHECK
 
 
 def test_check_plain_output_gives_each_fix(api, api_key, capsys):
     api.route("GET", "/connector/check", Reply(body=CHECK))
-    assert main(["check", "--session", "s-1"]) == 0
+    assert main(["check"]) == 0
     out = capsys.readouterr().out
     assert "State: not_connected" in out and "Fix: Start it." in out
 
 
 def test_run_dry_run(api, api_key, capsys):
-    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=ESTIMATE))
-    args = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle", "--dry-run"]
+    api.route("POST", "/dev_sessions/runs", Reply(body=ESTIMATE))
+    args = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
     assert main(args) == 0
-    assert api.calls("POST", "/dev_sessions/s-1/runs")[0].json == {
+    assert api.calls("POST", "/dev_sessions/runs")[0].json == {
         "test_set_id": "ts",
         "repeats": 3,
         "dry_run": True,
@@ -67,18 +67,20 @@ def test_run_dry_run(api, api_key, capsys):
     assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
 
 
-def test_run_needs_a_session(api, api_key, capsys):
-    assert main(["run", "--test-set", "ts", "--function", "handle"]) == 1
-    assert "rhesis session start" in capsys.readouterr().err
+def test_run_names_the_work(api, api_key):
+    api.route("POST", "/dev_sessions/runs", Reply(body=ESTIMATE))
+    args = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
+    assert main([*args, "--title", "Refunds twice"]) == 0
+    assert api.calls("POST", "/dev_sessions/runs")[0].json["title"] == "Refunds twice"
 
 
 def test_run_wait_polls_the_summary(api, api_key, capsys, monkeypatch):
     monkeypatch.setattr(agent_commands, "POLL_SECONDS", 0)
     started = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
-    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=started))
+    api.route("POST", "/dev_sessions/runs", Reply(body=started))
     replies = iter([{"run": {"id": "r-1", "status": "progress", "done": 2, "of": 6}}, DONE])
     api.route("GET", "/test_runs/r-1/summary", lambda request: Reply(body=next(replies)))
-    args = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle", "--wait"]
+    args = ["run", "--test-set", "ts", "--function", "handle", "--wait"]
     assert main([*args, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == DONE
     assert len(api.calls("GET", "/test_runs/r-1/summary")) == 2
@@ -95,17 +97,17 @@ def test_check_lists_probes(api, api_key, capsys):
     connected = {**CHECK, "state": "connected", "problems": []}
     connected["probes"] = [{"name": "refunds", "partitioned": False}]
     api.route("GET", "/connector/check", Reply(body=connected))
-    assert main(["check", "--session", "s-1"]) == 0
+    assert main(["check"]) == 0
     assert "Probes: refunds (not partitioned)" in capsys.readouterr().out
 
 
 def test_run_chooses_probes(api, api_key, capsys):
     estimate = {**ESTIMATE, "probes": ["refunds"], "execution": "sequential, because ..."}
-    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=estimate))
-    base = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle", "--dry-run"]
+    api.route("POST", "/dev_sessions/runs", Reply(body=estimate))
+    base = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
     assert main([*base, "--probe", "refunds"]) == 0
     assert main([*base, "--no-probes"]) == 0
-    first, second = api.calls("POST", "/dev_sessions/s-1/runs")
+    first, second = api.calls("POST", "/dev_sessions/runs")
     assert first.json["probes"] == ["refunds"] and second.json["probes"] == []
     assert "Probes: refunds; runs sequential" in capsys.readouterr().out
 
