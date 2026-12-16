@@ -160,6 +160,12 @@ a verdict present, the asked kind of test), never text.
 | W6 | core | Create a report in the drawer, publish it, export the PDF, copy it as a new draft |
 | W7 | core | Create an experiment and version its parameters: the same values make no new version |
 | W8 | core | The dashboard opens the insights with a pass rate |
+| I1 | core | A tool connection that can't be reached fails its test and can't be saved |
+| I2 | core | An API client trades an identity provider token for API access; read scope can't write; rotating and disabling cut it off |
+| I3 | core | A finished run mails its owner; a schedule mails when set to "always" and not when set to "never" |
+| I4 | core | Sign in with a link from the mail; the link works once |
+| I5 | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused |
+| I6 | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
@@ -176,6 +182,11 @@ deterministic. Not carried over:
 - R7 records but doesn't assert the missing-model and bad-mapping checks: preflight passes both
   today. A2 has no sort check: the run grid has no sortable column. G7 copies into a second
   project, since the dev stack is one instance.
+
+## Known bugs
+
+A scenario that finds a product bug keeps asserting the right behaviour, so it fails until the bug
+is fixed. It carries a `bug` annotation, which the summary prints under the failure.
 
 ## Seed
 

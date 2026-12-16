@@ -1,0 +1,239 @@
+/* Integrations and sign-in: I1-I6. Mail goes to the mail catcher, SSO to the mock IdP. */
+import { test, core, expect, seed, named, clean, rows, IDP, BACKEND, STAMP } from '../fixture';
+import * as h from '../helpers';
+
+test('I4 sign in with a link from the mail', core, async ({ sc, browser }) => {
+  const email = h.address('magic');
+  const { context, page } = await h.freshBrowser(sc, browser, 'magic');
+  try {
+    await sc.step('Ask for a sign-in link on the sign-in page', async () => {
+      await page.goto(h.SIGN_IN);
+      await page.getByRole('button', { name: 'Continue with email' }).click();
+      await page.getByText('Email me a link', { exact: true }).first().click();
+      await page.getByLabel('Email').fill(email);
+      await page.getByRole('button', { name: 'Email me a link' }).click();
+      await expect(page.getByText('Check your email!')).toBeVisible();
+    });
+    // A new address gets the welcome subject; the link is the same.
+    const mail = await h.mailTo(email, /^(Welcome to|Sign in to) /);
+    sc.fact('mail.subject', clean(mail.subject));
+    await sc.step('Open the link', async () => {
+      await h.follow(page, h.linkIn(mail, '/auth/magic-link'));
+      await page.waitForURL(u => !u.pathname.startsWith('/auth'), { timeout: 60_000 });
+    });
+    expect.soft(sc.fact('signed_in_as_the_mail_owner', (await h.waitSignedIn(page)) === email)).toBe(true);
+    // A new account has no org yet, so it lands on onboarding.
+    expect.soft(sc.fact('landing_path', new URL(page.url()).pathname)).toBe('/onboarding');
+    await sc.step('The same link a second time is refused', async () => {
+      const again = await h.freshBrowser(sc, browser, 'magic-again');
+      try {
+        await h.follow(again.page, h.linkIn(mail, '/auth/magic-link'));
+        expect.soft(sc.fact('reused_link_signs_in', !!(await h.waitSignedIn(again.page, 20_000)))).toBe(false);
+      } finally {
+        await again.context.close();
+      }
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('I5 sign up and sign in with a password', core, async ({ sc, browser }) => {
+  const email = h.address('password');
+  const { context, page } = await h.freshBrowser(sc, browser, 'password');
+  try {
+    await sc.step('Create an account on the sign-up page', async () => {
+      await page.goto('/auth/register');
+      await page.getByLabel('Name').fill('Scenario Password');
+      await page.getByLabel('Email').fill(email);
+      await h.passwordBox(page).fill(h.PASSWORD);
+      await page.getByRole('button', { name: 'Create Account' }).click();
+      await page.waitForURL(u => !u.pathname.startsWith('/auth/register'), { timeout: 60_000 });
+    });
+    expect.soft(sc.fact('signed_up_as', (await h.waitSignedIn(page)) === email)).toBe(true);
+    const verify = await h.mailTo(email, /verif/i);
+    sc.fact('verification_mail', clean(verify.subject));
+    await sc.step('Verify the address with the link from the mail', async () => {
+      await h.follow(page, h.linkIn(verify, '/auth/verify-email'));
+      await expect(page.getByText(/verified/i).first()).toBeVisible({ timeout: 30_000 });
+    });
+    await context.clearCookies();
+
+    const signIn = async (password: string) => {
+      await page.goto(h.SIGN_IN);
+      await page.getByRole('button', { name: 'Continue with email' }).click();
+      await page.getByLabel('Email').fill(email);
+      await h.passwordBox(page).fill(password);
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    };
+    await sc.step('A wrong password is refused', async () => {
+      const refused = page.waitForResponse(r => r.url().includes('/auth/login/email'));
+      await signIn('Not-The-Password-0000');
+      sc.fact('wrong_password_status', (await refused).status());
+      expect.soft(sc.fact('wrong_password_signs_in', !!(await h.waitSignedIn(page, 5000)))).toBe(false);
+    });
+    await sc.step('The right password signs in', async () => {
+      await signIn(h.PASSWORD);
+      expect.soft(sc.fact('signed_in_as', (await h.waitSignedIn(page)) === email)).toBe(true);
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('I1 a tool connection that cannot be reached says so and is not saved', core, async ({ sc }) => {
+  const page = sc.page;
+  const name = named('I1 Jira');
+  await sc.step('Fill in a Jira connection on the tools page', async () => {
+    await page.goto('/tools');
+    await page.getByRole('button', { name: 'Add tool connection' }).first().click();
+    await page.getByRole('radio', { name: 'Jira' }).click();
+    await page.getByLabel('Connection Name').fill(name);
+    await page.getByLabel(/^Workspace URL/).fill('https://jira.invalid');
+    await page.getByLabel(/^Atlassian email/).fill('sc-tools@local.dev');
+    await page.getByLabel(/^API token/).fill('not-a-real-token');
+    await page.getByLabel(/^Project key/).fill('SC');
+  });
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  expect.soft(sc.fact('connect_enabled_before_test', await connect.isEnabled())).toBe(false);
+  await sc.step('Test the connection', async () => {
+    const tested = page.waitForResponse(r => r.url().includes('/tools/test-connection'));
+    await page.getByRole('button', { name: 'Test Connection' }).click();
+    sc.fact('test_status', (await tested).status());
+  });
+  expect.soft(sc.facts.test_status, 'the test fails').toBeGreaterThanOrEqual(400);
+  expect.soft(sc.fact('connect_enabled_after_failed_test', await connect.isEnabled())).toBe(false);
+  const tools = rows((await sc.api('GET', '/tools/?limit=100')).body).filter((t: any) => t.name === name);
+  expect.soft(sc.fact('saved', tools.length)).toBe(0);
+});
+
+test('I2 an API client trades an identity provider token for API access', {
+  ...core,
+  annotation: { type: 'bug', description: 'one check fails on a tracked bug' },
+}, async ({ sc, browser }) => {
+  const acc = await h.accountWithOrg(sc, 'apiclient', { edition: 'enterprise' });
+  const as = { project: null, token: acc.token };
+  await sc.must('PUT', `/organizations/${acc.orgId}/sso`, {
+    enabled: true, provider_type: 'oidc', issuer_url: IDP, client_id: 'rhesis-scenarios', client_secret: 'scenario-secret',
+    scopes: 'openid email profile', auto_provision_users: false, slug: `sc-cli-${STAMP}`,
+  }, as);
+  const clientId = `sc-agent-${STAMP}`;
+  const client = await sc.must('POST', `/organizations/${acc.orgId}/auth-clients`, {
+    client_id: clientId, name: 'Scenario agent', expected_subject_azp: 'sc-agent', expected_subject_audience: 'rhesis-api', allowed_scopes: ['read', 'full'], default_scope: 'read',
+  }, as);
+  const subject = async () => (await (await fetch(`${IDP}/mint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sub: 'sc-agent-user', email: acc.email, azp: 'sc-agent', aud: 'rhesis-api' }) })).json()).token;
+  const exchange = async (secret: string, scope = 'read') => {
+    const r = await fetch(`${BACKEND}/auth/token-exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token: await subject(),
+        subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: `rhesis:org:sc-cli-${STAMP}`,
+        scope, client_id: clientId, client_secret: secret,
+      }),
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const read = await exchange(client.client_secret);
+  expect(sc.fact('exchange', { status: read.status, scope: read.body?.scope })).toEqual({ status: 200, scope: 'read' });
+  const asClient = (t: string) => ({ project: acc.projectId, token: t });
+  const listed = await sc.api('GET', '/projects/', undefined, asClient(read.body.access_token));
+  expect.soft(sc.fact('read_projects', { status: listed.status, sees_own_project: rows(listed.body).some((p: any) => p.id === acc.projectId) })).toEqual({ status: 200, sees_own_project: true });
+  const readToken = read.body.access_token;
+  expect.soft(sc.fact('read_scope_writes', {
+    test_set: (await sc.api('POST', '/test_sets/bulk', { name: 'Not allowed', project_id: acc.projectId, tests: [h.question('Not allowed?')] }, asClient(readToken))).status,
+    project: (await sc.api('POST', '/projects/', { name: 'Not allowed' }, asClient(readToken))).status,
+  })).toEqual({ test_set: 403, project: 403 });
+
+  await sc.check('The API tab lists the client', async () => {
+    const { context, page } = await h.signInAs(sc, browser, acc.userId, acc.email, 'apiclient', acc.projectId);
+    try {
+      await page.goto('/organizations/settings?tab=api');
+      await expect(page.getByText(clientId).first()).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  const rotated = await sc.must('POST', `/organizations/${acc.orgId}/auth-clients/${client.id}/rotate`, {}, as);
+  expect.soft(sc.fact('after_rotate', {
+    old_secret: (await exchange(client.client_secret)).status,
+    old_token: (await sc.api('GET', '/projects/', undefined, asClient(readToken))).status,
+    new_secret: (await exchange(rotated.client_secret)).status,
+  })).toEqual({ old_secret: 401, old_token: 401, new_secret: 200 });
+  await sc.must('POST', `/organizations/${acc.orgId}/auth-clients/${client.id}/disable`, {}, as);
+  expect.soft(sc.fact('disabled_client_exchange', (await exchange(rotated.client_secret)).status)).toBeGreaterThanOrEqual(400);
+});
+
+test('I3 a finished run mails its owner, and a schedule mails as its notify setting says', core, async ({ sc }) => {
+  test.setTimeout(10 * 60_000);
+  const owner = 'admin@local.dev';
+  const set = await h.createSet(sc, named('I3 mailed set'), [h.question(named('I3 what is your refund policy?'))]);
+  const run = await h.runSetByApi(sc, set, seed.endpoints.E1);
+  await sc.waitForRun(run);
+  const mail = await h.mailLinkingTo(owner, `/test-runs/${run}`);
+  expect.soft(sc.fact('run_mail', mail ? clean(mail.subject).replace(/"[^"]*"/, '"…"') : null)).toMatch(/^Test Execution "…" /);
+  expect.soft(sc.fact('run_mail_counts', /1\/1 passed|0\/1 passed/.test(mail?.text ?? ''))).toBe(true);
+
+  // Only a fired run follows the schedule's notify setting; "run now" mails like any run.
+  const schedules: Record<string, string> = {};
+  for (const notify of ['always', 'never']) {
+    const sch = await sc.must('POST', '/test_run_schedules/', { test_set_id: set, endpoint_id: seed.endpoints.E1, schedule: { name: named(`I3 notify ${notify}`), run_at: h.soon(), timezone: 'UTC', notify } });
+    schedules[notify] = (Array.isArray(sch) ? sch[0] : sch).id;
+  }
+  const fired = await h.fireDue(sc, Object.values(schedules));
+  for (const [notify, id] of Object.entries(schedules)) {
+    const runId = fired[id];
+    expect(runId, `the "${notify}" schedule fired`).toBeTruthy();
+    await sc.waitForRun(runId);
+    const got = await h.mailLinkingTo(owner, `/test-runs/${runId}`, notify === 'always' ? 120_000 : 30_000);
+    expect.soft(sc.fact(`schedule_${notify}_mailed`, !!got)).toBe(notify === 'always');
+    await sc.api('DELETE', `/test_run_schedules/${id}`);
+  }
+});
+
+test('I6 set up SSO with an identity provider and sign in through it', core, async ({ sc, browser }) => {
+  const acc = await h.accountWithOrg(sc, 'sso', { edition: 'enterprise' });
+  const slug = `sc-sso-${STAMP}`;
+  const admin = await h.signInAs(sc, browser, acc.userId, acc.email, 'sso-admin', acc.projectId);
+  try {
+    await sc.step('Fill in the SSO tab and save', async () => {
+      const page = admin.page;
+      await page.goto('/organizations/settings?tab=sso');
+      await page.getByLabel('Enable SSO').check();
+      await page.getByLabel('SSO Slug').fill(slug);
+      await page.getByLabel('Issuer URL').fill(IDP);
+      await page.getByLabel('Client ID').fill('rhesis-scenarios');
+      await page.getByLabel('Client Secret').fill('scenario-secret');
+      const saved = page.waitForResponse(r => r.url().includes(`/organizations/${acc.orgId}/sso`) && r.request().method() === 'PUT');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      expect((await saved).status()).toBe(200);
+    });
+    await sc.check('Test the connection from the tab', async () => {
+      const page = admin.page;
+      const tested = page.waitForResponse(r => r.url().includes('/sso/test'));
+      await page.getByRole('button', { name: 'Test Connection' }).click();
+      sc.fact('ui_test_success', (await (await tested).json()).success);
+    });
+  } finally {
+    await admin.context.close();
+  }
+  expect.soft(sc.facts.ui_test_success, 'the tab\'s connection test passes').toBe(true);
+  const cfg = await sc.must('GET', `/organizations/${acc.orgId}/sso`, undefined, { project: null, token: acc.token });
+  expect.soft(sc.fact('saved', { enabled: cfg.enabled, issuer: cfg.issuer_url === IDP, slug: cfg.slug === slug })).toEqual({ enabled: true, issuer: true, slug: true });
+
+  const ssoSignIn = async (email: string, label: string) => {
+    await fetch(`${IDP}/next-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    const { context, page } = await h.freshBrowser(sc, browser, label);
+    try {
+      await page.goto(`/?force_logout=true&org=${slug}`);
+      await page.getByRole('button', { name: 'Continue with SSO' }).click();
+      return await h.waitSignedIn(page, 30_000);
+    } finally {
+      await context.close();
+    }
+  };
+  expect.soft(sc.fact('member_signs_in', (await ssoSignIn(acc.email, 'sso-member')) === acc.email)).toBe(true);
+  // New users aren't provisioned unless the org turns that on.
+  expect.soft(sc.fact('stranger_signs_in', await ssoSignIn(h.address('sso-stranger'), 'sso-stranger'))).toBe(null);
+});
