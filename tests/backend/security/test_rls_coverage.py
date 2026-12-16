@@ -27,7 +27,7 @@ from sqlalchemy import text
 RLS_EXEMPT_TABLES = frozenset(
     {
         "alembic_version",
-        "organization",  # top-level tenant table; has its own policy
+        "organization",  # top-level tenant table; has its own policy, checked separately
         "token",  # looked up before tenant context is bound
         "user",  # identity table; cross-org lookups required
         "refresh_token",  # auth infrastructure; no tenant columns
@@ -132,6 +132,10 @@ class TestRLSCoverage:
         assert not missing_force, (
             f"Tables with organization_id missing FORCE ROW LEVEL SECURITY: {missing_force}"
         )
+
+    def test_organization_table_has_rls_enabled_and_forced(self, test_db):
+        state = _get_rls_state(test_db)["organization"]
+        assert state["rls_enabled"] and state["force_rls"]
 
     def test_tables_with_organization_id_have_tenant_isolation_policy(self, test_db):
         """Every table with organization_id must have a PERMISSIVE tenant_isolation policy.
