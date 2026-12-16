@@ -7,6 +7,7 @@ import pytest
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics import FieldRule, ResponseRule, ToolCallTrajectory, TraceRule
 from rhesis.sdk.metrics.base import MetricType
+from rhesis.sdk.metrics.conditions import Condition
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
 from rhesis.sdk.metrics.providers.native.rules import edit_similarity, rouge_l
@@ -247,6 +248,40 @@ def test_output_operators():
     assert check("not_in", ["a", "b"])
     assert check("matches", r"[A-Za-z0-9_.]+@[A-Za-z0-9_.]+", negate=True)
     assert not check("contains", "ORD-", negate=True)
+
+
+@pytest.mark.parametrize(
+    "op,measured,expected,passed",
+    [
+        ("==", "9007199254740992", "9007199254740993", False),
+        ("!=", "9007199254740992", "9007199254740993", True),
+        ("in", "9007199254740992", ["9007199254740993"], False),
+        ("not_in", "9007199254740992", ["9007199254740993"], True),
+        (">", "9007199254740993", "9007199254740992", True),
+        ("<", "9007199254740992", "9007199254740993", True),
+        ("<=", "9007199254740993", "9007199254740992", False),
+        (">=", "9007199254740992", "9007199254740993", False),
+        ("==", "9007199254740993", 9007199254740992, False),
+        ("==", "-9007199254740992", "-9007199254740993", False),
+        ("==", "1.0000000000000001", "1.0", False),
+        ("==", "9007199254740993", "9007199254740993", True),
+        ("==", "9007199254740993e0", 9007199254740993, True),
+        ("==", "200", 200, True),
+        ("==", "200.0", 200, True),
+        ("==", "0.5", 0.5, True),
+        ("==", "200", "201", False),
+        ("<", "200", "201", True),
+        ("==", "true", 1, False),
+        ("==", "-0", 0, True),
+    ],
+)
+def test_numeric_comparisons_preserve_precision(
+    op: str, measured: str, expected: object, passed: bool
+) -> None:
+    result = FieldRule(field="output", op=op, value=expected).evaluate(output=measured)
+    assert verdict(result) is passed
+    assert result.score == float(passed)
+    assert Condition("response_id", op, expected).met_by(measured) is passed
 
 
 def test_length():
