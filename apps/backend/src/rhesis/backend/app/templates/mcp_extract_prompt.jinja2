@@ -40,6 +40,17 @@ document-search tool.
 Use Trello tools to retrieve the full board, list, or card content, including description,
 checklists, comments, and attachments when available.
 {% endif %}
+{% if provider == "monday" %}
+Use monday.com tools to retrieve the full board, item, or doc content, including
+column values, descriptions, and updates when available.
+{% if board_context and board_context.board_id %}
+You are restricted to the following monday.com board:
+- Board ID: {{ board_context.board_id }}
+
+Scope all monday.com tool calls to board ID "{{ board_context.board_id }}".
+Do not access content outside this board!
+{% endif %}
+{% endif %}
 {% if provider == "linear" %}
 Use Linear tools to retrieve the full issue, project, or document content, including
 description, acceptance criteria, and comments when available.

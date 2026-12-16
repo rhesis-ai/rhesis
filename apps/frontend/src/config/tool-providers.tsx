@@ -31,11 +31,13 @@ export const EXTRACT_PROVIDERS = [
   'linear',
   'trello',
   'clickup',
+  'monday',
 ];
 
 const TOOL_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   azure_devops: 'Azure DevOps',
   clickup: 'ClickUp',
+  monday: 'monday.com',
 };
 
 export function formatToolProviderDisplayName(typeValue: string): string {
@@ -63,6 +65,8 @@ export const TOOL_PROVIDER_DESCRIPTIONS: Record<string, string> = {
     'Import work items, epics, and user stories from Azure DevOps boards',
   trello:
     'Import boards, lists, and cards from Trello into your knowledge base',
+  monday:
+    'Import boards, items, and docs from monday.com into your knowledge base',
 };
 
 /**
@@ -94,6 +98,31 @@ function AzureDevOpsIcon({ size = 24 }: { size?: number }) {
   );
 }
 
+/** monday.com has no icon in `react-simple-icons` either. */
+function MondayIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      role="img"
+      aria-label="monday.com"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <g
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4.4"
+        strokeLinecap="round"
+      >
+        <path d="M3.4 16.2 7.4 8.6" />
+        <path d="M11 16.2 15 8.6" />
+      </g>
+      <circle cx="20" cy="16" r="2.4" fill="currentColor" />
+    </svg>
+  );
+}
+
 // Provider icon mapping
 /**
  * Provider icon mapping.
@@ -113,4 +142,5 @@ export const TOOL_PROVIDER_ICONS: Record<string, React.ReactNode> = {
   azure_devops: <AzureDevOpsIcon size={PROVIDER_ICON_SIZE} />,
   trello: <SiTrello size={PROVIDER_ICON_SIZE} />,
   clickup: <SiClickup size={PROVIDER_ICON_SIZE} />,
+  monday: <MondayIcon size={PROVIDER_ICON_SIZE} />,
 };

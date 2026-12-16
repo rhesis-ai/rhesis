@@ -27,6 +27,7 @@ def _mcp_template_scope_kwargs(
         "project_context": scope_context if provider == "gitlab" else None,
         "workspace_context": scope_context if provider == "asana" else None,
         "azure_context": scope_context if provider == "azure_devops" else None,
+        "board_context": scope_context if provider == "monday" else None,
     }
 
 
