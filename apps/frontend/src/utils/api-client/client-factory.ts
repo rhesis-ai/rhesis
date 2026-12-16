@@ -45,7 +45,6 @@ import { ResolveClient } from './resolve-client';
 import { InsightsClient } from './insights-client';
 import { NotificationsClient } from './notifications-client';
 import { OAuthClient } from './oauth-client';
-import { DevSessionsClient } from './dev-sessions-client';
 
 export class ApiClientFactory {
   private sessionToken?: string;
@@ -122,10 +121,6 @@ export class ApiClientFactory {
 
   getOAuthClient(): OAuthClient {
     return new OAuthClient(this.sessionToken, undefined, this.projectId);
-  }
-
-  getDevSessionsClient(): DevSessionsClient {
-    return new DevSessionsClient(this.sessionToken, undefined, this.projectId);
   }
 
   getServicesClient(): ServicesClient {

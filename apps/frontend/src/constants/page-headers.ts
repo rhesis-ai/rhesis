@@ -1,5 +1,3 @@
-import { SESSIONS_PATH } from '@/constants/dev-sessions';
-
 /**
  * Header text of the directory pages. Each page and its `loading.tsx` read the same
  * entry, so the header a click paints at once is the one the page keeps.
@@ -42,12 +40,6 @@ export const PAGE_HEADERS = {
     description:
       'View pass rates by requirement, impact or parent requirement, broken down by metric and topic. Filter by time range or pick specific test runs in the filter drawer.',
     href: '/insights',
-  },
-  sessions: {
-    title: 'Sessions',
-    description:
-      'What a coding agent did for each request: its plan, the runs on your code, what failed, and whether each change helped.',
-    href: SESSIONS_PATH,
   },
   jobs: {
     title: 'Jobs',

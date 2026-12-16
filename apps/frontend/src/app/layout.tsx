@@ -28,7 +28,6 @@ import {
   EndpointsIcon,
   TasksIcon,
   JobsIcon,
-  TerminalIcon,
   KnowledgeIcon,
   RequirementsIcon,
   KidStarIcon,
@@ -305,13 +304,6 @@ async function getNavigationItems(
     {
       kind: 'header',
       title: 'Track',
-    },
-    {
-      kind: 'page',
-      segment: 'sessions',
-      title: 'Sessions',
-      icon: <TerminalIcon key="sessions-icon" />,
-      requiredPermission: Capability.DevSession.READ,
     },
     {
       kind: 'page',
