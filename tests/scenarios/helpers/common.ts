@@ -1,6 +1,6 @@
 /* Shared readers and builders: API data in, comparable facts out. */
 import { expect } from '@playwright/test';
-import { Scenario, rows, sortBy, sortKeys, clean, seed } from '../fixture';
+import { Scenario, rows, sortBy, sortKeys, clean, seed, BACKEND, ADMIN_TOKEN } from '../fixture';
 
 export const SEP = ' › ';
 const TOPIC = `Reliability${SEP}Support`;
@@ -177,4 +177,17 @@ export function expectStubRun(f: RunFacts, tests: number, metrics: string[]) {
       expect.soft(t.verdict, `${key}: verdict`).toBe(all.every(Boolean) ? 'pass' : 'fail');
     }
   }
+}
+
+/** A raw call as the admin, for uploads and downloads sc.api() can't make. */
+export function rawFetch(sc: Scenario, p: string, init: RequestInit = {}) {
+  return fetch(`${BACKEND}${p}`, { ...init, headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'X-Project-Id': sc.project, ...(init.headers ?? {}) } });
+}
+
+/** A multipart body holding one file under `field`, plus plain fields. */
+export function form(field: string, content: Buffer | string, filename: string, type: string, fields: Record<string, string> = {}) {
+  const f = new FormData();
+  f.append(field, new Blob([content], { type }), filename);
+  for (const [k, v] of Object.entries(fields)) f.append(k, v);
+  return f;
 }

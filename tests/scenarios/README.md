@@ -29,8 +29,16 @@ From the checkout you want to test (a worktree from `./rh worktree` has its own 
 ./rh scenarios --install            # only check a new user's ./rh start (see below)
 ```
 
+The first `./rh scenarios` in a checkout writes a block of settings at the end of
+`apps/backend/.env` and stops. Restart the backend and worker, then run it again. Delete the lines
+between the two `# ./rh scenarios settings` markers to go back to your own settings. The block sends
+the backend's mail to the suite's mail catcher (so no scenario mails anyone), turns on usage quotas
+(R10), and turns off the outside password breach check and rate limits (a run signs up more
+accounts than they allow in an hour).
+
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
-stub, connector app, and in the full tier the travel agent), seeds when needed, runs Playwright one
+stub, mail catcher, mock identity provider, connector app, and in the full tier the travel agent),
+seeds when needed, runs Playwright one
 scenario at a time and prints a pass/fail summary with the outcome file, video and trace of each
 failure. It stops the helpers when it ends. It seeds again by itself when the database was reset
 since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees can run the
@@ -108,6 +116,7 @@ a verdict present, the asked kind of test), never text.
 | R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer |
 | R8 | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire |
 | R9 | core | Cancel a run in flight |
+| R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
 | R11 | full | Run on a real agent over the SDK connector (the travel agent) |
 | A1 | core | Result view for a question and for a scripted three-turn conversation |
 | A2 | core | Run grid status filter and pagination |
@@ -134,14 +143,39 @@ a verdict present, the asked kind of test), never text.
 | G7 | core | `./rh project-migrate` copies a project and verifies |
 | U1 | core | A viewer can't edit tests or schedules, a member can (RBAC, magic-link sign-in) |
 | U2 | core | The audit log records test, set, schedule and run changes |
+| U3 | core | Deleting an org with runs and schedules (the operator procedure) removes all its rows and keeps every other org's |
 | U4 | core | Sign in, switch project, land on the Architect |
 | U5 | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install |
+| S1 | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test |
+| S2 | core | Test an unsaved and a saved endpoint, and from the endpoint page |
+| S3 | full | Auto-configure an endpoint from its URL; the mapping it finds answers |
+| S4 | core | Create an API token on the tokens page, use it, refresh it (the old one stops working), delete it |
+| S5 | core | Invite a member from the team page; they sign in from the mail; making them a viewer stops their writes |
+| S6 | core | Create a project in the wizard, switch to it; its sets stay out of other projects |
+| S7 | core | Organization settings: the product name saves from the Branding tab, a partial update keeps the rest, a bad colour is refused |
+| S8 | core | A new user signs in from the mail and sets up an organization and project in onboarding |
+| W1 | core | Upload a knowledge source on the knowledge page; its text is extracted and shown |
+| W2 | full | Generate questions from a file uploaded as a source (T6 uses a typed source) |
+| W3 | core | Attach a picture on the test page, download it, delete it; a text file is refused |
+| W4 | core | Create a task on the tasks page and assign it (the assignee gets a mail), comment, complete it |
+| W5 | core | The annotations page as a review queue: an open annotation is listed as open until it is resolved |
+| W6 | core | Create a report in the drawer, publish it, export the PDF, copy it as a new draft |
+| W7 | core | Create an experiment and version its parameters: the same values make no new version |
+| W8 | core | The dashboard opens the insights with a pass rate |
+| I1 | core | A tool connection that can't be reached fails its test and can't be saved |
+| I2 | core | An API client trades an identity provider token for API access; read scope can't write; rotating and disabling cut it off |
+| I3 | core | A finished run mails its owner; a schedule mails when set to "always" and not when set to "never" |
+| I4 | core | Sign in with a link from the mail; the link works once |
+| I5 | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused |
+| I6 | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
 
-- R10 (usage limits near the cap) and U3 (deleting an org) need their own stack settings and come
-  later.
+- A tool connection that works. The REST tools need https with a certificate the backend trusts,
+  and the MCP tools fetch their server with `npx` or `uvx` and check it with a real model; neither
+  has a scenario yet. Tools have no OAuth sign-in to mock. I1 checks the failure path.
+- The report summary and the insights summary need a real model and have no scenario yet.
 - G5 (Claude Code with the Rhesis skill builds a suite) needs a signed-in Claude Code and spends
   that account's quota.
 - Checks that only compared the old test shape with the new one, such as T10's refusal to mix
@@ -150,6 +184,11 @@ deterministic. Not carried over:
 - R7 records but doesn't assert the missing-model and bad-mapping checks: preflight passes both
   today. A2 has no sort check: the run grid has no sortable column. G7 copies into a second
   project, since the dev stack is one instance.
+
+## Known bugs
+
+A scenario that finds a product bug keeps asserting the right behaviour, so it fails until the bug
+is fixed. It carries a `bug` annotation, which the summary prints under the failure.
 
 ## Seed
 

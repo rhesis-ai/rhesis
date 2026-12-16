@@ -256,6 +256,16 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
 
         assert "planned as conversations" in (error or "")
 
+    def test_a_batch_added_to_a_set_from_an_earlier_session_is_checked(self):
+        agent = _agent(self._conversations_plan())
+        agent._collect_id_names(_ok("list_test_sets", [{"id": "ts-old", "name": "Pressure"}]))
+
+        error = agent._check_plan_constraints(
+            _call("add_tests_bulk", test_set_id="ts-old", tests=[{"turns": [{"input": "hi"}]}])
+        )
+
+        assert "planned as conversations" in (error or "")
+
     def test_a_set_planned_as_both_takes_batches_of_one_kind(self):
         agent = _agent(self._conversations_plan(content="both"))
         agent._test_set_names_by_id["ts-1"] = "Pressure"

@@ -37,6 +37,8 @@ dev_port_base() {
         scenario-judge) echo 12000 ;;
         scenario-stub) echo 12400 ;;
         scenario-agent) echo 12800 ;;
+        scenario-mail) echo 13200 ;;  # SMTP; the caught mail is served on the next port
+        scenario-idp) echo 13600 ;;
         # On stderr because callers read this through $(...).
         *) echo -e "${RED}❌ Error: '$1' has no per-worktree port${NC}" >&2; return 1 ;;
     esac
@@ -74,6 +76,8 @@ DEV_FLOWER_PORT="${DEV_FLOWER_PORT:-$(dev_port_for flower)}"
 SCENARIO_JUDGE_PORT="${SCENARIO_JUDGE_PORT:-$(dev_port_for scenario-judge)}"
 SCENARIO_STUB_PORT="${SCENARIO_STUB_PORT:-$(dev_port_for scenario-stub)}"
 SCENARIO_AGENT_PORT="${SCENARIO_AGENT_PORT:-$(dev_port_for scenario-agent)}"
+SCENARIO_MAIL_PORT="${SCENARIO_MAIL_PORT:-$(dev_port_for scenario-mail)}"
+SCENARIO_IDP_PORT="${SCENARIO_IDP_PORT:-$(dev_port_for scenario-idp)}"
 
 # Unshifted: one instance serves every checkout.
 DEV_CHATBOT_PORT="${DEV_CHATBOT_PORT:-8000}"

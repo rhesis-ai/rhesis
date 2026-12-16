@@ -1,6 +1,6 @@
-/* Users and admin: U1, U2, U4, U5. */
+/* Users and admin: U1-U5. */
 import path from 'path';
-import { test, core, expect, seed, named, clean, rows, FRONTEND, sleep } from '../fixture';
+import { test, core, expect, seed, named, clean, rows, psql, FRONTEND, sleep } from '../fixture';
 import * as h from '../helpers';
 
 
@@ -124,4 +124,36 @@ test('U5 a connector app registers on this SDK, and the PyPI release registers o
   } finally {
     child.kill();
   }
+});
+
+/** Rows per org-scoped table for the orgs `where` picks (SQL on organization_id), leaving out
+ *  tables with none. */
+function orgRows(where: string): Record<string, number> {
+  const tables = psql(`SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1`).split('\n').filter(Boolean);
+  const sql = [...tables.map(t => `SELECT '${t}', count(*) FROM "${t}" WHERE organization_id ${where}`), `SELECT 'organization', count(*) FROM organization WHERE id ${where}`].join(' UNION ALL ');
+  return Object.fromEntries(psql(sql).split('\n').map(l => l.split('|')).filter(([, n]) => Number(n) > 0).map(([t, n]) => [t, Number(n)]));
+}
+
+test('U3 deleting an org removes its rows and keeps every other org\'s', core, async ({ sc }) => {
+  const acc = await h.accountWithOrg(sc, 'doomed');
+  const { endpoint, set } = await h.stubSetup(sc, acc, 2);
+  const run = await sc.must('POST', `/test_sets/${set}/execute/${endpoint}`, { execution_options: { execution_mode: 'Parallel' } }, h.as(acc));
+  expect.soft(sc.fact('run', await sc.waitForRun(run.test_run_id, undefined, h.as(acc)))).toBe('Completed');
+  await sc.must('POST', '/test_run_schedules/', { test_set_id: set, endpoint_id: endpoint, schedule: { name: 'Nightly', cron: '0 3 * * *', timezone: 'UTC' } }, h.as(acc));
+  const doomed = orgRows(`= '${acc.orgId}'`);
+  for (const t of ['organization', 'project', 'endpoint', 'test', 'test_set', 'test_run', 'test_result', 'test_run_schedule']) {
+    expect.soft(doomed[t] ?? 0, `the org has ${t} rows before`).toBeGreaterThan(0);
+  }
+  const othersBefore = orgRows(`<> '${acc.orgId}'`);
+  await sc.step('Delete the org with the operator procedure', async () => {
+    psql(`CALL delete_user_and_organization_data('${acc.email}')`);
+  });
+
+  expect.soft(sc.fact('rows_left_in_deleted_org', orgRows(`= '${acc.orgId}'`))).toEqual({});
+  expect.soft(sc.fact('user_left', psql(`SELECT count(*) FROM "user" WHERE email = '${acc.email}'`))).toBe('0');
+  const othersAfter = orgRows(`<> '${acc.orgId}'`);
+  const lost = Object.entries(othersBefore).filter(([t, n]) => (othersAfter[t] ?? 0) < n).map(([t]) => t);
+  expect.soft(sc.fact('other_orgs_tables_that_lost_rows', lost)).toEqual([]);
+  expect.soft((await sc.api('GET', `/test_sets/${seed.UT1.set}`)).status, 'a main-org set still opens').toBe(200);
 });
