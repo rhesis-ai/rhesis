@@ -56,6 +56,12 @@ import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { applicableMetrics, resultsPassRate } from '@/constants/outcomes';
 import RunUsageLines from './RunUsageLines';
 import ComparisonVerdict from './ComparisonVerdict';
+import {
+  buildComparisonTests,
+  countChanges,
+  runsLabel,
+  type ComparisonTest,
+} from './comparison-tests';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
 import { useRunComparison } from '../hooks/useRunComparison';
 
@@ -94,12 +100,6 @@ interface ComparisonViewProps {
   projectName?: string;
   initialBaselineId?: string;
   closeButtonLabel?: string;
-}
-
-interface ComparisonTest {
-  id: string;
-  baseline?: TestResultDetail;
-  current: TestResultDetail;
 }
 
 function ExperimentRunLink({
@@ -448,44 +448,28 @@ export default function ComparisonView({
     return resultsPassRate(baselineTestResults) ?? undefined;
   }, [baselineTestResults]);
 
-  // Create all comparison data (unfiltered for statistics)
-  const allComparisonTests: ComparisonTest[] = useMemo(() => {
-    if (!baselineTestResults) return [];
-
-    // Match tests by prompt_id or by order
-    return currentTestResults.map((current, index) => {
-      const baseline =
-        baselineTestResults.find(b => b.prompt_id === current.prompt_id) ||
-        baselineTestResults[index];
-
-      return {
-        id: current.id,
-        baseline,
-        current,
-      };
-    });
-  }, [currentTestResults, baselineTestResults]);
+  // One entry per test, its repeats on each side counted together.
+  const allComparisonTests: ComparisonTest[] = useMemo(
+    () =>
+      baselineTestResults
+        ? buildComparisonTests(currentTestResults, baselineTestResults)
+        : [],
+    [currentTestResults, baselineTestResults]
+  );
 
   // Create filtered comparison data for display
   const comparisonTests: ComparisonTest[] = useMemo(() => {
     // Apply filters
     return allComparisonTests.filter(test => {
-      // Status filter
-      if (statusFilter !== 'all') {
-        const baselinePassed = test.baseline
-          ? isTestPassed(test.baseline)
-          : null;
-        const currentPassed = isTestPassed(test.current);
-        const isImproved =
-          baselinePassed !== null && currentPassed && !baselinePassed;
-        const isRegressed =
-          baselinePassed !== null && !currentPassed && baselinePassed;
-        const isUnchanged = !isImproved && !isRegressed;
-
-        if (statusFilter === 'improved' && !isImproved) return false;
-        if (statusFilter === 'regressed' && !isRegressed) return false;
-        if (statusFilter === 'unchanged' && !isUnchanged) return false;
-      }
+      if (statusFilter === 'improved' && test.change !== 'improved')
+        return false;
+      if (statusFilter === 'regressed' && test.change !== 'regressed')
+        return false;
+      if (
+        statusFilter === 'unchanged' &&
+        (test.change === 'improved' || test.change === 'regressed')
+      )
+        return false;
 
       // Search filter
       if (searchQuery) {
@@ -517,27 +501,10 @@ export default function ComparisonView({
   }, [allComparisonTests, statusFilter, searchQuery, prompts, isMultiTurn]);
 
   // Calculate statistics (from all tests, not filtered)
-  const stats = useMemo(() => {
-    if (!baselineTestResults)
-      return { improved: 0, regressed: 0, unchanged: 0 };
-
-    let improved = 0;
-    let regressed = 0;
-    let unchanged = 0;
-
-    allComparisonTests.forEach(test => {
-      if (!test.baseline) return;
-
-      const baselinePassed = isTestPassed(test.baseline);
-      const currentPassed = isTestPassed(test.current);
-
-      if (currentPassed && !baselinePassed) improved++;
-      else if (!currentPassed && baselinePassed) regressed++;
-      else unchanged++;
-    });
-
-    return { improved, regressed, unchanged };
-  }, [allComparisonTests, baselineTestResults]);
+  const stats = useMemo(
+    () => countChanges(allComparisonTests),
+    [allComparisonTests]
+  );
 
   const selectedTest = allComparisonTests.find(t => t.id === selectedTestId);
 
@@ -946,11 +913,10 @@ export default function ComparisonView({
                 const baselinePassed = test.baseline
                   ? isTestPassed(test.baseline)
                   : null;
-                const currentPassed = isTestPassed(test.current);
-                const isImproved =
-                  baselinePassed !== null && currentPassed && !baselinePassed;
-                const isRegressed =
-                  baselinePassed !== null && !currentPassed && baselinePassed;
+                const isImproved = test.change === 'improved';
+                const isRegressed = test.change === 'regressed';
+                const baselineRunsText = runsLabel(test.baselineRuns);
+                const currentRunsText = runsLabel(test.currentRuns);
 
                 const baselineMetrics =
                   test.baseline?.test_metrics?.metrics || {};
@@ -1095,6 +1061,14 @@ export default function ComparisonView({
                                 No data
                               </Typography>
                             )}
+                            {baselineRunsText && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                {baselineRunsText}
+                              </Typography>
+                            )}
                           </Box>
 
                           {/* Response/Evaluation Text */}
@@ -1165,6 +1139,14 @@ export default function ComparisonView({
                                   theme.typography.caption.fontSize,
                               }}
                             />
+                            {currentRunsText && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                {currentRunsText}
+                              </Typography>
+                            )}
                             {isImproved && (
                               <TrendingUpIcon
                                 sx={{
@@ -1434,23 +1416,17 @@ export default function ComparisonView({
                           size="small"
                           variant="filled"
                         />
-                        {selectedTest.baseline && (
-                          <>
-                            {isTestPassed(selectedTest.current) &&
-                              !isTestPassed(selectedTest.baseline) && (
-                                <TrendingUpIcon
-                                  fontSize="small"
-                                  sx={{ color: theme.palette.success.main }}
-                                />
-                              )}
-                            {!isTestPassed(selectedTest.current) &&
-                              isTestPassed(selectedTest.baseline) && (
-                                <TrendingDownIcon
-                                  fontSize="small"
-                                  sx={{ color: theme.palette.error.main }}
-                                />
-                              )}
-                          </>
+                        {selectedTest.change === 'improved' && (
+                          <TrendingUpIcon
+                            fontSize="small"
+                            sx={{ color: theme.palette.success.main }}
+                          />
+                        )}
+                        {selectedTest.change === 'regressed' && (
+                          <TrendingDownIcon
+                            fontSize="small"
+                            sx={{ color: theme.palette.error.main }}
+                          />
                         )}
                         <ExperimentRunLink
                           experimentId={currentTestRun.experiment_id}
