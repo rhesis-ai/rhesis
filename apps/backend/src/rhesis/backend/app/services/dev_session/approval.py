@@ -88,7 +88,8 @@ def _covers(event: DevSessionEvent, session: DevSession) -> bool:
 
 def _used_up(db: Session, session: DevSession, event: DevSessionEvent, mode: str) -> bool:
     """With ``each_run`` or ``each_create``, whether a run or create came after the approval."""
-    if session.approval_mode != mode:
+    per_step = (ApprovalMode.EACH_RUN.value, ApprovalMode.EACH_CREATE.value)
+    if mode not in per_step or session.approval_mode != mode:
         return False
     last = dev_session_crud.last_created_at(
         db, session.id, test_runs=mode == ApprovalMode.EACH_RUN.value

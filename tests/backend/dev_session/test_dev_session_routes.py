@@ -394,6 +394,18 @@ class TestApproval:
         ).json()
         assert page["approval"]["state"] == "approved"
 
+    def test_once_mode_stays_approved_after_creating(
+        self, authenticated_client, started, test_db, test_organization, authenticated_user_id
+    ):
+        sid, project_id = started["session_id"], started["project"]["id"]
+        propose_and_approve(authenticated_client, test_db, authenticated_user_id, sid)
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            _create_under(test_db, sid, "After approval")
+        page = authenticated_client.get(
+            f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, authenticated_user_id)
+        ).json()
+        assert page["approval"]["state"] == "approved"
+
     def test_nothing_to_approve_without_a_budget(
         self, authenticated_client, org_scope, readiness, test_db, authenticated_user_id
     ):
