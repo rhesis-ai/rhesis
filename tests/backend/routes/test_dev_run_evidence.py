@@ -13,7 +13,6 @@ from fastapi import status
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import EntityType, RunOrigin
 from rhesis.backend.app.crud.metric_result import SubjectKey
-from rhesis.backend.app.models.code_version import CodeVersion
 from rhesis.backend.app.scope import RequestScope
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
@@ -81,9 +80,30 @@ class _World:
         self.completed = get_or_create_status(
             db, RunStatus.COMPLETED.value, EntityType.TEST_RUN, organization_id=str(org)
         )
+        self.main = self.group("main", "ab12cd34")
 
-    def run(self, failing, *, origin=RunOrigin.LOCAL, code_version=None, created=WHEN):
-        """A completed run; tests whose index is in ``failing`` refund twice."""
+    def group(self, branch, checkout):
+        """One checkout's work on a branch, as the rhesis CLI's calls open it."""
+        from tests.backend.fixtures.rls import as_project
+
+        with as_project(self.db, self.project.id):
+            group = models.DevSession(
+                organization_id=self.org,
+                project_id=self.project.id,
+                user_id=self.user,
+                title=branch,
+                branch=branch,
+                repo={"name": "agent", "key": None, "remote_url": None, "checkout_id": checkout},
+            )
+            self.db.add(group)
+            self.db.flush()
+        return group
+
+    def run(
+        self, failing, *, origin=RunOrigin.LOCAL, code_version=None, created=WHEN, group=None
+    ):
+        """A completed run in ``group`` (default: main); tests whose index is in ``failing``
+        refund twice."""
         db, org = self.db, self.org
         run = models.TestRun(
             name="Run",
@@ -94,6 +114,7 @@ class _World:
             status_id=self.completed.id,
             origin=origin.value,
             code_version_id=code_version.id if code_version else None,
+            dev_session_id=(group or self.main).id,
             attributes={"repeats": REPEATS, "tests": TESTS},
             created_at=created,
         )
@@ -297,21 +318,6 @@ def _compare(client, run, **body):
     return client.post(f"/test_runs/{run.id}/comparisons", json=body)
 
 
-def _clean_main(world):
-    code = CodeVersion(
-        organization_id=world.org,
-        project_id=world.project.id,
-        fingerprint=uuid4().hex,
-        git_sha="a" * 40,
-        dirty=False,
-        dirty_files=[],
-        on_main=True,
-    )
-    world.db.add(code)
-    world.db.flush()
-    return code
-
-
 class TestCompareRuns:
     def test_a_real_fix_is_better(self, authenticated_client, world):
         before = world.run(BROKEN, created=WHEN)
@@ -338,22 +344,24 @@ class TestCompareRuns:
         assert body["verdict"] == "not_distinguishable"
         assert body["runs_needed"].startswith("No metric moved")
 
-    def test_a_merged_run_wins_over_the_previous_local_one(self, authenticated_client, world):
-        merged = world.run(
-            BROKEN, origin=RunOrigin.PLATFORM, code_version=_clean_main(world), created=WHEN
-        )
-        world.run(BROKEN, created=WHEN + timedelta(minutes=1))
+    def test_another_branchs_run_is_never_the_baseline(self, authenticated_client, world):
+        world.run(BROKEN, created=WHEN, group=world.group("other", "ab12cd34"))
+        after = world.run(set(), created=WHEN + timedelta(minutes=2))
+        response = _compare(authenticated_client, after)
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert response.json()["detail"]["code"] == "no_baseline"
+
+    def test_another_checkout_of_the_branch_can_be_the_baseline(self, authenticated_client, world):
+        before = world.run(BROKEN, created=WHEN, group=world.group("main", "feed5678"))
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
         body = _compare(authenticated_client, after).json()
-        assert body["baseline"]["id"] == str(merged.id)
-        assert body["baseline"]["kind"] == "merged"
+        assert body["baseline"] == {"id": str(before.id), "kind": "previous", "repeats": 2}
 
-    def test_a_clean_local_run_on_main_is_never_merged(self, authenticated_client, world):
-        world.run(BROKEN, code_version=_clean_main(world), created=WHEN)
+    def test_a_platform_run_is_never_the_baseline(self, authenticated_client, world):
+        world.run(BROKEN, origin=RunOrigin.PLATFORM, created=WHEN)
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
-        response = _compare(authenticated_client, after, baseline="merged")
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        assert response.json()["detail"]["code"] == "no_merged_baseline"
+        response = _compare(authenticated_client, after)
+        assert response.json()["detail"]["code"] == "no_baseline"
 
     def test_the_first_run_has_no_baseline(self, authenticated_client, world):
         first = world.run(BROKEN)

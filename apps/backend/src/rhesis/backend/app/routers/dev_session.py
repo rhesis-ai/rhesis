@@ -73,8 +73,8 @@ def run_agent(
     project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Run a test set on the developer's local agent, tagged local, with repeats. With
-    dry_run, only the cost and time estimate."""
+    """Run a test set on the developer's local agent, tagged local, with repeats. The test set
+    and the function default to this branch's own; the answer carries the estimate."""
     with _call_group(request, db, current_user, project_id) as group:
         try:
             return start.run_agent(db, current_user, group, payload)

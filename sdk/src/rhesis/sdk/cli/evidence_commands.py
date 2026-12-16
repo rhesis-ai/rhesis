@@ -64,7 +64,7 @@ def cmd_trace(args: argparse.Namespace) -> None:
     output(args, result, result.get("text"))
 
 
-def _comparison_lines(result: dict[str, Any]) -> list[str]:
+def comparison_lines(result: dict[str, Any]) -> list[str]:
     baseline = result.get("baseline") or {}
     lines = [
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
@@ -111,7 +111,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         f"/test_runs/{args.run_id}/comparisons",
         body,
     )
-    output(args, result, *_comparison_lines(result))
+    output(args, result, *comparison_lines(result))
     if args.fail_on and result.get("verdict") in FAIL_ON[args.fail_on]:
         return VERDICT_REACHED
     return 0
@@ -136,7 +136,9 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("compare", parents=parents, help="compare a run with a baseline")
     p.add_argument("run_id")
-    p.add_argument("--baseline", default="auto", help="auto, merged, previous or a run id")
+    p.add_argument(
+        "--baseline", default="auto", help="auto (this branch's previous run) or a run id"
+    )
     p.add_argument("--metric", action="append", default=[], help="only this metric id")
     p.add_argument(
         "--fail-on",

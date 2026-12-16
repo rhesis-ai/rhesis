@@ -1,4 +1,4 @@
-"""check_agent, run_agent and get_run_summary (contract sections 6, 7 and 9.4)."""
+"""`rhesis check`, `rhesis run` and the run summary (contract sections 6, 7 and 9.4)."""
 
 import uuid
 
@@ -69,25 +69,97 @@ def _run(client, session, **body):
     return client.post(f"{WORK}runs", json=payload, headers=session["headers"])
 
 
+def _starts(monkeypatch, captured=None):
+    """The run starts without a worker; what it was started with lands in ``captured``."""
+
+    def execute(db, test_set_id, endpoint_id, user, **kwargs):
+        if captured is not None:
+            captured.update(kwargs, test_set_id=test_set_id, endpoint_id=endpoint_id)
+        return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
+
+    monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
+
+
 class TestRunAgent:
-    def test_dry_run_states_cost_and_time_without_running(
-        self, authenticated_client, session, agent, test_set, test_db
+    def test_the_answer_states_cost_and_time(
+        self, authenticated_client, session, agent, test_set, monkeypatch
     ):
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], dry_run=True)
+        _connected(monkeypatch)
+        _starts(monkeypatch)
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        estimate = response.json()
-        assert estimate["dry_run"] is True
+        estimate = response.json()["estimate"]
         assert (estimate["tests"], estimate["repeats"], estimate["conversations"]) == (2, 2, 4)
         assert estimate["basis"] == "no earlier run"
         assert estimate["cost_usd"]["agent"] is None
         assert estimate["minutes"]["low"] <= estimate["minutes"]["high"]
-        assert "budget" not in estimate
-        # Two tests can never show a change in a comparison, so it says so before the run.
+        assert "budget" not in estimate and "dry_run" not in estimate
+        # Two tests can never show a change in a comparison, so it says so with the run.
         assert estimate["note"].startswith("With 2 tests, comparing this run")
-        assert (
-            not test_db.query(models.TestRun).filter_by(dev_session_id=session["session_id"]).all()
+
+    def test_takes_this_branchs_test_set_and_only_function(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch)
+        captured = {}
+        _starts(monkeypatch, captured)
+        response = authenticated_client.post(
+            f"{WORK}runs", json={"repeats": 2}, headers=session["headers"]
         )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert str(captured["test_set_id"]) == test_set["id"]
+        assert captured["endpoint_id"] == agent.id
+
+    def test_several_functions_are_listed(
+        self,
+        authenticated_client,
+        session,
+        agent,
+        test_set,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+    ):
+        other = sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id)
+        other.endpoint_metadata = {
+            "sdk_connection": {**agent.endpoint_metadata["sdk_connection"], "function_name": "x"}
+        }
+        test_db.flush()
+        response = authenticated_client.post(
+            f"{WORK}runs", json={"test_set_id": test_set["id"]}, headers=session["headers"]
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "function_needed"
+        assert detail["functions"] == ["handle", "x"]
+        assert "--function" in detail["fix"]
+
+    def test_a_branch_without_a_test_set_is_told_how_to_name_one(
+        self, test_db, test_organization, authenticated_user_id, session
+    ):
+        from rhesis.backend.app.schemas.dev_run import RunAgentRequest
+        from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+
+        project_id = session["project"]["id"]
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            fresh = models.DevSession(
+                organization_id=test_organization.id,
+                project_id=project_id,
+                user_id=authenticated_user_id,
+                title="empty",
+                branch="empty",
+                repo={"name": "agent", "key": None, "remote_url": None, "checkout_id": None},
+            )
+            test_db.add(fresh)
+            test_db.flush()
+            with pytest.raises(DevSessionProblem) as refused:
+                start_module._resolve_tests(test_db, fresh, RunAgentRequest())
+
+        assert refused.value.code.value == "test_set_needed"
+        assert "--test-set" in refused.value.fix
 
     def test_unknown_function_names_the_fix(self, authenticated_client, session, agent, test_set):
         response = _run(authenticated_client, session, test_set_id=test_set["id"], function="other")
@@ -97,14 +169,6 @@ class TestRunAgent:
         assert detail["code"] == "function_not_found"
         assert "Registered: handle" in detail["message"]
         assert "@endpoint" in detail["fix"]
-
-    def test_over_max_cost_is_refused(self, authenticated_client, session, agent, test_set):
-        response = _run(
-            authenticated_client, session, test_set_id=test_set["id"], max_cost_usd=0.000001
-        )
-
-        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
-        assert response.json()["detail"]["code"] == "over_budget"
 
     def _priced(self, monkeypatch, high):
         from rhesis.backend.app.services.dev_run import estimate as estimate_module
@@ -122,7 +186,7 @@ class TestRunAgent:
         _connected(monkeypatch, served=())
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
-        # Only the caller's own max_cost_usd refuses on cost.
+        # Nothing refuses a run on cost: the answer reports it.
         assert response.json()["detail"]["code"] == "not_connected"
 
     def test_not_connected_is_refused(
@@ -219,9 +283,10 @@ class TestRunProbes:
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS, EMAILS))
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], dry_run=True)
+        _starts(monkeypatch)
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
-        estimate = response.json()
+        estimate = response.json()["estimate"]
         assert estimate["probes"] == ["refunds", "emails"]
         assert estimate["execution"] == "sequential, because probe refunds is not partitioned"
 
@@ -229,15 +294,12 @@ class TestRunProbes:
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS, EMAILS))
+        _starts(monkeypatch)
         response = _run(
-            authenticated_client,
-            session,
-            test_set_id=test_set["id"],
-            dry_run=True,
-            probes=["emails"],
+            authenticated_client, session, test_set_id=test_set["id"], probes=["emails"]
         )
 
-        estimate = response.json()
+        estimate = response.json()["estimate"]
         assert estimate["probes"] == ["emails"]
         assert estimate["execution"].startswith("parallel")
 
@@ -245,9 +307,7 @@ class TestRunProbes:
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS,))
-        response = _run(
-            authenticated_client, session, test_set_id=test_set["id"], dry_run=True, probes=["x"]
-        )
+        response = _run(authenticated_client, session, test_set_id=test_set["id"], probes=["x"])
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
         detail = response.json()["detail"]

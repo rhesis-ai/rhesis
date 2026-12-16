@@ -33,10 +33,12 @@ def login_fix(api_url: str) -> str:
 
 
 class CliError(Exception):
-    def __init__(self, message: str, fix: str | None = None):
+    def __init__(self, message: str, fix: str | None = None, code: str | None = None):
         super().__init__(message)
         self.message = message
         self.fix = fix
+        # Rhesis's own error code (``detail.code``), for commands that act on one.
+        self.code = code
 
 
 def print_json(data: Any) -> None:
@@ -90,7 +92,7 @@ def error_from_response(response: requests.Response) -> CliError:
         body = None
     detail = body.get("detail") if isinstance(body, dict) else None
     if isinstance(detail, dict) and detail.get("message"):
-        return CliError(detail["message"], detail.get("fix"))
+        return CliError(detail["message"], detail.get("fix"), detail.get("code"))
     if response.status_code == 401:
         return CliError("Rhesis did not accept your credentials.", FIX_LOGIN)
     if response.status_code == 403:

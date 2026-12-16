@@ -1,4 +1,4 @@
-"""`rhesis check`, `rhesis run` and `rhesis summary`: the same routes as the MCP tools."""
+"""`rhesis check`, `rhesis run` and `rhesis summary`: the development cycle on the CLI."""
 
 import json
 
@@ -17,7 +17,6 @@ CHECK = {
     "problems": [{"code": "no_connection", "message": "Not connected.", "fix": "Start it."}],
 }
 ESTIMATE = {
-    "dry_run": True,
     "conversations": 6,
     "tests": 2,
     "repeats": 3,
@@ -25,6 +24,24 @@ ESTIMATE = {
     "minutes": {"low": 0.5, "high": 1.0},
     "basis": "no earlier run",
     "execution": "parallel",
+}
+STARTED = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
+COMPARED = {
+    "verdict": "better",
+    "baseline": {"id": "r-0", "kind": "previous", "repeats": 3},
+    "tests_matched": 2,
+    "metrics": [
+        {
+            "name": "Refund policy",
+            "before": 0.2,
+            "after": 0.9,
+            "noise": 0.3,
+            "p": 0.03,
+            "verdict": "better",
+        }
+    ],
+    "method": "sign-flip",
+    "url": "https://app.rhesis.ai/test-runs/r-1/compare?baseline=r-0",
 }
 DONE = {
     "run": {"id": "r-1", "status": "completed", "origin": "local", "tests": 2, "repeats": 3},
@@ -53,37 +70,71 @@ def test_check_plain_output_gives_each_fix(api, api_key, capsys):
     assert "State: not_connected" in out and "Fix: Start it." in out
 
 
-def test_run_dry_run(api, api_key, capsys):
-    api.route("POST", "/dev_sessions/runs", Reply(body=ESTIMATE))
-    args = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
-    assert main(args) == 0
-    assert api.calls("POST", "/dev_sessions/runs")[0].json == {
-        "test_set_id": "ts",
-        "repeats": 3,
-        "dry_run": True,
-        "function": "handle",
-    }
-    out = capsys.readouterr().out
-    assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
-
-
-def test_run_names_the_work(api, api_key):
-    api.route("POST", "/dev_sessions/runs", Reply(body=ESTIMATE))
-    args = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
-    assert main([*args, "--title", "Refunds twice"]) == 0
-    assert api.calls("POST", "/dev_sessions/runs")[0].json["title"] == "Refunds twice"
-
-
-def test_run_wait_polls_the_summary(api, api_key, capsys, monkeypatch):
+def _finished(api, monkeypatch, compare=None):
+    """A run that is queued, then progressing, then done; and its comparison answer."""
     monkeypatch.setattr(agent_commands, "POLL_SECONDS", 0)
-    started = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
-    api.route("POST", "/dev_sessions/runs", Reply(body=started))
+    api.route("POST", "/dev_sessions/runs", Reply(body=STARTED))
     replies = iter([{"run": {"id": "r-1", "status": "progress", "done": 2, "of": 6}}, DONE])
     api.route("GET", "/test_runs/r-1/summary", lambda request: Reply(body=next(replies)))
-    args = ["run", "--test-set", "ts", "--function", "handle", "--wait"]
-    assert main([*args, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == DONE
+    api.route("POST", "/test_runs/r-1/comparisons", compare or Reply(body=COMPARED))
+
+
+def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+
+    assert main(["run"]) == 0
+
+    # The test set and function are this branch's own; repeats default to 3.
+    assert api.calls("POST", "/dev_sessions/runs")[0].json == {"repeats": 3}
+    assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
+    out = capsys.readouterr().out
+    assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
+    assert "Refund policy: 5 of 6" in out
+    assert "Verdict: better against previous run r-0" in out
     assert len(api.calls("GET", "/test_runs/r-1/summary")) == 2
+
+
+def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
+    none = Reply(
+        404,
+        {"detail": {"code": "no_baseline", "message": "No earlier run.", "fix": "Run again."}},
+    )
+    _finished(api, monkeypatch, compare=none)
+
+    assert main(["run"]) == 0
+
+    assert "First run on this branch: it is the baseline." in capsys.readouterr().out
+
+
+def test_run_passes_what_is_named(api, api_key, monkeypatch):
+    _finished(api, monkeypatch)
+    args = ["run", "--test-set", "ts", "--function", "handle", "--title", "Refunds twice"]
+
+    assert main([*args, "--repeats", "5"]) == 0
+
+    assert api.calls("POST", "/dev_sessions/runs")[0].json == {
+        "repeats": 5,
+        "test_set_id": "ts",
+        "function": "handle",
+        "title": "Refunds twice",
+    }
+
+
+def test_run_no_wait_returns_at_once(api, api_key, capsys):
+    api.route("POST", "/dev_sessions/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
+
+    assert main(["run", "--no-wait"]) == 0
+
+    assert api.calls("GET", "/test_runs/r-1/summary") == []
+    assert "Started run r-1." in capsys.readouterr().out
+
+
+def test_run_json_prints_the_summary(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+
+    assert main(["run", "--json"]) == 0
+
+    assert json.loads(capsys.readouterr().out) == DONE
 
 
 def test_summary_plain(api, api_key, capsys):
@@ -103,10 +154,9 @@ def test_check_lists_probes(api, api_key, capsys):
 
 def test_run_chooses_probes(api, api_key, capsys):
     estimate = {**ESTIMATE, "probes": ["refunds"], "execution": "sequential, because ..."}
-    api.route("POST", "/dev_sessions/runs", Reply(body=estimate))
-    base = ["run", "--test-set", "ts", "--function", "handle", "--dry-run"]
-    assert main([*base, "--probe", "refunds"]) == 0
-    assert main([*base, "--no-probes"]) == 0
+    api.route("POST", "/dev_sessions/runs", Reply(body={**STARTED, "estimate": estimate}))
+    assert main(["run", "--no-wait", "--probe", "refunds"]) == 0
+    assert main(["run", "--no-wait", "--no-probes"]) == 0
     first, second = api.calls("POST", "/dev_sessions/runs")
     assert first.json["probes"] == ["refunds"] and second.json["probes"] == []
     assert "Probes: refunds; runs sequential" in capsys.readouterr().out

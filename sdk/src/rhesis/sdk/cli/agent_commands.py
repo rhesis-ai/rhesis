@@ -1,6 +1,7 @@
-"""`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the check_agent,
-run_agent, get_run_summary and discard_work tools from a shell. `--json` prints the tool's
-JSON. Each call says which checkout and branch it is from, so Rhesis groups the work."""
+"""`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the development
+cycle. `--json` prints the JSON answer. Each call says which checkout and branch it is from,
+so Rhesis groups the work, and `rhesis run` takes this branch's test set and function when
+none is named."""
 
 from __future__ import annotations
 
@@ -9,10 +10,14 @@ import time
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import Api, api_parent, output, problem_lines
+from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lines
+from rhesis.sdk.cli.evidence_commands import comparison_lines
 
 POLL_SECONDS = 5
 RUNNING = ("queued", "progress")
+COMPLETED = "completed"
+#: Rhesis's answer when no earlier run on this branch can be the baseline.
+NO_BASELINE = "no_baseline"
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -103,18 +108,27 @@ def _wait(api: Api, run_id: str) -> dict[str, Any]:
         time.sleep(POLL_SECONDS)
 
 
+def _verdict_lines(api: Api, run_id: str) -> list[str]:
+    """The comparison with this branch's previous run, or why there is none yet."""
+    try:
+        result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
+    except CliError as error:
+        if error.code == NO_BASELINE:
+            return ["First run on this branch: it is the baseline. Change the code and run again."]
+        return [f"No comparison: {error.message}"]
+    return comparison_lines(result)
+
+
 def cmd_run(args: argparse.Namespace) -> None:
     api = Api()
-    body: dict[str, Any] = {
+    body: dict[str, Any] = {"repeats": args.repeats}
+    optional = {
         "test_set_id": args.test_set,
-        "repeats": args.repeats,
-        "dry_run": args.dry_run,
+        "function": args.function,
+        "endpoint_id": args.endpoint,
+        "title": args.title,
     }
-    body.update({"function": args.function} if args.function else {"endpoint_id": args.endpoint})
-    if args.max_cost is not None:
-        body["max_cost_usd"] = args.max_cost
-    if args.title:
-        body["title"] = args.title
+    body.update({k: v for k, v in optional.items() if v is not None})
     if args.tag:
         body["tests_tagged"] = args.tag
     if args.no_probes:
@@ -122,20 +136,20 @@ def cmd_run(args: argparse.Namespace) -> None:
     elif args.probe:
         body["probes"] = args.probe
     result = api.request("POST", "/dev_sessions/runs", body)
-    if args.dry_run:
-        output(args, result, *_estimate_lines(result))
+    started = [
+        f"Started run {result.get('test_run_id')}.",
+        *_estimate_lines(result.get("estimate") or {}),
+    ]
+    if args.no_wait:
+        output(args, result, *started, f"Open: {result.get('url')}")
         return
-    if not args.wait:
-        output(
-            args,
-            result,
-            f"Started run {result.get('test_run_id')}.",
-            *_estimate_lines(result.get("estimate") or {}),
-            f"Open: {result.get('url')}",
-        )
-        return
+    if not args.json:
+        print("\n".join(started), flush=True)
     summary = _wait(api, result["test_run_id"])
-    output(args, summary, *_summary_lines(summary))
+    verdict = []
+    if (summary.get("run") or {}).get("status") == COMPLETED:
+        verdict = _verdict_lines(api, result["test_run_id"])
+    output(args, summary, *_summary_lines(summary), *verdict)
 
 
 def cmd_summary(args: argparse.Namespace) -> None:
@@ -163,14 +177,16 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--environment", help="default: this checkout's")
     p.set_defaults(func=cmd_check)
 
-    p = sub.add_parser("run", parents=parents, help="run a test set on your local agent")
-    p.add_argument("--test-set", required=True, help="test set id")
-    target = p.add_mutually_exclusive_group(required=True)
-    target.add_argument("--function", help="the @endpoint function name")
+    p = sub.add_parser(
+        "run",
+        parents=parents,
+        help="run a test set on your local agent, wait, and compare with the last run",
+    )
+    p.add_argument("--test-set", help="test set id (default: this branch's own)")
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--function", help="the @endpoint function (default: the only one served)")
     target.add_argument("--endpoint", help="an endpoint id instead")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
-    p.add_argument("--dry-run", action="store_true", help="only the cost and time estimate")
-    p.add_argument("--max-cost", type=float, help="refuse above this many USD")
     p.add_argument("--title", help="name this branch's work (default: the branch)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
@@ -178,7 +194,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--probe", action="append", default=[], help="read only this probe (default: all)"
     )
     probes.add_argument("--no-probes", action="store_true", help="read no probes")
-    p.add_argument("--wait", action="store_true", help="wait and print the summary")
+    p.add_argument("--no-wait", action="store_true", help="start the run and return")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("summary", parents=parents, help="a run's summary")

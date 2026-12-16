@@ -1,9 +1,8 @@
 """Which run a comparison measures against (contract 10.6).
 
-``merged`` takes only non-local runs on a clean tree whose sha is on the default branch, so
-a developer's own runs never become the project's baseline. ``previous`` takes the newest
-earlier local run of the same branch's work (else the same user) on another code version.
-``auto`` tries merged, then previous.
+``previous`` (and ``auto``) takes the newest earlier local run of the same test set on another
+code version and the same git branch: this checkout's own work first, then another checkout of
+the branch. A run on another branch is never the baseline: its code differs for other reasons.
 """
 
 from __future__ import annotations
@@ -11,11 +10,11 @@ from __future__ import annotations
 from typing import Any, List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import false, or_, true
+from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
 from rhesis.backend.app.constants import BaselineKind, DevRunError, RunOrigin
-from rhesis.backend.app.models.code_version import CodeVersion
+from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test_configuration import TestConfiguration
@@ -70,30 +69,25 @@ def _candidates(db: Session, run: TestRun) -> Query:
     )
 
 
-def merged_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
-    return (
-        _candidates(db, run)
-        .join(CodeVersion, TestRun.code_version_id == CodeVersion.id)
-        .filter(
-            TestRun.origin != RunOrigin.LOCAL.value,
-            CodeVersion.dirty == false(),
-            CodeVersion.on_main == true(),
-        )
-        .first()
-    )
-
-
 def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
+    if run.dev_session_id is None:
+        return None
     query = _candidates(db, run).filter(TestRun.origin == RunOrigin.LOCAL.value)
     if run.code_version_id is not None:
         query = query.filter(
             or_(TestRun.code_version_id.is_(None), TestRun.code_version_id != run.code_version_id)
         )
-    if run.dev_session_id is not None:
-        found = query.filter(TestRun.dev_session_id == run.dev_session_id).first()
-        if found is not None:
-            return found
-    return query.filter(TestRun.user_id == run.user_id).first()
+    found = query.filter(TestRun.dev_session_id == run.dev_session_id).first()
+    if found is not None:
+        return found
+    group = db.get(DevSession, run.dev_session_id)
+    if group is None:
+        return None
+    return (
+        query.join(DevSession, TestRun.dev_session_id == DevSession.id)
+        .filter(DevSession.branch == group.branch)
+        .first()
+    )
 
 
 def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
@@ -106,7 +100,7 @@ def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
             404,
             DevRunError.RUN_NOT_FOUND,
             f"No baseline run {baseline_id} in a project you can read.",
-            "Pass baseline as auto, merged, previous, or the id of an earlier run.",
+            "Pass baseline as auto, previous, or the id of an earlier run.",
         )
     if found.id == run.id or found.project_id != run.project_id:
         raise DevSessionProblem(
@@ -121,25 +115,12 @@ def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
 def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, BaselineKind]:
     if baseline not in {k.value for k in BaselineKind if k != BaselineKind.EXPLICIT}:
         return _explicit(db, run, baseline), BaselineKind.EXPLICIT
-    kind = BaselineKind(baseline)
-    if kind in (BaselineKind.AUTO, BaselineKind.MERGED):
-        found = merged_baseline(db, run)
-        if found is not None:
-            return found, BaselineKind.MERGED
-        if kind == BaselineKind.MERGED:
-            raise DevSessionProblem(
-                404,
-                DevRunError.NO_MERGED_BASELINE,
-                "No completed run of this test set on a clean checkout of main.",
-                "Compare with baseline=previous. A merged baseline is a run that is not local "
-                "(from the platform or CI) of the agent on a clean checkout of main.",
-            )
     found = previous_baseline(db, run)
     if found is None:
         raise DevSessionProblem(
             404,
             DevRunError.NO_BASELINE,
-            "No earlier completed run of this test set on another code version.",
-            "Run the test set before your change, then again after it, and compare the second.",
+            "No earlier completed run of this test set on this branch and other code.",
+            "This run is the baseline: change the code and run again.",
         )
     return found, BaselineKind.PREVIOUS

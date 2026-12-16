@@ -11,9 +11,15 @@ from rhesis.backend.app.schemas.test_set import ExecutionMetric
 class RunAgentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_set_id: str = Field(..., description="The test set to run (id, nano id or slug).")
+    test_set_id: Optional[str] = Field(
+        None,
+        description="The test set to run (id, nano id or slug). Default: the one this branch's "
+        "work last ran or created.",
+    )
     function: Optional[str] = Field(
-        None, max_length=255, description="The @endpoint function name the agent registered."
+        None,
+        max_length=255,
+        description="The @endpoint function name. Default: the only one this checkout serves.",
     )
     endpoint_id: Optional[str] = Field(None, description="Instead of function.")
     repeats: int = Field(3, ge=1, le=MAX_RUN_REPEATS)
@@ -24,8 +30,6 @@ class RunAgentRequest(BaseModel):
         description="Probes to read before and after each test. Default: every probe the "
         "agent registered; [] for none.",
     )
-    dry_run: bool = False
-    max_cost_usd: Optional[float] = Field(None, gt=0)
     title: Optional[str] = Field(
         None,
         min_length=1,
@@ -35,8 +39,8 @@ class RunAgentRequest(BaseModel):
 
     @model_validator(mode="after")
     def _function_or_endpoint(self) -> "RunAgentRequest":
-        if bool(self.function) == bool(self.endpoint_id):
-            raise ValueError("Pass exactly one of function or endpoint_id.")
+        if self.function and self.endpoint_id:
+            raise ValueError("Pass function or endpoint_id, not both.")
         return self
 
 
@@ -53,7 +57,6 @@ class CostRange(BaseModel):
 
 
 class RunEstimate(BaseModel):
-    dry_run: bool
     conversations: int
     tests: int
     repeats: int
@@ -79,7 +82,7 @@ class CompareRunsRequest(BaseModel):
     baseline: str = Field(
         "auto",
         max_length=64,
-        description="auto (merged, else previous), merged, previous, or a run id.",
+        description="auto (this branch's previous run on other code), previous, or a run id.",
     )
     metric_ids: Optional[List[str]] = Field(
         None, description="Compare only these metrics. Default: every metric in both runs."

@@ -1,6 +1,8 @@
 """Each checkout runs in its own environment, so two checkouts of one repo never answer each
 other's runs or checks."""
 
+import uuid
+
 import pytest
 from fastapi import status
 
@@ -38,13 +40,24 @@ def checkout_id():
     return CHECKOUT
 
 
-def _dry_run(client, session, test_set, seen, monkeypatch):
+def _start(client, session, test_set, seen, monkeypatch):
+    """A run started without a worker; the environments it looked in land in ``seen``."""
+
     async def read_agent(project_id, environment):
         seen.append(environment)
         return None
 
+    async def served_names(project_id, environment):
+        return {"handle"}, set()
+
     monkeypatch.setattr(start_module, "read_agent", read_agent)
-    body = {"function": "handle", "test_set_id": test_set["id"], "dry_run": True}
+    monkeypatch.setattr(start_module.connection_manager, "served_names", served_names)
+    monkeypatch.setattr(
+        start_module,
+        "execute_test_set_on_endpoint",
+        lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
+    )
+    body = {"function": "handle", "test_set_id": test_set["id"]}
     return client.post(f"{WORK}runs", json=body, headers=session["headers"])
 
 
@@ -83,7 +96,7 @@ class TestRun:
     ):
         sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, ENV)
         seen = []
-        response = _dry_run(authenticated_client, session, test_set, seen, monkeypatch)
+        response = _start(authenticated_client, session, test_set, seen, monkeypatch)
         assert response.status_code == status.HTTP_200_OK, response.text
         assert seen == [ENV]
 
@@ -100,7 +113,7 @@ class TestRun:
         # The same function registered from another checkout, or from an older plain-local one.
         for environment in ("local-ffff0000", "local"):
             sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, environment)
-        response = _dry_run(authenticated_client, session, test_set, [], monkeypatch)
+        response = _start(authenticated_client, session, test_set, [], monkeypatch)
         assert response.status_code == status.HTTP_404_NOT_FOUND
         detail = response.json()["detail"]
         assert f"environment {ENV}" in detail["message"]

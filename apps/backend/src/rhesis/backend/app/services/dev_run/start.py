@@ -1,7 +1,8 @@
 """``rhesis run``: run a test set on the developer's local agent (contract 7.1).
 
 The run is tagged local, carries the code the agent reported, and repeats each test inside
-one run.
+one run. With no test set or function named, it takes this branch's own: the test set its
+work last ran or created, and the only function this checkout serves.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 import anyio
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
@@ -22,9 +24,10 @@ from rhesis.backend.app.constants import (
 from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
-from rhesis.backend.app.models.dev_session import DevSession
+from rhesis.backend.app.models.dev_session import DevSession, DevSessionItem
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test, test_test_set_association
+from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunEstimate, RunStarted
@@ -48,6 +51,8 @@ from rhesis.environments import is_local_environment
 
 #: test_configuration.attributes key the execution reads (jobs/execution/modes.py).
 EXECUTION_MODE_KEY = "execution_mode"
+#: How many candidates an "which one?" error lists.
+_CHOICES = 5
 _FIX_CONNECT = (
     "Add @endpoint to the agent's entry function, then start it with `rhesis serve "
     "<module:function>` in this checkout, which registers it in {environment}."
@@ -59,23 +64,24 @@ def _problem(status: int, code: DevRunError, message: str, fix: str, **extra) ->
 
 
 def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest) -> Endpoint:
-    """The local SDK endpoint of the function, or the endpoint named by id."""
+    """The endpoint named by id, the function named, or the only function this checkout
+    serves."""
     if request.endpoint_id:
-        try:
-            endpoint_id = uuid.UUID(request.endpoint_id)
-        except ValueError:
-            endpoint_id = None
-        endpoint = db.get(Endpoint, endpoint_id) if endpoint_id else None
-        if endpoint is None or endpoint.project_id != session.project_id:
-            raise _problem(
-                404,
-                DevRunError.ENDPOINT_NOT_FOUND,
-                "No endpoint with this id in this repository's project.",
-                "Pass function instead: the name of the @endpoint function.",
-            )
-        return endpoint
+        return _endpoint_by_id(db, session, request.endpoint_id)
     environment = session_environment(session)
     endpoints = sdk_endpoints_by_function(db, str(session.project_id), environment)
+    if request.function is None:
+        if len(endpoints) == 1:
+            return next(iter(endpoints.values()))
+        if endpoints:
+            raise _problem(
+                409,
+                DevRunError.FUNCTION_NEEDED,
+                f"This checkout serves {len(endpoints)} functions: "
+                f"{', '.join(sorted(endpoints)[:_CHOICES])}.",
+                "Run again with --function <name>.",
+                functions=sorted(endpoints),
+            )
     if request.function in endpoints:
         return endpoints[request.function]
     known = sorted(endpoints)
@@ -86,12 +92,28 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
             f" It is registered in {', '.join(elsewhere)}: another checkout, or an agent "
             "process that did not load this checkout's RHESIS_ENVIRONMENT."
         )
+    named = f"function {request.function!r}" if request.function else "function"
     raise _problem(
         404,
         DevRunError.FUNCTION_NOT_FOUND,
-        f"No function {request.function!r} has registered in environment {environment}.{listed}",
+        f"No {named} has registered in environment {environment}.{listed}",
         _FIX_CONNECT.format(environment=environment),
     )
+
+
+def _endpoint_by_id(db: Session, session: DevSession, endpoint_id: str) -> Endpoint:
+    try:
+        found = db.get(Endpoint, uuid.UUID(endpoint_id))
+    except ValueError:
+        found = None
+    if found is None or found.project_id != session.project_id:
+        raise _problem(
+            404,
+            DevRunError.ENDPOINT_NOT_FOUND,
+            "No endpoint with this id in this repository's project.",
+            "Pass function instead: the name of the @endpoint function.",
+        )
+    return found
 
 
 def _environments_serving(
@@ -110,12 +132,66 @@ def _environments_serving(
     )
 
 
+def _items(db: Session, session: DevSession, entity_type: str) -> list:
+    """Ids of what this branch's work holds of a type, newest first."""
+    return list(
+        db.scalars(
+            select(DevSessionItem.entity_id)
+            .where(
+                DevSessionItem.dev_session_id == session.id,
+                DevSessionItem.entity_type == entity_type,
+                DevSessionItem.deleted_at.is_(None),
+            )
+            .order_by(DevSessionItem.created_at.desc())
+        )
+    )
+
+
+def branch_test_set(db: Session, session: DevSession) -> Optional[TestSet]:
+    """The test set this branch's work last ran, else the one it last created or used."""
+    for run_id in _items(db, session, EntityType.TEST_RUN.value):
+        run = db.get(TestRun, run_id)
+        configuration = run.test_configuration if run is not None else None
+        if configuration is not None and configuration.test_set_id is not None:
+            found = db.get(TestSet, configuration.test_set_id)
+            if found is not None and found.deleted_at is None:
+                return found
+    for set_id in _items(db, session, EntityType.TEST_SET.value):
+        found = db.get(TestSet, set_id)
+        if found is not None and found.deleted_at is None:
+            return found
+    return None
+
+
+def _test_set_needed(db: Session, session: DevSession) -> DevSessionProblem:
+    recent = (
+        db.query(TestSet)
+        .filter(TestSet.project_id == session.project_id, TestSet.deleted_at.is_(None))
+        .order_by(TestSet.created_at.desc())
+        .limit(_CHOICES)
+        .all()
+    )
+    listed = "; ".join(f"{t.name} ({t.id})" for t in recent)
+    return _problem(
+        409,
+        DevRunError.TEST_SET_NEEDED,
+        "This branch has no test set of its own yet."
+        + (f" The project's newest: {listed}." if listed else ""),
+        "Create one with create_test_set_bulk, or run again with --test-set <id>.",
+    )
+
+
 def _resolve_tests(
     db: Session, session: DevSession, request: RunAgentRequest
 ) -> tuple[TestSet, list]:
-    test_set = test_set_crud.resolve_test_set(
-        request.test_set_id, db, organization_id=str(session.organization_id)
-    )
+    if request.test_set_id is None:
+        test_set = branch_test_set(db, session)
+        if test_set is None:
+            raise _test_set_needed(db, session)
+    else:
+        test_set = test_set_crud.resolve_test_set(
+            request.test_set_id, db, organization_id=str(session.organization_id)
+        )
     if test_set is None:
         raise _problem(
             404,
@@ -192,23 +268,9 @@ def plan_estimate(
         metrics=_metric_count(db, test_set, request),
         concurrency=1 if sequential else DEFAULT_BATCH_CONCURRENCY,
     )
-    estimate = estimate_run(db, user, session, endpoint, shape, execution, request.dry_run)
+    estimate = estimate_run(db, user, session, endpoint, shape, execution)
     estimate.probes = [p["name"] for p in probes]
     return endpoint, test_set, estimate, sequential
-
-
-def _refuse_costly(estimate: RunEstimate, request: RunAgentRequest) -> None:
-    """Over the caller's own max_cost_usd."""
-    needed = estimate.cost_usd.high
-    cap = request.max_cost_usd
-    if cap is not None and needed > cap:
-        raise _problem(
-            402,
-            DevRunError.OVER_BUDGET,
-            f"The run could cost up to {needed:.2f} USD, above max_cost_usd {cap:.2f}.",
-            "Run fewer tests or repeats, or raise max_cost_usd.",
-            needed_usd=needed,
-        )
 
 
 def _require_served(
@@ -255,8 +317,7 @@ def _record_items(db: Session, session: DevSession, run_id: str, endpoint, test_
 def run_agent(
     db: Session, user: User, session: DevSession, request: RunAgentRequest
 ) -> Dict[str, Any]:
-    """The estimate when ``dry_run``; else the started run, after the cost and connection
-    checks."""
+    """The started run, with its estimate, once the agent is connected."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
     if request.title and request.title != session.title:
@@ -265,9 +326,6 @@ def run_agent(
     environment = session_environment(session)
     agent = anyio.from_thread.run(read_agent, project_id, environment) or {}
     endpoint, test_set, estimate, sequential = plan_estimate(db, user, session, request, agent)
-    if request.dry_run:
-        return estimate.model_dump()
-    _refuse_costly(estimate, request)
     function = function_name_of(endpoint)
     _require_served(project_id, environment, function, estimate.probes)
 

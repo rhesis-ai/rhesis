@@ -225,8 +225,11 @@ class RunWarning(str, Enum):
 class DevRunError(str, Enum):
     """``detail.code`` of the errors `rhesis run` and `rhesis check` return."""
 
-    OVER_BUDGET = "over_budget"
     FUNCTION_NOT_FOUND = "function_not_found"
+    #: The checkout serves several functions and the call named none.
+    FUNCTION_NEEDED = "function_needed"
+    #: This branch has no test set of its own yet and the call named none.
+    TEST_SET_NEEDED = "test_set_needed"
     ENDPOINT_NOT_FOUND = "endpoint_not_found"
     TEST_SET_NOT_FOUND = "test_set_not_found"
     NO_TESTS = "no_tests"
@@ -236,7 +239,6 @@ class DevRunError(str, Enum):
     PROBE_NOT_FOUND = "probe_not_found"
     RUN_NOT_FINISHED = "run_not_finished"
     NO_BASELINE = "no_baseline"
-    NO_MERGED_BASELINE = "no_merged_baseline"
     BASELINE_NOT_COMPARABLE = "baseline_not_comparable"
     TRACE_NOT_FOUND = "trace_not_found"
     GROUP_NOT_FOUND = "group_not_found"
@@ -259,10 +261,9 @@ class ComparisonVerdict(str, Enum):
 
 
 class BaselineKind(str, Enum):
-    """How a comparison's baseline was chosen. ``auto`` picks merged, else previous."""
+    """How a comparison's baseline was chosen. ``auto`` is this branch's previous run."""
 
     AUTO = "auto"
-    MERGED = "merged"
     PREVIOUS = "previous"
     EXPLICIT = "explicit"
 

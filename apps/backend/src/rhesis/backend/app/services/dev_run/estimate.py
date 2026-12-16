@@ -138,7 +138,6 @@ def estimate_run(
     endpoint: Endpoint,
     shape: RunShape,
     execution: str,
-    dry_run: bool,
 ) -> RunEstimate:
     history = last_run_history(db, endpoint, shape, str(session.organization_id))
     conversations = shape.conversations
@@ -151,7 +150,6 @@ def estimate_run(
     high = rhesis.high + (agent.high if agent else 0.0)
     minutes = history.seconds_per_conversation * conversations / 60
     return RunEstimate(
-        dry_run=dry_run,
         conversations=conversations,
         tests=len(shape.tests),
         repeats=shape.repeats,
