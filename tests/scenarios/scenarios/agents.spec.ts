@@ -32,7 +32,7 @@ test('G2 the Architect adds three conversation tests to an existing set', full, 
   await h.architectOpen(sc);
   await sc.step('Ask for three conversation tests in the existing set', () =>
     h.architectSend(sc, 'Add three conversation tests for refunds to the existing "Refund questions" test set. Do not run them.'));
-  const gained = async () => ((await h.projectInventory(sc, projectId)).sets.find(s => s.name === 'Refund questions')?.simulated ?? 0) > 0;
+  const gained = async () => ((await h.projectInventory(sc, projectId)).sets.find(s => s.name === 'Refund questions')?.simulated ?? 0) >= 3;
   // The default nudge ("go ahead with all of it") would approve a run.
   sc.fact('drive', await h.architectUntil(sc, gained, 12 * 60_000, 'Yes, add them as asked. Do not run anything.'));
   const inv = sc.fact('inventory', await h.projectInventory(sc, projectId));
