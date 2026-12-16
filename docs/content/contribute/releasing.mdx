@@ -22,7 +22,7 @@ This bumps the version files, generates the changelogs, creates a `release/*` br
 
 Check the generated changelogs and the version changes in the pull request, and give the team time to test the release on staging.
 
-Before releasing, run the release scenarios on the release branch. In Claude Code, ask for the `release-scenarios` skill; the steps are in [`tests/scenarios/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/tests/scenarios/README.md).
+Before releasing, run the release scenarios on the release branch. In Claude Code, ask for the `release-scenarios` skill; the steps are in [`tests/scenarios/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/tests/scenarios/README.md). The skill runs the scenarios on a fresh install, with and without a real model, then again on the last release's data after upgrading it (`--from upgrade`, which catches a migration that breaks existing data), and checks a new user's `./rh start` (`--install`). Fix every regression they find before releasing.
 
 <Callout type="warning">
   Hotfixes must be merged **into the release branch**, not into `main`. A fix that lands on `main`
