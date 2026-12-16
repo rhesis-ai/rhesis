@@ -552,6 +552,27 @@ describe('KpiRow', () => {
     expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
   });
 
+  it('says a production traces rescore judged traces, not reused outputs', () => {
+    mockUsage(null, { isSuccess: true });
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeTestRun({
+          run_config: { rescore: { window: { environment: 'production' } } },
+        })}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(
+      screen.getByText(/Judged existing production traces again/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Outputs reused/)).not.toBeInTheDocument();
+    expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
+  });
+
   it('preserves actual cost and shows the reference link for a rescore with traced usage', () => {
     mockUsage({
       total_traces: 12,

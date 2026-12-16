@@ -47,6 +47,7 @@ export default function KpiRow({
   );
   const isRescore = Boolean(testRun.run_config?.rescore);
   const referenceTestRunId = testRun.rescore_source?.id;
+  const rescoredTraces = Boolean(testRun.run_config?.rescore?.window);
 
   const durationDisplay = useMemo(() => {
     if (isRunning) return undefined;
@@ -203,6 +204,7 @@ export default function KpiRow({
             <CostCard
               usage={usage}
               referenceTestRunId={isRescore ? referenceTestRunId : undefined}
+              rescoredTraces={rescoredTraces}
             />
           </Grid>
         ) : null}
