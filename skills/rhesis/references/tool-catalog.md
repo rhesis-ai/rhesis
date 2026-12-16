@@ -115,11 +115,10 @@ Start a session. Rhesis finds the project from the repository: first by its git 
 a project with the same name, else it makes one named after the repository.
 
 **Key parameters:** `request` (the developer's words), `repo` (`{"name", "remote_url"}`, with
-credentials stripped), optional `project_id`, `budget_usd`
+credentials stripped), optional `project_id`
 
-**Returns:** `session_id`, `url` (the session page; give the developer this link), `project`
-(`id`, `name`, `created`), `instance` (`kind`, `model_ready`, `problems`), `budget_usd`,
-`approval_mode`.
+**Returns:** `session_id`, `project` (`id`, `name`, `created`), `instance` (`kind`,
+`model_ready`, `problems`), `environment`.
 
 When `model_ready` is false, `problems` holds a `no_model` entry with the fix: sign in to Rhesis
 cloud from the Models page, or add a provider there. Pass it on before planning a run. An
@@ -128,29 +127,24 @@ cloud from the Models page, or add a provider there. Pass it on before planning 
 ---
 
 ### `get_session`
-Read a session: status, budget, plan, the last 20 timeline entries (one line each), runs,
+Read a session: status, plan, the last 20 timeline entries (one line each), runs,
 comparisons, and counts of what it created or used. Use it to pick up a session after a break.
 
 ---
 
 ### `update_session`
-Change the plan, budget or title, or end the session. `approved=true` with `budget_usd` proposes
-the plan and budget. The answer's `approval.url` is the link to send the developer, who approves
-with one click on the session page. No tool can approve, and a change to the plan or budget after
-the approval needs a new one. `approval_mode` is set by the developer on that page, never by a
-tool. With `each_run` every run needs a new click, and with `each_create` every create in the
-session does. `status` ends the session. `kept` keeps everything, and `discarded` moves what the
+Change the plan or title, or end the session. There is no approval step: tell the developer
+the plan in the chat. `status` ends the session. `kept` keeps everything, and `discarded` moves what the
 session created to the recycle bin and leaves what it only used. Discard only when the developer
 asks.
 
 ---
 
 ### `log_session`
-Add a timeline entry the developer reads on the session page.
+Add a timeline entry to the session.
 
 **Kinds:** `read` (`files` with `path` and `why`, `summary`), `change` (`files`, `summary`,
-`sha`), `note` (`text`), `approval` (`approved`, `budget_usd`). Runs and comparisons are logged
-by Rhesis.
+`sha`), `note` (`text`). Runs and comparisons are logged by Rhesis.
 
 ### `connect_agent`
 Get a one-use code that connects the developer's agent to the session's project. Run the
@@ -183,14 +177,16 @@ first and tell the developer the cost and time. Each test plays `repeats` times 
 Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
 
 **Key parameters:** `session_id`, `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
-10, default 3), `dry_run`, `max_cost_usd`, `metrics`, `tests_tagged`, `probes` (default every
+10, default 3), `dry_run`, `max_cost_usd`, `confirm_large_run` (only after the developer's yes),
+`metrics`, `tests_tagged`, `probes` (default every
 probe the agent registered, `[]` for none; a probe that is not partitioned runs the tests one at a
 time).
 
 **Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
-`budget`, `probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url`.
-Errors `not_approved` (send the developer `approval.url` and wait), `over_budget`,
-`no_budget`, `not_connected`, `function_not_found`, `probe_not_found`.
+`probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url` (the run's
+page). Errors `large_run_needs_confirmation` (the estimate's high end is above 1 USD: ask the
+developer, then call again with `confirm_large_run`), `over_budget` (above your `max_cost_usd`),
+`not_connected`, `function_not_found`, `probe_not_found`.
 
 ### `get_run_summary`
 A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is no longer

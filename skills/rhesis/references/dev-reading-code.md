@@ -1,7 +1,7 @@
 # From the agent's code to checks
 
 Read only what you need to plan. Log what you read with `log_session(kind="read")` so the
-developer sees it on the session page.
+session records it.
 
 ## What to read
 

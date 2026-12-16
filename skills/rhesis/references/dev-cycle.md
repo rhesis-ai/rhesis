@@ -3,7 +3,8 @@
 Use this path when the developer has an agent's code in the repo and asks you to test it, fix
 it, or prove a change helped. You read the code, change it and restart it. Rhesis plays the
 users, judges the conversations, records what the agent changed in the world, and tells a real
-improvement from noise. The developer approves the plan and budget once and reads the result.
+improvement from noise. You tell the developer the plan in the chat and start; they read the
+result. Rhesis asks them only before a run that could cost more than 1 USD.
 
 Every step names the MCP tool and its `rhesis` command. Both give the same answer, so use the
 command when you have no MCP tools. Add `--json` to a command to get the tool's JSON. A tool
@@ -23,8 +24,8 @@ with no command of its own, such as `create_metric`, runs as `rhesis tool create
 ## Talk in the agent's terms
 
 Say flows, conversations, checks and tools. Never ask the developer to know test sets,
-endpoints, metrics or targets. Never show ids in prose. Every link you give is the session page
-(`url` from `start_session`, or the `url` in a run summary or comparison).
+endpoints, metrics or targets. Never show ids in prose. The links you give are the `url` in a
+run summary (the run's page) and in a comparison (the two runs side by side).
 
 ## The cycle
 
@@ -41,22 +42,11 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    (databases, files, outside APIs). Log it with `log_session(kind="read", data={"files":
    [{"path", "why"}], "summary"})` or `rhesis session log --kind read --file "app/agent.py=entry
    point" --summary "..."`. How to turn code into checks: `dev-reading-code.md`.
-4. **Plan, propose it, and wait for the developer's click.** Tell the developer in three
-   lines what the agent does, then the plan: the riskiest flow, the checks with their pass
-   rules, about eight conversations (a comparison needs at least 6 tests that both runs
-   played), the probes, and the budget you ask for (suggest 2 USD for a first session). Nothing
-   exists yet to price exactly, so say the exact cost comes before the first run (step 8) and
-   that you stop if it does not fit. Record it with `update_session(plan, budget_usd,
-   approved=true)` or `rhesis session update --plan-file plan.json --budget 2 --approved`. That
-   records a proposal. The answer's `approval.url` opens the session page at an Approve button
-   that only the developer, signed in in their browser, can press. Send them that link, say
-   nothing runs until they approve, and **end your turn there**, even when the request already
-   named a budget or said "fix it". `run_agent` refuses with `not_approved` until they click.
-   Changing the plan or raising the budget later needs a new click.
-
-   The developer may set the session's `approval_mode` on the page. With `each_run` they click
-   before every run, and with `each_create` before every create in the session. You cannot
-   change it. When a call answers `not_approved`, send `approval.url` again and wait.
+4. **Plan and tell the developer.** In three lines say what the agent does, then the plan: the
+   riskiest flow, the checks with their pass rules, about eight conversations (a comparison
+   needs at least 6 tests that both runs played) and the probes. Record it with
+   `update_session(plan)` or `rhesis session update --plan-file plan.json`, then go on: there
+   is no approval step. If the developer asked to see the plan first, wait for them.
 5. **Create the checks and scenarios** with `session_id`:
    - Requirements: `create_requirement`. Metrics: `create_metric` with a target, linked with
      `add_requirement_to_metric`. Prefer a rule (no model, same verdict every time) on a tool
@@ -69,7 +59,7 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
      `dev-instrument.md`. An effect rule checks every key the probe returns, so return only
      the numbers it limits, or add a `where` on `ai.effect.key` to the target.
    - Then send the plan again with the ids you created (`requirement_ids`, `metric_ids`,
-     `test_set_ids`), without `approved`, so the session page lists them.
+     `test_set_ids`), so the session records them.
 6. **Connect.** Look for an existing `@endpoint` first (`grep -rn "@endpoint"`); if there is
    none, add it to the agent's entry function (`dev-instrument.md`). Never write your own test
    script or harness to call the agent, and never use `execute_test_set` for it: `run_agent`
@@ -91,8 +81,10 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    `instance.model_ready` is true.
 8. **Price, then run small.** `run_agent(test_set_id, function, repeats=1, dry_run=true)` or
    `rhesis run --test-set <id> --function <name> --repeats 1 --dry-run`. Tell the developer the
-   cost and minutes. When `budget.fits` is true, run without `dry_run` and do not ask again
-   (`rhesis run ... --wait` waits for you). When it is false, stop and ask.
+   cost and minutes, then run without `dry_run` (`rhesis run ... --wait` waits for you). A run
+   whose estimate could pass 1 USD answers `large_run_needs_confirmation`: tell the developer
+   the conversations, cost and time, ask, and end your turn. Only after their yes, call again
+   with `confirm_large_run=true` (`--confirm-large-run`). Never send it on your own.
 9. **Wait and read.** Poll `get_run_summary(test_run_id)` (`rhesis summary <run_id> --wait`)
    until `status` is not `progress` or `queued`. Tell the developer the `verdict` line, the
    worst checks and the link. A warning `agent_steps_missing` means only the endpoint was
@@ -108,14 +100,13 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
 11. **Change the code.** Fix the cause, restart the agent, and log it:
     `log_session(kind="change", data={"files", "summary"})` or
     `rhesis session log --kind change --file app/tools.py --summary "..."`. Add the commit
-    (`sha`, `--sha`) when there is one, so the page links to it.
-12. **Re-run with repeats.** Same test set and checks, `repeats=3`. Dry run first when the cost
-    could pass the budget.
+    (`sha`, `--sha`) when there is one.
+12. **Re-run with repeats.** Same test set and checks, `repeats=3`.
 13. **Compare.** `compare_runs(test_run_id)` (`rhesis compare <run_id>`). `baseline` defaults
     to `auto`: a merged run on main if one exists, else this session's previous run on other
-    code. Read the verdict as below. Compare each run once. Every call adds a comparison to the page.
+    code. Read the verdict as below. Compare each run once. Every call stores a comparison.
 14. **Report.** The verdict in plain words, what changed, flipped conversations, effects, and
-    the session page link. Ask whether to keep or discard what the session made:
+    the comparison's link. Ask whether to keep or discard what the session made:
     `update_session(status="kept")` or `"discarded"` (`rhesis session update --status kept`).
     Discard only when the developer says so.
 
@@ -135,8 +126,8 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
 
 ## Stop rules
 
-- Stop and ask when the next step's estimate would pass the budget (`over_budget`, or
-  `budget.fits` false in a dry run). Never raise the budget yourself.
+- Stop and ask on `large_run_needs_confirmation`. Never send `confirm_large_run` without the
+  developer's yes.
 - Stop after a `better` verdict on the checks the developer cares about with no `worse`.
 - After `not_distinguishable`, follow `runs_needed` once. If still not distinguishable, report
   that.

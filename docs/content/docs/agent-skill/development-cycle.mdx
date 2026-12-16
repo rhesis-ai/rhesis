@@ -1,11 +1,11 @@
 ---
-description: How a coding agent tests, changes and measures an agent from its source code with Rhesis, and what the session page shows.
+description: How a coding agent tests, changes and measures an agent from its source code with Rhesis.
 keywords: [coding agent, Claude Code, Codex, Cursor, session, compare runs, noise, probes, rhesis CLI]
 ---
 
 # Development cycle
 
-The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and restarts it. Rhesis plays the users, judges the conversations, records what the agent changed in the world, and says whether a change helped or could be noise. You approve the plan and budget once and read the result.
+The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and restarts it. Rhesis plays the users, judges the conversations, records what the agent changed in the world, and says whether a change helped or could be noise. The coding agent tells you its plan and starts; you read the result.
 
 ## Start
 
@@ -29,17 +29,15 @@ The answer is kept in `.rhesis/settings.local.json` at the repo root, which is k
 
 1. Starts a session for your request. The project is found from the repo's git remote or name, or made for it.
 2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
-3. Proposes a plan with the riskiest flow, the checks and their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. It sends you a link to the session page, and you approve there with one click. The approval has to come from you, signed in to Rhesis in your browser. The agent's API key or app token cannot give it. Nothing runs before that, even when your request named a budget. Changing the plan or raising the budget afterwards needs a new approval.
+3. Tells you its plan: the riskiest flow, the checks and their pass rules, about eight conversations (a comparison needs at least six) and probes for what the agent changes. Then it goes on. Ask to see the plan first if you want to review it.
 4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
 5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
 6. States the cost and time, then runs the conversations against the code on your disk.
 7. Reads the failures grouped by cause, with the file and function they point at, and the failing conversations as compact traces.
 8. Changes the code, restarts the agent, runs again with repeats and compares the two runs.
-9. Reports the verdict with a link to the session page.
+9. Reports the verdict with a link to the comparison of the two runs.
 
-It stops and asks before a step would go over the budget.
-
-On the session page you choose how often the agent must ask. The default is one approval for the plan and budget. You can switch to an approval before every run, or before everything the session creates. Only you can change this setting, and only from the page, so the agent cannot lower it.
+Before a run that could cost more than 1 USD, Rhesis refuses until the coding agent has asked you. It tells you the conversations, the cost and the time, and starts the run only after your yes. Smaller runs start without asking.
 
 Agents written in another language are called through a small Python bridge file that `connect_agent` returns. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
 
@@ -56,18 +54,9 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 
 The baseline is a run on merged code when one exists, meaning a run on a clean checkout of the default branch rather than on a developer's machine. Otherwise it is the session's previous run on other code. Runs from a developer's machine are tagged local and never become the project's baseline.
 
-## The session page
+## Where the results are
 
-Every link the coding agent gives opens the session page at `/sessions/<id>`. Your sessions are listed under **Sessions** in the navigation. The page has six tabs.
-
-| Tab | Shows |
-| --- | --- |
-| Plan | Your request, what the agent read, the flows, checks and probes, the budget used, and the approval |
-| Runs | Each run in order with the code it ran on (commit and changed files), pass counts per check, cost and time |
-| What went wrong | The failure groups of a run, each with a sample conversation that opens the trace at the failing step |
-| Did it help | Each comparison with its verdict, the change per check against the noise band, and the conversations that flipped |
-| Code changes | The files the coding agent changed and why, linked to the commit when there is one |
-| What it made | Everything the session created. Keep it as your suite, or discard it, which moves it to the recycle bin |
+A session groups the runs and everything the coding agent created for your request. The links it gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side. When you are done, the agent asks whether to keep what the session created as your suite or discard it, which moves it to the recycle bin.
 
 ## Tools and commands
 
@@ -81,7 +70,7 @@ Every MCP tool has a `rhesis` command with the same answer (`--json` prints it),
 | Read or change a session | `get_session`, `update_session`, `log_session` | `rhesis session show`, `rhesis session update`, `rhesis session log` |
 | Connect the agent | `connect_agent` | `rhesis connect` |
 | Check the connection | `check_agent` | `rhesis check --function <name>` |
-| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait]` |
+| Estimate, then run | `run_agent` | `rhesis run --test-set <id> --function <name> [--dry-run] [--wait] [--confirm-large-run]` |
 | Read a run | `get_run_summary` | `rhesis summary <run_id>` |
 | Failures by cause | `list_failure_groups` | `rhesis failures <run_id>` |
 | One failing trace | `get_trace_compact` | `rhesis trace <trace_id> --span <span_id>` |

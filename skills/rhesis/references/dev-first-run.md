@@ -61,5 +61,5 @@ Penelope and the judges run with no provider key, within the account's usage lim
 | `ambiguous_project` | Ask which project, then `start_session(..., project_id=...)` |
 | `no_model` | The two fixes above |
 | `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |
-| `not_approved` | Send the developer `approval.url` (the session page) and wait for their click |
+| `large_run_needs_confirmation` | Tell the developer the conversations, cost and time, and ask. Only after their yes, call again with `confirm_large_run=true` |
 | The MCP server is not connected, Rhesis says the SDK or connector is too old, or `rhesis mcp` reports `RHESIS_MCP_URL` | Run the `rhesis-update` skill (`/rhesis-update`), then retry |
