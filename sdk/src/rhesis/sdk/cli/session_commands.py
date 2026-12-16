@@ -37,7 +37,6 @@ class EventKind(str, Enum):
     READ = "read"
     CHANGE = "change"
     NOTE = "note"
-    APPROVAL = "approval"
 
 
 def _values(enum: type[Enum]) -> list[str]:
@@ -72,7 +71,6 @@ def cmd_start(args: argparse.Namespace) -> None:
     body: dict[str, Any] = {"request": args.request, "repo": repo}
     optional = {
         "title": args.title,
-        "budget_usd": args.budget,
         "project_id": args.project_id or api.settings.project_id,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
@@ -92,7 +90,6 @@ def cmd_start(args: argparse.Namespace) -> None:
     lines = [
         f"Session: {result.get('session_id')}",
         f"Project: {project.get('name')}{created}",
-        f"Open: {result.get('url')}",
     ]
     if instance and not instance.get("model_ready", True):
         lines.append(f"Models are not ready on this {instance.get('kind', '')} instance.")
@@ -109,8 +106,6 @@ def cmd_show(args: argparse.Namespace) -> None:
         f"Session: {result.get('session_id') or result.get('id') or session_id}",
         f"Title: {result['title']}" if result.get("title") else None,
         f"Status: {result['status']}" if result.get("status") else None,
-        f"Budget: {result['budget_usd']} USD" if result.get("budget_usd") is not None else None,
-        f"Open: {result['url']}" if result.get("url") else None,
     )
 
 
@@ -123,25 +118,14 @@ def cmd_update(args: argparse.Namespace) -> None:
             body["plan"] = json.loads(Path(args.plan_file).read_text())
         except (OSError, ValueError) as exc:
             raise CliError(f"Could not read the plan: {exc}", "Pass a JSON file.") from exc
-    optional = {
-        "budget_usd": args.budget,
-        "status": args.status,
-        "title": args.title,
-        "approved": True if args.approved else None,
-    }
+    optional = {"status": args.status, "title": args.title}
     body.update({k: v for k, v in optional.items() if v is not None})
     if not body:
-        raise CliError("Nothing to update.", "Pass --budget, --status, --title, --plan-file ...")
+        raise CliError("Nothing to update.", "Pass --status, --title or --plan-file.")
     result = api.request(
         "PATCH", f"/dev_sessions/{session_id}", body, headers={SESSION_HEADER: session_id}
     )
-    approval = (result or {}).get("approval") or {}
-    output(
-        args,
-        result,
-        f"Updated session {session_id}: {', '.join(body)}.",
-        approval.get("next_step"),
-    )
+    output(args, result, f"Updated session {session_id}: {', '.join(body)}.")
 
 
 def _read_file(entry: str) -> dict[str, str]:
@@ -159,16 +143,9 @@ def _event_data(args: argparse.Namespace) -> dict[str, Any]:
         return data
     if kind == EventKind.CHANGE:
         return {"files": list(args.file), "summary": args.summary, "sha": args.sha}
-    if kind == EventKind.NOTE:
-        if not args.text:
-            raise CliError(
-                "A note needs --text.", 'Run `rhesis session log --kind note --text "..."`.'
-            )
-        return {"text": args.text}
-    data = {"approved": args.text or "plan and budget"}
-    if args.budget is not None:
-        data["budget_usd"] = args.budget
-    return data
+    if not args.text:
+        raise CliError("A note needs --text.", 'Run `rhesis session log --kind note --text "..."`.')
+    return {"text": args.text}
 
 
 def cmd_log(args: argparse.Namespace) -> None:
@@ -189,7 +166,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = commands.add_parser("start", parents=[api_parent()], help="start a session")
     p.add_argument("request", help="what the developer asked for, in their words")
     p.add_argument("--title")
-    p.add_argument("--budget", type=float, help="budget in USD")
     p.add_argument("--project-id")
     p.set_defaults(func=cmd_start)
 
@@ -199,15 +175,9 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = commands.add_parser("update", parents=parents, help="change a session")
     p.add_argument("id", nargs="?")
-    p.add_argument("--budget", type=float, help="budget in USD")
     p.add_argument("--status", choices=_values(SessionStatus))
     p.add_argument("--title")
     p.add_argument("--plan-file", help="a JSON file with the plan")
-    p.add_argument(
-        "--approved",
-        action="store_true",
-        help="propose this plan and budget; the developer approves on the session page",
-    )
     p.set_defaults(func=cmd_update)
 
     p = commands.add_parser("log", parents=parents, help="add an event to a session")
@@ -222,5 +192,4 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--sha", help="the commit holding the change, once there is one")
     p.add_argument("--summary")
     p.add_argument("--text")
-    p.add_argument("--budget", type=float, help="approved budget in USD (approval only)")
     p.set_defaults(func=cmd_log)

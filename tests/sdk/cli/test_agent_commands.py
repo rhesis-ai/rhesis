@@ -24,7 +24,6 @@ ESTIMATE = {
     "cost_usd": {"low": 0.01, "high": 0.03, "agent": None, "rhesis": {"low": 0.01, "high": 0.03}},
     "minutes": {"low": 0.5, "high": 1.0},
     "basis": "no earlier run",
-    "budget": {"limit_usd": 2.0, "spent_usd": 0.0, "left_usd": 2.0, "fits": True},
     "execution": "parallel",
 }
 DONE = {
@@ -33,7 +32,7 @@ DONE = {
     "metrics": [{"name": "Refund policy", "passed": 5, "of": 6}],
     "errors": 0,
     "not_judged": 0,
-    "url": "https://app.rhesis.ai/sessions/s-1?run=r-1",
+    "url": "https://app.rhesis.ai/test-runs/r-1",
 }
 
 
@@ -68,6 +67,14 @@ def test_run_dry_run(api, api_key, capsys):
     assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
 
 
+def test_run_confirms_a_large_run(api, api_key):
+    started = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
+    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=started))
+    args = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle"]
+    assert main([*args, "--confirm-large-run"]) == 0
+    assert api.calls("POST", "/dev_sessions/s-1/runs")[0].json["confirm_large_run"] is True
+
+
 def test_run_needs_a_session(api, api_key, capsys):
     assert main(["run", "--test-set", "ts", "--function", "handle"]) == 1
     assert "rhesis session start" in capsys.readouterr().err
@@ -89,7 +96,7 @@ def test_summary_plain(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/summary", Reply(body=DONE))
     assert main(["summary", "r-1"]) == 0
     out = capsys.readouterr().out
-    assert "Refund policy: 5 of 6" in out and "?run=r-1" in out
+    assert "Refund policy: 5 of 6" in out and "/test-runs/r-1" in out
 
 
 def test_check_lists_probes(api, api_key, capsys):

@@ -44,7 +44,7 @@ COMPARISON = {
     "flipped": {"to_fail": [], "to_pass": 0},
     "cost_usd_per_conversation": {"before": 0.002, "after": 0.001, "verdict": "better"},
     "seconds_per_conversation": {"before": 0.38, "after": 0.52},
-    "url": "http://localhost:3300/sessions/s-1?comparison=c-1",
+    "url": "http://localhost:3300/test-runs/r-2/compare?baseline=r-1",
 }
 
 
