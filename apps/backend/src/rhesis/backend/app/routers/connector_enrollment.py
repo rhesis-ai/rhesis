@@ -38,9 +38,10 @@ from rhesis.backend.app.services.dev_run.guidance import (
     bridge_guidance,
     otlp_guidance,
 )
+from rhesis.backend.app.services.dev_session.context import STATE_CHECKOUT
 from rhesis.backend.app.services.dev_session.repo import session_environment
 from rhesis.backend.app.utils.rate_limit import ENROLLMENT_REDEEM_LIMIT, limiter
-from rhesis.environments import Environment, is_valid_environment
+from rhesis.environments import Environment, checkout_environment, is_valid_environment
 
 router = RhesisRouter(prefix="/connector", tags=["connector"], resource="connector")
 
@@ -70,7 +71,11 @@ def _load_project(db, project_id: str) -> Optional[Project]:
 
 
 def _session_environment(request: Request, user: User, project_id: str) -> str:
-    """The environment of the session named in the request: its checkout's ``local-<id>``."""
+    """The call's checkout environment, ``local-<id>``: from its checkout header, else from
+    the group it joined (the hosted MCP server's calls)."""
+    checkout = getattr(request.state, STATE_CHECKOUT, None)
+    if checkout:
+        return checkout_environment(checkout)
     header = request.headers.get(DEV_SESSION_HEADER)
     try:
         session_id = uuid.UUID(header) if header else None
@@ -108,7 +113,7 @@ async def create_enrollment(
             detail={
                 "code": "no_project",
                 "message": "Connecting an agent needs a project.",
-                "fix": "Pass session_id from start_session.",
+                "fix": "Run `rhesis init --show` in the agent's repository, then call again.",
             },
         )
     scopes = enrollment.token_scopes(resolve_principal_from_request(current_user, request))
@@ -147,7 +152,7 @@ async def check_agent(
     current_user: User = Depends(require_current_user_or_token),
     function: Optional[str] = Query(None, max_length=255),
     environment: Optional[str] = Query(
-        None, max_length=64, description="Default: the session's checkout environment"
+        None, max_length=64, description="Default: this checkout's environment"
     ),
 ):
     """Whether the developer's agent is connected, its functions, whether traces arrive,
@@ -159,7 +164,7 @@ async def check_agent(
             detail={
                 "code": "no_project",
                 "message": "Checking an agent needs a project.",
-                "fix": "Pass session_id from start_session.",
+                "fix": "Run `rhesis init --show` in the agent's repository, then call again.",
             },
         )
     if environment is not None and not is_valid_environment(environment):
@@ -168,7 +173,7 @@ async def check_agent(
             detail={
                 "code": "unknown_environment",
                 "message": f"Unknown environment {environment[:40]!r}.",
-                "fix": "Leave environment out: the session's checkout environment is used.",
+                "fix": "Leave environment out: this checkout's environment is used.",
             },
         )
     env = environment or await anyio.to_thread.run_sync(

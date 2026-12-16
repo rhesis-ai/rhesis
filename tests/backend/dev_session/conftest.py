@@ -11,7 +11,7 @@ from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import RequestScope
 from tests.backend.fixtures.rls import scope_to_project
 
-SESSIONS = "/dev_sessions/"
+WORK = "/dev_sessions/"
 
 
 @contextmanager
@@ -74,14 +74,28 @@ def org_scope(test_db, test_organization, authenticated_user_id):
         yield
 
 
-def start(client, repo_name, remote_url=None, checkout_id=None, **extra):
-    body = {"request": "Test the refund flow of my support agent", "repo": {"name": repo_name}}
-    if remote_url:
-        body["repo"]["remote_url"] = remote_url
+def work_headers(repo_name, remote_url=None, checkout_id=None, branch="main"):
+    """What the rhesis CLI sends on every call from a checkout."""
+    headers = {"X-Rhesis-Repo-Name": repo_name, "X-Rhesis-Branch": branch}
     if checkout_id:
-        body["repo"]["checkout_id"] = checkout_id
-    body.update(extra)
-    return client.post(SESSIONS, json=body)
+        headers["X-Rhesis-Checkout"] = checkout_id
+    if remote_url:
+        headers["X-Rhesis-Remote"] = remote_url
+    return headers
+
+
+def begin(client, repo_name, remote_url=None, checkout_id=None, branch="main", headers=None):
+    """``rhesis init --show`` from a checkout: the work context, its group opened."""
+    sent = {**work_headers(repo_name, remote_url, checkout_id, branch), **(headers or {})}
+    return client.post(f"{WORK}current", headers=sent)
+
+
+def group_of(test_db, organization_id, user_id, project_id, checkout_id=None, branch="main"):
+    """The caller's active group for this checkout and branch."""
+    from rhesis.backend.app.crud.dev_session import find_active_group
+
+    with scoped(test_db, organization_id, user_id, project_id):
+        return find_active_group(test_db, str(user_id), checkout_id, branch)
 
 
 @pytest.fixture
@@ -92,7 +106,13 @@ def project_check_uses_test_db(test_db, monkeypatch):
 
     @contextmanager
     def _same_session(*_args, **_kwargs):
-        yield test_db
+        # A commit here would release the test's savepoint under the request's own one.
+        commit = test_db.commit
+        test_db.commit = test_db.flush
+        try:
+            yield test_db
+        finally:
+            test_db.commit = commit
 
     monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _same_session)
 
@@ -110,16 +130,31 @@ def readiness(monkeypatch):
 
 @pytest.fixture
 def checkout_id():
-    """The checkout the ``session`` fixture starts from; None for a plain local one."""
+    """The checkout the ``session`` fixture works from; None for a plain local one."""
     return None
 
 
 @pytest.fixture
-def session(authenticated_client, org_scope, readiness, checkout_id):
-    """A session in a new project."""
-    response = start(authenticated_client, unique("support-agent"), checkout_id=checkout_id)
+def session(
+    authenticated_client,
+    org_scope,
+    readiness,
+    checkout_id,
+    project_check_uses_test_db,
+    test_db,
+    test_organization,
+    authenticated_user_id,
+):
+    """A checkout's work in a new project: the context, its headers and its group's id."""
+    name = unique("support-agent")
+    headers = work_headers(name, checkout_id=checkout_id)
+    response = authenticated_client.post(f"{WORK}current", headers=headers)
     assert response.status_code == 200, response.text
-    return response.json()
+    body = response.json()
+    group = group_of(
+        test_db, test_organization.id, authenticated_user_id, body["project"]["id"], checkout_id
+    )
+    return {**body, "headers": headers, "session_id": str(group.id)}
 
 
 def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"):
@@ -149,7 +184,7 @@ def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"
 
 @pytest.fixture
 def test_set(authenticated_client, session):
-    """Two refund tests, created under the session."""
+    """Two refund tests, created in the session's work."""
     body = {
         "name": unique("refunds"),
         "test_set_type": "Single-Turn",
@@ -163,9 +198,7 @@ def test_set(authenticated_client, session):
             for text in ("Refund A17", "Refund B2")
         ],
     }
-    response = authenticated_client.post(
-        "/test_sets/bulk", json=body, headers={"X-Rhesis-Session": session["session_id"]}
-    )
+    response = authenticated_client.post("/test_sets/bulk", json=body, headers=session["headers"])
     assert response.status_code == 200, response.text
     return response.json()
 

@@ -152,40 +152,35 @@ REPORT_TAG = "reports"
 DEV_SESSION_ROUTE_PREFIX = "/dev_sessions"
 DEV_SESSION_RESOURCE_NAME = "dev_session"
 DEV_SESSION_TAG = "dev_sessions"
-#: Names the dev session a call belongs to; the MCP server sets it from a tool's session_id.
+#: Names the group of work a call belongs to. Internal: the MCP server sets it when a call
+#: carries no checkout context of its own.
 DEV_SESSION_HEADER = "X-Rhesis-Session"
-#: ``db.info`` key naming the session a request's new rows are recorded under.
+#: ``db.info`` key naming the group a request's new rows are recorded under.
 DEV_SESSION_INFO_KEY = "_dev_session"
+#: Where a call comes from. The rhesis CLI and the `rhesis mcp` proxy send them on every call,
+#: so work is grouped by checkout and git branch without the agent naming anything.
+WORK_CHECKOUT_HEADER = "X-Rhesis-Checkout"
+WORK_BRANCH_HEADER = "X-Rhesis-Branch"
+WORK_REMOTE_HEADER = "X-Rhesis-Remote"
+WORK_REPO_NAME_HEADER = "X-Rhesis-Repo-Name"
+WORK_HEADERS = (
+    WORK_CHECKOUT_HEADER,
+    WORK_BRANCH_HEADER,
+    WORK_REMOTE_HEADER,
+    WORK_REPO_NAME_HEADER,
+)
+#: A call with no checkout context joins the caller's group touched within this many hours.
+CURRENT_WORK_HOURS = 24
 
 
 class DevSessionStatus(str, Enum):
     ACTIVE = "active"
-    KEPT = "kept"
     DISCARDED = "discarded"
 
 
 class SessionItemRole(str, Enum):
     CREATED = "created"
     USED = "used"
-
-
-class SessionEventKind(str, Enum):
-    READ = "read"
-    PLAN = "plan"
-    RUN = "run"
-    COMPARISON = "comparison"
-    CHANGE = "change"
-    NOTE = "note"
-
-
-#: The kinds a client may log; the others are written by the backend.
-CLIENT_SESSION_EVENT_KINDS = frozenset(
-    {
-        SessionEventKind.READ,
-        SessionEventKind.CHANGE,
-        SessionEventKind.NOTE,
-    }
-)
 
 
 class InstanceKind(str, Enum):
@@ -307,8 +302,8 @@ class DevSessionError(str, Enum):
     SESSION_ENDED = "session_ended"
     SESSION_PROJECT_MISMATCH = "session_project_mismatch"
     NOT_SESSION_OWNER = "not_session_owner"
-    INVALID_STATUS_CHANGE = "invalid_status_change"
-    INVALID_EVENT_KIND = "invalid_event_kind"
+    #: The call says nothing about which checkout and branch it is for.
+    NO_WORK_CONTEXT = "no_work_context"
 
 
 # Error messages

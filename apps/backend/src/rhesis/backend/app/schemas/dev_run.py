@@ -26,6 +26,12 @@ class RunAgentRequest(BaseModel):
     )
     dry_run: bool = False
     max_cost_usd: Optional[float] = Field(None, gt=0)
+    title: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=200,
+        description="Names this branch's work, e.g. the developer's request. Default: the branch.",
+    )
 
     @model_validator(mode="after")
     def _function_or_endpoint(self) -> "RunAgentRequest":

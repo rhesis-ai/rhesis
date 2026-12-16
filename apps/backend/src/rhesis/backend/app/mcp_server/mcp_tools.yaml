@@ -3725,94 +3725,18 @@ tools:
           "desc" (default, newest first) or "asc". Rows are always ordered by
           occurred_at.
 
-  # ── Sessions (building or changing an agent from its code) ──
-  - name: start_session
-    label: Starting session
+  # ── Building or changing an agent from its code ──
+  # Rhesis groups this work by checkout and git branch on its own: nothing to start or carry.
+  - name: discard_work
+    label: Discarding work
     method: POST
-    path: /dev_sessions/
-    requires_confirmation: false
+    path: /dev_sessions/discard
+    requires_confirmation: true
     description: >
-      Start a session: one piece of work for one request from the developer,
-      such as "test the refund flow of my support agent". Call it first when
-      you work on an agent from its code. Rhesis finds the project from the
-      repository (by its git remote, then by its name) or makes one named
-      after it. The response has session_id, the project, and instance:
-      whether this Rhesis instance has a working model (model_ready). When
-      model_ready is false, give the developer the fix in instance.problems
-      before planning any run.
-      CHAIN: pass session_id on every later call; it sets the project and
-      groups what you create.
-      An error with code ambiguous_project lists candidates: ask the
-      developer which one, then call again with project_id.
-    parameters:
-      request:
-        description: "REQUIRED. The developer's request, in their words."
-      repo:
-        description: >
-          REQUIRED. {"name": top-level folder name, "remote_url": output of
-          `git remote get-url origin`, or omit when there is none}. Strip any
-          credentials from the URL first.
-      title:
-        description: "Short title. Omit to use the request's first sentence."
-      project_id:
-        description: "Use this project instead of matching the repository."
-
-  - name: get_session
-    label: Reading session
-    method: GET
-    path: /dev_sessions/{session_id}
-    requires_confirmation: false
-    description: >
-      Read a session: its status, plan, the last 20 timeline
-      entries (one line each, runs and comparisons among them with their
-      ids), and how many things of each type it created or used. Use it to
-      pick up a session after a break.
-    parameters:
-      session_id:
-        description: "REQUIRED. The session id from start_session."
-
-  - name: update_session
-    label: Updating session
-    method: PATCH
-    path: /dev_sessions/{session_id}
-    requires_confirmation: false
-    description: >
-      Change a session. Send only what changes: plan (records a plan entry on
-      the timeline), title, or status. Tell the developer the plan in the
-      chat; there is no approval step.
-      status "kept" ends the session and keeps everything it made;
-      "discarded" ends it and deletes what it created (tests, test sets,
-      metrics, requirements, targets, runs, tags) to the recycle bin, and
-      leaves alone what it only used. Only discard when the developer asks.
-    parameters:
-      session_id:
-        description: "REQUIRED. The session id from start_session."
-      plan:
-        description: >
-          {"summary": what the agent does in up to three lines, "flows":
-          [{"name", "risk": "high"|"medium"|"low", "why"}], "requirement_ids",
-          "metric_ids", "test_set_ids", "probes": [{"name", "reads"}],
-          "first_check": {"conversations", "estimate_usd"}}.
-      status:
-        description: '"kept" or "discarded". Both end the session.'
-
-  - name: log_session
-    label: Logging to session
-    method: POST
-    path: /dev_sessions/{session_id}/events
-    requires_confirmation: false
-    description: >
-      Add an entry to the session's timeline. kind and data: "read" {"files":
-      [{"path", "why"}], "summary": three lines on what the agent does};
-      "change" {"files": ["app/tools.py"], "summary", "sha": the commit or
-      omit}; "note" {"text"}. Approvals go through update_session.
-      Log what you read before planning, and each code change before the
-      next run. Runs and comparisons are logged by Rhesis.
-    parameters:
-      session_id:
-        description: "REQUIRED. The session id from start_session."
-      kind:
-        description: '"read", "change" or "note".'
+      Delete what you created for this checkout and git branch (tests, test
+      sets, metrics, requirements, targets, runs, tags) to the recycle bin,
+      and leave alone what you only used. The next call on this branch starts
+      afresh. Only when the developer asks to discard or clean up.
 
   - name: connect_agent
     label: Connecting agent
@@ -3821,7 +3745,7 @@ tools:
     requires_confirmation: false
     description: >
       Get a one-use code that connects the developer's agent to the
-      session's project. Run the returned command in the agent's folder: it
+      repository's project. Run the returned command in the agent's folder: it
       writes RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID into the
       agent's .env (or .env.rhesis when .env is not git-ignored), so the key
       never passes through you. The code works once and for 10 minutes.
@@ -3857,7 +3781,7 @@ tools:
   - name: run_agent
     label: Running agent
     method: POST
-    path: /dev_sessions/{session_id}/runs
+    path: /dev_sessions/runs
     requires_confirmation: false
     description: >
       Run a test set on the developer's local agent, as it is on disk. Call
@@ -3876,8 +3800,6 @@ tools:
       Errors: over_budget (above your max_cost_usd),
       not_connected (call check_agent), probe_not_found.
     parameters:
-      session_id:
-        description: "REQUIRED. The session id from start_session."
       test_set_id:
         description: "REQUIRED. The test set to run."
       function:
@@ -3890,6 +3812,10 @@ tools:
         description: "Refuse when the estimate's high end is above this."
       probes:
         description: "Probe names to read. Default: every registered probe; [] for none."
+      title:
+        description: >
+          Names this branch's work, such as the developer's request in a few
+          words. Default: the branch name.
 
   - name: get_run_summary
     label: Reading run summary
@@ -3975,7 +3901,7 @@ tools:
       busy machine), and runs_needed: what would settle a close call, or
       "only N tests changed, add tests" when too few tests moved for any
       number of runs to settle it. baseline auto takes a merged run (not local, clean
-      checkout of main), else the session's previous run on other code, and
+      checkout of main), else this branch's previous run on other code, and
       says which in baseline.kind. Local runs never become a merged
       baseline. Tell the developer the verdict in the method's terms and
       give them url.

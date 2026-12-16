@@ -1,4 +1,4 @@
-"""Creating projects, shared by ``POST /projects/`` and ``start_session``."""
+"""Creating projects, shared by ``POST /projects/`` and an agent's first call in a repo."""
 
 from sqlalchemy.orm import Session
 

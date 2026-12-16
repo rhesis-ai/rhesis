@@ -1,5 +1,5 @@
-"""X-Rhesis-Session: the session's project becomes the request's, and what the request creates
-is recorded under the session."""
+"""X-Rhesis-Session (what the hosted MCP server sends for the caller's current group): the
+group's project becomes the request's, and what the request creates is recorded under it."""
 
 import uuid
 
@@ -37,7 +37,7 @@ def _session(test_db, project, user_id, status=DevSessionStatus.ACTIVE):
             project_id=project.id,
             user_id=user_id,
             title="Refunds",
-            request="Test refunds",
+            branch="main",
             repo={"name": "agent", "key": None, "remote_url": None},
             status=status.value,
         )
@@ -137,7 +137,7 @@ class TestSessionHeader:
         assert not hasattr(request.state, "dev_session_id")
 
     def test_an_ended_session_scopes_nothing(self, test_db, member, project):
-        session = _session(test_db, project, member.id, DevSessionStatus.KEPT)
+        session = _session(test_db, project, member.id, DevSessionStatus.DISCARDED)
 
         with pytest.raises(HTTPException) as caught:
             session_project_context(_request(), member, str(session.id), db=test_db)

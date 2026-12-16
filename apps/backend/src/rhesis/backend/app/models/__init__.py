@@ -8,7 +8,7 @@ from .category import Category
 from .chunk import Chunk
 from .code_version import AgentSurface, CodeVersion
 from .comment import Comment
-from .dev_session import DevSession, DevSessionEvent, DevSessionItem
+from .dev_session import DevSession, DevSessionItem
 from .embedding import Embedding
 from .endpoint import Endpoint
 from .execution_trace import ExecutionTrace
@@ -88,7 +88,6 @@ __all__ = [
     "CodeVersion",
     "AgentSurface",
     "DevSession",
-    "DevSessionEvent",
     "DevSessionItem",
     "Embedding",
     "Endpoint",

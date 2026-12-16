@@ -26,9 +26,8 @@ from starlette.types import Receive, Scope, Send
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import get_secret_key
 from rhesis.backend.app.auth.user_utils import get_authenticated_user_with_context
-from rhesis.backend.app.constants import DEV_SESSION_HEADER
+from rhesis.backend.app.constants import DEV_SESSION_HEADER, WORK_HEADERS
 from rhesis.backend.app.dependencies import get_project_context
-from rhesis.backend.app.mcp_server.schema import SESSION_ARGUMENT
 from rhesis.backend.app.mcp_server.tools import (
     annotate_write_count,
     apply_query_overrides,
@@ -43,6 +42,7 @@ from rhesis.backend.app.mcp_server.tools import (
 )
 from rhesis.backend.app.mcp_server.validation import input_problem
 from rhesis.backend.app.provenance import Channel, in_process_headers
+from rhesis.backend.app.services.dev_session.context import current_group_id
 from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
 
 logger = logging.getLogger(__name__)
@@ -124,6 +124,17 @@ def _forwarded_project_id(request: Request) -> str:
     return request.headers.get("x-project-id", "") or getattr(
         request.state, "api_token_project_id", ""
     )
+
+
+async def _work_headers(request: Request, project_value: str) -> Dict[str, str]:
+    """Which work the call belongs to: the checkout context `rhesis mcp` sent, else the
+    caller's current group (the hosted server has no checkout of its own to read)."""
+    sent = {name: request.headers[name] for name in WORK_HEADERS if request.headers.get(name)}
+    if sent or project_value:
+        return sent
+    user = getattr(request.state, "user", None)
+    group_id = await current_group_id(str(user.id)) if user is not None else None
+    return {DEV_SESSION_HEADER: group_id} if group_id else {}
 
 
 def _visible_tool_names(request: Request, operation_map: Dict[str, dict]) -> FrozenSet[str]:
@@ -212,12 +223,7 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         if project_value:
             headers["X-Project-Id"] = project_value
         headers.update(in_process_headers(Channel.MCP, request))
-        # The session tools take the id in their path and find its project themselves,
-        # which also lets them read a session that has ended.
-        if f"{{{SESSION_ARGUMENT}}}" not in op["path"]:
-            session_value = arguments.pop(SESSION_ARGUMENT, None)
-            if session_value:
-                headers[DEV_SESSION_HEADER] = str(session_value)
+        headers.update(await _work_headers(request, project_value))
 
         path = take_path(arguments, op)
         query = take_query(arguments, op)

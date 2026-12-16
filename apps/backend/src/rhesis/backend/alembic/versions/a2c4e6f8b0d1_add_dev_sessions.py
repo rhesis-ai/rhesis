@@ -1,8 +1,9 @@
-"""Add dev sessions: dev_session, dev_session_item and dev_session_event
+"""Add dev sessions: dev_session and dev_session_item
 
-A dev session is one piece of work a coding agent does for one request. Items record
-what it created or used; events are its timeline. Also seeds the six ``dev_session:*``
-permissions. Built-in roles compute their sets from code, so no ``role_permission`` rows.
+A dev session groups a coding agent's work on one checkout and git branch: Rhesis opens
+and joins it on its own. Items record what it created or used, so discard can delete
+them. Also seeds the six ``dev_session:*`` permissions. Built-in roles compute their sets
+from code, so no ``role_permission`` rows.
 
 Revision ID: a2c4e6f8b0d1
 Revises: f8b1d3a5c7e9
@@ -23,8 +24,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 _SESSION = "dev_session"
 _ITEM = "dev_session_item"
-_EVENT = "dev_session_event"
-_TABLES = (_SESSION, _ITEM, _EVENT)
+_TABLES = (_SESSION, _ITEM)
 
 _PERMISSIONS: list[tuple[str, str, str]] = [
     ("dev_session:read", "Read dev sessions", "read"),
@@ -78,16 +78,16 @@ def _create_session() -> None:
         *_base_columns(),
         sa.Column("user_id", UUID(), sa.ForeignKey("user.id"), nullable=False),
         sa.Column("title", sa.String(200), nullable=False),
-        sa.Column("request", sa.Text(), nullable=False),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.Column("repo", JSONB(), nullable=False),
-        sa.Column("plan", JSONB(), nullable=True),
-        sa.Column("ended_at", sa.TIMESTAMP(timezone=True), nullable=True),
-        sa.CheckConstraint("status IN ('active','kept','discarded')", name="ck_dev_session_status"),
+        sa.Column("branch", sa.String(200), nullable=False),
+        sa.CheckConstraint("status IN ('active','discarded')", name="ck_dev_session_status"),
     )
     _create_base_indexes(_SESSION)
     op.create_index("ix_dev_session_user_id", _SESSION, ["user_id"])
-    op.create_index("ix_dev_session_project_created", _SESSION, ["project_id", "created_at"])
+    op.create_index(
+        "ix_dev_session_project_user_status", _SESSION, ["project_id", "user_id", "status"]
+    )
 
 
 def _create_item() -> None:
@@ -104,26 +104,6 @@ def _create_item() -> None:
         sa.CheckConstraint("role IN ('created','used')", name="ck_dev_session_item_role"),
     )
     _create_base_indexes(_ITEM)
-
-
-def _create_event() -> None:
-    op.create_table(
-        _EVENT,
-        *_base_columns(),
-        _session_fk(),
-        sa.Column("kind", sa.String(16), nullable=False),
-        sa.Column("data", JSONB(), nullable=False),
-        sa.Column("entity_type", sa.String(64), nullable=True),
-        sa.Column("entity_id", UUID(), nullable=True),
-        sa.CheckConstraint(
-            "kind IN ('read','plan','run','comparison','change','note')",
-            name="ck_dev_session_event_kind",
-        ),
-    )
-    _create_base_indexes(_EVENT)
-    op.create_index(
-        "ix_dev_session_event_session_created", _EVENT, ["dev_session_id", "created_at"]
-    )
 
 
 def _enable_rls(table: str) -> None:
@@ -177,8 +157,6 @@ def upgrade() -> None:
         _create_session()
     if not _table_exists(_ITEM):
         _create_item()
-    if not _table_exists(_EVENT):
-        _create_event()
     # Outside the guards, so a table made some other way gets the policies too.
     for table in _TABLES:
         _enable_rls(table)

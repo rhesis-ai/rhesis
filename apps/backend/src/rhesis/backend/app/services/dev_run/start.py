@@ -1,4 +1,4 @@
-"""``run_agent``: run a session's test set on the developer's local agent (contract 7.1).
+"""``run_agent``: run a test set on the developer's local agent (contract 7.1).
 
 The run is tagged local, carries the code the agent reported, and repeats each test inside
 one run.
@@ -71,7 +71,7 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
             raise _problem(
                 404,
                 DevRunError.ENDPOINT_NOT_FOUND,
-                "No endpoint with this id in the session's project.",
+                "No endpoint with this id in this repository's project.",
                 "Pass function instead: the name of the @endpoint function.",
             )
         return endpoint
@@ -260,6 +260,8 @@ def run_agent(
     checks."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
+    if request.title and request.title != session.title:
+        session.title = request.title
     project_id = str(session.project_id)
     environment = session_environment(session)
     agent = anyio.from_thread.run(read_agent, project_id, environment) or {}

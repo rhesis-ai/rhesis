@@ -81,7 +81,7 @@ class LocalToolProvider(MCPTool):
 
     def _initialize(self) -> None:
         if not self._initialized:
-            mcp_tools, operation_map = build_tools_and_operations(self._app, session_argument=False)
+            mcp_tools, operation_map = build_tools_and_operations(self._app)
             visible = visible_tools_for(operation_map, self._principal, self._project_id)
             # A hidden tool is then unknown to execute() as well.
             self._operation_map = {n: op for n, op in operation_map.items() if n in visible}

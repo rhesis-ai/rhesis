@@ -1,27 +1,20 @@
 from sqlalchemy import (
     CheckConstraint,
     Column,
-    DateTime,
     ForeignKey,
     Index,
     String,
-    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
-from rhesis.backend.app.constants import (
-    DevSessionStatus,
-    SessionEventKind,
-    SessionItemRole,
-)
+from rhesis.backend.app.constants import DevSessionStatus, SessionItemRole
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED, AuditPolicy
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
 from rhesis.backend.app.models.mixins import (
     ActivityTrackableMixin,
-    CommentsMixin,
     OrganizationMixin,
     ProjectMixin,
 )
@@ -32,40 +25,35 @@ def _values_check(column: str, enum_cls, name: str) -> CheckConstraint:
     return CheckConstraint(f"{column} IN ({values})", name=name)
 
 
-class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin, CommentsMixin):
-    """One piece of work a coding agent does for one request: the plan, the timeline, and
-    everything it created."""
+class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin):
+    """One group of work a coding agent does: the runs and everything it created on one
+    checkout and git branch. Rhesis opens and joins it on its own; nobody names it."""
 
     __tablename__ = "dev_session"
-    __audit__ = AuditPolicy(
-        resource="dev_session", content=("request", "plan"), plain=("repo",), label="title"
-    )
+    __audit__ = AuditPolicy(resource="dev_session", plain=("repo", "branch"), label="title")
     __table_args__ = (
-        Index("ix_dev_session_project_created", "project_id", "created_at"),
+        Index("ix_dev_session_project_user_status", "project_id", "user_id", "status"),
         _values_check("status", DevSessionStatus, "ck_dev_session_status"),
     )
 
     user_id = Column(GUID(), ForeignKey("user.id"), nullable=False, index=True)
     title = Column(String(200), nullable=False)
-    request = Column(Text, nullable=False)
     status = Column(
         String(16),
         nullable=False,
         default=DevSessionStatus.ACTIVE.value,
         server_default=DevSessionStatus.ACTIVE.value,
     )
-    # {"name", "key", "remote_url"}; key is the normalised remote.
+    # {"name", "key", "remote_url", "checkout_id"}; key is the normalised remote.
     repo = Column(JSONB, nullable=False)
-    plan = Column(JSONB, nullable=True)
-    ended_at = Column(DateTime(timezone=True), nullable=True)
+    branch = Column(String(200), nullable=False)
 
     user = relationship("User", foreign_keys=[user_id])
     items = relationship("DevSessionItem", back_populates="dev_session", passive_deletes=True)
-    events = relationship("DevSessionEvent", back_populates="dev_session", passive_deletes=True)
 
 
 class DevSessionItem(Base, ProjectMixin, OrganizationMixin):
-    """Something a session created or used, so keep and discard know what to act on."""
+    """Something the group created or used, so discard knows what to delete."""
 
     __tablename__ = "dev_session_item"
     # Bookkeeping: the created entity's own row is what the audit log records.
@@ -85,26 +73,3 @@ class DevSessionItem(Base, ProjectMixin, OrganizationMixin):
     role = Column(String(8), nullable=False)
 
     dev_session = relationship("DevSession", back_populates="items")
-
-
-class DevSessionEvent(Base, ProjectMixin, OrganizationMixin):
-    """One entry on a session's timeline."""
-
-    __tablename__ = "dev_session_event"
-    # The timeline is itself a log of what happened in the session.
-    __audit__ = NOT_AUDITED
-    __table_args__ = (
-        Index("ix_dev_session_event_session_created", "dev_session_id", "created_at"),
-        _values_check("kind", SessionEventKind, "ck_dev_session_event_kind"),
-    )
-
-    dev_session_id = Column(
-        GUID(), ForeignKey("dev_session.id", ondelete="CASCADE"), nullable=False
-    )
-    kind = Column(String(16), nullable=False)
-    data = Column(JSONB, nullable=False)
-    # The run or comparison the event is about.
-    entity_type = Column(String(64), nullable=True)
-    entity_id = Column(GUID(), nullable=True)
-
-    dev_session = relationship("DevSession", back_populates="events")

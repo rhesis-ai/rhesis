@@ -11,7 +11,7 @@ from rhesis.backend.app.services.connector.manager import (
     _register_scope,
 )
 from rhesis.backend.app.services.dev_run import start as start_module
-from tests.backend.dev_session.conftest import SESSIONS, scoped, sdk_endpoint, start, unique
+from tests.backend.dev_session.conftest import WORK, begin, scoped, sdk_endpoint, unique
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
 
@@ -19,8 +19,8 @@ CHECKOUT = "ab12cd34"
 ENV = f"local-{CHECKOUT}"
 
 
-def _start(client, checkout_id=CHECKOUT):
-    return start(client, unique("support-agent"), checkout_id=checkout_id)
+def _begin(client, checkout_id=CHECKOUT):
+    return begin(client, unique("support-agent"), checkout_id=checkout_id)
 
 
 @pytest.fixture
@@ -35,22 +35,21 @@ def _dry_run(client, session, test_set, seen, monkeypatch):
 
     monkeypatch.setattr(start_module, "read_agent", read_agent)
     body = {"function": "handle", "test_set_id": test_set["id"], "dry_run": True}
-    return client.post(f"{SESSIONS}{session['session_id']}/runs", json=body)
+    return client.post(f"{WORK}runs", json=body, headers=session["headers"])
 
 
-class TestSession:
-    def test_start_names_the_checkout_environment(self, session):
+class TestContext:
+    def test_the_context_names_the_checkout_environment(self, session):
         assert session["environment"] == ENV
 
-    def test_a_session_without_a_checkout_stays_local(
-        self, authenticated_client, org_scope, readiness
-    ):
-        response = _start(authenticated_client, checkout_id=None)
+    def test_work_without_a_checkout_stays_local(self, authenticated_client, org_scope, readiness):
+        response = _begin(authenticated_client, checkout_id=None)
         assert response.json()["environment"] == "local"
 
-    def test_a_malformed_checkout_id_is_refused(self, authenticated_client, org_scope, readiness):
-        response = _start(authenticated_client, checkout_id="Not An Id!")
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    def test_a_malformed_checkout_id_is_ignored(self, authenticated_client, org_scope, readiness):
+        response = _begin(authenticated_client, checkout_id="Not An Id!")
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["environment"] == "local"
 
 
 class TestRun:
@@ -93,7 +92,7 @@ class TestRun:
 
 
 class TestCheck:
-    def test_checks_the_sessions_checkout_environment(
+    def test_checks_this_checkouts_environment(
         self,
         authenticated_client,
         session,
@@ -119,11 +118,8 @@ class TestCheck:
         monkeypatch.setattr(manager, "served_names", served_names)
         monkeypatch.setattr(router_module, "read_agent", read_agent)
         project_id = session["project"]["id"]
-        # The route reads the session in its project's scope, as production binds it.
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-            response = authenticated_client.get(
-                "/connector/check", headers={"X-Rhesis-Session": session["session_id"]}
-            )
+            response = authenticated_client.get("/connector/check", headers=session["headers"])
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
         assert seen == [ENV] and body["environment"] == ENV
@@ -131,8 +127,7 @@ class TestCheck:
 
     def test_an_unknown_environment_is_refused(self, authenticated_client, session):
         response = authenticated_client.get(
-            "/connector/check?environment=nowhere",
-            headers={"X-Rhesis-Session": session["session_id"]},
+            "/connector/check?environment=nowhere", headers=session["headers"]
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 

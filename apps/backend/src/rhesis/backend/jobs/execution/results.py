@@ -118,7 +118,7 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             summary_data = processor.process_test_run_results(
                 db, test_run, test_run_id, completion_time
             )
-            finalize_run(db, test_run, summary_data)
+            finalize_run(db, test_run)
 
             passed = summary_data.get("tests_passed", 0)
             failed = summary_data.get("tests_failed", 0)

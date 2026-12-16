@@ -1,72 +1,41 @@
-"""Dev sessions: a coding agent's work for one request.
+"""A coding agent's work, grouped by checkout and git branch without anyone naming it.
 
-The routes with a session id find the session's project themselves (``locate_session``)
-and work inside it, so they answer whatever project the request is scoped to, and for a
-session that has ended.
+Every route here acts on the call's group: the one its checkout headers point at (the rhesis
+CLI and `rhesis mcp` send them), or the caller's current group when the call has none (the
+hosted MCP server). See ``services/dev_session/context``.
 """
 
-import uuid
 from contextlib import contextmanager
-from typing import Iterator, List, Optional
+from typing import Iterator, Optional
 
-from fastapi import Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
-from rhesis.backend.app.auth.principal import resolve_principal_from_request
-from rhesis.backend.app.auth.rbac import (
-    authorize,
-    denial,
-    require_object,
-)
-from rhesis.backend.app.auth.user_utils import (
-    require_current_user_or_token,
-)
+from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
     DEV_SESSION_RESOURCE_NAME,
     DEV_SESSION_ROUTE_PREFIX,
     DEV_SESSION_TAG,
     DevSessionError,
-    DevSessionStatus,
 )
-from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import project as project_crud
+from rhesis.backend.app.crud.dev_session import get_dev_session
 from rhesis.backend.app.database import temporary_project_scope
-from rhesis.backend.app.dependencies import (
-    assert_project_access,
-    get_current_organization,
-    get_tenant_db_session,
-)
+from rhesis.backend.app.dependencies import get_project_context, get_tenant_db_session
 from rhesis.backend.app.models.dev_session import DevSession
-from rhesis.backend.app.models.organization import Organization
-from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.quota import QuotaResource
-from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest
-from rhesis.backend.app.schemas.dev_session import (
-    DevSessionDetail,
-    DevSessionEventCreate,
-    DevSessionEventCreated,
-    DevSessionRead,
-    DevSessionStart,
-    DevSessionStarted,
-    DevSessionUpdate,
-    DevSessionUpdated,
-)
+from rhesis.backend.app.schemas.dev_session import Discarded, WorkContext
 from rhesis.backend.app.services.dev_run import start
 from rhesis.backend.app.services.dev_session import service
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
-from rhesis.backend.app.services.dev_session.repo import (
-    CHECKOUT_ID_KEY,
-    create_repo_project,
-    link_repo,
-    match_repo_project,
-    repo_record,
-    session_environment,
+from rhesis.backend.app.services.dev_session.context import (
+    STATE_GROUP,
+    STATE_PROJECT_CREATED,
 )
-from rhesis.backend.app.services.dev_session.scope import locate_session
+from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_session.repo import session_environment
 from rhesis.backend.app.services.instance_readiness import instance_readiness
 from rhesis.backend.app.utils.execution_validation import handle_execution_error
 
@@ -79,199 +48,86 @@ router = RhesisRouter(
 )
 
 
-def _not_accessible(project: Project, reason: str) -> DevSessionProblem:
+def no_work_context() -> DevSessionProblem:
     return DevSessionProblem(
-        403,
-        DevSessionError.PROJECT_NOT_ACCESSIBLE,
-        f"Project {project.name!r} matches this repository, but this call cannot open it: "
-        f"{reason}.",
-        "Ask a project owner to add you, or pass project_id of a project you belong to.",
-        extra={"project_id": str(project.id)},
+        400,
+        DevSessionError.NO_WORK_CONTEXT,
+        "Rhesis does not know which repository, checkout and branch this call is for.",
+        "Run `rhesis init --show` in the agent's repository once (it tells Rhesis), then call "
+        "again. With the rhesis command, run it from the repository.",
     )
-
-
-def _require_access(request: Request, user: User, db: Session, project: Project) -> None:
-    try:
-        assert_project_access(request, user, str(project.id), db)
-    except HTTPException as error:
-        if error.status_code == 403:
-            raise _not_accessible(project, str(error.detail)) from error
-        raise
-
-
-def _new_project(
-    request: Request, db: Session, repo: dict, organization: Organization, user: User
-) -> Project:
-    """Made the way POST /projects/ makes one: project:create, then the quota."""
-    principal = resolve_principal_from_request(user, request)
-    if not authorize(principal, Permission.Project.CREATE, project_id=None, db=db):
-        raise denial(Permission.Project.CREATE, request, user, "Not allowed to create a project")
-    enforce_quota(db, str(organization.id), organization, QuotaResource.PROJECTS)
-    return create_repo_project(db, repo, organization, user)
-
-
-def _project_for(
-    request: Request,
-    db: Session,
-    payload: DevSessionStart,
-    repo: dict,
-    organization: Organization,
-    user: User,
-) -> tuple[Project, bool]:
-    """The session's project and whether it was made for it."""
-    if payload.project_id is not None:
-        assert_project_access(request, user, str(payload.project_id), db)
-        project = project_crud.find_project(db, str(payload.project_id))
-        if project is None:
-            raise HTTPException(status_code=404, detail="Project not found")
-        return project, False
-    project = match_repo_project(db, repo)
-    if project is None:
-        return _new_project(request, db, repo, organization, user), True
-    _require_access(request, user, db, project)
-    link_repo(db, project, repo)
-    return project, False
-
-
-@router.post("/", response_model=DevSessionStarted)
-def start_dev_session(
-    payload: DevSessionStart,
-    request: Request,
-    db: Session = Depends(get_tenant_db_session),
-    organization: Organization = Depends(get_current_organization),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Start a session for a request, in the project of the repository it is about."""
-    repo = repo_record(payload.repo.name, payload.repo.remote_url)
-    org_id, user_id = str(organization.id), str(current_user.id)
-    project, created = _project_for(request, db, payload, repo, organization, current_user)
-    session_repo = {**repo, CHECKOUT_ID_KEY: payload.repo.checkout_id}
-    with temporary_project_scope(db, org_id, user_id, str(project.id)):
-        session = service.start_session(
-            db, payload, repo=session_repo, project=project, user_id=user_id
-        )
-    return DevSessionStarted(
-        session_id=session.id,
-        project={"id": project.id, "name": project.name, "created": created},
-        instance=instance_readiness(db, current_user),
-        environment=session_environment(session),
-    )
-
-
-@router.get("/", response_model=List[DevSessionRead])
-def list_dev_sessions(
-    response: Response,
-    status: Optional[DevSessionStatus] = None,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_tenant_db_session),
-):
-    """The project's sessions, newest first."""
-    rows, total = dev_session_crud.list_dev_sessions(
-        db, status=status.value if status else None, skip=skip, limit=limit
-    )
-    response.headers["X-Total-Count"] = str(total)
-    return rows
 
 
 @contextmanager
-def _in_session_project(
-    request: Request, db: Session, user: User, session_id: uuid.UUID, permission: Permission
+def _call_group(
+    request: Request, db: Session, user: User, project_id: Optional[str]
 ) -> Iterator[DevSession]:
-    """The session, with *db* scoped to its project for the block."""
-    org_id, user_id = str(user.organization_id), str(user.id)
-    session = locate_session(db, org_id, user_id, session_id)
-    # Refuses a token bound to another project.
-    assert_project_access(request, user, str(session.project_id), db)
-    principal = resolve_principal_from_request(user, request)
-    if not authorize(principal, permission, project_id=session.project_id, db=db):
-        raise denial(permission, request, user, "Not authorized for this session")
-    with temporary_project_scope(db, org_id, user_id, str(session.project_id)):
-        yield session
+    """The call's group, with *db* scoped to its project for the block."""
+    group_id = getattr(request.state, STATE_GROUP, None)
+    if not group_id or not project_id:
+        raise no_work_context()
+    with temporary_project_scope(db, str(user.organization_id), str(user.id), project_id):
+        group = get_dev_session(db, group_id)
+        if group is None:
+            raise no_work_context()
+        yield group
 
 
-def _require_own(request: Request, db: Session, user: User, session: DevSession) -> None:
-    require_object(
-        request,
-        user,
-        Permission.DevSession.UPDATE_OWN,
-        session,
-        db=db,
-        detail="Only the person the session works for can change it",
-    )
-
-
-@router.get("/{session_id}", response_model=DevSessionDetail)
-def read_dev_session(
-    session_id: uuid.UUID,
+@router.post("/current", response_model=WorkContext, **capability(Permission.DevSession.CREATE))
+def current_work(
     request: Request,
     db: Session = Depends(get_tenant_db_session),
+    project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """The session for the agent: header, plan, the last 20 events, item counts."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.READ
-    ) as session:
-        return DevSessionDetail.model_validate(service.session_detail(db, session))
-
-
-@router.patch("/{session_id}", response_model=DevSessionUpdated)
-def update_dev_session(
-    session_id: uuid.UUID,
-    payload: DevSessionUpdate,
-    request: Request,
-    db: Session = Depends(get_tenant_db_session),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Change the plan or title, or keep or discard the session."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.UPDATE
-    ) as session:
-        _require_own(request, db, current_user, session)
-        service.update_session(
-            db, session, payload, str(current_user.organization_id), str(current_user.id)
+    """Where this checkout's work goes: its project (matched by the git remote, else made),
+    the branch it is grouped by, and the environment its agent registers in. `rhesis init`
+    and `rhesis login` call it, so the hosted MCP server knows the current work too."""
+    with _call_group(request, db, current_user, project_id) as group:
+        project = project_crud.find_project(db, str(group.project_id))
+        return WorkContext(
+            project={
+                "id": project.id,
+                "name": project.name,
+                "created": bool(getattr(request.state, STATE_PROJECT_CREATED, False)),
+            },
+            branch=group.branch,
+            title=group.title,
+            environment=session_environment(group),
+            instance=instance_readiness(db, current_user),
         )
-        return DevSessionUpdated.model_validate(session)
 
 
-@router.post("/{session_id}/runs", **capability(Permission.TestRun.EXECUTE))
+@router.post("/runs", **capability(Permission.TestRun.EXECUTE))
 def run_agent(
-    session_id: uuid.UUID,
     payload: RunAgentRequest,
     request: Request,
     db: Session = Depends(get_tenant_db_session),
+    project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Run a test set on the developer's local agent, tagged local, with repeats. With
     dry_run, only the cost and time estimate."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.UPDATE
-    ) as session:
-        _require_own(request, db, current_user, session)
+    with _call_group(request, db, current_user, project_id) as group:
         try:
-            return start.run_agent(db, current_user, session, payload)
+            return start.run_agent(db, current_user, group, payload)
         except (DevSessionProblem, HTTPException):
             raise
         except Exception as error:
             raise handle_execution_error(error, operation="run the agent") from error
 
 
-@router.post(
-    "/{session_id}/events",
-    response_model=DevSessionEventCreated,
-    **capability(Permission.DevSession.UPDATE),
-)
-def log_dev_session_event(
-    session_id: uuid.UUID,
-    payload: DevSessionEventCreate,
+@router.post("/discard", response_model=Discarded, **capability(Permission.DevSession.UPDATE))
+def discard_work(
     request: Request,
     db: Session = Depends(get_tenant_db_session),
+    project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Add a timeline entry: what the agent read, changed or noted."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.UPDATE
-    ) as session:
-        _require_own(request, db, current_user, session)
-        event = service.log_event(db, session, payload.kind, payload.data)
-        return DevSessionEventCreated(event_id=event.id)
+    """Delete what this checkout and branch's work created (tests, test sets, metrics,
+    requirements, targets, runs, tags) to the recycle bin. The next call starts afresh."""
+    with _call_group(request, db, current_user, project_id) as group:
+        deleted = service.discard(
+            db, group, str(current_user.organization_id), str(current_user.id)
+        )
+        return Discarded(branch=group.branch, deleted=deleted)

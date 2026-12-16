@@ -1742,76 +1742,42 @@ class TestSavedTargetTools:
 
 
 @pytest.mark.unit
-class TestSessionTools:
-    """start_session, get_session, update_session and log_session, and the session_id every
-    other tool takes (contract 4.1)."""
+class TestWorkTools:
+    """Work is grouped by checkout and branch on the server: no tool takes a session, and one
+    tool discards this branch's work."""
 
-    SESSION_TOOLS: ClassVar[set[str]] = {
-        "start_session",
-        "get_session",
-        "update_session",
-        "log_session",
-        "run_agent",
-    }
-
-    def _cfg(self, name):
-        return {tc["name"]: tc for tc in load_tool_configs()}[name]
-
-    def _built(self, **kwargs):
+    def _built(self):
         from rhesis.backend.app.main import app
         from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
 
-        tools, _ = build_tools_and_operations(app, **kwargs)
-        return {t.name: t for t in tools}
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
 
-    @pytest.mark.parametrize("name", sorted(SESSION_TOOLS))
-    def test_the_tool_resolves_against_a_real_route(self, name):
-        assert name in self._built(), f"{name} absent — path likely matches no route"
+    def test_no_tool_takes_a_session(self):
+        tools, _ = self._built()
+        for name, tool in tools.items():
+            assert "session_id" not in tool.inputSchema["properties"], name
 
-    @pytest.mark.parametrize("name", sorted(SESSION_TOOLS))
-    def test_session_tools_run_without_confirmation(self, name):
-        assert self._cfg(name)["requires_confirmation"] is False
+    def test_there_is_no_session_to_start_or_read(self):
+        tools, _ = self._built()
+        assert not {"start_session", "get_session", "update_session", "log_session"} & set(tools)
 
-    def test_every_tool_but_the_sessionless_ones_takes_an_optional_session(self):
-        from rhesis.backend.app.mcp_server.schema import SESSIONLESS_TOOLS
-
-        for name, tool in self._built().items():
-            props = tool.inputSchema["properties"]
-            if name in SESSIONLESS_TOOLS:
-                assert "session_id" not in props, name
-                continue
-            assert "session_id" in props, name
-            if name not in self.SESSION_TOOLS:
-                assert "session_id" not in tool.inputSchema.get("required", []), name
-
-    def test_the_session_tools_require_their_session(self):
-        by_name = self._built()
-        for name in self.SESSION_TOOLS - {"start_session"}:
-            assert "session_id" in by_name[name].inputSchema["required"], name
-
-    def test_start_session_requires_the_request_and_the_repo(self):
-        required = self._built()["start_session"].inputSchema["required"]
-        assert {"request", "repo"} <= set(required)
-
-    def test_the_architect_gets_no_session_argument(self):
-        by_name = self._built(session_argument=False)
-        assert "session_id" not in by_name["list_test_sets"].inputSchema["properties"]
-        assert "session_id" in by_name["get_session"].inputSchema["properties"]
-
-    def test_the_session_argument_is_described(self):
-        build_input_schema = _load_schema_module().build_input_schema
-        schema = build_input_schema({"parameters": []}, {}, {}, session_argument=True)
-        assert "sets the project" in schema["properties"]["session_id"]["description"]
-        assert "session_id" not in schema.get("required", [])
+    def test_discard_work_resolves_and_asks_first(self):
+        tools, operations = self._built()
+        assert "discard_work" in tools
+        assert operations["discard_work"]["path"] == "/dev_sessions/discard"
+        cfg = {tc["name"]: tc for tc in load_tool_configs()}["discard_work"]
+        assert cfg["requires_confirmation"] is True
 
 
 @pytest.mark.unit
-class TestSessionHeaderDispatch:
-    """handle_call_tool turns session_id into X-Rhesis-Session, except for the session tools,
-    whose route takes the id in its path."""
+class TestWorkHeaderDispatch:
+    """handle_call_tool forwards the checkout context `rhesis mcp` sent; with none, it names
+    the caller's current group, so the hosted server's calls join the right work."""
 
-    def _call(self, monkeypatch, name, arguments):
+    def _call(self, monkeypatch, headers=(), current=None):
         import asyncio
+        from types import SimpleNamespace
 
         import mcp.types as mcp_types
         from fastapi import FastAPI, Request
@@ -1824,19 +1790,22 @@ class TestSessionHeaderDispatch:
 
         @app.get("/test_sets/")
         def list_sets(request: Request):
-            return [{"session": request.headers.get("x-rhesis-session")}]
+            names = ("x-rhesis-session", "x-rhesis-checkout", "x-rhesis-branch")
+            return [{name: request.headers.get(name) for name in names}]
 
-        @app.get("/dev_sessions/{session_id}")
-        def get_one(session_id: str, request: Request):
-            return {"id": session_id, "session": request.headers.get("x-rhesis-session")}
+        async def current_group_id(user_id):
+            return current
 
         monkeypatch.setattr(mcp_server, "_visible_tool_names", lambda request, ops: frozenset(ops))
+        monkeypatch.setattr(mcp_server, "current_group_id", current_group_id)
         handler = mcp_server._create_mcp_server(app).request_handlers[mcp_types.CallToolRequest]
         call = mcp_types.CallToolRequest(
             method="tools/call",
-            params=mcp_types.CallToolRequestParams(name=name, arguments=arguments),
+            params=mcp_types.CallToolRequestParams(name="list_test_sets", arguments={}),
         )
-        request = Request({"type": "http", "method": "POST", "path": "/mcp", "headers": []})
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers]
+        request = Request({"type": "http", "method": "POST", "path": "/mcp", "headers": raw})
+        request.state.user = SimpleNamespace(id="u-1")
 
         async def run():
             context = RequestContext(
@@ -1848,20 +1817,24 @@ class TestSessionHeaderDispatch:
             finally:
                 request_ctx.reset(token)
 
-        return json.loads(asyncio.run(run()).root.content[0].text)
+        return json.loads(asyncio.run(run()).root.content[0].text)["results"]
 
-    def test_the_argument_becomes_the_header(self, monkeypatch):
-        body = self._call(monkeypatch, "list_test_sets", {"session_id": "s-1"})
-        assert "s-1" in json.dumps(body)
+    def test_the_checkout_context_is_forwarded(self, monkeypatch):
+        sent = [("X-Rhesis-Checkout", "ab12cd34"), ("X-Rhesis-Branch", "fix/refunds")]
+        body = self._call(monkeypatch, sent, current="g-1")
+        assert body[0] == {
+            "x-rhesis-session": None,
+            "x-rhesis-checkout": "ab12cd34",
+            "x-rhesis-branch": "fix/refunds",
+        }
 
-    def test_no_argument_no_header(self, monkeypatch):
-        body = self._call(monkeypatch, "list_test_sets", {})
-        assert "s-1" not in json.dumps(body)
-        assert '"session": null' in json.dumps(body)
+    def test_without_context_the_current_group_is_named(self, monkeypatch):
+        body = self._call(monkeypatch, current="g-1")
+        assert body[0]["x-rhesis-session"] == "g-1"
 
-    def test_a_session_tool_keeps_it_in_the_path(self, monkeypatch):
-        body = self._call(monkeypatch, "get_session", {"session_id": "s-2"})
-        assert body == {"id": "s-2", "session": None}
+    def test_a_project_header_keeps_its_own_scope(self, monkeypatch):
+        body = self._call(monkeypatch, [("X-Project-Id", "p-1")], current="g-1")
+        assert body[0]["x-rhesis-session"] is None
 
 
 class TestAgentCycleTools:
@@ -1879,7 +1852,7 @@ class TestAgentCycleTools:
         "name,method,path",
         [
             ("check_agent", "GET", "/connector/check"),
-            ("run_agent", "POST", "/dev_sessions/{session_id}/runs"),
+            ("run_agent", "POST", "/dev_sessions/runs"),
             ("get_run_summary", "GET", "/test_runs/{test_run_id}/summary"),
             ("list_failure_groups", "GET", "/test_runs/{test_run_id}/failure_groups"),
             ("get_trace_compact", "GET", "/telemetry/traces/{trace_id}/compact"),
@@ -1899,8 +1872,10 @@ class TestAgentCycleTools:
     def test_run_agent_exposes_dry_run_and_repeats(self):
         tools, _ = self._built()
         props = tools["run_agent"].inputSchema["properties"]
-        assert {"dry_run", "repeats", "function", "test_set_id", "max_cost_usd"} <= set(props)
-        assert set(tools["run_agent"].inputSchema["required"]) == {"session_id", "test_set_id"}
+        assert {"dry_run", "repeats", "function", "test_set_id", "max_cost_usd", "title"} <= set(
+            props
+        )
+        assert set(tools["run_agent"].inputSchema["required"]) == {"test_set_id"}
 
     def test_failure_groups_page_by_ten(self):
         _, operations = self._built()

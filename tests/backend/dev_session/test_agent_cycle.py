@@ -15,7 +15,7 @@ from rhesis.backend.app.services.dev_run.code_version import fingerprint, upsert
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_run
 from rhesis.backend.app.services.test_set import run_repeats
 from tests.backend.dev_session.conftest import (
-    SESSIONS,
+    WORK,
     scoped,
     sdk_endpoint,
 )
@@ -66,7 +66,7 @@ EMAILS = {"name": "emails", "description": "", "partitioned": True}
 
 def _run(client, session, **body):
     payload = {"function": "handle", "repeats": 2, **body}
-    return client.post(f"{SESSIONS}{session['session_id']}/runs", json=payload)
+    return client.post(f"{WORK}runs", json=payload, headers=session["headers"])
 
 
 class TestRunAgent:
@@ -175,6 +175,43 @@ class TestRunAgent:
         assert stored.git_sha == CODE["git_sha"] and stored.dirty is True
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "used")} <= roles
 
+    def test_a_title_names_the_branchs_work(
+        self,
+        authenticated_client,
+        session,
+        agent,
+        test_set,
+        test_db,
+        monkeypatch,
+        test_organization,
+        authenticated_user_id,
+    ):
+        _connected(monkeypatch)
+        monkeypatch.setattr(
+            start_module,
+            "execute_test_set_on_endpoint",
+            lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
+        )
+        title = "Refunds go out twice on a slow provider"
+
+        response = _run(authenticated_client, session, test_set_id=test_set["id"], title=title)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        with scoped(test_db, test_organization.id, authenticated_user_id, session["project"]["id"]):
+            test_db.expire_all()
+            group = test_db.get(models.DevSession, uuid.UUID(session["session_id"]))
+        assert group.title == title and group.branch == "main"
+
+    def test_a_run_without_work_context_says_how_to_give_it(
+        self, authenticated_client, session, test_set
+    ):
+        payload = {"function": "handle", "test_set_id": test_set["id"]}
+
+        response = authenticated_client.post(f"{WORK}runs", json=payload)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.json()["detail"]["code"] == "no_work_context"
+
 
 class TestRunProbes:
     def test_estimate_lists_probes_and_says_why_it_runs_one_at_a_time(
@@ -280,7 +317,7 @@ class TestCheckAgent:
         monkeypatch.setattr(manager, "environment_statuses", statuses)
         monkeypatch.setattr(manager, "served_names", served_names)
         monkeypatch.setattr(router_module, "read_agent", read_agent)
-        return client.get("/connector/check", headers={"X-Rhesis-Session": session["session_id"]})
+        return client.get("/connector/check", headers=session["headers"])
 
     def test_not_connected_says_how_to_start_the_agent(
         self, authenticated_client, session, monkeypatch

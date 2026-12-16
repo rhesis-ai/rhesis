@@ -2,7 +2,7 @@
 
 ``merged`` takes only non-local runs on a clean tree whose sha is on the default branch, so
 a developer's own runs never become the project's baseline. ``previous`` takes the newest
-earlier local run of the same session (else the same user) on another code version.
+earlier local run of the same branch's work (else the same user) on another code version.
 ``auto`` tries merged, then previous.
 """
 

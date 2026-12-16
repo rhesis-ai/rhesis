@@ -21,14 +21,10 @@ from rhesis.backend.app.constants import (
     ComparisonMethod,
     ComparisonVerdict,
     DevRunError,
-    EntityType,
     MetricResultLevel,
-    SessionEventKind,
 )
-from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud.run_comparison import add_comparison, latest_comparison
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
-from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run import noise
@@ -511,20 +507,5 @@ def _store(
     url = f"{run_url(run)}/compare?baseline={baseline.id}"
     output = {"comparison_id": str(comparison.id), **result, "url": url}
     comparison.result = output
-    session = db.get(DevSession, run.dev_session_id) if run.dev_session_id else None
-    if session is not None:
-        dev_session_crud.add_event(
-            db,
-            session,
-            SessionEventKind.COMPARISON.value,
-            {
-                "comparison_id": str(comparison.id),
-                "verdict": verdict.value,
-                "test_run_id": str(run.id),
-                "baseline_run_id": str(baseline.id),
-            },
-            entity_type=EntityType.TEST_RUN.value,
-            entity_id=run.id,
-        )
     db.commit()
     return output

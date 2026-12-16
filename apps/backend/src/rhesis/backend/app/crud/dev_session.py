@@ -1,16 +1,16 @@
-"""Dev sessions, their items and their timeline events."""
+"""Dev sessions (groups of work) and their items."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import SessionItemRole
-from rhesis.backend.app.models.dev_session import DevSession, DevSessionEvent, DevSessionItem
+from rhesis.backend.app.constants import DevSessionStatus, SessionItemRole
+from rhesis.backend.app.models.dev_session import DevSession, DevSessionItem
 
 
 def _now() -> datetime:
@@ -19,7 +19,7 @@ def _now() -> datetime:
 
 
 def create_dev_session(db: Session, **fields) -> DevSession:
-    session = DevSession(created_at=_now(), **fields)
+    session = DevSession(created_at=_now(), updated_at=_now(), **fields)
     db.add(session)
     db.flush()
     return session
@@ -31,108 +31,42 @@ def get_dev_session(db: Session, session_id: uuid.UUID) -> Optional[DevSession]:
     ).first()
 
 
-def list_dev_sessions(
-    db: Session, *, status: Optional[str], skip: int, limit: int
-) -> tuple[list[DevSession], int]:
-    """Newest first, in the request's project scope."""
-    criteria = [DevSession.deleted_at.is_(None)]
-    if status:
-        criteria.append(DevSession.status == status)
-    total = db.scalar(select(func.count()).select_from(DevSession).where(*criteria)) or 0
-    rows = db.scalars(
+def find_active_group(
+    db: Session, user_id: str, checkout_id: Optional[str], branch: str
+) -> Optional[DevSession]:
+    """The caller's active group for this checkout and branch, in the request's project."""
+    return db.scalars(
         select(DevSession)
-        .where(*criteria)
-        .order_by(DevSession.created_at.desc())
-        .offset(skip)
-        .limit(limit)
-    ).all()
-    return list(rows), total
-
-
-def add_event(
-    db: Session,
-    session: DevSession,
-    kind: str,
-    data: dict,
-    *,
-    entity_type: Optional[str] = None,
-    entity_id: Optional[uuid.UUID] = None,
-) -> DevSessionEvent:
-    event = DevSessionEvent(
-        dev_session_id=session.id,
-        organization_id=session.organization_id,
-        project_id=session.project_id,
-        kind=kind,
-        data=data,
-        entity_type=entity_type,
-        entity_id=entity_id,
-        created_at=_now(),
-    )
-    db.add(event)
-    db.flush()
-    return event
-
-
-def events_of_kinds(
-    db: Session, session_id: uuid.UUID, kinds: Optional[Iterable[str]], limit: int
-) -> list[DevSessionEvent]:
-    """The session's events of *kinds* (all when None), oldest first, at most the last
-    *limit*."""
-    query = select(DevSessionEvent).where(
-        DevSessionEvent.dev_session_id == session_id, DevSessionEvent.deleted_at.is_(None)
-    )
-    if kinds is not None:
-        query = query.where(DevSessionEvent.kind.in_(list(kinds)))
-    rows = db.scalars(
-        query.order_by(DevSessionEvent.created_at.desc(), DevSessionEvent.id.desc()).limit(limit)
-    ).all()
-    return list(reversed(rows))
-
-
-def session_items(db: Session, session_id: uuid.UUID) -> list[DevSessionItem]:
-    """Everything the session created or used, oldest first."""
-    rows = db.scalars(
-        select(DevSessionItem)
-        .where(DevSessionItem.dev_session_id == session_id, DevSessionItem.deleted_at.is_(None))
-        .order_by(DevSessionItem.created_at, DevSessionItem.id)
-    ).all()
-    return list(rows)
-
-
-def names_by_id(db: Session, model: type, ids: Iterable[uuid.UUID]) -> dict[str, str]:
-    """``{id: name}`` for the rows of *model* (one with a ``name``) that still exist."""
-    ids = list(ids)
-    if not ids:
-        return {}
-    rows = db.execute(
-        select(model.id, model.name).where(model.id.in_(ids), model.deleted_at.is_(None))
-    ).all()
-    return {str(row_id): name or "" for row_id, name in rows}
-
-
-def count_events(db: Session, session_id: uuid.UUID) -> int:
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(DevSessionEvent)
-            .where(
-                DevSessionEvent.dev_session_id == session_id,
-                DevSessionEvent.deleted_at.is_(None),
-            )
+        .where(
+            DevSession.user_id == user_id,
+            DevSession.status == DevSessionStatus.ACTIVE.value,
+            DevSession.branch == branch,
+            DevSession.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
+            DevSession.deleted_at.is_(None),
         )
-        or 0
-    )
+        .order_by(DevSession.updated_at.desc())
+    ).first()
 
 
-def item_counts(db: Session, session_id: uuid.UUID) -> list[tuple[str, str, int]]:
-    """``(role, entity_type, count)`` for the session's items."""
-    rows = db.execute(
-        select(DevSessionItem.role, DevSessionItem.entity_type, func.count())
-        .where(DevSessionItem.dev_session_id == session_id, DevSessionItem.deleted_at.is_(None))
-        .group_by(DevSessionItem.role, DevSessionItem.entity_type)
-        .order_by(DevSessionItem.role, DevSessionItem.entity_type)
-    ).all()
-    return [(role, entity_type, count) for role, entity_type, count in rows]
+def latest_active_group(db: Session, user_id: str, hours: int) -> Optional[DevSession]:
+    """The caller's group touched most recently, within *hours*, in any project the session
+    can see (callers run it unscoped to a project)."""
+    since = _now() - timedelta(hours=hours)
+    return db.scalars(
+        select(DevSession)
+        .where(
+            DevSession.user_id == user_id,
+            DevSession.status == DevSessionStatus.ACTIVE.value,
+            DevSession.updated_at >= since,
+            DevSession.deleted_at.is_(None),
+        )
+        .order_by(DevSession.updated_at.desc())
+    ).first()
+
+
+def touch(db: Session, session_id: uuid.UUID) -> None:
+    """Mark the group as the caller's current one. A plain UPDATE, so no activity entry."""
+    db.execute(update(DevSession).where(DevSession.id == session_id).values(updated_at=_now()))
 
 
 def created_items(db: Session, session_id: uuid.UUID) -> list[tuple[str, uuid.UUID]]:
@@ -155,7 +89,7 @@ def record_items(
     entities: Iterable[tuple[str, uuid.UUID]],
     role: SessionItemRole,
 ) -> None:
-    """Record *entities* under the session; an entity it already has is left as it is.
+    """Record *entities* under the group; an entity it already has is left as it is.
 
     Takes a connection so the flush listener can write inside the flush that created them.
     """
@@ -167,7 +101,6 @@ def record_items(
             "entity_type": entity_type,
             "entity_id": entity_id,
             "role": role.value,
-            # Approvals are compared with it, and the server's now() is the transaction start.
             "created_at": _now(),
         }
         for entity_type, entity_id in entities
