@@ -22,6 +22,8 @@ This bumps the version files, generates the changelogs, creates a `release/*` br
 
 Check the generated changelogs and the version changes in the pull request, and give the team time to test the release on staging.
 
+Before releasing, run the release scenarios on the release branch. In Claude Code, ask for the `release-scenarios` skill; the steps are in [`tests/scenarios/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/tests/scenarios/README.md).
+
 <Callout type="warning">
   Hotfixes must be merged **into the release branch**, not into `main`. A fix that lands on `main`
   at this stage will not be part of the release.

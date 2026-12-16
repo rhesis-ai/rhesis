@@ -1,0 +1,152 @@
+"""Deterministic OpenAI-compatible mock LLM for the release scenarios' judges.
+
+A copy of apps/developer-tools/mock_llm with two changes so the same run gives the same verdicts:
+- JSON-schema answers are generated with a random seed taken from the schema and the prompt,
+  with ids, timestamps and durations stripped, so the same question gets the same answer.
+- No artificial delay (the original sleeps 2-2.5 s per call).
+
+Every request is appended to out/logs/mock_judge.jsonl (schema title and the first 300
+characters). Penelope, generation and the Architect run on the stack's real model instead.
+"""
+
+import hashlib
+import json
+import os
+import random
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import FastAPI
+from jsf import JSF
+from pydantic import BaseModel
+
+PORT = int(os.environ["MOCK_JUDGE_PORT"])
+LOG = Path(__file__).resolve().parent.parent / "out" / "logs" / "mock_judge.jsonl"
+
+app = FastAPI(title="Deterministic mock LLM")
+
+NOISE = [
+    re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I),
+    re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:?\d\d)?"),
+    re.compile(r"\b\d+(\.\d+)?\s*(ms|s|seconds)\b"),
+    re.compile(r"\"(duration_ms|latency|start_time|end_time|timestamp|created_at)\"\s*:\s*[^,}]+"),
+]
+
+
+class ChatCompletionRequest(BaseModel):
+    model: str = "mock-judge"
+    messages: list[dict[str, Any]]
+    stream: bool = False
+    response_format: Optional[dict[str, Any]] = None
+    tools: Optional[list[dict[str, Any]]] = None
+
+
+def _text(messages):
+    parts = []
+    for m in messages:
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(p.get("text", "")) for p in c if isinstance(p, dict))
+        if c:
+            parts.append(str(c))
+    return "\n".join(parts)
+
+
+def _seed(*parts: str) -> int:
+    clean = "\n".join(parts)
+    for rx in NOISE:
+        clean = rx.sub("#", clean)
+    return int(hashlib.sha256(clean.encode()).hexdigest()[:12], 16)
+
+
+def _no_empty(value):
+    if isinstance(value, str):
+        return value or "mock"
+    if isinstance(value, dict):
+        return {k: _no_empty(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_no_empty(v) for v in value]
+    return value
+
+
+def _fix_turns(value):
+    if isinstance(value, dict):
+        out = {k: _fix_turns(v) for k, v in value.items()}
+        for lo_k, hi_k in (
+            ("min_turns", "max_turns"),
+            ("test_configuration_min_turns", "test_configuration_max_turns"),
+        ):
+            if lo_k in out and hi_k in out:
+                try:
+                    lo, hi = sorted(
+                        [max(1, min(10, int(out[lo_k]))), max(1, min(10, int(out[hi_k])))]
+                    )
+                    out[lo_k], out[hi_k] = lo, hi
+                except (TypeError, ValueError):
+                    pass
+        return out
+    if isinstance(value, list):
+        return [_fix_turns(v) for v in value]
+    return value
+
+
+def _content(text: str, fmt: Optional[dict]) -> str:
+    fmt = fmt or {}
+    if fmt.get("type") == "json_schema":
+        schema = (fmt.get("json_schema") or {}).get("schema") or {}
+        if schema:
+            seed = _seed(json.dumps(schema, sort_keys=True), text)
+            random.seed(seed)
+            try:
+                from faker import Faker
+
+                Faker.seed(seed)
+            except Exception:
+                pass
+            return json.dumps(_fix_turns(_no_empty(JSF(schema).generate())), default=str)
+    if fmt.get("type") == "json_object":
+        return json.dumps({"response": text[:200]})
+    return text.upper()[:2000]
+
+
+@app.post("/v1/chat/completions")
+@app.post("/chat/completions")
+async def chat(request: ChatCompletionRequest) -> dict[str, Any]:
+    text = _text(request.messages)
+    content = _content(text, request.response_format)
+    title = ((request.response_format or {}).get("json_schema") or {}).get("name")
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a") as f:
+        f.write(json.dumps({"t": time.time(), "schema": title, "prompt": text[:300]}) + "\n")
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": request.model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": len(text.split()),
+            "completion_tokens": len(content.split()),
+            "total_tokens": len(text.split()) + len(content.split()),
+        },
+    }
+
+
+@app.get("/v1/models")
+async def models():
+    return {"object": "list", "data": [{"id": "mock-judge", "object": "model"}]}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

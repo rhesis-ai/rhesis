@@ -108,6 +108,7 @@ show_help() {
     echo ""
     step "Other:"
     help_row "./rh project-migrate" "Copy a project to another Rhesis instance"
+    help_row "./rh scenarios" "Run the release scenarios on this checkout's stack"
     help_row "./rh help" "Show this help message"
     echo ""
     step "Examples:"

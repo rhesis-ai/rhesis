@@ -1,0 +1,179 @@
+/* Running: R1-R9 and R11. */
+import { test, core, full, expect, seed, named, clean, sleep, STUB } from '../fixture';
+import * as h from '../helpers';
+
+const E1_NAME = 'Support REST (full mapping)';
+
+test('R1 run a question set on REST with rule metrics and a judge', core, async ({ sc }) => {
+  const run = await sc.step('Run TS1 on E1 from the drawer', () =>
+    h.runSetFromDrawer(sc, seed.test_sets.TS1, { endpoint: E1_NAME, metrics: ['Reply is JSON', 'Confident answers', 'Turns under 3 s', 'Answer Relevancy'] }));
+  await sc.waitForRun(run);
+  const f = sc.fact('run', await h.runFacts(sc, run, { scores: true }));
+  h.expectStubRun(f, 9, ['Reply is JSON', 'Confident answers', 'Turns under 3 s', 'Answer Relevancy']);
+  await sc.check('grid', async () => {
+    expect.soft(sc.fact('grid', await h.runGridFacts(sc, run)).rows).toBe(9);
+  });
+});
+
+test('R2 run a conversation set on REST (Penelope) and open a result', full, async ({ sc }) => {
+  const run = await sc.step('Run TS2 on E1 from the drawer, requirement metrics', () => h.runSetFromDrawer(sc, seed.test_sets.TS2, { endpoint: E1_NAME }));
+  await sc.waitForRun(run, 25 * 60_000);
+  const shape = sc.fact('run', await h.simulatedRunShape(sc, run));
+  expect.soft(shape.status).toBe('Completed');
+  expect.soft(shape.results).toBe(2);
+  for (const [goal, t] of Object.entries<any>(shape.tests)) {
+    expect.soft(t, goal).toMatchObject({ execution: 'ok', has_verdict: true, turns_within_limit: true, goal_scored: true, error: null });
+  }
+  await sc.check('the result view shows the conversation', async () => {
+    const v = sc.fact('view', await h.resultView(sc, run, /Get a refund for ORD-123456/));
+    expect.soft(v.turns).toBeGreaterThanOrEqual(1);
+    expect.soft(v.turns).toBeLessThanOrEqual(3);
+    expect.soft(v.checks_line).toMatch(/checks passed/);
+  });
+});
+
+test('R3 run on WebSocket and on the SDK connector', core, async ({ sc }) => {
+  const metrics = [h.metric('M3'), h.metric('M4')];
+  const ws = await sc.step('Run TS1 on the WebSocket endpoint', () => h.runSetByApi(sc, seed.test_sets.TS1, seed.endpoints.E3, { metrics }));
+  await sc.waitForRun(ws);
+  h.expectStubRun(sc.fact('websocket.run', await h.runFacts(sc, ws)), 9, ['Reply is JSON', 'Confident answers']);
+  const sdk = await sc.step('Run UT1 on the connector app (scenario_echo)', () =>
+    h.runSetByApi(sc, seed.UT1.set, seed.endpoints.E7, { metrics: [h.metric('M3')] }));
+  await sc.waitForRun(sdk);
+  const f = sc.fact('connector.run', await h.runFacts(sc, sdk));
+  expect.soft(f.status).toBe('Completed');
+  expect.soft(f.counts['execution.ok']).toBe(4);
+  const r = (await h.allResults(sc, sdk))[0];
+  expect.soft(String(r?.test_output?.output ?? r?.test_output?.response ?? ''), 'the app echoed the input').toMatch(/^echo: UT1/);
+});
+
+test('R4 run a batch', core, async ({ sc }) => {
+  const { batch, runs } = await sc.step('Batch TS1 and the UT1 set on E1', () =>
+    h.createBatch(sc, [seed.test_sets.TS1, seed.UT1.set], seed.endpoints.E1, [h.metric('M3'), h.metric('M4')]));
+  expect(sc.fact('members', runs.length)).toBe(2);
+  for (const r of runs) await sc.waitForRun(r);
+  for (let i = 0; i < 20; i++) {
+    if (!/progress|running|queued|pending/i.test((await sc.api('GET', `/test_runs/batches/${batch}`)).body?.status ?? 'x')) break;
+    await sleep(3000);
+  }
+  const b = sc.fact('batch', await h.batchFacts(sc, batch));
+  expect.soft(b).toMatchObject({ status: 'Completed', run_count: 2, runs_done: 2 });
+  expect.soft(b.totals).toMatchObject({ results: 13, passed: 1, failed: 12, errors: 0 });
+  await sc.check('batch page', async () => {
+    // The heading is the batch's generated name; the table lists both member runs.
+    const page = sc.fact('page', await h.batchPageFacts(sc, batch));
+    expect.soft(page.heading).not.toBe('');
+    expect.soft(page.rows, 'a header row and two runs').toBeGreaterThanOrEqual(3);
+  });
+});
+
+test('R5 run with a subset of metrics picked in the drawer', core, async ({ sc }) => {
+  const run = await sc.step('Run TS1 on E1 with two metrics picked', () =>
+    h.runSetFromDrawer(sc, seed.test_sets.TS1, { endpoint: E1_NAME, metrics: ['Reply is JSON', 'Confident answers'] }));
+  await sc.waitForRun(run);
+  const f = sc.fact('run', await h.runFacts(sc, run));
+  h.expectStubRun(f, 9, ['Reply is JSON', 'Confident answers']);
+  for (const [k, t] of Object.entries(f.tests)) expect.soft(Object.keys(t.metrics).length, `${k}: only the picked metrics`).toBe(2);
+});
+
+test('R6 a set metric and its requirement metric both run', core, async ({ sc }) => {
+  const run = await sc.step('Run the UT6 set from the drawer with its own metrics', () =>
+    h.runSetFromDrawer(sc, seed.UT6.override_set, { endpoint: E1_NAME }));
+  await sc.waitForRun(run);
+  h.expectStubRun(sc.fact('run', await h.runFacts(sc, run)), 2, ['Reply is JSON', 'Confident answers']);
+});
+
+test('R7 preflight warns about a metric that cannot be judged on an endpoint', core, async ({ sc }) => {
+  const badEp = await sc.must('POST', '/endpoints/', {
+    name: named('R7 Bad mapping'), connection_type: 'REST', url: `${STUB}/chat`, method: 'POST', project_id: sc.project,
+    request_mapping: { message: '{{ input }}' }, response_mapping: { output: '$.nothing_here' },
+    request_headers: { 'Content-Type': 'application/json' }, environment: 'development', response_format: 'json', config_source: 'manual',
+  });
+  // Recorded, not asserted: preflight passes both today (no check reads a missing model id or an
+  // output mapping that finds nothing).
+  const missing = '00000000-0000-4000-8000-000000000000';
+  sc.fact('missing_model', await h.preflight(sc, { test_set_id: seed.test_sets.TS2, endpoint_id: seed.endpoints.E1, execution_model_id: missing, evaluation_model_id: missing }));
+  sc.fact('bad_mapping', await h.preflight(sc, { test_set_id: seed.test_sets.TS1, endpoint_id: badEp.id, metric_mode: 'define_custom', selected_metrics: [h.metric('M3')] }));
+  const fit = sc.fact('cannot_fit', await h.preflight(sc, { test_set_id: seed.test_sets.TS1, endpoint_id: seed.endpoints.E2, metric_mode: 'define_custom', selected_metrics: [h.metric('M1'), h.metric('M3')] }));
+  expect.soft(fit.summary).toBe('warning');
+  expect.soft(fit.checks.metric_compatibility).toMatchObject({ status: 'warning', message: expect.stringContaining("can't be judged") });
+  await sc.check('the drawer shows the warning and does not start the run', async () => {
+    await h.fillRunDrawer(sc, seed.test_sets.TS1, { endpoint: 'Support REST (output only)', metrics: ['Refund policy', 'Reply is JSON'], preflight: true });
+    await sc.page.getByRole('dialog').getByRole('button', { name: 'Execute Test Set' }).click();
+    const warned = sc.page.getByRole('dialog').getByText(/can't be judged/i).first();
+    await expect(warned).toBeVisible({ timeout: 60_000 });
+    await sc.checkpoint('drawer preflight');
+    expect.soft(sc.fact('drawer.started_a_run', /\/test-runs\/[0-9a-f-]{36}/.test(sc.page.url()))).toBe(false);
+  });
+  await sc.api('DELETE', `/endpoints/${badEp.id}`);
+});
+
+test('R8 schedules: create, edit, pause, resume, skip, run now, fire', core, async ({ sc }) => {
+  const created = await sc.must('POST', '/test_run_schedules/', { test_set_id: seed.test_sets.TS1, endpoint_id: seed.endpoints.E1,
+    schedule: { name: named('R8 Daily'), cron: '0 4 * * *', timezone: 'Europe/Berlin' }, run_settings: { metrics: [h.metric('M3')] } });
+  const s0 = Array.isArray(created) ? created[0] : created;
+  const id = s0.id;
+  expect.soft(sc.fact('created', h.scheduleFacts(s0))).toMatchObject({ status: 'Scheduled', cron: '0 4 * * *', next_run_present: true });
+  const ed = await sc.api('PATCH', `/test_run_schedules/${id}`, { cron: '30 5 * * 1-5' });
+  expect.soft(sc.fact('edited', h.scheduleFacts(ed.body)).cron).toBe('30 5 * * 1-5');
+  const tooOften = await sc.api('PATCH', `/test_run_schedules/${id}`, { cron: '*/5 * * * *' });
+  expect.soft(sc.fact('too_often.http', tooOften.status), 'every 5 minutes is refused').toBe(422);
+  expect.soft(sc.fact('paused', h.scheduleFacts((await sc.api('POST', `/test_run_schedules/${id}/pause`)).body)).status).toBe('Paused');
+  expect.soft(sc.fact('resumed', h.scheduleFacts((await sc.api('POST', `/test_run_schedules/${id}/resume`)).body)).status).toBe('Scheduled');
+  expect.soft(sc.fact('skip.http', (await sc.api('POST', `/test_run_schedules/${id}/skip_next`)).status)).toBe(200);
+  const now = await sc.api('POST', `/test_run_schedules/${id}/run_now`);
+  const nowRun = now.body?.test_run_id ?? now.body?.test_run?.id ?? now.body?.members?.[0]?.test_run_id ?? now.body?.runs?.[0]?.id;
+  expect(nowRun, `run now started a run (${now.status})`).toBeTruthy();
+  await sc.waitForRun(nowRun);
+  h.expectStubRun(sc.fact('run_now.run', await h.runFacts(sc, nowRun)), 9, ['Reply is JSON']);
+  await sc.check('schedule page', async () => {
+    await sc.page.goto(`/test-runs/schedules/${id}`);
+    await expect(sc.page.getByRole('heading', { level: 1 }).first()).toContainText('R8 Daily', { timeout: 60_000 });
+  });
+  await sc.api('DELETE', `/test_run_schedules/${id}`);
+
+  // Let one fire: a one-off schedule shortly ahead, then one dispatch tick (the dev worker has no Beat).
+  const once = await sc.must('POST', '/test_run_schedules/', { test_set_id: seed.UT6.override_set, endpoint_id: seed.endpoints.E1,
+    schedule: { name: named('R8 Once'), run_at: new Date(Date.now() + 75_000).toISOString(), timezone: 'UTC' } });
+  const onceS = Array.isArray(once) ? once[0] : once;
+  await sleep(90_000);
+  sc.note(`dispatch: ${h.dispatchDueSchedules()}`);
+  let fired: any = null;
+  for (let i = 0; i < 20 && !fired; i++) {
+    const s = (await sc.api('GET', `/test_run_schedules/${onceS.id}`)).body;
+    fired = s?.last_run ?? (s?.recent_runs ?? [])[0] ?? null;
+    if (!fired) await sleep(3000);
+  }
+  expect(sc.fact('once.fired', !!fired)).toBe(true);
+  const firedRun = fired?.test_run_id ?? fired?.id ?? fired?.runs?.[0]?.id;
+  expect.soft(sc.fact('once.final_status', await sc.waitForRun(firedRun))).toBe('Completed');
+  expect.soft(sc.fact('once.after', h.scheduleFacts((await sc.api('GET', `/test_run_schedules/${onceS.id}`)).body)).status).toBe('Finished');
+  await sc.api('DELETE', `/test_run_schedules/${onceS.id}`);
+});
+
+test('R9 cancel a run in flight', core, async ({ sc }) => {
+  const set = await h.createSet(sc, named('R9 Slow set'), Array.from({ length: 6 }, (_, i) => h.question(`Slow lane: parcel ${i + 1}?`)));
+  const run = await h.runSetByApi(sc, set, seed.endpoints.E1, { execution_options: { execution_mode: 'Sequential' }, metrics: [h.metric('M3')] });
+  for (let i = 0; i < 30; i++) {
+    if (/progress|running/i.test((await sc.api('GET', `/test_runs/${run}`)).body?.status?.name ?? '')) break;
+    await sleep(1000);
+  }
+  await sleep(3000);
+  expect.soft(sc.fact('cancel.http', (await sc.api('POST', `/test_runs/${run}/cancel`)).status)).toBe(200);
+  expect.soft(sc.fact('final_status', await sc.waitForRun(run, 5 * 60_000))).toBe('Cancelled');
+  expect.soft(sc.fact('results', (await h.allResults(sc, run)).length), 'fewer results than tests').toBeLessThan(6);
+  await sc.check('run page status', async () => {
+    expect.soft(sc.fact('page.status', await h.runPageStatus(sc, run))).toBe('Cancelled');
+  });
+  await sc.api('DELETE', `/test_sets/${set}`);
+});
+
+test('R11 run on a real agent over the SDK connector (travel agent)', full, async ({ sc }) => {
+  expect(seed.endpoints.E4, 'the travel agent registered (./rh scenarios --tier full starts it)').toBeTruthy();
+  const run = await sc.step('Run TS3 on the travel agent', () => h.runSetByApi(sc, seed.test_sets.TS3, seed.endpoints.E4, { metrics: [h.metric('M3')] }));
+  expect.soft(sc.fact('final_status', await sc.waitForRun(run, 20 * 60_000))).toBe('Completed');
+  const results = await h.allResults(sc, run);
+  expect.soft(sc.fact('results', results.length)).toBe(3);
+  expect.soft(sc.fact('all_ran', results.every((r: any) => r.execution === 'ok'))).toBe(true);
+  expect.soft(sc.fact('all_answered', results.every((r: any) => clean(String(r.test_output?.output ?? '')).length > 0))).toBe(true);
+});
