@@ -11,10 +11,10 @@ from typing import Any, Dict, Iterator, List
 
 from opentelemetry import trace
 
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.token_extraction import extract_cache_tokens, extract_token_usage
 
-from ..genai import content_capture_enabled
 from .extractors import (
     MAX_CONTENT_LENGTH,
     extract_model_name,

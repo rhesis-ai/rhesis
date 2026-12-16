@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from functools import wraps
 from typing import Any, Iterator, Optional
 
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
+
 _via_connector: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "rhesis_via_connector", default=False
 )
@@ -109,7 +111,7 @@ def recording_turn(
 ) -> Callable:
     """``func``, recording the turn's input and output on its span when called directly as
     the root of a trace; ``func`` itself otherwise, and when content capture is off."""
-    if not _is_direct_root() or not _capture_content():
+    if not _is_direct_root() or not content_capture_enabled():
         return func
 
     from rhesis.telemetry.constants import ConversationContext
@@ -140,12 +142,6 @@ def recording_turn(
         return result
 
     return recorded
-
-
-def _capture_content() -> bool:
-    from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
-
-    return content_capture_enabled()
 
 
 def _is_async(func: Callable) -> bool:

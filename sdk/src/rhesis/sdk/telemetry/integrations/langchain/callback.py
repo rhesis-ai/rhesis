@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
-from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.sdk.telemetry.integrations.langchain.extractors import (
     MAX_CONTENT_LENGTH,
     extract_agent_input,
