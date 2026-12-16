@@ -84,34 +84,6 @@ def start(client, repo_name, remote_url=None, checkout_id=None, **extra):
     return client.post(SESSIONS, json=body)
 
 
-def browser_headers(test_db, user_id) -> dict:
-    """What the app's server sends for a person signed in in the browser."""
-    from rhesis.backend.app.auth.token_utils import create_session_token
-
-    return {"Authorization": f"Bearer {create_session_token(test_db.get(models.User, user_id))}"}
-
-
-def approve(client, test_db, user_id, session_id, **overrides):
-    """The developer clicks Approve on the page, for the budget and plan it shows."""
-    headers = browser_headers(test_db, user_id)
-    shown = client.get(f"{SESSIONS}{session_id}/page", headers=headers).json()["approval"]
-    body = {"budget_usd": shown["budget_usd"], "plan_fingerprint": shown["plan_fingerprint"]}
-    return client.post(
-        f"{SESSIONS}{session_id}/approval", json={**body, **overrides}, headers=headers
-    )
-
-
-def propose_and_approve(client, test_db, user_id, session_id, budget_usd=2):
-    """The agent proposes the plan and budget; the developer approves it in the browser."""
-    proposed = client.patch(
-        f"{SESSIONS}{session_id}", json={"budget_usd": budget_usd, "approved": True}
-    )
-    assert proposed.status_code == 200, proposed.text
-    approved = approve(client, test_db, user_id, session_id)
-    assert approved.status_code == 200, approved.text
-    return approved
-
-
 @pytest.fixture
 def project_check_uses_test_db(test_db, monkeypatch):
     """The X-Project-Id and session checks open their own session, which can't see
@@ -143,17 +115,11 @@ def checkout_id():
 
 
 @pytest.fixture
-def session(
-    authenticated_client, org_scope, readiness, test_db, authenticated_user_id, checkout_id
-):
-    """An approved session with a 2 USD budget, in a new project."""
-    response = start(
-        authenticated_client, unique("support-agent"), checkout_id=checkout_id, budget_usd=2
-    )
+def session(authenticated_client, org_scope, readiness, checkout_id):
+    """A session in a new project."""
+    response = start(authenticated_client, unique("support-agent"), checkout_id=checkout_id)
     assert response.status_code == 200, response.text
-    started = response.json()
-    propose_and_approve(authenticated_client, test_db, authenticated_user_id, started["session_id"])
-    return started
+    return response.json()
 
 
 def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"):

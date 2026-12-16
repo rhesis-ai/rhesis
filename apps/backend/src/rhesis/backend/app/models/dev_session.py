@@ -4,7 +4,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -13,7 +12,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from rhesis.backend.app.constants import (
-    ApprovalMode,
     DevSessionStatus,
     SessionEventKind,
     SessionItemRole,
@@ -35,8 +33,8 @@ def _values_check(column: str, enum_cls, name: str) -> CheckConstraint:
 
 
 class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin, CommentsMixin):
-    """One piece of work a coding agent does for one request: the plan, the budget, the
-    timeline, and everything it created."""
+    """One piece of work a coding agent does for one request: the plan, the timeline, and
+    everything it created."""
 
     __tablename__ = "dev_session"
     __audit__ = AuditPolicy(
@@ -45,7 +43,6 @@ class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin, 
     __table_args__ = (
         Index("ix_dev_session_project_created", "project_id", "created_at"),
         _values_check("status", DevSessionStatus, "ck_dev_session_status"),
-        _values_check("approval_mode", ApprovalMode, "ck_dev_session_approval_mode"),
     )
 
     user_id = Column(GUID(), ForeignKey("user.id"), nullable=False, index=True)
@@ -59,13 +56,6 @@ class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin, 
     )
     # {"name", "key", "remote_url"}; key is the normalised remote.
     repo = Column(JSONB, nullable=False)
-    approval_mode = Column(
-        String(16),
-        nullable=False,
-        default=ApprovalMode.PLAN.value,
-        server_default=ApprovalMode.PLAN.value,
-    )
-    budget_usd = Column(Numeric(10, 4), nullable=True)
     plan = Column(JSONB, nullable=True)
     ended_at = Column(DateTime(timezone=True), nullable=True)
 

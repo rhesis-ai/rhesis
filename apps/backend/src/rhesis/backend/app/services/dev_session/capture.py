@@ -5,9 +5,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY, EntityType, SessionItemRole
-from rhesis.backend.app.crud.dev_session import get_dev_session, record_items
-from rhesis.backend.app.services.dev_session.approval import require_approval_to_create
+from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY, SessionItemRole
+from rhesis.backend.app.crud.dev_session import record_items
 from rhesis.backend.app.services.dev_session.service import DISCARD_ORDER
 
 #: Models whose new rows a session owns; keep and discard act on them. Class names equal
@@ -32,7 +31,6 @@ def record_new_rows(
     ]
     if not entities:
         return
-    _require_approvals(session, dev_session_id, entities)
     record_items(
         session.connection(),
         dev_session_id=uuid.UUID(str(dev_session_id)),
@@ -41,15 +39,3 @@ def record_new_rows(
         entities=entities,
         role=SessionItemRole.CREATED,
     )
-
-
-def _require_approvals(session: Session, dev_session_id, entities: list) -> None:
-    """A session in ``each_run`` or ``each_create`` mode needs an approval for what this
-    flush made."""
-    with session.no_autoflush:
-        dev_session = get_dev_session(session, uuid.UUID(str(dev_session_id)))
-        if dev_session is None:
-            return
-        runs = {entity_type == EntityType.TEST_RUN.value for entity_type, _ in entities}
-        for test_runs in runs:
-            require_approval_to_create(session, dev_session, test_runs)

@@ -30,7 +30,6 @@ from rhesis.backend.app.services.dev_run.finalize import (
     WARNINGS_KEY,
     recorded_rhesis_cost,
 )
-from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 
 MAX_METRICS = 8
@@ -61,10 +60,12 @@ _PROBE_FIX = (
 _ERROR_CHARS = 120
 
 
+def test_run_url(test_run_id) -> str:
+    return f"{get_frontend_settings().url.rstrip('/')}/test-runs/{test_run_id}"
+
+
 def run_url(test_run: TestRun) -> str:
-    if test_run.dev_session_id:
-        return f"{session_url(test_run.dev_session_id)}?run={test_run.id}"
-    return f"{get_frontend_settings().url.rstrip('/')}/test-runs/{test_run.id}"
+    return test_run_url(test_run.id)
 
 
 def _status(test_run: TestRun) -> str:

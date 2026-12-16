@@ -1165,20 +1165,3 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
     )
 
 
-def get_session_runs(db: Session, dev_session_id: uuid.UUID) -> List[models.TestRun]:
-    """A dev session's runs, oldest first, with their status and test set."""
-    return (
-        db.query(models.TestRun)
-        .options(
-            joinedload(models.TestRun.status),
-            joinedload(models.TestRun.test_configuration)
-            .joinedload(models.TestConfiguration.test_set)
-            .load_only(models.TestSet.id, models.TestSet.name),
-        )
-        .filter(
-            models.TestRun.dev_session_id == dev_session_id,
-            models.TestRun.deleted_at.is_(None),
-        )
-        .order_by(models.TestRun.created_at, models.TestRun.id)
-        .all()
-    )

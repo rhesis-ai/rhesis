@@ -9,7 +9,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import FailureKind, RunOrigin, RunWarning
 from rhesis.backend.app.models.project import Project
-from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
+from rhesis.backend.app.schemas.dev_run import CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import check as check_module
 from rhesis.backend.app.services.dev_run import summary as summary_module
 from rhesis.backend.app.services.dev_run.failures import Failure, Group, group_view
@@ -61,7 +61,6 @@ def test_the_estimate_is_small(count):
         ),
         minutes=Range(low=3, high=6),
         basis="last run of handle: 0.014 USD and 21 s per conversation",
-        budget=BudgetFit(limit_usd=5.0, spent_usd=0.41, left_usd=4.59, fits=True),
         execution="parallel, up to 10 conversations at a time",
     )
     assert count(estimate.model_dump()) < 300
@@ -175,7 +174,7 @@ def test_the_summary_counts_and_names(monkeypatch):
         "rhesis_usage_missing",
         "agent_steps_missing",
     ]
-    assert "?run=" in summary["url"]
+    assert "/test-runs/" in summary["url"]
     assert "errors" in summary and "more_metrics" not in summary
 
 

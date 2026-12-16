@@ -81,15 +81,9 @@ def _create_session() -> None:
         sa.Column("request", sa.Text(), nullable=False),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.Column("repo", JSONB(), nullable=False),
-        sa.Column("approval_mode", sa.String(16), nullable=False, server_default="plan"),
-        sa.Column("budget_usd", sa.Numeric(10, 4), nullable=True),
         sa.Column("plan", JSONB(), nullable=True),
         sa.Column("ended_at", sa.TIMESTAMP(timezone=True), nullable=True),
         sa.CheckConstraint("status IN ('active','kept','discarded')", name="ck_dev_session_status"),
-        sa.CheckConstraint(
-            "approval_mode IN ('plan','each_create','each_run')",
-            name="ck_dev_session_approval_mode",
-        ),
     )
     _create_base_indexes(_SESSION)
     op.create_index("ix_dev_session_user_id", _SESSION, ["user_id"])
@@ -122,7 +116,7 @@ def _create_event() -> None:
         sa.Column("entity_type", sa.String(64), nullable=True),
         sa.Column("entity_id", UUID(), nullable=True),
         sa.CheckConstraint(
-            "kind IN ('read','plan','approval','run','comparison','change','note','budget_stop')",
+            "kind IN ('read','plan','run','comparison','change','note')",
             name="ck_dev_session_event_kind",
         ),
     )

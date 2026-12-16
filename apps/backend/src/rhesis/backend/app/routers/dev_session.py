@@ -1,4 +1,4 @@
-"""Dev sessions: a coding agent's work for one request, and the page that shows it.
+"""Dev sessions: a coding agent's work for one request.
 
 The routes with a session id find the session's project themselves (``locate_session``)
 and work inside it, so they answer whatever project the request is scoped to, and for a
@@ -16,15 +16,11 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import (
     authorize,
-    authorize_object,
     denial,
-    project_id_from_scope,
     require_object,
 )
 from rhesis.backend.app.auth.user_utils import (
-    is_interactive_request,
     require_current_user_or_token,
-    require_interactive_user,
 )
 from rhesis.backend.app.constants import (
     DEV_SESSION_RESOURCE_NAME,
@@ -50,12 +46,9 @@ from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest
 from rhesis.backend.app.schemas.dev_session import (
-    ApprovalModeChange,
-    DevSessionApproval,
     DevSessionDetail,
     DevSessionEventCreate,
     DevSessionEventCreated,
-    DevSessionPage,
     DevSessionRead,
     DevSessionStart,
     DevSessionStarted,
@@ -63,9 +56,8 @@ from rhesis.backend.app.schemas.dev_session import (
     DevSessionUpdated,
 )
 from rhesis.backend.app.services.dev_run import start
-from rhesis.backend.app.services.dev_session import approval, service
+from rhesis.backend.app.services.dev_session import service
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
-from rhesis.backend.app.services.dev_session.page import session_page
 from rhesis.backend.app.services.dev_session.repo import (
     CHECKOUT_ID_KEY,
     create_repo_project,
@@ -160,11 +152,8 @@ def start_dev_session(
         )
     return DevSessionStarted(
         session_id=session.id,
-        url=service.session_url(session.id),
         project={"id": project.id, "name": project.name, "created": created},
         instance=instance_readiness(db, current_user),
-        budget_usd=session.budget_usd,
-        approval_mode=session.approval_mode,
         environment=session_environment(session),
     )
 
@@ -212,35 +201,6 @@ def _require_own(request: Request, db: Session, user: User, session: DevSession)
     )
 
 
-def _developer_decides(request: Request, db: Session, user: User, session: DevSession) -> bool:
-    """What the approval and approval-mode routes require, so the page shows their buttons
-    only to who may use them: the owner, signed in to the app, allowed to update."""
-    if not is_interactive_request(request):
-        return False
-    principal = resolve_principal_from_request(user, request)
-    return authorize(
-        principal, Permission.DevSession.UPDATE, project_id=session.project_id, db=db
-    ) and authorize_object(
-        principal,
-        Permission.DevSession.UPDATE_OWN,
-        session,
-        project_id=project_id_from_scope(db),
-        db=db,
-    )
-
-
-@contextmanager
-def _as_developer(
-    request: Request, db: Session, user: User, session_id: uuid.UUID
-) -> Iterator[DevSession]:
-    """The session, for a decision only its developer makes in the browser."""
-    with _in_session_project(
-        request, db, user, session_id, Permission.DevSession.UPDATE
-    ) as session:
-        _require_own(request, db, user, session)
-        yield session
-
-
 @router.get("/{session_id}", response_model=DevSessionDetail)
 def read_dev_session(
     session_id: uuid.UUID,
@@ -255,23 +215,6 @@ def read_dev_session(
         return DevSessionDetail.model_validate(service.session_detail(db, session))
 
 
-@router.get("/{session_id}/page", response_model=DevSessionPage)
-def read_dev_session_page(
-    session_id: uuid.UUID,
-    request: Request,
-    db: Session = Depends(get_tenant_db_session),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """The session for its page: plan, every run with its failure groups, comparisons,
-    code changes and everything it made."""
-    with _in_session_project(
-        request, db, current_user, session_id, Permission.DevSession.READ
-    ) as session:
-        decides = _developer_decides(request, db, current_user, session)
-        page = session_page(db, session, can_decide=decides)
-        return DevSessionPage.model_validate(page)
-
-
 @router.patch("/{session_id}", response_model=DevSessionUpdated)
 def update_dev_session(
     session_id: uuid.UUID,
@@ -280,7 +223,7 @@ def update_dev_session(
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Change the plan, budget or title, or keep or discard the session."""
+    """Change the plan or title, or keep or discard the session."""
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:
@@ -288,40 +231,6 @@ def update_dev_session(
         service.update_session(
             db, session, payload, str(current_user.organization_id), str(current_user.id)
         )
-        updated = DevSessionUpdated.model_validate(session)
-        if payload.approved and not approval.is_approved(db, session):
-            updated.approval = approval.waiting_for_developer(session)
-        return updated
-
-
-@router.post("/{session_id}/approval", response_model=DevSessionUpdated)
-def approve_dev_session(
-    session_id: uuid.UUID,
-    payload: DevSessionApproval,
-    request: Request,
-    db: Session = Depends(get_tenant_db_session),
-    current_user: User = Depends(require_interactive_user),
-):
-    """The developer approves the plan and budget the page showed them; 409 when either
-    changed since. Only a person signed in to the app can: API keys, app (OAuth) tokens and
-    delegated tokens are refused with 403, so a coding agent can never approve its own plan."""
-    with _as_developer(request, db, current_user, session_id) as session:
-        approval.approve_in_browser(db, session, payload.budget_usd, payload.plan_fingerprint)
-        return DevSessionUpdated.model_validate(session)
-
-
-@router.put("/{session_id}/approval_mode", response_model=DevSessionUpdated)
-def change_approval_mode(
-    session_id: uuid.UUID,
-    payload: ApprovalModeChange,
-    request: Request,
-    db: Session = Depends(get_tenant_db_session),
-    current_user: User = Depends(require_interactive_user),
-):
-    """The developer picks when they approve: the plan once, each create, or each run.
-    Refused like the approval for anything but a person signed in to the app."""
-    with _as_developer(request, db, current_user, session_id) as session:
-        approval.set_approval_mode(db, session, payload.approval_mode)
         return DevSessionUpdated.model_validate(session)
 
 
@@ -334,7 +243,9 @@ def run_agent(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Run a test set on the developer's local agent, tagged local, with repeats. With
-    dry_run, only the cost and time estimate. Refused over the session's budget."""
+    dry_run, only the cost and time estimate. A run that could cost more than
+    ``LARGE_RUN_USD`` needs confirm_large_run, which the agent sends after the developer's
+    yes."""
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:
@@ -359,7 +270,7 @@ def log_dev_session_event(
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Add a timeline entry: what the agent read, changed, noted or had approved."""
+    """Add a timeline entry: what the agent read, changed or noted."""
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.UPDATE
     ) as session:

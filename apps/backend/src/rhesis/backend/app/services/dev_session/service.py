@@ -6,14 +6,12 @@ Callers run these with the session scoped to the session's project.
 import re
 from collections import defaultdict
 from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.config.settings import get_frontend_settings
 from rhesis.backend.app.constants import (
     CLIENT_SESSION_EVENT_KINDS,
     DevSessionError,
@@ -25,7 +23,6 @@ from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import project as project_crud
 from rhesis.backend.app.models.dev_session import DevSession, DevSessionEvent
 from rhesis.backend.app.schemas.dev_session import (
-    ApprovalEventData,
     ChangeEventData,
     DevSessionRead,
     DevSessionStart,
@@ -38,7 +35,7 @@ from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, se
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 RECENT_EVENTS = 20
-#: A title made from the request fits one line of the session page's heading.
+#: A title made from the request fits on one line.
 _TITLE_LENGTH = 80
 # get_session stays under 1,200 tokens: each part of it is capped here.
 _LINE_TEXT = 64
@@ -50,7 +47,6 @@ _EVENT_DATA: dict[SessionEventKind, type[BaseModel]] = {
     SessionEventKind.READ: ReadEventData,
     SessionEventKind.CHANGE: ChangeEventData,
     SessionEventKind.NOTE: NoteEventData,
-    SessionEventKind.APPROVAL: ApprovalEventData,
 }
 
 # Runs first, so their results go before the tests and metrics they point at.
@@ -65,16 +61,8 @@ DISCARD_ORDER: tuple[tuple[str, type], ...] = (
 )
 
 
-def session_url(session_id) -> str:
-    return f"{get_frontend_settings().url.rstrip('/')}/sessions/{session_id}"
-
-
-def _money(value: Optional[float]) -> Optional[Decimal]:
-    return None if value is None else Decimal(str(round(value, 4)))
-
-
 def _title_from(request: str) -> str:
-    """The request's first sentence, cut at a word to fit a page heading."""
+    """The request's first sentence, cut at a word to fit one line."""
     text = request.strip()
     first = re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0] if text else request
     if len(first) <= _TITLE_LENGTH:
@@ -98,7 +86,6 @@ def start_session(
         title=payload.title or _title_from(payload.request),
         request=payload.request,
         repo=repo,
-        budget_usd=_money(payload.budget_usd),
     )
     db.commit()
     return session
@@ -125,20 +112,12 @@ def _event_text(kind: str, data: dict) -> str:
         return f"{_files(data.get('files', []))}. {_clip(data.get('summary'))}"
     if kind == SessionEventKind.NOTE:
         return _clip(data.get("text"))
-    if kind == SessionEventKind.APPROVAL:
-        who = "by the developer" if data.get("by") else "proposed by the agent"
-        reply = f' ("{data["reply"]}")' if data.get("reply") else ""
-        return (
-            f"{data.get('approved', 'plan and budget')}, {data.get('budget_usd')} USD, {who}{reply}"
-        )
     if kind == SessionEventKind.PLAN:
         return _clip(data.get("summary"))
     if kind == SessionEventKind.RUN:
         return f"{data.get('test_run_id')}, {data.get('passed')}/{data.get('of')} passed"
     if kind == SessionEventKind.COMPARISON:
         return f"{data.get('comparison_id')}, {data.get('verdict')}"
-    if kind == SessionEventKind.BUDGET_STOP:
-        return f"needs {data.get('needed_usd')} USD, {data.get('left_usd')} left"
     return ""
 
 
@@ -151,7 +130,7 @@ def event_line(event: DevSessionEvent) -> str:
 
 def _compact_plan(plan: Optional[dict]) -> Optional[dict]:
     """The plan with text clipped, three of each list and counts for the ids the agent does
-    not run with; the page has all of it."""
+    not run with."""
     if not plan:
         return plan
     return {
@@ -189,13 +168,11 @@ def session_header(session: DevSession) -> dict:
 
 
 def session_detail(db: Session, session: DevSession) -> dict:
-    """What ``get_session`` returns. Runs and comparisons are in the events; the page
-    lists them all."""
+    """What ``get_session`` returns. Runs and comparisons are in the events."""
     events = dev_session_crud.events_of_kinds(db, session.id, None, RECENT_EVENTS)
     project = project_crud.find_project(db, str(session.project_id))
     return {
         **session_header(session),
-        "url": session_url(session.id),
         "request": _clip(session.request, _REQUEST_TEXT),
         "project": {"id": session.project_id, "name": project.name},
         "repo": {"name": session.repo.get("name"), "key": session.repo.get("key")},
@@ -248,24 +225,6 @@ def _apply_fields(db: Session, session: DevSession, payload: DevSessionUpdate) -
     if payload.plan is not None:
         session.plan = payload.plan.model_dump(mode="json")
         dev_session_crud.add_event(db, session, SessionEventKind.PLAN.value, session.plan)
-    if payload.budget_usd is not None:
-        session.budget_usd = _money(payload.budget_usd)
-    if payload.approved:
-        _record_approval(db, session, payload)
-
-
-def _record_approval(db: Session, session: DevSession, payload: DevSessionUpdate) -> None:
-    """An agent's approved=true is a proposal: the plan and budget it wants approved. Only
-    the developer's click on the session page approves (``approval.approve_in_browser``)."""
-    if session.budget_usd is None:
-        raise DevSessionProblem(
-            422,
-            DevSessionError.APPROVAL_NEEDS_BUDGET,
-            "An approval needs the budget the developer agreed to.",
-            "Pass budget_usd with approved=true.",
-        )
-    approval = ApprovalEventData(budget_usd=float(session.budget_usd))
-    dev_session_crud.add_event(db, session, SessionEventKind.APPROVAL.value, approval.model_dump())
 
 
 def update_session(
@@ -288,7 +247,7 @@ def update_session(
 def log_event(
     db: Session, session: DevSession, kind: SessionEventKind, data: dict
 ) -> DevSessionEvent:
-    """A timeline entry the agent writes: what it read, changed, noted or had approved."""
+    """A timeline entry the agent writes: what it read, changed or noted."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
     if kind not in CLIENT_SESSION_EVENT_KINDS:
@@ -296,7 +255,7 @@ def log_event(
             422,
             DevSessionError.INVALID_EVENT_KIND,
             f"{kind.value} events are written by Rhesis.",
-            "Log read, change, note or approval.",
+            "Log read, change or note.",
         )
     try:
         clean = _EVENT_DATA[kind].model_validate(data).model_dump(exclude_none=True)

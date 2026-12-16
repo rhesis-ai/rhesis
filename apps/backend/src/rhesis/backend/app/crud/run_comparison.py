@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
@@ -32,14 +32,3 @@ def add_comparison(
     return comparison
 
 
-def get_session_comparisons(db: Session, dev_session_id: Any) -> List[RunComparison]:
-    """A dev session's comparisons, oldest first."""
-    return (
-        db.query(RunComparison)
-        .filter(
-            RunComparison.dev_session_id == dev_session_id,
-            RunComparison.deleted_at.is_(None),
-        )
-        .order_by(RunComparison.created_at, RunComparison.id)
-        .all()
-    )

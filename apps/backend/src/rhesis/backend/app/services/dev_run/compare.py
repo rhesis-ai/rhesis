@@ -38,7 +38,6 @@ from rhesis.backend.app.services.dev_run.failures import clip, prune, test_label
 from rhesis.backend.app.services.dev_run.finalize import recorded_rhesis_cost
 from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
-from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
 
@@ -496,10 +495,7 @@ def _store(
         result,
         dev_session_id=run.dev_session_id,
     )
-    if run.dev_session_id:
-        url = f"{session_url(run.dev_session_id)}?comparison={comparison.id}"
-    else:
-        url = run_url(run)
+    url = f"{run_url(run)}/compare?baseline={baseline.id}"
     output = {"comparison_id": str(comparison.id), **result, "url": url}
     comparison.result = output
     session = db.get(DevSession, run.dev_session_id) if run.dev_session_id else None

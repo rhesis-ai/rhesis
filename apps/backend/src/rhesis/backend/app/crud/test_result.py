@@ -25,13 +25,12 @@ for nothing. Listing exactly what's used avoids both problems.
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import ConversationSummaryKey
 from rhesis.backend.app.models.entity_counts import batch_counts
-from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.utils.crud_utils import (
     _prepare_item_data,
     create_item,
@@ -298,29 +297,3 @@ def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[
     return summary if isinstance(summary, list) and summary else None
 
 
-def get_unjudged_results(
-    db: Session, test_run_id: uuid.UUID, limit: int
-) -> Tuple[List[Tuple[Any, int, Any, Optional[str]]], int]:
-    """A run's results that ran but got no verdict, as ``(test_id, repeat_index,
-    test_metrics, trace_id)``, at most *limit*, and how many there are."""
-    result, trace = models.TestResult, models.Trace
-    criteria = (
-        result.test_run_id == test_run_id,
-        result.verdict == Verdict.INCONCLUSIVE.value,
-        result.execution == Execution.OK.value,
-        result.deleted_at.is_(None),
-    )
-    total = db.scalar(select(func.count()).select_from(result).where(*criteria)) or 0
-    first_trace = (
-        select(func.min(trace.trace_id))
-        .where(trace.test_result_id == result.id)
-        .correlate(result)
-        .scalar_subquery()
-    )
-    rows = db.execute(
-        select(result.test_id, result.repeat_index, result.test_metrics, first_trace)
-        .where(*criteria)
-        .order_by(result.repeat_index, result.test_id)
-        .limit(limit)
-    ).all()
-    return [tuple(row) for row in rows], total

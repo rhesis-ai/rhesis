@@ -164,14 +164,6 @@ class DevSessionStatus(str, Enum):
     DISCARDED = "discarded"
 
 
-class ApprovalMode(str, Enum):
-    """When Claude asks before acting: once for plan and budget, or before each create or run."""
-
-    PLAN = "plan"
-    EACH_CREATE = "each_create"
-    EACH_RUN = "each_run"
-
-
 class SessionItemRole(str, Enum):
     CREATED = "created"
     USED = "used"
@@ -180,18 +172,10 @@ class SessionItemRole(str, Enum):
 class SessionEventKind(str, Enum):
     READ = "read"
     PLAN = "plan"
-    APPROVAL = "approval"
     RUN = "run"
     COMPARISON = "comparison"
     CHANGE = "change"
     NOTE = "note"
-    BUDGET_STOP = "budget_stop"
-
-
-class ApprovedBy(str, Enum):
-    """Who gave an approval event. Only the backend writes it, for a click in the browser."""
-
-    DEVELOPER = "developer"
 
 
 #: The kinds a client may log; the others are written by the backend.
@@ -200,7 +184,6 @@ CLIENT_SESSION_EVENT_KINDS = frozenset(
         SessionEventKind.READ,
         SessionEventKind.CHANGE,
         SessionEventKind.NOTE,
-        SessionEventKind.APPROVAL,
     }
 )
 
@@ -253,8 +236,7 @@ class DevRunError(str, Enum):
     """``detail.code`` of the errors ``run_agent`` and ``check_agent`` return."""
 
     OVER_BUDGET = "over_budget"
-    NO_BUDGET = "no_budget"
-    NOT_APPROVED = "not_approved"
+    LARGE_RUN_NEEDS_CONFIRMATION = "large_run_needs_confirmation"
     FUNCTION_NOT_FOUND = "function_not_found"
     ENDPOINT_NOT_FOUND = "endpoint_not_found"
     TEST_SET_NOT_FOUND = "test_set_not_found"
@@ -311,6 +293,8 @@ class FailureKind(str, Enum):
 
 #: Most repeats one run may ask for.
 MAX_RUN_REPEATS = 10
+#: run_agent asks the developer before a run whose estimate's high end is above this.
+LARGE_RUN_USD = 1.0
 #: Redis key prefix for the SDK version and code state a connection reported at register.
 AGENT_STATE_KEY_PREFIX = "ws:agent:"
 #: Redis key prefix for the code states the tests of one run reported.
@@ -328,9 +312,6 @@ class DevSessionError(str, Enum):
     NOT_SESSION_OWNER = "not_session_owner"
     INVALID_STATUS_CHANGE = "invalid_status_change"
     INVALID_EVENT_KIND = "invalid_event_kind"
-    APPROVAL_NEEDS_BUDGET = "approval_needs_budget"
-    APPROVAL_STALE = "approval_stale"
-    NOT_APPROVED = "not_approved"
 
 
 # Error messages

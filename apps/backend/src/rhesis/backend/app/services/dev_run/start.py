@@ -1,7 +1,8 @@
 """``run_agent``: run a session's test set on the developer's local agent (contract 7.1).
 
-The run is tagged local, carries the code the agent reported, repeats each test inside one
-run, and is refused before anything is spent when its estimate does not fit the budget.
+The run is tagged local, carries the code the agent reported, and repeats each test inside
+one run. A run that could cost more than ``LARGE_RUN_USD`` starts only once the developer
+said yes.
 """
 
 from __future__ import annotations
@@ -13,11 +14,11 @@ import anyio
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
+    LARGE_RUN_USD,
     DevRunError,
     DevSessionStatus,
     EntityType,
     ExecutionMode,
-    SessionEventKind,
     SessionItemRole,
 )
 from rhesis.backend.app.crud import dev_session as dev_session_crud
@@ -35,10 +36,9 @@ from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
-from rhesis.backend.app.services.dev_session.approval import approve_url, is_approved
+from rhesis.backend.app.services.dev_run.summary import test_run_url
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
 from rhesis.backend.app.services.dev_session.repo import session_environment
-from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
     REPEATS_KEY,
@@ -200,29 +200,10 @@ def plan_estimate(
     return endpoint, test_set, estimate, sequential
 
 
-def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate, cap) -> None:
-    budget = estimate.budget
+def _refuse_costly(estimate: RunEstimate, request: RunAgentRequest) -> None:
+    """Over the caller's max_cost_usd, or a large run the developer hasn't said yes to."""
     needed = estimate.cost_usd.high
-    if session.budget_usd is None:
-        raise _problem(
-            409,
-            DevRunError.NO_BUDGET,
-            "This session has no budget yet, so nothing can run.",
-            "Ask the developer for a budget, then call update_session with budget_usd and "
-            "approved=true.",
-        )
-    if not is_approved(db, session):
-        raise _problem(
-            409,
-            DevRunError.NOT_APPROVED,
-            "The developer has not approved this plan and budget on the session page yet, so "
-            "nothing can run.",
-            "Propose the plan and budget with update_session(plan, budget_usd, approved=true), "
-            f"send the developer {approve_url(session.id)} and wait: they approve there with "
-            "one click. Changing the plan or raising the budget needs a new approval, and so "
-            "does each run when the developer set approval_mode to each_run.",
-            approve_url=approve_url(session.id),
-        )
+    cap = request.max_cost_usd
     if cap is not None and needed > cap:
         raise _problem(
             402,
@@ -230,25 +211,18 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
             f"The run could cost up to {needed:.2f} USD, above max_cost_usd {cap:.2f}.",
             "Run fewer tests or repeats, or raise max_cost_usd.",
             needed_usd=needed,
-            left_usd=budget.left_usd,
         )
-    if budget.fits:
+    if needed <= LARGE_RUN_USD or request.confirm_large_run:
         return
-    dev_session_crud.add_event(
-        db,
-        session,
-        SessionEventKind.BUDGET_STOP.value,
-        {"needed_usd": needed, "left_usd": budget.left_usd},
-    )
-    db.commit()
     raise _problem(
-        402,
-        DevRunError.OVER_BUDGET,
-        f"The run could cost up to {needed:.2f} USD and {budget.left_usd:.2f} USD is left.",
-        "Ask the developer to raise the budget with update_session(budget_usd=...), or run "
-        "fewer tests or repeats.",
+        409,
+        DevRunError.LARGE_RUN_NEEDS_CONFIRMATION,
+        f"This run plays {estimate.conversations} conversations and could cost up to "
+        f"{needed:.2f} USD, so the developer decides.",
+        f"Tell the developer the conversations, the cost ({estimate.cost_usd.low:.2f} to "
+        f"{needed:.2f} USD) and the time, and ask. Only if they say yes, call run_agent again "
+        "with confirm_large_run=true.",
         needed_usd=needed,
-        left_usd=budget.left_usd,
     )
 
 
@@ -296,7 +270,7 @@ def _record_items(db: Session, session: DevSession, run_id: str, endpoint, test_
 def run_agent(
     db: Session, user: User, session: DevSession, request: RunAgentRequest
 ) -> Dict[str, Any]:
-    """The estimate when ``dry_run``; else the started run, after the budget and connection
+    """The estimate when ``dry_run``; else the started run, after the cost and connection
     checks."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
@@ -306,7 +280,7 @@ def run_agent(
     endpoint, test_set, estimate, sequential = plan_estimate(db, user, session, request, agent)
     if request.dry_run:
         return estimate.model_dump()
-    _refuse_over_budget(db, session, estimate, request.max_cost_usd)
+    _refuse_costly(estimate, request)
     function = function_name_of(endpoint)
     _require_served(project_id, environment, function, estimate.probes)
 
@@ -315,7 +289,7 @@ def run_agent(
     )
     attributes = {
         REPEATS_KEY: request.repeats,
-        DEV_RUN_KEY: dev_run_attributes(session.id, code_version, estimate.cost_usd.high),
+        DEV_RUN_KEY: dev_run_attributes(session.id, code_version),
     }
     if estimate.probes:
         attributes[PROBES_KEY] = estimate.probes
@@ -340,5 +314,5 @@ def run_agent(
         task_id=str(started["task_id"]),
         status="queued",
         estimate=estimate,
-        url=f"{session_url(session.id)}?run={run_id}",
+        url=test_run_url(run_id),
     ).model_dump()

@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import RunOrigin
 from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
@@ -24,11 +23,8 @@ from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.hosted_pricing import cost_usd, priced_as
-from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
+from rhesis.backend.app.schemas.dev_run import CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import noise
-from rhesis.backend.app.services.dev_run.finalize import recorded_rhesis_cost
-from rhesis.backend.app.services.dev_run.origin import ESTIMATE_KEY
-from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 from rhesis.backend.app.utils.user_model_utils import model_name_for
 from rhesis.backend.jobs.enums import RunStatus
 
@@ -135,41 +131,6 @@ def rhesis_cost(db: Session, user: User, shape: RunShape) -> Range:
     )
 
 
-def _run_cost(run: TestRun, usage: Dict[str, Any]) -> float:
-    attributes = run.attributes or {}
-    if (attributes.get("status") or "") not in TERMINAL_RUN_STATUSES:
-        return float(attributes.get(ESTIMATE_KEY) or 0.0)
-    return float(usage.get("total_cost_usd") or 0.0) + recorded_rhesis_cost(attributes)
-
-
-def session_spent(db: Session, session: DevSession) -> float:
-    """What the session's runs cost; a run still going counts its estimate's high end."""
-    runs = (
-        db.query(TestRun)
-        .filter(
-            TestRun.dev_session_id == session.id,
-            TestRun.origin == RunOrigin.LOCAL.value,
-            TestRun.deleted_at.is_(None),
-        )
-        .all()
-    )
-    if not runs:
-        return 0.0
-    usage = get_usage_statistics_for_runs(
-        db, [run.id for run in runs], str(session.organization_id)
-    )
-    return round(sum(_run_cost(run, usage.get(str(run.id), {})) for run in runs), 4)
-
-
-def budget_fit(db: Session, session: DevSession, high: float) -> BudgetFit:
-    spent = session_spent(db, session)
-    if session.budget_usd is None:
-        return BudgetFit(limit_usd=None, spent_usd=spent, left_usd=None, fits=False)
-    limit = float(session.budget_usd)
-    left = round(limit - spent, 4)
-    return BudgetFit(limit_usd=limit, spent_usd=spent, left_usd=left, fits=high <= left)
-
-
 def estimate_run(
     db: Session,
     user: User,
@@ -199,7 +160,6 @@ def estimate_run(
             low=round(max(minutes * LOW, 0.1), 1), high=round(max(minutes * HIGH, 0.2), 1)
         ),
         basis=history.basis,
-        budget=budget_fit(db, session, high),
         execution=execution,
         note=too_few_tests_note(len(shape.tests)),
     )

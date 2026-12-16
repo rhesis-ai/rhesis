@@ -16,7 +16,6 @@ from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY, DevSessionStatus
 from rhesis.backend.app.crud.dev_session import get_dev_session
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.models.dev_session import DevSession
-from rhesis.backend.app.services.dev_session.approval import forget_request_approvals
 from rhesis.backend.app.services.dev_session.errors import (
     not_session_owner,
     session_ended,
@@ -86,6 +85,5 @@ def active_session_project(
 
 def bind_dev_session(db: Session, session_id: Optional[str]) -> None:
     """Name the session the request's new rows are recorded under (see ``capture``)."""
-    forget_request_approvals(db)
     if session_id:
         db.info[DEV_SESSION_INFO_KEY] = session_id

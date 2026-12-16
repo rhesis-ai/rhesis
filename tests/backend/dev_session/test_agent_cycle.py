@@ -82,7 +82,7 @@ class TestRunAgent:
         assert estimate["basis"] == "no earlier run"
         assert estimate["cost_usd"]["agent"] is None
         assert estimate["minutes"]["low"] <= estimate["minutes"]["high"]
-        assert estimate["budget"]["limit_usd"] == 2.0
+        assert "budget" not in estimate
         # Two tests can never show a change in a comparison, so it says so before the run.
         assert estimate["note"].startswith("With 2 tests, comparing this run")
         assert (
@@ -106,51 +106,52 @@ class TestRunAgent:
         assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
         assert response.json()["detail"]["code"] == "over_budget"
 
-    def test_over_budget_is_refused_and_logged(
-        self,
-        authenticated_client,
-        session,
-        agent,
-        test_set,
-        test_db,
-        monkeypatch,
-        test_organization,
-        authenticated_user_id,
-    ):
+    def _priced(self, monkeypatch, high):
         from rhesis.backend.app.services.dev_run import estimate as estimate_module
 
-        monkeypatch.setattr(estimate_module, "session_spent", lambda db, s: 1.9999)
         monkeypatch.setattr(
             estimate_module,
             "rhesis_cost",
-            lambda db, user, shape: estimate_module.Range(low=0.5, high=1.0),
+            lambda db, user, shape: estimate_module.Range(low=high / 2, high=high),
         )
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
-        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
-        detail = response.json()["detail"]
-        assert detail["needed_usd"] == 1.0 and detail["left_usd"] == pytest.approx(0.0001)
-        with scoped(test_db, test_organization.id, authenticated_user_id, session["project"]["id"]):
-            kinds = [
-                e.kind
-                for e in test_db.query(models.DevSessionEvent).filter_by(
-                    dev_session_id=session["session_id"]
-                )
-            ]
-        assert "budget_stop" in kinds
-
-    def test_waits_for_the_developers_click_after_a_budget_raise(
-        self, authenticated_client, session, agent, test_set
+    def test_a_large_run_asks_the_developer_first(
+        self, authenticated_client, session, agent, test_set, monkeypatch
     ):
-        # The agent's own approved=true is only a proposal; the earlier click covered 2 USD.
-        sid = session["session_id"]
-        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 4, "approved": True})
+        self._priced(monkeypatch, 1.5)
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_409_CONFLICT, response.text
         detail = response.json()["detail"]
-        assert detail["code"] == "not_approved"
-        assert detail["approve_url"].endswith(f"/sessions/{sid}?approve=1")
+        assert detail["code"] == "large_run_needs_confirmation"
+        assert detail["needed_usd"] == 1.5
+        assert "confirm_large_run=true" in detail["fix"]
+
+    def test_a_large_run_starts_once_confirmed(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        self._priced(monkeypatch, 1.5)
+        _connected(monkeypatch)
+        monkeypatch.setattr(
+            start_module,
+            "execute_test_set_on_endpoint",
+            lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
+        )
+        response = _run(
+            authenticated_client, session, test_set_id=test_set["id"], confirm_large_run=True
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+    def test_a_small_run_never_asks(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        self._priced(monkeypatch, 0.9)
+        _connected(monkeypatch, served=())
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+
+        # Past the cost checks to the connection check.
+        assert response.json()["detail"]["code"] == "not_connected"
 
     def test_not_connected_is_refused(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -184,7 +185,8 @@ class TestRunAgent:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
-        assert body["status"] == "queued" and "?run=" in body["url"]
+        assert body["status"] == "queued"
+        assert body["url"].endswith(f"/test-runs/{body['test_run_id']}")
         attributes = captured["test_configuration_attributes"]
         assert attributes["repeats"] == 2
         dev_run = attributes[DEV_RUN_KEY]
@@ -415,14 +417,12 @@ class TestRepeats:
                 "origin": "local",
                 "dev_session_id": session["session_id"],
                 "code_version_id": str(stored.id),
-                "estimate_usd": 0.3,
             }
             stamp_dev_run(test_db, run, {DEV_RUN_KEY: dev_run})
         assert run.origin == "local"
         assert str(run.dev_session_id) == session["session_id"]
         assert run.attributes["version_info"] == {"git_sha": "4f2c1a9", "dirty": 2}
         assert run.attributes["version_info_source"] == "sdk"
-        assert run.attributes["estimate_usd"] == 0.3
 
 
 class TestSummaryWarnings:

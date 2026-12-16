@@ -17,21 +17,15 @@ DEV_RUN_KEY = "dev_run"
 SOURCE_SDK = "sdk"
 
 
-#: Run attribute holding the estimate's high end, counted against the budget until it ends.
-ESTIMATE_KEY = "estimate_usd"
-
-
 def dev_run_attributes(
     dev_session_id: Any,
     code_version: Optional[CodeVersion],
-    estimate_usd: Optional[float] = None,
 ) -> Dict[str, Any]:
     """What a local run started from a session carries."""
     return {
         "origin": RunOrigin.LOCAL.value,
         "dev_session_id": str(dev_session_id) if dev_session_id else None,
         "code_version_id": str(code_version.id) if code_version else None,
-        ESTIMATE_KEY: estimate_usd,
     }
 
 
@@ -54,8 +48,6 @@ def stamp_dev_run(db: Session, test_run: TestRun, config_attributes: Dict[str, A
     code_version_id = test_run.code_version_id
     code_version = db.get(CodeVersion, code_version_id) if code_version_id else None
     attributes = dict(test_run.attributes or {})
-    if dev_run.get(ESTIMATE_KEY) is not None:
-        attributes[ESTIMATE_KEY] = dev_run[ESTIMATE_KEY]
     if code_version is not None:
         # The run header shows version_info, so the code version needs no new UI there.
         attributes[VERSION_INFO_KEY] = version_info_of(code_version)

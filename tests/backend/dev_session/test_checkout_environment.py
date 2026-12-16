@@ -20,7 +20,7 @@ ENV = f"local-{CHECKOUT}"
 
 
 def _start(client, checkout_id=CHECKOUT):
-    return start(client, unique("support-agent"), checkout_id=checkout_id, budget_usd=2)
+    return start(client, unique("support-agent"), checkout_id=checkout_id)
 
 
 @pytest.fixture

@@ -32,11 +32,8 @@ def test_start_session_is_small(count):
     session_id, project_id, _ = _ids()
     started = DevSessionStarted(
         session_id=session_id,
-        url=f"https://app.rhesis.ai/sessions/{session_id}",
         project={"id": project_id, "name": "support-agent", "created": True},
         instance={"kind": "local", "model_ready": False, "problems": [no_model_problem()]},
-        budget_usd=2.0,
-        approval_mode="plan",
     )
 
     assert count(started.model_dump(mode="json")) < 300
@@ -71,10 +68,7 @@ def test_get_session_at_every_cap_stays_under_the_limit(count):
         project_id=project_id,
         title=PROSE[:200],
         status="active",
-        approval_mode="plan",
-        budget_usd=2.0,
         created_at=start,
-        url=f"https://app.rhesis.ai/sessions/{session_id}",
         request=_clip(PROSE, 200),
         project={"id": project_id, "name": "support-agent"},
         repo={"name": "support-agent", "key": "github.com/acme/support-agent"},
