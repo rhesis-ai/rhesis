@@ -94,7 +94,9 @@ class TestPrompt(BaseModel):
 
 
 class TestData(BaseModel):
-    prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
+    # Optional for Multi-Turn tests. A plain string is the prompt's content (see the
+    # validator); naming str here puts that form in the OpenAPI and MCP schemas.
+    prompt: Optional[Union[TestPrompt, str]] = None
     requirement: str
     category: str
     topic: str
@@ -111,21 +113,10 @@ class TestData(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def expected_response_belongs_to_the_prompt(cls, data: Any) -> Any:
-        """A test-level expected_response moves into the prompt. Dropping it would leave the
-        judge without the right answer, so every test would pass."""
-        if not isinstance(data, dict) or data.get("expected_response") is None:
-            return data
-        data = dict(data)
-        expected = data.pop("expected_response")
-        prompt = data.get("prompt")
-        if not isinstance(prompt, dict):
-            raise ValueError(
-                "expected_response belongs in prompt.expected_response, for single-turn tests."
-            )
-        if prompt.get("expected_response") is None:
-            data["prompt"] = {**prompt, "expected_response": expected}
-        return data
+    def as_agents_write_it(cls, data: Any) -> Any:
+        from rhesis.backend.app.schemas.validators import normalise_bulk_test
+
+        return normalise_bulk_test(data)
 
     @field_validator("test_type", mode="before")
     @classmethod

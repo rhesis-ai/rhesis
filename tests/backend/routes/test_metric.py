@@ -34,6 +34,18 @@ from .fixtures.data_factories import (
 fake = Faker()
 
 
+class TestMetricStepsAsList:
+    """Coding agents write evaluation steps as a list; they are stored as numbered lines."""
+
+    def test_a_list_is_stored_as_numbered_steps(self, authenticated_client):
+        body = {**MetricDataFactory.sample_data(), "evaluation_steps": ["1. Read it", "Score it"]}
+
+        response = authenticated_client.post("/metrics/", json=body)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["evaluation_steps"] == "1. Read it\n2. Score it"
+
+
 class MetricTestMixin:
     """Enhanced metric test mixin using factory system"""
 

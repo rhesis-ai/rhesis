@@ -129,6 +129,39 @@ class TestBulkCreateKeepsTheExpectedResponse:
         assert "prompt.expected_response" in response.text
 
 
+class TestBulkCreateTakesTestsAsAgentsWriteThem:
+    def test_a_plain_string_prompt_is_its_content(self, authenticated_client: TestClient):
+        payload = _payload("String set", ["unused"])
+        payload["tests"][0]["prompt"] = "How long is the free trial?"
+        payload["tests"][0]["expected_response"] = "21 days"
+
+        created = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert created.status_code == status.HTTP_200_OK, created.text
+        prompt = authenticated_client.get(f"/test_sets/{created.json()['id']}/tests").json()[0][
+            "prompt"
+        ]
+        assert prompt["content"] == "How long is the free trial?"
+        assert prompt["expected_response"] == "21 days"
+
+    def test_appending_takes_the_same_forms(self, authenticated_client: TestClient):
+        created = authenticated_client.post("/test_sets/bulk", json=_payload("Append set", ["a"]))
+        test_set_id = created.json()["id"]
+        test = {**_payload("x", ["b"])["tests"][0], "prompt": "Do tokens expire?"}
+        test["expected_response"] = "After 365 days"
+
+        appended = authenticated_client.post(
+            "/tests/bulk", json={"test_set_id": test_set_id, "tests": [test]}
+        )
+
+        assert appended.status_code == status.HTTP_200_OK, appended.text
+        prompts = [
+            t["prompt"] for t in authenticated_client.get(f"/test_sets/{test_set_id}/tests").json()
+        ]
+        added = next(p for p in prompts if p["content"] == "Do tokens expire?")
+        assert added["expected_response"] == "After 365 days"
+
+
 class TestBulkCreateReusesRequirements:
     def test_a_name_in_other_case_reuses_the_requirement(self, authenticated_client: TestClient):
         """Tests naming "correct api limits" belong to "Correct API Limits", or they get a

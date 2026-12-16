@@ -14,6 +14,28 @@ from rhesis.backend.app.schemas.multi_turn_test_config import (
 _EXPECTED_TOOL_CALLS = TypeAdapter(List[ExpectedToolCall])
 
 
+def normalise_bulk_test(data: Any) -> Any:
+    """A bulk test as coding agents write it: a plain-string prompt is its content, and a
+    test-level expected_response belongs to the prompt. Dropping that answer would leave the
+    judge without it, so every test would pass."""
+    if not isinstance(data, dict):
+        return data
+    data = dict(data)
+    if isinstance(data.get("prompt"), str):
+        data["prompt"] = {"content": data["prompt"]}
+    expected = data.pop("expected_response", None)
+    if expected is None:
+        return data
+    prompt = data.get("prompt")
+    if not isinstance(prompt, dict):
+        raise ValueError(
+            "expected_response belongs in prompt.expected_response, for single-turn tests."
+        )
+    if prompt.get("expected_response") is None:
+        data["prompt"] = {**prompt, "expected_response": expected}
+    return data
+
+
 def format_test_type(v: Optional[str]) -> Optional[str]:
     """Format test type to title case and validate against allowed types."""
     if v is None:

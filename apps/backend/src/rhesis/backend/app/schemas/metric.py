@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from pydantic import (
@@ -392,7 +393,25 @@ class _NamesSavedTarget(BaseModel):
     """The name of a saved target in the metric's project, in place of ``saved_target_id``."""
 
 
-class MetricCreate(_ChecksConfig, _NamesSavedTarget, MetricBase):
+_STEP_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
+
+
+class _StepsAsList(BaseModel):
+    """Writes may give evaluation_steps as a list, as coding agents tend to; it is stored as
+    numbered lines. Naming the list here puts that form in the OpenAPI and MCP schemas."""
+
+    evaluation_steps: Optional[Union[str, List[str]]] = None
+
+    @field_validator("evaluation_steps", mode="after")
+    @classmethod
+    def number_the_steps(cls, value: Optional[Union[str, List[str]]]) -> Optional[str]:
+        if not isinstance(value, list):
+            return value
+        steps = [_STEP_NUMBER.sub("", step).strip() for step in value if step.strip()]
+        return "\n".join(f"{n}. {step}" for n, step in enumerate(steps, start=1))
+
+
+class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, MetricBase):
     # Stored, so every reader (the response, the UI, MCP) sees what the metric judges.
     fills_default_target: ClassVar[bool] = True
 
@@ -402,7 +421,7 @@ class MetricCreate(_ChecksConfig, _NamesSavedTarget, MetricBase):
         return self
 
 
-class MetricUpdate(_ChecksConfig, _NamesSavedTarget, MetricBase):
+class MetricUpdate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, MetricBase):
     """The route checks ``config`` again against the stored metric, for the fields the update
     doesn't send (``check_updated_config``)."""
 

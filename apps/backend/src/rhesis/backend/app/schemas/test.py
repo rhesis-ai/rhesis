@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS, Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import (
@@ -121,7 +121,9 @@ class TestDetail(Test):
 
 # Bulk creation models
 class TestBulkCreate(BaseModel):
-    prompt: Optional[TestPromptCreate] = None  # Optional for Multi-Turn tests
+    # Optional for Multi-Turn tests. A plain string is the prompt's content (see the
+    # validator); naming str here puts that form in the OpenAPI and MCP schemas.
+    prompt: Optional[Union[TestPromptCreate, str]] = None
     requirement: str
     category: str
     topic: str
@@ -134,6 +136,13 @@ class TestBulkCreate(BaseModel):
     status: Optional[str] = None
     priority: Optional[int] = None
     test_type: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def as_agents_write_it(cls, data: Any) -> Any:
+        from rhesis.backend.app.schemas.validators import normalise_bulk_test
+
+        return normalise_bulk_test(data)
 
     @field_validator("test_type")
     @classmethod
