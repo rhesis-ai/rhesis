@@ -1196,8 +1196,10 @@ class TestToolParameterDocumentation:
         bulk = by_name["create_test_set_bulk"].inputSchema
         assert "test_set_type" in bulk["required"]
         assert "tests" in bulk["required"]
-        item_required = bulk["properties"]["tests"]["items"]["required"]
-        assert {"requirement", "category", "topic"} <= set(item_required)
+        # A test needs none of these: the set's metrics can name its judges.
+        item_required = bulk["properties"]["tests"]["items"].get("required", [])
+        assert not {"requirement", "category", "topic"} & set(item_required)
+        assert "metrics" in bulk["properties"]
 
     def test_turn_type_fields_expose_their_allowed_values(self):
         """Bare `string` makes the model learn the two values from prose."""

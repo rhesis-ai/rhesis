@@ -220,7 +220,9 @@ tools:
           2. requirement, category and topic are plain-text names, not
           UUIDs — the server resolves or creates them automatically. Use
           list_requirements, list_categories and list_topics to reuse
-          existing values rather than inventing near-duplicates.
+          existing values rather than inventing near-duplicates. All three
+          are optional: with the set's metrics naming the judges, a test
+          needs none of them.
 
           3. To check which tools the endpoint calls, give a test
           test_configuration.expected_tool_calls: a list of {name,
@@ -238,6 +240,12 @@ tools:
         description: >
           Omit. Free-form storage the synthesizers use to record how a
           test set was produced.
+      metrics:
+        description: >
+          Judges for every test in the set, by name or id, so no requirement
+          is needed to link them. "Matches the expected answer" is built in:
+          it compares each reply with the test's prompt.expected_response and
+          fails any wrong, contradicted or missing fact.
 
   - name: generate_test_set
     label: Generating test set

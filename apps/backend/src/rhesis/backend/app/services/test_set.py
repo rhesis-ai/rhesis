@@ -26,6 +26,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
+from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
 
 if TYPE_CHECKING:
@@ -388,6 +389,10 @@ def bulk_create_test_set(
             skip_prompt_dedup=skip_prompt_dedup,
         )
 
+        if test_set_data.metrics:
+            judges = resolve_judges(db, test_set_data.metrics, organization_id, user_id)
+            attach_judges(db, test_set.id, judges, organization_id, user_id)
+
         # Refresh test set to get all relationships
         db.refresh(test_set)
 
@@ -407,9 +412,9 @@ def bulk_create_test_set(
             f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}" for err in e.errors()
         )
         raise ValueError(f"Invalid test set data: {problems}") from e
-    except IntegrityError:
-        # A constraint the caller tripped (duplicate name, bad reference). Left
-        # intact so the router's handle_database_exceptions can map it to a 4xx.
+    except (IntegrityError, ValueError):
+        # A constraint the caller tripped (duplicate name, bad reference) or a judge that
+        # doesn't exist. Left intact so handle_database_exceptions maps it to a 4xx.
         raise
     except Exception as e:
         raise Exception(f"Failed to create test set: {str(e)}") from e

@@ -1,0 +1,145 @@
+"""The judges a test set names directly, including the built-in "matches the expected answer".
+
+A coding agent testing answers against known facts needs one judge: does the reply state what
+the test's expected answer says. It is made the first time an organization names it, so a set
+can use it without anyone writing one.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import List
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app import models
+from rhesis.backend.app.crud import metric as metric_crud
+from rhesis.backend.app.utils.crud_utils import (
+    get_or_create_entity,
+    get_or_create_status,
+    get_or_create_type_lookup,
+)
+from rhesis.backend.app.utils.query_utils import QueryBuilder
+
+EXPECTED_ANSWER_JUDGE = "Matches the expected answer"
+
+_EXPECTED_ANSWER = {
+    "description": "Whether the reply states every fact the test's expected answer gives, "
+    "and nothing that contradicts it.",
+    "evaluation_prompt": (
+        "You compare an AI assistant's reply with the expected answer for the same question. "
+        "The expected answer is the source of truth."
+    ),
+    "evaluation_steps": (
+        "1. List the facts in the expected answer: numbers, prices, durations, names, plans "
+        "and conditions.\n"
+        "2. Check each fact in the reply. A fact stated with another value contradicts it.\n"
+        "3. Score 1 when the reply states every fact correctly and contradicts none. Wording, "
+        "order and extra correct detail do not matter.\n"
+        "4. Score 0 when any fact is wrong, contradicted or missing."
+    ),
+    "reasoning": "Name each fact that is wrong or missing, with the value the reply gave.",
+    "score_type": "numeric",
+    "min_score": 0,
+    "max_score": 1,
+    "threshold": 1,
+    "threshold_operator": ">=",
+    "ground_truth_required": True,
+    "context_required": False,
+    "class_name": "NumericJudge",
+    "config": {"target": {"on": "turn"}},
+}
+
+
+def _named(db: Session, name: str, organization_id: str, user_id: str):
+    lowered = name.strip().lower()
+    return (
+        QueryBuilder(db, models.Metric)
+        .with_organization_filter(organization_id)
+        .with_visibility_filter(user_id)
+        .with_custom_filter(
+            lambda q: q.filter(func.lower(models.Metric.name) == lowered).order_by(
+                models.Metric.created_at
+            )
+        )
+        .first()
+    )
+
+
+def expected_answer_judge(db: Session, organization_id: str, user_id: str) -> models.Metric:
+    """The organization's "matches the expected answer" judge, made on first use."""
+    found = _named(db, EXPECTED_ANSWER_JUDGE, organization_id, user_id)
+    if found is not None:
+        return found
+    lookups = {
+        f"{kind}_id": get_or_create_type_lookup(
+            db=db,
+            type_name=type_name,
+            type_value=value,
+            organization_id=organization_id,
+            user_id=user_id,
+        ).id
+        for kind, type_name, value in (
+            ("metric_type", "MetricType", "custom-prompt"),
+            ("backend_type", "BackendType", "rhesis"),
+        )
+    }
+    status = get_or_create_status(
+        db=db, name="New", entity_type="Metric", organization_id=organization_id, user_id=user_id
+    )
+    data = {
+        "name": EXPECTED_ANSWER_JUDGE,
+        **_EXPECTED_ANSWER,
+        **lookups,
+        "status_id": status.id,
+        "user_id": uuid.UUID(user_id),
+        "owner_id": uuid.UUID(user_id),
+    }
+    return get_or_create_entity(
+        db=db,
+        model=models.Metric,
+        entity_data=data,
+        organization_id=organization_id,
+        user_id=user_id,
+        commit=False,
+    )
+
+
+def resolve_judges(
+    db: Session, names_or_ids: List[str], organization_id: str, user_id: str
+) -> List[models.Metric]:
+    """Each named judge, by id or name (any case). Raises ValueError naming the unknown ones."""
+    found, unknown = [], []
+    for entry in names_or_ids:
+        if entry.strip().lower() == EXPECTED_ANSWER_JUDGE.lower():
+            found.append(expected_answer_judge(db, organization_id, user_id))
+            continue
+        metric = _by_id(db, entry, organization_id) or _named(db, entry, organization_id, user_id)
+        if metric is None:
+            unknown.append(entry)
+        else:
+            found.append(metric)
+    if unknown:
+        raise ValueError(
+            f"No metric named {', '.join(repr(u) for u in unknown)}. Create it first, or use "
+            f"{EXPECTED_ANSWER_JUDGE!r}."
+        )
+    return found
+
+
+def _by_id(db: Session, entry: str, organization_id: str):
+    try:
+        metric_id = uuid.UUID(entry)
+    except ValueError:
+        return None
+    return metric_crud.get_metric(db, metric_id, organization_id)
+
+
+def attach_judges(
+    db: Session, test_set_id, metrics: List[models.Metric], organization_id: str, user_id: str
+) -> None:
+    for metric in metrics:
+        metric_crud.add_metric_to_test_set(
+            db, test_set_id, metric.id, uuid.UUID(user_id), uuid.UUID(organization_id)
+        )

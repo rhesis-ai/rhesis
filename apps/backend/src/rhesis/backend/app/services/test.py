@@ -782,15 +782,20 @@ def bulk_create_tests(
                 cache=cache,
             )
 
-            requirement = create_entity_with_status(
-                db=db,
-                model=models.Requirement,
-                name=test_data_dict.pop("requirement"),
-                defaults=defaults,
-                entity_type=EntityType.REQUIREMENT,
-                organization_id=organization_id,
-                user_id=user_id,
-                cache=cache,
+            requirement_name = test_data_dict.pop("requirement", None)
+            requirement = (
+                create_entity_with_status(
+                    db=db,
+                    model=models.Requirement,
+                    name=requirement_name,
+                    defaults=defaults,
+                    entity_type=EntityType.REQUIREMENT,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                    cache=cache,
+                )
+                if requirement_name
+                else None
             )
 
             category = create_entity_with_status(
@@ -836,7 +841,7 @@ def bulk_create_tests(
                 "prompt_id": prompt.id if prompt else None,  # None for multi-turn tests
                 "test_type_id": test_type.id,
                 "topic_id": topic.id,
-                "requirement_id": requirement.id,
+                "requirement_id": requirement.id if requirement else None,
                 "category_id": category.id,
                 "status_id": test_status.id
                 if not test_data_dict.get("status")

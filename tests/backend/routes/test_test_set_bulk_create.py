@@ -176,3 +176,71 @@ class TestBulkCreateReusesRequirements:
         assert created.status_code == status.HTTP_200_OK, created.text
         tests = authenticated_client.get(f"/test_sets/{created.json()['id']}/tests").json()
         assert tests[0]["requirement_id"] == made.json()["id"]
+
+
+class TestBulkCreateNamesItsJudges:
+    """A set can name the judges for all its tests, so a test needs no requirement, category
+    or topic, and the built-in expected-answer judge needs writing by nobody."""
+
+    def _judges_of(self, test_db, test_set_id) -> dict:
+        """The set's judges as {id: name}, read from the link table."""
+        from rhesis.backend.app import models
+        from rhesis.backend.app.scope import bypass_tenant_filter
+
+        association = models.test_set_metric_association
+        with bypass_tenant_filter():
+            rows = (
+                test_db.query(models.Metric.id, models.Metric.name)
+                .join(association, association.c.metric_id == models.Metric.id)
+                .filter(association.c.test_set_id == test_set_id)
+                .all()
+            )
+        return {str(metric_id): name for metric_id, name in rows}
+
+    def test_a_bare_test_with_the_built_in_judge(self, authenticated_client: TestClient, test_db):
+        payload = {
+            "name": "Facts",
+            "test_set_type": "Single-Turn",
+            "metrics": ["Matches the expected answer"],
+            "tests": [{"prompt": {"content": "Trial?", "expected_response": "21 days"}}],
+        }
+
+        created = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert created.status_code == status.HTTP_200_OK, created.text
+        test_set_id = created.json()["id"]
+        judges = self._judges_of(test_db, test_set_id)
+        assert list(judges.values()) == ["Matches the expected answer"]
+        [test] = authenticated_client.get(f"/test_sets/{test_set_id}/tests").json()
+        assert test["requirement_id"] is None
+
+    def test_the_built_in_judge_is_made_once(self, authenticated_client: TestClient, test_db):
+        ids = set()
+        for name in ("One", "Two"):
+            payload = {**_payload(name, ["q"]), "metrics": ["matches the expected answer"]}
+            created = authenticated_client.post("/test_sets/bulk", json=payload)
+            assert created.status_code == status.HTTP_200_OK, created.text
+            ids |= set(self._judges_of(test_db, created.json()["id"]))
+        assert len(ids) == 1
+
+    def test_a_judge_named_by_id(self, authenticated_client: TestClient, test_db):
+        seed = authenticated_client.post(
+            "/test_sets/bulk",
+            json={**_payload("Seed", ["q"]), "metrics": ["Matches the expected answer"]},
+        )
+        [(metric_id, name)] = self._judges_of(test_db, seed.json()["id"]).items()
+
+        created = authenticated_client.post(
+            "/test_sets/bulk", json={**_payload("By id", ["q"]), "metrics": [metric_id]}
+        )
+
+        assert created.status_code == status.HTTP_200_OK, created.text
+        assert self._judges_of(test_db, created.json()["id"]) == {metric_id: name}
+
+    def test_an_unknown_judge_is_refused_by_name(self, authenticated_client: TestClient):
+        payload = {**_payload("Unknown", ["q"]), "metrics": ["No such judge"]}
+
+        response = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
+        assert "No such judge" in response.text
