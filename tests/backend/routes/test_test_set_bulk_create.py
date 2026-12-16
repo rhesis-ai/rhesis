@@ -100,3 +100,19 @@ class TestBulkCreateTestSetReportsItsSize:
         listed = authenticated_client.get(f"/test_sets/{created.json()['id']}/tests")
         assert listed.status_code == status.HTTP_200_OK
         assert claimed == len(listed.json())
+
+
+class TestBulkCreateReusesRequirements:
+    def test_a_name_in_other_case_reuses_the_requirement(self, authenticated_client: TestClient):
+        """Tests naming "correct api limits" belong to "Correct API Limits", or they get a
+        new requirement with no metrics and are never judged."""
+        made = authenticated_client.post("/requirements/", json={"name": "Correct API Limits"})
+        assert made.status_code == status.HTTP_200_OK, made.text
+        payload = _payload("Case set", ["one"])
+        payload["tests"][0]["requirement"] = "correct api limits"
+
+        created = authenticated_client.post("/test_sets/bulk", json=payload)
+
+        assert created.status_code == status.HTTP_200_OK, created.text
+        tests = authenticated_client.get(f"/test_sets/{created.json()['id']}/tests").json()
+        assert tests[0]["requirement_id"] == made.json()["id"]
