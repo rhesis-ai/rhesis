@@ -375,6 +375,10 @@ def batch_rows_filter(
     return _filter
 
 
+# Stored in each run's attributes rather than as a column.
+TOTAL_TESTS_SORT_FIELD = "total_tests"
+
+
 def get_test_runs(
     db: Session,
     skip: int = 0,
@@ -409,6 +413,20 @@ def get_test_runs(
             endpoint_id,
         ),
     )
+
+    def rows(q):
+        return grouping(endpoint_filter(endpoint_id)(selection(q)))
+
+    extra_filter = rows
+    if sort_by == TOTAL_TESTS_SORT_FIELD:
+        # Kept in attributes, which the generic sort can't read.
+        total = cast(models.TestRun.attributes[TOTAL_TESTS_SORT_FIELD].astext, Integer)
+        order = total.desc() if sort_order.lower() == "desc" else total.asc()
+        sort_by = None
+
+        def extra_filter(q):
+            return rows(q).order_by(order.nullslast(), models.TestRun.id)
+
     return get_items_detail(
         db,
         models.TestRun,
@@ -420,7 +438,7 @@ def get_test_runs(
         related_fields=_TEST_RUN_RELATED_FIELDS,
         organization_id=organization_id,
         user_id=user_id,
-        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
+        extra_filter=extra_filter,
         hydrate_filter=_defer_endpoint_last_token,
     )
 

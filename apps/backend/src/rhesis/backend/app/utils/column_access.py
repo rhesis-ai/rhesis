@@ -63,10 +63,9 @@ def sortable_field_error(model: type, name: str) -> str | None:
     error = queryable_field_error(model, name, via_relationship=False)
     if error:
         return error
-    relationship = inspect(model).relationships.get(name)
-    # Ordering by a relationship joins its table in; none of these fields are safe there.
-    if relationship is not None and relationship.mapper.local_table.name in _RELATED_SAFE_FIELDS:
-        return f"Field '{name}' cannot be used for sorting"
+    # A relationship has no column of its own; ordering by one fails in SQL.
+    if name in inspect(model).relationships:
+        return f"Field '{name}' is a relationship; sort by one of its fields instead"
     return None
 
 

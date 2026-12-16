@@ -36,6 +36,12 @@ describe('gridSortToApiParams', () => {
     ).toEqual({ sort_by: 'test_set.name', sort_order: 'desc' });
   });
 
+  it("sorts the jobs grid's starter by their name", () => {
+    expect(
+      gridSortToApiParams([{ field: 'user_display_name', sort: 'asc' }])
+    ).toEqual({ sort_by: 'user.name', sort_order: 'asc' });
+  });
+
   it('passes a column whose name already matches the API through unchanged', () => {
     expect(gridSortToApiParams([{ field: 'name', sort: 'asc' }])).toEqual({
       sort_by: 'name',
