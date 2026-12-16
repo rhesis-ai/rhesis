@@ -36,6 +36,8 @@ substitute.
   run the `rhesis-update` skill (`/rhesis-update`) before anything else.
 
 **If neither the `rhesis` MCP tools nor the `rhesis` command are available, stop and say so.**
+That holds after `/rhesis-update` too. Never go around them: no calls to Rhesis's REST API or
+`/openapi.json`, no signing in with a password, no registering accounts, no reading its database.
 Tell the user to install the plugin, then restart. Do not improvise from memory, do not answer platform
 questions without the tools, and **do not authenticate a different MCP server or connector that
 happens to be named after Rhesis** — an OAuth connector of a similar name is not this server, and
