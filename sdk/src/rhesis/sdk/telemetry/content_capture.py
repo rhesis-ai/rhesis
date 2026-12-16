@@ -1,6 +1,6 @@
-"""The content-capture opt-out, shared by every SDK tracing path.
+"""The content-capture opt-out, shared by the SDK's tracing code.
 
-Free of other SDK imports, so any module can import it without a cycle.
+Imports nothing else from the SDK, to avoid import cycles.
 """
 
 import os
