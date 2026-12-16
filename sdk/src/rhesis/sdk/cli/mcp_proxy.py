@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, TextIO
 import requests
 
 from rhesis.sdk import credentials
-from rhesis.sdk.cli.common import with_checkout_id
+from rhesis.sdk.cli.common import LOCAL_FIRST, with_checkout_id
 from rhesis.sdk.repo_settings import CLOUD_API_URL, RepoSettings, normalize_url, resolve
 
 CONNECT_TIMEOUT_S = 10
@@ -25,11 +25,12 @@ PROTOCOL_HEADER = "MCP-Protocol-Version"
 SIGN_IN_TOOL = "sign_in"
 SIGN_IN_FIX = (
     "Rhesis is not signed in. Run `rhesis login` yourself: it opens the developer's browser for "
-    "one click. Then try again. Do not look for a key anywhere else."
+    f"one click. Then try again. Do not look for a key anywhere else. {LOCAL_FIRST}"
 )
 SIGN_IN_DESCRIPTION = (
     "Rhesis is not signed in, so its tools are not available yet. Run `rhesis login` "
-    "yourself: it opens the developer's browser for one click. The tools appear after that."
+    "yourself: it opens the developer's browser for one click. The tools appear after that. "
+    f"{LOCAL_FIRST}"
 )
 #: Read by the plugin's MCP setup before `rhesis mcp`; nothing reads it now.
 OLD_MCP_URL = "RHESIS_MCP_URL"

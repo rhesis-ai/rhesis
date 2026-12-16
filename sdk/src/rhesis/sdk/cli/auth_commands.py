@@ -19,7 +19,14 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import requests
 
 from rhesis.sdk import credentials
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output, untrusted_error
+from rhesis.sdk.cli.common import (
+    LOCAL_FIRST,
+    Api,
+    CliError,
+    api_parent,
+    output,
+    untrusted_error,
+)
 from rhesis.sdk.config import backend_headers
 from rhesis.sdk.repo_settings import resolve
 
@@ -112,7 +119,9 @@ def login(
     try:
         metadata = credentials.discover(api_url)
     except credentials.AuthServerError as exc:
-        raise CliError(str(exc), "Check `rhesis init --show` names the right instance.") from exc
+        raise CliError(
+            str(exc), f"Check `rhesis init --show` names the right instance. {LOCAL_FIRST}"
+        ) from exc
     issuer = metadata["issuer"].rstrip("/")
     token_endpoint = metadata["token_endpoint"]
     if not credentials.same_origin(token_endpoint, api_url):

@@ -142,7 +142,9 @@ def test_login_times_out(api):
 
 def test_login_without_discovery(api, capsys):
     assert main(["login", "--no-browser"]) == 1
-    assert "does not offer browser sign-in" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "does not offer browser sign-in" in err
+    assert "rhesis init --local --url" in err
 
 
 def test_logout_revokes_and_removes(api, capsys):
