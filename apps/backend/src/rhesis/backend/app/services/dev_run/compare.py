@@ -26,7 +26,7 @@ from rhesis.backend.app.constants import (
     SessionEventKind,
 )
 from rhesis.backend.app.crud import dev_session as dev_session_crud
-from rhesis.backend.app.crud.run_comparison import add_comparison
+from rhesis.backend.app.crud.run_comparison import add_comparison, latest_comparison
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.test_run import TestRun
@@ -475,6 +475,19 @@ def compare(
     before, after = read_side(db, baseline), read_side(db, run)
     verdict, result = comparison_result(db, before, after, kind, metric_ids)
     return _store(db, run, baseline, kind.value, verdict, result)
+
+
+def read_comparison(db: Session, run: TestRun, baseline_id: str) -> Dict[str, Any]:
+    """For the comparison page: the stored verdict for this pair, else one computed and not
+    stored, so viewing a page writes nothing."""
+    stored = latest_comparison(db, run.id, baseline_id)
+    if stored is not None:
+        return stored.result
+    _require_finished(run)
+    baseline, kind = choose_baseline(db, run, baseline_id)
+    _require_finished(baseline)
+    _, result = comparison_result(db, read_side(db, baseline), read_side(db, run), kind)
+    return result
 
 
 def _store(

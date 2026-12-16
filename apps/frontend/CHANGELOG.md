@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+
 ### Changed
 
 - **One Pass Rate for a Run**: Every view of a run's pass rate counts an errored test as failed, as the run page already did: the test runs list, a test set's runs, the schedules week view, batch pages, an experiment's runs, the report run picker and run comparisons. Cancelled and inconclusive tests stay out. A run with 6 passed and 4 errored tests shows 60% everywhere, where the runs list showed 100%.

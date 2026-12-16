@@ -374,3 +374,26 @@ class TestCompareRuns:
         response = _compare(authenticated_client, run)
         assert response.status_code == status.HTTP_409_CONFLICT
         assert response.json()["detail"]["code"] == "run_not_finished"
+
+
+class TestReadComparison:
+    """GET is the comparison page's read: the stored verdict, else one computed and not kept."""
+
+    def _read(self, client, run, baseline):
+        return client.get(f"/test_runs/{run.id}/comparisons", params={"baseline": str(baseline.id)})
+
+    def test_computes_without_storing(self, authenticated_client, world):
+        before = world.run(BROKEN, created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        response = self._read(authenticated_client, after, before)
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["verdict"] == "better"
+        stored = world.db.query(models.RunComparison).filter_by(test_run_id=after.id).count()
+        assert stored == 0
+
+    def test_returns_the_stored_verdict(self, authenticated_client, world):
+        before = world.run(BROKEN, created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        made = _compare(authenticated_client, after, baseline=str(before.id)).json()
+        body = self._read(authenticated_client, after, before).json()
+        assert body["comparison_id"] == made["comparison_id"]

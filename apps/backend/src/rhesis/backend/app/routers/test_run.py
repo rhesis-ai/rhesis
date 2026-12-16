@@ -34,6 +34,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
 )
 from rhesis.backend.app.services import test_run as services_test_run
 from rhesis.backend.app.services.dev_run.compare import compare as compare_runs
+from rhesis.backend.app.services.dev_run.compare import read_comparison
 from rhesis.backend.app.services.dev_run.failures import PAGE_SIZE as FAILURE_PAGE_SIZE
 from rhesis.backend.app.services.dev_run.failures import run_failure_groups
 from rhesis.backend.app.services.dev_run.summary import run_summary
@@ -411,6 +412,20 @@ def compare_test_run(
     too few tests, per metric and overall, with flipped tests and effect changes."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
     return compare_runs(db, db_test_run, body.baseline, body.metric_ids)
+
+
+@router.get("/{test_run_id}/comparisons", **capability(Permission.TestRun.READ))
+def read_test_run_comparison(
+    test_run_id: UUID,
+    baseline: UUID = Query(..., description="The baseline run's id"),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """The verdict of this run against *baseline*: the stored one, else computed without
+    storing it. For the comparison page."""
+    db_test_run = _dev_run(db, test_run_id, tenant_context)
+    return read_comparison(db, db_test_run, str(baseline))
 
 
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])

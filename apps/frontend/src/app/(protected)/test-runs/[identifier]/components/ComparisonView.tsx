@@ -55,7 +55,9 @@ import { scaledVh } from '@/styles/viewport-scaling';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { applicableMetrics, resultsPassRate } from '@/constants/outcomes';
 import RunUsageLines from './RunUsageLines';
+import ComparisonVerdict from './ComparisonVerdict';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
+import { useRunComparison } from '../hooks/useRunComparison';
 
 interface RunExperimentInfo {
   experiment_id?: string;
@@ -431,6 +433,7 @@ export default function ComparisonView({
   // Usage card on the run's own summary. The hook no-ops on an empty id.
   const currentUsage = useTestRunUsage(currentTestRun.id);
   const baselineUsage = useTestRunUsage(baselineRun?.id ?? '');
+  const comparison = useRunComparison(currentTestRun.id, selectedBaselineId);
 
   // Whether a test passed, per the backend's own verdict -- never
   // re-derived from raw metrics, so a reviewed or errored result compares
@@ -642,6 +645,7 @@ export default function ComparisonView({
           </Typography>
         </Box>
       </Box>
+      <ComparisonVerdict comparison={comparison} />
       {/* Comparison Headers */}
       {baselineTestResults && (
         <Box

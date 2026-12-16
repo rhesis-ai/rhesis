@@ -221,6 +221,11 @@ export const oauthGrantKeys = {
 
 // Token and cost totals for one test run's traces, scoped by project because
 // the metrics endpoint is.
+export const testRunComparisonKeys = {
+  detail: (projectId: string, testRunId: string, baselineId: string) =>
+    ['test-run-comparison', projectId, testRunId, baselineId] as const,
+};
+
 export const testRunUsageKeys = {
   all: () => ['test-run-usage'] as const,
   detail: (projectId: string, testRunId: string) =>

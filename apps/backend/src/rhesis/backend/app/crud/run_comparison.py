@@ -32,3 +32,16 @@ def add_comparison(
     return comparison
 
 
+def latest_comparison(
+    db: Session, test_run_id: Any, baseline_run_id: Any
+) -> Optional[RunComparison]:
+    """The newest stored comparison of this run with this baseline."""
+    return (
+        db.query(RunComparison)
+        .filter(
+            RunComparison.test_run_id == test_run_id,
+            RunComparison.baseline_run_id == baseline_run_id,
+        )
+        .order_by(RunComparison.created_at.desc())
+        .first()
+    )
