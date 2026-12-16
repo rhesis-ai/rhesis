@@ -49,6 +49,8 @@ BANNER = f"""> [!NOTE]
 SOURCE_URL = f"https://github.com/{SOURCE_REPO}"
 
 CLOUD_API_URL = "https://api.rhesis.ai"
+# The app's favicon at 1024 px. Claude Code finds it at .claude-plugin/icon.png on its own.
+ICON = Path(__file__).with_name("icon.png")
 # Cursor finds mcp.json at the plugin root; Claude Code reads .mcp.json, so they don't clash.
 CURSOR_MCP_FILE = "mcp.json"
 
@@ -186,6 +188,7 @@ def main() -> int:
 
     write_json(out / ".claude-plugin" / "plugin.json", build_claude_plugin())
     write_json(out / ".claude-plugin" / "marketplace.json", build_marketplace())
+    shutil.copyfile(ICON, out / ".claude-plugin" / "icon.png")
     write_json(out / ".cursor-plugin" / "plugin.json", build_cursor_plugin())
     write_json(out / CURSOR_MCP_FILE, build_cursor_mcp())
 
