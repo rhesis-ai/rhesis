@@ -1006,7 +1006,8 @@ class ArchitectAgent(BaseAgent):
         args = tool_call.arguments or {}
         name = args.get("name")
         if not name and args.get("test_set_id"):
-            name = self._test_set_names_by_id.get(str(args["test_set_id"]))
+            set_id = str(args["test_set_id"])
+            name = self._test_set_names_by_id.get(set_id) or self._id_to_name.get(set_id)
             category = PlanCategory.TEST_SET if name else category
         if category and category != PlanCategory.MAPPING and isinstance(name, str) and name:
             return (str(category), name.strip().lower())
@@ -1182,8 +1183,9 @@ class ArchitectAgent(BaseAgent):
             return None
         if tool_call.tool_name == "create_metric":
             return plan_check.check_metric_shape(plan, tool_call.arguments)
-        # add_tests_bulk names only the id of the set it fills.
-        name = self._test_set_names_by_id.get(str(tool_call.arguments.get("test_set_id")))
+        # add_tests_bulk names only the set's id; an earlier session's set by a list/get result.
+        set_id = str(tool_call.arguments.get("test_set_id"))
+        name = self._test_set_names_by_id.get(set_id) or self._id_to_name.get(set_id)
         return plan_check.check_test_set_shape(plan, tool_call.tool_name, tool_call.arguments, name)
 
     def _check_already_completed(self, tool_call: ToolCall) -> Optional[str]:
