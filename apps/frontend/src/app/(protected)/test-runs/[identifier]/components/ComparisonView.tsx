@@ -1017,7 +1017,11 @@ export default function ComparisonView({
                       >
                         <Typography
                           variant="body2"
-                          sx={{ fontWeight: 700, color: '#000', flexShrink: 0 }}
+                          sx={{
+                            fontWeight: 700,
+                            color: 'text.primary',
+                            flexShrink: 0,
+                          }}
                         >
                           {contentLabel}:
                         </Typography>
@@ -1063,7 +1067,7 @@ export default function ComparisonView({
                           >
                             <Typography
                               variant="body2"
-                              sx={{ fontWeight: 700, color: '#000' }}
+                              sx={{ fontWeight: 700, color: 'text.primary' }}
                             >
                               Baseline
                             </Typography>
@@ -1143,7 +1147,7 @@ export default function ComparisonView({
                           >
                             <Typography
                               variant="body2"
-                              sx={{ fontWeight: 700, color: '#000' }}
+                              sx={{ fontWeight: 700, color: 'text.primary' }}
                             >
                               Current
                             </Typography>
