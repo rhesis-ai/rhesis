@@ -30,33 +30,6 @@ class DevSessionProblem(Exception):
         return HTTPException(status_code=self.status_code, detail=self.detail())
 
 
-def session_not_found() -> DevSessionProblem:
-    return DevSessionProblem(
-        404,
-        DevSessionError.SESSION_NOT_FOUND,
-        "No group of work with this id in a project you belong to.",
-        "Run `rhesis init --show` in the agent's repository, then call again.",
-    )
-
-
-def session_project_mismatch() -> DevSessionProblem:
-    return DevSessionProblem(
-        403,
-        DevSessionError.SESSION_PROJECT_MISMATCH,
-        "This work belongs to a different project than the one this call names.",
-        "Drop the X-Project-Id header or the project setting.",
-    )
-
-
-def not_session_owner() -> DevSessionProblem:
-    return DevSessionProblem(
-        403,
-        DevSessionError.NOT_SESSION_OWNER,
-        "This work belongs to someone else, so you can't add to it.",
-        "Run `rhesis init --show` in your own checkout, then call again.",
-    )
-
-
 def session_ended(status: str) -> DevSessionProblem:
     return DevSessionProblem(
         409,

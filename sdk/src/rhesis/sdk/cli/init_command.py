@@ -1,7 +1,7 @@
 """`rhesis init`: choose cloud or local for this repo and remember the project.
 
-When signed in it also tells Rhesis about this checkout and branch, so the work done here is
-grouped, and prints the project and environment it goes to."""
+It also prints the branch this checkout's work is grouped by and the environment its agent
+registers in."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         {**settings.to_dict(), "work": work},
         f"Saved to {path}",
         f"Instance: {settings.instance.value} ({settings.api_url})",
-        f"Project: {settings.project_id}" if settings.project_id and not work else None,
+        f"Project: {settings.project_id}" if settings.project_id else None,
         *work_lines(work),
         "No --url given, so this is the default address. If the instance runs elsewhere, run "
         "`rhesis init --local --url <its API URL>`."

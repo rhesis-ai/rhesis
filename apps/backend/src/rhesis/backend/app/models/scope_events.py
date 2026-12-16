@@ -330,8 +330,8 @@ def _tenant_options(organization_id, project_id) -> tuple:
 
 
 def record_dev_session_items(session, flush_context):
-    """What a request made under a dev session (X-Rhesis-Session) becomes the session's
-    items."""
+    """What a request made in a group of work (the CLI's checkout headers) becomes the
+    group's items."""
     if _kill_switch_active() or not session.info.get(DEV_SESSION_INFO_KEY):
         return
     from rhesis.backend.app.services.dev_session.capture import record_new_rows

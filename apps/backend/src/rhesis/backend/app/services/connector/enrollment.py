@@ -89,7 +89,7 @@ async def claim(raw_code: str) -> dict:
         raise EnrollmentError(
             "enrollment_invalid",
             "This code is unknown, used or expired.",
-            "Ask your coding agent for a new code (connect_agent), then run rhesis connect again.",
+            "Run rhesis connect again: it gets a new code.",
         )
     return payload
 

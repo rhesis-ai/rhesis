@@ -367,7 +367,7 @@ def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
             404,
             DevRunError.RUN_NOT_FOUND,
             "No test run with this id in a project you can read.",
-            "Pass the test_run_id run_agent returned, with the same session_id.",
+            "Pass the run id `rhesis run` printed.",
         )
     return db_test_run
 

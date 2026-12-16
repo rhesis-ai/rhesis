@@ -11,7 +11,6 @@ import json
 import os
 import sys
 import threading
-from pathlib import Path
 from typing import Any, Callable, Iterable, TextIO
 
 import requests
@@ -19,7 +18,6 @@ import requests
 from rhesis.sdk import credentials
 from rhesis.sdk.cli.common import LOCAL_FIRST
 from rhesis.sdk.repo_settings import CLOUD_API_URL, RepoSettings, normalize_url, resolve
-from rhesis.sdk.work_context import work_headers
 
 CONNECT_TIMEOUT_S = 10
 READ_TIMEOUT_S = 600
@@ -225,8 +223,6 @@ class McpProxy:
         self, settings: RepoSettings, auth: credentials.Auth, message: Any
     ) -> requests.Response | None:
         headers = {
-            # Which checkout and branch the tools act for, so Rhesis groups the work.
-            **work_headers(Path(settings.repo_root)),
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             **auth.header,

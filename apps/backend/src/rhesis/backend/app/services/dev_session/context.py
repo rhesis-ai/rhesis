@@ -1,20 +1,15 @@
 """Which group of work a call belongs to, without the caller naming one.
 
-The rhesis CLI and the `rhesis mcp` proxy send the checkout, git branch and remote on every
-call (``WORK_HEADERS``). From them Rhesis finds the project (by remote, then name, else it
-makes one) and, on a write, opens or joins the caller's group for that checkout and branch.
-A call with no context (the hosted MCP server, used by the Claude Code plugin) joins the
-caller's current group: the one their last call with context touched.
+The rhesis CLI sends the checkout, git branch and remote on every call (``WORK_HEADERS``).
+From them Rhesis finds the project (by remote, then name, else it makes one) and, on a write,
+opens or joins the caller's group for that checkout and branch.
 """
 
 from __future__ import annotations
 
-import json
-import uuid
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
-import anyio
 from fastapi import HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -22,7 +17,6 @@ from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.constants import (
-    CURRENT_WORK_HOURS,
     WORK_BRANCH_HEADER,
     WORK_CHECKOUT_HEADER,
     WORK_REMOTE_HEADER,
@@ -57,7 +51,6 @@ STATE_GROUP = "dev_session_id"
 
 _BRANCH_LENGTH = 200
 _NAME_LENGTH = 200
-_CURRENT_KEY = "dev:current:"
 _WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 #: The MCP endpoint's own requests carry the headers only to forward them to the tools.
 _MCP_PATH = "/mcp"
@@ -153,46 +146,10 @@ def _project_for(
 # --- The group ---------------------------------------------------------------------------
 
 
-def _remember_current(user_id: str, group: DevSession) -> None:
-    """Point the caller's context-free calls (the hosted MCP server) at this group."""
-    from rhesis.backend.app.services.connector.redis_client import redis_manager
-
-    async def _set() -> None:
-        if not redis_manager.is_available:
-            return
-        value = json.dumps({"id": str(group.id), "project_id": str(group.project_id)})
-        await redis_manager.client.set(
-            f"{_CURRENT_KEY}{user_id}", value, ex=CURRENT_WORK_HOURS * 3600
-        )
-
-    try:
-        anyio.from_thread.run(_set)
-    except Exception:  # Not in a worker thread, or Redis is down: the fallback just misses.
-        pass
-
-
-async def current_group_id(user_id: str) -> Optional[str]:
-    """The group the caller's last call with context touched, if within the window."""
-    from rhesis.backend.app.services.connector.redis_client import redis_manager
-
-    if not redis_manager.is_available:
-        return None
-    try:
-        raw = await redis_manager.client.get(f"{_CURRENT_KEY}{user_id}")
-    except Exception:
-        return None
-    if not raw:
-        return None
-    try:
-        return str(uuid.UUID(json.loads(raw)["id"]))
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
 def join_group(
     db: Session, user: User, project: Project, context: RepoContext, title: Optional[str] = None
 ) -> DevSession:
-    """Open or join the caller's group for this checkout and branch, and make it current."""
+    """Open or join the caller's group for this checkout and branch."""
     org_id, user_id = str(user.organization_id), str(user.id)
     repo = {**repo_record(context.name, context.remote_url), CHECKOUT_ID_KEY: context.checkout_id}
     with temporary_project_scope(db, org_id, user_id, str(project.id)):
@@ -200,7 +157,6 @@ def join_group(
             db, user_id=user_id, project=project, repo=repo, branch=context.branch, title=title
         )
         db.commit()
-    _remember_current(user_id, group)
     return group
 
 

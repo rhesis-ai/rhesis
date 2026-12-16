@@ -11,7 +11,16 @@ from rhesis.backend.app.services.connector.manager import (
     _register_scope,
 )
 from rhesis.backend.app.services.dev_run import start as start_module
-from tests.backend.dev_session.conftest import WORK, begin, scoped, sdk_endpoint, unique
+from rhesis.backend.app.services.dev_session.repo import session_environment
+from tests.backend.dev_session.conftest import (
+    WORK,
+    begin,
+    group_of,
+    project_of,
+    scoped,
+    sdk_endpoint,
+    unique,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
 
@@ -20,7 +29,8 @@ ENV = f"local-{CHECKOUT}"
 
 
 def _begin(client, checkout_id=CHECKOUT):
-    return begin(client, unique("support-agent"), checkout_id=checkout_id)
+    name = unique("support-agent")
+    return name, begin(client, name, checkout_id=checkout_id)
 
 
 @pytest.fixture
@@ -42,14 +52,22 @@ class TestContext:
     def test_the_context_names_the_checkout_environment(self, session):
         assert session["environment"] == ENV
 
-    def test_work_without_a_checkout_stays_local(self, authenticated_client, org_scope, readiness):
-        response = _begin(authenticated_client, checkout_id=None)
-        assert response.json()["environment"] == "local"
-
-    def test_a_malformed_checkout_id_is_ignored(self, authenticated_client, org_scope, readiness):
-        response = _begin(authenticated_client, checkout_id="Not An Id!")
+    @pytest.mark.parametrize("sent", [None, "Not An Id!"], ids=["none", "malformed"])
+    def test_work_without_a_valid_checkout_stays_local(
+        self,
+        authenticated_client,
+        org_scope,
+        readiness,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+        sent,
+    ):
+        name, response = _begin(authenticated_client, checkout_id=sent)
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["environment"] == "local"
+        project_id = project_of(test_db, name)
+        group = group_of(test_db, test_organization.id, authenticated_user_id, project_id)
+        assert session_environment(group) == "local"
 
 
 class TestRun:
@@ -88,7 +106,7 @@ class TestRun:
         assert f"environment {ENV}" in detail["message"]
         # Says where the function is, so an agent can fix its environment.
         assert "It is registered in local, local-ffff0000" in detail["message"]
-        assert f"RHESIS_ENVIRONMENT={ENV}" in detail["fix"]
+        assert f"registers it in {ENV}" in detail["fix"]
 
 
 class TestCheck:
@@ -123,7 +141,7 @@ class TestCheck:
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
         assert seen == [ENV] and body["environment"] == ENV
-        assert f"RHESIS_ENVIRONMENT={ENV}" in body["problems"][0]["fix"]
+        assert "rhesis serve" in body["problems"][0]["fix"]
 
     def test_an_unknown_environment_is_refused(self, authenticated_client, session):
         response = authenticated_client.get(

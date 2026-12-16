@@ -73,14 +73,13 @@ def test_forwards_json_with_headers(api, api_key, repo):
     assert all(c.headers["mcp-protocol-version"] == "2025-03-26" for c in calls[1:])
 
 
-def test_every_message_names_this_checkout_and_branch(api, api_key, repo):
+def test_no_message_names_a_checkout(api, api_key, repo):
+    """The development cycle is the rhesis CLI; MCP is for platform work, so the proxy
+    groups nothing."""
     echo_server(api)
     run_proxy(INIT, CALL, CALL)
     calls = api.calls("POST", "/mcp/")
-    checkouts = {c.headers.get("x-rhesis-checkout") for c in calls}
-    # Made once and kept: every call names the same checkout, and none carries a session.
-    assert len(checkouts) == 1 and len(next(iter(checkouts))) == 8
-    assert all(c.headers.get("x-rhesis-branch") for c in calls)
+    assert not any(c.headers.get("x-rhesis-checkout") for c in calls)
     assert all("session_id" not in json.dumps(c.json) for c in calls)
 
 

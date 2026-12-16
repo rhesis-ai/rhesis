@@ -1,5 +1,5 @@
-"""Every call says which checkout and branch it is from; `rhesis discard`; and init and login
-telling Rhesis about this checkout's work."""
+"""Every call says which checkout and branch it is from; `rhesis discard`; and init showing
+this checkout's branch and environment without calling Rhesis."""
 
 import json
 
@@ -7,18 +7,6 @@ from rhesis.sdk.cli import main
 from rhesis.sdk.repo_settings import resolve
 from rhesis.sdk.work_context import strip_credentials
 from tests.sdk.cli.conftest import Reply, git
-
-WORK = {
-    "project": {"id": "p-1", "name": "support-agent", "created": True},
-    "branch": "fix/refunds",
-    "title": "fix/refunds",
-    "environment": "local-ab12cd34",
-    "instance": {
-        "kind": "local",
-        "model_ready": False,
-        "problems": [{"code": "no_model", "message": "No model.", "fix": "Run link-cloud."}],
-    },
-}
 
 
 def _headers(request) -> dict[str, str]:
@@ -71,29 +59,32 @@ def test_discard(api, api_key, capsys):
     assert "2 Requirement, 1 TestSet" in out and "recycle bin" in out
 
 
-def test_init_show_includes_this_checkouts_work(api, api_key, capsys):
-    api.route("POST", "/dev_sessions/current", Reply(200, WORK))
+def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):
+    git(repo, "checkout", "-q", "-b", "fix/refunds")
+    api.route("GET", "/test_runs/r-1/summary", Reply(200, {"run": {"status": "completed"}}))
+    main(["summary", "r-1"])  # the first call names the checkout, so it has an id
+    capsys.readouterr()
 
     assert main(["init", "--show"]) == 0
 
     shown = json.loads(capsys.readouterr().out)
-    assert shown["work"] == WORK
-    assert "session_id" not in shown
-
-
-def test_init_show_without_sign_in_still_answers(api, capsys):
-    assert main(["init", "--show"]) == 0
-
-    assert json.loads(capsys.readouterr().out)["work"] is None
+    assert shown["work"] == {
+        "branch": "fix/refunds",
+        "environment": f"local-{resolve().checkout_id}",
+    }
     assert api.calls("POST", "/dev_sessions/current") == []
 
 
-def test_init_names_the_project_and_environment(api, api_key, capsys):
-    api.route("POST", "/dev_sessions/current", Reply(200, WORK))
+def test_init_show_makes_no_checkout_id(api, repo, capsys):
+    assert main(["init", "--show"]) == 0
+
+    assert json.loads(capsys.readouterr().out)["work"]["environment"] is None
+    assert resolve().checkout_id is None
+
+
+def test_init_names_the_branch(api, repo, capsys):
+    git(repo, "checkout", "-q", "-b", "fix/refunds")
 
     assert main(["init", "--local", "--url", api.url]) == 0
 
-    out = capsys.readouterr().out
-    assert "Project: support-agent (new)" in out
-    assert "registers as local-ab12cd34" in out
-    assert "Fix: Run link-cloud." in out
+    assert "Branch: fix/refunds" in capsys.readouterr().out

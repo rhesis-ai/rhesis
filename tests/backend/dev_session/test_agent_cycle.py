@@ -173,7 +173,8 @@ class TestRunAgent:
                 )
             }
         assert stored.git_sha == CODE["git_sha"] and stored.dirty is True
-        assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "used")} <= roles
+        # The test set was made in this branch's work, so it stays a created item.
+        assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "created")} <= roles
 
     def test_a_title_names_the_branchs_work(
         self,
@@ -329,7 +330,7 @@ class TestCheckAgent:
         assert body["state"] == "not_connected"
         assert body["code"] is None and body["probes"] == []
         assert [p["code"] for p in body["problems"]] == [CheckProblem.NO_CONNECTION.value]
-        assert "RHESIS_ENVIRONMENT=local" in body["problems"][0]["fix"]
+        assert "rhesis serve" in body["problems"][0]["fix"]
 
     def test_connected_reports_functions_and_code(
         self, authenticated_client, session, agent, monkeypatch

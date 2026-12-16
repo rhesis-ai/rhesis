@@ -102,69 +102,14 @@ See `references/exploration-strategies.md` for strategy details.
 
 ---
 
-## Building or changing an agent from its code
+## Reading runs: summary, failures, compact traces, comparison
 
-Rhesis groups this work by the repository's checkout and git branch on its own: there is
-nothing to start, name or pass along. The `rhesis` CLI and `rhesis mcp` say which checkout and
-branch each call comes from. The plugin's MCP server acts for the checkout where `rhesis init
---show` or `rhesis login` ran last, so run `rhesis init --show` in the repository first. The
-project is found from the repository (its git remote, then its name), or made and named after
-it. What you create is grouped with the branch's work, so the developer can discard it in one
-step.
-
-### `discard_work`
-Move what you created on this checkout and branch (tests, test sets, metrics, requirements,
-targets, runs, tags) to the recycle bin, and leave what you only used. The next call on the
-branch starts afresh. Only when the developer asks to discard or clean up. CLI: `rhesis discard`.
-
-**Returns:** `branch`, `deleted` (counts by type).
-
----
-
-### `connect_agent`
-Get a one-use code that connects the developer's agent to the repository's project. Run the
-returned `command` (`rhesis connect --code ...`) in the agent's folder. It writes
-`RHESIS_API_KEY`, `RHESIS_BASE_URL` and `RHESIS_PROJECT_ID` into the agent's `.env`, or into
-`.env.rhesis` when `.env` is not git-ignored, so the key never passes through you. The code works
-once, for 10 minutes.
-
-**Key parameters:** `runtime` (`"python"`, the default, or `"other"` for an agent in another
-language).
-
-**Returns:** `code`, `expires_in_s`, `command`, `env` (the variable names written). With
-`runtime: "other"` also `otlp` (the exporter settings the command writes) and `bridge` (`file`,
-`code`, `run`: a small Python file that lets Rhesis call the agent's local HTTP server).
-
-### `check_agent`
-Check that the developer's agent is connected before running it. Do what each problem's `fix`
-says, then check again. Run nothing until `state` is `"connected"` and `instance.model_ready` is
-true. CLI: `rhesis check`.
-
-**Key parameters:** `function`, `environment` (default `"local"`).
-
-**Returns:** `state`, `instance`, `project`, `functions` (`name`, `endpoint_id`, `connected`),
-`probes` (`name`, `partitioned`), `traces` (`arriving`, `last_seen_s`, `source`), `code` (`sha`, `dirty`, `on_main`),
-`problems` (`code`, `message`, `fix`).
-
-### `run_agent`
-Run a test set on the developer's local agent as it is on disk. Call it with `dry_run: true`
-first and tell the developer the cost and time. Each test plays `repeats` times inside one run.
-Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
-
-**Key parameters:** `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
-10, default 3), `dry_run`, `max_cost_usd`, `title` (names the branch's work; default the branch),
-`metrics`, `tests_tagged`, `probes` (default every
-probe the agent registered, `[]` for none; a probe that is not partitioned runs the tests one at a
-time).
-
-**Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
-`probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url` (the run's
-page). Errors `over_budget` (above your `max_cost_usd`),
-`not_connected`, `function_not_found`, `probe_not_found`.
+These read any test run. Building or changing an agent from its code (connect, check, run,
+discard) is the `rhesis` CLI, not MCP tools: see `dev-cycle.md`.
 
 ### `get_run_summary`
-A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is no longer
-`"queued"` or `"progress"`. CLI: `rhesis summary`.
+A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"` or
+`"progress"`. CLI: `rhesis summary` (`rhesis run` prints it on its own).
 
 **Key parameters:** `test_run_id`.
 
@@ -204,8 +149,8 @@ Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
 Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
 metric over per-test pass rates, Holm's correction across metrics. CLI: `rhesis compare`.
 
-**Key parameters:** `test_run_id`, `baseline` (`auto`, `merged`, `previous` or a run id),
-`metric_ids`.
+**Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other
+code, or a run id), `metric_ids`.
 
 **Returns:** `comparison_id`, `run`, `baseline` (with `kind`), `verdict` (`better`, `worse`,
 `not_distinguishable`, `too_few_tests`), `method`, `runs_needed`, `tests_matched`, `metrics`

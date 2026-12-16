@@ -12,7 +12,7 @@ from rhesis.backend.app.models.code_version import CodeVersion
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.version_info import VERSION_INFO_KEY, VERSION_INFO_SOURCE_KEY
 
-#: ``test_configuration.attributes`` key ``run_agent`` sets.
+#: ``test_configuration.attributes`` key ``rhesis run`` sets.
 DEV_RUN_KEY = "dev_run"
 SOURCE_SDK = "sdk"
 

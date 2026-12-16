@@ -1,7 +1,7 @@
 """Dev sessions (groups of work) and their items."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import select, update
@@ -48,24 +48,8 @@ def find_active_group(
     ).first()
 
 
-def latest_active_group(db: Session, user_id: str, hours: int) -> Optional[DevSession]:
-    """The caller's group touched most recently, within *hours*, in any project the session
-    can see (callers run it unscoped to a project)."""
-    since = _now() - timedelta(hours=hours)
-    return db.scalars(
-        select(DevSession)
-        .where(
-            DevSession.user_id == user_id,
-            DevSession.status == DevSessionStatus.ACTIVE.value,
-            DevSession.updated_at >= since,
-            DevSession.deleted_at.is_(None),
-        )
-        .order_by(DevSession.updated_at.desc())
-    ).first()
-
-
 def touch(db: Session, session_id: uuid.UUID) -> None:
-    """Mark the group as the caller's current one. A plain UPDATE, so no activity entry."""
+    """Mark the group as used now. A plain UPDATE, so no activity entry."""
     db.execute(update(DevSession).where(DevSession.id == session_id).values(updated_at=_now()))
 
 

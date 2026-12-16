@@ -1,4 +1,4 @@
-"""``check_agent``: is the developer's agent connected, and if not, the exact fix (contract 6.2)."""
+"""`rhesis check`: is the developer's agent connected, and if not, the fix (contract 6.2)."""
 
 from __future__ import annotations
 
@@ -78,8 +78,8 @@ def _connection_problems(
                 CheckProblem.TRACES_WITHOUT_FUNCTION,
                 "OpenTelemetry spans arrive, but no bridge process is connected, so Rhesis "
                 "cannot call the agent.",
-                f"Write {BRIDGE_FILE} from connect_agent(runtime=other) and start it next to "
-                "the agent, then call check_agent again.",
+                f"Write {BRIDGE_FILE} (`rhesis connect --otlp` prints it) and start it next to "
+                "the agent, then run `rhesis check` again.",
             )
         )
     elif not connected:
@@ -88,10 +88,9 @@ def _connection_problems(
                 CheckProblem.NO_CONNECTION,
                 f"No SDK process is connected to project {project.name} in environment "
                 f"{environment}.",
-                "Start the agent with RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID set "
-                f"(rhesis connect wrote them to .env) and RHESIS_ENVIRONMENT={environment}, then "
-                "call check_agent again. An agent started from another checkout of this repo "
-                "registers under that checkout's environment, not this one.",
+                "Start the agent with `rhesis serve <module:function>` in this checkout, then "
+                "run `rhesis check` again. An agent started from another checkout of this repo "
+                f"registers under that checkout's environment, not {environment}.",
             )
         )
     for row in functions:

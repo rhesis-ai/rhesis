@@ -26,7 +26,7 @@ from starlette.types import Receive, Scope, Send
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import get_secret_key
 from rhesis.backend.app.auth.user_utils import get_authenticated_user_with_context
-from rhesis.backend.app.constants import DEV_SESSION_HEADER, WORK_HEADERS
+from rhesis.backend.app.constants import WORK_HEADERS
 from rhesis.backend.app.dependencies import get_project_context
 from rhesis.backend.app.mcp_server.tools import (
     annotate_write_count,
@@ -42,7 +42,6 @@ from rhesis.backend.app.mcp_server.tools import (
 )
 from rhesis.backend.app.mcp_server.validation import input_problem
 from rhesis.backend.app.provenance import Channel, in_process_headers
-from rhesis.backend.app.services.dev_session.context import current_group_id
 from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
 
 logger = logging.getLogger(__name__)
@@ -126,15 +125,10 @@ def _forwarded_project_id(request: Request) -> str:
     )
 
 
-async def _work_headers(request: Request, project_value: str) -> Dict[str, str]:
-    """Which work the call belongs to: the checkout context `rhesis mcp` sent, else the
-    caller's current group (the hosted server has no checkout of its own to read)."""
-    sent = {name: request.headers[name] for name in WORK_HEADERS if request.headers.get(name)}
-    if sent or project_value:
-        return sent
-    user = getattr(request.state, "user", None)
-    group_id = await current_group_id(str(user.id)) if user is not None else None
-    return {DEV_SESSION_HEADER: group_id} if group_id else {}
+def _work_headers(request: Request) -> Dict[str, str]:
+    """The checkout context `rhesis tool` sent, so what the call creates joins that checkout
+    and branch's work."""
+    return {name: request.headers[name] for name in WORK_HEADERS if request.headers.get(name)}
 
 
 def _visible_tool_names(request: Request, operation_map: Dict[str, dict]) -> FrozenSet[str]:
@@ -223,7 +217,7 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         if project_value:
             headers["X-Project-Id"] = project_value
         headers.update(in_process_headers(Channel.MCP, request))
-        headers.update(await _work_headers(request, project_value))
+        headers.update(_work_headers(request))
 
         path = take_path(arguments, op)
         query = take_query(arguments, op)

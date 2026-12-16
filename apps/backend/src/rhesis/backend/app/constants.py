@@ -152,13 +152,10 @@ REPORT_TAG = "reports"
 DEV_SESSION_ROUTE_PREFIX = "/dev_sessions"
 DEV_SESSION_RESOURCE_NAME = "dev_session"
 DEV_SESSION_TAG = "dev_sessions"
-#: Names the group of work a call belongs to. Internal: the MCP server sets it when a call
-#: carries no checkout context of its own.
-DEV_SESSION_HEADER = "X-Rhesis-Session"
 #: ``db.info`` key naming the group a request's new rows are recorded under.
 DEV_SESSION_INFO_KEY = "_dev_session"
-#: Where a call comes from. The rhesis CLI and the `rhesis mcp` proxy send them on every call,
-#: so work is grouped by checkout and git branch without the agent naming anything.
+#: Where a call comes from. The rhesis CLI sends them on every call, so work is grouped by
+#: checkout and git branch without the agent naming anything.
 WORK_CHECKOUT_HEADER = "X-Rhesis-Checkout"
 WORK_BRANCH_HEADER = "X-Rhesis-Branch"
 WORK_REMOTE_HEADER = "X-Rhesis-Remote"
@@ -169,8 +166,6 @@ WORK_HEADERS = (
     WORK_REMOTE_HEADER,
     WORK_REPO_NAME_HEADER,
 )
-#: A call with no checkout context joins the caller's group touched within this many hours.
-CURRENT_WORK_HOURS = 24
 
 
 class DevSessionStatus(str, Enum):
@@ -201,7 +196,7 @@ class CheckProblem(str, Enum):
 
 
 class CheckState(str, Enum):
-    """``check_agent``'s overall answer."""
+    """`rhesis check`'s overall answer."""
 
     CONNECTED = "connected"
     PARTLY_CONNECTED = "partly_connected"
@@ -228,7 +223,7 @@ class RunWarning(str, Enum):
 
 
 class DevRunError(str, Enum):
-    """``detail.code`` of the errors ``run_agent`` and ``check_agent`` return."""
+    """``detail.code`` of the errors `rhesis run` and `rhesis check` return."""
 
     OVER_BUDGET = "over_budget"
     FUNCTION_NOT_FOUND = "function_not_found"
@@ -298,10 +293,7 @@ class DevSessionError(str, Enum):
 
     AMBIGUOUS_PROJECT = "ambiguous_project"
     PROJECT_NOT_ACCESSIBLE = "project_not_accessible"
-    SESSION_NOT_FOUND = "session_not_found"
     SESSION_ENDED = "session_ended"
-    SESSION_PROJECT_MISMATCH = "session_project_mismatch"
-    NOT_SESSION_OWNER = "not_session_owner"
     #: The call says nothing about which checkout and branch it is for.
     NO_WORK_CONTEXT = "no_work_context"
 

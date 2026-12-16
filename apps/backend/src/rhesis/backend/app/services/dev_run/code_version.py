@@ -1,7 +1,7 @@
 """The code a local run ran on: what the SDK reported, stored once per fingerprint.
 
 The SDK sends its git state (``sdk/src/rhesis/sdk/code_state.py``) when it registers and
-with every test result. Register-time state is kept in Redis for ``check_agent`` and the
+with every test result. Register-time state is kept in Redis for `rhesis check` and the
 run's start; each test's state is tallied per run so completion can tell whether the code
 changed while the run went.
 """

@@ -1743,8 +1743,8 @@ class TestSavedTargetTools:
 
 @pytest.mark.unit
 class TestWorkTools:
-    """Work is grouped by checkout and branch on the server: no tool takes a session, and one
-    tool discards this branch's work."""
+    """Work is grouped by checkout and branch on the server, and the development cycle runs on
+    the rhesis CLI: no tool takes a session or connects, checks, runs or discards."""
 
     def _built(self):
         from rhesis.backend.app.main import app
@@ -1762,20 +1762,17 @@ class TestWorkTools:
         tools, _ = self._built()
         assert not {"start_session", "get_session", "update_session", "log_session"} & set(tools)
 
-    def test_discard_work_resolves_and_asks_first(self):
-        tools, operations = self._built()
-        assert "discard_work" in tools
-        assert operations["discard_work"]["path"] == "/dev_sessions/discard"
-        cfg = {tc["name"]: tc for tc in load_tool_configs()}["discard_work"]
-        assert cfg["requires_confirmation"] is True
+    def test_the_development_cycle_is_the_cli(self):
+        tools, _ = self._built()
+        assert not {"connect_agent", "check_agent", "run_agent", "discard_work"} & set(tools)
 
 
 @pytest.mark.unit
 class TestWorkHeaderDispatch:
-    """handle_call_tool forwards the checkout context `rhesis mcp` sent; with none, it names
-    the caller's current group, so the hosted server's calls join the right work."""
+    """handle_call_tool forwards the checkout context `rhesis tool` sent, so what it creates
+    joins that checkout and branch's work; with none, nothing is added."""
 
-    def _call(self, monkeypatch, headers=(), current=None):
+    def _call(self, monkeypatch, headers=()):
         import asyncio
         from types import SimpleNamespace
 
@@ -1790,14 +1787,10 @@ class TestWorkHeaderDispatch:
 
         @app.get("/test_sets/")
         def list_sets(request: Request):
-            names = ("x-rhesis-session", "x-rhesis-checkout", "x-rhesis-branch")
+            names = ("x-rhesis-checkout", "x-rhesis-branch")
             return [{name: request.headers.get(name) for name in names}]
 
-        async def current_group_id(user_id):
-            return current
-
         monkeypatch.setattr(mcp_server, "_visible_tool_names", lambda request, ops: frozenset(ops))
-        monkeypatch.setattr(mcp_server, "current_group_id", current_group_id)
         handler = mcp_server._create_mcp_server(app).request_handlers[mcp_types.CallToolRequest]
         call = mcp_types.CallToolRequest(
             method="tools/call",
@@ -1821,25 +1814,16 @@ class TestWorkHeaderDispatch:
 
     def test_the_checkout_context_is_forwarded(self, monkeypatch):
         sent = [("X-Rhesis-Checkout", "ab12cd34"), ("X-Rhesis-Branch", "fix/refunds")]
-        body = self._call(monkeypatch, sent, current="g-1")
-        assert body[0] == {
-            "x-rhesis-session": None,
-            "x-rhesis-checkout": "ab12cd34",
-            "x-rhesis-branch": "fix/refunds",
-        }
+        body = self._call(monkeypatch, sent)
+        assert body[0] == {"x-rhesis-checkout": "ab12cd34", "x-rhesis-branch": "fix/refunds"}
 
-    def test_without_context_the_current_group_is_named(self, monkeypatch):
-        body = self._call(monkeypatch, current="g-1")
-        assert body[0]["x-rhesis-session"] == "g-1"
-
-    def test_a_project_header_keeps_its_own_scope(self, monkeypatch):
-        body = self._call(monkeypatch, [("X-Project-Id", "p-1")], current="g-1")
-        assert body[0]["x-rhesis-session"] is None
+    def test_without_context_nothing_is_added(self, monkeypatch):
+        body = self._call(monkeypatch)
+        assert body[0] == {"x-rhesis-checkout": None, "x-rhesis-branch": None}
 
 
-class TestAgentCycleTools:
-    """connect_agent, check_agent, run_agent, get_run_summary and the evidence and compare
-    tools (contract 6, 7, 9 and 10)."""
+class TestRunReadingTools:
+    """get_run_summary and the evidence and compare tools (contract 9 and 10)."""
 
     def _built(self):
         from rhesis.backend.app.main import app
@@ -1851,8 +1835,6 @@ class TestAgentCycleTools:
     @pytest.mark.parametrize(
         "name,method,path",
         [
-            ("check_agent", "GET", "/connector/check"),
-            ("run_agent", "POST", "/dev_sessions/runs"),
             ("get_run_summary", "GET", "/test_runs/{test_run_id}/summary"),
             ("list_failure_groups", "GET", "/test_runs/{test_run_id}/failure_groups"),
             ("get_trace_compact", "GET", "/telemetry/traces/{trace_id}/compact"),
@@ -1864,18 +1846,6 @@ class TestAgentCycleTools:
         assert name in tools
         assert operations[name]["method"] == method
         assert operations[name]["path"] == path
-
-    def test_connect_agent_takes_the_runtime(self):
-        tools, _ = self._built()
-        assert "runtime" in tools["connect_agent"].inputSchema["properties"]
-
-    def test_run_agent_exposes_dry_run_and_repeats(self):
-        tools, _ = self._built()
-        props = tools["run_agent"].inputSchema["properties"]
-        assert {"dry_run", "repeats", "function", "test_set_id", "max_cost_usd", "title"} <= set(
-            props
-        )
-        assert set(tools["run_agent"].inputSchema["required"]) == {"test_set_id"}
 
     def test_failure_groups_page_by_ten(self):
         _, operations = self._built()

@@ -1,5 +1,5 @@
 """Work grouped by checkout and branch: the project from the repo, one group per checkout and
-branch, discard, and the hosted MCP fallback to the caller's current group."""
+branch, and discard."""
 
 import pytest
 from fastapi import status
@@ -13,6 +13,7 @@ from tests.backend.dev_session.conftest import (
     begin,
     group_of,
     make_project,
+    project_of,
     scoped,
     under_session,
     unique,
@@ -32,27 +33,21 @@ def _key(name: str) -> str:
 
 
 @pytest.fixture
-def begun(authenticated_client, org_scope, readiness):
-    """A checkout's first call in a new repository."""
+def begun(authenticated_client, org_scope, readiness, test_db):
+    """A checkout's first write in a new repository."""
     name = unique("support-agent")
     response = begin(authenticated_client, name, REMOTE.format(name=name), CHECKOUT)
     assert response.status_code == status.HTTP_200_OK, response.text
-    return {**response.json(), "name": name}
+    return {"project": {"id": project_of(test_db, name, CHECKOUT)}, "name": name}
 
 
 class TestProject:
     def test_makes_a_project_named_after_the_repo(
-        self, authenticated_client, test_db, authenticated_user_id, begun
+        self, test_db, test_organization, authenticated_user_id, begun
     ):
-        project = begun["project"]
-        assert project["created"] is True
-        assert begun["branch"] == begun["title"] == "main"
-        assert begun["environment"] == f"local-{CHECKOUT}"
-        assert begun["instance"] == {"kind": "local", "model_ready": True, "problems": []}
-
-        row = test_db.get(models.Project, project["id"])
-        assert row.name == project["name"] == begun["name"]
-        assert row.attributes["repo"]["key"] == _key(project["name"])
+        row = test_db.get(models.Project, begun["project"]["id"])
+        assert row.name == begun["name"]
+        assert row.attributes["repo"]["key"] == _key(begun["name"])
         assert "ghp_secret" not in str(row.attributes)
         with bypass_tenant_filter():
             member = (
@@ -61,6 +56,9 @@ class TestProject:
                 .first()
             )
         assert member is not None
+        group = group_of(test_db, test_organization.id, authenticated_user_id, row.id, CHECKOUT)
+        assert group.branch == group.title == "main"
+        assert group.repo["checkout_id"] == CHECKOUT
 
     def test_matches_the_project_by_key(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, org_scope
@@ -74,9 +72,9 @@ class TestProject:
             repo={"name": name, "key": _key(name), "remote_url": None},
         )
 
-        body = begin(authenticated_client, name, f"git@github.com:acme/{name}.git").json()
+        begin(authenticated_client, name, f"git@github.com:acme/{name}.git")
 
-        assert body["project"] == {"id": str(project.id), "name": project.name, "created": False}
+        assert project_of(test_db, name) == str(project.id)
 
     def test_matches_by_name_and_learns_the_key(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, org_scope
@@ -84,9 +82,9 @@ class TestProject:
         name = unique("Agent")
         project = make_project(test_db, test_organization.id, authenticated_user_id, name)
 
-        body = begin(authenticated_client, name.lower(), REMOTE.format(name=name)).json()
+        begin(authenticated_client, name.lower(), REMOTE.format(name=name))
 
-        assert body["project"]["id"] == str(project.id)
+        assert project_of(test_db, name) == str(project.id)
         test_db.refresh(project)
         assert project.attributes["repo"]["key"] == _key(name)
 
@@ -109,11 +107,10 @@ class TestProject:
     ):
         project = make_project(test_db, test_organization.id, authenticated_user_id, unique("p"))
 
-        body = begin(
-            authenticated_client, unique("repo"), headers={"X-Project-Id": str(project.id)}
-        ).json()
+        repo = unique("repo")
+        begin(authenticated_client, repo, headers={"X-Project-Id": str(project.id)})
 
-        assert body["project"] == {"id": str(project.id), "name": project.name, "created": False}
+        assert project_of(test_db, repo) == str(project.id)
 
     def test_a_matched_project_the_caller_cannot_open_is_reported(
         self, client, test_db, test_organization, authenticated_user_id
@@ -134,12 +131,12 @@ class TestProject:
         assert detail["project_id"] == str(project.id)
 
     def test_a_call_without_context_is_told_how_to_give_it(self, authenticated_client, org_scope):
-        response = authenticated_client.post(f"{WORK}current")
+        response = authenticated_client.post(f"{WORK}discard")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         detail = response.json()["detail"]
         assert detail["code"] == "no_work_context"
-        assert "rhesis init --show" in detail["fix"]
+        assert "git repository" in detail["fix"]
 
 
 class TestGrouping:
@@ -156,7 +153,7 @@ class TestGrouping:
             authenticated_client, begun["name"], REMOTE.format(name=begun["name"]), CHECKOUT
         )
 
-        assert again.json()["project"]["created"] is False
+        assert again.status_code == status.HTTP_200_OK, again.text
         assert self._group(test_db, test_organization, authenticated_user_id, begun).id == first.id
 
     @pytest.mark.parametrize(
@@ -176,17 +173,17 @@ class TestGrouping:
     ):
         first = self._group(test_db, test_organization, authenticated_user_id, begun)
 
-        other = begin(
+        begin(
             authenticated_client, begun["name"], REMOTE.format(name=begun["name"]), checkout, branch
-        ).json()
+        )
 
-        assert other["project"]["id"] == begun["project"]["id"]
-        assert other["branch"] == other["title"] == branch
-        assert other["environment"] == f"local-{checkout}"
+        assert project_of(test_db, begun["name"], checkout, branch) == begun["project"]["id"]
         group = self._group(
             test_db, test_organization, authenticated_user_id, begun, checkout, branch
         )
         assert group.id != first.id
+        assert group.branch == group.title == branch
+        assert group.repo["checkout_id"] == checkout
 
     def test_reads_do_not_open_a_group(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
@@ -231,7 +228,11 @@ class TestGrouping:
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json() == {"branch": "main", "deleted": {"Requirement": 1}}
+        # The first write's test set, and the requirement made here.
+        assert response.json() == {
+            "branch": "main",
+            "deleted": {"TestSet": 1, "Requirement": 1},
+        }
         with as_project(test_db, project_id):
             test_db.expire_all()
             assert test_db.get(models.Requirement, made_here.id).deleted_at is not None
@@ -254,48 +255,3 @@ class TestGrouping:
         with as_project(test_db, begun["project"]["id"]):
             old = test_db.get(models.DevSession, first_id)
             assert old.status == DevSessionStatus.DISCARDED.value
-
-
-class TestCurrentGroup:
-    def test_a_call_naming_the_group_acts_on_it(
-        self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
-    ):
-        """The hosted MCP server names the caller's current group on context-free calls."""
-        project_id = begun["project"]["id"]
-        group = group_of(test_db, test_organization.id, authenticated_user_id, project_id, CHECKOUT)
-        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-            with under_session(test_db, group.id):
-                test_db.add(models.Requirement(name=unique("r")))
-                test_db.flush()
-
-        discarded = authenticated_client.post(
-            f"{WORK}discard", headers={"X-Rhesis-Session": str(group.id)}
-        )
-
-        assert discarded.status_code == status.HTTP_200_OK, discarded.text
-        assert discarded.json()["deleted"] == {"Requirement": 1}
-
-    def test_another_member_cannot_name_your_group(
-        self, client, test_db, test_organization, authenticated_user_id, begun
-    ):
-        member = create_test_user(test_db, test_organization.id, f"{unique('m')}@rhesis-test.com")
-        test_db.add(
-            ProjectMembership(
-                project_id=begun["project"]["id"],
-                user_id=member.id,
-                organization_id=test_organization.id,
-            )
-        )
-        test_db.flush()
-        group = group_of(
-            test_db, test_organization.id, authenticated_user_id, begun["project"]["id"], CHECKOUT
-        )
-        token = create_test_api_token(test_db, member).token
-
-        with scoped(test_db, test_organization.id, member.id):
-            response = client.post(
-                f"{WORK}discard",
-                headers={"Authorization": f"Bearer {token}", "X-Rhesis-Session": str(group.id)},
-            )
-
-        assert response.status_code == status.HTTP_403_FORBIDDEN

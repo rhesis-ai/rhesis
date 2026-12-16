@@ -35,7 +35,7 @@ def scoped(test_db, organization_id, user_id, project_id=None):
 
 @contextmanager
 def under_session(test_db, session_id):
-    """Writes on test_db are recorded under the session, as with an X-Rhesis-Session call."""
+    """Writes on test_db are recorded under the group, as a call with checkout headers is."""
     test_db.info[DEV_SESSION_INFO_KEY] = str(session_id)
     try:
         yield
@@ -84,10 +84,65 @@ def work_headers(repo_name, remote_url=None, checkout_id=None, branch="main"):
     return headers
 
 
+def resolve_work_on_writes(client) -> None:
+    """The test client swaps get_tenant_db_session for the test's session, which skips the
+    project resolution that groups a write. Put it back in front, as production runs it."""
+    from fastapi import Depends, Request
+
+    from rhesis.backend.app.dependencies import get_project_context, get_tenant_db_session
+    from rhesis.backend.app.services.dev_session.scope import bind_dev_session
+
+    overrides = client.app.dependency_overrides
+    test_session = overrides.get(get_tenant_db_session)
+    if test_session is None or getattr(test_session, "resolves_work", False):
+        return
+
+    def with_work(
+        request: Request, _project=Depends(get_project_context), db=Depends(test_session)
+    ):
+        bind_dev_session(db, getattr(request.state, "dev_session_id", None))
+        try:
+            yield db
+        finally:
+            db.info.pop(DEV_SESSION_INFO_KEY, None)
+
+    with_work.resolves_work = True
+    overrides[get_tenant_db_session] = with_work
+
+
 def begin(client, repo_name, remote_url=None, checkout_id=None, branch="main", headers=None):
-    """``rhesis init --show`` from a checkout: the work context, its group opened."""
+    """A checkout's first write from the rhesis CLI: it finds or makes the project and opens
+    the group for this checkout and branch. It creates one empty test set."""
+    resolve_work_on_writes(client)
     sent = {**work_headers(repo_name, remote_url, checkout_id, branch), **(headers or {})}
-    return client.post(f"{WORK}current", headers=sent)
+    body = {"name": unique("first"), "test_set_type": "Single-Turn", "tests": []}
+    return client.post("/test_sets/bulk", json=body, headers=sent)
+
+
+def project_of(test_db, repo_name, checkout_id=None, branch="main") -> str:
+    """The project of the group a ``begin`` call opened for this repository, checkout and
+    branch. A group is visible only inside its project, so each project is tried."""
+    from sqlalchemy import func
+
+    from rhesis.backend.app.scope import bypass_tenant_filter
+    from tests.backend.fixtures.rls import as_project
+
+    with bypass_tenant_filter():
+        project_ids = [str(p.id) for p in test_db.query(models.Project).all()]
+    for project_id in project_ids:
+        with as_project(test_db, project_id), bypass_tenant_filter():
+            group = (
+                test_db.query(models.DevSession)
+                .filter(
+                    func.lower(models.DevSession.repo["name"].astext) == repo_name.lower(),
+                    models.DevSession.branch == branch,
+                    models.DevSession.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
+                )
+                .first()
+            )
+        if group is not None:
+            return project_id
+    raise AssertionError(f"no group opened for {repo_name} {checkout_id} {branch}")
 
 
 def group_of(test_db, organization_id, user_id, project_id, checkout_id=None, branch="main"):
@@ -100,7 +155,7 @@ def group_of(test_db, organization_id, user_id, project_id, checkout_id=None, br
 
 @pytest.fixture
 def project_check_uses_test_db(test_db, monkeypatch):
-    """The X-Project-Id and session checks open their own session, which can't see
+    """The X-Project-Id and checkout checks open their own session, which can't see
     uncommitted rows."""
     from rhesis.backend.app import dependencies
 
@@ -120,11 +175,9 @@ def project_check_uses_test_db(test_db, monkeypatch):
 @pytest.fixture
 def readiness(monkeypatch):
     """A ready instance, so answers don't depend on the test's models."""
-    from rhesis.backend.app.routers import dev_session as router_module
     from rhesis.backend.app.services.dev_run import check as check_module
 
     ready = {"kind": "local", "model_ready": True, "problems": []}
-    monkeypatch.setattr(router_module, "instance_readiness", lambda db, user: ready)
     monkeypatch.setattr(check_module, "instance_readiness", lambda db, user: ready)
 
 
@@ -145,16 +198,21 @@ def session(
     test_organization,
     authenticated_user_id,
 ):
-    """A checkout's work in a new project: the context, its headers and its group's id."""
+    """A checkout's work in a new project: its project, environment, headers and group id."""
+    from rhesis.environments import checkout_environment
+
     name = unique("support-agent")
     headers = work_headers(name, checkout_id=checkout_id)
-    response = authenticated_client.post(f"{WORK}current", headers=headers)
+    response = begin(authenticated_client, name, checkout_id=checkout_id)
     assert response.status_code == 200, response.text
-    body = response.json()
-    group = group_of(
-        test_db, test_organization.id, authenticated_user_id, body["project"]["id"], checkout_id
-    )
-    return {**body, "headers": headers, "session_id": str(group.id)}
+    project_id = project_of(test_db, name, checkout_id)
+    group = group_of(test_db, test_organization.id, authenticated_user_id, project_id, checkout_id)
+    return {
+        "project": {"id": project_id},
+        "environment": checkout_environment(checkout_id),
+        "headers": headers,
+        "session_id": str(group.id),
+    }
 
 
 def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"):

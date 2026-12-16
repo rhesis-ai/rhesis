@@ -1,4 +1,4 @@
-"""``run_agent``: run a test set on the developer's local agent (contract 7.1).
+"""``rhesis run``: run a test set on the developer's local agent (contract 7.1).
 
 The run is tagged local, carries the code the agent reported, and repeats each test inside
 one run.
@@ -49,9 +49,8 @@ from rhesis.environments import is_local_environment
 #: test_configuration.attributes key the execution reads (jobs/execution/modes.py).
 EXECUTION_MODE_KEY = "execution_mode"
 _FIX_CONNECT = (
-    "Add @endpoint to the agent's entry function, run rhesis connect in this checkout (it writes "
-    "RHESIS_ENVIRONMENT={environment} and the keys), start the agent with them, then call "
-    "check_agent."
+    "Add @endpoint to the agent's entry function, then start it with `rhesis serve "
+    "<module:function>` in this checkout, which registers it in {environment}."
 )
 
 
@@ -165,8 +164,8 @@ def choose_probes(agent: Dict[str, Any], requested: Optional[list]) -> list[Dict
             422,
             DevRunError.PROBE_NOT_FOUND,
             f"The agent registered no probe named {', '.join(unknown)}.{listed}",
-            "Decorate the function with @probe in the agent, restart it, then call "
-            "check_agent; or leave probes out to read every registered probe.",
+            "Decorate the function with @probe in the agent (rhesis serve restarts it), or "
+            "leave probes out to read every registered probe.",
         )
     return [registered[name] for name in dict.fromkeys(requested)]
 
@@ -228,7 +227,7 @@ def _require_served(
         409,
         DevRunError.NOT_CONNECTED,
         f"No agent process serves {', '.join(missing)} in environment {environment} right now.",
-        "Start the agent, then call check_agent; run again once it says connected.",
+        "Start the agent with `rhesis serve <module:function>`, then run again.",
     )
 
 

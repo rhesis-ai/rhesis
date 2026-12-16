@@ -3725,98 +3725,8 @@ tools:
           "desc" (default, newest first) or "asc". Rows are always ordered by
           occurred_at.
 
-  # ── Building or changing an agent from its code ──
-  # Rhesis groups this work by checkout and git branch on its own: nothing to start or carry.
-  - name: discard_work
-    label: Discarding work
-    method: POST
-    path: /dev_sessions/discard
-    requires_confirmation: true
-    description: >
-      Delete what you created for this checkout and git branch (tests, test
-      sets, metrics, requirements, targets, runs, tags) to the recycle bin,
-      and leave alone what you only used. The next call on this branch starts
-      afresh. Only when the developer asks to discard or clean up.
-
-  - name: connect_agent
-    label: Connecting agent
-    method: POST
-    path: /connector/enrollments
-    requires_confirmation: false
-    description: >
-      Get a one-use code that connects the developer's agent to the
-      repository's project. Run the returned command in the agent's folder: it
-      writes RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID into the
-      agent's .env (or .env.rhesis when .env is not git-ignored), so the key
-      never passes through you. The code works once and for 10 minutes.
-      Then start the agent with that environment and RHESIS_ENVIRONMENT=local.
-      For an agent not written in Python, pass runtime "other": the answer
-      adds otlp (exporter settings, which the command writes too) and bridge
-      (a small Python file that lets Rhesis call the agent's local HTTP
-      server; write it as bridge.file and start it with bridge.run).
-      CHAIN: then call check_agent.
-    parameters:
-      runtime:
-        description: '"python" (default) or "other" for an agent in another language.'
-
-  - name: check_agent
-    label: Checking agent
-    method: GET
-    path: /connector/check
-    requires_confirmation: false
-    description: >
-      Check that the developer's agent is connected before running it.
-      Returns state ("connected", "partly_connected" or "not_connected"),
-      the functions the running process serves, whether traces arrive, the
-      code it runs on (git sha and changed files), whether this instance has
-      a working model, and problems, each with a fix. Do what the fix says,
-      then check again. Run nothing until state is "connected" and
-      instance.model_ready is true.
-    parameters:
-      function:
-        description: "The @endpoint function you will run. Omit to list all."
-      environment:
-        description: '"local" (default) for an agent on this machine.'
-
-  - name: run_agent
-    label: Running agent
-    method: POST
-    path: /dev_sessions/runs
-    requires_confirmation: false
-    description: >
-      Run a test set on the developer's local agent, as it is on disk. Call
-      it with dry_run=true first: the answer is the estimate (conversations,
-      cost_usd low and high, minutes). Tell
-      the developer the cost and time before the first real run. A real run
-      returns test_run_id at once; poll get_run_summary until status is not
-      "progress" or "queued". Each test plays repeats times inside one run
-      (default 3; use 1 for a first small check). Runs are tagged local: they
-      compare with each other but never become the project's baseline.
-      The answer's url is the run's page in Rhesis.
-      Every probe the agent registered (@probe) reads its state before and
-      after each test; the changes become effect spans that rules can target
-      with on "effect". A probe that is not partitioned makes the run go one
-      test at a time; the estimate's execution says so.
-      Errors: over_budget (above your max_cost_usd),
-      not_connected (call check_agent), probe_not_found.
-    parameters:
-      test_set_id:
-        description: "REQUIRED. The test set to run."
-      function:
-        description: "The @endpoint function name. Or endpoint_id."
-      repeats:
-        description: "How many times each test plays, 1 to 10 (default 3)."
-      dry_run:
-        description: "true returns only the estimate; nothing runs or is spent."
-      max_cost_usd:
-        description: "Refuse when the estimate's high end is above this."
-      probes:
-        description: "Probe names to read. Default: every registered probe; [] for none."
-      title:
-        description: >
-          Names this branch's work, such as the developer's request in a few
-          words. Default: the branch name.
-
+  # ── Reading a run: summary, failures, compact traces, comparison ──
+  # The development cycle itself (connect, check, run, discard) is the rhesis CLI.
   - name: get_run_summary
     label: Reading run summary
     method: GET
@@ -3832,7 +3742,7 @@ tools:
       get_trace_compact, not get_trace.
     parameters:
       test_run_id:
-        description: "REQUIRED. The test_run_id run_agent returned."
+        description: "REQUIRED. The test run."
 
   - name: list_failure_groups
     label: Reading failure groups
@@ -3900,16 +3810,14 @@ tools:
       conversation (before and after only, no verdict: time moves with a
       busy machine), and runs_needed: what would settle a close call, or
       "only N tests changed, add tests" when too few tests moved for any
-      number of runs to settle it. baseline auto takes a merged run (not local, clean
-      checkout of main), else this branch's previous run on other code, and
-      says which in baseline.kind. Local runs never become a merged
-      baseline. Tell the developer the verdict in the method's terms and
-      give them url.
+      number of runs to settle it. baseline auto takes this branch's
+      previous run on other code and says which in baseline.kind. Tell the
+      developer the verdict in the method's terms and give them url.
     parameters:
       test_run_id:
         description: "REQUIRED. The run after the change."
       baseline:
-        description: "auto (default), merged, previous, or a run id."
+        description: "auto (default, this branch's previous run on other code) or a run id."
       metric_ids:
         description: "Compare only these metrics. Default: every metric in both runs."
 

@@ -1,4 +1,4 @@
-"""Shapes of check_agent, run_agent and get_run_summary (contract sections 6, 7 and 9.4)."""
+"""Shapes of `rhesis check`, `rhesis run` and the run summary (contract sections 6, 7, 9.4)."""
 
 from typing import List, Optional
 
