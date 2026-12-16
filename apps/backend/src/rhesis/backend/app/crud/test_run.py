@@ -1163,5 +1163,3 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
         )
         .all()
     )
-
-

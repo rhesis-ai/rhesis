@@ -295,5 +295,3 @@ def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[
     )
     summary = output.get(ConversationSummaryKey.SUMMARY) if isinstance(output, dict) else None
     return summary if isinstance(summary, list) and summary else None
-
-
