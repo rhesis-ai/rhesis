@@ -41,6 +41,7 @@ from rhesis.backend.app.mcp_server.tools import (
     unknown_arguments,
     visible_tools_for,
 )
+from rhesis.backend.app.mcp_server.validation import input_problem
 from rhesis.backend.app.provenance import Channel, in_process_headers
 from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
 
@@ -180,13 +181,20 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         visible = await visible_for(_current_request())
         return mcp_types.ListToolsResult(tools=[tool for tool in tools if tool.name in visible])
 
-    @server.call_tool()
+    input_schemas = {tool.name: tool.inputSchema for tool in tools}
+
+    # Arguments are checked here, not by the library, so a refusal names the field.
+    @server.call_tool(validate_input=False)
     async def handle_call_tool(name: str, arguments: dict) -> list[mcp_types.TextContent]:
         request = _current_request()
         op = operation_map.get(name)
         # A client holding an older list gets a clear answer rather than a raw 403 or 404.
         if request is None or op is None or name not in await visible_for(request):
             return [mcp_types.TextContent(type="text", text=format_unavailable(name))]
+        problem = input_problem(arguments or {}, input_schemas.get(name) or {})
+        if problem:
+            # Raised so the library marks the result as an error, as its own check did.
+            raise ValueError(problem)
 
         arguments = dict(arguments)  # copy to pop from
 
