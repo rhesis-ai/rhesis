@@ -116,6 +116,7 @@ a verdict present, the asked kind of test), never text.
 | R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer |
 | R8 | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire |
 | R9 | core | Cancel a run in flight |
+| R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
 | R11 | full | Run on a real agent over the SDK connector (the travel agent) |
 | A1 | core | Result view for a question and for a scripted three-turn conversation |
 | A2 | core | Run grid status filter and pagination |
@@ -142,6 +143,7 @@ a verdict present, the asked kind of test), never text.
 | G7 | core | `./rh project-migrate` copies a project and verifies |
 | U1 | core | A viewer can't edit tests or schedules, a member can (RBAC, magic-link sign-in) |
 | U2 | core | The audit log records test, set, schedule and run changes |
+| U3 | core | Deleting an org with runs and schedules (the operator procedure) removes all its rows and keeps every other org's |
 | U4 | core | Sign in, switch project, land on the Architect |
 | U5 | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install |
 | S1 | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test |

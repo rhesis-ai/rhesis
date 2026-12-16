@@ -1,5 +1,5 @@
-/* Running: R1-R9 and R11. */
-import { test, core, full, expect, seed, named, clean, sleep, STUB } from '../fixture';
+/* Running: R1-R11. */
+import { test, core, full, expect, seed, named, clean, rows, sleep, STUB } from '../fixture';
 import * as h from '../helpers';
 
 const E1_NAME = 'Support REST (full mapping)';
@@ -170,3 +170,38 @@ test('R11 run on a real agent over the SDK connector (travel agent)', full, asyn
   expect.soft(sc.fact('all_answered', results.every((r: any) => clean(String(r.test_output?.output ?? '')).length > 0))).toBe(true);
 });
 
+test('R10 runs near the usage cap: each test counts once, a run past the cap is refused', core, async ({ sc, browser }) => {
+  // Team tier, soft: runs are refused once they would pass the limit plus 25%, here 7.
+  const acc = await h.accountWithOrg(sc, 'quota', { edition: 'team', limits: { test_executions: 6 } });
+  const { endpoint, set } = await h.stubSetup(sc, acc, 5);
+  const usage = async () => (await sc.must('GET', '/usage', undefined, h.as(acc))).resources?.test_executions;
+  expect.soft(sc.fact('before', await usage())).toMatchObject({ used: 0, limit: 6, ceiling: 7 });
+
+  const run = await sc.must('POST', `/test_sets/${set}/execute/${endpoint}`, { execution_options: { execution_mode: 'Parallel' } }, h.as(acc));
+  expect.soft(sc.fact('first_run', await sc.waitForRun(run.test_run_id, undefined, h.as(acc)))).toBe('Completed');
+  // Counted by the worker after a test ends; the judge's calls on it don't count.
+  const usedReaches = async (n: number) => {
+    let used = -1;
+    for (let i = 0; i < 30 && used !== n; i++, await sleep(2000)) used = (await usage())?.used;
+    return used;
+  };
+  expect.soft(sc.fact('used_after_five_tests', await usedReaches(5))).toBe(5);
+
+  const refused = await sc.api('POST', `/test_sets/${set}/execute/${endpoint}`, { execution_options: { execution_mode: 'Parallel' } }, h.as(acc));
+  expect.soft(sc.fact('second_run', { status: refused.status, error: refused.body?.error, resource: refused.body?.resource, requested: refused.body?.requested })).toEqual({ status: 402, error: 'quota_exceeded', resource: 'test_executions', requested: 5 });
+  const one = rows(await sc.must('GET', `/test_sets/${set}/tests?limit=1`, undefined, h.as(acc)))[0];
+  const single = await sc.api('POST', '/tests/execute', { test_id: one.id, endpoint_id: endpoint }, h.as(acc));
+  expect.soft(sc.fact('one_more_test', single.status)).toBe(200);
+  expect.soft(sc.fact('used_at_the_limit', await usedReaches(6))).toBe(6);
+
+  await sc.check('The usage page shows the count against the limit', async () => {
+    const { context, page } = await h.signInAs(sc, browser, acc.userId, acc.email, 'quota', acc.projectId);
+    try {
+      await page.goto('/organizations/usage');
+      await expect(page.getByText(/test executions/i).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/\b6\s*(\/|of)\s*6\b/).first()).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+});
