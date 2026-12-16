@@ -1,0 +1,155 @@
+"""`rhesis serve`: start the agent in the background, restart it on a change, return once its
+function is registered."""
+
+import json
+import subprocess
+
+import pytest
+
+from rhesis.sdk.cli import main, serve_command
+from rhesis.sdk.cli.serve_command import Supervisor, env_file_for, launcher, snapshot
+from tests.sdk.cli.conftest import Reply
+
+CONNECTED = {
+    "state": "connected",
+    "functions": [{"name": "ask", "connected": True}],
+    "problems": [],
+}
+
+
+class _Child:
+    """A stand-in agent process."""
+
+    def __init__(self, exit_code=None):
+        self.returncode = exit_code
+        self.terminated = False
+        self.pid = 4242
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        self.returncode = -15
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
+
+def test_the_agent_runs_with_its_own_python(tmp_path):
+    assert launcher(tmp_path)[0].endswith("python")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'bot'\n")
+    assert launcher(tmp_path)[:2] == ["uv", "run"]
+
+
+def test_a_snapshot_sees_source_edits_and_skips_tooling(tmp_path):
+    (tmp_path / "bot.py").write_text("x = 1\n")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "lib.py").write_text("")
+    (tmp_path / "agent.log").write_text("")
+    before = snapshot(tmp_path)
+    assert list(before) == [str(tmp_path / "bot.py")]
+
+    (tmp_path / "prompt.md").write_text("Be brief.\n")
+    assert snapshot(tmp_path) != before
+
+
+def test_a_change_restarts_the_agent_and_an_exit_is_told_once():
+    children, said = [], []
+    state = {"files": {"bot.py": 1.0}}
+
+    def spawn():
+        children.append(_Child())
+        return children[-1]
+
+    supervisor = Supervisor(spawn, lambda: dict(state["files"]), said.append)
+    supervisor.tick()
+    assert len(children) == 1 and not said
+
+    state["files"] = {"bot.py": 2.0}
+    supervisor.tick()
+    assert len(children) == 2 and children[0].terminated
+    assert said == ["Code changed: restarting the agent."]
+
+    children[1].returncode = 1
+    supervisor.tick()
+    supervisor.tick()
+    assert said[1:] == ["The agent exited with 1; waiting for a change."]
+
+
+def test_the_env_file_with_the_key_is_used(tmp_path):
+    assert env_file_for(tmp_path, ".env") is None
+    (tmp_path / ".env").write_text("GOOGLE_API_KEY=g\n")
+    (tmp_path / ".env.rhesis").write_text("RHESIS_API_KEY=rh-1\n")
+    assert env_file_for(tmp_path, ".env") == tmp_path / ".env.rhesis"
+    (tmp_path / ".env").write_text("RHESIS_API_KEY=rh-2\n")
+    assert env_file_for(tmp_path, ".env") == tmp_path / ".env"
+
+
+def test_stop_with_nothing_running(repo, capsys):
+    assert main(["serve", "--stop"]) == 0
+    assert "Nothing was running." in capsys.readouterr().out
+
+
+def test_serve_starts_and_returns_once_registered(api, api_key, repo, capsys, monkeypatch):
+    (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+    api.route("GET", "/connector/check", Reply(body=CONNECTED))
+    started = []
+
+    def start(root, target, env_file, log):
+        started.append((target, env_file, log))
+        return _Child()
+
+    monkeypatch.setattr(serve_command, "start_supervisor", start)
+
+    assert main(["serve", "bot.graph:ask", "--json"]) == 0
+
+    [(target, env_file, log)] = started
+    assert (target, env_file) == ("bot.graph:ask", repo / ".env")
+    assert log == repo / ".rhesis" / "serve.log"
+    assert (repo / ".rhesis" / "serve.pid").read_text() == "4242"
+    assert api.calls("GET", "/connector/check")[0].query == {"function": "ask"}
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["function"] == "ask" and answer["log"].endswith("serve.log")
+
+
+def test_an_agent_that_stops_while_starting_points_at_the_log(
+    api, api_key, repo, capsys, monkeypatch
+):
+    (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+    api.route("GET", "/connector/check", Reply(body={"state": "not_connected", "functions": []}))
+    monkeypatch.setattr(serve_command, "start_supervisor", lambda *a: _Child(exit_code=1))
+
+    assert main(["serve", "bot.graph:ask"]) == 1
+
+    assert "serve.log" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [["serve"]], ids=["no-target"])
+def test_a_target_is_needed(repo, capsys, args):
+    assert main(args) == 1
+    assert "package.module:function" in capsys.readouterr().err
+
+
+def test_the_runner_holds_the_connection(tmp_path):
+    """The runner imports the module, then connects with the client it created."""
+    package = tmp_path / "bot"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "graph.py").write_text(
+        "from rhesis.sdk import decorators\n"
+        "class Client:\n"
+        "    def connect(self):\n"
+        "        print('connected')\n"
+        "decorators._register_default_client(Client())\n"
+    )
+    result = subprocess.run(
+        [*launcher(tmp_path), "-c", serve_command.RUNNER, "bot.graph:ask"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "connected", result.stderr

@@ -1,0 +1,250 @@
+"""`rhesis serve <module:function>`: start the agent so Rhesis can run it, and keep it current.
+
+It connects the checkout first when its env file has no key, then starts a small supervisor in
+the background. The supervisor runs the agent with the project's own Python and the env file
+loaded, restarts it when a source file changes, and writes both their output to
+`.rhesis/serve.log`. The command returns once the function is registered. Web apps that start
+the connector from their own startup (`client.start_connector()`) don't need it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Callable, Iterator
+
+from dotenv import dotenv_values
+
+from rhesis.environments import checkout_environment
+from rhesis.sdk.cli.common import Api, CliError, output
+from rhesis.sdk.cli.connect_commands import FALLBACK_ENV_FILE, cmd_connect
+from rhesis.sdk.repo_settings import (
+    ENV_API_KEY,
+    SETTINGS_DIR,
+    ensure_checkout_id,
+    ensure_git_excluded,
+    resolve,
+)
+
+LOG_FILE = "serve.log"
+PID_FILE = "serve.pid"
+WATCHED = (".py", ".md", ".txt", ".yaml", ".yml", ".json", ".toml", ".j2", ".jinja")
+SKIPPED_DIRS = {".git", ".venv", "venv", "node_modules", SETTINGS_DIR, "__pycache__", ".mypy_cache"}
+POLL_SECONDS = 1.0
+STOP_SECONDS = 5.0
+READY_SECONDS = 90
+# Runs inside the agent's own environment: imports the module (its @endpoint functions
+# register with its client), then holds the connection open.
+RUNNER = """
+import importlib, sys
+importlib.import_module(sys.argv[1].partition(":")[0])
+from rhesis.sdk.decorators import get_default_client
+client = get_default_client()
+if client is None:
+    sys.exit("The module created no RhesisClient: add client = RhesisClient.from_environment().")
+client.connect()
+"""
+
+
+def launcher(root: Path) -> list[str]:
+    """How to start Python with the agent's own dependencies."""
+    if (root / "uv.lock").exists() or (root / "pyproject.toml").exists():
+        return ["uv", "run", "--quiet", "python"]
+    venv = root / ".venv" / "bin" / "python"
+    return [str(venv)] if venv.exists() else [sys.executable]
+
+
+def source_files(root: Path) -> Iterator[Path]:
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
+        for name in files:
+            if name.endswith(WATCHED):
+                yield Path(folder) / name
+
+
+def snapshot(root: Path) -> dict[str, float]:
+    """Each source file's change time, so an edit, a new file or a removed one shows."""
+    seen = {}
+    for path in source_files(root):
+        try:
+            seen[str(path)] = path.stat().st_mtime
+        except OSError:
+            continue
+    return seen
+
+
+def env_file_for(root: Path, requested: str) -> Path | None:
+    """The env file holding the agent's key: the one asked for, else `.env.rhesis`."""
+    for path in (root / requested, root / FALLBACK_ENV_FILE):
+        if path.is_file() and dotenv_values(path).get(ENV_API_KEY):
+            return path
+    return None
+
+
+def agent_environment(root: Path, env_file: Path) -> dict[str, str]:
+    values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
+    values.setdefault("RHESIS_ENVIRONMENT", checkout_environment(ensure_checkout_id(root)))
+    return {**os.environ, **values, "PYTHONUNBUFFERED": "1"}
+
+
+class Supervisor:
+    """Keeps one agent process running on the current code."""
+
+    def __init__(
+        self,
+        spawn: Callable[[], subprocess.Popen],
+        changes: Callable[[], dict[str, float]],
+        say: Callable[[str], None],
+    ):
+        self.spawn, self.changes, self.say = spawn, changes, say
+        self.seen = changes()
+        self.child = spawn()
+        self.exit_told = False
+
+    def tick(self) -> None:
+        now = self.changes()
+        if now != self.seen:
+            self.seen = now
+            self.say("Code changed: restarting the agent.")
+            self.stop_child()
+            self.child = self.spawn()
+            self.exit_told = False
+        elif self.child.poll() is not None and not self.exit_told:
+            self.say(f"The agent exited with {self.child.returncode}; waiting for a change.")
+            self.exit_told = True
+
+    def stop_child(self) -> None:
+        if self.child.poll() is not None:
+            return
+        self.child.terminate()
+        try:
+            self.child.wait(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+
+
+def supervise(root: Path, target: str, env_file: Path) -> None:
+    """The background process: run the agent, restart it on a change, until stopped."""
+
+    def spawn() -> subprocess.Popen:
+        command = [*launcher(root), "-c", RUNNER, target]
+        return subprocess.Popen(command, cwd=root, env=agent_environment(root, env_file))
+
+    supervisor = Supervisor(spawn, lambda: snapshot(root), lambda m: print(m, flush=True))
+    stopping = []
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+    while not stopping:
+        time.sleep(POLL_SECONDS)
+        supervisor.tick()
+    supervisor.stop_child()
+
+
+def _state_dir(root: Path) -> Path:
+    folder = root / SETTINGS_DIR
+    folder.mkdir(exist_ok=True)
+    for name in (LOG_FILE, PID_FILE):
+        ensure_git_excluded(root, folder / name)
+    return folder
+
+
+def stop(root: Path) -> bool:
+    """Stop this checkout's supervisor and its agent. False when none was running."""
+    pid_file = root / SETTINGS_DIR / PID_FILE
+    try:
+        pid = int(pid_file.read_text().strip())
+    except (OSError, ValueError):
+        return False
+    pid_file.unlink(missing_ok=True)
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _connect_if_needed(root: Path, requested: str) -> Path:
+    found = env_file_for(root, requested)
+    if found is not None:
+        return found
+    cmd_connect(
+        argparse.Namespace(env_file=str(root / requested), code=None, otlp=False, json=False)
+    )
+    found = env_file_for(root, requested)
+    if found is None:
+        raise CliError("rhesis connect wrote no key.", "Run `rhesis connect` and read its error.")
+    return found
+
+
+def _registered(api: Api, function: str | None) -> bool:
+    query = f"?function={function}" if function else ""
+    result = api.request("GET", f"/connector/check{query}")
+    served = {f["name"] for f in result.get("functions", []) if f.get("connected")}
+    return function in served if function else result.get("state") == "connected"
+
+
+def _wait_until_registered(
+    api: Api, function: str | None, process: subprocess.Popen, log: Path
+) -> None:
+    deadline = time.monotonic() + READY_SECONDS
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise CliError("The agent stopped while starting.", f"Read {log} for its error.")
+        if _registered(api, function):
+            return
+        time.sleep(POLL_SECONDS)
+    raise CliError(
+        f"The agent did not register within {READY_SECONDS} s.",
+        f"Read {log}; the module must create a RhesisClient and put @endpoint on the function.",
+    )
+
+
+def start_supervisor(root: Path, target: str, env_file: Path, log: Path) -> subprocess.Popen:
+    """The supervisor in its own process group, so `--stop` ends it and its agent together."""
+    command = [sys.executable, "-m", "rhesis.sdk.cli.serve_command", target, str(env_file)]
+    with open(log, "a") as sink:
+        return subprocess.Popen(
+            command, cwd=root, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True
+        )
+
+
+def cmd_serve(args: argparse.Namespace) -> None:
+    root = Path(resolve().repo_root)
+    if args.stop:
+        stopped = stop(root)
+        output(args, {"stopped": stopped}, "Stopped." if stopped else "Nothing was running.")
+        return
+    if not args.target:
+        raise CliError("Name the agent's module.", "Run `rhesis serve package.module:function`.")
+    env_file = _connect_if_needed(root, args.env_file)
+    stop(root)
+    folder = _state_dir(root)
+    log = folder / LOG_FILE
+    process = start_supervisor(root, args.target, env_file, log)
+    (folder / PID_FILE).write_text(str(process.pid))
+    function = args.target.partition(":")[2] or None
+    _wait_until_registered(Api(), function, process, log)
+    shown = os.path.relpath(log)
+    output(
+        args,
+        {"pid": process.pid, "log": shown, "function": function},
+        f"Serving {function or args.target}; it restarts when the code changes. Log: {shown}",
+        "Stop it with `rhesis serve --stop`.",
+    )
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("serve", help="start your agent for Rhesis and restart it on changes")
+    p.add_argument("target", nargs="?", help="the agent's module, as package.module:function")
+    p.add_argument("--env-file", default=".env", help="env file with the key (default .env)")
+    p.add_argument("--stop", action="store_true", help="stop the agent this checkout serves")
+    p.add_argument("--json", action="store_true", help="print the answer as JSON")
+    p.set_defaults(func=cmd_serve)
+
+
+if __name__ == "__main__":
+    supervise(Path.cwd(), sys.argv[1], Path(sys.argv[2]))
