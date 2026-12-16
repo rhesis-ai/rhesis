@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `auto_instrument("openai")` traces direct OpenAI SDK calls: `chat.completions.create()` and `.parse()` on the sync and async clients, streamed or not, as an `ai.llm.invoke` span with the messages, model, provider, token counts and errors. A plain `auto_instrument()` enables it too. Calls made by LangChain, or inside a Pydantic AI or Microsoft Agent Framework model span, are left to those integrations.
 - `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
 - The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
 - `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.
