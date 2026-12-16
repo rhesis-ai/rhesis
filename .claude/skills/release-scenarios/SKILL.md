@@ -11,7 +11,7 @@ merge, tag, release or deploy**, and never commit to the release branch.
 
 The mechanics (commands, tiers, times, cost, output files, what each scenario covers) are in
 `tests/scenarios/README.md`. Read it first; this skill is the procedure around it. Plan for about
-an hour in all, setup included.
+two hours in all, setup included.
 
 ## 1. A worktree on the release branch
 
@@ -43,11 +43,15 @@ value. If the full tier's settings are missing, run the core tier and say the fu
 ```bash
 ./rh scenarios --seed --run <version>-core
 ./rh scenarios --tier full-only --run <version>-full
+# stop the backend and worker you started; the upgrade run starts its own
+./rh scenarios --from upgrade --run <version>-upgrade
+./rh scenarios --install
 ```
 
 The first seeds a fresh install and runs the core tier; the second runs the real-model scenarios.
-Both print a summary and exit non-zero when a scenario failed. Run them in the background and wait
-for them to finish; don't poll.
+The third runs the core tier on the last release's data after upgrading it (it empties the
+database). The fourth checks a new user's `./rh start`. Each prints a summary and exits non-zero on
+a failure. Run them in the background and wait for them to finish; don't poll.
 
 ## 3. Read every failure
 
@@ -68,6 +72,14 @@ Then put it in one of three groups.
   date. Check the release's `CHANGELOG.md` (`## [Unreleased]` or the release section) and the merged
   PRs before saying so, and name the entry. The scenario needs updating in a follow-up PR.
 
+A scenario that fails only in the upgrade run is a regression in a migration. So is an upgrade
+run that stops at the migration (its output is in `tests/scenarios/out/logs/upgrade-migrate.log`)
+or ends with "did not read back whole" (the lines above the scenarios name the data). To rerun an
+upgrade failure, start the backend and worker again and rerun with `--only` and without `--from`,
+so the upgraded database stays. A failed install check is a regression too: this branch's compose
+config or `.env.example` breaks a new install on the last release's images (see "Keep `main`
+installable" in `AGENTS.md`); the check prints the service logs.
+
 If the person points at a previous release's run output, compare it with this one using
 `tools/compare.py` (see the README). A scenario labelled `broke` passed before and fails now.
 
@@ -75,7 +87,7 @@ If the person points at a previous release's run output, compare it with this on
 
 Write a short report in the conversation:
 
-- the release branch and commit, the tiers run and their totals;
+- the release branch and commit, each run (fresh core, full, upgrade core, install) and its totals;
 - each failure with its id and title, the classification, one line of evidence, and the paths to its
   outcome file and trace;
 - what must be fixed before releasing (the regressions), and which scenarios need updating.

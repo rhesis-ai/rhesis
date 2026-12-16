@@ -7,7 +7,8 @@
 # ============================================================================
 
 # A dedicated project name keeps ./rh delete off containers created elsewhere.
-PROJECT_NAME="rhesis-quickstart"
+# ./rh scenarios --install sets its own, so it never touches yours.
+PROJECT_NAME="${RHESIS_QUICKSTART_PROJECT:-rhesis-quickstart}"
 
 # Written by start/restart so the other commands reuse the same compose merge.
 QUICKSTART_COMPOSE_MODE_FILE="$SCRIPT_DIR/.rhesis-quickstart-compose.mode"
@@ -456,6 +457,25 @@ view_logs() {
     else
         qs_compose logs -f "$1"
     fi
+}
+
+# ============================================================================
+# ./rh check
+# ============================================================================
+
+check_all() {
+    cd_or_die "$SCRIPT_DIR" "Script"
+    step "Waiting for every service to be healthy..."
+    # A container that keeps crashing never turns healthy, so --wait fails.
+    # shellcheck disable=SC2086
+    qs_compose up -d --wait --wait-timeout 600 $QUICKSTART_SERVICES || die "A service did not turn healthy" "See: ./rh logs"
+    local backend_port frontend_port
+    backend_port=$(quickstart_env_port BACKEND_PORT 8080)
+    frontend_port=$(quickstart_env_port FRONTEND_PORT 3000)
+    curl -fsS -o /dev/null "http://localhost:$backend_port/health" || die "The backend's /health did not answer"
+    curl -fsS -o /dev/null "http://localhost:$frontend_port/api/health" || die "The frontend's /api/health did not answer"
+    curl -fsS -o /dev/null "http://localhost:$frontend_port/" || die "The app's front page did not load"
+    ok "Every service is healthy and the app answers"
 }
 
 # ============================================================================

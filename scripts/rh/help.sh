@@ -88,6 +88,7 @@ show_help() {
     help_row "./rh restart" "Restart all Docker services"
     help_row "./rh restart --build" "Restart and rebuild images locally"
     help_row "./rh logs" "View logs from all services"
+    help_row "./rh check" "Check every service is healthy and the app answers"
     help_row "./rh delete" "Delete all services, images, volumes, and data"
     help_row "./rh secrets" "Generate the required secrets in .env.docker"
     echo ""
