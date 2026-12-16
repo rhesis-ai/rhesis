@@ -194,10 +194,7 @@ test('S7 change the organization settings and see them kept', core, async ({ sc 
   }
 });
 
-test('S8 a new user signs in and sets up an organization in onboarding', {
-  ...core,
-  annotation: { type: 'bug', description: 'one check fails on a tracked bug' },
-}, async ({ sc, browser }) => {
+test('S8 a new user signs in and sets up an organization in onboarding', core, async ({ sc, browser }) => {
   const email = h.address('onboard');
   // Org names take letters, numbers, spaces and basic punctuation, so no [sc:...] tag.
   const orgName = `S8 Onboarded Org ${STAMP}`;
