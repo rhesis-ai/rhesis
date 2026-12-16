@@ -35,6 +35,7 @@ MARKERS = {
     "agent input": "MARK-AGENT-INPUT-1c9e",
     "agent output": "MARK-AGENT-OUTPUT-b7f3",
     "system prompt": "MARK-SYSTEM-PROMPT-52ab",
+    "user prompt": "MARK-USER-PROMPT-c61d",
     "chat completion": "MARK-CHAT-COMPLETION-77d0",
     "llm prompt": "MARK-LLM-PROMPT-e410",
     "llm completion": "MARK-LLM-COMPLETION-9b3f",
@@ -77,7 +78,11 @@ def _researcher(state: State, config: RunnableConfig):
         usage_metadata={"input_tokens": 3, "output_tokens": 5, "total_tokens": 8},
     )
     GenericFakeChatModel(messages=iter([reply])).invoke(
-        [SystemMessage(content=MARKERS["system prompt"]), *state["messages"]], config=config
+        [
+            SystemMessage(content=MARKERS["system prompt"]),
+            HumanMessage(content=MARKERS["user prompt"]),
+        ],
+        config=config,
     )
     FakeListLLM(responses=[MARKERS["llm completion"]]).invoke(MARKERS["llm prompt"], config=config)
     lookup.invoke({"term": MARKERS["tool input"]}, config=config)
