@@ -33,6 +33,13 @@ export interface BatchRef {
   name: string | null;
 }
 
+/** An experiment version a batch ran. */
+export interface BatchExperimentRef {
+  experiment_id: string;
+  name: string | null;
+  version: string | null;
+}
+
 /** Results so far, summed over runs. `total_tests` is what will run. */
 export interface BatchTotals {
   total_tests: number;
@@ -61,6 +68,8 @@ export interface TestRunBatchSummary {
   status: string;
   /** The sets the batch ran, each once, in run order. */
   test_sets: BatchRef[];
+  /** The experiment versions the batch ran, each once, in run order. */
+  experiments?: BatchExperimentRef[];
   run_count: number;
   runs_done: number;
   endpoint: BatchRef | null;

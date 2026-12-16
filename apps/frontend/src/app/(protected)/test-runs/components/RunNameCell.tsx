@@ -7,7 +7,6 @@ import Typography from '@mui/material/Typography';
 import Tooltip from '@mui/material/Tooltip';
 import Chip from '@mui/material/Chip';
 import ScheduleIcon from '@mui/icons-material/Schedule';
-import WorkspacesIcon from '@mui/icons-material/WorkspacesOutlined';
 import ReplayIcon from '@mui/icons-material/Replay';
 import Link from 'next/link';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
@@ -57,7 +56,7 @@ export function batchOf(run: TestRunDetail): RunBatch | null {
   return { batchId, label: label || 'Batch of runs' };
 }
 
-/** A list row standing in for a whole batch: the batch mark first, then its name and size. */
+/** A list row standing in for a whole batch: its name, then how many runs it has. */
 export function BatchNameCell({ batch }: { batch: TestRunBatchSummary }) {
   const runs = `${batch.run_count} run${batch.run_count === 1 ? '' : 's'}`;
   return (
@@ -70,19 +69,13 @@ export function BatchNameCell({ batch }: { batch: TestRunBatchSummary }) {
         minWidth: 0,
       }}
     >
-      <WorkspacesIcon
-        titleAccess="Batch"
-        sx={{
-          color: 'primary.main',
-          fontSize: theme => theme.typography.body1.fontSize,
-          flexShrink: 0,
-        }}
-      />
       <Typography variant="body2" noWrap sx={{ fontWeight: 'medium' }}>
         {batchTitle(batch)}
       </Typography>
       <Chip
         label={runs}
+        // Read out as a batch, which the chip alone doesn't say.
+        aria-label={`Batch of ${runs}`}
         size="small"
         variant="outlined"
         sx={{ flexShrink: 0, height: 20, '& .MuiChip-label': { px: 0.75 } }}

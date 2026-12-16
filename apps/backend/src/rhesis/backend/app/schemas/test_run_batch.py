@@ -90,6 +90,12 @@ class NamedRef(BaseModel):
     name: Optional[str] = None
 
 
+class BatchExperimentRef(BaseModel):
+    experiment_id: UUID4
+    name: Optional[str] = None
+    version: Optional[str] = None
+
+
 class BatchTotals(BaseModel):
     """Results so far, summed over the batch's runs. ``total_tests`` is what will run."""
 
@@ -115,6 +121,8 @@ class TestRunBatchSummary(BaseModel):
     status: str
     #: The sets the batch ran, each once, in run order.
     test_sets: List[NamedRef] = Field(default_factory=list)
+    #: The experiment versions the batch ran, each once, in run order.
+    experiments: List[BatchExperimentRef] = Field(default_factory=list)
     run_count: int
     runs_done: int
     endpoint: Optional[NamedRef] = None

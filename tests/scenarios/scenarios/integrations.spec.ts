@@ -107,10 +107,7 @@ test('I1 a tool connection that cannot be reached says so and is not saved', cor
   expect.soft(sc.fact('saved', tools.length)).toBe(0);
 });
 
-test('I2 an API client trades an identity provider token for API access', {
-  ...core,
-  annotation: { type: 'bug', description: 'one check fails on a tracked bug' },
-}, async ({ sc, browser }) => {
+test('I2 an API client trades an identity provider token for API access', core, async ({ sc, browser }) => {
   const acc = await h.accountWithOrg(sc, 'apiclient', { edition: 'enterprise' });
   const as = { project: null, token: acc.token };
   await sc.must('PUT', `/organizations/${acc.orgId}/sso`, {

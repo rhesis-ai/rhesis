@@ -115,7 +115,7 @@ export class ParametersClient extends BaseApiClient {
   }
 
   // ----------------------------------------------------------------- //
-  // Experiments — cross-project list with OData filter                //
+  // Experiments — current project's list with OData filter            //
   // ----------------------------------------------------------------- //
 
   async listExperiments(

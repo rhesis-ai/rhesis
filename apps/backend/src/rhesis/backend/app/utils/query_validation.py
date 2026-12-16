@@ -10,7 +10,6 @@ from rhesis.backend.app.utils.count_sort import (
     model_supports_count_sort,
 )
 from rhesis.backend.app.utils.relationship_sort import (
-    VIRTUAL_RELATIONSHIP_SORT_FIELDS,
     model_supports_relationship_sort,
 )
 from rhesis.backend.app.utils.usage_sort import (
@@ -37,14 +36,7 @@ def validate_sort_field(model: Type, sort_by: str) -> None:
             )
         return
 
-    if sort_by in VIRTUAL_RELATIONSHIP_SORT_FIELDS:
-        if not model_supports_relationship_sort(model, sort_by):
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Invalid sort field: {sort_by}. Model does not support this relationship sort."
-                ),
-            )
+    if model_supports_relationship_sort(model, sort_by):
         return
 
     if sortable_field_error(model, sort_by):

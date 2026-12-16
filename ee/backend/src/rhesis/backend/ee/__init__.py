@@ -241,6 +241,13 @@ def bootstrap(app: "FastAPI") -> None:
     # client-bound refresh.
     register_refresh_client_minter(mint_for_client_bound_refresh)
 
+    # Check every client-bound JWT against its client's current epoch and status;
+    # without it core refuses them.
+    from rhesis.backend.app.auth.client_token_hook import register_client_token_check
+    from rhesis.backend.ee.api_clients.token_check import client_token_current
+
+    register_client_token_check(client_token_current)
+
     # Seed the default org-role (Owner for the creator, Member for invitees) when
     # a user is associated with an org, so RBAC can be enabled for an org without
     # locking out users created after the catalog backfill. No-op while RBAC is

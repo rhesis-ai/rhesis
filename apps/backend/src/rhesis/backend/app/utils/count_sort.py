@@ -81,29 +81,34 @@ def _tag_count_subquery(model, entity_type: str):
     )
 
 
-def apply_virtual_count_sort(query: Query, model, sort_by: str, sort_order: str) -> Query:
-    """Order *query* by a correlated count subquery."""
+def count_sort_expression(model, sort_by: str):
+    """The count *model* is ordered by for *sort_by*, or None if it has none."""
     entity_type = model.__name__
 
     if sort_by == "comments_count":
-        count_expr = _count_subquery(model, Comment, entity_type)
-    elif sort_by == "tasks_count":
-        count_expr = _count_subquery(model, Task, entity_type)
-    elif sort_by == "tags_count":
-        count_expr = _tag_count_subquery(model, entity_type)
-    elif sort_by == ANNOTATED_TESTS_SORT_FIELD:
+        return _count_subquery(model, Comment, entity_type)
+    if sort_by == "tasks_count":
+        return _count_subquery(model, Task, entity_type)
+    if sort_by == "tags_count":
+        return _tag_count_subquery(model, entity_type)
+    if sort_by == ANNOTATED_TESTS_SORT_FIELD:
         if not _owns_test_results(model):
-            return query
+            return None
         # Imported here, not at module scope: query_validation imports this module at
         # import time, and app.crud pulls the model layer back through a half-built
         # query_utils. It lives there so the sort and the grid column that displays
         # the number are the same expression.
         from rhesis.backend.app.crud.annotation import annotated_tests_count_expr
 
-        count_expr = annotated_tests_count_expr(model.id)
-    else:
-        return query
+        return annotated_tests_count_expr(model.id)
+    return None
 
+
+def apply_virtual_count_sort(query: Query, model, sort_by: str, sort_order: str) -> Query:
+    """Order *query* by a correlated count subquery."""
+    count_expr = count_sort_expression(model, sort_by)
+    if count_expr is None:
+        return query
     if sort_order == "desc":
         return query.order_by(desc(count_expr))
     return query.order_by(count_expr)

@@ -359,6 +359,13 @@ def issue(
     org.license = token
     db.commit()
 
+    from rhesis.backend.app.services.permission_cache import get_permission_cache
+
+    cache = get_permission_cache()
+    # The CLI runs outside the app, where nothing has connected the cache yet.
+    cache.initialize()
+    cache.bust_org_license(uuid.UUID(str(org_id)))
+
     logger.info("Issued license token written to organization.license: org=%s", org_id)
     return token
 

@@ -159,9 +159,14 @@ def lock_organization_creation(db: Session, user_id: UUID) -> None:
 
 
 def update_organization(
-    db: Session, organization_id: uuid.UUID, organization: schemas.OrganizationUpdate
+    db: Session,
+    organization_id: uuid.UUID,
+    organization: schemas.OrganizationUpdate,
+    tenant_organization_id: str | None = None,
 ) -> Optional[models.Organization]:
-    return update_item(db, models.Organization, organization_id, organization)
+    return update_item(
+        db, models.Organization, organization_id, organization, tenant_organization_id
+    )
 
 
 def merge_organization_settings(db: Session, org: models.Organization, updates: dict) -> dict:
