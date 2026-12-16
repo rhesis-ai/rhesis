@@ -23,6 +23,9 @@ MAX_DIRTY_FILES = 200
 CACHE_SECONDS = 2.0
 _GIT_TIMEOUT_S = 10
 _DEFAULT_BRANCH_REFS = ("refs/remotes/origin/HEAD", "origin/main", "origin/master")
+#: Untracked files a running agent writes as it runs (``nohup ... > agent.log``). They change
+#: with every request, so counting them would report the code as changed during every run.
+RUNTIME_OUTPUT_SUFFIXES = (".log", ".out", ".pid", ".tmp", ".swp")
 
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
@@ -110,6 +113,10 @@ def _file_hash(path: Path) -> Optional[str]:
     return digest.hexdigest()
 
 
+def _is_runtime_output(path: str, file_status: FileStatus) -> bool:
+    return file_status == FileStatus.UNTRACKED and path.lower().endswith(RUNTIME_OUTPUT_SUFFIXES)
+
+
 def _on_main(root: Path) -> Optional[bool]:
     for ref in _DEFAULT_BRANCH_REFS:
         if _git(root, "rev-parse", "--verify", "--quiet", ref, check=False).returncode != 0:
@@ -131,7 +138,7 @@ def _read(cwd: Path) -> dict[str, Any]:
 
     # "all", so a file in a new folder gets its own hash rather than the folder hiding it.
     status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    changed = sorted(_parse_porcelain(status.stdout))
+    changed = sorted(c for c in _parse_porcelain(status.stdout) if not _is_runtime_output(*c))
     state["dirty"] = bool(changed)
     state["dirty_files_truncated"] = len(changed) > MAX_DIRTY_FILES
     state["dirty_files"] = [

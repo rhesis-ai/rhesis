@@ -83,6 +83,30 @@ def test_dirty_files_get_hashes_not_contents(repo):
     assert "print('bye')" not in str(state)
 
 
+def test_an_agents_own_log_is_not_a_code_change(repo):
+    # The agent started as `nohup ... > agent.log` in the repo writes to it on every request.
+    (repo / "agent.log").write_text("request 1\n")
+    before = read_code_state(repo)
+    code_state.clear_cache()
+    (repo / "agent.log").write_text("request 1\nrequest 2\n")
+    after = read_code_state(repo)
+
+    assert before == after
+    assert before["dirty"] is False
+
+
+def test_a_tracked_log_and_a_new_prompt_still_count(repo):
+    (repo / "run.log").write_text("first\n")
+    _git(repo, "add", "run.log")
+    _git(repo, "commit", "-q", "-m", "log")
+    (repo / "run.log").write_text("second\n")
+    (repo / "prompt.md").write_text("Answer from the docs.\n")
+
+    files = {f["path"]: f["status"] for f in read_code_state(repo)["dirty_files"]}
+
+    assert files == {"run.log": "modified", "prompt.md": "untracked"}
+
+
 def test_subfolder_and_env_override(repo, monkeypatch, tmp_path):
     (repo / "sub").mkdir()
     assert read_code_state(repo / "sub")["repo_root_name"] == "support-agent"
