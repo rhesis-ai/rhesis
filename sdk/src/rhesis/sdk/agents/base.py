@@ -28,6 +28,7 @@ from rhesis.sdk.agents.schemas import (
 )
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.context import is_tracing_disabled
 from rhesis.telemetry.schemas import AIOperationType
@@ -802,13 +803,14 @@ class BaseAgent:
             if model_name:
                 span.set_attribute(AIAttributes.MODEL_NAME, str(model_name))
             span.set_attribute("agent.iteration", iteration)
-            span.add_event(
-                AIEvents.PROMPT,
-                {
-                    AIAttributes.PROMPT_ROLE: "user",
-                    AIAttributes.PROMPT_CONTENT: prompt[:_MAX_LLM_CONTENT],
-                },
-            )
+            if content_capture_enabled():
+                span.add_event(
+                    AIEvents.PROMPT,
+                    {
+                        AIAttributes.PROMPT_ROLE: "user",
+                        AIAttributes.PROMPT_CONTENT: prompt[:_MAX_LLM_CONTENT],
+                    },
+                )
 
             try:
                 response = await self.model.a_generate(
@@ -852,10 +854,11 @@ class BaseAgent:
                     f"Reasoning='{action.reasoning[:100]}...'"
                 )
                 span.set_attribute("agent.action", str(action.action))
-                span.add_event(
-                    AIEvents.COMPLETION,
-                    {AIAttributes.COMPLETION_CONTENT: action.reasoning[:_MAX_LLM_CONTENT]},
-                )
+                if content_capture_enabled():
+                    span.add_event(
+                        AIEvents.COMPLETION,
+                        {AIAttributes.COMPLETION_CONTENT: action.reasoning[:_MAX_LLM_CONTENT]},
+                    )
                 span.set_status(trace.Status(trace.StatusCode.OK))
                 await _emit(self._event_handlers, "on_llm_end", action=action)
                 return action
