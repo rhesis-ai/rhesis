@@ -24,8 +24,8 @@ pytestmark = pytest.mark.skipif(
 
 _ALEMBIC = Path(__file__).parents[3] / "apps/backend/src/rhesis/backend/alembic"
 _spec = importlib.util.spec_from_file_location(
-    "derive_org_deletion_under_test",
-    _ALEMBIC / "versions/926f479a7454_derive_org_deletion_from_catalog.py",
+    "org_deletion_under_test",
+    _ALEMBIC / "versions/5c9e2b7d4a13_keep_rows_in_orgs_that_stay.py",
 )
 _migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_migration)
@@ -74,6 +74,32 @@ JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
 JOIN pg_attribute ta ON ta.attrelid = k.confrelid AND ta.attnum = k.confkey[1]
 WHERE k.contype = 'f' AND k.conparentid = 0 AND s.relnamespace = 'public'::regnamespace
 """
+
+_REQUIRED_USER_KEYS = """
+SELECT s.relname AS tbl, a.attname AS col
+FROM pg_constraint k
+JOIN pg_class s ON s.oid = k.conrelid
+JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+WHERE k.contype = 'f' AND k.conparentid = 0 AND k.confrelid = 'public.user'::regclass
+  AND k.confdeltype IN ('a', 'r') AND cardinality(k.conkey) = 1 AND a.attnotnull
+"""
+
+# In an org that stays, these rows pass to the org's owner when the user who made them goes
+# (experiments only when shared).
+_KEPT_FOR_OWNER = {
+    ("experiment", "owner_user_id"),
+    ("report_requirement", "user_id"),
+    ("report_test_run", "user_id"),
+    ("requirement_metric", "user_id"),
+    ("requirement_source", "user_id"),
+    ("test_set_metric", "user_id"),
+}
+# The user's own credentials and chats, deleted with them everywhere.
+_DELETED_WITH_USER = {
+    ("architect_session", "user_id"),
+    ("subscription", "user_id"),
+    ("token", "user_id"),
+}
 
 
 @pytest.fixture
@@ -220,6 +246,12 @@ def _users_left(conn, *ids):
     return _scalar(conn, 'SELECT count(*) FROM "user" WHERE id = ANY(:ids)', ids=list(ids))
 
 
+def _required_user_keys(conn, schema):
+    """Org-scoped NOT NULL keys to "user" that block its delete."""
+    rows = conn.execute(sa.text(_REQUIRED_USER_KEYS))
+    return {(r.tbl, r.col) for r in rows if r.tbl in schema.org_tables}
+
+
 def test_deletes_the_org_and_leaves_other_orgs_alone(conn):
     schema = _Schema(conn)
     doomed, doomed_rows = _seed_org(conn, schema)
@@ -285,6 +317,80 @@ def test_deletes_a_member_who_owns_no_org(conn):
     assert _scalar(conn, "SELECT user_id FROM test WHERE id = :t", t=rows["test"]["id"]) is None
 
 
+def test_every_required_user_key_is_classified(conn):
+    # A new NOT NULL user key must be sorted: content moves to the owner, credentials never do.
+    assert _required_user_keys(conn, _Schema(conn)) == _KEPT_FOR_OWNER | _DELETED_WITH_USER
+
+
+def test_no_unique_index_holds_a_moved_key(conn):
+    # A moved key in a unique index could clash with the heir's own row and stop the deletion.
+    rows = conn.execute(
+        sa.text(
+            "SELECT c.relname AS tbl, a.attname AS col, i.relname AS idx, "
+            "pg_get_expr(x.indpred, x.indrelid) AS pred "
+            "FROM pg_index x JOIN pg_class c ON c.oid = x.indrelid "
+            "JOIN pg_class i ON i.oid = x.indexrelid "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(x.indkey) "
+            "WHERE x.indisunique AND c.relnamespace = 'public'::regnamespace"
+        )
+    )
+    held = {
+        r.idx
+        for r in rows
+        if (r.tbl, r.col) in _KEPT_FOR_OWNER
+        # Private experiments are deleted with their owner, never moved.
+        and not (r.tbl == "experiment" and "'private'" in (r.pred or ""))
+    }
+    assert held == set()
+
+
+def test_keeps_what_the_user_created_in_an_org_that_stays(conn):
+    schema = _Schema(conn)
+    doomed, _ = _seed_org(conn, schema)
+    other, other_rows = _seed_org(conn, schema)
+    user = doomed["owner"]
+    conn.execute(
+        sa.text(
+            "INSERT INTO organization_member (organization_id, user_id, role_id) "
+            "VALUES (:o, :u, :r)"
+        ),
+        {"o": other["id"], "u": user, "r": other_rows["role"]["id"]},
+    )
+    keys = _required_user_keys(conn, schema)
+    for table, col in keys:
+        conn.execute(
+            sa.text(f'UPDATE "{table}" SET "{col}" = :u WHERE organization_id = :o'),
+            {"u": user, "o": other["id"]},
+        )
+    # The seeded experiment is shared and passes on; a private one goes with the user.
+    conn.execute(
+        sa.text("UPDATE experiment SET visibility = 'shared' WHERE organization_id = :o"),
+        {"o": other["id"]},
+    )
+    private = _scalar(
+        conn,
+        "INSERT INTO experiment (organization_id, project_id, owner_user_id, name) "
+        "SELECT organization_id, project_id, owner_user_id, 'mine' FROM experiment "
+        "WHERE organization_id = :o RETURNING id",
+        o=other["id"],
+    )
+
+    _delete(conn, user)
+
+    assert _scalar(conn, "SELECT count(*) FROM experiment WHERE id = :e", e=private) == 0
+
+    def values(table, col, org_id):
+        return _scalar(
+            conn, f'SELECT array_agg("{col}") FROM "{table}" WHERE organization_id = :o', o=org_id
+        )
+
+    assert {k: values(*k, other["id"]) for k in keys} == {
+        **{k: [other["owner"]] for k in _KEPT_FOR_OWNER},
+        **{k: None for k in _DELETED_WITH_USER},
+    }
+    assert {k: values(*k, doomed["id"]) for k in keys} == {k: None for k in keys}
+
+
 def test_refuses_a_role_that_row_level_security_applies_to(conn):
     owner = _make_user(conn)
     nested = conn.begin_nested()
@@ -307,6 +413,6 @@ def test_downgrade_restores_the_previous_body(conn):
 
     with Operations.context(MigrationContext.configure(conn)):
         _migration.downgrade()
-        assert f"$${body()}$$" in _migration.PREVIOUS_PROCEDURE
+        assert f"$${body()}$$" in _migration.previous_migration().PROCEDURE
         _migration.upgrade()
     assert f"$${body()}$$" in _migration.PROCEDURE
