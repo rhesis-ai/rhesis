@@ -152,6 +152,14 @@ a verdict present, the asked kind of test), never text.
 | S6 | core | Create a project in the wizard, switch to it; its sets stay out of other projects |
 | S7 | core | Organization settings: the product name saves from the Branding tab, a partial update keeps the rest, a bad colour is refused |
 | S8 | core | A new user signs in from the mail and sets up an organization and project in onboarding |
+| W1 | core | Upload a knowledge source on the knowledge page; its text is extracted and shown |
+| W2 | full | Generate questions from a file uploaded as a source (T6 uses a typed source) |
+| W3 | core | Attach a picture on the test page, download it, delete it; a text file is refused |
+| W4 | core | Create a task on the tasks page and assign it (the assignee gets a mail), comment, complete it |
+| W5 | core | The annotations page as a review queue: an open annotation is listed as open until it is resolved |
+| W6 | core | Create a report in the drawer, publish it, export the PDF, copy it as a new draft |
+| W7 | core | Create an experiment and version its parameters: the same values make no new version |
+| W8 | core | The dashboard opens the insights with a pass rate |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
