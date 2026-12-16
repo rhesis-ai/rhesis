@@ -11,6 +11,7 @@ from typing import Any, Optional
 from opentelemetry import context, trace
 
 from rhesis.sdk.agents.events import AgentEventHandler
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.schemas import AIOperationType
 
@@ -140,7 +141,7 @@ class TracingHandler(AgentEventHandler):
         # Stamp the user query as a span event so the input is captured
         # without bloating the attribute payload.
         entry = self._slots.get("agent")
-        if entry and query:
+        if entry and query and content_capture_enabled():
             span = entry[0]
             span.add_event(
                 AIEvents.AGENT_INPUT,
@@ -157,7 +158,7 @@ class TracingHandler(AgentEventHandler):
         if entry:
             span = entry[0]
             final_answer = getattr(result, "final_answer", None)
-            if final_answer:
+            if final_answer and content_capture_enabled():
                 span.add_event(
                     AIEvents.AGENT_OUTPUT,
                     {AIAttributes.AGENT_OUTPUT_CONTENT: str(final_answer)[:_MAX_AGENT_CONTENT]},
@@ -197,7 +198,7 @@ class TracingHandler(AgentEventHandler):
             "ai.operation.type": "tool.invoke",
             "ai.tool.name": tool_name,
         }
-        if arguments:
+        if arguments and content_capture_enabled():
             try:
                 attrs["ai.tool.arguments"] = json.dumps(arguments)
             except Exception:
@@ -207,7 +208,8 @@ class TracingHandler(AgentEventHandler):
     async def on_tool_end(self, *, tool_name: str, result: Any, **kwargs: Any) -> None:
         attrs: dict = {"ai.tool.success": result.success}
         if result.success:
-            attrs["ai.tool.output"] = result.content
+            if content_capture_enabled():
+                attrs["ai.tool.output"] = result.content
         else:
             attrs["ai.tool.error"] = result.error or "Unknown error"
         self._close("tool", attributes=attrs, success=result.success)
