@@ -246,6 +246,9 @@ def ensure_test_containers() -> dict:
     if existing is not None:
         return existing
 
+    # Read when testcontainers is first imported; Docker Hub refuses CI runners' pulls.
+    os.environ.setdefault("RYUK_CONTAINER_IMAGE", "mirror.gcr.io/testcontainers/ryuk:0.8.1")
+
     from testcontainers.postgres import PostgresContainer
     from testcontainers.redis import RedisContainer
 
