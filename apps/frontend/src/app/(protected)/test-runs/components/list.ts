@@ -73,7 +73,7 @@ const TEST_RUNS_FILTERS = {
     kind: 'raw',
     toOData: (value: string) => presenceClause('tasks', value),
   },
-  // Not OData -- surfaced as `has_experiment`/`has_annotations` top-level params via `extraParams`.
+  // Not OData -- surfaced as `has_experiment`/`in_batch`/`has_annotations` top-level params via `extraParams`.
   runKind: { kind: 'raw', toOData: () => undefined },
   annotations: { kind: 'raw', toOData: () => undefined },
   // Surfaced as the `trigger` param: runs a schedule started, or a person.
@@ -93,6 +93,7 @@ export const testRunsList = defineList<TestRunDetail, typeof TEST_RUNS_FILTERS>(
       group_batches: true,
       ...(filters.runKind === 'tests' ? { has_experiment: false } : {}),
       ...(filters.runKind === 'experiments' ? { has_experiment: true } : {}),
+      ...(filters.runKind === 'batches' ? { in_batch: true } : {}),
       ...(filters.annotations === 'with' ? { has_annotations: true } : {}),
       ...(filters.annotations === 'without' ? { has_annotations: false } : {}),
       ...(filters.source === 'manual' || filters.source === 'schedule'

@@ -26,7 +26,7 @@ import {
   type ActivityPresenceFilters,
 } from '@/components/common/presence-filter';
 
-export type RunKindFilter = 'all' | 'tests' | 'experiments';
+export type RunKindFilter = 'all' | 'tests' | 'experiments' | 'batches';
 export type SourceFilter = 'all' | ScheduleTrigger;
 
 export interface TestRunFilters {
@@ -38,7 +38,7 @@ export interface TestRunFilters {
   executor: string;
   /** tags contains */
   tag: string;
-  /** surfaced as `has_experiment` via `extraParams`, see list.ts */
+  /** surfaced as `has_experiment` or `in_batch` via `extraParams`, see list.ts */
   runKind: RunKindFilter;
   /** surfaced as `trigger` via `extraParams`, see list.ts */
   source: SourceFilter;
@@ -88,6 +88,7 @@ export function countActiveTestRunFilters(f: TestRunFilters): number {
 const RUN_KIND_OPTIONS: { label: string; value: RunKindFilter }[] = [
   { label: 'Tests', value: 'tests' },
   { label: 'Experiments', value: 'experiments' },
+  { label: 'Batches', value: 'batches' },
 ];
 
 const SOURCE_OPTIONS: { label: string; value: ScheduleTrigger }[] = [

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { GridColDef } from '@mui/x-data-grid';
 import { Typography, Box, Avatar, Chip, Tooltip } from '@mui/material';
 import PersonIcon from '@mui/icons-material/Person';
@@ -20,6 +21,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { NotificationSection } from '@/constants/notifications';
 import { TestRun, TestRunDetail } from '@/utils/api-client/interfaces/test-run';
+import type { TestRunBatchSummary } from '@/utils/api-client/interfaces/test-run-batch';
 import { can } from '@/utils/affordances';
 import { Capability } from '@/constants/capabilities';
 import { Tag } from '@/utils/api-client/interfaces/tag';
@@ -38,6 +40,16 @@ import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
 import { rem } from '@/styles/theme-constants';
 import { batchHref, batchTitle } from '@/utils/test-run-batch';
 import RunNameCell, { BatchNameCell, scheduleOf } from './RunNameCell';
+import RenameBatchDrawer from './RenameBatchDrawer';
+import {
+  BatchExperimentsCell,
+  BatchTestSetsCell,
+  BatchTypesCell,
+  batchSetNames,
+  batchSetTypes,
+  compactChipSx,
+  experimentLabel,
+} from './batch-cells';
 
 interface TestRunsGridProps {
   canCreate?: boolean;
@@ -54,12 +66,6 @@ function formatAnnotationTooltip(annotated: number, corrected: number): string {
   const label = `${annotated} test${annotated === 1 ? '' : 's'} annotated`;
   return corrected > 0 ? `${label} · ${corrected} corrected` : label;
 }
-
-/** Inline chip sized to sit inside a grid row without changing its height. */
-const compactChipSx = {
-  height: 20,
-  '& .MuiChip-label': { px: 0.75 },
-} as const;
 
 const STATUS_TABS = [
   { label: 'All', value: 'all' },
@@ -99,10 +105,6 @@ const drawerAdapter: EntityGridDrawerAdapter<TestRunFilters> = {
   ),
 };
 
-function isMultiSetBatch(row: TestRunDetail): boolean {
-  return (row.batch?.test_sets.length ?? 0) > 1;
-}
-
 function isCancellableRun(row: Record<string, unknown>): boolean {
   // A batch row is its first run; cancelling here would stop only that one.
   if (row.batch) return false;
@@ -121,6 +123,8 @@ export default function TestRunsGrid({
   initialTotalCount,
 }: TestRunsGridProps) {
   const notifications = useNotifications();
+  const router = useRouter();
+  const [renaming, setRenaming] = useState<TestRunBatchSummary | null>(null);
 
   const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -191,13 +195,19 @@ export default function TestRunsGrid({
         field: 'test_configuration.test_set.name',
         headerName: 'Test Sets',
         flex: 1.6,
-        minWidth: 100,
+        // Room for a set name beside a batch's "+N".
+        minWidth: 150,
         filterable: true,
-        valueGetter: (_, row: TestRunDetail) => {
-          const sets = row.batch?.test_sets;
-          if (sets && sets.length > 1) return `${sets.length} sets`;
-          return row.test_configuration?.test_set?.name || '';
-        },
+        valueGetter: (_, row: TestRunDetail) =>
+          row.batch
+            ? batchSetNames(row.batch).join(', ')
+            : row.test_configuration?.test_set?.name || '',
+        renderCell: params =>
+          params.row.batch ? (
+            <BatchTestSetsCell batch={params.row.batch} />
+          ) : (
+            params.value
+          ),
       },
       {
         field: 'test_configuration.endpoint.name',
@@ -258,24 +268,22 @@ export default function TestRunsGrid({
       {
         field: 'test_set_type',
         headerName: 'Type',
-        width: 120,
+        // Room for a badge and a "+1", for a batch whose sets have both types.
+        width: 150,
         flex: 0,
         minWidth: 90,
         filterable: true,
-        valueGetter: (_, row) => {
-          return (
-            row.test_configuration?.test_set?.test_set_type?.type_value || ''
-          );
-        },
+        valueGetter: (_, row: TestRunDetail) =>
+          row.batch
+            ? batchSetTypes(row.batch).join(', ')
+            : row.test_configuration?.test_set?.test_set_type?.type_value || '',
         renderCell: params => {
-          // Only the first run's set is loaded, so a batch over several says nothing.
-          if (isMultiSetBatch(params.row)) return null;
-          const testSetType =
-            params.row.test_configuration?.test_set?.test_set_type?.type_value;
-
-          if (!testSetType) return null;
-
-          return <GridBadge label={testSetType} />;
+          if (params.row.batch) {
+            return <BatchTypesCell batch={params.row.batch} />;
+          }
+          return params.value ? (
+            <GridBadge label={params.value as string} />
+          ) : null;
         },
       },
       {
@@ -284,15 +292,24 @@ export default function TestRunsGrid({
         flex: 1,
         sortable: false,
         filterable: false,
-        valueGetter: (_, row) => {
+        valueGetter: (_, row: TestRunDetail) => {
+          if (row.batch) {
+            return (row.batch.experiments ?? [])
+              .map(experimentLabel)
+              .join(', ');
+          }
           if (!row.experiment_id) return '';
-          const name =
-            (row.attributes?.parameter_experiment_name as string) || '';
-          const ver = (row.attributes?.parameter_version as string) || '';
-          return `${name} ${ver}`.trim();
+          return experimentLabel({
+            experiment_id: row.experiment_id,
+            name: row.attributes?.parameter_experiment_name as string,
+            version: row.attributes?.parameter_version as string,
+          });
         },
         renderCell: params => {
-          if (!params.row.experiment_id || params.row.batch) return null;
+          if (params.row.batch) {
+            return <BatchExperimentsCell batch={params.row.batch} />;
+          }
+          if (!params.row.experiment_id) return null;
           const name =
             (params.row.attributes?.parameter_experiment_name as string) ||
             undefined;
@@ -340,7 +357,9 @@ export default function TestRunsGrid({
         sortable: false,
         filterable: false,
         valueGetter: (_, row) => {
-          const info = asVersionInfo(row.attributes?.version_info);
+          const info = row.batch
+            ? null
+            : asVersionInfo(row.attributes?.version_info);
           if (!info) return '';
           return summarizeVersionInfo(info)
             .map(entry => `${entry.key}=${entry.display}`)
@@ -453,8 +472,6 @@ export default function TestRunsGrid({
         filterable: false,
         valueGetter: (_, row) => row.counts?.annotated_tests ?? 0,
         renderCell: params => {
-          // Annotations, comments, tasks and tags belong to one run, not the batch.
-          if (params.row.batch) return null;
           const annotated = params.row.counts?.annotated_tests || 0;
           if (annotated === 0) return null;
 
@@ -491,7 +508,7 @@ export default function TestRunsGrid({
         valueGetter: (_, row) => row.counts?.comments ?? 0,
         renderCell: params => {
           const count = params.row.counts?.comments || 0;
-          if (count === 0 || params.row.batch) return null;
+          if (count === 0) return null;
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <ChatIcon sx={{ fontSize: rem(16), color: 'text.secondary' }} />
@@ -510,7 +527,7 @@ export default function TestRunsGrid({
         valueGetter: (_, row) => row.counts?.tasks ?? 0,
         renderCell: params => {
           const count = params.row.counts?.tasks || 0;
-          if (count === 0 || params.row.batch) return null;
+          if (count === 0) return null;
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <DescriptionIcon
@@ -532,7 +549,7 @@ export default function TestRunsGrid({
           row.tags?.filter((tag: Tag) => tag && tag.id && tag.name).length ?? 0,
         renderCell: params => {
           const testRun = params.row as TestRunDetail;
-          if (testRun.batch || !testRun.tags || testRun.tags.length === 0) {
+          if (!testRun.tags || testRun.tags.length === 0) {
             return null;
           }
 
@@ -594,6 +611,8 @@ export default function TestRunsGrid({
       }
       highlightSection={NotificationSection.TEST_RUNS}
       editAction={{
+        onClick: (id: string, row: TestRunDetail) =>
+          row.batch ? setRenaming(row.batch) : router.push(`/test-runs/${id}`),
         can: (row: TestRunDetail) =>
           can(row as TestRun, Capability.TestRun.UPDATE),
       }}
@@ -612,17 +631,28 @@ export default function TestRunsGrid({
       }}
       pageSizeOptions={[10, 25, 50]}
       renderSelectionExtras={ctx => (
-        <DeleteModal
-          open={pendingCancelId !== null}
-          onClose={handleCancelClose}
-          onConfirm={makeCancelConfirm(ctx.refresh)}
-          isLoading={isCancelling}
-          title="Cancel Test Run"
-          message="Are you sure you want to cancel this test run? It will be stopped and marked as Cancelled."
-          itemType="test run"
-          confirmButtonText={isCancelling ? 'Cancelling...' : 'Cancel Run'}
-          cancelButtonText="Keep Running"
-        />
+        <>
+          {renaming && (
+            <RenameBatchDrawer
+              batchId={renaming.batch_id}
+              currentName={batchTitle(renaming)}
+              open
+              onClose={() => setRenaming(null)}
+              onRenamed={() => ctx.refresh()}
+            />
+          )}
+          <DeleteModal
+            open={pendingCancelId !== null}
+            onClose={handleCancelClose}
+            onConfirm={makeCancelConfirm(ctx.refresh)}
+            isLoading={isCancelling}
+            title="Cancel Test Run"
+            message="Are you sure you want to cancel this test run? It will be stopped and marked as Cancelled."
+            itemType="test run"
+            confirmButtonText={isCancelling ? 'Cancelling...' : 'Cancel Run'}
+            cancelButtonText="Keep Running"
+          />
+        </>
       )}
     />
   );
