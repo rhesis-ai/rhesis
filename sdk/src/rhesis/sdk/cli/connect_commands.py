@@ -84,15 +84,26 @@ def choose_env_file(requested: Path) -> Path:
     return fallback
 
 
-def _new_code(otlp: bool) -> str:
-    """Ask for a one-use code, so a signed-in shell needs nothing else."""
+def _new_enrollment(otlp: bool) -> dict:
+    """Ask for a one-use code, so a signed-in shell needs nothing else. With ``otlp`` the
+    answer also carries the bridge for an agent not written in Python."""
     api = Api()
     headers = {}
     if api.settings.project_id:
         headers["X-Project-Id"] = api.settings.project_id
     path = "/connector/enrollments" + ("?runtime=other" if otlp else "")
-    created = api.request("POST", path, headers=headers)
-    return created["code"]
+    return api.request("POST", path, headers=headers)
+
+
+def write_bridge(folder: Path, bridge: dict | None) -> str | None:
+    """Write the bridge file Rhesis calls for an agent not written in Python, unless one is
+    there already; the line saying how to start it."""
+    if not bridge or not bridge.get("file") or not bridge.get("code"):
+        return None
+    path = folder / bridge["file"]
+    if not path.exists():
+        path.write_text(bridge["code"])
+    return f"Bridge: {os.path.relpath(path)}. Start it next to the agent with `{bridge['run']}`."
 
 
 def otlp_values(base_url: str, api_key: str, environment: str) -> dict[str, str]:
@@ -132,7 +143,8 @@ def cmd_connect(args: argparse.Namespace) -> None:
         raise untrusted_error(credentials.UntrustedInstanceError(api_url))
     # Checked before the code is spent, when the repository's project is known.
     _refuse_other_project(target, api.settings.project_id)
-    code = args.code or _new_code(args.otlp)
+    enrollment = {} if args.code else _new_enrollment(args.otlp)
+    code = args.code or enrollment["code"]
     result = api.request("POST", "/connector/enrollments/redeem", {"code": code})
     if not isinstance(result, dict) or not result.get("api_key"):
         raise CliError("Rhesis did not return a key for this code.", "Ask for a new code.")
@@ -169,12 +181,14 @@ def cmd_connect(args: argparse.Namespace) -> None:
             "instead. Load that file in your agent."
         )
     project = result.get("project_name") or result.get("project_id")
+    bridge = write_bridge(requested.parent, enrollment.get("bridge")) if args.otlp else None
     output(
         args,
         summary,
         f"Wrote {', '.join(values)} to {shown}.",
         f"Project: {project}" if project else None,
         note,
+        bridge,
     )
 
 

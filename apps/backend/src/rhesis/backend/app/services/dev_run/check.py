@@ -78,8 +78,8 @@ def _connection_problems(
                 CheckProblem.TRACES_WITHOUT_FUNCTION,
                 "OpenTelemetry spans arrive, but no bridge process is connected, so Rhesis "
                 "cannot call the agent.",
-                f"Write {BRIDGE_FILE} (`rhesis connect --otlp` prints it) and start it next to "
-                "the agent, then run `rhesis check` again.",
+                f"Start {BRIDGE_FILE} (`rhesis connect --otlp` writes it) next to the agent, "
+                "then run `rhesis check` again.",
             )
         )
     elif not connected:

@@ -174,6 +174,25 @@ def test_connect_otlp_writes_the_exporter_with_the_key(api, repo, capsys):
     assert SECRET not in captured.out + captured.err
 
 
+def test_connect_otlp_writes_the_bridge_once(api, repo, capsys):
+    """An agent not written in Python needs the bridge Rhesis calls; the CLI is the only way
+    to get it, so `rhesis connect --otlp` writes it and says how to start it."""
+    store_session(api.url)
+    redeem_ok(api)
+    bridge = {"file": "rhesis_bridge.py", "code": "# bridge\n", "run": "uv run rhesis_bridge.py"}
+    api.route("POST", "/connector/enrollments", Reply(body={"code": "RH-1", "bridge": bridge}))
+    (repo / ".gitignore").write_text(".env\n")
+
+    assert main(["connect", "--otlp"]) == 0
+    assert (repo / "rhesis_bridge.py").read_text() == "# bridge\n"
+    assert "uv run rhesis_bridge.py" in capsys.readouterr().out
+    assert api.calls("POST", "/connector/enrollments")[0].query == {"runtime": "other"}
+
+    (repo / "rhesis_bridge.py").write_text("# edited\n")
+    assert main(["connect", "--otlp"]) == 0
+    assert (repo / "rhesis_bridge.py").read_text() == "# edited\n"
+
+
 def test_connect_sends_no_code_to_a_repo_named_instance(repo, capsys):
     # A cloned repo names its own server: the code would buy the attacker a key.
     (repo / ".rhesis").mkdir()
