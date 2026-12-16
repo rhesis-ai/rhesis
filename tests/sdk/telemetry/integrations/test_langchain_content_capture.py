@@ -136,28 +136,15 @@ def _dump(spans) -> str:
 
 
 def _shape(spans):
-    """What must not depend on content capture: each span's name, parent, status and the
-    attributes that describe the call without quoting it."""
+    """What must not depend on content capture: each span's name, parent, status and attributes.
+    This integration records content in events only."""
     ids = {span.context.span_id: index for index, span in enumerate(spans)}
-    kept = (
-        AIAttributes.OPERATION_TYPE,
-        AIAttributes.AGENT_NAME,
-        AIAttributes.MODEL_NAME,
-        AIAttributes.LLM_REQUEST_TYPE,
-        AIAttributes.LLM_TOKENS_INPUT,
-        AIAttributes.LLM_TOKENS_OUTPUT,
-        AIAttributes.LLM_TOKENS_TOTAL,
-        AIAttributes.TOOL_NAME,
-        AIAttributes.TOOL_TYPE,
-        AIAttributes.RETRIEVAL_BACKEND,
-        AIAttributes.RETRIEVAL_TOP_K,
-    )
     return [
         (
             span.name,
             ids.get(span.parent.span_id) if span.parent else None,
             span.status.status_code,
-            {name: span.attributes[name] for name in kept if name in span.attributes},
+            dict(span.attributes),
         )
         for span in spans
     ]
