@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `RHESIS_DISABLE_CONTENT_CAPTURE` now covers every SDK tracing path: `@observe` and `@endpoint`, LangChain and LangGraph, and the SDK's own agents, as it already did for the other integrations. If you set it, those spans no longer carry arguments, results, prompts, completions, tool input and output, or retrieved documents, and metrics that read tool arguments or a turn's input and output have nothing to judge. Names, timing, status, token counts and exception details are still recorded.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 
