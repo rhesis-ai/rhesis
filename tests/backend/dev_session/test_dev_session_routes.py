@@ -64,6 +64,28 @@ class TestStart:
             )
         assert member is not None
 
+    def test_a_long_request_gives_a_short_title(
+        self,
+        authenticated_client,
+        org_scope,
+        readiness,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+    ):
+        request = (
+            "Customers say our help assistant gives wrong answers about plans, pricing, "
+            "retention and API limits and the old pages. Find out why and fix it."
+        )
+        started = start(authenticated_client, unique("title"), request=request).json()
+        project_id = started["project"]["id"]
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            session = test_db.get(models.DevSession, started["session_id"])
+        assert len(session.title) <= 80
+        assert session.title.startswith("Customers say our help assistant")
+        assert session.title.endswith("…")
+        assert session.request == request
+
     def test_matches_the_project_by_key(
         self,
         authenticated_client,

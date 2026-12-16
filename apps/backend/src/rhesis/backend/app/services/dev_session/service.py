@@ -3,6 +3,7 @@
 Callers run these with the session scoped to the session's project.
 """
 
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -37,7 +38,8 @@ from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, se
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 RECENT_EVENTS = 20
-_TITLE_LENGTH = 200
+#: A title made from the request fits one line of the session page's heading.
+_TITLE_LENGTH = 80
 # get_session stays under 1,200 tokens: each part of it is capped here.
 _LINE_TEXT = 64
 _REQUEST_TEXT = 200
@@ -72,8 +74,12 @@ def _money(value: Optional[float]) -> Optional[Decimal]:
 
 
 def _title_from(request: str) -> str:
-    first_line = request.strip().splitlines()[0] if request.strip() else request
-    return first_line[:_TITLE_LENGTH]
+    """The request's first sentence, cut at a word to fit a page heading."""
+    text = request.strip()
+    first = re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0] if text else request
+    if len(first) <= _TITLE_LENGTH:
+        return first
+    return first[: _TITLE_LENGTH - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
 def start_session(
