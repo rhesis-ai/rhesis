@@ -92,12 +92,11 @@ def create_session_token(
       per-route enforcement.
     - ``jti`` -- per-token UUID, logged in the issuance audit event so
       a leaked token can be correlated to its origin during forensics.
-    - ``epoch`` -- ``AuthClient.token_epoch`` as either a UTC datetime
-      or unix seconds. **Required** whenever ``azp`` is set: it is
-      stored as integer seconds in the JWT so the ``iat >= epoch``
-      check at verify time is one int comparison with no DB lookup,
-      and that is the entire mechanism behind coarse revocation.
-      Minting an azp-bearing token without it raises immediately.
+    - ``epoch`` -- ``AuthClient.token_epoch`` at mint time, as either a
+      UTC datetime or unix seconds, stored as integer seconds.
+      **Required** whenever ``azp`` is set; minting an azp-bearing token
+      without it raises immediately. Revocation itself compares ``iat``
+      with the client's *current* epoch (see ``client_token_hook``).
     - ``project`` -- project UUID the exchanged token is scoped to
       (RFC 8693 ``resource`` parameter on ``/auth/token-exchange``).
       ``None`` means no project scope (org-level rows only), which is
@@ -114,11 +113,9 @@ def create_session_token(
         # that "looks bound" but isn't.
         raise ValueError("aud cannot be set without azp")
     if azp is not None and epoch is None:
-        # Symmetric guard: ``epoch`` is the *only* mechanism behind
-        # coarse revocation, and ``verify_jwt_token`` rejects azp-bearing
-        # tokens that lack it. Minting without ``epoch`` would produce
-        # a token that fails verification immediately -- catch the
-        # programmer error here instead of at the first request.
+        # Symmetric guard: ``verify_jwt_token`` rejects azp-bearing tokens
+        # without ``epoch``, so minting one would produce a token that fails
+        # verification immediately -- catch the programmer error here.
         raise ValueError("epoch is required whenever azp is set")
 
     expires_delta = timedelta(minutes=get_access_token_expire_minutes())
@@ -222,18 +219,13 @@ def verify_jwt_token(token: str, secret_key: str, algorithm: str | None = None) 
     - ``aud`` MUST be present and equal to :data:`RHESIS_TOKEN_AUDIENCE`.
       Without this check, a token issued for some other Rhesis backend
       (different ``RHESIS_TOKEN_AUDIENCE``) would be accepted here.
-    - ``epoch`` MUST be present. The whole client-bound revocation
-      model rests on the ``iat >= epoch`` comparison; a token minted
-      with ``azp`` but no ``epoch`` (programmer error or tampering)
-      would silently bypass coarse revocation and survive a secret
-      rotation. Reject loudly rather than fail-open.
-    - ``iat >= epoch`` MUST hold. ``epoch`` is the unix-seconds copy
-      of ``AuthClient.token_epoch`` embedded at mint time; bumping
-      ``token_epoch`` invalidates every previously issued token via
-      this check, with no DB lookup at verify time. That is the
-      entire mechanism behind coarse client-level revocation in v1.
+    - ``epoch`` MUST be present, and ``iat >= epoch`` MUST hold.
 
-    UI / SSO tokens carry no ``azp`` and skip all three checks, which
+    These only check the token against itself. Whether the client still
+    accepts it (its current ``token_epoch``, disabled or deleted) is
+    checked per request in ``get_user_from_jwt`` via ``client_token_hook``.
+
+    UI / SSO tokens carry no ``azp`` and skip these checks, which
     keeps their payload byte-identical to the pre-extension shape.
     """
     algorithm = algorithm or get_jwt_algorithm()
@@ -273,12 +265,7 @@ def verify_jwt_token(token: str, secret_key: str, algorithm: str | None = None) 
                 )
                 raise JWTError("Invalid audience")
 
-            # ``epoch`` is required whenever ``azp`` is set: it is the
-            # only knob behind coarse client-level revocation. Treating
-            # a missing ``epoch`` as "skip the check" would mean a token
-            # minted by a buggy or compromised path could survive
-            # rotation forever; we'd rather reject the token than
-            # silently grant it immortality.
+            # A bound token without ``epoch`` did not come from a minting path.
             epoch = payload.get("epoch")
             iat = payload.get("iat")
             if epoch is None:
@@ -289,7 +276,7 @@ def verify_jwt_token(token: str, secret_key: str, algorithm: str | None = None) 
                 raise JWTError("Token revoked")
             if iat is not None and int(iat) < int(epoch):
                 logger.warning(
-                    "JWT iat (%s) < client token_epoch (%s); coarse revocation",
+                    "JWT iat (%s) < its epoch claim (%s); rejecting",
                     iat,
                     epoch,
                 )

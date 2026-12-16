@@ -239,14 +239,7 @@ class TestVerifyJwtToken:
                 verify_jwt_token(token, secret_key)
 
     def test_verify_jwt_token_rejects_azp_without_epoch(self):
-        """An azp-bearing token MUST carry epoch.
-
-        Coarse client-level revocation rests entirely on the
-        ``iat >= epoch`` comparison; a token minted with ``azp`` but
-        without ``epoch`` would silently bypass that check and
-        survive any secret rotation. ``verify_jwt_token`` rejects
-        rather than fail-open.
-        """
+        """An azp-bearing token MUST carry epoch, as every minting path sets it."""
         from rhesis.backend.app.auth.token_utils import RHESIS_TOKEN_AUDIENCE
 
         token = "valid.jwt.token"

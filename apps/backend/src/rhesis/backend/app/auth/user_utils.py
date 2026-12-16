@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request, WebSocket, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.auth.client_token_hook import get_client_token_check
 from rhesis.backend.app.auth.constants import (
     UNAUTHORIZED_MESSAGE,
     AuthenticationMethod,
@@ -243,6 +244,21 @@ def _load_user_by_id(user_id) -> Optional[User]:
         return None if user is None or is_deactivated(user) else user
 
 
+def client_token_claims(payload: dict) -> tuple[str, str, int]:
+    """The (organization, client, issued-at) a client-bound JWT is checked by."""
+    organization_id = (payload.get("user") or {}).get("organization_id") or ""
+    return str(organization_id), str(payload["azp"]), int(payload["iat"])
+
+
+def client_token_current(organization_id: str, client_id: str, issued_at: int) -> bool:
+    """Whether a client-bound JWT still matches its client. Runs in a worker thread."""
+    check = get_client_token_check()
+    if check is None or not organization_id:
+        return False
+    with get_db() as db:
+        return check(db, organization_id, client_id, issued_at)
+
+
 class _ApiTokenAuth(NamedTuple):
     user: User
     project_id: Optional[str]
@@ -347,6 +363,10 @@ async def get_user_from_jwt(token: str, secret_key: str) -> Optional[User]:
         user_id = user_info.get("id")
 
         if user_id:
+            if payload.get("azp") and not await anyio.to_thread.run_sync(
+                client_token_current, *client_token_claims(payload)
+            ):
+                return None
             # Service delegation tokens back running jobs, so logout leaves them be.
             if payload.get("type") == "session" and await is_session_revoked(
                 user_id, payload["iat"]

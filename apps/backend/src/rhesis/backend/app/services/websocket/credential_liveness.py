@@ -31,34 +31,38 @@ class SocketCredential:
       Redis; a session issued earlier than the mark is revoked.
     - ``api_token_value``: an ``rh-*`` API token, revoked when its row is deleted
       or it expires.
+    - ``client_token``: the (organization, client, issued-at) of a JWT issued to
+      an API client, revoked when the client is rotated, disabled or deleted.
 
-    Stateless M2M / ``azp`` JWTs carry neither; they are bounded by their own
-    short expiry and treated as always-current here.
+    Service delegation JWTs carry none of these and are treated as always-current.
     """
 
     user_id: str
     session_issued_at: Optional[int] = None
     api_token_value: Optional[str] = None
+    client_token: Optional[tuple[str, str, int]] = None
 
 
 def credential_from_bearer(token: str, user_id: str, is_session: bool) -> SocketCredential:
     """Describe the credential a Bearer-authenticated socket opened with.
 
     An ``rh-*`` token is re-checked by its DB row; a session JWT by its issue
-    time against the per-user logout mark. An EE M2M (``azp``) JWT is a token that
-    carries neither and is bounded by its own short expiry.
+    time against the per-user logout mark; an API client's (``azp``) JWT against
+    its client.
     """
     if token.startswith("rh-"):
         return SocketCredential(user_id=user_id, api_token_value=token)
-    if is_session:
-        try:
-            from rhesis.backend.app.auth.token_utils import verify_jwt_token
-            from rhesis.backend.app.auth.user_utils import get_secret_key
+    try:
+        from rhesis.backend.app.auth.token_utils import verify_jwt_token
+        from rhesis.backend.app.auth.user_utils import client_token_claims, get_secret_key
 
-            payload = verify_jwt_token(token, get_secret_key())
+        payload = verify_jwt_token(token, get_secret_key())
+        if payload.get("azp"):
+            return SocketCredential(user_id=user_id, client_token=client_token_claims(payload))
+        if is_session:
             return SocketCredential(user_id=user_id, session_issued_at=int(payload["iat"]))
-        except Exception:
-            logger.debug("Could not read JWT iat for WebSocket credential re-check", exc_info=True)
+    except Exception:
+        logger.debug("Could not read JWT claims for WebSocket credential re-check", exc_info=True)
     return SocketCredential(user_id=user_id)
 
 
@@ -85,7 +89,10 @@ async def credential_is_current(credential: SocketCredential) -> bool:
             return not await is_session_revoked(credential.user_id, credential.session_issued_at)
         if credential.api_token_value is not None:
             return await anyio.to_thread.run_sync(_api_token_valid, credential.api_token_value)
-        # No re-checkable credential (e.g. stateless M2M JWT): bounded by its own expiry.
+        if credential.client_token is not None:
+            from rhesis.backend.app.auth.user_utils import client_token_current
+
+            return await anyio.to_thread.run_sync(client_token_current, *credential.client_token)
         return True
     except Exception as e:
         logger.warning(

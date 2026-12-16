@@ -58,8 +58,18 @@ class TestCredentialLiveness:
 
     @pytest.mark.asyncio
     async def test_credential_without_fields_is_current(self):
-        # A stateless M2M JWT carries nothing to re-check; its own expiry bounds it.
+        # A service delegation JWT carries nothing to re-check.
         assert await credential_is_current(SocketCredential(user_id="u"))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("current", [True, False])
+    async def test_client_token_follows_its_client(self, current):
+        cred = SocketCredential(user_id="u", client_token=("org", "sync", 1000))
+        with patch(
+            "rhesis.backend.app.auth.user_utils.client_token_current", return_value=current
+        ) as check:
+            assert await credential_is_current(cred) is current
+        check.assert_called_once_with("org", "sync", 1000)
 
     @pytest.mark.asyncio
     async def test_backend_error_keeps_the_socket(self):
@@ -87,10 +97,21 @@ class TestCredentialFromBearer:
         assert cred.session_issued_at == 1234
         assert cred.api_token_value is None
 
-    def test_m2m_jwt_binds_nothing(self):
+    def test_client_jwt_binds_to_its_client(self):
+        payload = {"iat": 1234, "azp": "sync", "user": {"organization_id": "org"}}
+        with (
+            patch("rhesis.backend.app.auth.token_utils.verify_jwt_token", return_value=payload),
+            patch("rhesis.backend.app.auth.user_utils.get_secret_key", return_value="k"),
+        ):
+            cred = credential_from_bearer("jwt-token", "u", is_session=False)
+        assert cred.client_token == ("org", "sync", 1234)
+        assert cred.session_issued_at is None
+
+    def test_unreadable_jwt_binds_nothing(self):
         cred = credential_from_bearer("jwt-token", "u", is_session=False)
         assert cred.session_issued_at is None
         assert cred.api_token_value is None
+        assert cred.client_token is None
 
 
 @pytest.mark.security
