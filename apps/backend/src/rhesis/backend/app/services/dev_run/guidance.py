@@ -22,7 +22,6 @@ from dotenv import load_dotenv
 
 load_dotenv(".env.rhesis")
 load_dotenv()
-os.environ.setdefault("RHESIS_ENVIRONMENT", "local")
 
 from opentelemetry.propagate import inject  # noqa: E402
 from rhesis.sdk import RhesisClient, endpoint  # noqa: E402
