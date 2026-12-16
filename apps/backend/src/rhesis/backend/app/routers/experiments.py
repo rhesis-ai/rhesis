@@ -77,7 +77,7 @@ def list_experiments(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ) -> list[ExperimentRead]:
-    """List all experiments visible to the requester across projects.
+    """List the experiments in the requester's current project.
 
     Supports OData filtering on ``name``, ``description``,
     ``visibility``, and ``project/name``.  Private experiments
