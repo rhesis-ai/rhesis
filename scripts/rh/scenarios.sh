@@ -96,6 +96,33 @@ seed_is_current() {
     curl -sf -o /dev/null -H "Authorization: Bearer rh-local-token" "$BACKEND_URL/projects/$(seed_value projects P)"
 }
 
+# Settings the suite needs in apps/backend/.env: mail goes to the mail catcher, never out;
+# usage quotas are enforced (R10); passwords aren't checked against an outside service; rate
+# limits are off, since each run signs up more accounts than they allow in an hour.
+STACK_MARK="# ./rh scenarios settings"
+stack_settings() {
+    printf '%s\n' "$STACK_MARK" USAGE_QUOTAS_ENABLED=true SMTP_HOST=127.0.0.1 "SMTP_PORT=$SCENARIO_MAIL_PORT" \
+        SMTP_USER=scenarios SMTP_PASSWORD=scenarios PASSWORD_CHECK_BREACHED=false RATELIMIT_ENABLED=false \
+        "$STACK_MARK end"
+}
+
+# Write the settings block at the end of apps/backend/.env (later lines win). Returns 3 when it
+# changed the file: the running backend and worker still have the old settings.
+write_stack_settings() {
+    python3 - "$SCRIPT_DIR/apps/backend/.env" "$(stack_settings)" <<'PY'
+import sys
+path, block = sys.argv[1], sys.argv[2].splitlines()
+lines = open(path).read().splitlines()
+if block[0] in lines and block[-1] in lines:
+    i, j = lines.index(block[0]), lines.index(block[-1])
+    if lines[i : j + 1] == block:
+        sys.exit(0)
+    del lines[i : j + 1]
+open(path, "w").write("\n".join(lines + block) + "\n")
+sys.exit(3)
+PY
+}
+
 scenarios_summary() {
     local report="$1" out="$2"
     python3 - "$report" "$out" <<'PY'
@@ -115,7 +142,8 @@ def walk(suite):
         sid = spec["title"].split(" ")[0]
         res = [r for t in spec.get("tests", []) for r in t.get("results", [])]
         status = res[-1]["status"] if res else "skipped"
-        rows.append((sid, status, spec["title"]))
+        bugs = [a.get("description", "") for t in spec.get("tests", []) for a in t.get("annotations", []) if a.get("type") == "bug"]
+        rows.append((sid, status, spec["title"], bugs))
 for s in report.get("suites", []):
     walk(s)
 auth = [r for r in rows if r[0] == "authenticate"]
@@ -125,8 +153,10 @@ if auth and auth[0][1] != "passed":
 # The suite has no planned skips: a skipped scenario counts as failed.
 bad = [r for r in rows if r[1] != "passed"]
 print(f"\n{len(rows) - len(bad)} passed, {len(bad)} failed or skipped, of {len(rows)} scenarios")
-for sid, status, title in bad:
+for sid, status, title, bugs in bad:
     print(f"  {status.upper()} {title}")
+    for bug in bugs:
+        print(f"         known bug: {bug}")
     print(f"         outcome {out / (sid + '.json')}")
     print(f"         video   {out / sid / 'video.webm'}")
     print(f"         trace   npx playwright show-trace {out / sid / 'trace.zip'}")
@@ -152,12 +182,14 @@ run_scenarios() {
     case "$from" in fresh|upgrade) ;; *) die "--from is fresh or upgrade, not '$from'" ;; esac
     run="${run:-$tier-$(date +%Y%m%d-%H%M)}"
 
-    export BACKEND_URL FRONTEND_URL STUB_URL MOCK_JUDGE_URL TRAVEL_URL PG_CONTAINER SCENARIO_RUN SCENARIO_TIER
+    export BACKEND_URL FRONTEND_URL STUB_URL MOCK_JUDGE_URL TRAVEL_URL MAIL_URL IDP_URL PG_CONTAINER SCENARIO_RUN SCENARIO_TIER
     BACKEND_URL=$(scenario_url "$DEV_BACKEND_PORT")
     FRONTEND_URL=$(scenario_url "$DEV_FRONTEND_PORT")
     STUB_URL=$(scenario_url "$SCENARIO_STUB_PORT")
     MOCK_JUDGE_URL=$(scenario_url "$SCENARIO_JUDGE_PORT")
     TRAVEL_URL=$(scenario_url "$SCENARIO_AGENT_PORT")
+    MAIL_URL=$(scenario_url "$((SCENARIO_MAIL_PORT + 1))")
+    IDP_URL=$(scenario_url "$SCENARIO_IDP_PORT")
     PG_CONTAINER="${RHESIS_DEV_PREFIX}-postgres"
     SCENARIO_RUN="$run"
     SCENARIO_TIER="$tier"
@@ -171,12 +203,24 @@ run_scenarios() {
     [ -d "$SCRIPT_DIR/apps/frontend/node_modules/@playwright/test" ] \
         || die "Playwright is not installed" "Run: cd apps/frontend && npm ci"
 
+    write_stack_settings
+    case $? in
+        0) ;;
+        # --from upgrade starts its own backend and worker after this.
+        3) [ "$from" = upgrade ] || die "Wrote the scenario settings to apps/backend/.env" "Restart ./rh dev backend and ./rh dev worker, then run again" ;;
+        *) die "Could not write the scenario settings to apps/backend/.env" ;;
+    esac
+
     mkdir -p "$SCENARIOS_LOGS"
     trap stop_helpers EXIT
     step "Starting the helpers"
     # JSF breaks on newer Pythons, so the mock judge pins 3.12.
     MOCK_JUDGE_PORT=$SCENARIO_JUDGE_PORT start_helper mock_judge "$SCENARIO_JUDGE_PORT" /v1/models "$SCENARIOS_DIR/servers" \
         uv run --no-project --python 3.12 --with jsf --with fastapi --with uvicorn --with faker python mock_judge.py
+    MAIL_PORT=$SCENARIO_MAIL_PORT start_helper mail_catcher "$((SCENARIO_MAIL_PORT + 1))" /health "$SCENARIOS_DIR/servers" \
+        uv run --no-project --python 3.12 --with aiosmtpd --with cryptography python mail_catcher.py
+    IDP_PORT=$SCENARIO_IDP_PORT start_helper mock_idp "$SCENARIO_IDP_PORT" /health "$SCRIPT_DIR/apps/backend" \
+        uv run python "$SCENARIOS_DIR/servers/mock_idp.py"
     STUB_PORT=$SCENARIO_STUB_PORT start_helper support_stub "$SCENARIO_STUB_PORT" /health "$SCRIPT_DIR/apps/backend" \
         uv run python "$SCENARIOS_DIR/servers/support_stub.py"
 
@@ -200,6 +244,16 @@ run_scenarios() {
         wait_registered travel_agent_chat || die "The travel agent did not register" "See $SCENARIOS_LOGS/travel_agent.log"
     fi
     seed_phase links runs traffic
+
+    # A backend or worker started before the settings block still mails elsewhere.
+    local probe="sc-probe-$(date +%s)@local.dev"
+    curl -sf -o /dev/null -H 'Content-Type: application/json' -d "{\"email\": \"$probe\"}" "$BACKEND_URL/auth/magic-link"
+    for _ in $(seq 1 30); do
+        curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' && break
+        sleep 1
+    done
+    curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' \
+        || die "The backend's mail doesn't reach the mail catcher" "Restart ./rh dev backend and ./rh dev worker, then run again"
 
     step "Running Playwright"
     local args=(test -c "$SCENARIOS_DIR/playwright.config.ts")

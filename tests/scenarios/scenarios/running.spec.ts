@@ -134,18 +134,10 @@ test('R8 schedules: create, edit, pause, resume, skip, run now, fire', core, asy
 
   // Let one fire: a one-off schedule shortly ahead, then one dispatch tick (the dev worker has no Beat).
   const once = await sc.must('POST', '/test_run_schedules/', { test_set_id: seed.UT6.override_set, endpoint_id: seed.endpoints.E1,
-    schedule: { name: named('R8 Once'), run_at: new Date(Date.now() + 75_000).toISOString(), timezone: 'UTC' } });
+    schedule: { name: named('R8 Once'), run_at: h.soon(), timezone: 'UTC' } });
   const onceS = Array.isArray(once) ? once[0] : once;
-  await sleep(90_000);
-  sc.note(`dispatch: ${h.dispatchDueSchedules()}`);
-  let fired: any = null;
-  for (let i = 0; i < 20 && !fired; i++) {
-    const s = (await sc.api('GET', `/test_run_schedules/${onceS.id}`)).body;
-    fired = s?.last_run ?? (s?.recent_runs ?? [])[0] ?? null;
-    if (!fired) await sleep(3000);
-  }
-  expect(sc.fact('once.fired', !!fired)).toBe(true);
-  const firedRun = fired?.test_run_id ?? fired?.id ?? fired?.runs?.[0]?.id;
+  const firedRun = (await h.fireDue(sc, [onceS.id]))[onceS.id];
+  expect(sc.fact('once.fired', !!firedRun)).toBe(true);
   expect.soft(sc.fact('once.final_status', await sc.waitForRun(firedRun))).toBe('Completed');
   expect.soft(sc.fact('once.after', h.scheduleFacts((await sc.api('GET', `/test_run_schedules/${onceS.id}`)).body)).status).toBe('Finished');
   await sc.api('DELETE', `/test_run_schedules/${onceS.id}`);
@@ -177,3 +169,4 @@ test('R11 run on a real agent over the SDK connector (travel agent)', full, asyn
   expect.soft(sc.fact('all_ran', results.every((r: any) => r.execution === 'ok'))).toBe(true);
   expect.soft(sc.fact('all_answered', results.every((r: any) => clean(String(r.test_output?.output ?? '')).length > 0))).toBe(true);
 });
+

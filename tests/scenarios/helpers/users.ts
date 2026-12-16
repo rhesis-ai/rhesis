@@ -16,7 +16,7 @@ export async function ensureMember(sc: Scenario, email: string, roleName: string
 }
 
 /** Sign a member in through the real magic-link page, with the token the invite email would carry. */
-export async function signInAs(sc: Scenario, browser: Browser, userId: string, email: string, label: string): Promise<{ context: BrowserContext; page: Page }> {
+export async function signInAs(sc: Scenario, browser: Browser, userId: string, email: string, label: string, project = seed.projects.P): Promise<{ context: BrowserContext; page: Page }> {
   const token = execFileSync('uv', ['run', '--env-file', '.env', 'python', path.join(ROOT, 'tools', 'mint_magic_link.py'), userId, email], {
     cwd: path.join(REPO, 'apps', 'backend'),
     encoding: 'utf8',
@@ -27,7 +27,7 @@ export async function signInAs(sc: Scenario, browser: Browser, userId: string, e
     viewport: { width: 1440, height: 900 },
     recordVideo: { dir: path.join(sc.dir, `video-${label}`), size: { width: 1440, height: 900 } },
   });
-  await context.addCookies([{ name: 'rh_active_project_id', value: seed.projects.P, url: FRONTEND }]);
+  await context.addCookies([{ name: 'rh_active_project_id', value: project, url: FRONTEND }]);
   const page = await context.newPage();
   await page.goto(`/auth/magic-link?token=${encodeURIComponent(token)}`);
   await page.waitForURL(u => !u.pathname.startsWith('/auth'), { timeout: 60_000 });
@@ -50,11 +50,11 @@ export async function signInAs(sc: Scenario, browser: Browser, userId: string, e
   return { context, page };
 }
 
-/** An API call as the signed-in browser user, through the BFF. */
-export async function apiAs(page: Page, method: string, p: string, body?: any) {
+/** An API call as the signed-in browser user, through the BFF. `project` null sends none. */
+export async function apiAs(page: Page, method: string, p: string, body?: any, project: string | null = seed.projects.P) {
   const r = await page.request.fetch(`/api/backend${p}`, {
     method,
-    headers: { 'X-Project-Id': seed.projects.P, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...(project ? { 'X-Project-Id': project } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     data: body === undefined ? undefined : JSON.stringify(body),
   });
   let parsed: any = null;
@@ -120,7 +120,7 @@ export async function switchProjectInSidebar(page: Page, label: string) {
   await expect(trigger).toBeVisible({ timeout: 30_000 });
   await trigger.click();
   const reloaded = page.waitForEvent('load', { timeout: 20_000 }).catch(() => undefined);
-  await page.getByRole('button', { name: new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) }).or(page.getByText(label, { exact: true })).first().click();
+  await page.getByRole('list').getByRole('button', { name: label, exact: true }).click();
   await reloaded;
   await expect(page.getByRole('button', { name: `Switch project, current: ${label}` }).first()).toBeVisible({ timeout: 20_000 });
   await page.waitForLoadState('networkidle').catch(() => undefined);

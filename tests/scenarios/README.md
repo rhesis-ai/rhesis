@@ -29,8 +29,16 @@ From the checkout you want to test (a worktree from `./rh worktree` has its own 
 ./rh scenarios --install            # only check a new user's ./rh start (see below)
 ```
 
+The first `./rh scenarios` in a checkout writes a block of settings at the end of
+`apps/backend/.env` and stops. Restart the backend and worker, then run it again. Delete the lines
+between the two `# ./rh scenarios settings` markers to go back to your own settings. The block sends
+the backend's mail to the suite's mail catcher (so no scenario mails anyone), turns on usage quotas
+(R10), and turns off the outside password breach check and rate limits (a run signs up more
+accounts than they allow in an hour).
+
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
-stub, connector app, and in the full tier the travel agent), seeds when needed, runs Playwright one
+stub, mail catcher, mock identity provider, connector app, and in the full tier the travel agent),
+seeds when needed, runs Playwright one
 scenario at a time and prints a pass/fail summary with the outcome file, video and trace of each
 failure. It stops the helpers when it ends. It seeds again by itself when the database was reset
 since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees can run the
@@ -140,8 +148,10 @@ a verdict present, the asked kind of test), never text.
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
 
-- R10 (usage limits near the cap) and U3 (deleting an org) need their own stack settings and come
-  later.
+- A tool connection that works. The REST tools need https with a certificate the backend trusts,
+  and the MCP tools fetch their server with `npx` or `uvx` and check it with a real model; neither
+  has a scenario yet. Tools have no OAuth sign-in to mock. I1 checks the failure path.
+- The report summary and the insights summary need a real model and have no scenario yet.
 - G5 (Claude Code with the Rhesis skill builds a suite) needs a signed-in Claude Code and spends
   that account's quota.
 - Checks that only compared the old test shape with the new one, such as T10's refusal to mix

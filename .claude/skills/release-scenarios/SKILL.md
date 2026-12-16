@@ -30,7 +30,9 @@ worktree's stack. The local branch `scenarios-<version>` is throwaway; never pus
 
 Start the stack as in the README's "Run it" section, with backend, worker and frontend running in
 the background and logging to `tests/scenarios/out/logs/`. Wait until
-`curl -s localhost:<backend port>/docs` answers.
+`curl -s localhost:<backend port>/docs` answers. The first `./rh scenarios` writes the suite's
+settings (mail catcher, usage quotas) at the end of `apps/backend/.env` and stops. Restart the
+backend and worker, then run it again.
 
 Check the model settings without printing them. In `apps/backend/.env`, `DEFAULT_GENERATION_MODEL`,
 `DEFAULT_EXECUTION_MODEL` and the key for their provider must be set for the full tier, and
@@ -60,7 +62,8 @@ For each failed scenario, read its outcome file first (`tests/scenarios/out/<run
 service logs in `tests/scenarios/out/logs/` around the failure time. The README's "Output" section
 says what each file holds.
 
-Then put it in one of three groups.
+A failure the summary marks `known bug` is a tracked bug. List it as still open, not as a new
+regression. Put every other failure in one of three groups.
 
 - A regression is the product doing something wrong that a user would hit. Name the page or API,
   what happened and what should have happened.

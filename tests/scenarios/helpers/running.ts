@@ -2,7 +2,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import path from 'path';
-import { Scenario, clean, REPO } from '../fixture';
+import { Scenario, clean, sleep, REPO } from '../fixture';
 import { allResults, testKey } from './common';
 
 export type RunSpec = { endpoint: string; metrics?: string[]; preflight?: boolean };
@@ -137,6 +137,27 @@ export function dispatchDueSchedules(): string {
   } catch (e: any) {
     return `dispatch failed: ${String(e.stderr ?? e.message).trim().split('\n').slice(-3).join(' | ')}`;
   }
+}
+
+/** A run_at for a one-off schedule that fireDue() will fire. */
+export const soon = () => new Date(Date.now() + 75_000).toISOString();
+
+/** Fire one-off schedules made with soon(): wait past their time, run one dispatch tick, then
+ *  return each schedule's run id (undefined if it didn't fire). */
+export async function fireDue(sc: Scenario, scheduleIds: string[]): Promise<Record<string, string | undefined>> {
+  await sleep(90_000);
+  sc.note(`dispatch: ${dispatchDueSchedules()}`);
+  const runs: Record<string, string | undefined> = {};
+  for (const id of scheduleIds) {
+    let fired: any = null;
+    for (let i = 0; i < 20 && !fired; i++) {
+      const s = (await sc.api('GET', `/test_run_schedules/${id}`)).body;
+      fired = s?.last_run ?? (s?.recent_runs ?? [])[0] ?? null;
+      if (!fired) await sleep(3000);
+    }
+    runs[id] = fired?.test_run_id ?? fired?.id ?? fired?.runs?.[0]?.id;
+  }
+  return runs;
 }
 
 /** A run's page: the status word a user sees. */

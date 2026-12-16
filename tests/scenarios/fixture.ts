@@ -19,6 +19,9 @@ export const BACKEND = env('BACKEND_URL');
 export const FRONTEND = env('FRONTEND_URL');
 export const STUB = env('STUB_URL');
 export const PG = env('PG_CONTAINER');
+export const MOCK_JUDGE = env('MOCK_JUDGE_URL');
+export const MAIL = env('MAIL_URL');
+export const IDP = env('IDP_URL');
 // Quick Start's local admin token, not a secret: it only works on a local stack.
 export const ADMIN_TOKEN = 'rh-local-token';
 export const seed: any = JSON.parse(fs.readFileSync(path.join(STATE, 'seed.json'), 'utf8'));
@@ -140,8 +143,10 @@ export class Scenario {
     }
   }
 
+  /** A call as the local admin, or as `token` ('' sends none). */
   async api(method: string, p: string, body?: any, opts: { project?: string | null; token?: string } = {}): Promise<ApiResult> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${opts.token ?? ADMIN_TOKEN}` };
+    const token = opts.token ?? ADMIN_TOKEN;
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
     const project = opts.project === undefined ? this.project : opts.project;
     if (project) headers['X-Project-Id'] = project;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -170,7 +175,7 @@ export class Scenario {
   }
 
   /** Like api(), but throws on an HTTP error: for setup calls the scenario depends on. */
-  async must(method: string, p: string, body?: any, opts: { project?: string | null } = {}) {
+  async must(method: string, p: string, body?: any, opts: { project?: string | null; token?: string } = {}) {
     const r = await this.api(method, p, body, opts);
     if (r.status >= 400 || r.status === 0) throw new Error(`${method} ${p} -> ${r.status}: ${JSON.stringify(r.body).slice(0, 300)}`);
     return r.body;
@@ -206,11 +211,11 @@ export class Scenario {
   }
 
   /** Poll a run until it leaves the running states. Returns the status name. */
-  async waitForRun(runId: string, timeoutMs = 15 * 60_000) {
+  async waitForRun(runId: string, timeoutMs = 15 * 60_000, opts: { project?: string | null; token?: string } = {}) {
     const t0 = Date.now();
     let status = '';
     while (Date.now() - t0 < timeoutMs) {
-      const r = await this.api('GET', `/test_runs/${runId}`);
+      const r = await this.api('GET', `/test_runs/${runId}`, undefined, opts);
       status = String(r.body?.status?.name ?? '');
       if (status && !/progress|queued|pending|running|processing/i.test(status)) return status;
       await sleep(4000);
