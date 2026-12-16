@@ -50,7 +50,7 @@ def capture_off(request, monkeypatch):
 def _dump(span) -> str:
     """Everything a span carries besides its name, as one string."""
     events = [(event.name, dict(event.attributes or {})) for event in span.events]
-    return json.dumps([dict(span.attributes or {}), events], default=str)
+    return json.dumps([dict(span.attributes or {}), events, span.status.description], default=str)
 
 
 def _only_span(exporter):
