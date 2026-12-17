@@ -365,8 +365,7 @@ def execute_rescore(
     if is_task_revoked(run.celery_task_id):
         update_test_run_status(session, test_run, RunStatus.CANCELLED.value)
         session.commit()
-    else:
-        trigger_results_collection(test_run, [{"status": o.value} for o in counts.elements()])
+    trigger_results_collection(test_run, [{"status": o.value} for o in counts.elements()])
     return create_execution_result(
         test_run, len(items), ExecutionMode.PARALLEL, execution_time=elapsed
     )

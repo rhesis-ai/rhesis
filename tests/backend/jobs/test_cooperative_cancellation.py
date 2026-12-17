@@ -14,6 +14,8 @@ BaseJob's docstring on JobStatus.CANCELLING).
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.shared import is_task_revoked
 
@@ -102,9 +104,9 @@ class TestMarkTestRunCancelled:
             _mark_test_run_cancelled(ctx)  # must not raise
 
 
-class TestRunSkipsCollectionOnCancellation:
-    """run_plays: a revoked run is marked cancelled and skips collect_results, in either mode;
-    an empty run (no cancellation) does neither."""
+class TestCancelledRunIsStillCollected:
+    """run_plays: a revoked run is marked cancelled first, then collected like any other, so
+    its finished tests still get stats, usage and the schedule's outcome."""
 
     def _run(self, results, tests=None, cancelled=False, revoked=False):
         from rhesis.backend.jobs.execution.engine import run_plays
@@ -151,7 +153,7 @@ class TestRunSkipsCollectionOnCancellation:
         result, mock_mark, mock_trigger = self._run(results, cancelled=True)
 
         mock_mark.assert_called_once()
-        mock_trigger.assert_not_called()
+        mock_trigger.assert_called_once()
         assert result["status"] == "cancelled"
 
     def test_a_revoke_after_the_last_play_still_counts(self):
@@ -160,7 +162,7 @@ class TestRunSkipsCollectionOnCancellation:
         result, mock_mark, mock_trigger = self._run(results, revoked=True)
 
         mock_mark.assert_called_once()
-        mock_trigger.assert_not_called()
+        mock_trigger.assert_called_once()
         assert result["status"] == "cancelled"
 
     def test_no_revoke_collects_the_results(self):
@@ -182,3 +184,28 @@ class TestRunSkipsCollectionOnCancellation:
         mock_mark.assert_not_called()
         mock_trigger.assert_not_called()
         assert "status" not in result
+
+
+@pytest.mark.unit
+class TestCollectingACancelledRun:
+    def test_counts_its_tests_and_keeps_it_cancelled(self):
+        from datetime import datetime, timezone
+
+        from rhesis.backend.jobs.execution.result_processor import TestRunProcessor
+
+        test_run = MagicMock()
+        test_run.status.name = "Cancelled"
+        processor = "rhesis.backend.jobs.execution.result_processor"
+        with (
+            patch(f"{processor}.get_test_statistics", return_value=(3, 2, 1, 0, 1)),
+            patch(f"{processor}.get_test_context", return_value=("set", "ep", "ep-id", "proj")),
+            patch(f"{processor}.calculate_execution_time", return_value="1m"),
+            patch(f"{processor}.update_test_run_status") as update,
+        ):
+            summary = TestRunProcessor(MagicMock()).process_test_run_results(
+                MagicMock(), test_run, "run-1", datetime.now(timezone.utc)
+            )
+
+        assert update.call_args.args[2] == "Cancelled"
+        assert (summary["tests_passed"], summary["tests_failed"]) == (2, 1)
+        assert summary["execution_status"] == "Cancelled"

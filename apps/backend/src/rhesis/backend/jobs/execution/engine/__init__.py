@@ -238,9 +238,9 @@ def run_plays(
 
     cancelled = ctx.cancelled or is_task_revoked(ctx.celery_task_id)
     if cancelled:
-        # Results collection would overwrite the Cancelled status.
+        # Before the collection, which keeps the status and still counts the finished tests.
         _mark_test_run_cancelled(ctx)
-    elif results:
+    if results:
         trigger_results_collection(test_run, results)
 
     return create_execution_result(
