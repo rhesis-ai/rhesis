@@ -9,20 +9,19 @@ import pytest
 
 MIGRATE_SH = Path(__file__).resolve().parents[2] / "apps" / "backend" / "migrate.sh"
 
-# The lookup query comes on stdin; the role script comes with -f.
+# The lookup query comes on stdin and answers $LOOKUP; the role script comes with -f.
 FAKE_PSQL = """#!/bin/bash
 for arg in "$@"; do
     if [ "$arg" = "-f" ]; then
         echo create >> "$CALLS"
-        [ "$ROLE_EXISTS" = "1" ] && { echo 'ERROR:  role "app" already exists' >&2; exit 1; }
         exit 0
     fi
     case "$arg" in -c|-tAc) exit 0 ;; esac
 done
 cat > /dev/null
 echo 'WARNING:  database "db" has a collation version mismatch' >&2
-[ "$ROLE_EXISTS" = "1" ] && echo 1
-exit 0
+[ "$LOOKUP" = "fail" ] && { echo 'psql: error: connection refused' >&2; exit 2; }
+echo "$LOOKUP"
 """
 
 
@@ -31,8 +30,11 @@ def _write_exe(path: Path, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-@pytest.mark.parametrize("role_exists", [True, False])
-def test_role_check_ignores_server_warnings(tmp_path: Path, role_exists: bool) -> None:
+@pytest.mark.parametrize(
+    ("lookup", "creates"),
+    [("1", False), ("0", True), ("fail", False), ("unexpected", False)],
+)
+def test_role_created_only_on_a_clear_zero(tmp_path: Path, lookup: str, creates: bool) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _write_exe(bin_dir / "psql", FAKE_PSQL)
@@ -50,11 +52,11 @@ def test_role_check_ignores_server_warnings(tmp_path: Path, role_exists: bool) -
         "APP_DB_USER": "app",
         "APP_DB_PASS": "y",
         "CALLS": str(calls),
-        "ROLE_EXISTS": "1" if role_exists else "0",
+        "LOOKUP": lookup,
     }
     result = subprocess.run(
         ["bash", str(MIGRATE_SH)], env=env, capture_output=True, text=True, timeout=30
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert ("create" in calls.read_text()) is not role_exists
+    assert ("create" in calls.read_text()) is creates

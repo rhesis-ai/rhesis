@@ -132,20 +132,25 @@ ensure_app_role() {
     # A failed lookup only warns: alembic below uses the same credentials and
     # fails loudly if they are wrong, and stg/prd must not depend on this step.
     # stderr stays out of the answer: a server WARNING (e.g. a collation version
-    # mismatch) would otherwise read as "role missing".
-    local exists err_file
+    # mismatch) must not read as "role missing". Only a clear 0 creates the role.
+    local count err_file
     err_file=$(mktemp)
-    if ! exists=$(echo "SELECT 1 FROM pg_roles WHERE rolname = :'app_user';" \
-        | PGPASSWORD="$ADMIN_PASS" "${psql_admin[@]}" -tA -v app_user="$APP_DB_USER" 2>"$err_file"); then
-        log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup: $(cat "$err_file")${NC}"
-        rm -f "$err_file"
-        return 0
-    fi
-    rm -f "$err_file"
-    if [ "$exists" = "1" ]; then
-        log "${BLUE}ℹ️  App database role $APP_DB_USER exists${NC}"
-        return 0
-    fi
+    count=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = :'app_user';" \
+        | PGPASSWORD="$ADMIN_PASS" "${psql_admin[@]}" -tA -v app_user="$APP_DB_USER" 2>"$err_file" \
+        | tr -d '[:space:]')
+    case "$count" in
+        1)
+            rm -f "$err_file"
+            log "${BLUE}ℹ️  App database role $APP_DB_USER exists${NC}"
+            return 0
+            ;;
+        0) rm -f "$err_file" ;;
+        *)
+            log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup: $(cat "$err_file")${NC}"
+            rm -f "$err_file"
+            return 0
+            ;;
+    esac
 
     log "${YELLOW}🔧 Creating app database role $APP_DB_USER...${NC}"
     local script_dir
