@@ -54,10 +54,16 @@ test('I5 sign up and sign in with a password', core, async ({ sc, browser }) => 
     const verify = await h.mailTo(email, /verif/i);
     sc.fact('verification_mail', clean(verify.subject));
     await sc.step('Verify the address with the link from the mail', async () => {
+      // The dev server verifies twice: the reused link shows "verified" while the first still signs in.
+      const signedIn = page.waitForResponse(r => r.url().includes('/api/auth/callback/credentials'), { timeout: 30_000 });
       await h.follow(page, h.linkIn(verify, '/auth/verify-email'));
       await expect(page.getByText(/verified/i).first()).toBeVisible({ timeout: 30_000 });
+      await signedIn;
     });
+    // Leave the page so nothing still running on it can set a session after the cookies go.
+    await page.goto('about:blank');
     await context.clearCookies();
+    expect(sc.fact('signed_out_before_sign_in', await h.signedInAs(page))).toBeNull();
 
     const signIn = async (password: string) => {
       await page.goto(h.SIGN_IN);
