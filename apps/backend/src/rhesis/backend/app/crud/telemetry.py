@@ -1875,14 +1875,12 @@ def update_traces_with_test_result_id(
     test_result_id: str,
     organization_id: str,
     repeat_index: int = 0,
-    trace_id: Optional[str] = None,
 ) -> int:
-    """Link every unlinked span of a test's execution (by run, test and repeat, and by
-    ``trace_id`` when the result knows its trace) to its test result, whether the SDK sent it
-    or the backend wrote it. Returns the spans linked."""
+    """Link every unlinked span of a test's execution (by run, test and repeat) to its test
+    result, whether the SDK sent it or the backend wrote it. Returns the spans linked."""
     return len(
         link_spans_to_test_result(
-            db, test_run_id, test_id, test_result_id, organization_id, repeat_index, trace_id
+            db, test_run_id, test_id, test_result_id, organization_id, repeat_index
         )
     )
 
@@ -1894,18 +1892,14 @@ def link_spans_to_test_result(
     test_result_id: str,
     organization_id: str,
     repeat_index: int = 0,
-    trace_id: Optional[str] = None,
 ) -> List[Tuple[str, bool]]:
     """``update_traces_with_test_result_id``, returning each linked span's trace id and
-    whether it is a root, so a new result learns its trace without reading it back.
-
-    A retried play runs each attempt on a fresh trace, so ``trace_id`` keeps a failed
-    attempt's spans off the result of the one that finished."""
-    attempt = [models.Trace.trace_id == trace_id] if trace_id else []
+    whether it is a root, so a new result learns its trace without reading it back. An SDK
+    endpoint with no conversation id puts each turn on its own trace, so a result links
+    every trace of its run, test and repeat."""
     rows = db.execute(
         update(models.Trace)
         .where(
-            *attempt,
             models.Trace.test_run_id == uuid.UUID(test_run_id),
             models.Trace.test_id == uuid.UUID(test_id),
             models.Trace.organization_id == uuid.UUID(organization_id),

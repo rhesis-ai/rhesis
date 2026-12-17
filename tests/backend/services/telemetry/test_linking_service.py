@@ -20,6 +20,7 @@ from rhesis.backend.app.models import TestResult, Trace
 from rhesis.backend.app.services.telemetry.linking_service import TraceLinkingService
 
 fake = Faker()
+REPEAT_INDEX = TestExecutionContext.SpanAttributes.REPEAT_INDEX
 
 
 @pytest.fixture(autouse=True)
@@ -89,7 +90,6 @@ class TestTraceLinkingService:
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
             repeat_index=0,
-            trace_id=None,
         )
 
     def test_link_traces_for_incoming_batch_empty_spans(self, linking_service):
@@ -146,38 +146,37 @@ class TestTraceLinkingService:
             test_result_id=str(found.id),
             organization_id=test_context["organization_id"],
             repeat_index=0,
-            trace_id=None,
         )
 
     @patch(
         "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
     )
-    def test_a_result_links_only_its_own_trace(
+    def test_each_test_in_a_batch_links_its_own_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
-        """A retried test's failed attempt sends spans under another trace; the result is
-        the attempt that finished, so they are left unlinked."""
-        mock_span = Mock(spec=Trace)
-        mock_span.test_run_id = uuid4()
-        mock_span.test_id = uuid4()
-        mock_span.attributes = _connector_attributes(mock_span)
+        """A late batch can hold spans of several tests and repeats; each links."""
+        run = uuid4()
+        spans = []
+        for repeat in (0, 1):
+            span = Mock(spec=Trace)
+            span.test_run_id, span.test_id = run, uuid4()
+            span.trace_id = uuid4().hex
+            span.attributes = {**_connector_attributes(span), REPEAT_INDEX: repeat}
+            spans.append(span)
         found = Mock(spec=TestResult)
         found.id = uuid4()
-        found.test_output = {"trace_id": "a" * 32}
         mock_db.query.return_value.filter.return_value.first.return_value = found
-        mock_update.return_value = 2
+        mock_update.return_value = 1
 
-        mock_span.trace_id = "b" * 32
-        stale = linking_service.link_traces_for_incoming_batch(
-            spans=[mock_span], organization_id=test_context["organization_id"]
-        )
-        mock_span.trace_id = "a" * 32
-        own = linking_service.link_traces_for_incoming_batch(
-            spans=[mock_span], organization_id=test_context["organization_id"]
+        linked = linking_service.link_traces_for_incoming_batch(
+            spans=spans, organization_id=test_context["organization_id"]
         )
 
-        assert (stale, own) == (0, 2)
-        assert mock_update.call_args.kwargs["trace_id"] == "a" * 32
+        assert linked == 2
+        calls = {
+            (c.kwargs["test_id"], c.kwargs["repeat_index"]) for c in mock_update.call_args_list
+        }
+        assert calls == {(str(spans[0].test_id), 0), (str(spans[1].test_id), 1)}
 
     @patch(
         "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
@@ -533,3 +532,17 @@ class TestLinkNewTestResult:
 
         assert found == (2, "trace-b")
         read.assert_called_once()
+
+    def test_the_output_trace_wins_when_its_spans_are_linked(self):
+        context = [str(uuid4()) for _ in range(4)]
+        linked = [("trace-a", True), ("trace-b", True)]
+        with (
+            patch(f"{_SERVICE}.link_spans_to_test_result", return_value=linked),
+            patch(f"{_SERVICE}.first_trace_id_of_test_result") as read,
+        ):
+            found = TraceLinkingService(Mock(spec=Session)).link_new_test_result(
+                *context, 0, "trace-b"
+            )
+
+        assert found == (2, "trace-b")
+        read.assert_not_called()
