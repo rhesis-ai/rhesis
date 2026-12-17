@@ -18,6 +18,7 @@ from rhesis.backend.app.services.metric_results import Subject, store_metric_res
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from rhesis.backend.jobs.enums import RunStatus
+from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
 WHEN = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
 METRIC = "At most one refund per order"
@@ -402,3 +403,94 @@ class TestReadComparison:
         made = _compare(authenticated_client, after, baseline=str(before.id)).json()
         body = self._read(authenticated_client, after, before).json()
         assert body["comparison_id"] == made["comparison_id"]
+
+
+class TestOtherOrganizations:
+    """Another organization's caller gets 404 from every evidence route, never the run. The
+    outsider is made before the world binds its scope."""
+
+    @pytest.fixture
+    def outsider(self, test_db, test_org_id):
+        from tests.backend.fixtures.rls import scope_to_org, scope_to_project
+
+        suffix = uuid4().hex[:8]
+        _, _, token = create_test_organization_and_user(
+            test_db, f"Outsider {suffix}", f"out_{suffix}@rhesis-test.com", "Out"
+        )
+        headers = {"Authorization": f"Bearer {token.token}"}
+        # Making the org scopes the session to it; the world is built in the test's org.
+        scope_to_org(test_db, test_org_id)
+        scope_to_project(test_db, None)
+        return headers
+
+    @staticmethod
+    def _unscoped(db):
+        """Drop the world's scope, so the outsider's request scopes the session itself."""
+        from tests.backend.fixtures.rls import scope_to_org, scope_to_project
+
+        db.info.pop("_scope", None)
+        scope_to_org(db, None)
+        scope_to_project(db, None)
+
+    def test_run_routes_404(self, client, outsider, world):
+        before = world.run(BROKEN, created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        self._unscoped(world.db)
+        calls = [
+            client.get(f"/test_runs/{after.id}/summary", headers=outsider),
+            client.get(f"/test_runs/{after.id}/failure_groups", headers=outsider),
+            client.get(
+                f"/test_runs/{after.id}/comparisons",
+                params={"baseline": str(before.id)},
+                headers=outsider,
+            ),
+            client.post(f"/test_runs/{after.id}/comparisons", json={}, headers=outsider),
+        ]
+        assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 4, calls[0].text
+
+    def test_the_compact_trace_is_refused_like_a_missing_project(
+        self, client, outsider, authenticated_client, world
+    ):
+        # project_id is access-checked first, as on the other trace routes: a project in
+        # another organization gets the same 403 as one that does not exist.
+        run = world.run(BROKEN)
+        group = authenticated_client.get(f"/test_runs/{run.id}/failure_groups").json()[0]
+        self._unscoped(world.db)
+        path = f"/telemetry/traces/{group['samples'][0]['trace_id']}/compact"
+
+        theirs = client.get(path, params={"project_id": str(world.project.id)}, headers=outsider)
+        missing = client.get(path, params={"project_id": str(uuid4())}, headers=outsider)
+
+        assert theirs.status_code == missing.status_code == status.HTTP_403_FORBIDDEN
+        assert "span" not in theirs.text
+
+
+class TestCapabilities:
+    """Reading evidence needs test_run:read; storing a comparison needs test_run:update, so a
+    read-only token compares through GET, which stores nothing."""
+
+    @staticmethod
+    def _capability(path, method):
+        from rhesis.backend.app.auth.capabilities import _CAPABILITY_KEY
+        from rhesis.backend.app.main import app
+
+        [route] = [r for r in app.routes if r.path == path and method in r.methods]
+        return route.openapi_extra[_CAPABILITY_KEY]
+
+    @pytest.mark.parametrize(
+        ("path", "method", "capability"),
+        [
+            ("/test_runs/{test_run_id}/summary", "GET", "test_run:read"),
+            ("/test_runs/{test_run_id}/failure_groups", "GET", "test_run:read"),
+            ("/test_runs/{test_run_id}/comparisons", "GET", "test_run:read"),
+            ("/test_runs/{test_run_id}/comparisons", "POST", "test_run:update"),
+        ],
+    )
+    def test_each_route_names_its_capability(self, path, method, capability):
+        assert self._capability(path, method) == capability
+
+    def test_a_read_token_cannot_store_a_comparison(self):
+        from rhesis.backend.app.auth.oauth_scope import capabilities_for_oauth_scope
+
+        read = capabilities_for_oauth_scope("read")
+        assert "test_run:read" in read and "test_run:update" not in read

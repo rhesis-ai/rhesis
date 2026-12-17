@@ -372,7 +372,7 @@ def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
     return db_test_run
 
 
-@router.get("/{test_run_id}/summary")
+@router.get("/{test_run_id}/summary", **capability(Permission.TestRun.READ))
 def read_test_run_summary(
     test_run_id: UUID,
     db: Session = Depends(get_tenant_db_session),
@@ -384,7 +384,7 @@ def read_test_run_summary(
     return run_summary(db, _dev_run(db, test_run_id, tenant_context))
 
 
-@router.get("/{test_run_id}/failure_groups")
+@router.get("/{test_run_id}/failure_groups", **capability(Permission.TestRun.READ))
 def read_test_run_failure_groups(
     test_run_id: UUID,
     key: Optional[str] = Query(None, max_length=16, description="One group, with 10 samples"),
@@ -400,7 +400,8 @@ def read_test_run_failure_groups(
     return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
 
 
-@router.post("/{test_run_id}/comparisons", **capability(Permission.TestRun.READ))
+# Stores the comparison on the run, so a read-only token uses GET instead.
+@router.post("/{test_run_id}/comparisons", **capability(Permission.TestRun.UPDATE))
 def compare_test_run(
     test_run_id: UUID,
     body: CompareRunsRequest,
