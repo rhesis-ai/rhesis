@@ -20,7 +20,7 @@ run_loop (engine/loop.py): every play under the concurrency limit, then recovery
     ↓
 run_play (engine/play.py), for each test at each repeat
     ├─→ converse: run_conversation (conversation.py), written turns then the simulation
-    ├─→ judge: a_evaluate_test (evaluation.py), the trace judged by every metric that reaches the test
+    ├─→ judge: judge_test (evaluation.py), the trace judged by every metric that reaches the test
     └─→ write: persist_result (engine/persist.py)
     ↓
 collect_results`}
@@ -30,18 +30,16 @@ collect_results`}
 
 1. **Orchestration** (`orchestration.py`): `execute_test_cases()` picks the run's tests (tags,
    "failures only", no topic markers or empty tests) and hands them to the engine.
-2. **Engine** (`engine/`): `run_plays` builds the play list (`plays_of`: every test once per
-   repeat), prefetches the `ExecutionContext`, runs `run_loop`, writes error rows for plays that
-   never wrote one, and triggers results collection. Sequential mode is a concurrency limit of 1.
-3. **Play** (`engine/play.py`): `converse`, then `judge`, then `write`, under the test's time
-   limit, with probe effects read around the conversation. A play that already has a result is
-   skipped.
+2. **Engine** (`engine/`): `run_plays` prefetches what every play shares, runs each test once per
+   repeat, writes error rows for plays that wrote none, then queues `collect_results`.
+3. **Play** (`engine/play.py`): converse under the test's time limit, judge, write. A play that
+   already has a result is skipped.
 4. **Conversation** (`conversation.py`): sends or writes each turn, then hands over to Penelope when
    the test simulates.
-5. **Evaluation** (`evaluation.py`): `a_evaluate_test` reads the trace once and judges it with the
-   metrics that apply, each with the expectations of its turn. A metric with no target is judged by
-   what it reads: one reading the input and output judges a turn, a conversation's last one.
-   Re-score runs (`rescore.py`) and in-place execution use the same step.
+5. **Evaluation** (`evaluation.py`): `judge_test` reads the trace once and judges it with the
+   metrics that apply, each against the expectations of the turn it judges. A metric with no
+   target that reads the input and output judges the last turn. Runs, re-scores (`rescore.py`)
+   and in-place execution all judge with this one step.
 6. **Data and results** (`executors/data.py`, `executors/results.py`): loading tests and files, and
    storing results, metric rows and output files.
 
@@ -54,11 +52,14 @@ conversation and judge steps, without a run or a stored result.
 {`apps/backend/src/rhesis/backend/jobs/execution/
 ├── engine/                        # The one execution engine
 │   ├── __init__.py                # run_plays, plays_of
-│   ├── context.py                 # prefetch + ExecutionContext, execution_mode
+│   ├── context.py                 # prefetch + ExecutionContext
+│   ├── limits.py                  # execution_mode, concurrency and time limits
 │   ├── loop.py                    # run_loop, cancellation watchdog, recovery passes
 │   ├── play.py                    # Play, run_play: converse, judge, write
-│   ├── persist.py                 # One play's result row
-│   └── writer.py                  # Shared session for result writes
+│   ├── persist.py                 # One play's spans and result row
+│   ├── writer.py                  # Shared session for result writes
+│   ├── retry.py                   # Retries of a transient endpoint failure
+│   └── profiling.py               # The run's closing [ENGINE] report line
 ├── executors/
 │   ├── data.py                    # Data retrieval utilities
 │   ├── metrics.py                 # Metrics processing

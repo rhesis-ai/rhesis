@@ -103,7 +103,7 @@ INFO:     127.0.0.1:35500 - "GET /debug/redis HTTP/1.1" 200 OK`}
 
 # Errors
 [2024-01-15 10:30:20,123: ERROR/ForkPoolWorker-2] Task rhesis.backend.jobs.execute_test[task-id-789] raised unexpected: ConnectionError('Redis connection failed')
-[2024-01-15 10:30:22,000: INFO/ForkPoolWorker-1] [BATCH] Starting: 12 tests, concurrency=4, timeout=300s`}
+[2024-01-15 10:30:22,000: INFO/ForkPoolWorker-1] [ENGINE] Starting: 12 plays, Parallel, concurrency=4, timeout=300s`}
 </CodeBlock>
 
 ### 4. Application Task Logs
@@ -218,8 +218,8 @@ kubectl logs <pod-name> -c worker-default -n <namespace> | grep "Received task"
 # Find task completions
 kubectl logs <pod-name> -c worker-default -n <namespace> | grep "succeeded in"
 
-# Find batch runner markers
-kubectl logs <pod-name> -c worker-default -n <namespace> | grep "\\[BATCH\\]"`}
+# Find execution engine markers
+kubectl logs <pod-name> -c worker-default -n <namespace> | grep "\\[ENGINE\\]"`}
 </CodeBlock>
 
 #### Search for Health Check Activity
@@ -273,8 +273,8 @@ done`}
 {`# TLS connection delay (normal for Redis TLS)
 ⚠️  TLS detected in broker URL, adjusting timeouts to 10 seconds
 
-# Batch cancellation or watchdog messages (investigate run + worker state)
-[INFO/MainProcess] [BATCH] Test <id> cancelled mid-flight
+# A revoke or the run time limit stopped a run (investigate run + worker state)
+[INFO/ForkPoolWorker-1] Revoke detected: cancelling 4 plays in flight
 
 # Health check timeouts (may indicate Redis delays)
 WARNING: Health check took 8.5 seconds (timeout: 10)`}

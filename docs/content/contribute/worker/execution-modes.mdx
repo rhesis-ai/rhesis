@@ -2,63 +2,32 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Execution Modes
 
-## Overview
+A test run executes in one of two modes, **Parallel** or **Sequential**. Both run on the same
+engine ([Test Execution System](/contribute/worker/test-execution)); the mode only sets how many
+plays (each test once per repeat) run at once.
 
-When executing a test run (a test set against an endpoint), Rhesis supports two execution modes:
-**Parallel** and **Sequential**. Both run on the same engine; the mode only sets how many tests run
-at once.
+## Parallel (default)
 
-## One Engine
+Up to `batch_concurrency` plays run at once (default `10`; the `BATCH_CONCURRENCY` setting
+overrides it). A run whose `run_config` names no `execution_mode`, or an unknown one, runs in
+parallel. Use it for independent tests against an endpoint that handles concurrent requests.
 
-A run is a list of plays: each test once per repeat. One Celery task (`execute_test_run`) runs them
-all on one async loop under a concurrency limit, and each play converses with the endpoint, is
-judged on its trace and is written.
+## Sequential
 
-<CodeBlock language="text" isTerminal={false}>
-{`Test Run
-    ↓
-Single Celery Task (execute_test_run)
-    ↓
-Engine: plays under a concurrency limit
-    ├─→ play: Test A, repeat 0
-    ├─→ play: Test B, repeat 0
-    └─→ play: Test C, repeat 0
-    ↓
-Collect Results`}
-</CodeBlock>
+A concurrency limit of 1: each play finishes before the next one starts. It wins over both
+`batch_concurrency` and `BATCH_CONCURRENCY`. Use it for rate-limited or stateful endpoints, tests
+that depend on each other, and debugging one test at a time.
 
-Plays start in list order (every test, then every test again for the next repeat). The per-test
-time limit, call timeouts, recovery passes for transient failures, cancellation and the run's
-deadline work the same in both modes.
+Plays start in list order: every test, then every test again for the next repeat. A play that
+failed for a transient reason is retried in a recovery pass after the others, so it can finish
+out of order. Set `recovery_rounds` to `0` in the run's `run_config` when the order must hold
+strictly.
 
-## Parallel Execution (Default)
-
-Up to `batch_concurrency` plays run at once (default `10`). This is the default mode and the
-fastest.
-
-**Best for:** independent tests against endpoints that handle concurrent requests without rate
-limits, and large test suites where speed matters.
-
-**Considerations:** may overwhelm an endpoint or hit rate limits, and concurrent failures are
-harder to debug.
-
-A run whose `run_config` names no `execution_mode`, or an unknown one, runs in parallel.
-
-## Sequential Execution
-
-A concurrency limit of 1: each play finishes before the next one starts. It wins over
-`batch_concurrency` and the `BATCH_CONCURRENCY` override.
-
-**Best for:** rate-limited or stateful endpoints, tests with dependencies on each other, and
-debugging (one test at a time is easier to trace).
-
-**Considerations:** slower overall, with longer waits for results.
-
-### Configuration
+## Setting the mode
 
 Choose the mode when starting the run. It is stored as `execution_mode` in the run's
-`run_config`, and the worker reads it with `execution_mode(test_run)`
-(`jobs/execution/engine/context.py`):
+`run_config`, and the worker reads it once with `execution_mode(test_run)`
+(`jobs/execution/engine/limits.py`):
 
 <CodeBlock language="python" filename="run_sequential.py" isTerminal={false}>
 {`from rhesis.sdk.enums import ExecutionMode
@@ -66,84 +35,9 @@ Choose the mode when starting the run. It is stored as `execution_mode` in the r
 test_set.execute(endpoint, mode=ExecutionMode.SEQUENTIAL)`}
 </CodeBlock>
 
----
-
-## Implementation Details
-
-`jobs/execution/engine/`:
-
-<CodeBlock language="python" filename="engine/__init__.py" isTerminal={false}>
-{`# 1) Build the execution context (tests, metrics, models), then close the session
-ctx = prefetch_execution_context(session, test_run, tests)
-
-# 2) Run every play on one loop; sequential mode set ctx.batch_concurrency to 1
-results = run_on_thread_loop(run_loop(ctx, plays_of(tests, repeats)))
-
-# 3) Error rows for plays that never wrote one, then the standard results collection
-trigger_results_collection(test_run, results)`}
-</CodeBlock>
-
-Inside `run_loop`, each play is an `asyncio` task guarded by:
-
-- the concurrency limit (`batch_concurrency`, or 1 in sequential mode)
-- `per_test_timeout` (default: the endpoint's timeout plus 300 seconds, at least `1800`)
-- a watchdog that cancels the plays in flight on a Celery revoke or at the run's deadline
-- recovery passes for transient failures
-
-A play that already has a result is skipped, so a retried job doesn't run it again. Both modes
-use the same `collect_results` task, so results, emails and statuses are the same.
-
----
-
-## Choosing an Execution Mode
-
-### Decision Matrix
-
-| Scenario                      | Recommended Mode | Reason                           |
-| ----------------------------- | ---------------- | -------------------------------- |
-| Production regression suite   | **Parallel**     | Fast feedback, independent tests |
-| Rate-limited API              | **Sequential**   | Avoid hitting rate limits        |
-| Development/debugging         | **Sequential**   | Easier to trace issues           |
-| High-traffic endpoint         | **Parallel**     | Endpoint designed for load       |
-| Tests have dependencies       | **Sequential**   | Ensure proper order              |
-| Small test suite (< 5 tests)  | **Either**       | Minimal time difference          |
-| Large test suite (> 50 tests) | **Parallel**     | Significant time savings         |
-| Stateful endpoint             | **Sequential**   | Maintain state consistency       |
-
-### Performance Comparison
-
-Example with 20 tests, 5s average test time:
-
-| Mode                 | Execution Time | Resource Usage |
-| -------------------- | -------------- | -------------- |
-| Parallel (concurrency 5) | ~20-25 seconds | High       |
-| Sequential           | ~100 seconds   | Low            |
-
----
-
-## Monitoring and Debugging
-
-<CodeBlock language="bash" isTerminal={true}>
-{`# Check worker status
-celery -A rhesis.backend.worker inspect active
-
-# Each run's closing report line
-tail -f celery.log | grep "\\[ENGINE\\]"`}
-</CodeBlock>
-
-### Common Issues
-
-- Endpoint returns 429 (rate limit): switch to Sequential, or lower `batch_concurrency`
-- Inconsistent test results: check for race conditions in the endpoint
-- Tests taking too long in Sequential: consider Parallel if the endpoint can handle it
-- Run stuck in `Progress` after worker issues: check task failure/revoked signals and run status
-  transitions
-
----
+If the endpoint answers `429` (rate limited), switch to Sequential or lower `batch_concurrency`.
 
 ## Related Documentation
 
-- [Test Execution System](/contribute/worker/test-execution) - Overall architecture
-- [Test Shapes](/contribute/worker/test-shapes) - turns, given history and simulation
-- [Background Tasks](/contribute/worker/background-tasks) - Celery configuration
-- [Architecture](/contribute/worker/architecture) - Worker system details
+- [Test Execution System](/contribute/worker/test-execution): the engine, limits and recovery
+- [Test Shapes](/contribute/worker/test-shapes): turns, given history and simulation
