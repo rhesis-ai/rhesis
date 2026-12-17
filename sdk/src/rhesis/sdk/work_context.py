@@ -7,23 +7,15 @@ Rhesis groups a coding agent's work by checkout and branch without anyone naming
 from __future__ import annotations
 
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
+from rhesis.dev_cycle import (
+    BRANCH_HEADER,
+    CHECKOUT_HEADER,
+    REMOTE_HEADER,
+    REPO_NAME_HEADER,
+    remote_without_credentials,
+)
 from rhesis.sdk.repo_settings import ensure_checkout_id, run_git
-
-CHECKOUT_HEADER = "X-Rhesis-Checkout"
-BRANCH_HEADER = "X-Rhesis-Branch"
-REMOTE_HEADER = "X-Rhesis-Remote"
-REPO_NAME_HEADER = "X-Rhesis-Repo-Name"
-
-
-def strip_credentials(remote: str) -> str:
-    """Drop user info from a URL remote. scp-style `git@host:org/repo` has no secret to drop."""
-    parts = urlsplit(remote)
-    if not parts.scheme or "@" not in parts.netloc:
-        return remote
-    host = parts.netloc.rsplit("@", 1)[1]
-    return urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
 
 
 def _git(root: Path, *args: str) -> str | None:
@@ -56,5 +48,5 @@ def work_headers(repo_root: Path) -> dict[str, str]:
     root = repo_root
     remote = _git(root, "config", "--get", "remote.origin.url")
     if remote:
-        headers[REMOTE_HEADER] = strip_credentials(remote)
+        headers[REMOTE_HEADER] = remote_without_credentials(remote)
     return headers

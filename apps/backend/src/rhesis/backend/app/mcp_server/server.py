@@ -26,7 +26,6 @@ from starlette.types import Receive, Scope, Send
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import get_secret_key
 from rhesis.backend.app.auth.user_utils import get_authenticated_user_with_context
-from rhesis.backend.app.constants import WORK_HEADERS
 from rhesis.backend.app.dependencies import get_project_context
 from rhesis.backend.app.mcp_server.tools import (
     annotate_write_count,
@@ -43,6 +42,7 @@ from rhesis.backend.app.mcp_server.tools import (
 from rhesis.backend.app.mcp_server.validation import input_problem
 from rhesis.backend.app.provenance import Channel, in_process_headers
 from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
+from rhesis.dev_cycle import WORK_HEADERS
 
 logger = logging.getLogger(__name__)
 

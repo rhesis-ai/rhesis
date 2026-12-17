@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from rhesis.backend.app.config.settings import get_job_limit_settings
-from rhesis.backend.app.constants import ProbePhase
+from rhesis.backend.app.constants import PROBE_SPAN_SOURCE, AISpanAttributes, ProbePhase
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.invokers.tracing import generate_span_id, generate_trace_id
 from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
@@ -36,9 +36,6 @@ MAX_CHANGE_SPANS = 50
 MAX_VALUE_CHARS = 2000
 MAX_KEYS = 1000
 MAX_ERROR_CHARS = 1000
-#: Marks spans the backend made from probe reads.
-SPAN_SOURCE_ATTRIBUTE = "rhesis.span.source"
-SPAN_SOURCE_PROBE = "probe"
 _SPAN_ATTRIBUTES = TestExecutionContext.SpanAttributes
 
 
@@ -284,7 +281,7 @@ def _change_attributes(probe: str, change: Change) -> Dict[str, Any]:
         AIAttributes.EFFECT_PROBE: probe,
         AIAttributes.EFFECT_KEY: change.key[:MAX_VALUE_CHARS],
         AIAttributes.EFFECT_KIND: change.kind.value,
-        SPAN_SOURCE_ATTRIBUTE: SPAN_SOURCE_PROBE,
+        AISpanAttributes.SPAN_SOURCE: PROBE_SPAN_SOURCE,
     }
     if change.kind != ChangeKind.ADDED:
         attributes[AIAttributes.EFFECT_BEFORE] = _json_text(change.before)
@@ -339,7 +336,7 @@ def effect_spans(
                 AIAttributes.EFFECT_REMOVED: counts.get(ChangeKind.REMOVED, 0),
                 AIAttributes.EFFECT_CHANGED: counts.get(ChangeKind.CHANGED, 0),
                 AIAttributes.EFFECT_TRUNCATED: len(changes) > MAX_CHANGE_SPANS,
-                SPAN_SOURCE_ATTRIBUTE: SPAN_SOURCE_PROBE,
+                AISpanAttributes.SPAN_SOURCE: PROBE_SPAN_SOURCE,
                 **test_attributes,
             },
         )

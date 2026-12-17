@@ -1,7 +1,7 @@
 """The repo key the SDK and the backend share: one key however a remote is written."""
 
 import pytest
-from rhesis.dev_cycle import normalise_remote
+from rhesis.dev_cycle import normalise_remote, remote_without_credentials
 
 KEY = "github.com/acme/support-agent"
 
@@ -38,3 +38,17 @@ class TestNormaliseRemote:
     )
     def test_no_remote_host_gives_no_key(self, remote):
         assert normalise_remote(remote) is None
+
+
+class TestRemoteWithoutCredentials:
+    @pytest.mark.parametrize(
+        ("remote", "shown"),
+        [
+            ("https://user:tok@github.com/o/r.git", "https://github.com/o/r.git"),
+            ("https://deploy@host:8443/o/r?ref=main#top", "https://host:8443/o/r"),
+            ("https://github.com/o/r", "https://github.com/o/r"),
+            ("git@github.com:o/r.git", "git@github.com:o/r.git"),
+        ],
+    )
+    def test_user_info_query_and_fragment_go(self, remote, shown):
+        assert remote_without_credentials(remote) == shown

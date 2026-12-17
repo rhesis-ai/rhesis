@@ -154,18 +154,6 @@ DEV_SESSION_RESOURCE_NAME = "dev_session"
 DEV_SESSION_TAG = "dev_sessions"
 #: ``db.info`` key naming the group a request's new rows are recorded under.
 DEV_SESSION_INFO_KEY = "_dev_session"
-#: Where a call comes from. The rhesis CLI sends them on every call, so work is grouped by
-#: checkout and git branch without the agent naming anything.
-WORK_CHECKOUT_HEADER = "X-Rhesis-Checkout"
-WORK_BRANCH_HEADER = "X-Rhesis-Branch"
-WORK_REMOTE_HEADER = "X-Rhesis-Remote"
-WORK_REPO_NAME_HEADER = "X-Rhesis-Repo-Name"
-WORK_HEADERS = (
-    WORK_CHECKOUT_HEADER,
-    WORK_BRANCH_HEADER,
-    WORK_REMOTE_HEADER,
-    WORK_REPO_NAME_HEADER,
-)
 
 
 class DevSessionStatus(str, Enum):
@@ -446,6 +434,8 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
+# AISpanAttributes.SPAN_SOURCE of a span the backend made from probe reads.
+PROBE_SPAN_SOURCE = "probe"
 # Attributes on a trace's root span: the endpoint's id (written by the invoker and by the
 # SDK's @endpoint), and each value the response mapping reported (``rhesis.reported.<name>``).
 ENDPOINT_ID_SPAN_ATTRIBUTE = AIAttributes.ENDPOINT_ID

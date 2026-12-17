@@ -17,10 +17,6 @@ from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.constants import (
-    WORK_BRANCH_HEADER,
-    WORK_CHECKOUT_HEADER,
-    WORK_REMOTE_HEADER,
-    WORK_REPO_NAME_HEADER,
     DevSessionError,
 )
 from rhesis.backend.app.crud import project as project_crud
@@ -40,6 +36,7 @@ from rhesis.backend.app.services.dev_session.repo import (
     match_repo_project,
     repo_record,
 )
+from rhesis.dev_cycle import BRANCH_HEADER, CHECKOUT_HEADER, REMOTE_HEADER, REPO_NAME_HEADER
 from rhesis.environments import is_checkout_id
 
 #: Request state: the call's checkout id, its work context, and whether it made the project.
@@ -71,12 +68,12 @@ def _clean(value: Optional[str], limit: int) -> Optional[str]:
 
 def repo_context(headers: Mapping[str, str]) -> Optional[RepoContext]:
     """The call's checkout context, or None when it sends none."""
-    checkout = _clean(headers.get(WORK_CHECKOUT_HEADER), 32)
-    branch = _clean(headers.get(WORK_BRANCH_HEADER), _BRANCH_LENGTH)
+    checkout = _clean(headers.get(CHECKOUT_HEADER), 32)
+    branch = _clean(headers.get(BRANCH_HEADER), _BRANCH_LENGTH)
     if not checkout and not branch:
         return None
-    remote = _clean(headers.get(WORK_REMOTE_HEADER), 2048)
-    name = _clean(headers.get(WORK_REPO_NAME_HEADER), _NAME_LENGTH) or "repository"
+    remote = _clean(headers.get(REMOTE_HEADER), 2048)
+    name = _clean(headers.get(REPO_NAME_HEADER), _NAME_LENGTH) or "repository"
     return RepoContext(
         checkout_id=checkout if is_checkout_id(checkout) else None,
         branch=branch or "main",

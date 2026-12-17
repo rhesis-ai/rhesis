@@ -5,18 +5,11 @@ import json
 
 from rhesis.sdk.cli import main
 from rhesis.sdk.repo_settings import resolve
-from rhesis.sdk.work_context import strip_credentials
 from tests.sdk.cli.conftest import Reply, git
 
 
 def _headers(request) -> dict[str, str]:
     return {k.lower(): v for k, v in request.headers.items()}
-
-
-def test_strip_credentials():
-    assert strip_credentials("https://user:tok@github.com/o/r.git") == "https://github.com/o/r.git"
-    assert strip_credentials("https://github.com/o/r") == "https://github.com/o/r"
-    assert strip_credentials("git@github.com:o/r.git") == "git@github.com:o/r.git"
 
 
 def test_every_call_names_the_checkout_and_branch(api, api_key, repo):

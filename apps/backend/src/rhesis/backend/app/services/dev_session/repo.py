@@ -1,7 +1,6 @@
 """The project a repository belongs to: matched by its remote, then by name, else made."""
 
 from typing import Optional
-from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy.orm import Session
 
@@ -12,23 +11,11 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.project import create_member_project
-from rhesis.dev_cycle import normalise_remote
+from rhesis.dev_cycle import normalise_remote, remote_without_credentials
 from rhesis.environments import checkout_environment
 
 #: Key in a session's ``repo`` record; the project's record never has it.
 CHECKOUT_ID_KEY = "checkout_id"
-
-
-def _without_credentials(remote_url: str) -> str:
-    """*remote_url* without user info, query or fragment. The scp-like form has no password
-    field, so it stays as given."""
-    if "://" not in remote_url:
-        return remote_url
-    parts = urlsplit(remote_url)
-    netloc = parts.hostname or ""
-    if parts.port:
-        netloc = f"{netloc}:{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 def repo_record(name: str, remote_url: Optional[str]) -> dict:
@@ -39,7 +26,7 @@ def repo_record(name: str, remote_url: Optional[str]) -> dict:
     return {
         "name": key.rsplit("/", 1)[-1] if key else name,
         "key": key,
-        "remote_url": _without_credentials(remote_url.strip()) if key else None,
+        "remote_url": remote_without_credentials(remote_url.strip()) if key else None,
     }
 
 
