@@ -16,7 +16,7 @@ function sdkEndpoint(overrides: Partial<Endpoint> = {}): Endpoint {
     name: 'Travel agent',
     connection_type: 'SDK',
     endpoint_metadata: {
-      sdk_connection: { function_name: 'chat', sdk_version: '0.24.0' },
+      sdk_connection: { function_name: 'chat', sdk_version: '0.25.0' },
     },
     ...overrides,
   } as Endpoint;
@@ -27,7 +27,7 @@ describe('EndpointSdkConnectionPanel', () => {
     mockEndpoint = sdkEndpoint();
     const { container } = render(<EndpointSdkConnectionPanel />);
 
-    expect(screen.getByText('0.24.0')).toBeInTheDocument();
+    expect(screen.getByText('0.25.0')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -42,13 +42,13 @@ describe('EndpointSdkConnectionPanel', () => {
         endpoint_metadata: {
           sdk_connection: { function_name: 'chat', sdk_version: sdkVersion },
         },
-        sdk_update_to: '0.24.0',
+        sdk_update_to: '0.25.0',
       });
       const { container } = render(<EndpointSdkConnectionPanel />);
 
       expect(screen.getByText(shown)).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Update to rhesis-sdk 0.24.0'
+        'Update to rhesis-sdk 0.25.0'
       );
       expect(screen.getByText('pip install -U rhesis-sdk')).toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();

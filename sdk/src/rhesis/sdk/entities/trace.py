@@ -758,7 +758,7 @@ class Trace(BaseEntity):
     @property
     def turns_stamped(self) -> bool:
         """Whether every turn carries its place in the test (``rhesis.turn.index``), as a test
-        run's do from rhesis-sdk 0.24.0. Production traces and older SDKs' carry none, and a
+        run's do from rhesis-sdk 0.25.0. Production traces and older SDKs' carry none, and a
         trace stamped only in part (given turns before an older SDK's) counts as unstamped."""
         if self._root() is None:
             return False
