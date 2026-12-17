@@ -134,7 +134,7 @@ def _add_run_columns() -> None:
             sa.Column("origin", sa.String(16), nullable=False, server_default="platform"),
         )
         op.create_check_constraint(
-            "ck_test_run_origin", "test_run", "origin IN ('local','ci','platform')"
+            "ck_test_run_origin", "test_run", "origin IN ('local','platform')"
         )
         op.create_index(
             "ix_test_run_project_origin_created", "test_run", ["project_id", "origin", "created_at"]
