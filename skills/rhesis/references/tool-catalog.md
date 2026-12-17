@@ -265,7 +265,8 @@ Get details of a specific test run including status, timing, and the `attributes
 Get full details of a specific test result. Use this to drill into individual failures and understand why a test failed.
 
 **Key fields in the response:**
-- `test_output.output` — the endpoint's actual response text
+- `test_output.turns` — each turn's `input` and `reply` (the endpoint's answer), with `error` on a failed call
+- `test_output.stop_reason`, `test_output.error` — why the run ended, and why it is an Error when it is one
 - `test_metrics.metrics` — dict of metric name → evaluation result, each containing:
   - `is_successful` — whether this metric passed
   - `score` — the numeric or categorical score
@@ -826,7 +827,7 @@ A Pass/Fail annotation on a test result or trace **overrides that parent's autom
 - `target` — optional `{"type": "metric", "reference": "Answer Fluency"}` or `{"type": "turn", "reference": "Turn 2"}`. Omit for a verdict on the whole entity.
 - `requirement_id` — the requirement this verdict is an example of. A test result annotation without one takes its test's requirement. Set it on a trace annotation to make it an example.
 
-**Turn targets:** only meaningful on a multi-turn result or trace. Take the number from `test_output.conversation_summary` on `get_test_result`, where each turn carries its own, and write it exactly as `"Turn 2"`. The platform groups judgements by this reference, so `"2"` reads as a different target and would sit beside the turn's other annotations rather than superseding them.
+**Turn targets:** only meaningful on a multi-turn result or trace. Take the number from `test_output.turns` on `get_test_result` (a turn's `index` + 1; given turns can't be annotated) and write it exactly as `"Turn 2"`. The platform groups judgements by this reference, so `"2"` reads as a different target and would sit beside the turn's other annotations rather than superseding them.
 
 **CHAIN:** `list_statuses(entity_type="TestResult")` → `create_annotation`.
 

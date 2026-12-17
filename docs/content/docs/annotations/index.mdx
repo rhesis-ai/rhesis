@@ -40,7 +40,7 @@ On a test result or a trace you choose a **target** — the part the annotation 
 
 **A metric** targets one evaluation criterion. If a result failed on "Answer Relevancy" but the response was in fact relevant, override that metric alone and leave the others on their automated verdicts.
 
-**A turn** targets one turn of a multi-turn conversation, so a conversation with a mix of good and poor turns can carry precise feedback instead of one verdict for everything.
+**A turn** targets one turn of a multi-turn conversation, so a conversation with a mix of good and poor turns can carry precise feedback instead of one verdict for everything. A turn written as given history was never sent, so it can't be annotated. A failing verdict on any turn makes the whole result fail.
 
 ## Adding an annotation
 
