@@ -14,6 +14,12 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lin
 from rhesis.sdk.cli.evidence_commands import comparison_lines
 
 POLL_SECONDS = 5
+#: Exit code when the verdict named by --fail-on was reached, for CI.
+VERDICT_REACHED = 2
+FAIL_ON = {
+    "worse": {"worse"},
+    "not-better": {"worse", "not_distinguishable", "too_few_tests"},
+}
 RUNNING = ("queued", "progress")
 COMPLETED = "completed"
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
@@ -114,18 +120,20 @@ def _wait(api: Api, run_id: str) -> dict[str, Any]:
         time.sleep(POLL_SECONDS)
 
 
-def _verdict_lines(api: Api, run_id: str) -> list[str]:
-    """The comparison with this branch's previous run, or why there is none yet."""
+def _compare(api: Api, run_id: str) -> tuple[list[str], str | None]:
+    """The comparison with this branch's previous run, or why there is none yet, and its
+    verdict."""
     try:
         result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
     except CliError as error:
         if error.code == NO_BASELINE:
-            return ["First run on this branch: it is the baseline. Change the code and run again."]
-        return [f"No comparison: {error.message}"]
-    return comparison_lines(result)
+            lines = ["First run on this branch: it is the baseline. Change the code and run again."]
+            return lines, None
+        return [f"No comparison: {error.message}"], None
+    return comparison_lines(result), result.get("verdict")
 
 
-def cmd_run(args: argparse.Namespace) -> None:
+def cmd_run(args: argparse.Namespace) -> int:
     api = Api()
     body: dict[str, Any] = {"repeats": args.repeats}
     optional = {
@@ -144,14 +152,18 @@ def cmd_run(args: argparse.Namespace) -> None:
     started = _started_lines(result)
     if args.no_wait:
         output(args, result, *started, f"Open: {result.get('url')}")
-        return
+        return 0
     if not args.json:
         print("\n".join(line for line in started if line), flush=True)
     summary = _wait(api, result["test_run_id"])
-    verdict = []
+    lines: list[str] = []
+    verdict = None
     if (summary.get("run") or {}).get("status") == COMPLETED:
-        verdict = _verdict_lines(api, result["test_run_id"])
-    output(args, summary, *_summary_lines(summary), *verdict)
+        lines, verdict = _compare(api, result["test_run_id"])
+    output(args, summary, *_summary_lines(summary), *lines)
+    if args.fail_on and verdict in FAIL_ON[args.fail_on]:
+        return VERDICT_REACHED
+    return 0
 
 
 def cmd_summary(args: argparse.Namespace) -> None:
@@ -195,7 +207,13 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--probe", action="append", default=[], help="read only this probe (default: all)"
     )
     probes.add_argument("--no-probes", action="store_true", help="read no probes")
-    p.add_argument("--no-wait", action="store_true", help="start the run and return")
+    waiting = p.add_mutually_exclusive_group()
+    waiting.add_argument("--no-wait", action="store_true", help="start the run and return")
+    waiting.add_argument(
+        "--fail-on",
+        choices=sorted(FAIL_ON),
+        help=f"exit {VERDICT_REACHED} when the verdict is worse (or anything but better), for CI",
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("summary", parents=parents, help="a run's summary")

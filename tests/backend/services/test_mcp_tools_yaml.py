@@ -1862,5 +1862,5 @@ class TestRunReadingTools:
     def test_compare_runs_takes_the_baseline(self):
         tools, _ = self._built()
         schema = tools["compare_runs"].inputSchema
-        assert {"baseline", "metric_ids"} <= set(schema["properties"])
+        assert "baseline" in schema["properties"] and "metric_ids" not in schema["properties"]
         assert "baseline" not in schema.get("required", [])

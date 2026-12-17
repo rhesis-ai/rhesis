@@ -426,11 +426,8 @@ def _require_finished(run: TestRun) -> None:
         )
 
 
-def _measure(before: Side, after: Side, metric_ids: Optional[Sequence[str]]) -> List[Measured]:
+def _measure(before: Side, after: Side) -> List[Measured]:
     keys = sorted(set(before.rates) & set(after.rates))
-    if metric_ids:
-        wanted = set(metric_ids)
-        keys = [k for k in keys if k in wanted]
     measured = [measure_metric(k, before, after) for k in keys]
     # Clear answers first, then by name, so the cap keeps what matters.
     return sorted(measured, key=lambda m: (m.flip.p, m.name))
@@ -441,10 +438,9 @@ def comparison_result(
     before: Side,
     after: Side,
     kind: BaselineKind,
-    metric_ids: Optional[Sequence[str]] = None,
 ) -> Tuple[ComparisonVerdict, Dict[str, Any]]:
     """The verdict and the output, without the stored id and url."""
-    measured = _measure(before, after, metric_ids)
+    measured = _measure(before, after)
     verdict = noise.overall_verdict(
         [noise.MetricOutcome(m.key, m.k, m.delta, m.flip.p) for m in measured]
     )
@@ -472,14 +468,12 @@ def comparison_result(
     return verdict, prune(result, empty=True)
 
 
-def compare(
-    db: Session, run: TestRun, baseline_choice: str, metric_ids: Optional[Sequence[str]] = None
-) -> Dict[str, Any]:
+def compare(db: Session, run: TestRun, baseline_choice: str) -> Dict[str, Any]:
     _require_finished(run)
     baseline, kind = choose_baseline(db, run, baseline_choice)
     _require_finished(baseline)
     before, after = read_side(db, baseline), read_side(db, run)
-    verdict, result = comparison_result(db, before, after, kind, metric_ids)
+    verdict, result = comparison_result(db, before, after, kind)
     return _store(db, run, baseline, kind.value, verdict, result)
 
 

@@ -1,5 +1,5 @@
-"""`rhesis failures`, `rhesis trace` and `rhesis compare`: the list_failure_groups,
-get_trace_compact and compare_runs tools from a shell. `--json` prints the tool's JSON."""
+"""`rhesis failures` and `rhesis trace`: the list_failure_groups and get_trace_compact tools
+from a shell, and how `rhesis run` prints a comparison. `--json` prints the tool's JSON."""
 
 from __future__ import annotations
 
@@ -8,13 +8,6 @@ from typing import Any
 from urllib.parse import urlencode
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, output
-
-#: Exit code when the verdict named by --fail-on was reached, for CI.
-VERDICT_REACHED = 2
-FAIL_ON = {
-    "worse": {"worse"},
-    "not-better": {"worse", "not_distinguishable", "too_few_tests"},
-}
 
 
 def _group_lines(group: dict[str, Any]) -> list[str]:
@@ -101,22 +94,6 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     return lines
 
 
-def cmd_compare(args: argparse.Namespace) -> int:
-    api = Api()
-    body: dict[str, Any] = {"baseline": args.baseline}
-    if args.metric:
-        body["metric_ids"] = args.metric
-    result = api.request(
-        "POST",
-        f"/test_runs/{args.run_id}/comparisons",
-        body,
-    )
-    output(args, result, *comparison_lines(result))
-    if args.fail_on and result.get("verdict") in FAIL_ON[args.fail_on]:
-        return VERDICT_REACHED
-    return 0
-
-
 def register(sub: argparse._SubParsersAction) -> None:
     parents = [api_parent()]
 
@@ -133,16 +110,3 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--turn", type=int, help="only this turn, from 1")
     p.add_argument("--max-tokens", type=int, default=4000, help="1000 to 12000")
     p.set_defaults(func=cmd_trace)
-
-    p = sub.add_parser("compare", parents=parents, help="compare a run with a baseline")
-    p.add_argument("run_id")
-    p.add_argument(
-        "--baseline", default="auto", help="auto (this branch's previous run) or a run id"
-    )
-    p.add_argument("--metric", action="append", default=[], help="only this metric id")
-    p.add_argument(
-        "--fail-on",
-        choices=sorted(FAIL_ON),
-        help=f"exit {VERDICT_REACHED} when the verdict is worse (or anything but better)",
-    )
-    p.set_defaults(func=cmd_compare)

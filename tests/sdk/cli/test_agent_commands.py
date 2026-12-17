@@ -129,6 +129,13 @@ def test_run_passes_what_is_named(api, api_key, monkeypatch):
     }
 
 
+def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):
+    _finished(api, monkeypatch)
+    assert main(["run", "--fail-on", "worse"]) == 0
+    _finished(api, monkeypatch, compare=Reply(body={**COMPARED, "verdict": "not_distinguishable"}))
+    assert main(["run", "--fail-on", "not-better"]) == agent_commands.VERDICT_REACHED
+
+
 def test_run_no_wait_returns_at_once(api, api_key, capsys):
     api.route("POST", "/dev_sessions/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
 

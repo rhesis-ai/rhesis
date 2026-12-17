@@ -46,7 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        # A command may return an exit code, such as compare's --fail-on.
+        # A command may return an exit code, such as run's --fail-on.
         code = args.func(args)
     except CliError as error:
         report_error(error)

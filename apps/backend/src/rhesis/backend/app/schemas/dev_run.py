@@ -63,6 +63,3 @@ class CompareRunsRequest(BaseModel):
         max_length=64,
         description="auto (this branch's previous run on other code), previous, or a run id.",
     )
-    metric_ids: Optional[List[str]] = Field(
-        None, description="Compare only these metrics. Default: every metric in both runs."
-    )

@@ -1,9 +1,10 @@
-"""`rhesis failures`, `rhesis trace` and `rhesis compare`: the same routes as the MCP tools."""
+"""`rhesis failures` and `rhesis trace`: the same routes as the MCP tools; and how a
+comparison prints."""
 
 import json
 
 from rhesis.sdk.cli import main
-from rhesis.sdk.cli.evidence_commands import VERDICT_REACHED
+from rhesis.sdk.cli.evidence_commands import comparison_lines
 from tests.sdk.cli.conftest import Reply
 
 GROUP = {
@@ -86,28 +87,10 @@ def test_trace_sends_the_stored_project_and_prints_the_text(api, api_key, capsys
     assert capsys.readouterr().out.strip() == "[1] span handle"
 
 
-def test_compare_prints_the_verdict_method_and_runs_needed(api, api_key, capsys):
-    api.route("POST", "/test_runs/r-2/comparisons", Reply(body=COMPARISON))
-    assert main(["compare", "r-2"]) == 0
-    assert api.calls("POST", "/test_runs/r-2/comparisons")[0].json == {"baseline": "auto"}
-    out = capsys.readouterr().out
+def test_a_comparison_prints_the_verdict_method_and_runs_needed():
+    out = "\n".join(comparison_lines(COMPARISON)) + "\n"
     assert "Verdict: not_distinguishable against previous run r-1" in out
     assert "1.0 to 0.857 (noise +/- 0.143, p 0.5)" in out
     assert "Runs needed: Run the new code again with repeats=6." in out
     assert "Agent cost per conversation: 0.002 to 0.001 USD: better" in out
     assert "Seconds per conversation: 0.38 to 0.52\n" in out
-
-
-def test_compare_json_and_explicit_baseline(api, api_key, capsys):
-    api.route("POST", "/test_runs/r-2/comparisons", Reply(body=COMPARISON))
-    args = ["compare", "r-2", "--baseline", "r-1", "--metric", "m-1", "--json"]
-    assert main(args) == 0
-    sent = api.calls("POST", "/test_runs/r-2/comparisons")[0].json
-    assert sent == {"baseline": "r-1", "metric_ids": ["m-1"]}
-    assert json.loads(capsys.readouterr().out) == COMPARISON
-
-
-def test_fail_on_sets_the_exit_code(api, api_key):
-    api.route("POST", "/test_runs/r-2/comparisons", Reply(body=COMPARISON))
-    assert main(["compare", "r-2", "--fail-on", "not-better"]) == VERDICT_REACHED
-    assert main(["compare", "r-2", "--fail-on", "worse"]) == 0
