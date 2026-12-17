@@ -411,12 +411,14 @@ def store_metric_results(
     *,
     by_name: bool = False,
     replace_all: bool = False,
+    fresh: bool = False,
 ) -> int:
     """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
     transaction. A row's metric id is the one the evaluator stamped on its entry, else the
     one ``metric_ids`` gives for its name; ``by_name`` looks up the rest by name, for results
     that never passed through the evaluator. ``replace_all`` drops the subject's rows of
-    metrics no longer in ``metrics`` too. Returns the rows written."""
+    metrics no longer in ``metrics`` too; a ``fresh`` subject has none to drop. Returns the
+    rows written."""
     metrics = metrics or {}
     if not metrics and not replace_all:
         return 0
@@ -426,7 +428,7 @@ def store_metric_results(
     span_rows = _resolve_span_rows(db, subject, metrics)
     rows = build_rows(subject, metrics, metric_ids, span_rows, trust_stamped=not by_name)
     names = None if replace_all else {row_name(k, e) for k, e in stored_entries(metrics).items()}
-    written = replace_results(db, subject.key, names, rows)
+    written = replace_results(db, subject.key, [] if fresh else names, rows)
     _reembed_test_result(db, subject.key.test_result_id, rows)
     return written
 
@@ -580,14 +582,18 @@ def store_test_result_rows(
     subject: Optional[Subject],
     metrics: Mapping[str, Any],
     trace_id: Optional[str] = None,
+    *,
+    fresh: bool = False,
 ) -> int:
     """Rows for a test result, once its traces are linked so the rows can name its trace.
     A re-score's result names the trace it judged, as the trace stays linked to the run
-    that produced it."""
+    that produced it. A ``fresh`` result was just inserted: ``trace_id`` is all it has, and
+    it has no rows to replace."""
     if subject is None or not metrics:
         return 0
-    trace_id = trace_id or first_trace_id_of_test_result(db, subject.key.test_result_id)
-    return store_metric_results(db, replace(subject, trace_id=trace_id), metrics)
+    if not fresh:
+        trace_id = trace_id or first_trace_id_of_test_result(db, subject.key.test_result_id)
+    return store_metric_results(db, replace(subject, trace_id=trace_id), metrics, fresh=fresh)
 
 
 def sync_posted_test_result_rows(db: Session, result: Any, test_metrics: Any) -> int:

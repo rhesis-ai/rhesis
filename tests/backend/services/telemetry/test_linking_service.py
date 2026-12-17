@@ -464,3 +464,40 @@ class TestTraceLinkingIntegration:
         )
 
         assert result is None
+
+
+_SERVICE = "rhesis.backend.app.services.telemetry.linking_service"
+
+
+@pytest.mark.unit
+class TestLinkNewTestResult:
+    """A new result learns its trace from the link itself, and links no stored rows."""
+
+    def _link(self, linked, first=None):
+        context = [str(uuid4()) for _ in range(4)]
+        with (
+            patch(f"{_SERVICE}.link_spans_to_test_result", return_value=linked),
+            patch(f"{_SERVICE}.first_trace_id_of_test_result", return_value=first) as read,
+            patch("rhesis.backend.app.services.metric_results.link_test_result_rows") as rows,
+        ):
+            found = TraceLinkingService(Mock(spec=Session)).link_new_test_result(*context)
+        rows.assert_not_called()
+        return found, read
+
+    def test_one_trace_needs_no_read(self):
+        found, read = self._link([("trace-a", True), ("trace-a", False)])
+
+        assert found == (2, "trace-a")
+        read.assert_not_called()
+
+    def test_no_root_has_no_trace(self):
+        found, read = self._link([("trace-a", False)])
+
+        assert found == (1, None)
+        read.assert_not_called()
+
+    def test_two_traces_read_which_started_first(self):
+        found, read = self._link([("trace-a", True), ("trace-b", True)], first="trace-b")
+
+        assert found == (2, "trace-b")
+        read.assert_called_once()

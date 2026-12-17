@@ -380,14 +380,10 @@ def create_test_result_record(
                 TraceLinkingService,
             )
 
-            linking_service = TraceLinkingService(db)
-            updated_count = linking_service.link_traces_for_test_result(
-                test_run_id=test_run_id,
-                test_id=test_id,
-                test_result_id=str(result_id),
-                organization_id=organization_id,
-                repeat_index=repeat_index,
+            updated_count, linked_trace = TraceLinkingService(db).link_new_test_result(
+                test_run_id, test_id, str(result_id), organization_id, repeat_index
             )
+            trace_id = trace_id or linked_trace
             # The one INFO line per stored result.
             logger.info(
                 f"[TEST_RESULT] Stored test result {result_id} for test_id={test_id}, "
@@ -400,7 +396,7 @@ def create_test_result_record(
                 exc_info=True,
             )
 
-        store_test_result_rows(db, rows_subject, metrics_results, trace_id)
+        store_test_result_rows(db, rows_subject, metrics_results, trace_id, fresh=True)
         left_out = not_judged_entries(metrics_results)
         if left_out:
             add_left_out_metrics(db, test_run_id, left_out)
