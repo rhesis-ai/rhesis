@@ -37,17 +37,15 @@ def _rescored(test, output):
         project_id=None,
         evaluation_model=None,
     )
-    scopes = MagicMock()
-    scopes.configs.return_value = ["metric"]
+    source = rescore._Source("t1", 0, test, output, None, ["metric"])
+    judging = rescore._Judging({}, set(), {})
     judged = AsyncMock(return_value={"m": {"is_successful": True}})
     with (
-        patch.object(rescore, "get_test_run", return_value=MagicMock()),
-        patch.object(rescore, "MetricScopes", return_value=scopes),
-        patch.object(rescore, "evaluator_for"),
+        patch.object(rescore, "MetricEvaluator"),
         patch.object(rescore, "run_on_thread_loop", asyncio.run),
         patch(_JUDGE_TRACE, judged),
     ):
-        metrics = rescore._metrics_of(MagicMock(), run, test, output)
+        metrics = rescore._metrics_of(judging, run, source)
     return metrics, judged.call_args
 
 

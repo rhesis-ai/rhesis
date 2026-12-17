@@ -199,7 +199,7 @@ def _rescore(ids, evaluator, run_id=None):
         run = db.get(models.TestRun, run_id or ids.rescore)
         with (
             patch(f"{WORKER}.resolve_run_models", return_value=SimpleNamespace(evaluation=None)),
-            patch(f"{WORKER}.evaluator_for", return_value=evaluator),
+            patch(f"{WORKER}.MetricEvaluator", return_value=evaluator),
             patch(f"{WORKER}.trigger_results_collection") as collected,
         ):
             execute_rescore(db, run, rescore_of(run))

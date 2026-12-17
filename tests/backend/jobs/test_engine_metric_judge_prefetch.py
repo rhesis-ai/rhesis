@@ -12,7 +12,7 @@ import pytest
 
 from rhesis.backend.jobs.execution.engine.context import (
     ExecutionContext,
-    _resolve_metric_judge_models,
+    resolve_metric_judge_models,
 )
 from rhesis.backend.jobs.execution.engine.loop import run_loop
 from rhesis.backend.jobs.execution.engine.play import Play
@@ -53,7 +53,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             side_effect=lambda mid, *a: f"model-for-{mid}",
         ) as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": configs})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": configs})
 
         assert resolved == {MODEL_A: f"model-for-{MODEL_A}", MODEL_B: f"model-for-{MODEL_B}"}
         assert resolve.call_count == 2
@@ -65,7 +65,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             side_effect=lambda mid, *a: f"model-for-{mid}",
         ):
-            resolved = _resolve_metric_judge_models(
+            resolved = resolve_metric_judge_models(
                 session,
                 "org-1",
                 {"test-1": [_config(MODEL_A)], "test-2": [_config(MODEL_B)]},
@@ -82,7 +82,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             return_value=None,
         ):
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(MODEL_A)]})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": [_config(MODEL_A)]})
 
         assert resolved == {MODEL_A: None}
         assert MODEL_A in resolved
@@ -91,7 +91,7 @@ class TestResolveMetricJudgeModels:
         session = MagicMock()
 
         with patch("rhesis.backend.metrics.strategies.local._resolve_metric_model") as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(None)]})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": [_config(None)]})
 
         assert resolved == {}
         resolve.assert_not_called()

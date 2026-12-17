@@ -348,7 +348,7 @@ class TestMetricJudgeModelIsGated:
         gate.assert_not_called()
 
     def test_pre_resolved_quota_error_refuses_only_its_metrics(self):
-        from rhesis.backend.jobs.execution.engine.context import _resolve_metric_judge_models
+        from rhesis.backend.jobs.execution.engine.context import resolve_metric_judge_models
 
         blocked_id = str(uuid.uuid4())
         config = MetricConfig(
@@ -358,7 +358,7 @@ class TestMetricJudgeModelIsGated:
             parameters={"model_id": blocked_id},
         )
         with patch.object(local, "_resolve_metric_model", side_effect=_exceeded()):
-            resolved = _resolve_metric_judge_models(Mock(), "org", {"t1": [config]})
+            resolved = resolve_metric_judge_models(Mock(), "org", {"t1": [config]})
         assert isinstance(resolved[blocked_id], QuotaExceededError)
 
         other = MetricConfig(class_name="NumericJudge", backend="rhesis", name="default judged")

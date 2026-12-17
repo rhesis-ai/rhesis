@@ -100,7 +100,7 @@ def _all_configs(per_test_metric_configs: Dict[str, List[MetricConfig]]) -> List
     return [c for configs in per_test_metric_configs.values() for c in configs]
 
 
-def _resolve_metric_judge_models(
+def resolve_metric_judge_models(
     session: Session,
     organization_id: Optional[str],
     per_test_metric_configs: Dict[str, List[MetricConfig]],
@@ -198,7 +198,7 @@ def _stored_contracts(test_data: Dict[str, Test]) -> Dict[str, Any]:
     return contracts
 
 
-def _existing_plays(session: Session, test_run: TestRun) -> Set[Tuple[str, int]]:
+def finished_plays(session: Session, test_run: TestRun) -> Set[Tuple[str, int]]:
     """The plays a retried job already finished, as (test_id, repeat_index)."""
     from rhesis.backend.app.models.test_result import TestResult
 
@@ -327,12 +327,12 @@ def prefetch_execution_context(
         per_test_metric_configs=per_test_metric_configs,
         # Now, while the session is open: a `model_id` left unresolved can't be honoured
         # later, and its metric would quietly fall back to the default judge.
-        metric_models=_resolve_metric_judge_models(
+        metric_models=resolve_metric_judge_models(
             session, organization_id, per_test_metric_configs
         ),
         test_data=test_data,
         input_files=input_files,
-        existing=_existing_plays(session, test_run),
+        existing=finished_plays(session, test_run),
         planned_metrics=planned_metrics_by_test(session, test_run.id, list(test_data)),
         contracts=_stored_contracts(test_data),
         connector_metric_sender=_metric_sender(project_id, endpoint, organization_id),
