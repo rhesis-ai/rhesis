@@ -10,16 +10,24 @@ resumed with the results.
 Redis keys (all with a 2-hour TTL unless noted):
 
 * ``arch:task:<id>``  — JSON with session context.  ``<id>`` can be a
-  Celery task ID **or** a ``test_run_id``.  For test execution the
-  agent registers the ``test_run_id`` because the parent Celery task
-  (``execute_test_configuration``) finishes before the chord callback
-  (``collect_results``) which carries the actual results.
+  Celery task ID **or** a ``test_run_id``.  For test execution only the
+  ``test_run_id`` can be matched, because the parent Celery task
+  (``execute_test_configuration``) only fans out the chord and finishes
+  seconds later, long before the chord callback (``collect_results``)
+  which carries the actual results.  The agent may register either one,
+  so this module does the translation itself rather than relying on
+  which id the agent happened to be handed: see ``_repoint_to_test_run``
+  and ``arch:repoint``.
 * ``arch:count:<session_id>``  — integer countdown of remaining tasks
 * ``arch:result:<session_id>:<task_id>``  — individual task result
 * ``arch:early:<id>``  — result of a task that completed *before*
   ``register_awaiting_tasks`` was called (5-minute TTL).  Consumed by
   ``register_awaiting_tasks`` immediately after writing the ``arch:task``
   keys, closing the race window between task dispatch and registration.
+* ``arch:repoint:<task_id>``  — the ``test_run_id`` a dispatch task
+  started, when that task finished before registration (5-minute TTL).
+  Read by ``register_awaiting_tasks`` so a late registration waits on the
+  run rather than on the task that is already over.
 """
 
 import json
@@ -50,8 +58,18 @@ def _get_redis() -> _redis_lib.Redis:
 
 
 # ------------------------------------------------------------------
-# Serialisation helper
+# Result helpers
 # ------------------------------------------------------------------
+
+
+def _is_final_execution(retval: Any) -> bool:
+    """Whether a result is a finished test run rather than a dispatch.
+
+    ``execute_test_configuration`` carries ``test_run_id`` too, but only
+    ``collect_results`` sets the counts, so these fields are what tell the
+    end of a run from the start of one.
+    """
+    return isinstance(retval, dict) and ("execution_status" in retval or "tests_passed" in retval)
 
 
 def _serialise_retval(retval: Any) -> Any:
@@ -70,6 +88,25 @@ def _serialise_retval(retval: Any) -> Any:
 # ------------------------------------------------------------------
 
 
+def _effective_ids(r: _redis_lib.Redis, task_ids: List[str]) -> List[str]:
+    """Swap a dispatch task's id for the test run it started, where known.
+
+    The agent registers whichever id it was handed. When that id belongs to a
+    task that has already finished starting a run, waiting on it would wait on
+    something that can never fire again.
+    """
+    resolved: List[str] = []
+    for tid in task_ids:
+        note = r.get(f"arch:repoint:{tid}")
+        if note is None:
+            resolved.append(str(tid))
+            continue
+        run_id = note.decode() if isinstance(note, bytes) else str(note)
+        logger.info("Waiting on test run %s instead of its dispatch task %s", run_id, tid)
+        resolved.append(run_id)
+    return resolved
+
+
 def register_awaiting_tasks(
     session_id: str,
     task_ids: List[str],
@@ -80,6 +117,7 @@ def register_awaiting_tasks(
 ) -> None:
     """Store the set of task IDs the Architect is waiting for."""
     r = _get_redis()
+    task_ids = _effective_ids(r, task_ids)
     pipe = r.pipeline()
 
     context_dict = {
@@ -134,6 +172,13 @@ def _store_early_completion(
     if not test_run_id and not test_set_id:
         return []
 
+    if test_run_id and not _is_final_execution(retval):
+        # Starting a run is not finishing one. Leave a note instead of a
+        # result, so a registration arriving after this waits on the run.
+        if str(test_run_id) != str(task_id):
+            r.set(f"arch:repoint:{task_id}", str(test_run_id), ex=_EARLY_TTL)
+        return []
+
     data = json.dumps(
         {
             "task_id": task_id,
@@ -149,12 +194,7 @@ def _store_early_completion(
     pipe.set(key, data, ex=_EARLY_TTL)
     keys.append(key)
 
-    # Only store the test_run_id alt key for *final* execution results
-    # (same guard as _resolve_awaiting_key) — execute_test_configuration
-    # also carries test_run_id but without execution_status/tests_passed,
-    # and matching it would resume the architect with incomplete data.
-    is_final = "execution_status" in retval or "tests_passed" in retval
-    if test_run_id and is_final and str(test_run_id) != str(task_id):
+    if test_run_id and str(test_run_id) != str(task_id):
         key = f"arch:early:{test_run_id}"
         pipe.set(key, data, ex=_EARLY_TTL)
         keys.append(key)
@@ -238,7 +278,7 @@ def _summarize_result(task_id: str, state: str, result: Any) -> str:
                 f"Test set '{name}' generated successfully "
                 f"({count} tests). test_set_id={test_set_id}"
             )
-        if test_run_id:
+        if test_run_id and _is_final_execution(result):
             name = result.get("test_set_name", "test run")
             total = result.get("total_tests", "?")
             passed = result.get("tests_passed", "?")
@@ -282,10 +322,9 @@ def _resolve_awaiting_key(
     if r.exists(key):
         return key
 
-    if isinstance(retval, dict):
+    if isinstance(retval, dict) and _is_final_execution(retval):
         test_run_id = retval.get("test_run_id")
-        is_final = "execution_status" in retval or "tests_passed" in retval
-        if test_run_id and is_final:
+        if test_run_id:
             alt_key = f"arch:task:{test_run_id}"
             if r.exists(alt_key):
                 return alt_key
@@ -340,6 +379,46 @@ def _process_task_completion(
     _resume_architect(session_id, context, r)
 
 
+def _repoint_to_test_run(r: _redis_lib.Redis, task_id: str, retval: Any) -> bool:
+    """Move a wait from a dispatch task to the test run it started.
+
+    ``execute_test_configuration`` only fans out the chord, so it finishes
+    within seconds carrying a ``test_run_id`` and none of the run's results.
+    Treating that as the run finishing resumes the agent with nothing to read,
+    and the real completion (``collect_results``) then matches no registration
+    at all. Whichever id the agent registered, the wait belongs on the run.
+
+    Returns True when the wait was moved, meaning this task must not be
+    processed as a completion.
+    """
+    if not isinstance(retval, dict) or _is_final_execution(retval):
+        return False
+    test_run_id = retval.get("test_run_id")
+    if not test_run_id or str(test_run_id) == str(task_id):
+        return False
+
+    context = r.get(f"arch:task:{task_id}")
+    if context is None:
+        return False
+
+    pipe = r.pipeline()
+    pipe.set(f"arch:task:{test_run_id}", context, ex=_KEY_TTL)
+    pipe.delete(f"arch:task:{task_id}")
+    pipe.execute()
+
+    logger.info(
+        "Architect wait on dispatch task %s moved to test run %s",
+        task_id,
+        test_run_id,
+    )
+
+    # The run may already have finished between the two, in which case its
+    # result is waiting as an early completion and nothing else will drain it.
+    context_dict = json.loads(context)
+    _drain_early_completions(r, context_dict["session_id"], [str(test_run_id)], context_dict)
+    return True
+
+
 @task_postrun.connect
 def _on_task_done(
     sender=None,
@@ -353,6 +432,9 @@ def _on_task_done(
         return
 
     r = _get_redis()
+    if _repoint_to_test_run(r, task_id, retval):
+        return
+
     matched_key = _resolve_awaiting_key(r, task_id, retval)
 
     if matched_key is not None:

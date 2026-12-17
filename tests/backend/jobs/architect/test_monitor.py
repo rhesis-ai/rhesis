@@ -7,7 +7,9 @@ import pytest
 
 from rhesis.backend.jobs.architect.monitor import (
     _drain_early_completions,
+    _effective_ids,
     _on_task_done,
+    _repoint_to_test_run,
     _resolve_awaiting_key,
     _resume_architect,
     _store_early_completion,
@@ -79,10 +81,15 @@ class TestSummarizeResult:
         assert "8 passed" in summary
         assert "2 failed" in summary
 
-    def test_successful_execution_minimal(self):
+    def test_a_dispatch_result_is_not_reported_as_a_finished_run(self):
+        """execute_test_configuration names the run it started, with no counts.
+
+        Reporting that as a finished run told the agent the tests were done
+        while they were still running.
+        """
         summary = _summarize_result("tid-2b", "SUCCESS", {"test_run_id": "tr-2"})
-        assert "test_run_id=tr-2" in summary
-        assert "completed" in summary
+        assert "passed" not in summary
+        assert "out of" not in summary
 
     def test_successful_generic_result(self):
         summary = _summarize_result("tid-3", "SUCCESS", {"some_key": "val"})
@@ -386,7 +393,7 @@ class TestResumeArchitect:
                 {
                     "task_id": "tid-b",
                     "state": "SUCCESS",
-                    "result": {"test_run_id": "tr-1"},
+                    "result": {"test_run_id": "tr-1", "execution_status": "Complete"},
                 }
             ).encode(),
         ]
@@ -509,21 +516,22 @@ class TestStoreEarlyCompletion:
         set_calls = [c for c in pipe.method_calls if c[0] == "set"]
         assert len(set_calls) == 1
 
-    def test_no_alt_key_for_non_final_result(self, mock_redis):
-        """execute_test_configuration carries test_run_id but no
-        execution_status — must not store the alt key to avoid
-        premature resume with incomplete data."""
-        pipe = mock_redis.pipeline.return_value
+    def test_a_dispatch_result_leaves_a_note_not_a_completion(self, mock_redis):
+        """execute_test_configuration carries test_run_id but no counts.
+
+        Storing it as a completion resumed the agent with nothing to read, so
+        it leaves the run id instead and a later registration follows it.
+        """
         keys = _store_early_completion(
             mock_redis,
             "celery-exec",
             "SUCCESS",
             {"test_run_id": "tr-1", "execution_mode": "sequential"},
         )
-        assert keys == ["arch:early:celery-exec"]
-        assert "arch:early:tr-1" not in keys
-        set_calls = [c for c in pipe.method_calls if c[0] == "set"]
-        assert len(set_calls) == 1
+        assert keys == []
+        mock_redis.set.assert_called_once()
+        assert mock_redis.set.call_args.args[0] == "arch:repoint:celery-exec"
+        assert mock_redis.set.call_args.args[1] == "tr-1"
 
     def test_skips_non_dict_retval(self, mock_redis):
         keys = _store_early_completion(mock_redis, "tid", "SUCCESS", "string")
@@ -806,3 +814,147 @@ class TestRegisterWithEarlyCompletions:
         ctx = mock_resume.call_args[0][1]
         assert ctx["auto_approve"] is True
         assert ctx["project_id"] == "proj-1"
+
+
+# ---------------------------------------------------------------------------
+# Waiting on the run rather than on the task that started it
+# ---------------------------------------------------------------------------
+
+
+class _FakeRedis:
+    """Enough Redis to sequence a whole wait, so ordering can be tested.
+
+    ``pipeline()`` returns self and every use here executes straight away, so
+    the writes need no queueing to behave the same.
+    """
+
+    def __init__(self):
+        self.store: dict = {}
+
+    def get(self, key):
+        value = self.store.get(key)
+        return value.encode() if isinstance(value, str) else value
+
+    def set(self, key, value, ex=None):
+        self.store[key] = value
+
+    def delete(self, key):
+        return 1 if self.store.pop(key, None) is not None else 0
+
+    def exists(self, key):
+        return key in self.store
+
+    def decr(self, key):
+        self.store[key] = int(self.store.get(key, 0)) - 1
+        return self.store[key]
+
+    def scan_iter(self, pattern, count=None):
+        prefix = pattern.rstrip("*")
+        return [k for k in list(self.store) if k.startswith(prefix)]
+
+    def pipeline(self):
+        return self
+
+    def execute(self):
+        return None
+
+
+_DISPATCH = {"task_id": "celery-exec", "test_run_id": "tr-1"}
+_FINAL = {"test_run_id": "tr-1", "execution_status": "Complete", "tests_passed": 3}
+
+
+class TestRepointToTestRun:
+    def test_moves_the_wait_from_the_dispatch_task_to_the_run(self, mock_redis):
+        context = json.dumps({"session_id": "sess-1"}).encode()
+        waiting = {"arch:task:celery-exec": context}
+        mock_redis.get.side_effect = waiting.get
+        pipe = mock_redis.pipeline.return_value
+
+        assert _repoint_to_test_run(mock_redis, "celery-exec", _DISPATCH) is True
+
+        pipe.set.assert_called_once()
+        assert pipe.set.call_args.args[0] == "arch:task:tr-1"
+        pipe.delete.assert_called_once_with("arch:task:celery-exec")
+
+    def test_leaves_a_finished_run_alone(self, mock_redis):
+        mock_redis.get.return_value = json.dumps({"session_id": "sess-1"}).encode()
+        assert _repoint_to_test_run(mock_redis, "celery-collect", _FINAL) is False
+        mock_redis.pipeline.return_value.set.assert_not_called()
+
+    def test_does_nothing_when_no_one_is_waiting(self, mock_redis):
+        mock_redis.get.return_value = None
+        assert _repoint_to_test_run(mock_redis, "celery-exec", _DISPATCH) is False
+
+    def test_does_nothing_when_the_ids_are_the_same(self, mock_redis):
+        assert _repoint_to_test_run(mock_redis, "tr-1", {"test_run_id": "tr-1"}) is False
+
+    def test_skips_a_non_dict_result(self, mock_redis):
+        assert _repoint_to_test_run(mock_redis, "celery-exec", "done") is False
+
+
+class TestEffectiveIds:
+    def test_a_registration_follows_the_note_left_for_it(self, mock_redis):
+        mock_redis.get.return_value = b"tr-1"
+        assert _effective_ids(mock_redis, ["celery-exec"]) == ["tr-1"]
+
+    def test_an_id_with_no_note_is_used_as_written(self, mock_redis):
+        mock_redis.get.return_value = None
+        assert _effective_ids(mock_redis, ["celery-gen"]) == ["celery-gen"]
+
+
+class TestWaitingOnATestRunEndToEnd:
+    """The sequence that left a session waiting forever.
+
+    execute_test_configuration only fans out the chord, so it finished six
+    seconds after dispatch. That resumed the agent with no results, and the
+    chord callback that carried the real ones then matched no registration.
+    """
+
+    @staticmethod
+    def _redis():
+        return _FakeRedis()
+
+    @patch(_CHAT_TASK_PATH)
+    def test_the_run_finishing_is_what_resumes_the_agent(self, mock_chat_task):
+        r = self._redis()
+        with patch("rhesis.backend.jobs.architect.monitor._get_redis", return_value=r):
+            register_awaiting_tasks("sess-1", ["celery-exec"], "org-1", "user-1")
+
+            # The dispatch task finishes first, carrying the run it started.
+            _on_task_done(task_id="celery-exec", state="SUCCESS", retval=_DISPATCH)
+            mock_chat_task.apply_async.assert_not_called()
+            assert r.store.get("arch:task:tr-1") is not None
+
+            # The chord callback carries the results that matter.
+            _on_task_done(task_id="celery-collect", state="SUCCESS", retval=_FINAL)
+
+        mock_chat_task.apply_async.assert_called_once()
+        msg = mock_chat_task.apply_async.call_args.kwargs["kwargs"]["user_message"]
+        assert "3 passed" in msg
+
+    @patch(_CHAT_TASK_PATH)
+    def test_a_registration_arriving_after_the_dispatch_still_waits(self, mock_chat_task):
+        """The agent's turn can outlast the task it is about to wait on."""
+        r = self._redis()
+        with patch("rhesis.backend.jobs.architect.monitor._get_redis", return_value=r):
+            _on_task_done(task_id="celery-exec", state="SUCCESS", retval=_DISPATCH)
+            register_awaiting_tasks("sess-1", ["celery-exec"], "org-1", "user-1")
+            mock_chat_task.apply_async.assert_not_called()
+
+            _on_task_done(task_id="celery-collect", state="SUCCESS", retval=_FINAL)
+
+        mock_chat_task.apply_async.assert_called_once()
+
+    @patch(_CHAT_TASK_PATH)
+    def test_a_run_that_finished_during_the_turn_resumes_at_once(self, mock_chat_task):
+        r = self._redis()
+        with patch("rhesis.backend.jobs.architect.monitor._get_redis", return_value=r):
+            _on_task_done(task_id="celery-exec", state="SUCCESS", retval=_DISPATCH)
+            _on_task_done(task_id="celery-collect", state="SUCCESS", retval=_FINAL)
+            mock_chat_task.apply_async.assert_not_called()
+
+            register_awaiting_tasks("sess-1", ["celery-exec"], "org-1", "user-1")
+
+        mock_chat_task.apply_async.assert_called_once()
+        msg = mock_chat_task.apply_async.call_args.kwargs["kwargs"]["user_message"]
+        assert "3 passed" in msg
