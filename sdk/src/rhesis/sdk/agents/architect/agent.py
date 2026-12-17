@@ -32,7 +32,11 @@ from rhesis.sdk.agents.architect.tool_registry import (
     tools_for_mode,
 )
 from rhesis.sdk.agents.architect.workflow import WorkflowPath, resolve_workflow_path_update
-from rhesis.sdk.agents.arg_validation import find_missing_arguments, find_placeholder_ids
+from rhesis.sdk.agents.arg_validation import (
+    find_missing_arguments,
+    find_placeholder_ids,
+    parse_encoded_arguments,
+)
 from rhesis.sdk.agents.base import _SERVER_MANAGED_FIELDS, BaseAgent, BaseTool, MCPTool
 from rhesis.sdk.agents.chart_tool import dropped_filters, flatten_query
 from rhesis.sdk.agents.constants import (
@@ -715,8 +719,9 @@ class ArchitectAgent(BaseAgent):
             tools.append(self._READ_FILE_TOOL)
 
         # Kept so execute_tool can check arguments against the same schema
-        # the LLM was shown, before paying for an HTTP round trip.
-        self._tool_schemas = {t["name"]: t.get("inputSchema") for t in tools}
+        # the LLM was shown, before paying for an HTTP round trip. MCP tools
+        # carry it as inputSchema, save_plan as parameters.
+        self._tool_schemas = {t["name"]: t.get("inputSchema") or t.get("parameters") for t in tools}
 
         if self._mutating_tools is None:
             self._mutating_tools = self._classify_mutating(tools)
@@ -749,6 +754,21 @@ class ArchitectAgent(BaseAgent):
         Not for an unknown name: running it is what reports it unknown.
         """
         return name in self._tool_schemas and name not in self._shown_in_full()
+
+    def _decode_encoded_arguments(self, tool_calls: List[ToolCall]) -> None:
+        """Decode any argument the model JSON-encoded, before anything reads it.
+
+        Done for the whole step up front so the plan checks, the approval prompt
+        and the call itself all see the same arguments.
+        """
+        for tc in tool_calls:
+            fixed = parse_encoded_arguments(tc.arguments, self._tool_schemas.get(tc.tool_name))
+            if fixed:
+                logger.info(
+                    "[Architect] Decoded JSON-encoded argument(s) %s on %s",
+                    ", ".join(fixed),
+                    tc.tool_name,
+                )
 
     def _format_tools(self, tools: List[Dict[str, Any]]) -> str:
         """Full parameters for loaded tools; one line each for the rest.
@@ -837,6 +857,8 @@ class ArchitectAgent(BaseAgent):
         When ``auto_approve_all`` is set, all tools are allowed
         without confirmation (session-level override).
         """
+        self._decode_encoded_arguments(action.tool_calls)
+
         # A call to a tool whose parameters the agent hasn't seen is a guess: it is
         # loaded and sent back rather than run, or shown to the user for approval.
         unloaded = {
