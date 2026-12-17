@@ -65,8 +65,7 @@ from rhesis.backend.app.auth.used_token_store import (
 )
 from rhesis.backend.app.auth.user_utils import (
     RegistrationDisabledError,
-    client_token_claims,
-    client_token_current,
+    bound_token_current,
     drop_credentials_of_unverified_account,
     find_or_create_magic_link_user,
     find_or_create_user_from_auth,
@@ -1968,9 +1967,7 @@ async def verify_auth(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Session has been invalidated",
                 )
-        if "azp" in payload and not await anyio.to_thread.run_sync(
-            client_token_current, *client_token_claims(payload)
-        ):
+        if not await anyio.to_thread.run_sync(bound_token_current, payload):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
         return {

@@ -387,59 +387,61 @@ class TestTokens:
 # Audience, grant binding and revocation
 
 
+def _grant(test_db, user, client_id=CLI) -> OAuthGrant:
+    grant = OAuthGrant(
+        user_id=user.id,
+        client_id=client_id,
+        client_name="x",
+        scope="full",
+        token_epoch=datetime.now(timezone.utc) - timedelta(seconds=5),
+    )
+    test_db.add(grant)
+    test_db.commit()
+    return grant
+
+
+def _token(user, row, **overrides) -> str:
+    args = {
+        "azp": row.client_id,
+        "aud": RHESIS_TOKEN_AUDIENCE,
+        "scope": "full",
+        "epoch": row.token_epoch,
+        "grant": str(row.id),
+    }
+    args.update(overrides)
+    return create_session_token(user, **args)
+
+
 class TestTokenChecks:
-    def _grant(self, test_db, user, client_id=CLI) -> OAuthGrant:
-        grant = OAuthGrant(
-            user_id=user.id,
-            client_id=client_id,
-            client_name="x",
-            scope="full",
-            token_epoch=datetime.now(timezone.utc) - timedelta(seconds=5),
-        )
-        test_db.add(grant)
-        test_db.commit()
-        return grant
-
-    def _token(self, user, row, **overrides) -> str:
-        args = {
-            "azp": row.client_id,
-            "aud": RHESIS_TOKEN_AUDIENCE,
-            "scope": "full",
-            "epoch": row.token_epoch,
-            "grant": str(row.id),
-        }
-        args.update(overrides)
-        return create_session_token(user, **args)
-
     def test_a_valid_grant_token_works(self, client, person, test_db):
-        grant = self._grant(test_db, person)
-        assert _whoami(client, self._token(person, grant)).status_code == 200
+        grant = _grant(test_db, person)
+        assert _whoami(client, _token(person, grant)).status_code == 200
 
     def test_wrong_audience_is_refused(self, client, person, test_db):
-        grant = self._grant(test_db, person)
-        token = self._token(person, grant, aud="some-other-api")
+        grant = _grant(test_db, person)
+        token = _token(person, grant, aud="some-other-api")
         assert _whoami(client, token).status_code == 401
 
     def test_grant_of_another_user_is_refused(self, client, person, test_db):
         _, other, _ = create_test_organization_and_user(
             test_db, f"Other {uuid.uuid4().hex[:6]}", f"o_{uuid.uuid4().hex[:6]}@rhesis-test.com"
         )
-        grant = self._grant(test_db, other)
-        assert _whoami(client, self._token(person, grant)).status_code == 401
+        grant = _grant(test_db, other)
+        assert _whoami(client, _token(person, grant)).status_code == 401
 
     def test_grant_of_another_client_is_refused(self, client, person, test_db):
-        grant = self._grant(test_db, person, client_id="https://a.example/c.json")
-        token = self._token(person, grant, azp="https://b.example/c.json")
+        grant = _grant(test_db, person, client_id="https://a.example/c.json")
+        token = _token(person, grant, azp="https://b.example/c.json")
         assert _whoami(client, token).status_code == 401
 
     def test_unknown_grant_is_refused(self, client, person, test_db):
-        grant = self._grant(test_db, person)
-        token = self._token(person, grant, grant=str(uuid.uuid4()))
+        grant = _grant(test_db, person)
+        token = _token(person, grant, grant=str(uuid.uuid4()))
         assert _whoami(client, token).status_code == 401
 
     def test_token_older_than_the_grant_epoch_is_refused(self, client, person, test_db):
-        grant = self._grant(test_db, person)
-        token = self._token(person, grant)
+        grant = _grant(test_db, person)
+        token = _token(person, grant)
         grant.token_epoch = datetime.now(timezone.utc) + timedelta(seconds=5)
         test_db.commit()
         assert _whoami(client, token).status_code == 401
@@ -451,8 +453,8 @@ class TestTokenChecks:
     @pytest.mark.parametrize("drop", ["azp", "epoch", "aud"])
     def test_signed_token_missing_a_binding_claim_is_refused(self, client, person, test_db, drop):
         """The fail-open trap: without azp, aud and epoch nothing else gets checked."""
-        grant = self._grant(test_db, person)
-        claims = _claims(self._token(person, grant))
+        grant = _grant(test_db, person)
+        claims = _claims(_token(person, grant))
         claims.pop(drop)
         forged = jwt.encode(claims, get_secret_key(), algorithm=get_jwt_algorithm())
         assert _whoami(client, forged).status_code == 401
@@ -529,7 +531,7 @@ class TestScopes:
         assert _exchange(client, code, verifier, params).json()["scope"] == "full"
 
     @pytest.mark.asyncio
-    async def test_read_token_sets_read_only_capabilities(self, person):
+    async def test_read_token_sets_read_only_capabilities(self, person, test_db):
         from types import SimpleNamespace
 
         from fastapi.security import HTTPAuthorizationCredentials
@@ -537,14 +539,8 @@ class TestScopes:
         from rhesis.backend.app.auth.principal import REQUEST_STATE_API_TOKEN_SCOPES
         from rhesis.backend.app.auth.user_utils import get_authenticated_user_with_context
 
-        grant_epoch = datetime.now(timezone.utc) - timedelta(seconds=5)
-        token = create_session_token(
-            person,
-            azp=CLI,
-            aud=RHESIS_TOKEN_AUDIENCE,
-            scope="read",
-            epoch=grant_epoch,
-        )
+        grant = _grant(test_db, person)
+        token = _token(person, grant, scope="read")
         request = SimpleNamespace(session={}, state=SimpleNamespace())
         await get_authenticated_user_with_context(
             request,

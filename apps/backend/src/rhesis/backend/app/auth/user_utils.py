@@ -286,7 +286,17 @@ def revoking_grant(request) -> Optional[str]:
     return None
 
 
-def oauth_grant_allows(payload: dict) -> bool:
+def oauth_grant_claims(payload: dict) -> tuple[str, str, str, int]:
+    """The (grant, user, client, issued-at) a browser sign-in JWT is checked by."""
+    return (
+        str(payload.get("grant")),
+        str(payload.get("sub")),
+        str(payload.get("azp")),
+        int(payload.get("iat", 0)),
+    )
+
+
+def oauth_grant_allows(grant_id: str, user_id: str, client_id: str, issued_at: int) -> bool:
     """Whether a browser sign-in token's grant still stands. Runs in a worker thread.
 
     The grant must exist, belong to the token's user and client, be unrevoked,
@@ -296,10 +306,23 @@ def oauth_grant_allows(payload: dict) -> bool:
     from rhesis.backend.app.crud.oauth_grant import get_active_grant
 
     with get_db() as db:
-        grant = get_active_grant(db, payload.get("grant"), str(payload.get("sub")))
-        if grant is None or grant.client_id != payload.get("azp"):
+        grant = get_active_grant(db, grant_id, user_id)
+        if grant is None or grant.client_id != client_id:
             return False
-        return int(payload.get("iat", 0)) >= int(grant.token_epoch.timestamp())
+        return issued_at >= int(grant.token_epoch.timestamp())
+
+
+def bound_token_current(payload: dict) -> bool:
+    """Whether a JWT bound to a browser sign-in or an API client still stands.
+
+    Browser sign-in tokens carry ``azp`` too, so ``grant`` is checked first.
+    Runs in a worker thread.
+    """
+    if "grant" in payload:
+        return oauth_grant_allows(*oauth_grant_claims(payload))
+    if "azp" in payload:
+        return client_token_current(*client_token_claims(payload))
+    return True
 
 
 class _ApiTokenAuth(NamedTuple):
@@ -424,17 +447,11 @@ async def get_user_from_jwt(token: str, secret_key: str) -> Optional[User]:
         user_id = user_info.get("id")
 
         if user_id:
-            if "azp" in payload and not await anyio.to_thread.run_sync(
-                client_token_current, *client_token_claims(payload)
-            ):
+            if not await anyio.to_thread.run_sync(bound_token_current, payload):
                 return None
             # Service delegation tokens back running jobs, so logout leaves them be.
             if payload.get("type") == "session" and await is_session_revoked(
                 user_id, payload["iat"]
-            ):
-                return None
-            if "grant" in payload and not await anyio.to_thread.run_sync(
-                oauth_grant_allows, payload
             ):
                 return None
             return await anyio.to_thread.run_sync(_load_user_by_id, user_id)
