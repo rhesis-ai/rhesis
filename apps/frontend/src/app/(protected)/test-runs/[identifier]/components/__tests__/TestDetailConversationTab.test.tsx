@@ -277,6 +277,58 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
     );
   });
 
+  it('reads the turns from the trace when an Error stored none', async () => {
+    oneTraceForAllTurns();
+    const errored = {
+      ...makeMultiTurnResult(),
+      execution: 'error',
+      verdict: null,
+      test_output: {
+        turns: [],
+        stop_reason: 'error',
+        error: { kind: 'run', message: 'The run timed out' },
+      },
+    } as unknown as TestResultDetail;
+
+    render(<TestDetailConversationTab test={errored} />);
+
+    await waitFor(() =>
+      expect(lastSummary.map(t => t.reply)).toEqual([
+        'answer 1',
+        'answer 2',
+        'answer 3',
+      ])
+    );
+  });
+
+  it('opens the trace of a turn whose call failed', async () => {
+    oneTraceForAllTurns();
+    const failed = makeMultiTurnResult();
+    const turns = failed.test_output?.turns ?? [];
+    const result = {
+      ...failed,
+      test_output: {
+        ...failed.test_output,
+        turns: [
+          turns[0],
+          { ...turns[1], reply: undefined, error: { message: 'Bad Gateway' } },
+        ],
+        stop_reason: 'error',
+        error: { kind: 'endpoint', message: 'HTTP 502', turn_index: 1 },
+      },
+    } as TestResultDetail;
+
+    render(<TestDetailConversationTab test={result} />);
+    await waitFor(() => expect(lastOnResponseClick).toBeDefined());
+    act(() => lastOnResponseClick?.(2));
+
+    expect(lastDrawerProps).toMatchObject({
+      open: true,
+      traceId: 't1',
+      initialTurnIndex: 1,
+    });
+  });
+
   it('shows the stored turns when the result has no traces', async () => {
     mockListTraces.mockResolvedValue({ traces: [] });
 

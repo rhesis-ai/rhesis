@@ -20,9 +20,12 @@ import ConversationHistory from '@/components/common/ConversationHistory';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import {
   isTurnRoot,
+  mergeSpanFilesIntoConversation,
+  reconstructConversationFromSpans,
   turnsOfResult,
   type TurnTraceTarget,
 } from '@/utils/conversation-from-spans';
+import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { loadConversationTurns } from '@/utils/conversation-traces';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -108,6 +111,7 @@ export default function TestDetailConversationTab({
   isUndoingReview,
 }: TestDetailConversationTabProps) {
   const { status } = useSession();
+  const [rootSpans, setRootSpans] = useState<SpanNode[]>([]);
   const [turnTargets, setTurnTargets] = useState<TurnTraceTarget[]>([]);
   const [spanFiles, setSpanFiles] = useState<FileResponse[][]>([]);
   const [tracesLoading, setTracesLoading] = useState(false);
@@ -123,6 +127,7 @@ export default function TestDetailConversationTab({
   // Fetch traces, trace detail, and span files in one chain.
   useEffect(() => {
     setSpanFiles([]);
+    setRootSpans([]);
     setTurnTargets([]);
 
     if (!test.id || !isAuthenticated(status)) return;
@@ -154,6 +159,7 @@ export default function TestDetailConversationTab({
           })
         );
 
+        setRootSpans(spans);
         setTurnTargets(targets);
         setSpanFiles(files);
       } catch {
@@ -166,9 +172,16 @@ export default function TestDetailConversationTab({
     void load();
   }, [test.id, status]);
 
+  // An Error stored before any turn ran may still have its turns in the trace.
   const conversationSummary = useMemo(
-    () => turnsOfResult(test, spanFiles),
-    [test, spanFiles]
+    () =>
+      test.test_output?.turns?.length
+        ? turnsOfResult(test, spanFiles)
+        : mergeSpanFilesIntoConversation(
+            reconstructConversationFromSpans(rootSpans),
+            spanFiles
+          ),
+    [test, rootSpans, spanFiles]
   );
 
   const hasConversation = conversationSummary.length > 0;
@@ -176,12 +189,11 @@ export default function TestDetailConversationTab({
 
   const turnTraceMap = useMemo(() => {
     const map = new Map<number, TurnTraceTarget>();
-    conversationSummary
-      .filter(t => t.reply)
-      .forEach(turn => {
-        const target = turnTargets[turn.turn - 1];
-        if (target) map.set(turn.turn, target);
-      });
+    // A failed turn has a trace too, often the best place to see why.
+    conversationSummary.forEach(turn => {
+      const target = turnTargets[turn.turn - 1];
+      if (target) map.set(turn.turn, target);
+    });
     return map;
   }, [turnTargets, conversationSummary]);
 
