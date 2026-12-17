@@ -216,13 +216,13 @@ def get_first_reported_version_info(
 
 
 def newest_result_ids(db: Session, test_run_id: Any) -> List[uuid.UUID]:
-    """The run's live results, one per test (its newest), for a re-score to judge again."""
+    """The run's live results, one per test and repeat (its newest), for a re-score to judge."""
     result = models.TestResult
     rows = (
         db.query(result.id)
         .filter(result.test_run_id == test_run_id, result.deleted_at.is_(None))
-        .distinct(result.test_id)
-        .order_by(result.test_id, result.created_at.desc())
+        .distinct(result.test_id, result.repeat_index)
+        .order_by(result.test_id, result.repeat_index, result.created_at.desc())
         .all()
     )
     return [row.id for row in rows]

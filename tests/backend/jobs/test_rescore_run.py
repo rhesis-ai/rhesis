@@ -420,6 +420,27 @@ class TestRescoreOfATestRun:
         assert len(_results(ids.rescore)) == 1
         assert evaluator.a_evaluate.await_count == 1
 
+    def test_every_repeat_of_a_test_is_judged_again(self, test_run_world):
+        ids = test_run_world
+        _commit(
+            models.TestResult(
+                organization_id=ids.org,
+                user_id=ids.user,
+                test_run_id=ids.source,
+                test_id=ids.test,
+                repeat_index=1,
+                test_output={"output": "4", "trace_id": uuid.uuid4().hex},
+                test_spec=AS_RUN.model_dump(mode="json", exclude_none=True),
+            )
+        )
+        evaluator = _judge(ids, passed=True)
+
+        _rescore(ids, evaluator)
+        _rescore(ids, evaluator)
+
+        assert sorted(r.repeat_index for r in _results(ids.rescore)) == [0, 1]
+        assert evaluator.a_evaluate.await_count == 2
+
     def test_a_stored_trace_is_held_to_the_turn_stamp_rule(self, test_run_world):
         ids = test_run_world
 

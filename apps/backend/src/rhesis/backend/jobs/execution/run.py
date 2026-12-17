@@ -86,25 +86,19 @@ def plan_run_for_user(session: Session, test_run: TestRun, user: User) -> Dict[s
     return plan
 
 
-def _planned_total(session: Session, draft: TestRun) -> int:
-    """The tests a run will execute, or the traces a re-score will judge."""
+def _planned_plays(session: Session, draft: TestRun) -> tuple[int, int]:
+    """The tests a run will execute and how many times it plays each.
+
+    A re-score judges every stored repeat of its source once, so its tests are those results.
+    """
     from rhesis.backend.app.services.rescore import rescore_of, rescored_count
-    from rhesis.backend.app.services.test_set import count_run_tests
-
-    if rescore_of(draft) is not None:
-        return rescored_count(session, draft)
-    return count_run_tests(session, draft) if draft.test_set_id else 0
-
-
-def _planned_repeats(draft: TestRun) -> int:
-    """How many times the run plays each test; a re-score judges what its source stored."""
-    from rhesis.backend.app.services.rescore import rescore_of
     from rhesis.backend.app.services.run_config import run_config_of
-    from rhesis.backend.app.services.test_set import run_repeats
+    from rhesis.backend.app.services.test_set import count_run_tests, run_repeats
 
     if rescore_of(draft) is not None:
-        return 1
-    return run_repeats(run_config_of(draft))
+        return rescored_count(session, draft), 1
+    tests = count_run_tests(session, draft) if draft.test_set_id else 0
+    return tests, run_repeats(run_config_of(draft))
 
 
 def create_test_run(
@@ -128,17 +122,16 @@ def create_test_run(
     status = get_or_create_status(
         session, RunStatus.QUEUED.value, "TestRun", organization_id=organization_id
     )
+    tests, repeats = _planned_plays(session, draft)
     run_attributes = {
         **(attributes or {}),
         "task_state": RunStatus.QUEUED.value,
         # Known before execution starts, so the UI can show the total at once.
-        "total_tests": _planned_total(session, draft),
+        "total_tests": tests * repeats,
     }
-    repeats = _planned_repeats(draft)
     if repeats > 1:
         # total_tests counts results to produce, so progress stays right with repeats.
-        run_attributes["tests"] = run_attributes["total_tests"]
-        run_attributes["total_tests"] *= repeats
+        run_attributes["tests"] = tests
         run_attributes["repeats"] = repeats
     if task_id:
         run_attributes["task_id"] = task_id
