@@ -133,8 +133,8 @@ class TestSetBulkCreate(RefusesOldTestSetFields):
     metrics: List[str] = Field(
         default_factory=list,
         description="Judges for every test in the set, by name or id. "
-        "'Matches the expected answer' is built in: it compares each reply with the test's "
-        "expected_response.",
+        "'Matches the expected answer' is built in: it compares each reply with its turn's "
+        "expect.response.",
     )
 
     @field_validator("owner_id", "assignee_id")

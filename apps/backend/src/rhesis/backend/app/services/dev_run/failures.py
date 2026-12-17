@@ -169,7 +169,7 @@ def _output_error(output: Any) -> Tuple[Optional[str], Optional[str]]:
 
 
 def _conversation_error(output: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
-    """A multi-turn test keeps the agent's error inside the conversation: the last message
+    """A simulated test keeps the agent's error inside the conversation: the last message
     Penelope sent that came back with ``success: false``."""
     for turn in reversed(output.get("history") or []):
         for execution in reversed((turn or {}).get("executions") or []):

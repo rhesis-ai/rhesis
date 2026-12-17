@@ -1363,8 +1363,8 @@ tools:
         for the last two). Default target "turn"; it can take every target,
         for example {"field": "error_count", "op": "==", "value": 0,
         "target": {"on": "tool_call"}}.
-      - "ResponseRule": compares the output with the test's
-        expected_response. config {"match": "exact" | "contains" | "matches"
+      - "ResponseRule": compares the output with its turn's
+        expect.response. config {"match": "exact" | "contains" | "matches"
         | "similar"}; with "similar" also "min_similarity" (0 to 1) and
         optionally "similarity" ("rouge_l", the default, or
         "edit_distance"). Set ground_truth_required true. It judges each
@@ -1601,7 +1601,7 @@ tools:
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
-          test's expected_response. Defaults to false. Such a metric is not
+          turn's expect.response. Defaults to false. Such a metric is not
           applicable to a test with no expected response on any turn, and
           can't take the "conversation" target.
       context_required:
