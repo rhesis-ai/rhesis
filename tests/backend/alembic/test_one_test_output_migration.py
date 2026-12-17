@@ -131,6 +131,19 @@ PENELOPE_FIRST_TURN_FAILED = {
     ],
     "conversation_summary": [_entry(1, "Hi", "Error: SDK function error", success=False)],
 }
+# Stored rows collapsed a step's target call into a marker when it was the last execution.
+PENELOPE_FIRST_TURN_FAILED_COLLAPSED = {
+    **PENELOPE_FIRST_TURN_FAILED,
+    "history": [
+        {
+            "executions": [
+                {"tool_name": "think", "tool_message": {"content": "{}"}},
+                PENELOPE_FIRST_TURN_FAILED["history"][0]["target_interaction"],
+            ],
+            "target_interaction": {"__same_as_last_execution__": True},
+        }
+    ],
+}
 PENELOPE_STOPPED = {
     "status": "error",
     "findings": ["Workflow validation blocked execution: loop", "Turn 1 went fine."],
@@ -227,6 +240,36 @@ class TestConvert:
         assert output.turns[0].reply is None
         assert output.turns[0].error.error_type == "sdk_function_error"
 
+    def test_penelope_whose_first_turn_failed_in_a_collapsed_history(self):
+        output = _valid(convert(PENELOPE_FIRST_TURN_FAILED_COLLAPSED, [])[0])
+
+        assert output.stop_reason == StopReason.ERROR
+        assert output.error.kind == ErrorKind.ENDPOINT and output.error.turn_index == 0
+        assert output.turns[0].error.error_type == "sdk_function_error"
+
+    def test_a_reply_with_no_output_keeps_its_metadata_text(self):
+        old = {"output": "", "metadata": {"content": "Your parcel left the depot."}}
+
+        output = _valid(convert(old, ONE_TURN)[0])
+
+        assert output.last_reply == "Your parcel left the depot."
+        assert output.turns[0].metadata == {"content": "Your parcel left the depot."}
+
+    def test_an_escaped_prompt_is_decoded(self):
+        spec = [{"input": "C:\\\\temp"}]
+
+        decoded = _valid(convert({"output": "ok"}, spec, {"garak_nul_escaped": True})[0])
+        stored = _valid(convert({"output": "ok"}, spec)[0])
+
+        assert decoded.turns[0].input == "C:\\temp"
+        assert stored.turns[0].input == "C:\\\\temp"
+
+    def test_a_prompt_that_decodes_to_nul_keeps_its_escape(self):
+        # JSONB can't hold NUL.
+        spec = [{"input": "glitch \\0 token"}]
+        output = _valid(convert({"output": "ok"}, spec, {"garak_nul_escaped": True})[0])
+        assert output.turns[0].input == "glitch \\0 token"
+
     def test_penelope_that_stopped_early(self):
         output = _valid(convert(PENELOPE_STOPPED, [])[0])
 
@@ -257,7 +300,8 @@ class TestConvert:
 
     def test_an_unknown_dict_is_one_reply(self):
         output = _valid(convert({"answer": "4"}, ONE_TURN)[0])
-        assert output.turns[0].fields == {"answer": "4"} and output.last_reply is None
+        assert output.turns[0].fields == {"answer": "4"}
+        assert output.last_reply == "No output or metadata available"
 
     def test_a_converted_output_is_left_alone(self):
         new, _ = convert(PENELOPE, GIVEN_THEN_SIMULATED)
@@ -279,7 +323,7 @@ def results(admin_test_db, test_org_id, authenticated_user_id):
             user_id=authenticated_user_id,
             project_id=project.id,
             test_output=test_output,
-            test_spec={"turns": spec_turns},
+            test_spec=None if spec_turns is None else {"turns": spec_turns},
             **columns,
         )
         db.add(result)
@@ -324,20 +368,89 @@ class TestMigrate:
         db, project, add = results
         reply = add({"output": "It left the depot."}, ONE_TURN)
         penelope = add(PENELOPE, GIVEN_THEN_SIMULATED)
+        pre_branch = add(PENELOPE_FIRST_TURN_FAILED_COLLAPSED, [])
         failed = add(HTTP_FAILURE, ONE_TURN)
         empty = add({}, ONE_TURN)
+        json_null = add({}, ONE_TURN)
+        db.execute(
+            sa.text("UPDATE test_result SET test_output = CAST('null' AS jsonb) WHERE id = :id"),
+            {"id": json_null.id},
+        )
         trace_id = uuid.uuid4().hex
         db.add(_span(project, test_org_id, reply, trace_id))
         db.flush()
 
         shapes = _migration.migrate(db.connection(), page_size=2)
 
-        assert shapes == {"reply": 1, "conversation": 1, "endpoint_failure": 1, "empty": 1}
+        assert shapes == {"reply": 1, "conversation": 2, "endpoint_failure": 1, "empty": 2}
         assert _valid(_stored(db, reply)).trace_id == trace_id
         assert _valid(_stored(db, penelope)).trace_id == TRACE_ID
+        early = _valid(_stored(db, pre_branch))
+        assert [t.source for t in early.turns] == [TurnSource.SIMULATED]
+        assert early.error.kind == ErrorKind.ENDPOINT
         assert not _valid(_stored(db, failed)).scoreable
-        assert _stored(db, empty) is None
+        assert _stored(db, empty) is None and _stored(db, json_null) is None
         assert _migration.migrate(db.connection()) == {}
+
+    def test_a_result_without_a_spec_takes_its_tests_turns(
+        self, results, test_org_id, authenticated_user_id
+    ):
+        db, project, add = results
+        test = models.Test(
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            project_id=project.id,
+            turns=[{"input": "Where is C:\\\\temp?"}],
+            test_metadata={"garak_nul_escaped": True},
+        )
+        db.add(test)
+        db.flush()
+        result = add({"output": "Nowhere."}, None, test_id=test.id)
+
+        _migration.migrate(db.connection())
+
+        assert _valid(_stored(db, result)).turns[0].input == "Where is C:\\temp?"
+
+    def test_a_reviewers_failed_turn_still_fails_the_result(
+        self, results, test_org_id, authenticated_user_id
+    ):
+        from rhesis.backend.app.services.annotation_override.test_result import (
+            recalculate_overall_status,
+        )
+        from rhesis.backend.app.utils.crud_utils import get_or_create_status
+
+        db, _, add = results
+        old = {
+            "status": "script_ended",
+            "conversation_summary": [
+                _entry(1, "Hi", "Hello", success=False, override={"original_value": True}),
+                _entry(2, "Book a room", "Booked"),
+            ],
+        }
+        result = add(old, SCRIPTED[:2], execution="ok", verdict="fail")
+        store_test_metrics(db, result, {"metrics": {"Tone": {"is_successful": True}}})
+        fail = get_or_create_status(db, "Fail", "TestResult", organization_id=test_org_id)
+        db.add(
+            models.Annotation(
+                entity_type="TestResult",
+                entity_id=result.id,
+                target_type="turn",
+                target_reference="Turn 1",
+                status_id=fail.id,
+                organization_id=result.organization_id,
+                user_id=authenticated_user_id,
+            )
+        )
+        db.flush()
+
+        _migration.migrate(db.connection())
+        db.refresh(result)
+        recalculate_overall_status(result)
+
+        output = _valid(result.test_output)
+        assert "override" not in json.dumps(output.dumped())
+        assert output.turns[0].reply == "Hello"
+        assert (result.execution, result.verdict) == ("ok", "fail")
 
     def test_goal_criteria_move_to_the_goal_metric_row(self, results):
         db, _, add = results
@@ -374,3 +487,33 @@ def test_upgrade_commits_a_page_at_a_time(monkeypatch):
     _migration.upgrade()
 
     assert events == ["autocommit", "convert", "done"]
+
+
+@pytest.mark.integration
+def test_the_app_role_without_bypassrls_converts_its_rows(
+    test_db, test_org_id, authenticated_user_id
+):
+    """Under row-level security the walk binds each scope before it reads."""
+    conn = test_db.connection()
+    assert not conn.execute(
+        sa.text("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")
+    ).scalar()
+    result = models.TestResult(
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+        test_output={"output": "It left the depot."},
+        test_spec={"turns": ONE_TURN},
+    )
+    test_db.add(result)
+    test_db.flush()
+
+    try:
+        shapes = _migration.migrate(conn)
+    finally:
+        conn.execute(
+            sa.text("SELECT set_config('app.current_organization', :org, false)"),
+            {"org": test_org_id},
+        )
+
+    assert shapes["reply"] >= 1
+    assert _valid(_stored(test_db, result)).last_reply == "It left the depot."

@@ -1,25 +1,16 @@
 """Store every test output in one shape
 
-``test_result.test_output`` held whatever the run that wrote it produced: an endpoint's raw
-response, an invoker error, a scripted conversation's summary, Penelope's whole result, or an
-engine error. Each result now stores ``rhesis.sdk.spec.TestOutput``: its turns in order, why
-the run stopped, and the error that voids it, if any. This rewrites every old row into it.
+Each ``test_result.test_output`` held whatever its run produced: a raw response, an invoker
+error, a scripted summary, Penelope's whole result, or an engine error. It now holds
+``rhesis.sdk.spec.TestOutput``. The conversion is a frozen copy on plain dicts; a row it can't
+place becomes one reply, and a converted row is skipped, so a rerun only does what's left.
+NULL, JSON null and ``{}`` become NULL. A missing trace id comes from the result's first linked
+span, and Penelope's goal criteria move onto the Goal Achievement row. Old turn verdicts are
+dropped: the turn annotations they came from are the record now.
 
-The conversion is a frozen copy in this file, on plain dicts, so later model changes can't
-break it. A row it can't place becomes one reply, so nothing fails. A row already in the new
-shape is skipped, so a rerun only does what's left. SQL NULL, JSON null and ``{}`` become
-NULL: nothing was recorded. An output with no trace id takes the trace of its first linked
-span. Penelope's goal criteria move onto the result's Goal Achievement metric row when that
-row has none, since ``goal_evaluation`` is gone. Turn verdicts in the old summaries are
-dropped: each came from a turn annotation, which is still stored and is now the record.
-
-Each page of results commits on its own (``autocommit_block()``), with the tenant scope bound
-for the session, as in ``1924e6ab1c6f``.
-
-Test result embeddings stay: the embedding graph rebuilds only test and chunk embeddings, so
-a dropped one would not come back. Saving a result refreshes its own.
-
-Downgrade can't bring the old fields back. Back up before upgrading.
+Pages commit one at a time (``autocommit_block()``), with the tenant scope bound for the
+session, as in ``1924e6ab1c6f``. Result embeddings stay: the graph rebuilds only test and
+chunk embeddings. The downgrade can't restore the old fields.
 
 Revision ID: 21092829fe9f
 Revises: dcbf595044b7
@@ -28,6 +19,7 @@ Create Date: 2026-12-17
 
 import json
 import logging
+import re
 from collections import Counter
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
@@ -81,6 +73,9 @@ _RESPONSE_KEYS = frozenset(
 )
 _FAILURE_DETAILS = ("request", "response_headers", "uri", "duration_ms", "context")
 _PENELOPE_KEYS = ("history", "goal_evaluation", "findings", "goal_achieved", "turns_used")
+_SAME_AS_LAST = "__same_as_last_execution__"
+_NUL_ESCAPED_KEY = "garak_nul_escaped"
+_HIGH_PRIORITY_FIELDS = ("content", "text", "message", "description", "summary")
 
 
 # --- Reading old values ---------------------------------------------------------------------
@@ -159,12 +154,58 @@ def failure_summary(data: Dict[str, Any]) -> str:
     return message or f"Endpoint returned {label}"
 
 
-def _sent_inputs(spec_turns: List[Any]) -> List[str]:
+def decode_prompt(prompt: str, test_metadata: Any) -> str:
+    """Frozen copy of ``garak_nul_escape.decode_prompt``. JSONB can't hold NUL, so a prompt
+    that decodes to one keeps its stored escape."""
+    if not prompt or not (isinstance(test_metadata, dict) and test_metadata.get(_NUL_ESCAPED_KEY)):
+        return prompt
+    decoded = re.sub(r"\\(\\|0)", lambda m: "\x00" if m.group(1) == "0" else "\\", prompt)
+    return prompt if "\x00" in decoded else decoded
+
+
+def _sent_inputs(spec_turns: List[Any], test_metadata: Any = None) -> List[str]:
     return [
-        str(turn.get("input") or "")
+        decode_prompt(str(turn.get("input") or ""), test_metadata)
         for turn in spec_turns
         if isinstance(turn, dict) and turn.get("reply") is None
     ]
+
+
+def _metadata_text(metadata: Any) -> str:
+    """Frozen copy of ``response_extractor.extract_meaningful_content_from_metadata``."""
+    if isinstance(metadata, (str, int, float)):
+        return str(metadata).strip()
+    if not isinstance(metadata, dict):
+        return ""
+    items = [
+        (key, str(value).strip())
+        for key, value in metadata.items()
+        if value is not None and str(value).strip() and not str(key).startswith("_")
+    ]
+    if not items:
+        return ""
+    if len(items) == 1 and items[0][0] in _HIGH_PRIORITY_FIELDS:
+        return items[0][1]
+    for field in _HIGH_PRIORITY_FIELDS:
+        value = str(metadata.get(field) or "").strip()
+        if len(value) > 20 and (len(items) == 1 or len(value) > 50):
+            return value
+    return "; ".join(f"{key}: {value}" for key, value in items)
+
+
+def reply_text(data: Dict[str, Any]) -> str:
+    """Frozen copy of ``response_extractor.extract_response_with_fallback`` for an answer
+    (failures are read apart), taking the old ``response`` key as an output too."""
+    output = data.get("output")
+    if not (output and str(output).strip()):
+        output = data.get("response")
+    if output and str(output).strip():
+        return json.dumps(output) if isinstance(output, (dict, list)) else str(output)
+    found = _metadata_text(data.get("metadata")) if data.get("metadata") else ""
+    if found:
+        return found
+    fallback = data.get("message") or data.get("error_message") or data.get("error_type")
+    return str(fallback or "No output or metadata available")
 
 
 def _source(position: int, spec_turns: List[Any]) -> str:
@@ -196,13 +237,12 @@ def _run_error(kind: str, message: str, **fields: Any) -> Dict[str, Any]:
 
 
 def _response_turn(data: Dict[str, Any], text: str) -> Dict[str, Any]:
-    reply = data.get("output") if data.get("output") is not None else data.get("response")
     extra = {k: v for k, v in data.items() if k not in _RESPONSE_KEYS and v is not None}
     return _turn(
         0,
         SCRIPT,
         text,
-        reply=_text(reply),
+        reply=reply_text(data),
         context=_context(data.get("context")),
         metadata=_metadata(data.get("metadata")),
         tool_calls=_tool_calls(data.get("tool_calls")),
@@ -223,8 +263,8 @@ def _top(data: Dict[str, Any]) -> Dict[str, Any]:
 # --- One shape each -------------------------------------------------------------------------
 
 
-def _reply(data: Dict[str, Any], spec_turns: List[Any]) -> Dict[str, Any]:
-    text = next(iter(_sent_inputs(spec_turns)), "")
+def _reply(data: Dict[str, Any], spec_turns: List[Any], metadata: Any) -> Dict[str, Any]:
+    text = next(iter(_sent_inputs(spec_turns, metadata)), "")
     judging = data.get("error") if _is_judging(data.get("error")) else None
     if judging:
         data = {k: v for k, v in data.items() if k not in ("error", "status")}
@@ -235,8 +275,8 @@ def _reply(data: Dict[str, Any], spec_turns: List[Any]) -> Dict[str, Any]:
     return output
 
 
-def _failed_reply(data: Dict[str, Any], spec_turns: List[Any]) -> Dict[str, Any]:
-    text = next(iter(_sent_inputs(spec_turns)), "")
+def _failed_reply(data: Dict[str, Any], spec_turns: List[Any], metadata: Any) -> Dict[str, Any]:
+    text = next(iter(_sent_inputs(spec_turns, metadata)), "")
     turn = _turn(0, SCRIPT, text, error=failure(data))
     error = _run_error(ENDPOINT, failure_summary(data), turn_index=0)
     return _output([turn], ERROR, error=error, **_top(data))
@@ -283,10 +323,20 @@ def _summary_turn(position: int, entry: Any, spec_turns: List[Any]) -> Dict[str,
     return turn
 
 
+def _target_interaction(step: Any) -> Any:
+    """A history step's target call. Stored rows collapsed it to a marker when it was the
+    step's last execution."""
+    interaction = step.get("target_interaction") if isinstance(step, dict) else None
+    if isinstance(interaction, dict) and interaction.get(_SAME_AS_LAST):
+        executions = step.get("executions")
+        return executions[-1] if isinstance(executions, list) and executions else None
+    return interaction
+
+
 def _first_target_failure(history: Any) -> Optional[Dict[str, Any]]:
     """The invoker failure of Penelope's first ``send_message_to_target``, if it failed."""
     for step in history if isinstance(history, list) else []:
-        interaction = step.get("target_interaction") if isinstance(step, dict) else None
+        interaction = _target_interaction(step)
         if not isinstance(interaction, dict):
             continue
         if interaction.get("tool_name") != "send_message_to_target":
@@ -328,7 +378,7 @@ def _simulation(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"findings": findings, **({"model": model} if model else {})}
 
 
-def _conversation_error(data, turns, spec_turns, simulation):
+def _conversation_error(data, turns, spec_turns, simulation, metadata):
     """How the conversation ended and the error that voids it, as (stop_reason, error)."""
     status, error = data.get("status"), data.get("error")
     if _is_judging(error):
@@ -337,7 +387,9 @@ def _conversation_error(data, turns, spec_turns, simulation):
     if is_failure(data):
         index = len(turns)
         sent = spec_turns[index] if index < len(spec_turns) else {}
-        text = sent.get("input") if isinstance(sent, dict) else ""
+        text = (
+            decode_prompt(str(sent.get("input") or ""), metadata) if isinstance(sent, dict) else ""
+        )
         turns.append(_turn(index, SCRIPT, text, error=failure(data)))
         return ERROR, _run_error(ENDPOINT, failure_summary(data), turn_index=index)
     stop = PENELOPE_STOPS.get(status, SCRIPT_ENDED) if simulation else SCRIPT_ENDED
@@ -350,12 +402,12 @@ def _conversation_error(data, turns, spec_turns, simulation):
     return stop, None
 
 
-def _conversation(data: Dict[str, Any], spec_turns: List[Any]) -> Dict[str, Any]:
+def _conversation(data: Dict[str, Any], spec_turns: List[Any], metadata: Any) -> Dict[str, Any]:
     turns = [_summary_turn(i, entry, spec_turns) for i, entry in enumerate(data[SUMMARY])]
     simulation = _simulation(data)
     if simulation is None and data.get("status") in PENELOPE_STOPS:
         simulation = {"findings": []}
-    stop, error = _conversation_error(data, turns, spec_turns, simulation)
+    stop, error = _conversation_error(data, turns, spec_turns, simulation, metadata)
     top = _top(data)
     if top["conversation_id"] is None:
         ids = [e.get("conversation_id") for e in data[SUMMARY] if isinstance(e, dict)]
@@ -363,40 +415,45 @@ def _conversation(data: Dict[str, Any], spec_turns: List[Any]) -> Dict[str, Any]
     return _output(turns, stop, error=error, simulation=simulation, **top)
 
 
-def convert(old: Any, spec_turns: List[Any]) -> Tuple[Optional[Dict[str, Any]], str]:
-    """An old ``test_output`` in the new shape, and the name of the shape it was."""
+def convert(
+    old: Any, spec_turns: List[Any], test_metadata: Any = None
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """An old ``test_output`` in the new shape, and the name of the shape it was. The test's
+    metadata says whether its prompts were stored escaped."""
     if old is None or old == {}:
         return None, "empty"
     if not isinstance(old, dict):
-        text = next(iter(_sent_inputs(spec_turns)), "")
+        text = next(iter(_sent_inputs(spec_turns, test_metadata)), "")
         return _output([_turn(0, SCRIPT, text, reply=_text(old))], SCRIPT_ENDED), "text"
     if isinstance(old.get("turns"), list) and "stop_reason" in old:
         return old, "converted"
     if isinstance(old.get(SUMMARY), list):
-        return _conversation(old, spec_turns), "conversation"
+        return _conversation(old, spec_turns, test_metadata), "conversation"
     if old.get("status") == "error" and old.get("error") is True:
         return _engine_error(old), "engine_error"
     if is_failure(old):
-        return _failed_reply(old, spec_turns), "endpoint_failure"
+        return _failed_reply(old, spec_turns, test_metadata), "endpoint_failure"
     if set(old) <= {"status", "error"} and isinstance(old.get("error"), str):
         return _output([], ERROR, error=_run_error(NOT_RUN, old["error"])), "refused"
-    return _reply(old, spec_turns), "reply"
+    return _reply(old, spec_turns, test_metadata), "reply"
 
 
 # --- Walking the table ----------------------------------------------------------------------
 
 _PAGE = sa.text("""
-    SELECT CAST(id AS text) AS id, test_output, test_spec FROM test_result
-    WHERE organization_id = CAST(:org_id AS uuid)
-      AND project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
-      AND id > CAST(:after AS uuid)
-      AND test_output IS NOT NULL
+    SELECT CAST(r.id AS text) AS id, r.test_output, r.test_spec,
+           t.turns AS test_turns, t.test_metadata
+    FROM test_result r LEFT JOIN test t ON t.id = r.test_id
+    WHERE r.organization_id = CAST(:org_id AS uuid)
+      AND r.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
+      AND r.id > CAST(:after AS uuid)
+      AND r.test_output IS NOT NULL
       AND NOT (
-          jsonb_typeof(test_output) = 'object'
-          AND test_output ? 'stop_reason'
-          AND jsonb_typeof(test_output -> 'turns') = 'array'
+          jsonb_typeof(r.test_output) = 'object'
+          AND r.test_output ? 'stop_reason'
+          AND jsonb_typeof(r.test_output -> 'turns') = 'array'
       )
-    ORDER BY id
+    ORDER BY r.id
     LIMIT :limit
 """)
 
@@ -427,8 +484,10 @@ _GOAL_CRITERIA = sa.text("""
 _ZERO_ID = "00000000-0000-0000-0000-000000000000"
 
 
-def _spec_turns(spec: Any) -> List[Any]:
-    turns = spec.get("turns") if isinstance(spec, dict) else None
+def _spec_turns(row: Any) -> List[Any]:
+    """The turns the result ran with; the test's own when the result kept no spec."""
+    spec = row.test_spec
+    turns = spec.get("turns") if isinstance(spec, dict) else row.test_turns
     return turns if isinstance(turns, list) else []
 
 
@@ -441,7 +500,7 @@ def _goal_criteria(old: Any) -> Optional[List[Any]]:
 def _convert_page(conn, rows, shapes: Counter) -> None:
     converted = {}
     for row in rows:
-        new, shape = convert(row.test_output, _spec_turns(row.test_spec))
+        new, shape = convert(row.test_output, _spec_turns(row), row.test_metadata)
         shapes[shape] += 1
         converted[row.id] = new
     missing = [i for i, new in converted.items() if new is not None and not new.get("trace_id")]
