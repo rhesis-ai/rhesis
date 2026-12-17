@@ -20,6 +20,7 @@ from tests.backend.dev_work.conftest import (
     scoped,
     sdk_endpoint,
     unique,
+    work_headers,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
@@ -457,6 +458,19 @@ class TestCheckAgent:
         assert body["state"] == "not_connected"
         assert body["code"] is None and body["probes"] == []
         assert [p["code"] for p in body["problems"]] == [CheckProblem.NO_CONNECTION.value]
+        assert "rhesis serve" in body["problems"][0]["fix"]
+
+    def test_a_repository_without_a_project_still_checks_models(self, authenticated_client):
+        repo = unique("new-agent")
+        headers = work_headers(repo, f"https://github.com/acme/{repo}.git", uuid.uuid4().hex)
+
+        response = authenticated_client.get("/connector/check", headers=headers)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert body["state"] == "not_connected" and body["project"] is None
+        assert "model_ready" in body["instance"]
+        assert body["problems"][0]["code"] == CheckProblem.NO_CONNECTION.value
         assert "rhesis serve" in body["problems"][0]["fix"]
 
     def test_connected_reports_functions_and_code(
