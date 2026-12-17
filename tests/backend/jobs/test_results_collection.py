@@ -75,8 +75,11 @@ class TestTriggerResultsCollectionHeaders:
         headers = _capture_headers(cfg)
         assert headers["user_id"] is None
 
-    def test_results_forwarded_to_signature(self):
-        results = [{"test_id": "t1", "status": "passed"}]
+    def test_only_each_plays_status_is_forwarded(self):
+        results = [
+            {"test_id": "t1", "status": "succeeded", "metrics": {"m": {"reason": "long"}}},
+            {"test_id": "t2", "status": "failed", "error": "boom"},
+        ]
         with patch("rhesis.backend.jobs.execution.shared.collect_results") as mock_cr:
             mock_sig = MagicMock()
             mock_cr.s.return_value = mock_sig
@@ -84,4 +87,4 @@ class TestTriggerResultsCollectionHeaders:
 
             trigger_results_collection(_make_test_run(), results)
 
-            mock_cr.s.assert_called_once_with(results)
+            mock_cr.s.assert_called_once_with(["succeeded", "failed"])

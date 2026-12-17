@@ -145,10 +145,10 @@ def create_execution_result(
 
 def trigger_results_collection(test_run: TestRun, results: List[Dict[str, Any]]) -> Any:
     """Queue ``collect_results`` for the run: its stats, usage, schedule outcome and
-    notifications."""
+    notifications. It reads the stored rows, so only each play's status travels."""
     test_run_id = str(test_run.id)
     logger.info(f"Triggering results collection for test run {test_run_id}")
-    task = collect_results.s(results).set(
+    task = collect_results.s([result.get("status") for result in results]).set(
         # BaseJob.before_start reads the tenant and the run from the headers.
         headers={
             "organization_id": str(test_run.organization_id) if test_run.organization_id else None,
