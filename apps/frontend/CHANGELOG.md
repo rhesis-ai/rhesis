@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agreement Shows Its Interval**: The Agreement tile on a metric's Tuning tab shows a 95% interval beside the count, and is green only when the low end of that interval is above 66%. 3 of 3 accepted reads 44% to 100% and stays amber, where it was green.
 - **One Pass Rate for a Run**: Every view of a run's pass rate counts an errored test as failed, as the run page already did: the test runs list, a test set's runs, the schedules week view, batch pages, an experiment's runs, the report run picker and run comparisons. Cancelled and inconclusive tests stay out. A run with 6 passed and 4 errored tests shows 60% everywhere, where the runs list showed 100%.
 - **Add to a Metric Searches**: The "Add to a metric" menu in a span's Evaluation tab has a search field and lists the metrics that can judge the span's kind first, instead of the first 50 by name.
 - **Drawers Are Named Dialogs**: Every drawer built on the shared drawer is a dialog named by its title, so screen readers announce it on open. The trace and test result drawers, which show no title, are named "Trace" and "Test result".
