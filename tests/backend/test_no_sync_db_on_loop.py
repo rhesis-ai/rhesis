@@ -55,14 +55,10 @@ OFF_LOOP_COROUTINE_DEPENDENCIES = frozenset({bind_affordance_context})
 #: ``def``, or keep it async and move the DB work off the loop.
 ALLOWED_OFFENDERS: frozenset[str] = frozenset(
     {
-        # services/test_execution.py hands ``db`` to SingleTurnRunner.run /
-        # MultiTurnRunner.run (jobs/execution/executors/runners.py), which query
-        # between their awaits: metrics_of_test, _endpoint,
-        # MetricEvaluator + evaluate_*_metrics (which runs the judge LLM calls
-        # synchronously, so the loop is held for the whole evaluation),
-        # _signal_penelope_conversation_complete, and SingleTurnOutput.get_output.
-        # Clearing it means wrapping those six call sites in run_sync inside
-        # runners.py, which the Celery executors share, and is a change of its own.
+        # services/test_execution.py queries ``db`` between its awaits: the endpoint,
+        # input files, MetricScopes.configs, evaluator_for and persist_deferred_traces,
+        # and the judge runs its LLM calls synchronously, holding the loop for the whole
+        # evaluation. Clearing it means moving those calls into run_sync, a change of its own.
         "POST /tests/execute",
     }
 )

@@ -1,5 +1,5 @@
-"""Writing a play: its spans, then its test result and progress tick in one commit, then the
-signal that its conversation is done."""
+"""Writing a play: its spans (stored and committed first), then its test result and progress
+tick in one commit, then the signal that its conversation is done."""
 
 import logging
 from contextlib import nullcontext

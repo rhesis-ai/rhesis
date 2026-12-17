@@ -21,7 +21,7 @@ that depend on each other, and debugging one test at a time.
 Plays start in list order: every test, then every test again for the next repeat. A play that
 failed for a transient reason is retried in a recovery pass after the others, so it can finish
 out of order. Set `recovery_rounds` to `0` in the run's `run_config` when the order must hold
-strictly.
+strictly. The `RECOVERY_ROUNDS` environment variable, when set, wins over the run's value.
 
 ## Setting the mode
 
