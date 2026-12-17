@@ -423,7 +423,7 @@ class ConversationSummaryKey(StrEnum):
 
 #: The first rhesis-sdk that stamps a test run's turns (``rhesis.turn.index``) in an SDK
 #: endpoint's trace. Turn metrics on an older SDK's conversations are not judged.
-MIN_TURN_STAMP_SDK_VERSION = "0.24.0"
+MIN_TURN_STAMP_SDK_VERSION = "0.25.0"
 
 
 class EndpointTraceTier(StrEnum):

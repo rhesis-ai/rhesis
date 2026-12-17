@@ -24,8 +24,9 @@ from rhesis.backend.app.services.connector.sdk_version import needs_sdk_update, 
         (42, True),
         ("not-a-version", True),
         (MIN_TURN_STAMP_SDK_VERSION, False),
-        ("0.24.1", False),
-        ("0.24.0rc1", False),
+        ("0.24.0", True),  # released before tests ran as turns
+        ("0.25.1", False),
+        ("0.25.0rc1", False),
         ("1.0.0", False),
     ],
 )

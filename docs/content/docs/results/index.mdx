@@ -62,11 +62,11 @@ rule whose field wasn't recorded or an expected-response metric on a test withou
 
 A run stamps each turn of a conversation with its place in the test, and turn metrics use the stamp to
 find the turn and its expectations. An app connected through the SDK writes its own turns, and
-rhesis-sdk older than 0.24.0 didn't stamp them. The platform refuses those SDKs now, but traces they
+rhesis-sdk older than 0.25.0 didn't stamp them. The platform refuses those SDKs now, but traces they
 recorded remain. On such a trace, a metric that judges turns, picks spans by their turn, or holds a
 span to its turn's expectations is **not judged**: no verdict, and a reason that says why:
 
-- "this trace has no turn stamps", naming the endpoint's SDK version and that turn metrics need 0.24.0
+- "this trace has no turn stamps", naming the endpoint's SDK version and that turn metrics need 0.25.0
   or later;
 - or, on a [re-score](/docs/runs/re-scoring), "this trace was recorded before turns were stamped",
   with the SDK version to update to before running the test again.
