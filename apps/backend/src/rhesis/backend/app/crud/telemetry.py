@@ -612,6 +612,7 @@ def create_trace_spans(
     organization_id: str,
     existing: Optional[List[models.Trace]] = None,
     before_commit: Optional[Callable[[List[models.Trace]], None]] = None,
+    commit: bool = True,
 ) -> List[models.Trace]:
     """
     Create multiple trace spans in the database.
@@ -624,6 +625,8 @@ def create_trace_spans(
             already; used for the duplicate check instead of another query.
         before_commit: Called with the new rows after they are added and before the
             commit, so the caller can fill derived columns into the same INSERT.
+        commit: False leaves the rows, and any failure, to the caller's transaction, so
+            a test run's spans and its result are stored together or not at all.
 
     Returns:
         The created rows, attached to the session and still readable after the commit.
@@ -720,11 +723,13 @@ def create_trace_spans(
             refresh_trace_usage_isolated(
                 db, organization_id, {row.trace_id for row in trace_models}
             )
-        db.expire_on_commit = False
-        db.commit()
+        if commit:
+            db.expire_on_commit = False
+            db.commit()
         return trace_models
     except Exception as e:
-        db.rollback()
+        if commit:
+            db.rollback()
         logger.error(f"Failed to create trace spans: {e}")
         raise
     finally:
@@ -1870,12 +1875,14 @@ def update_traces_with_test_result_id(
     test_result_id: str,
     organization_id: str,
     repeat_index: int = 0,
+    trace_id: Optional[str] = None,
 ) -> int:
-    """Link every unlinked span of a test's execution (by run, test and repeat) to its test
-    result, whether the SDK sent it or the backend wrote it. Returns the spans linked."""
+    """Link every unlinked span of a test's execution (by run, test and repeat, and by
+    ``trace_id`` when the result knows its trace) to its test result, whether the SDK sent it
+    or the backend wrote it. Returns the spans linked."""
     return len(
         link_spans_to_test_result(
-            db, test_run_id, test_id, test_result_id, organization_id, repeat_index
+            db, test_run_id, test_id, test_result_id, organization_id, repeat_index, trace_id
         )
     )
 
@@ -1887,12 +1894,18 @@ def link_spans_to_test_result(
     test_result_id: str,
     organization_id: str,
     repeat_index: int = 0,
+    trace_id: Optional[str] = None,
 ) -> List[Tuple[str, bool]]:
     """``update_traces_with_test_result_id``, returning each linked span's trace id and
-    whether it is a root, so a new result learns its trace without reading it back."""
+    whether it is a root, so a new result learns its trace without reading it back.
+
+    A retried play runs each attempt on a fresh trace, so ``trace_id`` keeps a failed
+    attempt's spans off the result of the one that finished."""
+    attempt = [models.Trace.trace_id == trace_id] if trace_id else []
     rows = db.execute(
         update(models.Trace)
         .where(
+            *attempt,
             models.Trace.test_run_id == uuid.UUID(test_run_id),
             models.Trace.test_id == uuid.UUID(test_id),
             models.Trace.organization_id == uuid.UUID(organization_id),

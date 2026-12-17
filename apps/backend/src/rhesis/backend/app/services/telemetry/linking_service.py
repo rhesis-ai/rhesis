@@ -85,12 +85,16 @@ class TraceLinkingService:
         test_result_id: str,
         organization_id: str,
         repeat_index: int = 0,
+        trace_id: Optional[str] = None,
     ) -> Tuple[int, Optional[str]]:
         """Link a just-inserted result's spans; returns how many, and the trace its first
-        root belongs to. Its rows aren't written yet, so there are none to link."""
+        root belongs to. Its rows aren't written yet, so there are none to link. A result
+        that knows its trace (``trace_id``, from its output) links only that trace's spans."""
         linked = link_spans_to_test_result(
-            self.db, test_run_id, test_id, test_result_id, organization_id, repeat_index
+            self.db, test_run_id, test_id, test_result_id, organization_id, repeat_index, trace_id
         )
+        if trace_id:
+            return len(linked), trace_id
         roots = {trace_id for trace_id, is_root in linked if is_root}
         if len(roots) > 1:
             # Which trace's root started first needs their start times.
@@ -150,6 +154,11 @@ class TraceLinkingService:
                 f"test_run_id={test_run_id}, test_id={test_id}"
             )
             return 0
+        stored = test_result.test_output if isinstance(test_result.test_output, dict) else {}
+        result_trace = stored.get("trace_id")
+        if result_trace and result_trace != first_span.trace_id:
+            # A failed attempt's late spans; the result is the attempt that finished.
+            return 0
 
         # Link the traces
         return self._find_and_link(
@@ -158,6 +167,7 @@ class TraceLinkingService:
             test_result_id=str(test_result.id),
             organization_id=organization_id,
             repeat_index=repeat_index,
+            trace_id=result_trace,
         )
 
     def _find_test_result(
@@ -207,6 +217,7 @@ class TraceLinkingService:
         test_result_id: str,
         organization_id: str,
         repeat_index: int = 0,
+        trace_id: Optional[str] = None,
     ) -> int:
         """Shared implementation for linking traces to test result.
 
@@ -229,6 +240,7 @@ class TraceLinkingService:
             test_result_id=test_result_id,
             organization_id=organization_id,
             repeat_index=repeat_index,
+            trace_id=trace_id,
         )
         if linked:
             self._link_stored_results(test_result_id)

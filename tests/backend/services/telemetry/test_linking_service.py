@@ -89,6 +89,7 @@ class TestTraceLinkingService:
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
             repeat_index=0,
+            trace_id=None,
         )
 
     def test_link_traces_for_incoming_batch_empty_spans(self, linking_service):
@@ -145,7 +146,38 @@ class TestTraceLinkingService:
             test_result_id=str(found.id),
             organization_id=test_context["organization_id"],
             repeat_index=0,
+            trace_id=None,
         )
+
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
+    def test_a_result_links_only_its_own_trace(
+        self, mock_update, linking_service, mock_db, test_context
+    ):
+        """A retried test's failed attempt sends spans under another trace; the result is
+        the attempt that finished, so they are left unlinked."""
+        mock_span = Mock(spec=Trace)
+        mock_span.test_run_id = uuid4()
+        mock_span.test_id = uuid4()
+        mock_span.attributes = _connector_attributes(mock_span)
+        found = Mock(spec=TestResult)
+        found.id = uuid4()
+        found.test_output = {"trace_id": "a" * 32}
+        mock_db.query.return_value.filter.return_value.first.return_value = found
+        mock_update.return_value = 2
+
+        mock_span.trace_id = "b" * 32
+        stale = linking_service.link_traces_for_incoming_batch(
+            spans=[mock_span], organization_id=test_context["organization_id"]
+        )
+        mock_span.trace_id = "a" * 32
+        own = linking_service.link_traces_for_incoming_batch(
+            spans=[mock_span], organization_id=test_context["organization_id"]
+        )
+
+        assert (stale, own) == (0, 2)
+        assert mock_update.call_args.kwargs["trace_id"] == "a" * 32
 
     @patch(
         "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"

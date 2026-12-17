@@ -118,8 +118,10 @@ class EnrichmentService(AsyncService[None]):
         spans: List["OTELSpanCreate"],
         organization_id: str,
         project_id: str,
+        commit: bool = True,
     ) -> tuple[List["models.Trace"], int, int]:
         """Store spans from the endpoint invoker, enriched, and queue their evaluations.
+        ``commit`` False leaves the commit to the caller (see ``create_trace_spans``).
 
         Returns:
             Tuple of (stored_spans, queued, not_queued)
@@ -128,7 +130,7 @@ class EnrichmentService(AsyncService[None]):
         # is loaded by the package __init__.
         from rhesis.backend.app.services.telemetry.span_storage import store_spans
 
-        stored_spans = store_spans(self.db, spans, organization_id)
+        stored_spans = store_spans(self.db, spans, organization_id, commit=commit)
 
         if not stored_spans:
             logger.warning("No spans were stored")
