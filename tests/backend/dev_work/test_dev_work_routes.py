@@ -199,6 +199,36 @@ class TestGrouping:
         assert again.status_code == status.HTTP_200_OK, again.text
         assert self._group(test_db, test_organization, authenticated_user_id, begun).id == first.id
 
+    def test_two_first_writes_at_once_share_one_group(
+        self, test_db, test_organization, authenticated_user_id, begun, monkeypatch
+    ):
+        from rhesis.backend.app.crud import dev_work as dev_work_crud
+        from rhesis.backend.app.services.dev_work import service
+
+        project_id = begun["project"]["id"]
+        ids = (test_organization.id, authenticated_user_id)
+        existing = self._group(test_db, test_organization, authenticated_user_id, begun)
+        find = dev_work_crud.find_active_group
+        seen = []
+
+        def racing_find(*args):
+            # The racing call looked before the other's insert; its own retry finds it.
+            seen.append(args)
+            return None if len(seen) == 1 else find(*args)
+
+        monkeypatch.setattr(dev_work_crud, "find_active_group", racing_find)
+        with scoped(test_db, *ids, project_id):
+            project = test_db.get(models.Project, project_id)
+            joined = service.open_or_join(
+                test_db,
+                user_id=str(authenticated_user_id),
+                project=project,
+                repo=dict(existing.repo),
+                branch=existing.branch,
+            )
+
+        assert joined.id == existing.id and len(seen) == 2
+
     @pytest.mark.parametrize(
         "checkout, branch",
         [(CHECKOUT, "fix-prices"), ("feed5678", "main")],

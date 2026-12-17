@@ -58,7 +58,7 @@ def open_or_join(
     named after its branch."""
     group = dev_work_crud.find_active_group(db, user_id, repo.get("checkout_id"), branch)
     if group is None:
-        return dev_work_crud.create_dev_work(
+        group = dev_work_crud.create_dev_work(
             db,
             organization_id=project.organization_id,
             project_id=project.id,
@@ -66,6 +66,10 @@ def open_or_join(
             repo=repo,
             branch=branch,
         )
+        if group is not None:
+            return group
+        # A parallel first write opened it a moment ago: join that one.
+        group = dev_work_crud.find_active_group(db, user_id, repo.get("checkout_id"), branch)
     dev_work_crud.touch(db, group.id)
     return group
 

@@ -7,10 +7,11 @@ from typing import Iterable, Optional
 from sqlalchemy import select, union, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import DevWorkStatus, EntityType, WorkItemRole
-from rhesis.backend.app.models.dev_work import DevWork, DevWorkItem
+from rhesis.backend.app.models.dev_work import ACTIVE_GROUP_INDEX, DevWork, DevWorkItem
 from rhesis.backend.app.models.metric import requirement_metric_association
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.tag import TaggedItem
@@ -24,10 +25,17 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def create_dev_work(db: Session, **fields) -> DevWork:
+def create_dev_work(db: Session, **fields) -> Optional[DevWork]:
+    """The new group, or None when a parallel call just opened the same one."""
     work = DevWork(created_at=_now(), updated_at=_now(), **fields)
-    db.add(work)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(work)
+            db.flush()
+    except IntegrityError as error:
+        if ACTIVE_GROUP_INDEX not in str(error.orig):
+            raise
+        return None
     return work
 
 

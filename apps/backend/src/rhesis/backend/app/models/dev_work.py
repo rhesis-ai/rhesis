@@ -5,6 +5,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -18,6 +19,8 @@ from rhesis.backend.app.models.mixins import (
     OrganizationMixin,
     ProjectMixin,
 )
+
+ACTIVE_GROUP_INDEX = "uq_dev_work_active_group"
 
 
 def _values_check(column: str, enum_cls, name: str) -> CheckConstraint:
@@ -33,6 +36,17 @@ class DevWork(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin):
     __audit__ = AuditPolicy(resource="dev_work", plain=("repo", "branch"), label="branch")
     __table_args__ = (
         Index("ix_dev_work_project_user_status", "project_id", "user_id", "status"),
+        # One active group per user, project, checkout and branch, even when two first
+        # writes race; a missing checkout id counts as one value.
+        Index(
+            ACTIVE_GROUP_INDEX,
+            "user_id",
+            "project_id",
+            "branch",
+            text("coalesce(repo->>'checkout_id', '')"),
+            unique=True,
+            postgresql_where=text("status = 'active' AND deleted_at IS NULL"),
+        ),
         _values_check("status", DevWorkStatus, "ck_dev_work_status"),
     )
 

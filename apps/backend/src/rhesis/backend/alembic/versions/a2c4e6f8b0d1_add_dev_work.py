@@ -80,6 +80,12 @@ def _create_work() -> None:
     _create_base_indexes(_WORK)
     op.create_index("ix_dev_work_user_id", _WORK, ["user_id"])
     op.create_index("ix_dev_work_project_user_status", _WORK, ["project_id", "user_id", "status"])
+    # One active group per user, project, checkout and branch, even when first writes race.
+    op.execute("""
+        CREATE UNIQUE INDEX uq_dev_work_active_group ON dev_work
+            (user_id, project_id, branch, coalesce(repo->>'checkout_id', ''))
+            WHERE status = 'active' AND deleted_at IS NULL
+    """)
 
 
 def _create_item() -> None:
