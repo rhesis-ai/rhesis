@@ -109,11 +109,12 @@ def _metric_counts(results: List[TestResult], rows: Dict[Any, List[Any]]) -> Lis
     return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
 
 
-def _cost(db: Session, test_run: TestRun) -> Optional[float]:
+def _costs(db: Session, test_run: TestRun) -> Tuple[Optional[float], Optional[float]]:
+    """The run's whole cost and the agent's own share, the figure a run's page shows."""
     usage = get_usage_statistics_for_runs(db, [test_run.id], str(test_run.organization_id))
     agent = float(usage.get(str(test_run.id), {}).get("total_cost_usd") or 0.0)
     total = agent + recorded_rhesis_cost(test_run.attributes)
-    return round(total, 4) if total else None
+    return (round(total, 4), round(agent, 4)) if total else (None, None)
 
 
 def run_seconds(attributes: Dict[str, Any]) -> Optional[float]:
@@ -248,6 +249,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
     rows = _metric_rows(db, results)
     metrics = _metric_counts(results, rows)
     groups, more_groups = _failures(db, test_run) if failures else (None, None)
+    cost, agent_cost = _costs(db, test_run)
     run = prune(
         {
             "id": str(test_run.id),
@@ -257,7 +259,8 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
             "tests": attributes.get("tests") or len({r.test_id for r in results}),
             "repeats": attributes.get("repeats", 1),
             "minutes": _minutes(attributes),
-            "cost_usd": _cost(db, test_run),
+            "cost_usd": cost,
+            "agent_cost_usd": agent_cost,
         }
     )
     summary = {

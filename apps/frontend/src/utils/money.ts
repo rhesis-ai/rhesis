@@ -64,12 +64,14 @@ function decimalsFor(amountUsd: number): number {
 export function formatMoney(
   amountUsd: number,
   currency: Currency = BASE_CURRENCY,
-  rates: Rates = {}
+  rates: Rates = {},
+  /** A USD figure whose size sets the decimals, so figures read side by side match. */
+  sizedBy: number = amountUsd
 ): string {
   const rate = currency === BASE_CURRENCY ? 1 : rates[currency];
   const target = rate === undefined ? BASE_CURRENCY : currency;
   const amount = amountUsd * (rate ?? 1);
-  const decimals = decimalsFor(amountUsd);
+  const decimals = decimalsFor(sizedBy);
 
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
@@ -90,8 +92,9 @@ export function formatMoney(
 export function makeMoneyFormatter(
   currency: Currency = BASE_CURRENCY,
   rates: Rates = {}
-): (amountUsd: number) => string {
-  return amountUsd => formatMoney(amountUsd, currency, rates);
+): (amountUsd: number, sizedBy?: number) => string {
+  return (amountUsd, sizedBy) =>
+    formatMoney(amountUsd, currency, rates, sizedBy);
 }
 
 /**
