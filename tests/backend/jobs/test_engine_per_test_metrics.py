@@ -79,7 +79,7 @@ class TestPrefetchMetricResolution:
         test_1, test_2 = self._test("t1"), self._test("t2")
         configs = {"t1": [_make_metric_config("A", "JudgeA")], "t2": []}
         scopes = MagicMock()
-        scopes.configs.side_effect = lambda test: configs[test.id]
+        scopes.configs.side_effect = lambda test, scoped: configs[test.id]
 
         test_run = MagicMock(run_config={}, project_id=None, organization_id=uuid4())
         endpoint = MagicMock(project_id=None, environment=None)

@@ -202,6 +202,30 @@ class MetricScopes:
             )
         return self._by_requirement[requirement_id]
 
+    def load_requirement_metrics(self, tests: Iterable[Any]) -> None:
+        """What ``requirement_metrics`` returns for each of ``tests``, in one query per
+        project instead of one per requirement."""
+        from rhesis.backend.app.models.metric import requirement_metric_association as link
+
+        wanted: Dict[Any, set] = {}
+        for test in tests:
+            requirement_id = getattr(test, "requirement_id", None)
+            if requirement_id and requirement_id not in self._by_requirement:
+                wanted.setdefault(self._project_of(test), set()).add(requirement_id)
+        for project_id, ids in wanted.items():
+            self._bind(project_id)
+            found: Dict[Any, List[Metric]] = {requirement_id: [] for requirement_id in ids}
+            rows = (
+                self._query()
+                .join(link, link.c.metric_id == Metric.id)
+                .filter(link.c.requirement_id.in_(ids))
+                .add_columns(link.c.requirement_id)
+            )
+            for metric, requirement_id in rows:
+                found[requirement_id].append(metric)
+            for requirement_id, metrics in found.items():
+                self._by_requirement[requirement_id] = _valid(metrics)
+
     def defaults(self, project_id: Any) -> List[Metric]:
         """The project's default metrics: its own, and the organization's."""
         if project_id not in self._defaults_by_project:
@@ -255,31 +279,35 @@ class MetricScopes:
                 add(ScopedMetric(MetricScope.TEST, test_metric=metric, test_config=config))
         return list(found.values())
 
-    def applying(self, test: Any) -> List[ScopedMetric]:
-        """The metrics of ``for_test`` that can judge ``test``, as the evaluator picks them."""
+    def applying(
+        self, test: Any, scoped: Optional[List[ScopedMetric]] = None
+    ) -> List[ScopedMetric]:
+        """The metrics of ``for_test`` (or ``scoped``, its result) that can judge ``test``,
+        as the evaluator picks them."""
         from rhesis.backend.metrics.applicability import applicable, stated_expectations
 
-        scoped = self.for_test(test)
+        scoped = self.for_test(test) if scoped is None else scoped
         fit = {
             id(subject)
             for subject in applicable([s.subject for s in scoped], stated_expectations(test))
         }
         return [s for s in scoped if id(s.subject) in fit]
 
-    def configs(self, test: Any) -> List[Any]:
-        """The ``MetricConfig`` of each metric that judges ``test``; a row's is built once
-        per run. One that can't be built is logged and left out, so the others still run."""
+    def configs(self, test: Any, scoped: Optional[List[ScopedMetric]] = None) -> List[Any]:
+        """The ``MetricConfig`` of each metric that judges ``test`` (``scoped``, when
+        ``for_test`` already ran); a row's is built once per run. One that can't be built is
+        logged and left out, so the others still run."""
         configs = []
-        for scoped in self.for_test(test):
-            config = self._configs.get(scoped.ref) if scoped.row is not None else None
+        for one in self.for_test(test) if scoped is None else scoped:
+            config = self._configs.get(one.ref) if one.row is not None else None
             if config is None:
                 try:
-                    config = scoped.config(self.db, self.organization_id)
+                    config = one.config(self.db, self.organization_id)
                 except Exception as e:
-                    logger.warning(f"Metric {scoped.name} ({scoped.ref}) left out: {e}")
+                    logger.warning(f"Metric {one.name} ({one.ref}) left out: {e}")
                     continue
-                if scoped.row is not None:
-                    self._configs[scoped.ref] = config
+                if one.row is not None:
+                    self._configs[one.ref] = config
             configs.append(config)
         return configs
 

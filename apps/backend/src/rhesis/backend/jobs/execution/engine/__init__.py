@@ -127,6 +127,7 @@ def run_plays(
     test_run: TestRun,
     tests: List[Test],
     mode: ExecutionMode = ExecutionMode.PARALLEL,
+    test_set: Any = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -139,7 +140,7 @@ def run_plays(
     plays = plays_of(tests, run_repeats(run_config_of(test_run)))
     update_test_run_start(session, test_run, mode, len(plays), start_time)
 
-    ctx = prefetch_execution_context(session, test_run, tests, mode)
+    ctx = prefetch_execution_context(session, test_run, tests, mode, test_set)
     ctx.celery_task_id = (test_run.attributes or {}).get("task_id")
     ctx.deadline = run_deadline()
 

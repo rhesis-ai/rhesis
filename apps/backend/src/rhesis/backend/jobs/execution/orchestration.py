@@ -71,6 +71,7 @@ def execute_test_cases(
         test_run,
         tests,
         mode,
+        test_set,
         on_progress=on_progress,
         on_emit=on_emit,
         on_test_phase=on_test_phase,

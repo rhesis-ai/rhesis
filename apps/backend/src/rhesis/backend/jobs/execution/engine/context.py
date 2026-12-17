@@ -225,10 +225,12 @@ def _metric_configs(
     judging: Dict[str, Any] = {}
     try:
         scopes = MetricScopes(session, organization_id, user_id or None, test_set, test_run)
+        scopes.load_requirement_metrics(test_data.values())
         for test_id, test in test_data.items():
-            configs[test_id] = scopes.configs(test)
-            for scoped in scopes.applying(test):
-                judging.setdefault(scoped.ref, scoped.subject)
+            scoped = scopes.for_test(test)
+            configs[test_id] = scopes.configs(test, scoped)
+            for applying in scopes.applying(test, scoped):
+                judging.setdefault(applying.ref, applying.subject)
     except Exception as e:
         logger.warning(f"Failed to pre-fetch metrics: {e}")
     finally:
@@ -261,8 +263,10 @@ def prefetch_execution_context(
     test_run: TestRun,
     tests: List[Test],
     mode: ExecutionMode = ExecutionMode.PARALLEL,
+    test_set: Any = None,
 ) -> ExecutionContext:
-    """Pre-fetch all shared data in a single session before the async loop."""
+    """Pre-fetch all shared data in a single session before the async loop. ``test_set`` is
+    the run's, when the caller already loaded it."""
     from rhesis.backend.app.crud import endpoint as endpoint_crud
     from rhesis.backend.app.database import bind_scope_to_session
     from rhesis.backend.app.services.test_set import get_test_set
@@ -278,7 +282,8 @@ def prefetch_execution_context(
 
     # Both raise ItemDeletedException for a soft-deleted row, which fails the task at once
     # (BaseTask.dont_autoretry_for) instead of retrying against a row that won't come back.
-    test_set = get_test_set(session, str(test_run.test_set_id), organization_id)
+    if test_set is None:
+        test_set = get_test_set(session, str(test_run.test_set_id), organization_id)
     endpoint = endpoint_crud.get_endpoint(
         session, test_run.endpoint_id, organization_id, user_id, project_id=project_id or None
     )
