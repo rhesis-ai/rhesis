@@ -88,6 +88,8 @@ def play_setup(test_db, test_organization, db_user, db_endpoint, db_test_run):
         test_run=db_test_run,
         endpoint=db_endpoint,
         celery_task_id=None,
+        planned_metrics={},
+        left_out_known=set(),
     )
     return test_db, ctx, test, db_endpoint
 

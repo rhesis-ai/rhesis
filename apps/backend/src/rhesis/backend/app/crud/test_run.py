@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import Integer, String, bindparam, cast, func, literal_column, or_, select, update
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -872,6 +872,34 @@ def test_has_planned_metrics(
     if not has_plan or not in_plan:
         return None
     return bool(has_metrics)
+
+
+def planned_metrics_by_test(
+    db: Session, test_run_id: uuid.UUID | str, test_ids: Sequence[str]
+) -> Dict[str, Optional[bool]]:
+    """``test_has_planned_metrics`` for many tests of one run, in one query."""
+    if not test_ids:
+        return {}
+    attributes = models.TestRun.attributes
+    plan = attributes["metric_plan"]
+    ids = (
+        func.unnest(cast(list(map(str, test_ids)), ARRAY(String)))
+        .table_valued("test_id")
+        .render_derived()
+    )
+    test_id = ids.c.test_id
+    rows = db.execute(
+        select(
+            test_id,
+            attributes.has_key("metric_plan"),
+            plan["test_order"].has_key(test_id),
+            func.coalesce(plan["applies"].has_key(test_id), plan["cell_keys"].has_key(test_id)),
+        ).where(models.TestRun.id == uuid.UUID(str(test_run_id)))
+    ).all()
+    found: Dict[str, Optional[bool]] = {str(i): None for i in test_ids}
+    for test_id, has_plan, in_plan, has_metrics in rows:
+        found[test_id] = bool(has_metrics) if has_plan and in_plan else None
+    return found
 
 
 def get_test_outcomes_for_run(

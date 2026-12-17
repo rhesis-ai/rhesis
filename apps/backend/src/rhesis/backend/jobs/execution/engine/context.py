@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud.test_run import planned_metrics_by_test
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
@@ -78,6 +79,10 @@ class ExecutionContext:
     deadline_exceeded: bool = False
     # Set when the run was revoked mid-flight.
     cancelled: bool = False
+    # Each test's test_has_planned_metrics, read once for the run.
+    planned_metrics: Dict[str, Optional[bool]] = field(default_factory=dict)
+    # Left-out metrics already on the run, so a play adds only new ones.
+    left_out_known: Set[str] = field(default_factory=set)
     # Set by run_loop: what every play uses.
     penelope_agent: Any = None
     evaluator: Any = None
@@ -328,6 +333,7 @@ def prefetch_execution_context(
         test_data=test_data,
         input_files=input_files,
         existing=_existing_plays(session, test_run),
+        planned_metrics=planned_metrics_by_test(session, test_run.id, list(test_data)),
         contracts=_stored_contracts(test_data),
         connector_metric_sender=_metric_sender(project_id, endpoint, organization_id),
         unreported_targets=unreported_targets(endpoint),

@@ -61,6 +61,7 @@ def _write(
     from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 
+    left_out_before = set(ctx.left_out_known)
     try:
         persist_deferred_traces(db, deferred_traces)
 
@@ -74,6 +75,8 @@ def _write(
             metrics_results=metrics_results,
             processed_result=output,
             repeat_index=play.repeat_index,
+            planned=ctx.planned_metrics,
+            left_out_known=ctx.left_out_known,
         )
         tick_progress(db, ctx.celery_task_id)
 
@@ -85,4 +88,6 @@ def _write(
             )
     except Exception:
         db.rollback()
+        # What this play recorded was rolled back with it.
+        ctx.left_out_known.intersection_update(left_out_before)
         raise
