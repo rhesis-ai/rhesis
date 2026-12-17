@@ -5081,3 +5081,156 @@ class TestArchitectEncodedArguments:
 
         assert call.arguments["requirements"] == [{"name": "Tone"}]
         assert call.arguments["metrics"] == []
+
+
+@pytest.mark.unit
+class TestArchitectToolOutcomeRecord:
+    """Every call writes how it ended, so the shape of what goes wrong is countable."""
+
+    @pytest.fixture
+    def mock_model(self):
+        return _mock_model()
+
+    @staticmethod
+    def _tool(name, required=(), error=None):
+        class Named(BaseTool):
+            @property
+            def name(self) -> str:
+                return name
+
+            @property
+            def description(self) -> str:
+                return name
+
+            @property
+            def parameters_schema(self) -> dict:
+                props = {"name": {"type": "string"}, **{r: {"type": "string"} for r in required}}
+                return {"properties": props, "required": list(required)}
+
+            async def execute(self, **kwargs) -> ToolResult:
+                if error:
+                    return ToolResult(tool_name=name, success=False, error=error)
+                return ToolResult(tool_name=name, success=True, content="{}")
+
+        return Named()
+
+    async def _turn(self, agent, mock_model, *steps):
+        async def fake_stream(**kw):
+            yield "Reply"
+
+        mock_model.a_generate = AsyncMock(side_effect=[*steps, _finish_dict("Reply")])
+        mock_model.generate_stream = Mock(side_effect=fake_stream)
+        await agent.chat_async("go")
+
+    @staticmethod
+    def _outcomes(caplog):
+        return [
+            line.split("outcome=")[1].split(" ")[0]
+            for line in caplog.text.splitlines()
+            if "tool_outcome" in line
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_call_that_works_is_recorded_as_ok(self, mock_model, caplog):
+        agent = _make_agent(mock_model, tools=[self._tool("list_metrics")])
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("list_metrics", {}))
+
+        assert self._outcomes(caplog) == ["ok"]
+
+    @pytest.mark.asyncio
+    async def test_a_server_refusal_records_the_status_and_field(self, mock_model, caplog):
+        """The 422 that cost a step said which argument it was, and nothing kept it."""
+        body = json.dumps(
+            {
+                "status_code": 422,
+                "detail": {"detail": [{"type": "dict_type", "loc": ["body", "config"]}]},
+            }
+        )
+        agent = _make_agent(mock_model, tools=[self._tool("create_metric", error=body)])
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("create_metric", {"name": "Tone"}))
+
+        line = next(ln for ln in caplog.text.splitlines() if "tool_outcome" in ln)
+        assert "outcome=server_error" in line
+        assert "status=422 field=config error_type=dict_type" in line
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_to_load_its_parameters_is_recorded(self, mock_model, caplog):
+        """It left no trace at all before, which is why it could not be counted."""
+        agent = _make_agent(
+            mock_model, tools=[self._tool("get_trace", required=("trace_id",))], tools_loaded=False
+        )
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("get_trace", {"trace_id": "t1"}))
+
+        assert "not_loaded" in self._outcomes(caplog)
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_for_a_sibling_is_recorded(self, mock_model, caplog):
+        tools = [self._tool("create_metric"), self._tool("create_requirement")]
+        agent = _make_agent(mock_model, tools=tools, tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric", "create_requirement"})
+        # Only create_metric faults, so the one beside it is held for its sake.
+        agent._loaded_tools = {"create_requirement"}
+        step = _tool_dict("create_metric", {"name": "Tone"})
+        step["tool_calls"].append(
+            {"tool_name": "create_requirement", "arguments": json.dumps({"name": "Safety"})}
+        )
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, step)
+
+        assert "sibling_held" in self._outcomes(caplog)
+
+    @pytest.mark.asyncio
+    async def test_a_bad_argument_is_recorded_apart_from_a_server_error(self, mock_model, caplog):
+        agent = _make_agent(mock_model, tools=[self._tool("get_trace", required=("trace_id",))])
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("get_trace", {}))
+
+        assert self._outcomes(caplog) == ["bad_arguments"]
+
+    @pytest.mark.asyncio
+    async def test_a_call_waiting_on_the_user_is_recorded(self, mock_model, caplog):
+        agent = _make_agent(mock_model, tools=[self._tool("create_metric")])
+        agent._mutating_tools = frozenset({"create_metric"})
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("create_metric", {"name": "Tone"}))
+
+        assert self._outcomes(caplog) == ["awaiting_confirmation"]
+
+    @pytest.mark.asyncio
+    async def test_a_plan_rejection_is_not_recorded_as_a_bad_argument(self, mock_model, caplog):
+        """Both are refused here, but one is the model's writing and one is the plan."""
+        from rhesis.sdk.agents.architect.plan import ArchitectPlan
+
+        agent = _make_agent(mock_model, tools=[self._tool("create_project")])
+        agent._mutating_tools = frozenset({"create_project"})
+        agent._plan = ArchitectPlan(requirements=[], test_sets=[], metrics=[])
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("create_project", {"name": "Rogue"}))
+
+        assert self._outcomes(caplog) == ["plan_constraint"]
+
+    @pytest.mark.asyncio
+    async def test_the_same_failing_call_twice_is_recorded_as_refused(self, mock_model, caplog):
+        body = json.dumps({"status_code": 500, "detail": "boom"})
+        agent = _make_agent(mock_model, tools=[self._tool("create_metric", error=body)])
+        send = _tool_dict("create_metric", {"name": "Tone"})
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, send, _tool_dict("create_metric", {"name": "Tone"}))
+
+        assert self._outcomes(caplog) == ["server_error", "repeat_refused"]
+
+    @pytest.mark.asyncio
+    async def test_a_call_that_ran_beside_one_waiting_is_recorded(self, mock_model, caplog):
+        """This path answers with a finish step, so neither half is recorded for it."""
+        tools = [self._tool("create_metric"), self._tool("list_metrics")]
+        agent = _make_agent(mock_model, tools=tools)
+        agent._mutating_tools = frozenset({"create_metric"})
+        step = _tool_dict("create_metric", {"name": "Tone"})
+        step["tool_calls"].append({"tool_name": "list_metrics", "arguments": "{}"})
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, step)
+
+        assert sorted(self._outcomes(caplog)) == ["awaiting_confirmation", "ok"]

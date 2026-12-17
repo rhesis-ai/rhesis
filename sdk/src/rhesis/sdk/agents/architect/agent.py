@@ -45,6 +45,7 @@ from rhesis.sdk.agents.constants import (
     InternalTool,
     Role,
     ToolMeta,
+    ToolOutcome,
 )
 from rhesis.sdk.agents.events import AgentEventHandler, _emit
 from rhesis.sdk.agents.schemas import (
@@ -819,6 +820,7 @@ class ArchitectAgent(BaseAgent):
             success=bool(known),
             content=message,
             error=None if known else message,
+            reason=None if known else ToolOutcome.BAD_ARGUMENTS,
         )
 
     def _classify_mutating(self, tools: List[Dict[str, Any]]) -> FrozenSet[str]:
@@ -845,6 +847,14 @@ class ArchitectAgent(BaseAgent):
         if self._mutating_tools is None:
             return True
         return tool_name in self._mutating_tools
+
+    def _rejection(self, tool_call: ToolCall) -> Optional[Tuple[str, str]]:
+        """Why a call cannot run as written, and which kind of problem that is."""
+        if conflict := self._check_plan_fit(tool_call):
+            return conflict, ToolOutcome.PLAN_CONSTRAINT
+        if bad_argument := self._argument_error(tool_call):
+            return bad_argument, ToolOutcome.BAD_ARGUMENTS
+        return None
 
     async def _handle_tool_calls(
         self, action: AgentAction, iteration: int
@@ -873,7 +883,8 @@ class ArchitectAgent(BaseAgent):
             id(tc): (
                 f"{tc.tool_name} was not sent. Its full parameters are listed under "
                 "Available Tools from this step on, so send the call again now using "
-                "them. There is no need to call load_tools for it."
+                "them. There is no need to call load_tools for it.",
+                ToolOutcome.NOT_LOADED,
             )
             for tc in faulted
             if self._is_mutating(tc.tool_name) or self._argument_error(tc)
@@ -895,11 +906,7 @@ class ArchitectAgent(BaseAgent):
 
         # Never ask the user to approve a call that cannot run as written: once
         # fixed it no longer matches what they approved, so they get asked twice.
-        invalid = {
-            id(tc): err
-            for tc in mutating
-            if (err := self._check_plan_fit(tc) or self._argument_error(tc))
-        }
+        invalid = {id(tc): why for tc in mutating if (why := self._rejection(tc))}
         if invalid:
             return await self._return_invalid_calls(action, iteration, invalid)
 
@@ -931,15 +938,19 @@ class ArchitectAgent(BaseAgent):
             runnable = [tc for tc in action.tool_calls if not any(tc is h for h in held)]
             if runnable:
                 results = await self._execute_tools(runnable, reasoning=action.reasoning)
-                self._execution_history.append(
-                    ExecutionStep(
-                        iteration=iteration,
-                        reasoning=action.reasoning,
-                        action=Action.CALL_TOOL,
-                        tool_calls=runnable,
-                        tool_results=results,
-                    )
+                ran = ExecutionStep(
+                    iteration=iteration,
+                    reasoning=action.reasoning,
+                    action=Action.CALL_TOOL,
+                    tool_calls=runnable,
+                    tool_results=results,
                 )
+                self._execution_history.append(ran)
+                # This path answers with a finish step, so the loop's own record
+                # never sees either half of what happened here.
+                self._record_tool_outcomes(ran)
+            for tc in held:
+                self._record_outcome(tc.tool_name, ToolOutcome.AWAITING_CONFIRMATION, iteration)
             ran_approved = any(self._is_mutating(tc.tool_name) for tc in runnable)
 
             # ``_confirming_tools`` was populated above; the
@@ -985,14 +996,15 @@ class ArchitectAgent(BaseAgent):
         self,
         action: AgentAction,
         iteration: int,
-        errors: Dict[int, str],
+        errors: Dict[int, Tuple[str, str]],
         failed: bool = True,
         others: str = "Not run: another call in this step needs fixing. Send it again.",
     ) -> Tuple[ExecutionStep, bool]:
         """Run the step's valid read-only calls; send none of its mutating ones.
 
-        The calls in ``errors`` come back with their error, reported like any failed
-        call. The valid mutating ones wait, so the step's writes go out together.
+        The calls in ``errors`` come back with their error and the ``ToolOutcome``
+        that goes with it, reported like any failed call. The valid mutating ones
+        wait, so the step's writes go out together.
         """
 
         def runs(tc: ToolCall) -> bool:
@@ -1008,8 +1020,9 @@ class ArchitectAgent(BaseAgent):
             if runs(tc):
                 results.append(next(ran))
             elif id(tc) in errors:
+                error, reason = errors[id(tc)]
                 results.append(
-                    await self._report_unsent(tc, errors[id(tc)], action.reasoning, failed)
+                    await self._report_unsent(tc, error, action.reasoning, failed, reason)
                 )
             else:
                 # Held back because a sibling in the step needs fixing, not because
@@ -1020,6 +1033,7 @@ class ArchitectAgent(BaseAgent):
                         success=False,
                         error=others,
                         deferred=True,
+                        reason=ToolOutcome.SIBLING_HELD,
                     )
                 )
         step = ExecutionStep(
@@ -1308,7 +1322,8 @@ class ArchitectAgent(BaseAgent):
 
         scoped = await self._scope_to_named_environments(tool_call)
         filled = self._fill_chart_filters(tool_call)
-        error = self._check_plan_constraints(tool_call) or self._argument_error(tool_call)
+        plan_error = self._check_plan_constraints(tool_call)
+        error = plan_error or self._argument_error(tool_call)
         if error:
             logger.warning(
                 "[Architect] Rejected tool %s: %s",
@@ -1319,6 +1334,7 @@ class ArchitectAgent(BaseAgent):
                 tool_name=tool_call.tool_name,
                 success=False,
                 error=error,
+                reason=(ToolOutcome.PLAN_CONSTRAINT if plan_error else ToolOutcome.BAD_ARGUMENTS),
             )
 
         target_mode = mode_for(tool_call.tool_name)
@@ -1560,6 +1576,7 @@ class ArchitectAgent(BaseAgent):
             tool_name=InternalTool.SAVE_PLAN,
             success=False,
             error=error_text,
+            reason=ToolOutcome.BAD_ARGUMENTS,
         )
 
     def _save_plan_validation_failure(
@@ -1620,6 +1637,7 @@ class ArchitectAgent(BaseAgent):
                 tool_name=InternalTool.AWAIT_TASK,
                 success=False,
                 error="task_ids is required.",
+                reason=ToolOutcome.BAD_ARGUMENTS,
             )
         for tid in task_ids:
             self._pending_tasks.append({"task_id": str(tid)})
@@ -2351,6 +2369,7 @@ class ArchitectAgent(BaseAgent):
                 tool_name=InternalTool.READ_ATTACHED_FILE,
                 success=False,
                 error=f"No attached file named {filename!r}. Attached files: {names}.",
+                reason=ToolOutcome.BAD_ARGUMENTS,
             )
         return ToolResult(
             tool_name=InternalTool.READ_ATTACHED_FILE,
