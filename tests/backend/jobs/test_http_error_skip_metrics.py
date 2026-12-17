@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import pytest
 
-from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
@@ -14,10 +13,8 @@ from rhesis.backend.app.utils.response_extractor import (
     is_http_error_response,
 )
 from rhesis.backend.jobs.execution.evaluation import unscoreable
-from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-from rhesis.sdk.spec import ErrorKind
-from tests.backend.fixtures.outputs import failed, reply
+from tests.backend.fixtures.outputs import reply
 
 
 class TestIsHttpErrorResponse:
@@ -112,24 +109,14 @@ class TestHttpErrorsAreNotJudged:
             "error": True,
             "error_type": "http_error",
             "status_code": 405,
-            "message": "Method Not Allowed",
             "output": "Method Not Allowed",
         }
-
         assert unscoreable("test-1", reply(http_error)) is True
-        assert determine_status_from_metrics({}) == TestResultStatus.ERROR.value
-
-    def test_a_plain_reply_is_scoreable(self):
-        assert unscoreable("test-1", reply("hello")) is False
 
     def test_a_reply_shaped_like_an_error_is_scoreable(self):
-        """An endpoint's own response may carry ``status``/``error``; only the invoker's
-        ``error_type`` marks a failed call."""
+        """Only the invoker's ``error_type`` marks a failed call."""
         answer = {"status": "error", "error": "unsupported language", "output": "Sorry"}
         assert unscoreable("test-1", reply(answer)) is False
-
-    def test_a_stored_error_is_unscoreable(self):
-        assert unscoreable("test-1", failed("Judging failed", ErrorKind.JUDGING)) is True
 
 
 def _make_backend_endpoint_target(invoke) -> BackendEndpointTarget:

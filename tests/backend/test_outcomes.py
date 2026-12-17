@@ -77,7 +77,7 @@ class TestClassifyMetrics:
         appears to say can be trusted.
         """
         metrics = {"Accuracy": {"is_successful": True}}
-        assert classify_metrics(metrics, endpoint_error=True) == (Execution.ERROR, None)
+        assert classify_metrics(metrics, run_error=True) == (Execution.ERROR, None)
 
     def test_no_metrics_is_error(self):
         assert classify_metrics({}) == (Execution.ERROR, None)
@@ -90,7 +90,7 @@ class TestClassifyMetrics:
         )
 
     def test_no_metrics_applied_never_masks_an_endpoint_error(self):
-        assert classify_metrics({}, endpoint_error=True, no_metrics_applied=True) == (
+        assert classify_metrics({}, run_error=True, no_metrics_applied=True) == (
             Execution.ERROR,
             None,
         )
@@ -154,7 +154,7 @@ class TestClassifyMetrics:
         raising -- the classifier and the projection must never disagree
         about which combinations are legal.
         """
-        for metrics, endpoint_error in [
+        for metrics, run_error in [
             ({"a": {"is_successful": True}}, False),
             ({"a": {"is_successful": False}}, False),
             ({"a": {"is_successful": None}}, False),
@@ -163,7 +163,7 @@ class TestClassifyMetrics:
             (None, False),
             ({"a": {"is_successful": True}}, True),
         ]:
-            execution, verdict = classify_metrics(metrics, endpoint_error=endpoint_error)
+            execution, verdict = classify_metrics(metrics, run_error=run_error)
             outcome_of(execution, verdict)  # must not raise
 
 

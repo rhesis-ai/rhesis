@@ -275,7 +275,7 @@ def create_test_result_record(
 
     execution, verdict = classify_metrics(
         metrics_results,
-        endpoint_error=unscoreable,
+        run_error=unscoreable,
         no_metrics_applied=no_metrics_applied,
     )
     outcome = outcome_of(execution, verdict)

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.app.services.test_output import run_failure_output
+from rhesis.backend.app.services.test_output import error_output
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
 from rhesis.backend.jobs.execution.engine.context import (
     ExecutionContext,
@@ -28,6 +28,7 @@ from rhesis.backend.jobs.execution.shared import (
     trigger_results_collection,
     update_test_run_start,
 )
+from rhesis.sdk.spec import EndpointFailure, ErrorKind
 
 __all__ = ["run_plays", "plays_of", "ExecutionContext", "Play"]
 
@@ -81,14 +82,18 @@ def _persist_error_record(ctx: ExecutionContext, db, result: dict) -> None:
     # never saw the request.
     error_type = result.get("error_type")
     blames_target = bool(error_type) and error_type != INTERNAL_ERROR_TYPE
-    error_output = run_failure_output(
-        result.get("error", "Execution failed"),
-        error_type if blames_target else None,
-        result.get("status_code") if blames_target else None,
-    )
+    message = result.get("error", "Execution failed")
+    if blames_target:
+        failure = EndpointFailure(
+            message=message, error_type=error_type, status_code=result.get("status_code")
+        )
+        output = error_output(ErrorKind.ENDPOINT, message)
+        output.error.failure = failure
+    else:
+        output = error_output(ErrorKind.RUN, message)
     play = Play(test_id, result.get("repeat_index", 0))
     try:
-        persist_result(ctx, play, test, error_output, {}, [], db=db)
+        persist_result(ctx, play, test, output, {}, [], db=db)
     except Exception as e:
         logger.warning(f"Failed to persist error record for {test_id}: {e}")
 

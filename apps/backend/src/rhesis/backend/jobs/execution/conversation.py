@@ -42,16 +42,6 @@ GIVEN_TURNS_NEED_HISTORY = (
     "session: its request mapping has no {{ messages }}, so the history can't reach it."
 )
 
-# What Penelope's own status says about why she stopped.
-PENELOPE_STOPS = {
-    "success": StopReason.GOAL_ACHIEVED,
-    "failure": StopReason.GOAL_FAILED,
-    "max_turns": StopReason.MAX_TURNS,
-    "timeout": StopReason.TIMEOUT,
-    "error": StopReason.ERROR,
-}
-# Penelope's findings that say why she gave up; the rest summarise the run.
-STOP_FINDING_PREFIXES = ("Workflow validation blocked execution:", "Error:")
 PENELOPE_STOPPED_EARLY = "Penelope could not finish the conversation."
 
 
@@ -136,7 +126,7 @@ def signal_conversation_done(
 ) -> None:
     """Judge a finished conversation's trace metrics now, without the production debounce. A
     lone reply is no conversation."""
-    if not output.turns or output.single_reply or not (trace_id and project_id):
+    if not output.is_conversation or not (trace_id and project_id):
         return
     try:
         from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
@@ -174,31 +164,28 @@ class Conversation:
     # Files the endpoint sent back, stored as files on the result rather than in its output.
     output_files: List[Dict[str, Any]] = field(default_factory=list)
 
-    @property
-    def scoreable(self) -> bool:
-        """False when nothing the run produced can be judged: the result is an Error."""
-        return self.output.scoreable
-
 
 def failed(error: str) -> Conversation:
     """A test refused before anything was sent."""
     return Conversation(output=error_output(ErrorKind.NOT_RUN, error))
 
 
-def _ran(target: "BackendEndpointTarget", stop_reason: StopReason, **fields: Any) -> TestOutput:
-    """The turns ``target`` recorded, with the trace and session they're on."""
-    return TestOutput(
-        turns=list(target.turns),
+def _finished(
+    target: "BackendEndpointTarget",
+    stop_reason: StopReason,
+    turns: Optional[List[OutputTurn]] = None,
+    **fields: Any,
+) -> Conversation:
+    """The turns ``target`` recorded (or ``turns``), with the trace and session they're on."""
+    output = TestOutput(
+        turns=list(target.turns if turns is None else turns),
         stop_reason=stop_reason,
         trace_id=target.trace_id,
         conversation_id=target.conversation_id,
         version_info=target.reported_version_info,
         **fields,
     )
-
-
-def _finished(target: "BackendEndpointTarget", output: TestOutput, **more: Any) -> Conversation:
-    return Conversation(output=output, output_files=list(target.output_files), **more)
+    return Conversation(output=output, output_files=list(target.output_files))
 
 
 async def run_conversation(
@@ -243,10 +230,10 @@ async def run_conversation(
         result = await target.send_turn(message, turn_files)
         if is_endpoint_failure(result):
             error = endpoint_error(target.turns[-1], result)
-            return _finished(target, _ran(target, StopReason.ERROR, error=error))
+            return _finished(target, StopReason.ERROR, error=error)
 
     if spec.simulation is None:
-        return _finished(target, _ran(target, StopReason.SCRIPT_ENDED))
+        return _finished(target, StopReason.SCRIPT_ENDED)
 
     conversation = await _simulate(spec, target, unlisted, penelope_agent, resolution.contract)
     return replace(conversation, contract=resolution)
@@ -264,6 +251,8 @@ def _simulation_error(
         message = f"Endpoint returned {label}: {failure.message}"
         return RunError(kind=ErrorKind.ENDPOINT, message=message, turn_index=first.index)
     if stop == StopReason.ERROR:
+        from rhesis.penelope.context import STOP_FINDING_PREFIXES
+
         reason = next(
             (f for f in findings if f.startswith(STOP_FINDING_PREFIXES)), PENELOPE_STOPPED_EARLY
         )
@@ -314,15 +303,28 @@ async def _simulate(
     )
     findings = [str(f) for f in result.findings or []]
     turns = _with_reasoning(target.turns, result.conversation_summary or [])
-    stop = PENELOPE_STOPS.get(getattr(result.status, "value", result.status), StopReason.ERROR)
+    stop = _stop_reason(result.status)
     error = _simulation_error(turns, len(written), stop, findings)
-    output = TestOutput(
-        turns=turns,
-        stop_reason=StopReason.ERROR if error else stop,
+    return _finished(
+        target,
+        StopReason.ERROR if error else stop,
+        turns,
         error=error,
-        trace_id=target.trace_id,
-        conversation_id=target.conversation_id,
-        version_info=target.reported_version_info,
         simulation=SimulationSummary(findings=findings, model=result.model_info),
     )
-    return _finished(target, output)
+
+
+def _stop_reason(status: Any) -> StopReason:
+    """Why Penelope stopped, from her own status."""
+    from rhesis.penelope.context import ExecutionStatus
+
+    stops = {
+        ExecutionStatus.SUCCESS: StopReason.GOAL_ACHIEVED,
+        ExecutionStatus.FAILURE: StopReason.GOAL_FAILED,
+        ExecutionStatus.MAX_TURNS: StopReason.MAX_TURNS,
+        ExecutionStatus.TIMEOUT: StopReason.TIMEOUT,
+    }
+    try:
+        return stops.get(ExecutionStatus(status), StopReason.ERROR)
+    except ValueError:
+        return StopReason.ERROR

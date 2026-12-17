@@ -44,7 +44,6 @@ from rhesis.backend.jobs.execution.evaluation import (
     endpoint_sdk_version,
     evaluator_for,
     judge_test,
-    unscoreable,
 )
 from rhesis.backend.jobs.execution.executors.data import get_test, load_test_files
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
@@ -187,8 +186,6 @@ async def _judge(
 ) -> Dict[str, Any]:
     """The test's metrics judged on its trace, by the step a run's play uses."""
     output = conversation.output
-    if unscoreable(str(test.id), output):
-        return {}
     metrics = MetricScopes(db, organization_id, user_id).configs(test)
     evaluator = (
         evaluator_for(db, endpoint, organization_id, user_id, evaluation_model) if metrics else None

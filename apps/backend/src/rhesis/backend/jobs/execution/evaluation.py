@@ -19,10 +19,6 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import (
     with_turn_texts,
 )
 from rhesis.backend.app.utils.garak_nul_escape import decode_notes
-from rhesis.backend.app.utils.response_extractor import (
-    extract_response_with_fallback,
-    normalize_context_to_list,
-)
 from rhesis.backend.metrics.applicability import stated_expectations, without_turn_stamps
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
@@ -78,7 +74,7 @@ def conversation_trace(
     trace id) is the trace built from the turns, and then it has no timing; its turns are
     stamped in order.
     """
-    loader = evaluation_trace_loader(output, organization_id, project_id, user_id, unsaved_spans)
+    loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
     stored = None
     if loader is not None:
         try:
@@ -97,21 +93,17 @@ def conversation_trace(
     return built
 
 
-def response_trace(
-    prompt_content: str,
-    result: Any,
-    context: List[str],
-    trace_loader: Optional[TraceLoader] = None,
-) -> ResponseTrace:
-    """The trace of one endpoint response, from its mapped output, tool calls and metadata."""
-    mapped = result if isinstance(result, dict) else {}
-    return ResponseTrace(
-        input=prompt_content,
-        output=extract_response_with_fallback(result),
-        context=context,
-        tool_calls=mapped.get("tool_calls"),
-        metadata=mapped.get("metadata"),
-        loader=trace_loader,
+def _loader(
+    output: TestOutput,
+    organization_id: Optional[str],
+    project_id: Optional[str],
+    user_id: Optional[str],
+    unsaved_spans: Sequence[Any],
+) -> Optional[TraceLoader]:
+    """Reads the output's trace, in its own project when it names one."""
+    project_id = output.trace_project_id or project_id
+    return evaluation_trace_loader(
+        output.trace_id, organization_id, project_id, user_id, unsaved_spans
     )
 
 
@@ -120,7 +112,7 @@ def turn_trace(turn: OutputTurn, trace_loader: Optional[TraceLoader] = None) -> 
     return ResponseTrace(
         input=turn.input,
         output=turn.reply or "",
-        context=normalize_context_to_list(turn.context) if turn.context else [],
+        context=turn.context or [],
         tool_calls=turn.tool_calls,
         metadata=turn.metadata,
         loader=trace_loader,
@@ -255,9 +247,7 @@ def test_trace(
     read here, with each turn's full texts. A lone reply is a conversation of one turn, whose
     stored spans are read only if a metric asks for the trace."""
     if output.single_reply:
-        loader = evaluation_trace_loader(
-            output, organization_id, project_id, user_id, unsaved_spans
-        )
+        loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
         return turn_trace(output.turns[0], loader)
     return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
 

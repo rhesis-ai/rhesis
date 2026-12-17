@@ -89,7 +89,7 @@ class TestConverse:
 
         assert conversation.output.single_reply
         assert conversation.output.last_reply == "hello world"
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
         assert service.invoke_endpoint.await_args.kwargs["input_data"]["input"] == "What is 2+2?"
 
     async def test_the_tests_parameters_are_sent(self):
@@ -118,7 +118,7 @@ class TestConverse:
         assert service.invoke_endpoint.await_count == 1
         # A transient failure comes back as the result: there are no recovery rounds here.
         assert conversation.output.endpoint_failure().status_code == 503
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
 
     async def test_runs_penelope_and_records_why_she_stopped(self):
         agent_class, agent = _penelope("success")
@@ -129,7 +129,7 @@ class TestConverse:
         ):
             conversation = await _converse(_simulated(), model=MagicMock())
 
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
         assert conversation.output.stop_reason == StopReason.GOAL_ACHIEVED
         kwargs = agent.a_execute_test.await_args.kwargs
         assert (kwargs["goal"], kwargs["max_turns"], kwargs["history"]) == ("Greet the user", 3, [])
@@ -147,7 +147,7 @@ class TestConverse:
         resolve.assert_not_called()
         service.invoke_endpoint.assert_not_awaited()
         assert conversation.output.error.message == NO_EXECUTION_MODEL_ERROR
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
 
     async def test_a_test_that_does_not_simulate_builds_no_penelope(self):
         with _endpoint_answers(), patch("rhesis.penelope.PenelopeAgent") as agent_class:
@@ -170,7 +170,7 @@ class TestConverse:
 
         agent.a_execute_test.assert_not_awaited()
         service.invoke_endpoint.assert_not_awaited()
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         # The run's own evaluation model interprets, and the result says why it couldn't.
         assert resolve.call_args.args[3] is evaluation_model
         assert "too ambiguous" in conversation.output.error.message

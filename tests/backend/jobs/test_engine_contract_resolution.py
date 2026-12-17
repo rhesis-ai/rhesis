@@ -229,7 +229,7 @@ class TestConverseContractThreading:
             result = (await converse(ctx, Play(str(test.id)), test)).conversation
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
-        assert result.scoreable is True
+        assert result.output.scoreable is True
         # Her goal verdict only decided when to stop.
         assert result.output.stop_reason == StopReason.GOAL_ACHIEVED
         # Evaluation reads this one: the prefetched test never sees it.
@@ -259,7 +259,7 @@ class TestConverseContractThreading:
 
         agent.a_execute_test.assert_not_called()
         target.send_turn.assert_not_called()
-        assert result.scoreable is False
+        assert result.output.scoreable is False
         assert result.output.stop_reason == StopReason.ERROR
         assert "too ambiguous" in result.output.error.message
 

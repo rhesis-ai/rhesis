@@ -196,7 +196,7 @@ def test_a_trace_built_from_the_response_says_so():
     assert root.attributes["rhesis.trace.source"] == "response"
 
 
-def test_a_trace_read_from_another_project_is_looked_up_there():
+def test_the_loader_reads_the_project_it_is_given():
     other = "33333333-3333-3333-3333-333333333333"
     seen = {}
 
@@ -204,7 +204,7 @@ def test_a_trace_read_from_another_project_is_looked_up_there():
         seen["project"] = project_id
 
     with patch.object(evaluation_trace, "load_evaluation_trace", fake_load):
-        evaluation_trace_loader({"trace_id": TRACE_ID, "trace_project_id": other}, ORG, PROJECT)()
+        evaluation_trace_loader(TRACE_ID, ORG, other)()
 
     assert seen["project"] == other
 
@@ -216,8 +216,8 @@ def test_nothing_stored_and_nothing_unsaved_is_none():
 
 
 def test_a_result_without_a_trace_id_has_no_loader():
-    assert evaluation_trace_loader({"output": "Hi"}, ORG, PROJECT) is None
-    assert evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, None) is None
+    assert evaluation_trace_loader(None, ORG, PROJECT) is None
+    assert evaluation_trace_loader(TRACE_ID, ORG, None) is None
 
 
 def test_with_nothing_stored_the_trace_is_built_from_the_response():
@@ -258,7 +258,7 @@ def test_the_live_answer_replaces_the_stored_copy_which_is_cut_short():
             trace=ResponseTrace(
                 input="Explain",
                 output="Long answer, in full.",
-                loader=evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, PROJECT),
+                loader=evaluation_trace_loader(TRACE_ID, ORG, PROJECT),
             )
         )
         trace = inputs.load_trace()
@@ -315,7 +315,7 @@ def test_a_response_from_a_stored_conversation_keeps_only_its_own_turn():
         trace = ResponseTrace(
             input="Hi",
             output="Hello",
-            loader=evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, PROJECT),
+            loader=evaluation_trace_loader(TRACE_ID, ORG, PROJECT),
         ).load()
 
     assert [root.span_id for root in trace.root_spans] == ["a" * 16]

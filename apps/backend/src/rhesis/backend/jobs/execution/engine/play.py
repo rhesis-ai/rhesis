@@ -17,7 +17,6 @@ from rhesis.backend.app.services.dev_run.effects import (
 )
 from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 from rhesis.backend.app.services.run_config import run_config_of, run_parameters
-from rhesis.backend.app.services.test_output import failure_summary
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.jobs.execution.conversation import (
     ContractResolution,
@@ -293,9 +292,9 @@ async def _play(ctx: ExecutionContext, play: Play, test: Test) -> Dict[str, Any]
 
     report_phase(ctx, play, TestPhase.EVALUATING)
     output = run.conversation.output
-    endpoint_failure = failure_summary(output)
+    endpoint_failure = output.endpoint_failure()
     if endpoint_failure and ctx.on_emit:
-        ctx.on_emit(f"  {endpoint_failure['summary']}, skipping metrics")
+        ctx.on_emit(f"  {output.error.message}, skipping metrics")
     metrics = await judge(ctx, play, test, run)
     elapsed = (time.monotonic() - started) * 1000
     try:
@@ -314,8 +313,8 @@ async def _play(ctx: ExecutionContext, play: Play, test: Test) -> Dict[str, Any]
             play,
             "endpoint_error",
             elapsed,
-            error=endpoint_failure["message"],
-            status_code=endpoint_failure.get("status_code"),
+            error=endpoint_failure.message,
+            status_code=endpoint_failure.status_code,
             metrics=metrics,
         )
     return outcome(play, "succeeded", elapsed, metrics=metrics)

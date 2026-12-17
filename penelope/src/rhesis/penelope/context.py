@@ -122,6 +122,12 @@ class ExecutionStatus(str, Enum):
     MAX_TURNS = "max_turns"
 
 
+#: The findings that say why a run stopped before the conversation finished.
+ERROR_FINDING_PREFIX = "Error:"
+BLOCKED_FINDING_PREFIX = "Workflow validation blocked execution:"
+STOP_FINDING_PREFIXES = (BLOCKED_FINDING_PREFIX, ERROR_FINDING_PREFIX)
+
+
 class ToolExecution(BaseModel):
     """
     Represents a single tool execution within a turn.

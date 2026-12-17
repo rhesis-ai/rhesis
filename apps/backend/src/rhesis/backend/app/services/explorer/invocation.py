@@ -111,8 +111,9 @@ class EndpointInvoker:
                 # from endpoint" as a test's output and ran LLM judges over it.
                 if is_endpoint_failure(processed):
                     return "", _failure_message(processed), None
+                trace_id = raw.get("trace_id") if isinstance(raw, dict) else None
                 loader = evaluation_trace_loader(
-                    raw, self._organization_id, self._project_id, self._user_id
+                    trace_id, self._organization_id, self._project_id, self._user_id
                 )
                 return (processed.get("output") or "").strip() or NO_OUTPUT, None, loader
             except Exception as e:  # noqa: BLE001

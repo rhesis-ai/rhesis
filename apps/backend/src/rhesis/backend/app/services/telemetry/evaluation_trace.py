@@ -31,7 +31,7 @@ from rhesis.sdk.entities.trace import (
     Trace,
     turn_stamp,
 )
-from rhesis.sdk.spec import OutputTurn, TestOutput
+from rhesis.sdk.spec import OutputTurn
 from rhesis.sdk.telemetry.reported_spans import (
     UNSTORED_ATTRIBUTE,
     reported_attributes,
@@ -302,23 +302,14 @@ def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
 
 
 def evaluation_trace_loader(
-    result: Any,
+    trace_id: Optional[str],
     organization_id: Optional[str],
     project_id: Optional[str],
     user_id: Optional[str] = None,
     unsaved_spans: Sequence[OTELSpan] = (),
 ):
-    """A loader for ``MetricEvaluator`` that reads the trace an endpoint response or a test
-    output points at, or None when it carries no trace id (tracing off, or an old SDK).
-
-    A result read from an existing trace names that trace's project, which wins over the
-    endpoint's.
-    """
-    if isinstance(result, TestOutput):
-        result = {"trace_id": result.trace_id, "trace_project_id": result.trace_project_id}
-    trace_id = result.get("trace_id") if isinstance(result, dict) else None
-    if trace_id:
-        project_id = result.get("trace_project_id") or project_id
+    """A loader for ``MetricEvaluator`` that reads ``trace_id``, or None without one (tracing
+    off, or an old SDK). ``project_id`` is the trace's own project."""
     if not (trace_id and organization_id and project_id):
         return None
     return lambda: load_evaluation_trace(

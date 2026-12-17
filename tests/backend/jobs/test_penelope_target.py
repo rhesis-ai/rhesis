@@ -53,6 +53,18 @@ class TestBackendEndpointTargetResponseMetadata:
 
         assert target.trace_id == "a" * 32
 
+    def test_a_file_dict_with_any_id_is_recorded(self, target):
+        """Penelope passes on file dicts whose id need not be a stored file's."""
+        mock_service = AsyncMock()
+        mock_service.invoke_endpoint.return_value = {"output": "Seen."}
+        files = [{"id": "upload-1", "filename": "a.png", "content_type": "image/png"}]
+        with patch.object(target, "endpoint_service", mock_service):
+            result = target.send_message("Look", files=files)
+
+        assert result.success is True
+        sent = target.turns[0].files[0]
+        assert (sent.id, sent.filename) == (None, "a.png")
+
     def test_tool_calls_propagated(self, target):
         """tool_calls from response_data appear in response_metadata."""
         tool_calls = [{"name": "search", "arguments": {"q": "test"}, "result": "ok"}]

@@ -106,9 +106,7 @@ class TestFailuresWithoutAnHttpStatus:
 
     def test_failure_forces_error_never_a_verdict(self):
         """The whole point: an unscoreable call must not become Pass."""
-        execution, verdict = classify_metrics(
-            {"Accuracy": {"is_successful": True}}, endpoint_error=True
-        )
+        execution, verdict = classify_metrics({"Accuracy": {"is_successful": True}}, run_error=True)
 
         assert execution == Execution.ERROR
         assert verdict is None

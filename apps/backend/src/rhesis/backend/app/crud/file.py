@@ -66,7 +66,7 @@ def link_file_to_entity(
 ) -> Optional[models.File]:
     """Update a File row to link it to a new entity (e.g. a Trace after span storage).
 
-    Pure metadata update — no bytes, no storage writes. ``commit`` False only flushes,
+    Pure metadata update, with no bytes and no storage writes. ``commit`` False only flushes,
     leaving the commit to the caller's transaction.
     Returns the updated File, or None if not found.
     """

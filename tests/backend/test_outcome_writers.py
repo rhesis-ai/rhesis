@@ -71,6 +71,12 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
     }
 
 
+def _stopped_early():
+    """Penelope ended the conversation on an error after one turn."""
+    stopped = RunError(kind=ErrorKind.SIMULATION, message="Workflow validation blocked it.")
+    return conversation([("Hi", "Hello")], StopReason.ERROR, error=stopped)
+
+
 @pytest.mark.unit
 class TestCreateTestResultRecordOutcome:
     """jobs/execution/executors/results.py -- the main production writer."""
@@ -187,38 +193,26 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(outcome_writer_setup, {})
         assert (row.execution, row.verdict) == ("ok", "inconclusive")
 
-    def test_endpoint_failure_stays_error_even_with_no_metric_planned(self, outcome_writer_setup):
+    @pytest.mark.parametrize(
+        "output",
+        [
+            reply({"error": "boom", "error_type": "sdk_timeout"}),
+            reply({"output": "Internal error", "status_code": 500, "error": True}),
+            # An unusable contract: not an endpoint failure, but the conversation never ran.
+            failed("could not be interpreted"),
+            # #3014: the goal metric scored the partial transcript as a pass.
+            _stopped_early(),
+        ],
+        ids=["endpoint-failure", "http-error", "not-run", "penelope-stopped-early"],
+    )
+    def test_an_error_output_is_error_whatever_the_metrics_say(self, outcome_writer_setup, output):
+        # Even with no metric planned, and with stale passing metrics dropped, not ignored.
         self._set_plan(outcome_writer_setup, applies={})
         row = self._create(
-            outcome_writer_setup,
-            {},
-            output=reply({"error": "boom", "error_type": "sdk_timeout"}),
+            outcome_writer_setup, {"Accuracy": {"is_successful": True}}, output=output
         )
         assert (row.execution, row.verdict) == ("error", None)
-
-    def test_pipeline_error_output_stays_error_even_with_no_metric_planned(
-        self, outcome_writer_setup
-    ):
-        # An unusable multi-turn contract: no error_type, so not an endpoint
-        # failure, but the conversation never ran.
-        self._set_plan(outcome_writer_setup, applies={})
-        row = self._create(
-            outcome_writer_setup,
-            {},
-            output=failed("could not be interpreted"),
-        )
-        assert (row.execution, row.verdict) == ("error", None)
-
-    def test_conversation_penelope_stopped_early_is_error_despite_passing_metrics(
-        self, outcome_writer_setup
-    ):
-        # #3014: the goal metric scored the partial transcript as a pass.
-        row = self._create(
-            outcome_writer_setup,
-            {"Goal Achievement": {"is_successful": True}},
-            output=_stopped_early(),
-        )
-        assert (row.execution, row.verdict) == ("error", None)
+        assert row.status.name == "Error"
         assert _stored(outcome_writer_setup["db"], row) == {}
 
     def test_single_turn_output_with_its_own_status_field_is_still_scored(
@@ -231,21 +225,6 @@ class TestCreateTestResultRecordOutcome:
             output=reply({"output": "hi", "status": "error"}),
         )
         assert (row.execution, row.verdict) == ("ok", "pass")
-
-    def test_http_error_beats_present_metrics(self, outcome_writer_setup):
-        """The HTTP-error branch is the whole reason this writer's copy of
-        the rule was more careful than the other six -- a stale metrics
-        dict must never paper over an endpoint that never answered.
-        """
-        row = self._create(
-            outcome_writer_setup,
-            {"Accuracy": {"is_successful": True}},
-            output=reply({"output": "Internal error", "status_code": 500, "error": True}),
-        )
-        assert (row.execution, row.verdict) == ("error", None)
-        assert row.status.name == "Error"
-        # The stale metrics were dropped, not merely ignored for status.
-        assert _stored(outcome_writer_setup["db"], row) == {}
 
     def test_inconclusive_metric_gets_its_own_status(self, outcome_writer_setup):
         """Previously collapsed to Fail via the old `.get('is_successful',
@@ -381,12 +360,6 @@ class TestTestResultRouterOutcome:
         outcome_writer_setup["db"].commit()
         outcome_writer_setup["db"].refresh(updated)
         assert (updated.execution, updated.verdict) == ("error", None)
-
-
-def _stopped_early():
-    """Penelope ended the conversation on an error after one turn."""
-    stopped = RunError(kind=ErrorKind.SIMULATION, message="Workflow validation blocked it.")
-    return conversation([("Hi", "Hello")], StopReason.ERROR, error=stopped)
 
 
 def _stored(db, row):

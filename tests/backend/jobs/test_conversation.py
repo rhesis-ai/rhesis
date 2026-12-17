@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from rhesis.backend.app.services.test_output import given_turn, turn_of
+from rhesis.backend.app.services.test_output import turn_of
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.utils.garak_nul_escape import NUL_ESCAPED_KEY
 from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
@@ -22,6 +22,7 @@ from rhesis.penelope import HistoryTurn
 from rhesis.sdk.spec import (
     ErrorKind,
     Expect,
+    OutputTurn,
     Simulation,
     StopReason,
     TestSpec,
@@ -71,7 +72,10 @@ class FakeTarget:
     def write_given(self, message: str, reply: str) -> None:
         self.given.append((message, reply))
         self.conversation_id = self.conversation_id or "conv-1"
-        self.turns.append(given_turn(len(self.turns), message, reply))
+        index = len(self.turns)
+        self.turns.append(
+            OutputTurn(index=index, source=TurnSource.GIVEN, input=message, reply=reply)
+        )
 
 
 async def _usable() -> ContractResolution:
@@ -120,7 +124,7 @@ class TestScript:
         assert output.stop_reason == StopReason.SCRIPT_ENDED
         assert (output.turns[0].input, output.turns[0].reply) == ("Capital?", "Paris")
         assert output.turns[0].context == ["doc"]
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
         assert [m for m, _, _ in target.sent] == ["Capital?"]
 
     async def test_three_turns_go_in_order_on_one_conversation(self):
@@ -173,7 +177,8 @@ class TestScript:
 
         assert target.given == [("a\x00b", "ok")]
         assert [m for m, _, _ in target.sent] == ["c\x00d"]
-        assert [t.input for t in conversation.output.turns] == ["a\x00b", "c\x00d"]
+        # JSONB can't hold NUL, so the stored turn keeps its escape.
+        assert conversation.output.turns[1].input == "c\\0d"
 
     async def test_unflagged_input_is_sent_as_stored(self):
         target = FakeTarget()
@@ -206,7 +211,7 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], None, _usable)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert [m for m, _, _ in target.sent] == ["a", "b"]
         # The turns up to the failed one, on their trace.
         output = conversation.output
@@ -225,7 +230,7 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], None, _usable)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         output = conversation.output
         assert [t.input for t in output.turns] == ["a"]
         assert output.endpoint_failure().error_type == "sdk_timeout"
@@ -251,7 +256,7 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], MagicMock(), _usable)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert conversation.output.error.kind == ErrorKind.NOT_RUN
         assert "breaks a rule" in conversation.output.error.message
         assert target.sent == []
@@ -282,7 +287,7 @@ class TestGivenTurns:
         assert [t.reply for t in turns] == ["Sure, what is it?", "Done.", "reply 1"]
         assert [t.source for t in turns] == [TurnSource.GIVEN, TurnSource.GIVEN, TurnSource.SCRIPT]
         assert not conversation.output.single_reply
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
 
     async def test_stateful_target_fails_without_sending(self):
         target = FakeTarget(takes_history=False)
@@ -291,7 +296,7 @@ class TestGivenTurns:
             _test(TestSpec(turns=GIVEN)), target, [], None, _usable
         )
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert conversation.output.error.message == GIVEN_TURNS_NEED_HISTORY
         assert target.sent == []
         assert target.given == []
@@ -339,8 +344,18 @@ class TestSimulation:
         assert output.simulation.findings == ["Offered a refund."]
         assert output.simulation.model == {"name": "judge"}
         assert output.trace_id == "t" * 32
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
         assert conversation.contract == ContractResolution(contract, True)
+
+    async def test_a_simulation_that_sent_nothing_stays_a_conversation(self):
+        target = FakeTarget(responses=[{"output": "Sorry to hear that."}])
+        agent = _penelope([], status="failure")
+
+        conversation = await run_conversation(_test(SIMULATED), target, [], agent, _usable)
+
+        output = conversation.output
+        assert len(output.turns) == 1 and output.stop_reason == StopReason.GOAL_FAILED
+        assert output.is_conversation and not output.single_reply
 
     async def test_penelope_stopping_early_is_an_error(self):
         agent = _penelope(["Refund?"], status="error", findings=["Error: loop guard"])
@@ -379,7 +394,7 @@ class TestSimulation:
 
         conversation = await run_conversation(_test(SIMULATED), target, [], agent, _usable)
 
-        assert conversation.scoreable is True
+        assert conversation.output.scoreable is True
         assert conversation.output.stop_reason == StopReason.MAX_TURNS
         assert conversation.output.turns[2].error.status_code == 502
 
@@ -389,7 +404,7 @@ class TestSimulation:
 
         conversation = await run_conversation(_test(SIMULATED), target, [], None, resolve)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert conversation.output.error.message == NO_EXECUTION_MODEL_ERROR
         resolve.assert_not_awaited()
         assert target.sent == []
@@ -403,7 +418,7 @@ class TestSimulation:
 
         conversation = await run_conversation(_test(SIMULATED), target, [], agent, resolve)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert "too ambiguous" in conversation.output.error.message
         assert target.sent == []
         agent.a_execute_test.assert_not_awaited()

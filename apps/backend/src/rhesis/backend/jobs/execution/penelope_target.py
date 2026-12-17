@@ -20,7 +20,7 @@ from rhesis.backend.app.services.invokers.tracing import (
     persist_deferred_trace,
     pop_deferred_trace,
 )
-from rhesis.backend.app.services.test_output import given_turn, turn_of
+from rhesis.backend.app.services.test_output import storable, turn_of
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import as_response_dict, is_endpoint_failure
 from rhesis.backend.jobs.execution.engine.limits import (
@@ -263,7 +263,22 @@ class BackendEndpointTarget(Target):
         self.output_files.extend(returned)
         return turn
 
-    def _record_failure(self, index: int, message: str, error: str) -> None:
+    def _record_response(
+        self,
+        index: int,
+        source: TurnSource,
+        message: str,
+        response: Any,
+        files: Optional[List[Any]],
+    ) -> Dict[str, Any]:
+        """Track the turn's trace and record it; the processed response."""
+        span_id = self._track(response)
+        result = process_endpoint_result(as_response_dict(response))
+        self._record(index, source, message, result, files, span_id)
+        return result
+
+    def _record_failure(self, index: int, message: str, error: str) -> TargetResponse:
+        """Record a simulated turn whose call raised; what Penelope is told."""
         self.turns.append(
             OutputTurn(
                 index=index,
@@ -272,6 +287,7 @@ class BackendEndpointTarget(Target):
                 error=EndpointFailure(message=error),
             )
         )
+        return TargetResponse(success=False, content="", error=error)
 
     # ------------------------------------------------------------------
     # Written turns
@@ -290,10 +306,8 @@ class BackendEndpointTarget(Target):
             if e.error_response is None or (e.transient and self._raise_transient):
                 raise
             response = e.error_response
-        span_id = self._track(response)
-        result = process_endpoint_result(as_response_dict(response))
+        result = self._record_response(index, TurnSource.SCRIPT, message, response, files)
         self._extract_response_metadata(result)
-        self._record(index, TurnSource.SCRIPT, message, result, files, span_id)
         return result
 
     def write_given(self, message: str, reply: str) -> None:
@@ -322,7 +336,15 @@ class BackendEndpointTarget(Target):
         )
         self.turn_index += 1
         span_id = trace.otel_span.span_id if trace is not None else None
-        self.turns.append(given_turn(index, message, reply, span_id))
+        self.turns.append(
+            OutputTurn(
+                index=index,
+                source=TurnSource.GIVEN,
+                input=storable(message),
+                reply=reply,
+                span_id=span_id,
+            )
+        )
         if trace is not None:
             self._keep(trace)
 
@@ -357,37 +379,22 @@ class BackendEndpointTarget(Target):
                 message, conversation_id, files, TurnSource.SIMULATED
             )
         except EndpointInvocationError as e:
-            if e.error_response is not None:
-                span_id = self._track(e.error_response)
-                failed = process_endpoint_result(as_response_dict(e.error_response))
-                self._record(index, TurnSource.SIMULATED, message, failed, files, span_id)
-            else:
+            if e.error_response is None:
                 self._record_failure(index, message, str(e))
+            else:
+                self._record_response(index, TurnSource.SIMULATED, message, e.error_response, files)
             return self._target_response_from_invocation_error(e)
         except ValueError as e:
             logger.warning(f"BackendEndpointTarget validation error: {e}")
-            self._record_failure(index, message, f"Invalid request: {e}")
-            return TargetResponse(success=False, content="", error=f"Invalid request: {str(e)}")
+            return self._record_failure(index, message, f"Invalid request: {e}")
         except Exception as e:
             logger.error(f"BackendEndpointTarget unexpected error: {e}", exc_info=True)
-            self._record_failure(index, message, f"Unexpected error: {e}")
-            return TargetResponse(success=False, content="", error=f"Unexpected error: {str(e)}")
+            return self._record_failure(index, message, f"Unexpected error: {e}")
 
         if response_data is None:
-            self._record_failure(index, message, "Endpoint invocation returned None")
-            return TargetResponse(
-                success=False, content="", error="Endpoint invocation returned None"
-            )
+            return self._record_failure(index, message, "Endpoint invocation returned None")
 
-        span_id = self._track(response_data)
-        self._record(
-            index,
-            TurnSource.SIMULATED,
-            message,
-            process_endpoint_result(as_response_dict(response_data)),
-            files,
-            span_id,
-        )
+        self._record_response(index, TurnSource.SIMULATED, message, response_data, files)
         # An error-shaped dict must not be treated as a successful answer.
         failed = self._failed_target_response_from_result(response_data)
         if failed is not None:
