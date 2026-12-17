@@ -5999,7 +5999,7 @@ requires-dist = [
     { name = "disposable-email-domains", specifier = ">=0.0.237" },
     { name = "email-validator", specifier = ">=2.0.0" },
     { name = "faker" },
-    { name = "fastapi", specifier = "<0.137" },
+    { name = "fastapi", specifier = ">=0.121,<0.137" },
     { name = "fastxlsx", specifier = ">=0.2.0" },
     { name = "garak", marker = "extra == 'all'", specifier = ">=0.14.0" },
     { name = "gcsfs", marker = "extra == 'all'", specifier = ">=2025.9.0" },

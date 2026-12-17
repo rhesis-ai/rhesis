@@ -37,7 +37,7 @@ dependencies = [
     # require_permission; the new tree breaks that enforcement. 0.136.x still
     # satisfies the starlette>=1.3.1 security bump (fastapi only needs
     # starlette>=0.46.0), so pin below 0.137 until the backstop is ported.
-    "fastapi<0.137",
+    "fastapi>=0.121,<0.137",
     "uvicorn",
     "gunicorn>=21.2.0",
     "python-multipart>=0.0.31",

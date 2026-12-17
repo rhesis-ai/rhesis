@@ -275,18 +275,46 @@ def get_project_context(
         raise
 
 
-def get_db_session():
+def _commits_before_response(session_dependency: Callable) -> Callable:
+    """Build a step that commits ``session_dependency``'s session before the response is sent.
+
+    FastAPI runs a default-scope ``yield`` dependency's exit code after the response is sent, so a
+    client acting on a 200 straight away could still read the old state. Depended on
+    with ``scope="function"``, this step exits once the handler and serialization are
+    done. The session itself stays request-scoped and open until after the response,
+    because streamed bodies and background tasks keep using it.
+    """
+
+    # Sync on purpose: FastAPI runs a sync dependency's exit on its own thread limiter, so
+    # a commit holding a pooled connection never waits behind a saturated threadpool.
+    def commit(db: Session = Depends(session_dependency)):
+        yield db
+        if db.in_transaction():
+            db.commit()
+
+    return commit
+
+
+def _request_db_session():
+    with get_db() as db:
+        yield db
+
+
+_commit_db_session = _commits_before_response(_request_db_session)
+
+
+async def get_db_session(
+    db: Session = Depends(_commit_db_session, scope="function"),
+) -> Session:
     """
     FastAPI dependency that provides a database session directly.
 
-    This is for routes that need a Session object directly rather than a context manager.
-    It properly handles the context manager from get_db() and yields the actual Session.
+    Writes are committed before the response is sent; see ``_commits_before_response``.
 
     Returns:
         Session: The database session
     """
-    with get_db() as db:
-        yield db
+    return db
 
 
 async def bind_usage_attribution(tenant_context: tuple = Depends(get_tenant_context)):
@@ -316,11 +344,23 @@ async def bind_usage_attribution(tenant_context: tuple = Depends(get_tenant_cont
         reset_usage_org(token)
 
 
-def get_tenant_db_session(
+def _request_tenant_db_session(
     tenant_context: tuple = Depends(get_tenant_context),
     project_id: Optional[str] = Depends(get_project_context),
-    _usage_attribution: None = Depends(bind_usage_attribution),
 ):
+    organization_id, user_id = tenant_context
+
+    with get_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
+        yield db
+
+
+_commit_tenant_db_session = _commits_before_response(_request_tenant_db_session)
+
+
+async def get_tenant_db_session(
+    _usage_attribution: None = Depends(bind_usage_attribution),
+    db: Session = Depends(_commit_tenant_db_session, scope="function"),
+) -> Session:
     """
     FastAPI dependency that provides a database session with automatic session variables.
 
@@ -332,13 +372,12 @@ def get_tenant_db_session(
     Also pulls in ``bind_usage_attribution`` so LLM calls made anywhere under
     this request accrue their tokens to the right organization.
 
+    Writes are committed before the response is sent; see ``_commits_before_response``.
+
     Returns:
         Session: The database session with full tenant context set
     """
-    organization_id, user_id = tenant_context
-
-    with get_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
-        yield db
+    return db
 
 
 def get_current_organization(
@@ -482,7 +521,7 @@ def get_off_loop_tenant_session(
     fails on a plain ``Session`` in a coroutine handler and cannot check the promise
     itself, so code review does.
 
-    The object is the very session ``get_tenant_db_session`` yields, so FastAPI's
+    The object is the very session ``get_tenant_db_session`` returns, so FastAPI's
     per-request dedup and the test suite's dependency overrides still apply.
     Deliberately ``def``: FastAPI then resolves it in the threadpool, which is also
     what tells the guard test the Session below it never reaches the loop.
