@@ -19,6 +19,7 @@ from rhesis.backend.app.services.annotation_override.test_result import (
     apply_override,
     recalculate_overall_status,
 )
+from tests.backend.fixtures.outputs import conversation, failed
 
 _MODULE = "rhesis.backend.app.services.annotation_override.test_result"
 
@@ -91,7 +92,7 @@ class TestApplyMetricOverride:
 
 
 class TestHasEvaluableContent:
-    def test_no_metrics_no_goal_evaluation_is_not_evaluable(self):
+    def test_no_metrics_no_output_is_not_evaluable(self):
         class StubResult:
             metrics = None
             test_output = None
@@ -112,12 +113,19 @@ class TestHasEvaluableContent:
 
         assert _has_evaluable_content(StubResult()) is True
 
-    def test_goal_evaluation_without_metrics_is_evaluable(self):
+    def test_a_transcript_without_metrics_is_evaluable(self):
         class StubResult:
             metrics = None
-            test_output: ClassVar[dict] = {"goal_evaluation": {"achieved": True}}
+            test_output: ClassVar[dict] = conversation([("Hi", "Hello")]).dumped()
 
         assert _has_evaluable_content(StubResult()) is True
+
+    def test_a_run_that_never_answered_is_not_evaluable(self):
+        class StubResult:
+            metrics = None
+            test_output: ClassVar[dict] = failed("no model").dumped()
+
+        assert _has_evaluable_content(StubResult()) is False
 
     def test_non_dict_test_output_is_not_evaluable(self):
         class StubResult:
