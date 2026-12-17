@@ -158,6 +158,14 @@ class TestSettle:
         planned = noise.settle(before, after, (5 - 1 / 3) / 8)
         assert planned == noise.Settle(tests_changed=5, tests_needed=noise.MIN_TESTS)
 
+    def test_different_repeat_counts_still_ask_for_tests(self):
+        # Baseline with 1 repeat, new run with 3, 10 tests: 4 moved up. The answer is more
+        # tests, whatever repeats either side had.
+        before = [0.0] * 4 + [1.0] * 6
+        after = [1 / 3, 2 / 3, 1.0, 1.0] + [1.0] * 6
+        planned = noise.settle(before, after, 3 / 10)
+        assert planned == noise.Settle(tests_changed=4, tests_needed=noise.MIN_TESTS)
+
     def test_a_test_against_the_change_is_named_not_more_repeats(self):
         # A real run: 6 tests better, one 3/3 to 1/3, one unchanged; p 0.0625 at 3 repeats.
         before = [1 / 3, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2 / 3]
