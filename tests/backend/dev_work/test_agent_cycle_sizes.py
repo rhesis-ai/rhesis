@@ -49,29 +49,19 @@ def test_a_failing_check_is_under_500_tokens(count):
     assert count(_failing_check()) < 500
 
 
-# Each result's combined metric rows, by result id, as summary._metric_rows reads them.
-ROWS: dict = {}
-
-
 def _row(name, is_successful, not_applicable=False):
     return SimpleNamespace(
         metric_name=name, is_successful=is_successful, not_applicable=not_applicable
     )
 
 
-def _result(metrics, verdict="fail", execution="ok"):
-    result = models.TestResult(
+def _result(verdict="fail", execution="ok"):
+    return models.TestResult(
         id=uuid.uuid4(),
         test_id=uuid.uuid4(),
         execution=execution,
         verdict=verdict if execution == "ok" else None,
     )
-    ROWS[result.id] = [_row(name, entry["is_successful"]) for name, entry in metrics.items()]
-    return result
-
-
-def _stored_rows(db, results):
-    return {r.id: ROWS.get(r.id, []) for r in results}
 
 
 EFFECTS = [
@@ -90,10 +80,12 @@ PROBE_WARNING = {
 def _completed_summary(
     monkeypatch, metric_names, results_per_metric=30, effects=(), probe_warnings=()
 ):
-    results = [
-        _result({name: {"is_successful": i % 3 != 0} for name in metric_names})
-        for i in range(results_per_metric)
-    ]
+    results = [_result() for _ in range(results_per_metric)]
+    # Each result's combined metric rows, as summary._metric_rows reads them.
+    rows = {
+        result.id: [_row(name, i % 3 != 0) for name in metric_names]
+        for i, result in enumerate(results)
+    }
     run = models.TestRun(
         id=uuid.uuid4(),
         origin=RunOrigin.LOCAL.value,
@@ -110,7 +102,9 @@ def _completed_summary(
     )
     code = {"sha": "4f2c1a9", "dirty": ["prompts/support.md"], "surface": "9be1c3"}
     monkeypatch.setattr(summary_module, "_results", lambda db, test_run: results)
-    monkeypatch.setattr(summary_module, "_metric_rows", _stored_rows)
+    monkeypatch.setattr(
+        summary_module, "_metric_rows", lambda db, results: {r.id: rows[r.id] for r in results}
+    )
     monkeypatch.setattr(summary_module, "_cost", lambda db, test_run: 0.41)
     monkeypatch.setattr(summary_module, "_code", lambda db, test_run: code)
     monkeypatch.setattr(summary_module, "_effects", lambda db, test_run: list(effects))
@@ -180,7 +174,7 @@ def test_the_summary_counts_and_names(monkeypatch):
 
 def test_a_running_summary_reports_progress(monkeypatch):
     run = models.TestRun(id=uuid.uuid4(), attributes={"status": "Progress", "total_tests": 30})
-    monkeypatch.setattr(summary_module, "_results", lambda db, test_run: [_result({})] * 12)
+    monkeypatch.setattr(summary_module, "_results", lambda db, test_run: [_result()] * 12)
     summary = summary_module.run_summary(SimpleNamespace(), run)
     assert summary["run"]["status"] == "progress"
     assert (summary["run"]["done"], summary["run"]["of"]) == (12, 30)

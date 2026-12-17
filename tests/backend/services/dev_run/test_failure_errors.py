@@ -5,7 +5,7 @@ import json
 from rhesis.backend.app.services.dev_run.failures import _output_error
 
 
-def test_a_single_turn_error_is_read_from_the_output():
+def test_a_scripted_turn_error_is_read_from_the_output():
     output = {"error": "boom", "error_type": "sdk_function_error"}
     assert _output_error(output) == ("sdk_function_error", "boom")
 

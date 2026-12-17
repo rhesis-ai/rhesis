@@ -81,13 +81,3 @@ def test_sequential_plays_every_test_then_again_from_the_run_config():
     tests = [SimpleNamespace(id="a"), SimpleNamespace(id="b")]
     items = [(test.id, repeat) for test, repeat in _run_items(run, tests)]
     assert items == [("a", 0), ("b", 0), ("a", 1), ("b", 1)]
-
-
-def test_repeats_come_from_the_run_config_within_the_limit():
-    from rhesis.backend.app.constants import MAX_RUN_REPEATS
-    from rhesis.backend.app.services.test_set import run_repeats
-
-    assert run_repeats(None) == 1
-    assert run_repeats({"repeats": True}) == 1
-    assert run_repeats({"repeats": 3}) == 3
-    assert run_repeats({"repeats": MAX_RUN_REPEATS + 5}) == MAX_RUN_REPEATS

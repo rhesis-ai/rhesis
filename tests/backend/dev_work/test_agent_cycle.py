@@ -317,9 +317,9 @@ class TestRunAgent:
         body = response.json()
         assert body["status"] == "queued"
         assert body["url"].endswith(f"/test-runs/{body['test_run_id']}")
-        attributes = captured["execution_options"]
-        assert attributes["repeats"] == 2
-        dev_run = attributes[RunConfigKey.DEV_RUN.value]
+        options = captured["execution_options"]
+        assert options["repeats"] == 2
+        dev_run = options[RunConfigKey.DEV_RUN.value]
         assert dev_run["origin"] == RunOrigin.LOCAL.value
         assert dev_run["dev_work_id"] == work["work_id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, work["project"]["id"]):
@@ -391,9 +391,9 @@ class TestRunProbes:
         response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        attributes = captured["execution_options"]
-        assert attributes["probes"] == ["refunds"]
-        assert attributes["execution_mode"] == "Sequential"
+        options = captured["execution_options"]
+        assert options["probes"] == ["refunds"]
+        assert options["execution_mode"] == "Sequential"
 
     def test_no_probes_runs_parallel(
         self, authenticated_client, work, agent, test_set, monkeypatch
@@ -409,8 +409,8 @@ class TestRunProbes:
         response = _run(authenticated_client, work, test_set_id=test_set["id"], probes=[])
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        attributes = captured["execution_options"]
-        assert "probes" not in attributes and "execution_mode" not in attributes
+        options = captured["execution_options"]
+        assert "probes" not in options and "execution_mode" not in options
 
     def test_a_probe_no_process_serves_is_refused(
         self, authenticated_client, work, agent, test_set, monkeypatch
@@ -534,7 +534,14 @@ class TestCodeVersion:
 class TestRepeats:
     @pytest.mark.parametrize(
         "attributes,expected",
-        [(None, 1), ({}, 1), ({"repeats": 3}, 3), ({"repeats": 99}, 10), ({"repeats": 0}, 1)],
+        [
+            (None, 1),
+            ({}, 1),
+            ({"repeats": True}, 1),
+            ({"repeats": 3}, 3),
+            ({"repeats": 99}, 10),
+            ({"repeats": 0}, 1),
+        ],
     )
     def test_run_repeats_is_bounded(self, attributes, expected):
         assert run_repeats(attributes) == expected
