@@ -131,7 +131,7 @@ class TestMcpExtract:
         good = {"final_answer": '[{"id": "p1", "title": "Page", "content": "body"}]'}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=good)) as run,
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=good)) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
         assert [s.id for s in sources] == ["p1"]
@@ -142,7 +142,7 @@ class TestMcpExtract:
         good = {"final_answer": '[{"id": "p1", "content": "body"}]'}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(side_effect=[bad, good])) as run,
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(side_effect=[bad, good])) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
         assert [s.id for s in sources] == ["p1"]
@@ -152,7 +152,7 @@ class TestMcpExtract:
         bad = {"final_answer": "still not json"}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=bad)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=bad)),
         ):
             with pytest.raises(ValueError, match="did not return valid JSON"):
                 await mcp_extract(**self._ARGS)
@@ -171,7 +171,7 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "github", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=ok)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=ok)),
         ):
             result = await mcp_health_check(
                 organization_id="org", user_id="user", tool_id="t1"
@@ -183,7 +183,7 @@ class TestMcpHealthCheck:
         ok = {"success": True, "final_answer": '{"authenticated": true, "identity": null}'}
         with (
             patch(f"{_OPS}._resolve_params_client", return_value=(object(), "github", None)) as rp,
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=ok)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=ok)),
         ):
             result = await mcp_health_check(
                 organization_id="org",
@@ -201,7 +201,7 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=failed)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=failed)),
         ):
             result = await mcp_health_check(
                 organization_id="org", user_id="user", tool_id="t1"
@@ -216,7 +216,7 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=misleading)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
             result = await mcp_health_check(
                 organization_id="org", user_id="user", tool_id="t1"
@@ -228,7 +228,7 @@ class TestMcpHealthCheck:
         misleading = {"success": True, "final_answer": "Authentication failed: invalid token"}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=misleading)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
             result = await mcp_health_check(
                 organization_id="org", user_id="user", tool_id="t1"

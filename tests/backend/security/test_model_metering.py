@@ -332,7 +332,7 @@ class TestMcpAgentModel:
             patch.object(operations, "MCPAgent") as agent_cls,
         ):
             agent_cls.return_value.run_async = AsyncMock(return_value=result)
-            await operations._run_agent(
+            await operations._run_mcp_agent(
                 MagicMock(), "q", "sys", 3, "mcp-query", organization_id="org-1", user_id="u-1"
             )
 
@@ -353,7 +353,7 @@ class TestMcpAgentModel:
             patch.object(operations, "MCPAgent") as agent_cls,
         ):
             with pytest.raises(QuotaExceededError):
-                await operations._run_agent(
+                await operations._run_mcp_agent(
                     MagicMock(), "q", "sys", 3, "mcp-query", organization_id="org-1", user_id="u-1"
                 )
         agent_cls.assert_not_called()
