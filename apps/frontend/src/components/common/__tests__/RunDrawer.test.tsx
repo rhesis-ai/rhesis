@@ -301,7 +301,7 @@ describe('RunDrawer quota gate', () => {
   });
 });
 
-function renderExecuteDrawer() {
+function renderExecuteDrawer(testSetName?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -311,7 +311,7 @@ function renderExecuteDrawer() {
         open
         onClose={jest.fn()}
         mode="executeTestSet"
-        data={{ testSetId: 'ts-1' }}
+        data={{ testSetId: 'ts-1', testSetName }}
       />
     </QueryClientProvider>
   );
@@ -338,6 +338,16 @@ describe('RunDrawer sections', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks')
     );
+  });
+
+  it('names a seeded test set on the first render, without loading it', async () => {
+    renderExecuteDrawer('Safety checks');
+
+    // No await: the caller's name is there before the fetch comes back.
+    expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks');
+    // Still there once the fetch lands.
+    await act(async () => {});
+    expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks');
   });
 
   it('picks the only endpoint and folds "Run against" to it', async () => {

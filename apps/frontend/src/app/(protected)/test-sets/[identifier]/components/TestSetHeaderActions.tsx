@@ -210,7 +210,7 @@ export default function TestSetHeaderActions({
         open={executeDrawerOpen}
         onClose={() => setExecuteDrawerOpen(false)}
         onExecuted={handleExecuted}
-        data={{ testSetId }}
+        data={{ testSetId, testSetName }}
       />
 
       <DeleteModal

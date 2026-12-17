@@ -198,7 +198,10 @@ export default function TestRunsPageClient({
       {scheduleSeed?.targets.testSetId ? (
         <RunDrawer
           mode="executeTestSet"
-          data={{ testSetId: scheduleSeed.targets.testSetId }}
+          data={{
+            testSetId: scheduleSeed.targets.testSetId,
+            testSetName: scheduleSeed.targets.testSetName,
+          }}
           open
           initialSchedule
           scheduleSeed={scheduleSeed.form}

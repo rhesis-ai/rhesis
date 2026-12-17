@@ -158,6 +158,9 @@ type RunDrawerModeProps =
       data: {
         /** Empty when editing a schedule for a set tag. */
         testSetId: string;
+        /** The caller's name for it, used as-is like the re-run mode's, so the
+         *  drawer doesn't open on "Loading…" while the set is fetched. */
+        testSetName?: string;
         /** Edit this schedule's settings instead of starting or scheduling a run. */
         schedule?: TestRunScheduleDetail;
       };
@@ -460,6 +463,8 @@ export default function RunDrawer(props: RunDrawerProps) {
   const experimentData = mode === 'runExperiment' ? props.data : null;
   const executeTestSetId =
     mode === 'executeTestSet' ? props.data.testSetId || null : null;
+  const executeTestSetName =
+    mode === 'executeTestSet' ? props.data.testSetName : undefined;
   const editingSchedule =
     mode === 'executeTestSet' ? (props.data.schedule ?? null) : null;
   // A schedule for a set tag runs every set carrying it; its tag can't change here.
@@ -1577,6 +1582,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     : bySeveralSets
       ? severalSetsSummary
       : (rerunConfig?.testSetName ??
+        executeTestSetName ??
         selectedTestSet?.name ??
         testSetName ??
         (cfg.testSetMode === 'fixed' ? 'Loading…' : 'Choose a test set'));

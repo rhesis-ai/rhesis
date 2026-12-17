@@ -21,6 +21,8 @@ import { useScheduleActions } from './useSchedules';
 /** What the compact drawer had picked, carried over to the full run drawer. */
 export interface ScheduleTargets {
   testSetId: string | null;
+  /** Carried over so the full drawer names the set without re-fetching it. */
+  testSetName?: string;
   endpointId: string | null;
 }
 
@@ -175,6 +177,7 @@ export default function ScheduleCreateDrawer({
             onClick={() =>
               onMoreOptions(form, {
                 testSetId: testSet?.id ?? null,
+                testSetName: testSet?.name,
                 endpointId: endpoint?.id ?? null,
               })
             }
