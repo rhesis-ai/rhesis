@@ -65,6 +65,12 @@ def test_other_files(path):
         "env",
         "printenv GOOGLE_API_KEY",
         "export -p",
+        "env FOO=1",
+        "declare -x",
+        "declare -xp",
+        "declare -p GOOGLE_API_KEY",
+        "typeset -x",
+        "set",
     ],
 )
 def test_bash_commands_that_print_secrets(command):
@@ -82,6 +88,10 @@ def test_bash_commands_that_print_secrets(command):
         "env FOO=1 python app.py",
         "export PATH=$PATH:/opt/bin",
         "set -e",
+        "set -o pipefail",
+        "declare -x FOO=1",
+        "declare -a names",
+        "export FOO",
         "source .venv/bin/activate",
         "git status",
     ],

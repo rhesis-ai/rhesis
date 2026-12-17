@@ -41,7 +41,7 @@ READERS = {
     "grep", "egrep", "fgrep", "rg", "ag", "ack", "jq", "yq", "diff", "source", ".",
     "dotenv", "column", "paste", "tr", "openssl",
 }  # fmt: skip
-ENV_PRINTERS = {"env", "printenv", "export", "declare", "set"}
+ENV_PRINTERS = {"env", "printenv", "export", "declare", "typeset", "set"}
 SEGMENT_SPLIT = re.compile(r"\|\||&&|[|;&\n()]")
 # Names a glob is tried against: one aimed at secrets matches some, a broad `*` is let through.
 SECRET_SAMPLES = (".env", ".env.local", ".env.production", "app.env", "id_rsa", "server.pem")
@@ -108,11 +108,18 @@ def bash_reason(command: str) -> str | None:
 def _prints_environment(name: str, args: list[str]) -> bool:
     if name == "printenv":
         return True
+    operands = [a for a in args if not a.startswith("-")]
     if name == "env":
         # `env FOO=1 cmd` runs cmd; bare `env` (or with only flags) prints everything.
-        return not any(not a.startswith("-") and "=" not in a for a in args)
-    # `export`, `declare` and `set` print variables only when given nothing or `-p`.
-    return not args or args == ["-p"]
+        return all("=" in a for a in operands)
+    if name in ("declare", "typeset"):
+        # `declare -x` lists exported variables; any `p` flag prints the named ones.
+        flags = "".join(a[1:] for a in args if a.startswith("-"))
+        return not operands or "p" in flags
+    if name == "export":
+        return not operands
+    # `set` with no arguments prints every variable; `set -e` and the like don't.
+    return not args
 
 
 def reason_for(tool_name: str, tool_input: dict) -> str | None:
