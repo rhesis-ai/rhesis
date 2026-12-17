@@ -826,6 +826,7 @@ def create_test_set_configuration(
             str(current_user.id),
             db_test_set.id,
             tests_tagged,
+            repeats=run_repeats(test_configuration_attributes),
         )
     # Only the checked ``tests_tagged`` argument sets the slice, never a key in execution_options.
     test_configuration_attributes = {

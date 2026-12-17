@@ -245,6 +245,48 @@ class TestRunAgent:
         assert "Registered: handle" in detail["message"]
         assert "@endpoint" in detail["fix"]
 
+    @pytest.fixture
+    def execution_limit(self):
+        from rhesis.backend.app.quota import (
+            OveragePolicy,
+            QuotaPolicy,
+            QuotaRegistry,
+            QuotaResource,
+        )
+
+        saved = QuotaRegistry._provider
+
+        def install(value):
+            policy = QuotaPolicy(
+                limits={QuotaResource.TEST_EXECUTIONS: value}, overage=OveragePolicy.HARD
+            )
+            QuotaRegistry.set_quota_provider(type("P", (), {"get_policy": lambda *_: policy})())
+
+        yield install
+        QuotaRegistry._provider = saved
+
+    def test_an_org_at_its_execution_limit_gets_402(
+        self, authenticated_client, work, agent, test_set, monkeypatch, execution_limit
+    ):
+        _connected(monkeypatch)
+        _starts(monkeypatch)
+        execution_limit(0)
+
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
+
+        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
+
+    def test_repeats_count_toward_the_limit(
+        self, authenticated_client, work, agent, test_set, monkeypatch, execution_limit
+    ):
+        # Two tests fit a limit of 5 once, not three times over.
+        _connected(monkeypatch)
+        execution_limit(5)
+
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], repeats=3)
+
+        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
+
     def test_not_connected_is_refused(
         self, authenticated_client, work, agent, test_set, monkeypatch
     ):

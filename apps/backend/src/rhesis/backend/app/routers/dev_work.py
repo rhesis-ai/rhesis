@@ -11,6 +11,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
+from rhesis.backend.app.auth.quota_gates import require_job_capacity, require_quota
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
     DEV_WORK_RESOURCE_NAME,
@@ -20,9 +21,15 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.dev_work import get_dev_work
 from rhesis.backend.app.database import temporary_project_scope
-from rhesis.backend.app.dependencies import get_project_context, get_tenant_db_session
+from rhesis.backend.app.dependencies import (
+    get_project_context,
+    get_tenant_db_session,
+    per_user_rate_limit,
+)
 from rhesis.backend.app.models.dev_work import DevWork
+from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest
 from rhesis.backend.app.schemas.dev_work import Discarded
@@ -31,6 +38,7 @@ from rhesis.backend.app.services.dev_work import service
 from rhesis.backend.app.services.dev_work.context import STATE_GROUP
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.utils.execution_validation import handle_execution_error
+from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT
 
 router = RhesisRouter(
     prefix=DEV_WORK_ROUTE_PREFIX,
@@ -65,13 +73,19 @@ def _call_group(
         yield group
 
 
-@router.post("/runs", **capability(Permission.TestRun.EXECUTE))
+@router.post(
+    "/runs",
+    **capability(Permission.TestRun.EXECUTE),
+    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
+)
 def run_agent(
     payload: RunAgentRequest,
     request: Request,
     db: Session = Depends(get_tenant_db_session),
     project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
+    _job_capacity: None = Depends(require_job_capacity),
 ):
     """Run a test set on the developer's local agent, tagged local, with repeats. The test set
     and the function default to this branch's own; the answer carries the estimate."""
