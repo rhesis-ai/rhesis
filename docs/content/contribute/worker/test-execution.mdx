@@ -2,8 +2,8 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Execution System
 
-Every test runs through one runner, whatever its shape, coordinated by an async batch engine. This
-page covers the execution architecture; for how a test's turns, given history and simulation run see
+Every test runs on one engine, whatever its shape and whatever the run's execution mode. This page
+covers the execution architecture; for how a test's turns, given history and simulation run see
 [Test Shapes](/contribute/worker/test-shapes), and for parallel vs. sequential runs see
 [Execution Modes](/contribute/worker/execution-modes).
 
@@ -12,86 +12,61 @@ page covers the execution architecture; for how a test's turns, given history an
 <CodeBlock language="text" isTerminal={false}>
 {`Test Run
     ↓
-execute_test (test_execution.py)
+execute_test_cases (orchestration.py): picks the run's tests
     ↓
-TestRunner.run (executors/runners.py)
-    ├─→ run_conversation (conversation.py): written turns, then the simulation
-    └─→ evaluation (evaluation.py): judge the trace with every metric that reaches the test
+run_plays (engine/__init__.py): prefetch, then one loop
     ↓
-create_test_result_record (executors/results.py)`}
+run_loop (engine/loop.py): every play under the concurrency limit, then recovery passes
+    ↓
+run_play (engine/play.py), for each test at each repeat
+    ├─→ converse: run_conversation (conversation.py), written turns then the simulation
+    ├─→ judge: a_evaluate_test (evaluation.py), the trace judged by every metric that reaches the test
+    └─→ write: persist_result (engine/persist.py)
+    ↓
+collect_results`}
 </CodeBlock>
 
 ### Key Components
 
-1. **Entry point** (`test_execution.py`): `execute_test()` runs one test of a run, unless it already
-   has a result, and stores its result with a copy of the test as it ran (`test_spec`).
-2. **Runner** (`executors/runners.py`): `TestRunner` runs a test and evaluates what it produced.
-   The sequential executor and in-place execution share it.
-3. **Conversation** (`conversation.py`): sends or writes each turn, then hands over to Penelope when
+1. **Orchestration** (`orchestration.py`): `execute_test_cases()` picks the run's tests (tags,
+   "failures only", no topic markers or empty tests) and hands them to the engine.
+2. **Engine** (`engine/`): `run_plays` builds the play list (`plays_of`: every test once per
+   repeat), prefetches the `ExecutionContext`, runs `run_loop`, writes error rows for plays that
+   never wrote one, and triggers results collection. Sequential mode is a concurrency limit of 1.
+3. **Play** (`engine/play.py`): `converse`, then `judge`, then `write`, under the test's time
+   limit, with probe effects read around the conversation. A play that already has a result is
+   skipped.
+4. **Conversation** (`conversation.py`): sends or writes each turn, then hands over to Penelope when
    the test simulates.
-4. **Evaluation** (`evaluation.py`): `a_evaluate_test` reads the trace once and judges it with the
-   metrics that apply, each with the expectations of its turn.
-5. **Data and results** (`executors/data.py`, `executors/results.py`): loading tests and files, and
+5. **Evaluation** (`evaluation.py`): `a_evaluate_test` reads the trace once and judges it with the
+   metrics that apply, each with the expectations of its turn. A metric with no target is judged by
+   what it reads: one reading the input and output judges a turn, a conversation's last one.
+   Re-score runs (`rescore.py`) and in-place execution use the same step.
+6. **Data and results** (`executors/data.py`, `executors/results.py`): loading tests and files, and
    storing results, metric rows and output files.
 
-### Parallel vs Sequential
-
-A test run can execute its tests in two modes:
-
-- **Parallel** (default): one Celery task runs an internal async batch engine
-- **Sequential**: tests run one after another
-
-See [Execution Modes](/contribute/worker/execution-modes) for details.
-
-## Running a Test
-
-<CodeBlock language="python" filename="run_test.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.test_execution import execute_test
-
-summary = await execute_test(
-    db=db,
-    test_run_id="run-uuid",
-    test_id="test-uuid",
-    endpoint_id="endpoint-uuid",
-    organization_id="org-uuid",
-    user_id="user-uuid",
-    execution_model=penelope_model,  # only used when the test simulates
-)`}
-</CodeBlock>
-
-## Async Batch Engine
-
-The parallel path uses an internal async batch runner rather than Celery chord fan-out:
-
-- `execute_test_run` creates a single worker task per test run
-- `execute_tests_as_batch` prefetches execution context and runs `run_batch(...)`
-- `run_batch` runs each test as an `asyncio` task with semaphore-limited concurrency
-- cancellation is cooperative via Celery revoke checks and task cancellation
-- per-test timeout defaults to `1800` seconds (30 minutes); batch concurrency defaults to `10`
+`POST /tests/execute` (`app/services/test_execution.py`) runs one test in place with the same
+conversation and judge steps, without a run or a stored result.
 
 ## Module Location
 
-The test execution code is located in the backend repository but is primarily executed by workers:
-
 <CodeBlock language="text" isTerminal={false}>
 {`apps/backend/src/rhesis/backend/jobs/execution/
+├── engine/                        # The one execution engine
+│   ├── __init__.py                # run_plays, plays_of
+│   ├── context.py                 # prefetch + ExecutionContext, execution_mode
+│   ├── loop.py                    # run_loop, cancellation watchdog, recovery passes
+│   ├── play.py                    # Play, run_play: converse, judge, write
+│   ├── persist.py                 # One play's result row
+│   └── writer.py                  # Shared session for result writes
 ├── executors/
 │   ├── data.py                    # Data retrieval utilities
 │   ├── metrics.py                 # Metrics processing
-│   ├── output_providers.py        # Live output, evaluation contract
-│   ├── results.py                 # Result storage
-│   └── runners.py                 # TestRunner (shared)
-├── conversation.py                # Turns, given history, simulation
+│   └── results.py                 # Result storage
+├── conversation.py                # Turns, given history, simulation, evaluation contract
 ├── evaluation.py                  # One evaluation step on the trace
 ├── rescore.py                     # Re-score runs
-├── test_execution.py              # Main entry point
-├── modes.py                       # Execution mode utilities
-├── orchestration.py               # Task orchestration
-├── batch/                         # Async batch execution engine
-│   ├── __init__.py                # execute_tests_as_batch
-│   ├── context.py                 # prefetch + ExecutionContext
-│   └── runner.py                  # run_batch + cancellation watchdog
-├── sequential.py                  # Sequential execution
+├── orchestration.py               # Picks a run's tests
 └── penelope_target.py             # Backend target for Penelope`}
 </CodeBlock>
 

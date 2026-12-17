@@ -53,9 +53,9 @@ Current usage:
 - `import_garak_probes`, `sync_garak_test_set` — `TASK_COMPLETION`
 - per-test execution and utility tasks — no decorator
 
-Parallel test execution runs an async batch inside one Celery task (not a Celery `chord`). When the
-batch finishes, `trigger_results_collection` schedules `collect_results` with the result list, so
-the summary email path is the same as for sequential runs. See `jobs/execution/shared.py` and
+A test run executes on one async engine inside one Celery task (not a Celery `chord`), in either
+execution mode. When it finishes, `trigger_results_collection` schedules `collect_results` with the
+result list, so every run takes the same summary email path. See `jobs/execution/shared.py` and
 `jobs/execution/results.py`.
 
 ## Template variables
