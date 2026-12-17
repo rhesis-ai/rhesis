@@ -34,7 +34,7 @@ from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_run_launch import RunTrigger, launch_runs
 from rhesis.backend.app.services.test_set import (
     NothingToRun,
-    count_test_set_tests,
+    count_plays_for,
     enforce_test_execution_quota,
     resolve_execution_targets,
     resolve_metrics_source,
@@ -182,7 +182,6 @@ def _start(
 ) -> Dict[str, Any]:
     """Start one run per set and experiment, sharing ``shared`` settings; every run is
     prepared before any is queued. ``schedule_id`` marks them as that schedule's."""
-    settings = request.run_settings
     test_sets, skipped = resolve_batch_test_sets(db, user, request)
     experiments: List[Optional[BatchExperiment]] = list(request.experiments) or [None]
     size = len(test_sets) * len(experiments)
@@ -192,13 +191,8 @@ def _start(
         )
 
     organization_id, user_id = str(user.organization_id), str(user.id)
-    tests_per_round = sum(
-        count_test_set_tests(
-            db, test_set.id, settings.tests_tagged, match=settings.tests_tagged_match
-        )
-        for test_set in test_sets
-    )
-    enforce_test_execution_quota(db, organization_id, user_id, tests_per_round * len(experiments))
+    plays_per_round = sum(count_plays_for(db, test_set.id, shared) for test_set in test_sets)
+    enforce_test_execution_quota(db, organization_id, user_id, plays_per_round * len(experiments))
     enforce_job_capacity(db, organization_id, user_id, slots=size)
 
     is_batch = size > 1 or request.test_set_tag is not None

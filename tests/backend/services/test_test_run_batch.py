@@ -295,6 +295,21 @@ def test_the_quota_is_checked_once_for_every_test(test_db, org_sets, user, submi
     assert enforce.call_args.args[-1] == 10
 
 
+def test_the_quota_counts_every_repeat(test_db, org_sets, user, submit, db_endpoint):
+    with patch(f"{BATCH}.enforce_test_execution_quota") as enforce:
+        start_batch(
+            test_db,
+            user,
+            TestRunBatchCreate(
+                test_set_tag="nightly",
+                endpoint_id=db_endpoint.id,
+                run_settings={"execution_options": {"repeats": 3}},
+            ),
+        )
+    # (alpha 2 + beta 3) tests, three times each.
+    assert enforce.call_args.args[-1] == 15
+
+
 def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, db_endpoint):
     metric = Metric(
         name="Relevance",

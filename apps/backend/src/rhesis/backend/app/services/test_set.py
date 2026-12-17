@@ -884,6 +884,11 @@ def count_tests_for(db: Session, test_set_id: uuid.UUID, run_config: Dict[str, A
     )
 
 
+def count_plays_for(db: Session, test_set_id: uuid.UUID, run_config: Dict[str, Any] | None) -> int:
+    """The results a run with ``run_config`` would produce: its tests times its repeats."""
+    return count_tests_for(db, test_set_id, run_config) * run_repeats(run_config)
+
+
 def count_run_tests(db: Session, test_run: models.TestRun) -> int:
     return count_tests_for(db, test_run.test_set_id, test_run.run_config)
 
