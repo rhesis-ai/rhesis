@@ -159,12 +159,7 @@ export const Capability = {
     DELETE_OWN: 'report:delete:own',
   },
   DevWork: {
-    READ: 'dev_work:read',
-    CREATE: 'dev_work:create',
     UPDATE: 'dev_work:update',
-    DELETE: 'dev_work:delete',
-    UPDATE_OWN: 'dev_work:update:own',
-    DELETE_OWN: 'dev_work:delete:own',
   },
   Tool: {
     READ: 'tool:read',
@@ -392,13 +387,8 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'report:export': 'Export reports as PDF',
   'report:update:own': 'Edit own draft reports',
   'report:delete:own': 'Delete own draft reports',
-  // Dev sessions
-  'dev_work:read': 'View sessions',
-  'dev_work:create': 'Start sessions',
-  'dev_work:update': 'Keep or discard sessions',
-  'dev_work:delete': 'Delete sessions',
-  'dev_work:update:own': 'Keep or discard own sessions',
-  'dev_work:delete:own': 'Delete own sessions',
+  // A coding agent's work on a branch
+  'dev_work:update': "Discard a branch's work",
   // Platform
   'platform:manage': 'Manage the Rhesis platform key',
   // Tools

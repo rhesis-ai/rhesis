@@ -254,14 +254,10 @@ class Permission:
         DELETE_OWN = "report:delete:own"
 
     class DevWork(_PermissionEnum):
-        """A coding agent's work for one request. Keep and discard are updates."""
+        """A coding agent's work on one checkout and git branch. Rhesis opens it on its own;
+        discarding it is the one action that needs a permission."""
 
-        READ = "dev_work:read"
-        CREATE = "dev_work:create"
         UPDATE = "dev_work:update"
-        DELETE = "dev_work:delete"
-        UPDATE_OWN = "dev_work:update:own"
-        DELETE_OWN = "dev_work:delete:own"
 
     class Tool(_PermissionEnum):
         READ = "tool:read"
@@ -436,7 +432,6 @@ class ResourceType(_PermissionEnum):
 
     ANNOTATION = "annotation"
     COMMENT = "comment"
-    DEV_WORK = "dev_work"
     EXPERIMENT = "experiment"
     REPORT = "report"
     TASK = "task"

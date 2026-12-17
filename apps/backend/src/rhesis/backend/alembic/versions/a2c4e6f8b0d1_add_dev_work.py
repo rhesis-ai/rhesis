@@ -2,8 +2,8 @@
 
 A dev_work row groups a coding agent's work on one checkout and git branch: Rhesis opens
 and joins it on its own. Items record what it created or used, so discard can delete
-them. Also seeds the six ``dev_work:*`` permissions. Built-in roles compute their sets
-from code, so no ``role_permission`` rows.
+them. Also seeds ``dev_work:update``, which discard checks. Built-in roles compute their
+sets from code, so no ``role_permission`` rows.
 
 Revision ID: a2c4e6f8b0d1
 Revises: f8b1d3a5c7e9
@@ -27,12 +27,7 @@ _ITEM = "dev_work_item"
 _TABLES = (_WORK, _ITEM)
 
 _PERMISSIONS: list[tuple[str, str, str]] = [
-    ("dev_work:read", "Read dev work", "read"),
-    ("dev_work:create", "Start dev work", "create"),
-    ("dev_work:update", "Update dev work", "update"),
-    ("dev_work:delete", "Delete dev work", "delete"),
-    ("dev_work:update:own", "Update own dev work", "update:own"),
-    ("dev_work:delete:own", "Delete own dev work", "delete:own"),
+    ("dev_work:update", "Discard a branch's work", "update"),
 ]
 
 
