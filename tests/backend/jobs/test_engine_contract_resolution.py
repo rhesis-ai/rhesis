@@ -269,3 +269,20 @@ class TestEvaluationReadsTheResolvedContract:
         stored.assert_not_called()
         expectations = evaluator.a_evaluate.call_args.args[2]
         assert expectations.contract == {"required_criteria": ["Y"]}
+
+
+class TestJudgedInTheRunsProject:
+    """The trace is read in the run's project, the scope every session of the run binds."""
+
+    @pytest.mark.asyncio
+    async def test_judge_reads_the_trace_in_the_runs_project(self):
+        ctx = _ctx(project_id="run-project", endpoint=MagicMock(project_id="other"))
+        ctx.per_test_metric_configs = {"t": [MagicMock()]}
+        run = ConversationRun(Conversation(output={"output": "hi"}), [])
+        with patch(
+            "rhesis.backend.jobs.execution.engine.play.a_evaluate_test",
+            new=AsyncMock(return_value={}),
+        ) as evaluate:
+            await judge(ctx, MagicMock(), _simulated_test(), "t", run)
+
+        assert evaluate.call_args.kwargs["project_id"] == "run-project"

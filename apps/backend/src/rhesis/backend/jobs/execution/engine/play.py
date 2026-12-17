@@ -274,7 +274,7 @@ async def judge(
             test,
             output,
             organization_id=ctx.organization_id,
-            project_id=str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None,
+            project_id=ctx.project_id,
             user_id=ctx.user_id,
             in_run=True,
             sdk_version=endpoint_sdk_version(ctx.endpoint),

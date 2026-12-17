@@ -402,9 +402,9 @@ def prefetch_execution_context(
 
     organization_id = str(test_run.organization_id) if test_run.organization_id else ""
     user_id = str(test_run.user_id) if test_run.user_id else None
-    # Carry the project so project filtering / stamping applies. Without it this
-    # would wipe the project GUC set by BaseJob.get_db_session() and the batch
-    # would lose access to its project-scoped rows under fail-closed RLS.
+    # The run's project, for every session the run opens: without it the project GUC set by
+    # BaseJob.get_db_session() is wiped and fail-closed RLS hides the run's rows. The endpoint
+    # was loaded under it, so its spans are in this project too.
     project_id = str(test_run.project_id) if test_run.project_id else ""
 
     bind_scope_to_session(session, organization_id, user_id or "", project_id)
@@ -482,8 +482,7 @@ def prefetch_execution_context(
     try:
         from rhesis.backend.jobs.execution.evaluation import connector_metric_sender
 
-        project_id = str(endpoint.project_id) if endpoint.project_id else None
-        sender = connector_metric_sender(project_id, endpoint.environment, organization_id)
+        sender = connector_metric_sender(project_id or None, endpoint.environment, organization_id)
     except Exception as e:
         logger.warning(f"Failed to build connector metric sender: {e}")
 
@@ -511,7 +510,7 @@ def prefetch_execution_context(
         endpoint=endpoint,
         organization_id=organization_id,
         user_id=user_id,
-        project_id=project_id,
+        project_id=project_id or None,
         execution_model=run_models.execution,
         evaluation_model=run_models.evaluation,
         evaluation_text_model=evaluation_text_model,

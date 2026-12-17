@@ -94,8 +94,7 @@ def _signal_conversation_complete(ctx: ExecutionContext, deferred_traces: list) 
     """Notify the trace-metrics cache that a conversation is done."""
     try:
         trace_id = deferred_traces[0].trace_id
-        project_id = str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None
-
+        project_id = ctx.project_id
         if trace_id and project_id:
             from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
                 signal_conversation_complete,
