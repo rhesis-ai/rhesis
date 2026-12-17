@@ -564,6 +564,49 @@ describe('useArchitectChat', () => {
       expect(result.current.streamingState.completedTools).toHaveLength(0);
     });
 
+    it('carries the deferred flag through to the completed tool', () => {
+      const { result } = renderHook(() =>
+        useArchitectChat({ sessionId: 'sess-1' })
+      );
+
+      act(() => {
+        subscriptionHandlers[EventType.ARCHITECT_TOOL_END]({
+          type: EventType.ARCHITECT_TOOL_END,
+          payload: {
+            tool: 'create_metric',
+            description: 'Creating metric: Tone',
+            success: false,
+            deferred: true,
+            error: 'create_metric was not sent.',
+          },
+        });
+      });
+
+      expect(result.current.streamingState.completedTools[0].deferred).toBe(
+        true
+      );
+    });
+
+    it('drops load_tools, which only reports the agent reading its own prompt', () => {
+      const { result } = renderHook(() =>
+        useArchitectChat({ sessionId: 'sess-1' })
+      );
+
+      act(() => {
+        subscriptionHandlers[EventType.ARCHITECT_TOOL_START]({
+          type: EventType.ARCHITECT_TOOL_START,
+          payload: { tool: 'load_tools', description: 'Load Tools' },
+        });
+        subscriptionHandlers[EventType.ARCHITECT_TOOL_END]({
+          type: EventType.ARCHITECT_TOOL_END,
+          payload: { tool: 'load_tools', success: true },
+        });
+      });
+
+      expect(result.current.streamingState.activeTools).toHaveLength(0);
+      expect(result.current.streamingState.completedTools).toHaveLength(0);
+    });
+
     it('still surfaces non-internal tools that happen alongside save_plan', () => {
       // Sanity check: the filter is narrow. Real tool calls in the
       // same step (e.g. ``list_metrics``) must continue to render.

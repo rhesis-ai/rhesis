@@ -1464,14 +1464,82 @@ class TestArchitectToolLoading:
         assert "update_metric" in agent._loaded_tools
 
     @pytest.mark.asyncio
-    async def test_a_call_to_a_tool_not_loaded_is_sent_back_and_loads_it(self, mock_model):
+    async def test_a_mutating_call_to_a_tool_not_loaded_is_sent_back_and_loads_it(self, mock_model):
+        tool = self._tool("create_metric", required=("score_type",))
+        agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
+        await self._turn(agent, mock_model, _tool_dict("create_metric", {"score_type": "numeric"}))
+
+        results = [r for step in agent._execution_history for r in step.tool_results]
+        assert "was not sent" in results[0].error
+        assert "create_metric" in agent._loaded_tools
+
+    @pytest.mark.asyncio
+    async def test_a_mutating_call_is_sent_back_even_when_its_arguments_check_out(self, mock_model):
+        """Required fields are all this can check, and a guessed payload fails no check."""
+        tool = self._tool("create_metric", required=("score_type",))
+        agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
+        call = _tool_dict("create_metric", {"name": "Language", "score_type": "numeric"})
+        await self._turn(agent, mock_model, call)
+
+        results = [r for step in agent._execution_history for r in step.tool_results]
+        assert results[0].success is False
+        assert results[0].deferred is True
+
+    @pytest.mark.asyncio
+    async def test_a_read_only_call_to_a_tool_not_loaded_just_runs(self, mock_model):
+        """The schema was held here all along, so a guess that checks out costs nothing."""
         tool = self._tool("get_trace", required=("trace_id",))
         agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
         await self._turn(agent, mock_model, _tool_dict("get_trace", {"trace_id": "t1"}))
 
         results = [r for step in agent._execution_history for r in step.tool_results]
-        assert "parameters weren't loaded" in results[0].error
+        assert results[0].success is True
         assert "get_trace" in agent._loaded_tools
+
+    @pytest.mark.asyncio
+    async def test_a_read_only_call_missing_a_required_argument_is_sent_back(self, mock_model):
+        tool = self._tool("get_trace", required=("trace_id",))
+        agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        await self._turn(agent, mock_model, _tool_dict("get_trace", {}))
+
+        results = [r for step in agent._execution_history for r in step.tool_results]
+        assert results[0].success is False
+        assert results[0].deferred is True
+
+    @pytest.mark.asyncio
+    async def test_a_sent_back_call_does_not_tell_the_model_to_load_tools(self, mock_model):
+        """It reads the word and spends a step on load_tools the loading made pointless."""
+        tool = self._tool("create_metric", required=("score_type",))
+        agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
+        await self._turn(agent, mock_model, _tool_dict("create_metric", {"score_type": "numeric"}))
+
+        results = [r for step in agent._execution_history for r in step.tool_results]
+        assert "no need to call load_tools" in results[0].error
+
+    @pytest.mark.asyncio
+    async def test_a_sent_back_call_loads_the_rest_of_its_mode(self, mock_model):
+        """Running it would have switched modes and shown these anyway."""
+        tools = [
+            self._tool("create_metric", required=("score_type",)),
+            self._tool("generate_metric", required=("description",)),
+        ]
+        agent = _make_agent(mock_model, tools=tools, tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric", "generate_metric"})
+        await self._turn(agent, mock_model, _tool_dict("create_metric", {"score_type": "numeric"}))
+
+        assert "generate_metric" in agent._loaded_tools
+
+    @pytest.mark.asyncio
+    async def test_a_sent_back_call_is_not_counted_as_a_failure(self, mock_model):
+        tool = self._tool("create_metric", required=("score_type",))
+        agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
+        await self._turn(agent, mock_model, _tool_dict("create_metric", {"score_type": "numeric"}))
+
+        assert agent._turn_failure_counts.get("create_metric") is None
 
     @pytest.mark.asyncio
     async def test_a_guessed_create_is_never_shown_for_approval(self, mock_model):
@@ -1486,17 +1554,18 @@ class TestArchitectToolLoading:
 
     @pytest.mark.asyncio
     async def test_loaded_read_only_calls_in_the_same_step_still_run(self, mock_model):
-        tools = [self._tool("list_metrics"), self._tool("get_trace", required=("trace_id",))]
+        tools = [self._tool("list_metrics"), self._tool("create_metric", required=("name",))]
         agent = _make_agent(mock_model, tools=tools, tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
         step = _tool_dict("list_metrics", {})
         step["tool_calls"].append(
-            {"tool_name": "get_trace", "arguments": json.dumps({"trace_id": "t1"})}
+            {"tool_name": "create_metric", "arguments": json.dumps({"name": "Language"})}
         )
         await self._turn(agent, mock_model, step)
 
         results = {r.tool_name: r for s in agent._execution_history for r in s.tool_results}
         assert results["list_metrics"].success is True
-        assert results["get_trace"].success is False
+        assert results["create_metric"].deferred is True
 
     @pytest.mark.asyncio
     async def test_an_unknown_tool_is_not_sent_back_to_load(self, mock_model):
@@ -1532,12 +1601,13 @@ class TestArchitectToolLoading:
     async def test_auto_approve_still_loads_before_running(self, mock_model):
         tool = self._tool("create_metric", required=("score_type",))
         agent = _make_agent(mock_model, tools=[tool], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
         agent.auto_approve_all = True
         call = _tool_dict("create_metric", {"name": "Language", "score_type": "numeric"})
         await self._turn(agent, mock_model, call, call)
 
         results = [r for step in agent._execution_history for r in step.tool_results]
-        assert "parameters weren't loaded" in results[0].error
+        assert "was not sent" in results[0].error
         assert results[-1].success is True
 
     @pytest.mark.asyncio
@@ -1585,7 +1655,8 @@ class TestArchitectToolLoading:
                     ToolResult(
                         tool_name="show_chart",
                         success=False,
-                        error="Not run: show_chart's parameters weren't loaded.",
+                        deferred=True,
+                        error="show_chart was not sent.",
                     )
                 ],
             ),

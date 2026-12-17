@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Box, Typography, ButtonBase, Collapse, Tooltip } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
+import PendingOutlinedIcon from '@mui/icons-material/PendingOutlined';
 import BuildCircleOutlinedIcon from '@mui/icons-material/BuildCircleOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
@@ -54,9 +55,24 @@ interface ToolCallListProps {
   collapsedLabel?: (count: number) => string;
 }
 
+type CompletedTool = StreamingState['completedTools'][number];
+
 /**
- * Drops failures a later call of the same tool recovered from: the retry
- * worked, so the stumble is not news to the user.
+ * A call the agent held back rather than ran. It is due to be sent again, so it
+ * is neither a success nor a failure and is never shown in red.
+ */
+function isDeferred(tool: CompletedTool): boolean {
+  return !tool.success && tool.deferred === true;
+}
+
+/** A call that was sent and came back refused. */
+function isFailure(tool: CompletedTool): boolean {
+  return !tool.success && !isDeferred(tool);
+}
+
+/**
+ * Drops calls a later call of the same tool recovered from. The retry worked, so
+ * neither the stumble nor the held-back attempt is news to the user.
  */
 export function unrecoveredTools(
   tools: StreamingState['completedTools']
@@ -126,13 +142,15 @@ export default function ToolCallList({
   const visibleCompleted = shouldCollapse
     ? completedTools.slice(collapsedCount)
     : completedTools;
-  const hiddenFailures = hiddenTools.filter(t => !t.success).length;
-  // Successes and failures counted apart, so "1 completed, 1 failed" is two calls.
-  const hiddenSuccesses = collapsedCount - hiddenFailures;
+  const hiddenFailures = hiddenTools.filter(isFailure).length;
+  const hiddenDeferred = hiddenTools.filter(isDeferred).length;
+  // Each outcome counted apart, so "1 completed, 1 failed" is two calls.
+  const hiddenSuccesses = collapsedCount - hiddenFailures - hiddenDeferred;
   const collapsedSummary = [
-    hiddenSuccesses > 0 || hiddenFailures === 0
+    hiddenSuccesses > 0 || (hiddenFailures === 0 && hiddenDeferred === 0)
       ? collapsedLabel(hiddenSuccesses)
       : null,
+    hiddenDeferred > 0 ? `${hiddenDeferred} not sent` : null,
     hiddenFailures > 0 ? `${hiddenFailures} failed` : null,
   ]
     .filter(Boolean)
@@ -147,9 +165,7 @@ export default function ToolCallList({
     });
   };
 
-  const renderCompletedTool = (
-    tool: StreamingState['completedTools'][number]
-  ) => (
+  const renderCompletedTool = (tool: CompletedTool) => (
     <Collapse
       key={`done-${tool.tool}-${tool.startedAt}`}
       in
@@ -174,17 +190,31 @@ export default function ToolCallList({
             '&:hover': tool.reasoning ? { bgcolor: 'action.hover' } : undefined,
           }}
         >
-          {tool.success ? (
+          {tool.success && (
             <CheckCircleIcon
               sx={{ fontSize: rem(14), color: 'success.main' }}
             />
-          ) : (
+          )}
+          {isDeferred(tool) && (
+            <PendingOutlinedIcon
+              sx={{ fontSize: rem(14), color: 'text.disabled' }}
+            />
+          )}
+          {isFailure(tool) && (
             <ErrorIcon sx={{ fontSize: rem(14), color: 'error.main' }} />
           )}
-          <Tooltip title={tool.success ? '' : tool.error || ''}>
+          <Tooltip
+            title={
+              isDeferred(tool)
+                ? 'Not sent on this attempt'
+                : isFailure(tool)
+                  ? tool.error || ''
+                  : ''
+            }
+          >
             <Typography
               variant="caption"
-              color={tool.success ? 'text.secondary' : 'error.main'}
+              color={isFailure(tool) ? 'error.main' : 'text.secondary'}
             >
               {tool.description || tool.tool}
             </Typography>

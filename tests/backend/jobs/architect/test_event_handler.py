@@ -136,6 +136,29 @@ class TestWebSocketEventHandlerEvents:
         assert payload["error"] == "Field required"
 
     @pytest.mark.asyncio
+    async def test_on_tool_end_marks_a_held_back_call_deferred(self, handler):
+        """Held back rather than run, so the chat must not show it as a failure."""
+        result = MagicMock(
+            success=False, content="", error="create_metric was not sent.", deferred=True
+        )
+        with patch.object(handler, "publish") as mock_pub:
+            with patch(f"{_HANDLER_MODULE}._tool_description", return_value="Creating metric"):
+                await handler.on_tool_end(tool_name="create_metric", result=result)
+
+        payload = mock_pub.call_args[0][1]
+        assert payload["success"] is False
+        assert payload["deferred"] is True
+
+    @pytest.mark.asyncio
+    async def test_on_tool_end_leaves_a_real_failure_undeferred(self, handler):
+        result = MagicMock(success=False, content="", error="Field required", deferred=False)
+        with patch.object(handler, "publish") as mock_pub:
+            with patch(f"{_HANDLER_MODULE}._tool_description", return_value="List tests"):
+                await handler.on_tool_end(tool_name="list_tests", result=result)
+
+        assert "deferred" not in mock_pub.call_args[0][1]
+
+    @pytest.mark.asyncio
     async def test_on_tool_end_names_what_a_chart_shows(self, handler):
         """The finished row read "Show Chart", with nothing about what was charted."""
         result = MagicMock(success=True, content="Charted")

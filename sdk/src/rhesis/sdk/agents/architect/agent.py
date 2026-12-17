@@ -76,15 +76,6 @@ def _first_sentence(text: str, limit: int) -> str:
     return sentence if len(sentence) <= limit else sentence[: limit - 1].rstrip() + "…"
 
 
-# Starts the error of a call that was not sent: to load its tool, be fixed, or wait.
-_NOT_RUN_PREFIX = "Not run: "
-
-
-def _sent_back(result: ToolResult) -> bool:
-    """Whether this result is a call that was not sent: loaded, fixed or waiting."""
-    return not result.success and (result.error or "").startswith(_NOT_RUN_PREFIX)
-
-
 # Floor on an unnamed record's share of the summary budget. Below this a
 # record is too clipped to be worth showing as a record at all.
 _MIN_RECORD_CHARS = 400
@@ -770,6 +761,17 @@ class ArchitectAgent(BaseAgent):
                     tc.tool_name,
                 )
 
+    def _mode_siblings(self, name: str) -> FrozenSet[str]:
+        """The tool plus the rest of its mode, loaded together on a first call.
+
+        Running it would have switched the agent into that mode and shown them a step
+        later anyway, so this costs nothing it was not about to cost. Loading a mode
+        ahead of its first call would: the creating tools alone are some 7.6k tokens
+        of schema on every step, against one round trip saved once per session.
+        """
+        mode = mode_for(name)
+        return frozenset({name}) | (tools_for_mode(mode) if mode else frozenset())
+
     def _format_tools(self, tools: List[Dict[str, Any]]) -> str:
         """Full parameters for loaded tools; one line each for the rest.
 
@@ -859,27 +861,31 @@ class ArchitectAgent(BaseAgent):
         """
         self._decode_encoded_arguments(action.tool_calls)
 
-        # A call to a tool whose parameters the agent hasn't seen is a guess: it is
-        # loaded and sent back rather than run, or shown to the user for approval.
+        # A call to a tool whose parameters the agent hasn't seen is a guess, but the
+        # schema is held here either way, so the guess can be checked against it. A
+        # read-only one that checks out runs, saving the round trip. A mutating one is
+        # sent back even then, because required fields are all this can verify and a
+        # metric built from a guessed payload is wrong in ways no schema states.
+        faulted = [tc for tc in action.tool_calls if self._needs_loading(tc.tool_name)]
+        for tc in faulted:
+            self._loaded_tools.update(self._mode_siblings(str(tc.tool_name)))
         unloaded = {
             id(tc): (
-                f"Not run: {tc.tool_name}'s parameters weren't loaded. They are listed "
-                "under Available Tools now; call it again using them."
+                f"{tc.tool_name} was not sent. Its full parameters are listed under "
+                "Available Tools from this step on, so send the call again now using "
+                "them. There is no need to call load_tools for it."
             )
-            for tc in action.tool_calls
-            if self._needs_loading(tc.tool_name)
+            for tc in faulted
+            if self._is_mutating(tc.tool_name) or self._argument_error(tc)
         }
         if unloaded:
-            self._loaded_tools.update(
-                str(tc.tool_name) for tc in action.tool_calls if id(tc) in unloaded
-            )
             return await self._return_invalid_calls(
                 action,
                 iteration,
                 unloaded,
                 failed=False,
-                others="Not run: send it again together with the calls whose parameters "
-                "were just loaded.",
+                others="Not run: send it again together with the calls that came back "
+                "in this step.",
             )
 
         if self._auto_approve_all:
@@ -1006,11 +1012,14 @@ class ArchitectAgent(BaseAgent):
                     await self._report_unsent(tc, errors[id(tc)], action.reasoning, failed)
                 )
             else:
+                # Held back because a sibling in the step needs fixing, not because
+                # anything is wrong with this call, so it is deferred, not failed.
                 results.append(
                     ToolResult(
                         tool_name=tc.tool_name,
                         success=False,
                         error=others,
+                        deferred=True,
                     )
                 )
         step = ExecutionStep(
@@ -2463,7 +2472,8 @@ class ArchitectAgent(BaseAgent):
 
     def _should_nudge_chart(self) -> bool:
         """Whether a finish that read insights rows but drew no chart goes back once."""
-        drawn = [tr for _, tr in self._turn_calls("show_chart") if not _sent_back(tr)]
+        # A chart held back was never drawn, so it must not settle the nudge.
+        drawn = [tr for _, tr in self._turn_calls("show_chart") if not tr.deferred]
         if "show_chart" not in self._tool_schemas or drawn:
             return False
         if not any(tr.success for _, tr in self._turn_calls("get_insights")):

@@ -109,6 +109,12 @@ class ToolResult(BaseModel):
 
     If the tool cannot be executed at all (connection failures, timeouts,
     configuration errors), the executor raises an exception instead.
+
+    A call can end three ways, not two. It ran and worked (``success``), it ran
+    and the server refused it (``not success``), or it was never sent and is
+    meant to be made again (``deferred``). The third is why ``deferred`` exists:
+    on its own ``success=False`` reads as a failure to everything downstream,
+    including the user watching the run.
     """
 
     tool_name: str = Field(description="Name of the tool that was executed")
@@ -126,6 +132,14 @@ class ToolResult(BaseModel):
     error: Optional[str] = Field(
         default=None,
         description="Error message when success=False.",
+    )
+    deferred: bool = Field(
+        default=False,
+        description=(
+            "True when the call was held back rather than sent, and is expected to "
+            "be made again. Always accompanied by success=False, but it is not a "
+            "failure and should not be reported as one."
+        ),
     )
     duration_ms: Optional[int] = Field(
         default=None,

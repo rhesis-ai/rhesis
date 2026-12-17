@@ -126,6 +126,9 @@ class WebSocketEventHandler:
         if not success:
             # Without the reason the chat can only show that something failed.
             payload["error"] = str(getattr(result, "error", "") or "")[:300]
+            # Held back rather than run, so the chat shows it apart from a failure.
+            if getattr(result, "deferred", False):
+                payload["deferred"] = True
         self.publish(EventType.ARCHITECT_TOOL_END, payload)
 
     async def on_mode_change(self, *, old_mode: str, new_mode: str, **kw: Any) -> None:
