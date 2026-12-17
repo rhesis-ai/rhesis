@@ -553,8 +553,8 @@ export default function ConversationHistory({
                 </Button>
               )}
 
-              {/* Annotate Turn Button */}
-              {onAnnotateTurn && (
+              {/* Given history was never sent, so there is nothing to annotate */}
+              {onAnnotateTurn && turn.source !== TURN_SOURCE.GIVEN && (
                 <Tooltip title="Annotate this turn">
                   <IconButton
                     size="small"

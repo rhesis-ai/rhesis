@@ -24,6 +24,7 @@ import { SECTION_SPACING } from '@/styles/theme-constants';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { facetLabel } from '@/constants/test-facets';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { isGiven } from '@/utils/test-spec';
 
 interface TestDetailOption {
   id: UUID;
@@ -51,9 +52,10 @@ export default function TestMetadataCard({
   const notifications = useNotifications();
   const canEditTest = useCan(Capability.Test.UPDATE);
   const spec = specOfTest(test);
-  // A written turn count says how much is scripted; a simulation may add more.
-  const runsAs = spec.turns.length
-    ? `${facetLabel(spec)}, ${SPEC_COPY.TURN_COUNT(spec.turns.length)}`
+  // How many written turns are sent; a simulation may add more, given history counts none.
+  const sentTurns = spec.turns.filter(turn => !isGiven(turn)).length;
+  const runsAs = sentTurns
+    ? `${facetLabel(spec)}, ${SPEC_COPY.TURN_COUNT(sentTurns)}`
     : facetLabel(spec);
   const { status } = useSession();
 

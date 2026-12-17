@@ -605,6 +605,16 @@ describe('ConversationHistory', () => {
     });
   });
 
+  it('offers no annotation on given history, which was never sent', () => {
+    renderConversation({
+      conversationSummary: [{ ...makeTurn(1), source: 'given' }, makeTurn(2)],
+      onAnnotateTurn: jest.fn(),
+    });
+    expect(
+      screen.getAllByRole('button', { name: /annotate this turn/i })
+    ).toHaveLength(1);
+  });
+
   it("lists a turn's recorded files", () => {
     renderConversation({
       conversationSummary: [

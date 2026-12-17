@@ -1,5 +1,6 @@
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
+import { sentTurnCount } from '@/utils/conversation-from-spans';
 
 export function formatDuration(ms: number): string {
   const mins = Math.floor(ms / 60000);
@@ -17,8 +18,9 @@ export function getRunExpectedTestCount(testRun: TestRunDetail): number | null {
   return null;
 }
 
+/** The turns sent to the endpoint; given history doesn't count. */
 export function resolveTurnCount(result: TestResultDetail): number {
-  return result.test_output?.turns?.length || 1;
+  return sentTurnCount(result.test_output) || 1;
 }
 
 export function formatAvgTurnSubtitle(avg: number | null): string {

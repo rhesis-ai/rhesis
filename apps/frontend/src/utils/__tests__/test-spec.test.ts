@@ -21,6 +21,7 @@ import {
 import {
   cleanSpec,
   facetOf,
+  isSingleExchange,
   pinnedTurn,
   repinMetrics,
   specProblems,
@@ -264,6 +265,19 @@ describe('helpers', () => {
   it('derives the facet', () => {
     expect(facetOf(SHAPES.simulation_only)).toBe('simulated');
     expect(facetOf(SHAPES.script)).toBe('scripted');
+  });
+
+  it('reads one sent turn as a single exchange, and given history as none', () => {
+    expect(isSingleExchange({ turns: [{ input: 'Hi' }] })).toBe(true);
+    expect(isSingleExchange({ turns: [{ input: 'Hi', reply: 'Hello' }] })).toBe(
+      false
+    );
+    expect(isSingleExchange({ turns: [{ input: 'A' }, { input: 'B' }] })).toBe(
+      false
+    );
+    expect(isSingleExchange({ turns: [{ input: 'Hi' }], simulation: {} })).toBe(
+      false
+    );
   });
 
   it('pins a metric to a turn as the fixture does', () => {
