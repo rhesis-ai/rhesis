@@ -285,10 +285,12 @@ def _commits_before_response(session_dependency: Callable) -> Callable:
     because streamed bodies and background tasks keep using it.
     """
 
-    async def commit(db: Session = Depends(session_dependency)):
+    # Sync on purpose: FastAPI runs a sync dependency's exit on its own thread limiter, so
+    # a commit holding a pooled connection never waits behind a saturated threadpool.
+    def commit(db: Session = Depends(session_dependency)):
         yield db
         if db.in_transaction():
-            await anyio.to_thread.run_sync(db.commit)
+            db.commit()
 
     return commit
 
