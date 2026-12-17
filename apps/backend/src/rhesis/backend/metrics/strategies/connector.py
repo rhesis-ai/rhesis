@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from rhesis.backend.app.schemas.metric import accepted_params
 from rhesis.backend.app.usage_attribution import with_usage_attribution
-from rhesis.backend.metrics.inputs import EvaluationInputs
+from rhesis.backend.metrics.inputs import EvaluationInputs, judges_last_turn
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.strategies.base import OnMetricComplete
@@ -187,15 +187,10 @@ def _wants_trace(config: MetricConfig) -> bool:
 
 
 def _judges_turn(config: MetricConfig) -> bool:
-    """A response metric with no target: a function reading the input and output, not the
-    trace. It judges the last turn, as a native one does."""
+    """A metric with no target whose function reads the input or output: like a native one,
+    it judges a conversation's last turn."""
     accepted = _accepted_params(config)
-    return (
-        config.target is None
-        and accepted is not None
-        and "trace" not in accepted
-        and bool({"input", "output"} & set(accepted))
-    )
+    return config.target is None and accepted is not None and judges_last_turn(accepted)
 
 
 def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[str, Any]:

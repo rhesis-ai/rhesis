@@ -9,16 +9,11 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.constants import MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.metric_types import ScoreType
-from rhesis.backend.metrics.inputs import EvaluationInputs
+from rhesis.backend.metrics.inputs import EvaluationInputs, judges_last_turn
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.utils import diagnose_invalid_metric
 from rhesis.sdk.metrics import BaseMetric, Expectations, MetricConfig, MetricResult
-from rhesis.sdk.metrics.targets import (
-    TargetKind,
-    a_evaluate_target,
-    default_target,
-    evaluate_target,
-)
+from rhesis.sdk.metrics.targets import a_evaluate_target, evaluate_target
 from rhesis.sdk.metrics.utils import backend_config_to_sdk_config
 
 #: Where ``metric.config`` keeps the metric's target, beside the metric's own settings.
@@ -91,8 +86,10 @@ def build_metric_evaluate_params(metric: BaseMetric, inputs: EvaluationInputs) -
     """The kwargs for ``metric.a_evaluate()``: whichever of ``input``, ``output``, ``trace``
     and ``expectations`` its signature declares. The trace is read only for a metric that
     declares it. A response metric judges the last turn (see ``EvaluationInputs.texts``)."""
+    from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
+
     params = _get_metric_signature(metric)
-    of_turn = default_target(metric) is TargetKind.TURN
+    of_turn = judges_last_turn(params, isinstance(metric, ConversationalMetricBase))
     values = {
         "input": lambda: inputs.texts(of_turn)[0],
         "output": lambda: inputs.texts(of_turn)[1],

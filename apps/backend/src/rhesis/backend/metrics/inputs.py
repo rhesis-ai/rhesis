@@ -3,12 +3,12 @@
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.expectations import Expectations
-from rhesis.sdk.metrics.targets import Target, TargetKind, matching_units
+from rhesis.sdk.metrics.targets import READS_INPUT_OUTPUT, Target, TargetKind, matching_units
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,14 @@ def _one_turn(trace: Trace) -> Trace:
     return trace
 
 
-def last_turn_input_output(trace: Trace) -> Tuple[str, str]:
+def judges_last_turn(declared: Iterable[str], conversational: bool = False) -> bool:
+    """Whether a metric with no target judges a conversation's last turn: a response metric,
+    one reading the input or output. The SDK's ``default_target`` rule, for native and SDK
+    metrics alike."""
+    return not conversational and bool(READS_INPUT_OUTPUT & set(declared))
+
+
+def _last_turn_texts(trace: Trace) -> Tuple[str, str]:
     """The input and output of the last turn the endpoint answered (given turns left out)."""
     turns = matching_units(trace, Target(on=TargetKind.TURN))
     if not turns:
@@ -120,25 +127,13 @@ class EvaluationInputs:
 
     def texts(self, of_turn: bool = False) -> Tuple[str, str]:
         """The input and output a metric with no target judges. A response metric
-        (``of_turn``) judges the last turn, as it judges a one-turn test's only turn; any
-        other reads a conversation as its goal and transcript."""
-        if isinstance(self.trace, ResponseTrace) or not of_turn:
-            return self._input_output()
-        if not self.trace.is_conversation:
+        (``of_turn``) judges a conversation's last turn, as it judges a one-turn test's only
+        turn; any other reads a conversation as its goal and transcript."""
+        if not (of_turn and isinstance(self.trace, Trace) and self.trace.is_conversation):
             return self._input_output()
         if self._last_turn is None:
-            self._last_turn = last_turn_input_output(self.trace)
+            self._last_turn = _last_turn_texts(self.trace)
         return self._last_turn
-
-    @property
-    def input_text(self) -> str:
-        """The input of what metrics judge: a turn's input, or a conversation's goal."""
-        return self._input_output()[0]
-
-    @property
-    def output_text(self) -> str:
-        """The output of what metrics judge: a turn's output, or a conversation's transcript."""
-        return self._input_output()[1]
 
     def trace_json(self) -> Dict[str, Any]:
         """``load_trace()`` as JSON, for SDK metrics. Built once however many ask."""

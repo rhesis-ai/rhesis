@@ -44,8 +44,6 @@ class TestNativeMetrics:
         kwargs = build_metric_evaluate_params(_response_metric(), inputs)
 
         assert (kwargs["input"], kwargs["output"]) == ("What is 2+2?", "4")
-        # The same texts every other reader of the play's inputs gets.
-        assert (kwargs["input"], kwargs["output"]) == (inputs.input_text, inputs.output_text)
 
     def test_a_response_metric_on_a_conversation_judges_the_last_turn(self):
         kwargs = build_metric_evaluate_params(_response_metric(), _conversation_inputs())
@@ -83,10 +81,19 @@ class TestConnectorMetrics:
             "Booked: Lisbon, Friday 9:00",
         )
 
-    def test_a_function_reading_the_trace_still_gets_the_conversation(self):
+    def test_a_function_reading_the_trace_too_gets_the_last_turn_as_a_native_one(self):
         inputs = _conversation_inputs()
 
         payload = _connector_inputs(self._config(["input", "output", "trace"]), inputs)
+
+        assert (payload["input"], payload["output"]) == (
+            "Lisbon, Friday",
+            "Booked: Lisbon, Friday 9:00",
+        )
+        assert payload["trace"]["root_spans"]
+
+    def test_a_function_reading_only_the_trace_gets_the_conversation(self):
+        payload = _connector_inputs(self._config(["trace"]), _conversation_inputs())
 
         assert payload["input"] == "Book a flight to Lisbon"
 
