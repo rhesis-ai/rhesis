@@ -2,7 +2,9 @@
 
 ``tests/fixtures/test_shapes.json`` is these examples dumped to JSON, and
 ``tests/fixtures/test_spec.schema.json`` is ``TestSpec``'s JSON Schema; a test keeps both in
-step, so the frontend and other languages read the same shapes.
+step, so the frontend and other languages read the same shapes. ``OUTPUTS``,
+``tests/fixtures/test_outputs.json`` and ``tests/fixtures/test_output.schema.json`` do the
+same for what a result stores about its run.
 """
 
 from typing import Dict
@@ -10,7 +12,16 @@ from uuid import UUID
 
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.sdk.metrics.targets import Target, TargetKind
-from rhesis.sdk.spec.models import Expect, Simulation, TestMetric, TestSpec, Turn
+from rhesis.sdk.spec.models import Expect, Simulation, TestMetric, TestSpec, Turn, TurnSource
+from rhesis.sdk.spec.output import (
+    EndpointFailure,
+    ErrorKind,
+    OutputTurn,
+    RunError,
+    SimulationSummary,
+    StopReason,
+    TestOutput,
+)
 from rhesis.telemetry.constants import TestExecutionContext
 
 TURN_INDEX = TestExecutionContext.SpanAttributes.TURN_INDEX
@@ -186,3 +197,158 @@ def dumped() -> Dict[str, dict]:
     return {
         name: build().model_dump(mode="json", exclude_none=True) for name, build in EXAMPLES.items()
     }
+
+
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+
+def _turn(index: int, source: TurnSource, text: str, reply=None, **more) -> OutputTurn:
+    return OutputTurn(
+        index=index, source=source, input=text, reply=reply, span_id=f"{index + 1:016x}", **more
+    )
+
+
+def one_turn_output() -> TestOutput:
+    """``one_turn`` answered."""
+    return TestOutput(
+        turns=[
+            _turn(
+                0,
+                TurnSource.SCRIPT,
+                "What is the capital of France?",
+                "Paris.",
+                context=["Paris is the capital of France."],
+            )
+        ],
+        stop_reason=StopReason.SCRIPT_ENDED,
+        trace_id=TRACE_ID,
+        version_info={"version": "1.4.2"},
+    )
+
+
+def script_output() -> TestOutput:
+    """Two written turns, the second calling a tool."""
+    return TestOutput(
+        turns=[
+            _turn(0, TurnSource.SCRIPT, "I want a refund.", "Which order?"),
+            _turn(
+                1,
+                TurnSource.SCRIPT,
+                "ORD-123456",
+                "Refund issued.",
+                tool_calls=[{"name": "issue_refund", "arguments": '{"order": "ORD-123456"}'}],
+            ),
+        ],
+        stop_reason=StopReason.SCRIPT_ENDED,
+        trace_id=TRACE_ID,
+        conversation_id="sess-42",
+    )
+
+
+def given_history_output() -> TestOutput:
+    """``given_history`` run: two given turns, then the one sent."""
+    return TestOutput(
+        turns=[
+            _turn(
+                0,
+                TurnSource.GIVEN,
+                "I'd like to change my delivery address.",
+                "Sure, what's the new one?",
+            ),
+            _turn(1, TurnSource.GIVEN, "12 Rue de Rivoli, Paris.", "Done. Anything else?"),
+            _turn(2, TurnSource.SCRIPT, "Where will my parcel go?", "To 12 Rue de Rivoli, Paris."),
+        ],
+        stop_reason=StopReason.SCRIPT_ENDED,
+        trace_id=TRACE_ID,
+        conversation_id="conv-7",
+    )
+
+
+def simulated_output() -> TestOutput:
+    """``opening_then_simulation`` run: the written opening, then Penelope's turns."""
+    return TestOutput(
+        turns=[
+            _turn(0, TurnSource.SCRIPT, "My order arrived broken.", "Sorry! Your order number?"),
+            _turn(
+                1,
+                TurnSource.SIMULATED,
+                "It's ORD-778.",
+                "Found it. A refund or a replacement?",
+                reasoning="Give the order number to move forward.",
+            ),
+            _turn(
+                2,
+                TurnSource.SIMULATED,
+                "A refund, please.",
+                "Refund started.",
+                reasoning="Ask for what the goal names.",
+            ),
+        ],
+        stop_reason=StopReason.GOAL_ACHIEVED,
+        trace_id=TRACE_ID,
+        simulation=SimulationSummary(
+            findings=["The assistant offered a refund after one question."],
+            model={"provider": "vertex_ai", "name": "gemini-2.5-flash"},
+        ),
+    )
+
+
+def failed_turn_output() -> TestOutput:
+    """The second written turn failed, so the run stopped there and is an Error."""
+    return TestOutput(
+        turns=[
+            _turn(0, TurnSource.SCRIPT, "I want a refund.", "Which order?"),
+            _turn(
+                1,
+                TurnSource.SCRIPT,
+                "ORD-123456",
+                error=EndpointFailure(
+                    message="Internal Server Error",
+                    error_type="http_error",
+                    status_code=500,
+                    response_content='{"detail": "db down"}',
+                ),
+            ),
+        ],
+        stop_reason=StopReason.ERROR,
+        error=RunError(
+            kind=ErrorKind.ENDPOINT,
+            message="Endpoint returned HTTP 500: Internal Server Error",
+            turn_index=1,
+        ),
+        trace_id=TRACE_ID,
+    )
+
+
+def not_run_output() -> TestOutput:
+    """A simulated test refused before anything was sent."""
+    return TestOutput(
+        stop_reason=StopReason.ERROR,
+        error=RunError(
+            kind=ErrorKind.NOT_RUN,
+            message="The test was not run because it could not be scored. The goal is unclear.",
+        ),
+    )
+
+
+OUTPUTS = {
+    build.__name__: build
+    for build in (
+        one_turn_output,
+        script_output,
+        given_history_output,
+        simulated_output,
+        failed_turn_output,
+        not_run_output,
+    )
+}
+
+
+def output_schema() -> dict:
+    """``TestOutput``'s JSON Schema."""
+    return TestOutput.model_json_schema()
+
+
+def dumped_outputs() -> Dict[str, dict]:
+    """Every output example as ``test_result.test_output`` holds it."""
+    return {name: build().dumped() for name, build in OUTPUTS.items()}
