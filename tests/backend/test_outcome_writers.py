@@ -8,6 +8,7 @@ pinned in test_outcomes.py).
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
 import pytest
@@ -479,8 +480,9 @@ class TestRecalculateOverallStatusFoldsInTurns:
         )
 
         db = Session.object_session(annotated_result)
-        _turn_annotation(annotated_result, "Fail")
-        db.commit()
+        earlier = _turn_annotation(annotated_result, "Fail")
+        # One test transaction gives both the same now(); the reviewer's change came later.
+        earlier.updated_at = datetime.now(timezone.utc) - timedelta(minutes=5)
         _turn_annotation(annotated_result, "Pass")
         db.commit()
 
