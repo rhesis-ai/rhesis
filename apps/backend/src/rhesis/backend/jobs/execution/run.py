@@ -96,6 +96,17 @@ def _planned_total(session: Session, draft: TestRun) -> int:
     return count_run_tests(session, draft) if draft.test_set_id else 0
 
 
+def _planned_repeats(draft: TestRun) -> int:
+    """How many times the run plays each test; a re-score judges what its source stored."""
+    from rhesis.backend.app.services.rescore import rescore_of
+    from rhesis.backend.app.services.run_config import run_config_of
+    from rhesis.backend.app.services.test_set import run_repeats
+
+    if rescore_of(draft) is not None:
+        return 1
+    return run_repeats(run_config_of(draft))
+
+
 def create_test_run(
     session: Session,
     draft: TestRun,
@@ -108,6 +119,7 @@ def create_test_run(
 
     *metric_plan* is the plan from :func:`plan_run_for_user`.
     """
+    from rhesis.backend.app.services.dev_run.origin import stamp_dev_run
     from rhesis.backend.app.services.experiment import resolve_parameter_snapshot
     from rhesis.backend.app.services.run_config import run_config_of
     from rhesis.backend.app.services.version_info import apply_version_snapshot_to_run_attributes
@@ -122,6 +134,12 @@ def create_test_run(
         # Known before execution starts, so the UI can show the total at once.
         "total_tests": _planned_total(session, draft),
     }
+    repeats = _planned_repeats(draft)
+    if repeats > 1:
+        # total_tests counts results to produce, so progress stays right with repeats.
+        run_attributes["tests"] = run_attributes["total_tests"]
+        run_attributes["total_tests"] *= repeats
+        run_attributes["repeats"] = repeats
     if task_id:
         run_attributes["task_id"] = task_id
 
@@ -139,7 +157,7 @@ def create_test_run(
     if metric_plan is not None:
         run_attributes["metric_plan"] = metric_plan
 
-    return test_run_crud.create_test_run(
+    test_run = test_run_crud.create_test_run(
         session,
         schemas.TestRunCreate(
             user_id=draft.user_id,
@@ -156,6 +174,8 @@ def create_test_run(
         organization_id=organization_id,
         user_id=str(draft.user_id) if draft.user_id else None,
     )
+    stamp_dev_run(session, test_run, run_config)
+    return test_run
 
 
 def update_test_run_status(

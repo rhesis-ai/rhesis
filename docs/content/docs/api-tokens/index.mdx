@@ -14,6 +14,14 @@ API tokens authenticate programmatic access to Rhesis via the REST API or Python
 
 A token belongs to the project that is active when you create it; the creation drawer shows which. Requests made with it work in that project, and the SDK connector (`@endpoint`, `@metric`) registers there. A token created with no project active is organization-level: it sees only organization-level data and can't run the SDK connector.
 
+## Scopes
+
+A token created with `scopes` can do only what those scopes allow, in every edition. A request outside them gets 403. A token without scopes acts with the access of the person who created it. Scopes are set when the token is created and can't be changed afterwards.
+
+## Signed-in apps
+
+Below the tokens, the **Signed-in apps** section lists the apps you allowed in your browser with your account, such as the `rhesis` command line (`rhesis login`) and MCP clients. Each row shows the app, its access (Full access, Read only or Models only), when you signed in and when it was last used. Sign an app out to stop it using your account right away. Keys the app created for your agents with `rhesis connect` stop working with it.
+
 ## Using API Tokens
 
 ### With REST API

@@ -3,6 +3,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    SmallInteger,
     Text,
     inspect,
     select,
@@ -68,12 +69,15 @@ class TestResult(
                 "deleted_at",
             ],
         ),
+        Index("ix_test_result_run_test_repeat", "test_run_id", "test_id", "repeat_index"),
     )
 
     _annotations_entity_type = AnnotationTarget.TEST_RESULT
 
     test_run_id = Column(GUID(), ForeignKey("test_run.id"))
     test_id = Column(GUID(), ForeignKey("test.id"), index=True)
+    # Which repeat of the test within its run, from 0.
+    repeat_index = Column(SmallInteger, nullable=False, default=0, server_default="0")
     status_id = Column(GUID(), ForeignKey("status.id"), index=True)
     original_status_id = Column(GUID(), ForeignKey("status.id"), nullable=True)
     # Source of truth for aggregation -- see app/outcomes.py. `status_id`

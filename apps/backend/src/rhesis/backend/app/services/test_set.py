@@ -26,6 +26,7 @@ from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.services.run_config import RunConfigKey
+from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
 from rhesis.backend.app.services.test_spec import SpecError
 
@@ -325,6 +326,10 @@ def bulk_create_test_set(
             test_set_id=str(test_set.id),
         )
 
+        if test_set_data.metrics:
+            judges = resolve_judges(db, test_set_data.metrics, organization_id, user_id)
+            attach_judges(db, test_set.id, judges, organization_id, user_id)
+
         # Refresh test set to get all relationships
         db.refresh(test_set)
 
@@ -344,9 +349,9 @@ def bulk_create_test_set(
             f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}" for err in e.errors()
         )
         raise ValueError(f"Invalid test set data: {problems}") from e
-    except (IntegrityError, SpecError):
-        # The caller's fault (a constraint or a broken test shape), left intact so the router
-        # can map it to a 4xx.
+    except (IntegrityError, SpecError, ValueError):
+        # A constraint the caller tripped, a broken test shape or a judge that doesn't
+        # exist. Left intact so the router can map it to a 4xx.
         raise
     except Exception as e:
         raise Exception(f"Failed to create test set: {str(e)}") from e
@@ -745,6 +750,7 @@ def plan_test_set_run(
             str(current_user.id),
             db_test_set.id,
             tests_tagged,
+            repeats=run_repeats(execution_options),
         )
     run_config = build_run_config(
         execution_options=execution_options,
@@ -830,6 +836,16 @@ def given_turns_warning(
     if result.status != PreflightCheckStatus.WARNING:
         return None
     return f"{result.message}. {result.detail}"
+
+
+def run_repeats(run_config: Dict[str, Any] | None) -> int:
+    """How many times a run plays each test, 1 unless its run_config asks for more."""
+    from rhesis.backend.app.constants import MAX_RUN_REPEATS
+
+    value = (run_config or {}).get(RunConfigKey.REPEATS.value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 1
+    return min(max(value, 1), MAX_RUN_REPEATS)
 
 
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:
@@ -935,14 +951,18 @@ def enforce_test_run_quota(
     user_id: str,
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
+    repeats: int = 1,
 ) -> None:
     """Refuse a run whose tests don't fit in the org's remaining test executions.
 
-    The job records one test execution per test once the run ends, so this
-    counts the same tests up front. Raises ``QuotaExceededError``.
+    The job records one test execution per test and repeat once the run ends, so
+    this counts the same up front. Raises ``QuotaExceededError``.
     """
     enforce_test_execution_quota(
-        db, organization_id, user_id, count_test_set_tests(db, test_set_id, tests_tagged)
+        db,
+        organization_id,
+        user_id,
+        count_test_set_tests(db, test_set_id, tests_tagged) * repeats,
     )
 
 

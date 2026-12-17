@@ -4,10 +4,6 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 Rhesis accepts traces from any standard OpenTelemetry exporter over OTLP/HTTP and translates the [OpenTelemetry semantic conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai) into the Rhesis trace model. An agent that already exports these conventions, through an OpenTelemetry Collector, Grafana Alloy or an SDK's `OTLPSpanExporter`, can send its traces to Rhesis without the Rhesis SDK. They show up in the trace list, span details, conversation view and trace metrics like SDK-sent traces.
 
-<Callout type="info">
-  OTLP ingest is an Enterprise Edition feature. Without it, the endpoint answers `404`. Self-hosted deployments turn it on by installing the Enterprise package; see [Enterprise features](/self-hosting/docker-compose#enterprise-features). Sending traces with the Rhesis SDK (`POST /telemetry/traces`) is available on every edition.
-</Callout>
-
 Rhesis implements the conventions at release **v0.1.0** (commit `d0e74ba`). They are still in development status: attributes Rhesis does not recognize are stored unchanged.
 
 ## Endpoint and authentication
@@ -139,7 +135,6 @@ Rhesis keeps a conversation as one trace with one root span per turn. An agent e
 | `200` | Accepted. `partial_success` counts spans dropped as invalid. | Done |
 | `400` | Undecodable payload, or no project could be resolved | Dropped |
 | `401` / `403` | Missing or invalid token, or no access to the project | Dropped |
-| `404` | OTLP ingest is not enabled for the organization | Dropped |
 | `413` | Body (before or after gzip) or span count over the limits below | Dropped |
 | `415` | `Content-Type` is neither `application/x-protobuf` nor `application/json` | Dropped |
 | `429` | The organization's ingest rate or tracing backstop was reached | Retried after `Retry-After` |

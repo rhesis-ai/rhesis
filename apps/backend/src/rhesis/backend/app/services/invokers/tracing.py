@@ -292,6 +292,8 @@ def create_endpoint_attributes(
         if context.test_result_id:
             attrs[EndpointAttributes.TEST_RESULT_ID] = str(context.test_result_id)
         attrs.update(turn_attributes(context.turn_index, context.turn_source))
+        if context.repeat_index:
+            attrs[TestContextConstants.SpanAttributes.REPEAT_INDEX] = context.repeat_index
 
     # Add method for REST endpoints
     if hasattr(endpoint, "method") and endpoint.method:

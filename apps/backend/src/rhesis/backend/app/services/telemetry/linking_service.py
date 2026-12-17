@@ -14,6 +14,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import TestExecutionContext
 from rhesis.backend.app.crud.telemetry import update_traces_with_test_result_id
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ class TraceLinkingService:
         test_id: str,
         test_result_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> int:
         """Link traces after test result creation.
 
@@ -68,6 +70,7 @@ class TraceLinkingService:
             test_id=test_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
     def link_traces_for_incoming_batch(
@@ -109,11 +112,12 @@ class TraceLinkingService:
             f"test_run_id={test_run_id}, test_id={test_id}, spans={len(spans)}"
         )
 
-        # Query for the test result
+        repeat_index = _repeat_of(first_span)
         test_result = self._find_test_result(
             test_run_id=str(test_run_id),
             test_id=str(test_id),
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
         if not test_result:
@@ -129,6 +133,7 @@ class TraceLinkingService:
             test_id=str(test_id),
             test_result_id=str(test_result.id),
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
     def _find_test_result(
@@ -136,6 +141,7 @@ class TraceLinkingService:
         test_run_id: str,
         test_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> Optional[models.TestResult]:
         """Find test result by test execution context.
 
@@ -163,6 +169,7 @@ class TraceLinkingService:
                 models.TestResult.test_run_id == test_run_uuid,
                 models.TestResult.test_id == test_id_uuid,
                 models.TestResult.organization_id == org_uuid,
+                models.TestResult.repeat_index == repeat_index,
             )
             .first()
         )
@@ -175,6 +182,7 @@ class TraceLinkingService:
         test_id: str,
         test_result_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> int:
         """Shared implementation for linking traces to test result.
 
@@ -196,6 +204,7 @@ class TraceLinkingService:
             test_id=test_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
         if linked:
             self._link_stored_results(test_result_id)
@@ -207,3 +216,12 @@ class TraceLinkingService:
         from rhesis.backend.app.services.metric_results import link_test_result_rows
 
         link_test_result_rows(self.db, test_result_id)
+
+
+def _repeat_of(span: models.Trace) -> int:
+    """The repeat a span belongs to; spans of repeat 0 may not say."""
+    value = (span.attributes or {}).get(TestExecutionContext.SpanAttributes.REPEAT_INDEX, 0)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0

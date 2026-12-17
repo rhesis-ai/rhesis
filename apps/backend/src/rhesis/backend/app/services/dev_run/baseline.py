@@ -1,0 +1,125 @@
+"""Which run a comparison measures against (contract 10.6).
+
+``previous`` (and ``auto``) takes the newest earlier local run of the same test set on another
+code version and the same git branch: this checkout's own work first, then another checkout of
+the branch. A run on another branch is never the baseline: its code differs for other reasons.
+"""
+
+from __future__ import annotations
+
+from typing import Any, List, Optional, Tuple
+from uuid import UUID
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Query, Session
+
+from rhesis.backend.app.constants import BaselineKind, DevRunError, RunOrigin
+from rhesis.backend.app.models.dev_work import DevWork
+from rhesis.backend.app.models.endpoint import Endpoint
+from rhesis.backend.app.models.status import Status
+from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+from rhesis.backend.jobs.enums import RunStatus
+
+_SDK_CONNECTION = "sdk_connection"
+_FUNCTION_NAME = "function_name"
+
+
+def _function_of(endpoint: Optional[Endpoint]) -> Optional[str]:
+    metadata = endpoint.endpoint_metadata if endpoint is not None else None
+    if not isinstance(metadata, dict):
+        return None
+    return (metadata.get(_SDK_CONNECTION) or {}).get(_FUNCTION_NAME)
+
+
+def _same_function(db: Session, endpoint: Optional[Endpoint]) -> List[Any]:
+    """The run's endpoint, and every SDK endpoint of the project serving the same function,
+    so a CI run on another environment can be a local run's baseline."""
+    if endpoint is None:
+        return []  # a production re-score runs no endpoint
+    function = _function_of(endpoint)
+    if function is None:
+        return [endpoint.id]
+    others = db.query(Endpoint).filter(
+        Endpoint.project_id == endpoint.project_id, Endpoint.deleted_at.is_(None)
+    )
+    return [
+        endpoint.id,
+        *(e.id for e in others if e.id != endpoint.id and _function_of(e) == function),
+    ]
+
+
+def _candidates(db: Session, run: TestRun) -> Query:
+    """Earlier completed runs of the same test set on the same function."""
+    endpoints = _same_function(db, run.endpoint)
+    return (
+        db.query(TestRun)
+        .join(Status, TestRun.status_id == Status.id)
+        .filter(
+            TestRun.project_id == run.project_id,
+            TestRun.id != run.id,
+            TestRun.deleted_at.is_(None),
+            TestRun.created_at < run.created_at,
+            TestRun.test_set_id == run.test_set_id,
+            TestRun.endpoint_id.in_(endpoints),
+            Status.name == RunStatus.COMPLETED.value,
+        )
+        .order_by(TestRun.created_at.desc())
+    )
+
+
+def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
+    if run.dev_work_id is None:
+        return None
+    query = _candidates(db, run).filter(TestRun.origin == RunOrigin.LOCAL.value)
+    if run.code_version_id is not None:
+        query = query.filter(
+            or_(TestRun.code_version_id.is_(None), TestRun.code_version_id != run.code_version_id)
+        )
+    found = query.filter(TestRun.dev_work_id == run.dev_work_id).first()
+    if found is not None:
+        return found
+    group = db.get(DevWork, run.dev_work_id)
+    if group is None:
+        return None
+    return (
+        query.join(DevWork, TestRun.dev_work_id == DevWork.id)
+        .filter(DevWork.branch == group.branch)
+        .first()
+    )
+
+
+def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
+    try:
+        found = db.get(TestRun, UUID(baseline_id))
+    except ValueError:
+        found = None
+    if found is None or found.deleted_at is not None:
+        raise DevWorkProblem(
+            404,
+            DevRunError.RUN_NOT_FOUND,
+            f"No baseline run {baseline_id} in a project you can read.",
+            "Pass baseline as auto, previous, or the id of an earlier run.",
+        )
+    if found.id == run.id or found.project_id != run.project_id:
+        raise DevWorkProblem(
+            422,
+            DevRunError.BASELINE_NOT_COMPARABLE,
+            "A run can only be compared with another run of the same project.",
+            "Pass the id of an earlier run of this project, or baseline=auto.",
+        )
+    return found
+
+
+def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, BaselineKind]:
+    if baseline not in {k.value for k in BaselineKind if k != BaselineKind.EXPLICIT}:
+        return _explicit(db, run, baseline), BaselineKind.EXPLICIT
+    found = previous_baseline(db, run)
+    if found is None:
+        raise DevWorkProblem(
+            404,
+            DevRunError.NO_BASELINE,
+            "No earlier completed run of this test set on this branch and other code.",
+            "This run is the baseline: change the code and run again.",
+        )
+    return found, BaselineKind.PREVIOUS

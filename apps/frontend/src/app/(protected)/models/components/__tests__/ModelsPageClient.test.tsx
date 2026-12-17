@@ -75,6 +75,10 @@ jest.mock('@/components/common/GridToolbar', () => ({
   ToolbarPillTabs: () => null,
   directoryToolbarProps: {},
 }));
+jest.mock('../CloudLinkPrompt', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('@/components/common/PolyphemusAccessModal', () => ({
   __esModule: true,
   default: () => null,

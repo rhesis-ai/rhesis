@@ -5,6 +5,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import TokensGrid from './TokensGrid';
 import CreateTokenDrawer from './CreateTokenDrawer';
 import TokenDisplay from './TokenDisplay';
+import SignedInAppsSection from './SignedInAppsSection';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Token, TokenResponse } from '@/utils/api-client/interfaces/token';
 import { PageLayout } from '@/components/layout/PageLayout';
@@ -121,6 +122,8 @@ export default function TokensPageClient({
         initialData={initialData}
         initialTotalCount={initialTotalCount}
       />
+
+      <SignedInAppsSection />
 
       <CreateTokenDrawer
         open={isCreateModalOpen}

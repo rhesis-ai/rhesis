@@ -15,16 +15,25 @@ more than a masked key suffix, so it stays open to any authenticated member.
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.feature_gates import require_rhesis_key_enabled
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
-from rhesis.backend.app.dependencies import get_db_session
+from rhesis.backend.app.dependencies import (
+    OffLoopSession,
+    get_db_session,
+    get_off_loop_db_session,
+)
+from rhesis.backend.app.error_handlers import PublicHTTPException
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.platform import PlatformKeyStatus, PlatformKeyUpdate
+from rhesis.backend.app.services import cloud_link as cloud_link_service
 from rhesis.backend.app.services import model_setup as model_setup_service
+from rhesis.backend.app.services import oauth_server
 from rhesis.backend.app.services import platform_key as platform_key_service
 
 logger = logging.getLogger(__name__)
@@ -74,6 +83,41 @@ def set_rhesis_key(
         raise HTTPException(status_code=404, detail=str(e)) from e
     model_setup_service.adopt_platform_models(db, current_user)
     return PlatformKeyStatus(**status)
+
+
+@router.post("/cloud_link/start", **capability(Permission.Platform.MANAGE))
+async def start_cloud_link(
+    request: Request,
+    current_user: User = Depends(require_current_user_or_token),
+) -> dict:
+    """Start signing this instance in to Rhesis cloud; the browser goes to the URL returned."""
+    local_issuer = oauth_server.issuer_for(request.url.scheme, request.url.netloc)
+    try:
+        authorize_url = await cloud_link_service.start(current_user, local_issuer)
+    except cloud_link_service.CloudLinkError as e:
+        # Our own fixed sentences, never an exception's text.
+        raise PublicHTTPException(status_code=502, detail=e.message) from e
+    return {"authorize_url": authorize_url}
+
+
+@router.get("/cloud_link/callback")
+async def cloud_link_callback(
+    request: Request,
+    state: str = "",
+    code: str = "",
+    error: str = "",
+    db: OffLoopSession = Depends(get_off_loop_db_session),
+) -> RedirectResponse:
+    """Where Rhesis cloud sends the browser back. Public: the one-use state is the check."""
+    pending = await cloud_link_service.claim(state)
+    key = (
+        await cloud_link_service.exchange(pending, code) if pending and code and not error else None
+    )
+    if key is None:
+        return RedirectResponse(cloud_link_service.result_url(cloud_link_service.FAILED))
+    await anyio.to_thread.run_sync(cloud_link_service.store_key, db, pending, key)
+    logger.info("Organization %s linked to Rhesis cloud", pending["organization_id"])
+    return RedirectResponse(cloud_link_service.result_url(cloud_link_service.LINKED))
 
 
 @router.delete(

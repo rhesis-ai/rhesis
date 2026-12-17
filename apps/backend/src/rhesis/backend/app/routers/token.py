@@ -10,12 +10,17 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.principal import AuthKind, resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import generate_api_token
-from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.auth.user_utils import (
+    refuse_signed_in_apps,
+    require_current_user_or_token,
+    revoking_grant,
+)
 
 # Imported as a module, not by name: the route handlers below are called
 # create_token, update_token, delete_token, ... too, and a bare function
 # import would shadow them.
 from rhesis.backend.app.crud import token as token_crud
+from rhesis.backend.app.crud.oauth_grant import grant_issued_for
 from rhesis.backend.app.dependencies import (
     get_project_context,
     get_tenant_context,
@@ -44,7 +49,7 @@ router = RhesisRouter(
 )
 
 
-@router.post("/", response_model=TokenCreateResponse)
+@router.post("/", response_model=TokenCreateResponse, dependencies=[Depends(refuse_signed_in_apps)])
 @handle_database_exceptions(
     entity_name="token", custom_unique_message="Token with this name already exists"
 )
@@ -61,8 +66,8 @@ def create_token(
     Optional ``scopes`` field accepts a list of capability strings
     (e.g. ``["testset:read", "endpoint:read"]``).  When supplied, every
     scope must be within the caller's own effective permissions
-    (scopes ⊆ issuer — SP9).  In the community tier scopes are stored
-    but not enforced at authorization time; the EE tier intersects them.
+    (scopes ⊆ issuer — SP9).  Every authorization decision is then
+    intersected with them, with or without EE RBAC.
     """
     name = data.get("name")
     expires_in_days = data.get("expires_in_days")
@@ -100,6 +105,8 @@ def create_token(
         "organization_id": organization_id,
         "scopes": requested_scopes,
         "project_id": project_id,
+        # A key minted with an app-enrolled key dies with that app's sign-in too.
+        "issued_for": grant_issued_for(grant) if (grant := revoking_grant(request)) else None,
     }
 
     token_create = TokenCreate(**token_data)
@@ -192,8 +199,8 @@ def _validate_token_scopes(scopes: list[str], principal: "Principal", db: Sessio
             )
 
     if not rbac_active_for(principal.organization_id, db):
-        # RBAC not licensed/active for this org — scopes are stored but not
-        # enforced at auth time.
+        # No roles to bound the scopes by: any known capability may be requested,
+        # and authorization still intersects with what the token carries.
         return
 
     # RBAC active — validate scopes ⊆ caller's effective permissions.
@@ -358,7 +365,11 @@ def update_token(
     return db_token
 
 
-@router.post("/{token_id}/refresh", response_model=TokenCreateResponse)
+@router.post(
+    "/{token_id}/refresh",
+    response_model=TokenCreateResponse,
+    dependencies=[Depends(refuse_signed_in_apps)],
+)
 def refresh_token(
     request: Request,
     token_id: uuid.UUID,

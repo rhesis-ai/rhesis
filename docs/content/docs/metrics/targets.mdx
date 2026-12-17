@@ -21,6 +21,7 @@ A metric's **target** says what it judges in a test's trace: each turn, the whol
 | `model_call` | Each model call | Each model call | the prompt as input, the completion as output, and the call's trace |
 | `agent` | Each agent | Each agent run | the task as input, the final answer as output, and the agent's trace |
 | `guardrail` | Each guardrail check | Each guardrail check | what it checked as input, its decision as output, and the check's trace |
+| `effect` | Each change | Each change a [probe](/sdk/connector/probes) found in the agent's state: one key, its value before and after, and the difference when both are numbers | the change's `ai.effect.*` attributes, such as `attributes.ai.effect.delta` for a rule. `name` picks the probe |
 | `span` | Custom spans | Each span that meets its conditions | the span's input and output as its kind reads them, unless `read` names others, and the span's trace |
 
 Each thing a target picks is judged as a trace of its own: the span and everything under it. A metric that reads the trace gets that, not the whole test's trace. On an agent, it holds the agent's own model and tool calls; on a turn, that turn's spans.

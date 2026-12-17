@@ -374,6 +374,7 @@
         "model_call",
         "agent",
         "guardrail",
+        "effect",
         "span"
       ],
       "title": "TargetKind",

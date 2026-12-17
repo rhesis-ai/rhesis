@@ -13,7 +13,9 @@ from rhesis.backend.app.config.settings import get_redis_settings
 from rhesis.backend.app.services.connector import pending as pending_calls
 from rhesis.backend.app.services.connector.pending import (
     EXECUTE_METRIC,
+    EXECUTE_PROBE,
     METRIC,
+    PROBE,
     TEST,
     PendingCall,
     StrandedClock,
@@ -290,6 +292,39 @@ class SDKRpcClient:
                 name_route(project_key, RouteKind.METRIC, metric_name)
             ),
             kind=METRIC,
+        )
+
+    async def send_and_await_probe_result(
+        self,
+        project_id: str,
+        environment: str,
+        probe_run_id: str,
+        probe_name: str,
+        phase: str,
+        context: Dict[str, Any],
+        timeout: float,
+    ) -> Dict[str, Any]:
+        """Read one probe's state through the connection serving it in project:env."""
+        environment = environment.lower()
+        project_key = project_route(project_id, environment)
+        route = name_route(project_key, RouteKind.PROBE, probe_name)
+        request = {
+            "request_id": probe_run_id,
+            "request_type": EXECUTE_PROBE,
+            "project_id": project_id,
+            "environment": environment,
+            "probe_name": probe_name,
+            "phase": phase,
+            "context": context,
+        }
+        return await self._send_and_await(
+            routing_key=redis_route_key(route),
+            request=request,
+            run_id=probe_run_id,
+            timeout=timeout,
+            disconnected_details=f"No connection serves probe {probe_name} in {project_key}",
+            claim_wait_key=released_route_key(route),
+            kind=PROBE,
         )
 
     async def send_and_await_metric_by_connection(

@@ -1,0 +1,278 @@
+"""``get_run_summary``: one run in under 1,500 tokens (contract 9.4).
+
+Progress while the run goes; when it ends, the code it ran on, per-metric pass counts, the
+top failure groups, effects, errors and warnings, with a link.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app.config.settings import get_frontend_settings
+from rhesis.backend.app.constants import MetricResultLevel, RunOrigin, RunWarning
+from rhesis.backend.app.crud.metric_result import results_for_test_results
+from rhesis.backend.app.crud.probe_read import failed_reads
+from rhesis.backend.app.crud.telemetry import effect_totals
+from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
+from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
+from rhesis.backend.app.models.test_result import TestResult
+from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.trace import Trace
+from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.services.dev_run.code_version import code_summary
+from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view, prune
+from rhesis.backend.app.services.dev_run.finalize import (
+    RHESIS_USAGE_KEY,
+    WARNINGS_KEY,
+    recorded_rhesis_cost,
+)
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
+from rhesis.backend.jobs.enums import RunStatus
+
+MAX_METRICS = 8
+MAX_GROUPS = 5
+# Shorter than list_failure_groups', and samples without the test's text (the compact
+# trace names it), so five groups fit beside eight metrics.
+GROUP_WHAT_CHARS = 100
+_SURFACE_ID = 6
+_WARNING_FIXES = {
+    RunWarning.NO_CODE_VERSION: (
+        "Upgrade rhesis-sdk in the agent (run /rhesis-update in your coding agent) and run it "
+        "from its git repository, so runs record their code."
+    ),
+    RunWarning.CODE_CHANGED_DURING_RUN: (
+        "Do not edit or restart the agent during a run; run again to measure one version."
+    ),
+    RunWarning.RHESIS_USAGE_MISSING: (
+        "Rhesis-side cost was not recorded; cost_usd counts the agent only."
+    ),
+    RunWarning.AGENT_STEPS_MISSING: (
+        "Only the @endpoint span arrived; trace the agent's own steps (dev-instrument.md)."
+    ),
+}
+_PROBE_FIX = (
+    "Keep the agent running during the run; the probe must return this test's state "
+    "(read by ctx.tag) as a JSON object."
+)
+_ERROR_CHARS = 120
+
+
+def test_run_url(test_run_id) -> str:
+    return f"{get_frontend_settings().url.rstrip('/')}/test-runs/{test_run_id}"
+
+
+def run_url(test_run: TestRun) -> str:
+    return test_run_url(test_run.id)
+
+
+def _status(test_run: TestRun) -> str:
+    attributes = test_run.attributes or {}
+    if attributes.get("status"):
+        return attributes["status"]
+    return test_run.status.name if test_run.status else RunStatus.QUEUED.value
+
+
+def _results(db: Session, test_run: TestRun) -> List[TestResult]:
+    return (
+        db.query(TestResult)
+        .filter(TestResult.test_run_id == test_run.id, TestResult.deleted_at.is_(None))
+        .all()
+    )
+
+
+def _metric_rows(db: Session, results: List[TestResult]) -> Dict[Any, List[Any]]:
+    """Each result's combined metric rows (one per metric, not its units)."""
+    rows = results_for_test_results(db, [r.id for r in results])
+    return {
+        result_id: [row for row in own if row.level != MetricResultLevel.UNIT.value]
+        for result_id, own in rows.items()
+    }
+
+
+def _metric_counts(results: List[TestResult], rows: Dict[Any, List[Any]]) -> List[Dict[str, Any]]:
+    passed: Dict[str, int] = defaultdict(int)
+    judged: Dict[str, int] = defaultdict(int)
+    for result in results:
+        if result.execution != Execution.OK.value:
+            continue
+        for row in rows.get(result.id, []):
+            if row.is_successful is None or row.not_applicable:
+                continue
+            judged[row.metric_name] += 1
+            passed[row.metric_name] += 1 if row.is_successful else 0
+    rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]
+    return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
+
+
+def _cost(db: Session, test_run: TestRun) -> Optional[float]:
+    usage = get_usage_statistics_for_runs(db, [test_run.id], str(test_run.organization_id))
+    agent = float(usage.get(str(test_run.id), {}).get("total_cost_usd") or 0.0)
+    total = agent + recorded_rhesis_cost(test_run.attributes)
+    return round(total, 4) if total else None
+
+
+def run_seconds(attributes: Dict[str, Any]) -> Optional[float]:
+    try:
+        started = datetime.fromisoformat(attributes["started_at"])
+        ended = datetime.fromisoformat(attributes["completed_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return max((ended - started).total_seconds(), 0.0)
+
+
+def _minutes(attributes: Dict[str, Any]) -> Optional[float]:
+    seconds = run_seconds(attributes)
+    return round(seconds / 60, 1) if seconds is not None else None
+
+
+def traces_without_steps(db: Session, test_run: TestRun) -> Tuple[int, int]:
+    """(traces of the run that hold only their root span, all traces of the run)."""
+    run_traces = select(Trace.trace_id).where(Trace.test_run_id == test_run.id).distinct()
+    sizes = db.execute(
+        select(Trace.trace_id, func.count())
+        .where(Trace.trace_id.in_(run_traces))
+        .group_by(Trace.trace_id)
+    ).all()
+    return sum(1 for _trace, spans in sizes if spans <= 1), len(sizes)
+
+
+def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, Any]]:
+    attributes = test_run.attributes or {}
+    codes = [RunWarning(code) for code in attributes.get(WARNINGS_KEY, [])]
+    if test_run.origin == RunOrigin.LOCAL.value:
+        if test_run.code_version_id is None:
+            codes.append(RunWarning.NO_CODE_VERSION)
+        if RHESIS_USAGE_KEY not in attributes:
+            codes.append(RunWarning.RHESIS_USAGE_MISSING)
+    return [
+        {"code": code.value, "count": len(results), "fix": _WARNING_FIXES[code]}
+        for code in dict.fromkeys(codes)
+    ]
+
+
+def _steps_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    """``agent_steps_missing`` when every test's trace is only the @endpoint span."""
+    if test_run.origin != RunOrigin.LOCAL.value:
+        return []
+    bare, traced = traces_without_steps(db, test_run)
+    if not traced or bare < traced:
+        return []
+    code = RunWarning.AGENT_STEPS_MISSING
+    return [{"code": code.value, "count": bare, "fix": _WARNING_FIXES[code]}]
+
+
+def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    """One ``probe_failed`` warning per probe with a failed read; the tests ran anyway."""
+    return [
+        {
+            "code": RunWarning.PROBE_FAILED.value,
+            "probe": row["probe"],
+            "count": row["tests"],
+            "error": (row["error"] or "")[:_ERROR_CHARS],
+            "fix": _PROBE_FIX,
+        }
+        for row in failed_reads(db, test_run.id)
+    ]
+
+
+def _effects(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    return [
+        {"probe": probe, "tests_changed": tests, "keys_changed": changes}
+        for probe, tests, changes in effect_totals(db, test_run.id)
+    ]
+
+
+def _code(db: Session, test_run: TestRun) -> Optional[Dict[str, Any]]:
+    code_version_id = test_run.code_version_id
+    code = code_summary(db.get(CodeVersion, code_version_id) if code_version_id else None)
+    if code is None:
+        return None
+    surface = db.get(AgentSurface, test_run.surface_id) if test_run.surface_id else None
+    if surface is not None:
+        code["surface"] = surface.fingerprint[:_SURFACE_ID]
+    return code
+
+
+def _failures(db: Session, test_run: TestRun) -> Tuple[List[Dict[str, Any]], Optional[int]]:
+    groups = failure_groups(db, test_run.id)
+    shown = groups[:MAX_GROUPS]
+    more = len(groups) - MAX_GROUPS if len(groups) > MAX_GROUPS else None
+    views = [group_view(group, None, samples=1, what_chars=GROUP_WHAT_CHARS) for group in shown]
+    return views, more
+
+
+def _verdict(results: List[TestResult], rows: Dict[Any, List[Any]]) -> str:
+    """How many conversations passed every check; when none was judged, why not."""
+    if any(r.verdict in (Verdict.PASS.value, Verdict.FAIL.value) for r in results):
+        passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
+        return f"{passed} of {len(results)} conversations passed every check"
+    if not results:
+        return "Nothing was judged: the run has no results."
+    errors = sum(1 for r in results if r.execution == Execution.ERROR.value)
+    no_metrics = sum(
+        1 for r in results if r.execution != Execution.ERROR.value and not rows.get(r.id)
+    )
+    rest = len(results) - errors - no_metrics
+    reasons = [
+        f"{errors} errored" if errors else None,
+        f"{no_metrics} had no metric to judge them" if no_metrics else None,
+        f"{rest} got only not applicable or inconclusive results" if rest else None,
+    ]
+    line = f"Nothing was judged: of {len(results)} conversations, "
+    line += ", ".join(r for r in reasons if r) + "."
+    if no_metrics:
+        line += " Add metrics to the test set and run again."
+    return line
+
+
+def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[str, Any]:
+    """``failures=False`` leaves the failure groups out, for a caller that lists its own."""
+    attributes = test_run.attributes or {}
+    status = _status(test_run)
+    results = _results(db, test_run)
+    if status not in TERMINAL_RUN_STATUSES:
+        return {
+            "run": {
+                "id": str(test_run.id),
+                "status": status.lower(),
+                "done": len(results),
+                "of": attributes.get("total_tests", 0),
+            },
+            "url": run_url(test_run),
+        }
+    rows = _metric_rows(db, results)
+    metrics = _metric_counts(results, rows)
+    groups, more_groups = _failures(db, test_run) if failures else (None, None)
+    run = prune(
+        {
+            "id": str(test_run.id),
+            "status": status.lower(),
+            "origin": test_run.origin,
+            "code": _code(db, test_run),
+            "tests": attributes.get("tests") or len({r.test_id for r in results}),
+            "repeats": attributes.get("repeats", 1),
+            "minutes": _minutes(attributes),
+            "cost_usd": _cost(db, test_run),
+        }
+    )
+    summary = {
+        "run": run,
+        "verdict": _verdict(results, rows),
+        "metrics": metrics[:MAX_METRICS],
+        "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
+        "failures": groups,
+        "more_groups": more_groups,
+        "effects": _effects(db, test_run),
+        "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
+        "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),
+        "warnings": _warnings(test_run, results)
+        + _steps_warnings(db, test_run)
+        + _probe_warnings(db, test_run),
+        "url": run_url(test_run),
+    }
+    return prune(summary, empty=True)

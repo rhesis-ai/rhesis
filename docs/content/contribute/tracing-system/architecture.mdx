@@ -86,7 +86,7 @@ Span names are validated server-side (`packages/rhesis/src/rhesis/telemetry/sche
 3. Resolves `project_id`: the span's `project_id` when it names one (access-checked), else the request's project scope, otherwise 422
 4. Queues an `IngestJob` on the `trace-ingest` queue and returns `status="received"` with the span count
 
-The Enterprise Edition's OTLP route (`POST /telemetry/v1/traces`) does the same after translating OpenTelemetry GenAI spans. Both routes queue the same `ingest_spans` task. It stores and enriches the spans in one transaction, then runs test-result linking, conversation-id linking and input-file linking inline (`process_stored_spans` in `services/telemetry/post_ingest.py`), and queues one `evaluate_turn_trace_metrics` task per root span when the project has trace metrics. If the broker is down at that point, the spans stay stored and enriched, and that batch is not evaluated. See [Worker: Trace Ingestion Pipeline](/contribute/worker/trace-ingestion-pipeline) for the full breakdown, including metric evaluation.
+The OTLP route (`POST /telemetry/v1/traces`) does the same after translating OpenTelemetry GenAI spans. Both routes queue the same `ingest_spans` task. It stores and enriches the spans in one transaction, then runs test-result linking, conversation-id linking and input-file linking inline (`process_stored_spans` in `services/telemetry/post_ingest.py`), and queues one `evaluate_turn_trace_metrics` task per root span when the project has trace metrics. If the broker is down at that point, the spans stay stored and enriched, and that batch is not evaluated. See [Worker: Trace Ingestion Pipeline](/contribute/worker/trace-ingestion-pipeline) for the full breakdown, including metric evaluation.
 
 ### Linking Service
 

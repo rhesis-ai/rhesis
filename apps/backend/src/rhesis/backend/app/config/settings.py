@@ -287,6 +287,16 @@ class AuthSettings(BaseSettings):
         default=15,
         alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES",
     )
+    # The API's public origin, the OAuth issuer. Unset, only loopback requests get one.
+    public_api_url: str | None = Field(default=None, alias="RHESIS_PUBLIC_API_URL")
+
+    @field_validator("public_api_url")
+    @classmethod
+    def _validate_public_api_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        TypeAdapter(AnyHttpUrl).validate_python(value)
+        return value.rstrip("/")
 
     @field_validator("block_disposable_emails", mode="before")
     @classmethod
@@ -459,6 +469,9 @@ class RhesisSettings(BaseSettings):
 
     base_url: str = Field(default="https://api.rhesis.ai", alias="RHESIS_BASE_URL")
     api_key: str | None = Field(default=None, alias="RHESIS_API_KEY")
+    # The model Rhesis cloud serves the ``rhesis`` provider with, so a local instance prices
+    # its calls. Keep the default in step with DEFAULT_*_MODEL in charts/rhesis/values-prd.yaml.
+    cloud_model: str = Field(default="vertex_ai/gemini-3.1-flash-lite", alias="RHESIS_CLOUD_MODEL")
 
 
 class JobRetentionSettings(BaseSettings):
@@ -593,6 +606,8 @@ class JobLimitSettings(BaseSettings):
     garak_sync_time_limit: int = Field(default=1800, alias="GARAK_SYNC_TIME_LIMIT", gt=0)
     # Queued or running heavy jobs per organization; 0 turns the cap off.
     max_active_jobs_per_org: int = Field(default=10, alias="MAX_ACTIVE_JOBS_PER_ORG", ge=0)
+    # How long a local run waits for one probe read before recording it as failed.
+    probe_timeout_s: float = Field(default=10.0, alias="RHESIS_PROBE_TIMEOUT_S", gt=0)
 
     @model_validator(mode="after")
     def _derive_time_ceilings(self) -> "JobLimitSettings":

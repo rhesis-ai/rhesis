@@ -8,7 +8,7 @@ automatically when you read files there via a sibling `CLAUDE.md`:
 - `apps/frontend/AGENTS.md` — affordances, BFF auth, TypeScript/ESLint conventions
 - `sdk/AGENTS.md` — imports, test invocation
 - `docs/AGENTS.md` — docs writing rules, Nextra/MDX mechanics
-- `skills/rhesis/AGENTS.md` — the published public skill (everything there ships to users)
+- `skills/AGENTS.md` — the published public skills (everything there ships to users)
 
 ## Answering
 

@@ -29,9 +29,11 @@ CONNECTION_LOST_ERROR = "connection_lost"
 
 TEST = "test"
 METRIC = "metric"
+PROBE = "probe"
 
-# RPC request_type of a metric call; test calls carry "execute_test" or none.
+# RPC request_type of a metric or probe call; test calls carry "execute_test" or none.
 EXECUTE_METRIC = "execute_metric"
+EXECUTE_PROBE = "execute_probe"
 
 # Delete KEYS[1] only while it still holds ARGV[1].
 _COMPARE_AND_DELETE = """

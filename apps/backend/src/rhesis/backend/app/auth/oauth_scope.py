@@ -17,13 +17,9 @@ already stores its ``scopes`` column directly as capability strings. The
 literal ``"read"`` / ``"full"`` scope names are just strings here, so this
 file creates no community-boundary import.
 
-Enforcement note: :class:`~rhesis.backend.ee.rbac.provider.PermissionAuthorizationProvider`
-only consults ``Principal.scopes`` when RBAC is licensed for the org
-(``rbac_active_for``); otherwise it falls back to
-:class:`~rhesis.backend.app.auth.rbac.DefaultAuthorizationProvider`, which
-never reads ``scopes`` at all. Setting the field here is correct either way
--- inert where RBAC isn't active, effective where it is -- so this module
-does not need to check RBAC availability itself.
+Enforcement: both :class:`~rhesis.backend.app.auth.rbac.DefaultAuthorizationProvider`
+(every org without EE RBAC) and the EE provider intersect each decision with
+``Principal.scopes``, so the set returned here is what the token can do.
 """
 
 from __future__ import annotations

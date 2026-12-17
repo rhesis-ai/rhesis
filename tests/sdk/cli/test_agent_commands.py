@@ -1,0 +1,207 @@
+"""`rhesis check`, `rhesis run` and `rhesis summary`: the development cycle on the CLI."""
+
+import json
+
+from rhesis.sdk.cli import agent_commands, main
+from tests.sdk.cli.conftest import Reply
+
+CHECK = {
+    "state": "not_connected",
+    "instance": {"kind": "local", "model_ready": True},
+    "project": {"id": "p-1", "name": "support-agent"},
+    "environment": "local",
+    "functions": [],
+    "probes": [],
+    "traces": {"arriving": False, "last_seen_s": None, "source": None},
+    "code": None,
+    "problems": [{"code": "no_connection", "message": "Not connected.", "fix": "Start it."}],
+}
+STARTED = {
+    "test_run_id": "r-1",
+    "task_id": "t",
+    "status": "queued",
+    "test_set": {"id": "ts-1", "name": "Refunds"},
+    "tests": 2,
+    "probes": [],
+    "execution": "parallel",
+    "note": "With 2 tests, comparing this run with another can never show a change.",
+}
+COMPARED = {
+    "verdict": "better",
+    "baseline": {"id": "r-0", "kind": "previous", "repeats": 3},
+    "tests_matched": 2,
+    "metrics": [
+        {
+            "name": "Refund policy",
+            "before": 0.2,
+            "after": 0.9,
+            "noise": 0.3,
+            "p": 0.03,
+            "verdict": "better",
+        }
+    ],
+    "method": "sign-flip",
+    "url": "https://app.rhesis.ai/test-runs/r-1/compare?baseline=r-0",
+}
+DONE = {
+    "run": {
+        "id": "r-1",
+        "status": "completed",
+        "origin": "local",
+        "tests": 2,
+        "repeats": 3,
+        "minutes": 0.5,
+        "cost_usd": 0.02,
+    },
+    "verdict": "5 of 6 conversations passed every check",
+    "metrics": [{"name": "Refund policy", "passed": 5, "of": 6}],
+    "errors": 0,
+    "not_judged": 0,
+    "url": "https://app.rhesis.ai/test-runs/r-1",
+}
+
+
+def test_check_prints_the_route_json_and_sends_the_checkout(api, api_key, capsys):
+    api.route("GET", "/connector/check", Reply(body=CHECK))
+    assert main(["check", "--function", "handle", "--json"]) == 0
+    call = api.calls("GET", "/connector/check")[0]
+    # No environment: the route uses this checkout's environment.
+    assert call.query == {"function": "handle"}
+    assert {k.lower() for k in call.headers} >= {"x-rhesis-checkout", "x-rhesis-branch"}
+    assert json.loads(capsys.readouterr().out) == CHECK
+
+
+def test_check_plain_output_gives_each_fix(api, api_key, capsys):
+    api.route("GET", "/connector/check", Reply(body=CHECK))
+    assert main(["check"]) == 0
+    out = capsys.readouterr().out
+    assert "State: not_connected" in out and "Fix: Start it." in out
+
+
+def _finished(api, monkeypatch, compare=None):
+    """A run that is queued, then progressing, then done; and its comparison answer."""
+    monkeypatch.setattr(agent_commands, "POLL_SECONDS", 0)
+    api.route("POST", "/dev_work/runs", Reply(body=STARTED))
+    replies = iter([{"run": {"id": "r-1", "status": "progress", "done": 2, "of": 6}}, DONE])
+    api.route("GET", "/test_runs/r-1/summary", lambda request: Reply(body=next(replies)))
+    api.route("POST", "/test_runs/r-1/comparisons", compare or Reply(body=COMPARED))
+
+
+def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+
+    assert main(["run"]) == 0
+
+    # The test set and function are this branch's own; repeats default to 3.
+    assert api.calls("POST", "/dev_work/runs")[0].json == {"repeats": 3}
+    assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
+    out = capsys.readouterr().out
+    assert "Test set: Refunds (2 tests)" in out
+    assert "can never show a change" in out
+    assert "Run r-1: completed, 0.02 USD, 0.5 minutes" in out
+    assert "Refund policy: 5 of 6" in out
+    assert "Verdict: better against previous run r-0" in out
+    assert len(api.calls("GET", "/test_runs/r-1/summary")) == 2
+
+
+def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
+    none = Reply(
+        404,
+        {"detail": {"code": "no_baseline", "message": "No earlier run.", "fix": "Run again."}},
+    )
+    _finished(api, monkeypatch, compare=none)
+
+    assert main(["run"]) == 0
+
+    assert "First run on this branch: it is the baseline." in capsys.readouterr().out
+
+
+def test_run_passes_what_is_named(api, api_key, monkeypatch):
+    _finished(api, monkeypatch)
+    args = ["run", "--test-set", "ts", "--function", "handle"]
+
+    assert main([*args, "--repeats", "5"]) == 0
+
+    assert api.calls("POST", "/dev_work/runs")[0].json == {
+        "repeats": 5,
+        "test_set_id": "ts",
+        "function": "handle",
+    }
+
+
+def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):
+    _finished(api, monkeypatch)
+    assert main(["run", "--fail-on", "worse"]) == 0
+    _finished(api, monkeypatch, compare=Reply(body={**COMPARED, "verdict": "not_distinguishable"}))
+    assert main(["run", "--fail-on", "not-better"]) == agent_commands.VERDICT_REACHED
+
+
+def test_run_no_wait_returns_at_once(api, api_key, capsys):
+    api.route("POST", "/dev_work/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
+
+    assert main(["run", "--no-wait"]) == 0
+
+    assert api.calls("GET", "/test_runs/r-1/summary") == []
+    assert "Started run r-1." in capsys.readouterr().out
+
+
+def test_run_json_prints_the_summary(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+
+    assert main(["run", "--json"]) == 0
+
+    assert json.loads(capsys.readouterr().out) == DONE
+
+
+def test_summary_plain(api, api_key, capsys):
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=DONE))
+    assert main(["summary", "r-1"]) == 0
+    out = capsys.readouterr().out
+    assert "Refund policy: 5 of 6" in out and "/test-runs/r-1" in out
+
+
+def test_check_lists_probes(api, api_key, capsys):
+    connected = {**CHECK, "state": "connected", "problems": []}
+    connected["probes"] = [{"name": "refunds", "partitioned": False}]
+    api.route("GET", "/connector/check", Reply(body=connected))
+    assert main(["check"]) == 0
+    assert "Probes: refunds (not partitioned)" in capsys.readouterr().out
+
+
+def test_run_chooses_probes(api, api_key, capsys):
+    started = {**STARTED, "probes": ["refunds"], "execution": "sequential, because ..."}
+    api.route("POST", "/dev_work/runs", Reply(body=started))
+    assert main(["run", "--no-wait", "--probe", "refunds"]) == 0
+    assert main(["run", "--no-wait", "--no-probes"]) == 0
+    first, second = api.calls("POST", "/dev_work/runs")
+    assert first.json["probes"] == ["refunds"] and second.json["probes"] == []
+    assert "Probes: refunds; runs sequential" in capsys.readouterr().out
+
+
+def test_summary_shows_effects_and_probe_failures(api, api_key, capsys):
+    summary = {
+        **DONE,
+        "effects": [{"probe": "refunds", "tests_changed": 2, "keys_changed": 3}],
+        "warnings": [
+            {
+                "code": "probe_failed",
+                "probe": "refunds",
+                "count": 1,
+                "error": "ConnectionError: gone",
+                "fix": "Keep the agent running.",
+            }
+        ],
+    }
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
+    assert main(["summary", "r-1"]) == 0
+    out = capsys.readouterr().out
+    assert "Effects of refunds: 3 changes in 2 conversations" in out
+    assert "probe_failed refunds (1 tests): ConnectionError: gone" in out
+
+
+def test_summary_shows_a_warning_that_names_no_probe(api, api_key, capsys):
+    # agent_steps_missing has no probe; reading one crashed the summary (KeyError).
+    warning = {"code": "agent_steps_missing", "count": 6, "fix": "Trace the agent's steps."}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "warnings": [warning]}))
+    assert main(["summary", "r-1"]) == 0
+    assert "Warning agent_steps_missing: Trace the agent's steps." in capsys.readouterr().out

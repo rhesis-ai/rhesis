@@ -12,70 +12,41 @@ This skill teaches your agent how to explore an AI endpoint's capabilities, desi
 
 ## Prerequisites
 
-- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai) (or a self-hosted backend)
-- An API token — generate one at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
+- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai), or a self-hosted Rhesis
 
 ---
 
 ## Install in Claude Code
 
-The plugin carries both the skill and the MCP server config, so it is the only install step. **Do
-not also run `npx skills add`** — that installs the skill a second time from a different source,
-and one copy silently shadows the other.
+The plugin carries both skills and the connection to the Rhesis MCP server, so it is the only
+install step. **Do not also run `npx skills add`.** That installs the skill a second time from a
+different source, and one copy silently shadows the other.
 
 ```
 /plugin marketplace add rhesis-ai/skills
 /plugin install rhesis@rhesis-ai
 ```
 
-The install prompts for your API token and stores it in your OS keychain, so there is nothing to
-place by hand. Generate a token at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens).
+The install asks for the **Rhesis address**. Leave it as is for Rhesis cloud. For a self-hosted
+Rhesis, enter its API address without a trailing slash, for example `http://localhost:8080`. To
+change it later, open `/config`, set **Rhesis address** under the `rhesis` plugin, and run
+`/reload-plugins`.
 
-If you skipped the prompt, set it later with:
-
-```
-/plugin configure rhesis@rhesis-ai
-```
-
-<details>
-<summary>Setting the token as an environment variable instead</summary>
-
-The server also reads `RHESIS_API_KEY` when the prompted value is unset, which is the better fit
-for CI and for self-hosted setups that already manage secrets elsewhere. Either export it:
-
-```bash
-export RHESIS_API_KEY=rhs_your_token_here
-```
-
-or put it in the `env` block of `~/.claude/settings.json`, which applies to every session without
-touching your shell profile:
-
-```json
-{
-  "env": {
-    "RHESIS_API_KEY": "rhs_your_token_here"
-  }
-}
-```
-
-Environment variables are read at session start, so a running session will not pick up a new one.
-
-</details>
-
-Restart Claude Code and run `/mcp`. The plugin's server is listed under **Built-in MCPs**, named
-with a `plugin:` prefix rather than plain `rhesis`, with a tool count after it:
+To sign in, run `/mcp`, select `plugin:rhesis:rhesis` and choose **Authenticate**. Your browser
+opens, and you allow the sign-in with one click. Run `/mcp` again to check the server:
 
 ```
 plugin:rhesis:rhesis · ✔ connected · 52 tools
 ```
 
-That line is the only confirmation that matters. The skill on its own does nothing — every
-operation it performs is a call to this server.
+That line is the only confirmation that matters. Every operation the skill performs is a call to
+this server.
 
-If instead you are asked to authenticate a connector named "Rhesis AI", the plugin's server is not
-connected — see [Troubleshooting](#troubleshooting).
-
-For a self-hosted backend, also set `RHESIS_MCP_URL=http://localhost:8080/mcp/`.
+Type `/rhesis` to start the skill. The plugin also ships `/rhesis-update`. Run it when the MCP
+server is not connected or Rhesis says the SDK is too old. It upgrades the `rhesis-sdk` your agent
+code uses, moves an older MCP setup (a server with an API key, or the `rhesis mcp` server of
+an earlier plugin version) to the plugin, updates the plugin and signs you
+in. Claude Code also accepts `/rhesis:rhesis` and `/rhesis:rhesis-update`.
 
 ---
 
@@ -84,7 +55,7 @@ For a self-hosted backend, also set `RHESIS_MCP_URL=http://localhost:8080/mcp/`.
 For Cursor, Codex, Gemini CLI, and 40+ other AI interfaces, the skill and the MCP server are two
 separate steps.
 
-**Step 1 — the skill.** The CLI detects which agents you have and asks where to place it. Use `-g`
+**Step 1: the skill.** The CLI detects which agents you have and asks where to place it. Use `-g`
 for a global install, or omit it for project-level.
 
 ```bash
@@ -97,8 +68,12 @@ npx skills add rhesis-ai/skills -a cursor -a codex -g
 npx skills add rhesis-ai/skills --list
 ```
 
-**Step 2 — the MCP server.** `npx skills` installs the skill instructions only. Configure the
-server for your agent using the sections below.
+The skills run as `/rhesis` and `/rhesis-update`, or when you ask for them by name.
+
+**Step 2: the MCP server.** `npx skills` installs the skill instructions only. Add the hosted
+server at `https://api.rhesis.ai/mcp/` (for a self-hosted Rhesis, `<API address>/mcp/`) and sign
+in through your agent's OAuth prompt. The config holds no key. Cursor is the exception and runs
+`rhesis mcp`, as described below.
 
 ---
 
@@ -106,11 +81,9 @@ server for your agent using the sections below.
 
 ### Cursor
 
-**One click** — click the badge to install the MCP server config automatically:
+**One click.** The badge adds the MCP server to Cursor:
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJ1cmwiOiJodHRwczovL2FwaS5yaGVzaXMuYWkvbWNwLyIsImhlYWRlcnMiOnsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciBZT1VSX1JIRVNJU19BUElfS0VZIn19)
-
-After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with your actual token. Restart Cursor.
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=rhesis&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLXB5dGhvbiIsIjMuMTIiLCItLWZyb20iLCJyaGVzaXMtc2RrQGxhdGVzdCIsInJoZXNpcyIsIm1jcCJdfQ==)
 
 **Or paste manually** into `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
 
@@ -118,23 +91,53 @@ After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with yo
 {
   "mcpServers": {
     "rhesis": {
-      "url": "https://api.rhesis.ai/mcp/",
-      "headers": {
-        "Authorization": "Bearer YOUR_RHESIS_API_KEY"
-      }
+      "command": "uvx",
+      "args": ["--python", "3.12", "--from", "rhesis-sdk@latest", "rhesis", "mcp"]
     }
   }
 }
 ```
 
-### Other agents (Codex, Gemini CLI, OpenCode, etc.)
+Cursor uses `rhesis mcp` because Cursor's MCP sign-in doesn't yet support how Rhesis registers
+clients. It needs `uv`, uses the sign-in from `rhesis login` and reads the instance from each
+repo's `.rhesis/` settings, so a self-hosted Rhesis is set with `rhesis init --local --url <API URL>`
+(see [below](#agents-without-mcp-sign-in)). The Rhesis plugin for Cursor runs the same command.
 
-Add the Rhesis MCP server to your agent's MCP config file. The connection details are:
+### Codex
 
-- **URL:** `https://api.rhesis.ai/mcp/` (or `http://localhost:8080/mcp/` for self-hosted)
-- **Auth header:** `Authorization: Bearer <your-api-token>`
+```bash
+codex mcp add rhesis --url https://api.rhesis.ai/mcp/
+codex mcp login rhesis
+```
 
-Refer to your agent's documentation for the exact config file location and format.
+### Agents without MCP sign-in
+
+An agent whose MCP client can't sign in with OAuth runs `rhesis mcp`, a stdio server in
+`rhesis-sdk`. It needs `uv`, reads the instance and project from the repo's `.rhesis/` settings
+(`rhesis init`) and uses the sign-in from `rhesis login`:
+
+```bash
+uvx --python 3.12 --from rhesis-sdk@latest rhesis login
+uvx --python 3.12 --from rhesis-sdk@latest rhesis mcp   # the server command for your MCP config
+```
+
+The same server lets you switch between Rhesis cloud and a local instance per repo
+(`rhesis init --cloud` or `rhesis init --local --url <API URL>`), in any agent. In Claude Code,
+add it with `claude mcp add --scope local rhesis-local -- uvx --python 3.12 --from rhesis-sdk@latest rhesis mcp`
+and disable the plugin's server in `/mcp` for that repo.
+
+### Agents without skills support
+
+Paste this into the repo's `AGENTS.md` (or the file your agent reads) so it finds the workflow:
+
+```markdown
+## Testing and changing the agent with Rhesis
+
+To test, fix or measure a change to the agent in this repo, follow
+https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md
+with the `rhesis` CLI (`uv tool install rhesis-sdk`, then `rhesis --help`). Tell the developer
+the plan, and the cost `rhesis run` prints for each run.
+```
 
 ---
 
@@ -146,14 +149,24 @@ Once installed, start a conversation naturally:
 "I want to test my travel chatbot. The endpoint is called 'travel-agent-v2'."
 ```
 
-The skill guides the full workflow:
+For an endpoint on the platform, the skill guides the full workflow:
 
 1. **Discover** — explores what your endpoint can do (Quick or Comprehensive mode)
 2. **Plan** — proposes a test suite with requirements, test sets, and metrics
-3. **Review** — waits for your approval before creating anything
+3. **Review** — you review the suite before it is created
 4. **Create** — builds the entities on the platform
 5. **Execute** — runs the tests when you're ready
 6. **Analyze** — presents pass/fail summary, failure patterns, and links
+
+For an agent whose code is in the repo, the skill runs the whole development cycle with the
+`rhesis` CLI: it reads the code, tells you the checks it plans and starts, serves the agent on
+your machine (`rhesis serve`), runs the tests (`rhesis run` prints the failures and the verdict
+against the last run), changes the code and runs again. There is nothing to approve or name. It
+tells you what each run costs as it goes.
+
+```
+"The refund flow sometimes refunds twice. Fix it, and prove it."
+```
 
 You can also use it for direct operations without the full workflow:
 
@@ -171,8 +184,11 @@ You can also use it for direct operations without the full workflow:
 | Path | Purpose |
 |------|---------|
 | `skills/rhesis/SKILL.md` | Skill instructions — loaded by all compatible agents |
+| `skills/rhesis-update/SKILL.md` | The `rhesis-update` skill, which keeps the SDK, the plugin and the sign-in current |
 | `skills/rhesis/.mcp.json` | MCP server config bundled with the Claude Code plugin |
+| `mcp.json` | MCP server config bundled with the Cursor plugin |
 | `skills/rhesis/references/workflow-index.md` | Router — read first, points at everything below |
+| `skills/rhesis/references/dev-cycle.md` | Build or change an agent from its code, with the `rhesis` CLI |
 | `skills/rhesis/references/tool-catalog.md` | Every MCP tool with parameters and common mistakes |
 | `skills/rhesis/references/odata-patterns.md` | `$filter`, `$select`, navigation properties, batched lookups |
 | `skills/rhesis/references/exploration-strategies.md` | Domain probing, capability mapping, boundary discovery |
@@ -199,16 +215,18 @@ Use the native Architect when you want maximum structural control. Use this skil
 
 ## Troubleshooting
 
-**MCP server not connecting:**
-- Verify `RHESIS_API_KEY` is set and the token hasn't expired — regenerate at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
-- Test connectivity: `curl -H "Authorization: Bearer $RHESIS_API_KEY" https://api.rhesis.ai/mcp/`
+**The MCP server is not connected, or Rhesis says the SDK or connector is too old:**
+- Run `/rhesis-update`.
+- In Claude Code, `/mcp` should show `plugin:rhesis:rhesis` signed in. If it asks for
+  authentication, authenticate it there.
+- Check the plugin's **Rhesis address** in `/config`.
 - In Cursor, restart the IDE after editing `.cursor/mcp.json`
 
-**Claude Code asks you to authenticate a "Rhesis AI" connector:**
-- The plugin's MCP server is not connected, so the skill is falling back to the claude.ai cloud connector, which uses OAuth rather than your API token. Don't authenticate it.
-- Run `/mcp` and look for `plugin:rhesis:rhesis`. Missing entirely means the plugin isn't installed or enabled — check `claude plugin list`. Present but failed means `RHESIS_API_KEY` is unset or invalid.
-- Environment variables are read at session start, so set the token and restart; a running session won't pick up a new one.
-- Once the plugin's server is connected, that connector correctly stays under "unused connectors".
+**Claude Code offers a claude.ai connector named "Rhesis AI":**
+- It is not the plugin's server. Don't authenticate it.
+- Run `/mcp` and look for `plugin:rhesis:rhesis`. Missing entirely means the plugin isn't
+  installed or enabled, so check `claude plugin list`. Listed but not connected means it needs
+  you to authenticate it, or the address in `/config` is wrong.
 
 **`rhesis` appears twice in Claude Code, or skill edits have no effect:**
 - The skill is installed from two sources, usually because `npx skills add` was run alongside the plugin. One shadows the other and they update through different channels.

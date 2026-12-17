@@ -74,14 +74,19 @@ def start_run(
     Raises ``QuotaExceededError``, the model check's errors, ``JobCapacityExceededError`` or
     ``RunSubmissionError``.
     """
-    from rhesis.backend.app.services.test_set import count_tests_for, enforce_test_execution_quota
+    from rhesis.backend.app.services.test_set import (
+        count_tests_for,
+        enforce_test_execution_quota,
+        run_repeats,
+    )
 
     if check_quota:
         enforce_test_execution_quota(
             db,
             str(user.organization_id),
             str(user.id),
-            count_tests_for(db, run["test_set"].id, run["run_config"]),
+            count_tests_for(db, run["test_set"].id, run["run_config"])
+            * run_repeats(run["run_config"]),
         )
     test_run, celery_task_id = prepare_run(db, user, **run)
     db.commit()

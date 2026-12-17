@@ -88,6 +88,7 @@ class TestTraceLinkingService:
             test_id=test_context["test_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
+            repeat_index=0,
         )
 
     def test_link_traces_for_incoming_batch_empty_spans(self, linking_service):
@@ -143,6 +144,7 @@ class TestTraceLinkingService:
             test_id=str(mock_span.test_id),
             test_result_id=str(found.id),
             organization_id=test_context["organization_id"],
+            repeat_index=0,
         )
 
     @patch(

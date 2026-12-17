@@ -29,19 +29,23 @@ async def execute_test(
     execution_model: Optional[Any] = None,
     evaluation_model: Optional[Any] = None,
     on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
+    repeat_index: int = 0,
 ) -> Dict[str, Any]:
     """Run a test, evaluate it and store the result; a summary of what happened.
 
     ``execution_model`` is Penelope's, for a test that simulates. ``on_test_phase`` reports
     live phase changes (the sequential path only; batch wires its own in
-    jobs/execution/batch/runner.py).
+    jobs/execution/batch/runner.py). ``repeat_index`` is which repeat of the test within
+    its run, from 0.
 
     Raises:
         ValueError: If the test is gone
     """
     logger.info(f"Starting test execution for test {test_id}")
 
-    existing_result = check_existing_result(db, test_run_id, test_id, organization_id, user_id)
+    existing_result = check_existing_result(
+        db, test_run_id, test_id, organization_id, user_id, repeat_index
+    )
     if existing_result:
         logger.debug(f"Found existing result for test {test_id}")
         return existing_result
@@ -61,6 +65,7 @@ async def execute_test(
         test_execution_context={
             "test_run_id": test_run_id,
             "test_id": test_id,
+            "repeat_index": repeat_index,
         },
         test_set=test_run.test_set if test_run else None,
         test_run=test_run,
@@ -76,6 +81,7 @@ async def execute_test(
         user_id=user_id,
         metrics_results=metrics_results,
         processed_result=output,
+        repeat_index=repeat_index,
     )
 
     summary: Dict[str, Any] = {

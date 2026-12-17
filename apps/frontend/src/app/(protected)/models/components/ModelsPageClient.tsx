@@ -30,6 +30,7 @@ import {
 } from '.';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
 import { ModelConnectionDrawer } from './ModelConnectionDrawer';
+import CloudLinkPrompt from './CloudLinkPrompt';
 import ModelFilterDrawer, {
   EMPTY_MODEL_FILTERS,
   hasActiveModelFilters,
@@ -493,6 +494,8 @@ export default function ModelsPageClient({
           {error}
         </Alert>
       )}
+
+      {!skeleton && <CloudLinkPrompt />}
 
       <GridToolbar
         searchQuery={searchQuery}

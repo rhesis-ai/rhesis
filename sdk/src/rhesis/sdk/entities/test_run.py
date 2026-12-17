@@ -13,6 +13,7 @@ ENDPOINT = Endpoints.TEST_RUNS
 class RunStatus(str, Enum):
     """Enum for test run statuses."""
 
+    QUEUED = "Queued"
     PROGRESS = "Progress"
     COMPLETED = "Completed"
     PARTIAL = "Partial"
