@@ -25,6 +25,7 @@ class TokenCreate(TokenBase):
     user_id: UUID4
     organization_id: Optional[UUID4] = None
     project_id: Optional[UUID4] = None
+    issued_for: Optional[str] = None
 
 
 class TokenUpdate(TokenBase):

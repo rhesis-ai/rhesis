@@ -1,6 +1,12 @@
 # Import existing routers
+from rhesis.backend.app.routers.connector_enrollment import (
+    router as connector_enrollment_router,
+)
+from rhesis.backend.app.routers.dev_work import router as dev_work_router
 from rhesis.backend.app.routers.email_events import router as email_events_router
+from rhesis.backend.app.routers.oauth import router as oauth_router
 from rhesis.backend.app.routers.saved_target import router as saved_target_router
+from rhesis.backend.app.routers.telemetry_otlp import router as telemetry_otlp_router
 
 from .annotations import router as annotations_router
 from .architect import router as architect_router
@@ -130,6 +136,7 @@ routers = sorted(
         comment_router,
         connector_router,
         telemetry_router,
+        telemetry_otlp_router,
         test_set_router,
         test_configuration_router,
         test_run_schedule_router,
@@ -156,6 +163,7 @@ routers = sorted(
         metric_router,
         metric_tuning_router,
         saved_target_router,
+        dev_work_router,
         model_router,
         notification_router,
         task_router,
@@ -176,6 +184,8 @@ routers = sorted(
         capabilities_router,
         usage_router,
         platform_router,
+        oauth_router,
+        connector_enrollment_router,
     ],
     key=lambda x: x.tags[0].lower() if x.tags else "",
 )

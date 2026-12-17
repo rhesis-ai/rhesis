@@ -29,6 +29,7 @@ import {
   type ProfileAnswers,
 } from '@/constants/user-profile';
 import VisuallyHidden from '@/components/common/VisuallyHidden';
+import { goToReturnTo, RETURN_TO_PARAM } from '@/utils/return-to';
 
 interface FormData extends ProfileAnswers {
   firstName: string;
@@ -302,7 +303,9 @@ export default function OnboardingPageClient({
             severity: 'success',
           });
           await new Promise(resolve => setTimeout(resolve, 1000));
-          window.location.href = '/architect';
+          goToReturnTo(
+            new URLSearchParams(window.location.search).get(RETURN_TO_PARAM)
+          );
           return;
         } catch (initError: unknown) {
           completingRef.current = false;

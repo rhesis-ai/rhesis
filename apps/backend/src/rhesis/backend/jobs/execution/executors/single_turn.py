@@ -50,6 +50,7 @@ class SingleTurnTestExecutor(BaseTestExecutor):
         evaluation_model: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
+        repeat_index: int = 0,
     ) -> Dict[str, Any]:
         """
         Execute a single-turn test.
@@ -83,7 +84,7 @@ class SingleTurnTestExecutor(BaseTestExecutor):
         try:
             # Check for existing result to avoid duplicates
             existing_result = check_existing_result(
-                db, test_config_id, test_run_id, test_id, organization_id, user_id
+                db, test_config_id, test_run_id, test_id, organization_id, user_id, repeat_index
             )
             if existing_result:
                 logger.debug(f"Found existing result for test {test_id}")
@@ -113,6 +114,7 @@ class SingleTurnTestExecutor(BaseTestExecutor):
                 "test_run_id": test_run_id,
                 "test_id": test_id,
                 "test_configuration_id": test_config_id,
+                "repeat_index": repeat_index,
             }
 
             # Run core execution (shared with in-place service)
@@ -147,6 +149,7 @@ class SingleTurnTestExecutor(BaseTestExecutor):
                 metrics_results=metrics_results,
                 processed_result=processed_result,
                 metadata=get_provider_metadata(output_provider),
+                repeat_index=repeat_index,
             )
 
             # Return execution summary

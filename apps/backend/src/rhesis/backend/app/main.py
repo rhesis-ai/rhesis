@@ -43,6 +43,7 @@ from rhesis.backend.app.config.settings import (
     get_application_settings,
     get_auth_settings,
     get_frontend_settings,
+    get_trace_ingest_settings,
 )
 from rhesis.backend.app.database import (
     Base,
@@ -57,11 +58,13 @@ from rhesis.backend.app.error_handlers import (
     log_validation_error,
     unhandled_exception_handler,
 )
+from rhesis.backend.app.middleware.otlp_error import OTLPErrorMiddleware
 from rhesis.backend.app.provenance import ProvenanceMiddleware
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, quota_exceeded_response_body
 from rhesis.backend.app.quota.hosted_spend import seconds_until_reset
 from rhesis.backend.app.routers import routers
 from rhesis.backend.app.routers.base import first_dependency_of
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException, ItemNotFoundException
 from rhesis.backend.app.utils.foreign_refs import ForeignReferenceError
 from rhesis.backend.app.utils.git_utils import get_version_info
@@ -725,6 +728,12 @@ async def not_found_item_exception_handler(request: Request, exc: ItemNotFoundEx
     return JSONResponse(status_code=404, content=response_content)
 
 
+# A dev work or dev run route's ``{code, message, fix}`` error.
+@app.exception_handler(DevWorkProblem)
+async def dev_work_problem_handler(request: Request, exc: DevWorkProblem):
+    return await http_exception_handler(request, exc.http())
+
+
 # A foreign id the caller may not use. Most routers already map ValueError to 400;
 # this covers the ones that let it propagate.
 @app.exception_handler(ForeignReferenceError)
@@ -866,6 +875,12 @@ app.add_middleware(SecurityHeadersMiddleware)
 
 # Inside RequestIDMiddleware, so the request id is on the scope when it runs.
 app.add_middleware(ProvenanceMiddleware)
+
+# Answers OTLP ingest errors as google.rpc.Status, whichever layer raised them.
+app.add_middleware(
+    OTLPErrorMiddleware,
+    retry_after_seconds=lambda: get_trace_ingest_settings().retry_after_seconds,
+)
 
 # Added last so it ends up outermost: every other middleware's log lines then
 # carry the request id too.

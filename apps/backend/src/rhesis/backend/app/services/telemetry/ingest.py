@@ -19,6 +19,10 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import TraceIngestSettings
 from rhesis.backend.app.database import temporary_project_scope
+from rhesis.backend.app.services.telemetry.otlp.conversation_join import (
+    PRE_STORE_HOOK,
+    join_conversation_turns,
+)
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
 from rhesis.backend.app.utils.crud_utils import clean_strings_recursive
 
@@ -51,16 +55,12 @@ class TooManySpans(ValueError):
 # ---------------------------------------------------------------------------
 
 # Runs in the worker, inside the project scope, before the spans are stored and
-# before the job locks their traces. May rewrite the spans in place (an EE hook
+# before the job locks their traces. May rewrite the spans in place (OTLP ingest
 # joins conversation turns this way); it must lock every trace it writes.
 PreStoreHook = Callable[[Session, List[OTELSpan], str, str], None]
 
-_PRE_STORE_HOOKS: Dict[str, PreStoreHook] = {}
-
-
-def register_pre_store_hook(name: str, hook: PreStoreHook) -> None:
-    """Make ``hook`` available to jobs that name it. Idempotent."""
-    _PRE_STORE_HOOKS[name] = hook
+# Jobs name their hooks, so a queued message stays plain JSON.
+_PRE_STORE_HOOKS: Dict[str, PreStoreHook] = {PRE_STORE_HOOK: join_conversation_turns}
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +220,7 @@ def _run_pre_store_hooks(db: Session, job: IngestJob) -> None:
         hook = _PRE_STORE_HOOKS.get(name)
         if hook is None:
             # Store anyway: losing the spans is worse than skipping an enrichment.
-            logger.error(f"Ingest pre-store hook {name!r} is not registered in this worker")
+            logger.error(f"Unknown ingest pre-store hook {name!r}")
             continue
         hook(db, job.spans, job.organization_id, job.project_id)
 

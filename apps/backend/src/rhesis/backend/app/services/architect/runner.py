@@ -511,6 +511,8 @@ async def run_architect_turn(
     """
     organization_id = ctx.organization_id
     user_id = ctx.user_id
+    # A test run through the connector passes the project only on ctx.
+    project_id = project_id or ctx.project_id or None
 
     if not user_id:
         raise ValueError("user_id is required for run_architect_turn")

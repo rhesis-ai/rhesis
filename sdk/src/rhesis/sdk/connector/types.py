@@ -106,11 +106,13 @@ class MessageType(str, Enum):
     REGISTER = "register"
     TEST_RESULT = "test_result"
     METRIC_RESULT = "metric_result"
+    PROBE_RESULT = "probe_result"
     PONG = "pong"
 
     # Backend -> SDK
     EXECUTE_TEST = "execute_test"
     EXECUTE_METRIC = "execute_metric"
+    EXECUTE_PROBE = "execute_probe"
     PING = "ping"
 
     # Acknowledgements

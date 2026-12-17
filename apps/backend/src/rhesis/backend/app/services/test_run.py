@@ -32,7 +32,7 @@ from rhesis.backend.app.utils.csv_safety import neutralize_formula
 logger = logging.getLogger(__name__)
 
 # Statuses a test run never leaves -- the grid stops refetching once here.
-_TERMINAL_RUN_STATUSES = {"Completed", "Partial", "Failed", "Cancelled"}
+TERMINAL_RUN_STATUSES = frozenset({"Completed", "Partial", "Failed", "Cancelled"})
 
 # test_status encoding: get_test_outcomes_for_run's grid-result strings
 # (GRID_RESULT, the same vocabulary v_test_result_stats.result speaks),
@@ -544,7 +544,7 @@ def get_verdict_matrix(
     and why a live run's grid is never cached.
     """
     status_name = test_run.status.name if test_run.status else ""
-    is_terminal = status_name in _TERMINAL_RUN_STATUSES
+    is_terminal = status_name in TERMINAL_RUN_STATUSES
     cache = get_verdict_matrix_cache()
 
     if is_terminal:

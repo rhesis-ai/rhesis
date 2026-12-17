@@ -87,6 +87,10 @@ class TestSetDetail(TestSet):
 
 
 # Bulk creation models
+#: Category and topic of a test that names none.
+DEFAULT_GROUPING = "General"
+
+
 class TestPrompt(BaseModel):
     content: str
     language_code: str = "en"
@@ -94,10 +98,13 @@ class TestPrompt(BaseModel):
 
 
 class TestData(BaseModel):
-    prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
-    requirement: str
-    category: str
-    topic: str
+    # Optional for Multi-Turn tests. A plain string is the prompt's content (see the
+    # validator); naming str here puts that form in the OpenAPI and MCP schemas.
+    prompt: Optional[Union[TestPrompt, str]] = None
+    # A test needs no requirement when its set names its judges (TestSetBulkCreate.metrics).
+    requirement: Optional[str] = None
+    category: str = DEFAULT_GROUPING
+    topic: str = DEFAULT_GROUPING
     # Typed as the enum so the two legal values appear in the OpenAPI schema.
     # The before-validator keeps accepting loose casing from existing clients.
     test_type: Optional[TestType] = None
@@ -108,6 +115,13 @@ class TestData(BaseModel):
     status: Optional[str] = None
     priority: Optional[int] = None
     metadata: Optional[Dict[str, Any]] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def as_agents_write_it(cls, data: Any) -> Any:
+        from rhesis.backend.app.schemas.validators import normalise_bulk_test
+
+        return normalise_bulk_test(data)
 
     @field_validator("test_type", mode="before")
     @classmethod
@@ -173,6 +187,12 @@ class TestSetBulkCreate(BaseModel):
     project_id: Optional[UUID4] = None
     tests: List[TestData]
     metadata: Optional[Dict[str, Any]] = None
+    metrics: List[str] = Field(
+        default_factory=list,
+        description="Judges for every test in the set, by name or id. "
+        "'Matches the expected answer' is built in: it compares each reply with the test's "
+        "expected_response.",
+    )
 
     @field_validator("test_set_type", mode="before")
     @classmethod

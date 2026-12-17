@@ -677,3 +677,46 @@ def test_a_metric_evaluates_with_a_span_target():
 
     assert result.details["matched"] == 3
     assert result.details["is_successful"] is True
+
+
+def _effect_trace(*deltas):
+    changes = [
+        span(
+            "effect.change",
+            ai__effect__probe="refunds",
+            ai__effect__key=f"orders/A{i}.refunds",
+            ai__effect__before="0",
+            ai__effect__after=str(delta),
+            ai__effect__delta=delta,
+        )
+        for i, delta in enumerate(deltas)
+    ]
+    effect = span("effect", ai__effect__probe="refunds", children=changes)
+    return Trace(trace_id="t", root_spans=[span("endpoint.invoke", children=[effect])])
+
+
+def _refund_rule():
+    return FieldRule(
+        field="attributes.ai.effect.delta",
+        op="<=",
+        value=1,
+        target={"on": "effect", "name": "refunds"},
+    )
+
+
+def test_a_rule_on_effects_passes_and_fails_per_change():
+    passed = _refund_rule().evaluate(trace=_effect_trace(1))
+    failed = _refund_rule().evaluate(trace=_effect_trace(1, 2))
+
+    assert passed.details["is_successful"] is True
+    assert failed.details["is_successful"] is False
+
+
+def test_effect_changes_read_before_and_after_as_input_and_output():
+    [unit] = Target(on="effect").select(_effect_trace(2))
+    assert (unit.span.input, unit.span.output) == ("0", "2")
+
+
+def test_no_change_is_not_a_pass():
+    result = _refund_rule().evaluate(trace=_effect_trace())
+    assert result.details.get("is_successful") is not True

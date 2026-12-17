@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 from rhesis.backend.app.services.connector import pending as pending_calls
 from rhesis.backend.app.services.connector.pending import (
     METRIC,
+    PROBE,
     TEST,
     PendingCall,
     StrandedClock,
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 # swept at most this often, from the dispatch path.
 _PRUNE_INTERVAL_SECONDS = 30.0
 _RECORD_WRITE_ATTEMPTS = 3
+# The run id field of each kind's result, which its ack echoes.
+_ACK_FIELDS = {TEST: "test_run_id", METRIC: "metric_run_id", PROBE: "probe_run_id"}
 
 
 class Claim(Enum):
@@ -144,8 +147,7 @@ class CallTrackingMixin:
             await self._deliver_to_dispatching_worker(call, message)
         if outcome is Claim.REJECT or connection_id not in self._ack_connections:
             return outcome is Claim.ACCEPT, None
-        field = "test_run_id" if kind == TEST else "metric_run_id"
-        return outcome is Claim.ACCEPT, ResultAckMessage(**{field: run_id}).model_dump()
+        return outcome is Claim.ACCEPT, ResultAckMessage(**{_ACK_FIELDS[kind]: run_id}).model_dump()
 
     def _claim_local(
         self, kind: str, run_id: str, connection_id: str
@@ -268,7 +270,11 @@ class CallTrackingMixin:
             return True  # Unknown counts as alive: the SDK retries the result later.
 
     def _resolver(self, kind: str):
-        return self._resolve_test_result if kind == TEST else self._resolve_metric_result
+        return {
+            TEST: self._resolve_test_result,
+            METRIC: self._resolve_metric_result,
+            PROBE: self._resolve_probe_result,
+        }[kind]
 
     async def _deliver_to_dispatching_worker(
         self, call: PendingCall, result: Dict[str, Any]
@@ -368,4 +374,4 @@ class CallTrackingMixin:
             return True  # Unknown counts as reachable; the timeout still applies.
 
 
-__all__ = ["CallTrackingMixin", "Claim", "METRIC", "TEST"]
+__all__ = ["CallTrackingMixin", "Claim", "METRIC", "PROBE", "TEST"]

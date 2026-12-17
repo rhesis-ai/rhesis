@@ -172,6 +172,7 @@ def test_a_metric_reading_the_trace_takes_every_target():
         TargetKind.MODEL_CALL,
         TargetKind.AGENT,
         TargetKind.GUARDRAIL,
+        TargetKind.EFFECT,
         TargetKind.SPAN,
     ]
     assert default_target(ToolCallTrajectory) is TargetKind.RUN

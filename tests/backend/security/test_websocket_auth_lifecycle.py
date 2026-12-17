@@ -72,6 +72,16 @@ class TestCredentialLiveness:
         check.assert_called_once_with("org", "sync", 1000)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("current", [True, False])
+    async def test_browser_sign_in_follows_its_grant(self, current):
+        cred = SocketCredential(user_id="u", oauth_grant=("g", "u", "cli", 1000))
+        with patch(
+            "rhesis.backend.app.auth.user_utils.oauth_grant_allows", return_value=current
+        ) as check:
+            assert await credential_is_current(cred) is current
+        check.assert_called_once_with("g", "u", "cli", 1000)
+
+    @pytest.mark.asyncio
     async def test_backend_error_keeps_the_socket(self):
         cred = SocketCredential(user_id="u", session_issued_at=1000)
         with patch(f"{LIVENESS}.is_session_revoked", AsyncMock(side_effect=RuntimeError("down"))):
@@ -106,6 +116,16 @@ class TestCredentialFromBearer:
             cred = credential_from_bearer("jwt-token", "u", is_session=False)
         assert cred.client_token == ("org", "sync", 1234)
         assert cred.session_issued_at is None
+
+    def test_browser_sign_in_jwt_binds_to_its_grant(self):
+        payload = {"iat": 1234, "azp": "cli", "grant": "g", "sub": "u"}
+        with (
+            patch("rhesis.backend.app.auth.token_utils.verify_jwt_token", return_value=payload),
+            patch("rhesis.backend.app.auth.user_utils.get_secret_key", return_value="k"),
+        ):
+            cred = credential_from_bearer("jwt-token", "u", is_session=False)
+        assert cred.oauth_grant == ("g", "u", "cli", 1234)
+        assert cred.client_token is None
 
     def test_unreadable_jwt_binds_nothing(self):
         cred = credential_from_bearer("jwt-token", "u", is_session=False)

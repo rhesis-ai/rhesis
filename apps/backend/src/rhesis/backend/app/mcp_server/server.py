@@ -20,6 +20,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
@@ -31,11 +32,21 @@ from rhesis.backend.app.mcp_server.tools import (
     apply_query_overrides,
     build_tools_and_operations,
     format_list_response,
+    format_unknown,
+    request_body,
+    take_path,
+    take_query,
+    unknown_arguments,
     visible_tools_for,
 )
+from rhesis.backend.app.mcp_server.validation import input_problem
 from rhesis.backend.app.provenance import Channel, in_process_headers
+from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
+from rhesis.dev_cycle import WORK_HEADERS
 
 logger = logging.getLogger(__name__)
+
+_MCP_METHODS = ["GET", "POST", "DELETE"]
 
 
 # ── Response formatters ────────────────────────────────────────────
@@ -114,6 +125,12 @@ def _forwarded_project_id(request: Request) -> str:
     )
 
 
+def _work_headers(request: Request) -> Dict[str, str]:
+    """The checkout context `rhesis tool` sent, so what the call creates joins that checkout
+    and branch's work."""
+    return {name: request.headers[name] for name in WORK_HEADERS if request.headers.get(name)}
+
+
 def _visible_tool_names(request: Request, operation_map: Dict[str, dict]) -> FrozenSet[str]:
     """Tools the caller of *request* can use. Sync DB work; run it off the loop."""
     # Set by _MCPApp, which authenticates every request before it reaches here.
@@ -169,13 +186,20 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         visible = await visible_for(_current_request())
         return mcp_types.ListToolsResult(tools=[tool for tool in tools if tool.name in visible])
 
-    @server.call_tool()
+    input_schemas = {tool.name: tool.inputSchema for tool in tools}
+
+    # Arguments are checked here, not by the library, so a refusal names the field.
+    @server.call_tool(validate_input=False)
     async def handle_call_tool(name: str, arguments: dict) -> list[mcp_types.TextContent]:
         request = _current_request()
         op = operation_map.get(name)
         # A client holding an older list gets a clear answer rather than a raw 403 or 404.
         if request is None or op is None or name not in await visible_for(request):
             return [mcp_types.TextContent(type="text", text=format_unavailable(name))]
+        problem = input_problem(arguments or {}, input_schemas.get(name) or {})
+        if problem:
+            # Raised so the library marks the result as an error, as its own check did.
+            raise ValueError(problem)
 
         arguments = dict(arguments)  # copy to pop from
 
@@ -193,30 +217,20 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         if project_value:
             headers["X-Project-Id"] = project_value
         headers.update(in_process_headers(Channel.MCP, request))
+        headers.update(_work_headers(request))
 
-        # 1. Path params: pop from arguments, substitute in URL
-        path = op["path"]
-        for param in op["parameters"]:
-            if param.get("in") == "path" and param["name"] in arguments:
-                path = path.replace(
-                    f"{{{param['name']}}}",
-                    str(arguments.pop(param["name"])),
-                )
-
-        # 2. Query params: pop from arguments (agent sees sanitized names,
-        #    e.g. "filter" for the "$filter" alias — see build_input_schema)
-        query: Dict[str, Any] = {}
-        for param in op["parameters"]:
-            client_name = param["name"].lstrip("$")
-            if param.get("in") == "query" and client_name in arguments:
-                query[param["name"]] = arguments.pop(client_name)
+        path = take_path(arguments, op)
+        query = take_query(arguments, op)
+        unknown = unknown_arguments(arguments, op)
+        if unknown:
+            return [mcp_types.TextContent(type="text", text=format_unknown(name, unknown, op))]
 
         # Apply default_query and page_size peek-ahead. Both are declared in
         # mcp_tools.yaml and enforced here regardless of what the agent passed.
         query, current_skip, page_size = apply_query_overrides(query, op)
 
         # 3. Remaining arguments = request body
-        body = arguments if arguments else None
+        body = request_body(arguments, op)
 
         # 4. Proxy via httpx ASGITransport (in-process)
         transport = httpx.ASGITransport(app=fastapi_app)
@@ -304,9 +318,12 @@ def setup_mcp_server(
                     secret_key=secret_key,
                 )
                 if user is None:
+                    # The challenge is what lets an MCP client find browser sign-in.
+                    challenge = www_authenticate(issuer_for(request.url.scheme, request.url.netloc))
                     response = JSONResponse(
                         status_code=401,
                         content={"detail": "Authentication required"},
+                        headers={"WWW-Authenticate": challenge} if challenge else None,
                     )
                     await response(scope, receive, send)
                     return
@@ -316,7 +333,11 @@ def setup_mcp_server(
             sm = fastapi_app.state.mcp_session_manager
             await sm.handle_request(scope, receive, send)
 
-    fastapi_app.mount("/mcp", _MCPApp())
+    mcp_app = _MCPApp()
+    # The bare path too: a Mount alone answers /mcp with a 307, which some clients
+    # don't follow for POST, and /mcp is the resource URL sign-in advertises.
+    fastapi_app.router.routes.append(Route("/mcp", endpoint=mcp_app, methods=_MCP_METHODS))
+    fastapi_app.mount("/mcp", mcp_app)
 
     # Store the MCP server so the lifespan can create a fresh session
     # manager on each startup (StreamableHTTPSessionManager.run() can

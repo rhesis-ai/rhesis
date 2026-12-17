@@ -30,6 +30,9 @@ class EntityType(Enum):
     TRACE = "Trace"
     ARCHITECT_SESSION = "ArchitectSession"
     ANNOTATION = "Annotation"
+    DEV_WORK = "DevWork"
+    SAVED_TARGET = "SavedTarget"
+    TAG = "Tag"
 
     @classmethod
     def get_value(cls, entity_type):
@@ -145,6 +148,142 @@ REQUIREMENT_LIST_KEY = "requirements"
 REPORT_ROUTE_PREFIX = "/reports"
 REPORT_RESOURCE_NAME = "report"
 REPORT_TAG = "reports"
+
+DEV_WORK_ROUTE_PREFIX = "/dev_work"
+DEV_WORK_RESOURCE_NAME = "dev_work"
+DEV_WORK_TAG = "dev_work"
+#: ``db.info`` key naming the group a request's new rows are recorded under.
+DEV_WORK_INFO_KEY = "_dev_work"
+
+
+class DevWorkStatus(str, Enum):
+    ACTIVE = "active"
+    DISCARDED = "discarded"
+
+
+class WorkItemRole(str, Enum):
+    CREATED = "created"
+    USED = "used"
+
+
+class InstanceKind(str, Enum):
+    CLOUD = "cloud"
+    LOCAL = "local"
+
+
+class CheckProblem(str, Enum):
+    """Codes of the problems a readiness check reports, each with a message and a fix."""
+
+    NO_MODEL = "no_model"
+    NO_CONNECTION = "no_connection"
+    FUNCTION_MISSING = "function_missing"
+    NO_TRACES = "no_traces"
+    TRACES_WITHOUT_FUNCTION = "traces_without_function"
+    NOT_A_GIT_REPO = "not_a_git_repo"
+    SDK_TOO_OLD = "sdk_too_old"
+
+
+class CheckState(str, Enum):
+    """`rhesis check`'s overall answer."""
+
+    CONNECTED = "connected"
+    PARTLY_CONNECTED = "partly_connected"
+    NOT_CONNECTED = "not_connected"
+
+
+class RunOrigin(str, Enum):
+    """Where a run was started. A local run's baseline is an earlier local run on its branch;
+    a platform run is never one."""
+
+    LOCAL = "local"
+    PLATFORM = "platform"
+
+
+class RunWarning(str, Enum):
+    """Warnings a run summary carries, each with a count and a fix."""
+
+    NO_CODE_VERSION = "no_code_version"
+    CODE_CHANGED_DURING_RUN = "code_changed_during_run"
+    RHESIS_USAGE_MISSING = "rhesis_usage_missing"
+    PROBE_FAILED = "probe_failed"
+    #: Only the @endpoint span arrived: the agent's model and tool calls are not traced.
+    AGENT_STEPS_MISSING = "agent_steps_missing"
+
+
+class DevRunError(str, Enum):
+    """``detail.code`` of the errors `rhesis run` and `rhesis check` return."""
+
+    FUNCTION_NOT_FOUND = "function_not_found"
+    #: The checkout serves several functions and the call named none.
+    FUNCTION_NEEDED = "function_needed"
+    #: This branch has no test set of its own yet and the call named none.
+    TEST_SET_NEEDED = "test_set_needed"
+    TEST_SET_NOT_FOUND = "test_set_not_found"
+    NO_TESTS = "no_tests"
+    NOT_CONNECTED = "not_connected"
+    RUN_NOT_FOUND = "run_not_found"
+    INVALID_REQUEST = "invalid_request"
+    PROBE_NOT_FOUND = "probe_not_found"
+    RUN_NOT_FINISHED = "run_not_finished"
+    NO_BASELINE = "no_baseline"
+    BASELINE_NOT_COMPARABLE = "baseline_not_comparable"
+    TRACE_NOT_FOUND = "trace_not_found"
+    GROUP_NOT_FOUND = "group_not_found"
+
+
+class ProbePhase(str, Enum):
+    """When a probe read its state: before or after the test's calls."""
+
+    BEFORE = "before"
+    AFTER = "after"
+
+
+class ComparisonVerdict(str, Enum):
+    """What ``compare_runs`` concludes, overall and per metric."""
+
+    BETTER = "better"
+    WORSE = "worse"
+    NOT_DISTINGUISHABLE = "not_distinguishable"
+    TOO_FEW_TESTS = "too_few_tests"
+
+
+class BaselineKind(str, Enum):
+    """How a comparison's baseline was chosen. ``auto`` is this branch's previous run."""
+
+    AUTO = "auto"
+    PREVIOUS = "previous"
+    EXPLICIT = "explicit"
+
+
+class ComparisonMethod(str, Enum):
+    """Stored with each comparison, so old results stay readable if the method changes."""
+
+    SIGN_FLIP_V1 = "sign_flip_v1"
+
+
+class FailureKind(str, Enum):
+    """What a failure group is made of: failing metric results or tests that errored."""
+
+    METRIC = "metric"
+    EXECUTION_ERROR = "execution_error"
+
+
+#: Most repeats one run may ask for.
+MAX_RUN_REPEATS = 10
+#: Redis key prefix for the SDK version and code state a connection reported at register.
+AGENT_STATE_KEY_PREFIX = "ws:agent:"
+#: Redis key prefix for the code states the tests of one run reported.
+RUN_CODE_KEY_PREFIX = "run_code:"
+
+
+class DevWorkError(str, Enum):
+    """``detail.code`` of the errors the dev work routes return."""
+
+    AMBIGUOUS_PROJECT = "ambiguous_project"
+    PROJECT_NOT_ACCESSIBLE = "project_not_accessible"
+    WORK_ENDED = "work_ended"
+    #: The call says nothing about which checkout and branch it is for.
+    NO_WORK_CONTEXT = "no_work_context"
 
 
 # Error messages
@@ -295,6 +434,8 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
+# AISpanAttributes.SPAN_SOURCE of a span the backend made from probe reads.
+PROBE_SPAN_SOURCE = "probe"
 # Attributes on a trace's root span: the endpoint's id (written by the invoker and by the
 # SDK's @endpoint), and each value the response mapping reported (``rhesis.reported.<name>``).
 ENDPOINT_ID_SPAN_ATTRIBUTE = AIAttributes.ENDPOINT_ID
@@ -529,6 +670,7 @@ class TestExecutionContext:
         TEST_ID = "test_id"
         TEST_RESULT_ID = "test_result_id"
         TEST_CONFIGURATION_ID = "test_configuration_id"
+        REPEAT_INDEX = "repeat_index"
 
     # Span attribute names (OpenTelemetry semantic conventions)
     class SpanAttributes:
@@ -536,3 +678,4 @@ class TestExecutionContext:
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
         TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"
+        REPEAT_INDEX = "rhesis.test.repeat"

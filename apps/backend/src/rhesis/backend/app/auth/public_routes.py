@@ -64,6 +64,18 @@ PUBLIC_ROUTES: list[str] = [
     "/docs",
     "/redoc",
     "/openapi.json",
+    # Browser sign-in (OAuth): discovery, first-party client documents, token endpoints.
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/oauth/clients/cli.json",
+    "/oauth/clients/local-instance.json",
+    "/oauth/token",
+    "/oauth/revoke",
+    # Rhesis cloud sends the browser back here; the one-use state is the check.
+    "/platform/cloud_link/callback",
+    # rhesis connect trades a one-use code for an agent key; the code is the credential.
+    "/connector/enrollments/redeem",
 ]
 
 
@@ -119,6 +131,13 @@ AUTHZ_EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # X-Project-Id the backstop would check. The handler authorizes telemetry:update
         # in the body's project, under that project's scope.
         ("POST", "/telemetry/rescore"),
+        # Browser sign-in consent and the person's own signed-in apps: self-service,
+        # tied to no resource. The handlers require an interactive sign-in and only
+        # ever touch the caller's own grants.
+        ("POST", "/oauth/authorize/preview"),
+        ("POST", "/oauth/authorize/decision"),
+        ("GET", "/oauth/grants"),
+        ("DELETE", "/oauth/grants/{grant_id}"),
     }
 )
 

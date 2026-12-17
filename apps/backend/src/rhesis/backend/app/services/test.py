@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -26,6 +27,7 @@ from rhesis.backend.app.utils.crud_utils import (
 )
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.foreign_refs import validate_foreign_references
+from rhesis.backend.app.utils.query_utils import QueryBuilder
 from rhesis.backend.app.utils.user_model_utils import build_model_or_raise
 from rhesis.backend.app.utils.uuid_utils import (
     ensure_owner_id,
@@ -100,11 +102,23 @@ class _BulkEntityCache:
         user_id: str,
     ) -> models.Requirement:
         """Get or create a requirement, using cache if available."""
-        cache_key = name
+        cache_key = name.strip().lower()
         if cache_key in self.requirements:
             return self.requirements[cache_key]
 
-        requirement = _create_entity_with_status_uncached(
+        # "Correct API limits" must reuse "Correct API Limits", or the tests get a new
+        # requirement with no metrics and are never judged.
+        requirement = (
+            QueryBuilder(db, models.Requirement)
+            .with_organization_filter(organization_id)
+            .with_visibility_filter(user_id)
+            .with_custom_filter(
+                lambda q: q.filter(func.lower(models.Requirement.name) == cache_key).order_by(
+                    models.Requirement.created_at
+                )
+            )
+            .first()
+        ) or _create_entity_with_status_uncached(
             db=db,
             model=models.Requirement,
             name=name,
@@ -768,15 +782,20 @@ def bulk_create_tests(
                 cache=cache,
             )
 
-            requirement = create_entity_with_status(
-                db=db,
-                model=models.Requirement,
-                name=test_data_dict.pop("requirement"),
-                defaults=defaults,
-                entity_type=EntityType.REQUIREMENT,
-                organization_id=organization_id,
-                user_id=user_id,
-                cache=cache,
+            requirement_name = test_data_dict.pop("requirement", None)
+            requirement = (
+                create_entity_with_status(
+                    db=db,
+                    model=models.Requirement,
+                    name=requirement_name,
+                    defaults=defaults,
+                    entity_type=EntityType.REQUIREMENT,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                    cache=cache,
+                )
+                if requirement_name
+                else None
             )
 
             category = create_entity_with_status(
@@ -822,7 +841,7 @@ def bulk_create_tests(
                 "prompt_id": prompt.id if prompt else None,  # None for multi-turn tests
                 "test_type_id": test_type.id,
                 "topic_id": topic.id,
-                "requirement_id": requirement.id,
+                "requirement_id": requirement.id if requirement else None,
                 "category_id": category.id,
                 "status_id": test_status.id
                 if not test_data_dict.get("status")

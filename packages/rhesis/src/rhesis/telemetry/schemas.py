@@ -25,6 +25,7 @@ class TestExecutionContext(TypedDict, total=False):
     test_id: str  # UUID string
     test_configuration_id: str  # UUID string
     test_result_id: Optional[str]  # UUID string or None
+    repeat_index: int  # which repeat of the test within its run, from 0
 
 
 # Semantic Layer Constants
@@ -77,6 +78,10 @@ class AIOperationType(str, Enum):
     AGENT_HANDOFF = "ai.agent.handoff"
     AGENT_CREATE = "ai.agent.create"
     AGENT_PLAN = "ai.agent.plan"
+
+    # What a test changed, from a probe's reads before and after it
+    EFFECT = "ai.effect"
+    EFFECT_CHANGE = "ai.effect.change"
 
     # Retrieval pipeline run (GenAI ``retrieval`` operation)
     RETRIEVAL_QUERY = "ai.retrieval.query"

@@ -280,9 +280,10 @@ class TestSequentialDeadlineLeavesErrorRows:
 
         tests = self._tests(test_db, test_organization, db_user, db_status, 2)
 
-        _record_time_limit_errors(test_db, db_test_configuration, db_test_run, tests)
+        items = [(test, 0) for test in tests]
+        _record_time_limit_errors(test_db, db_test_configuration, db_test_run, items)
         # A second pass over the same tests adds nothing.
-        _record_time_limit_errors(test_db, db_test_configuration, db_test_run, tests)
+        _record_time_limit_errors(test_db, db_test_configuration, db_test_run, items)
 
         total, passed, failed, errors, _ = get_test_statistics(db_test_run, test_db)
         assert (total, passed, failed, errors) == (2, 0, 0, 2)
@@ -313,7 +314,8 @@ class TestSequentialDeadlineLeavesErrorRows:
         ):
             execute_tests_sequentially(MagicMock(), test_config, test_run, tests)
 
-        assert [t.id for t in mock_record.call_args.args[3]] == ["t1", "t2", "t3"]
+        items = mock_record.call_args.args[3]
+        assert [(t.id, r) for t, r in items] == [("t1", 0), ("t2", 0), ("t3", 0)]
 
 
 class TestCeleryLimitsFollowTheExecutionLimit:

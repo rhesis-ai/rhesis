@@ -80,10 +80,34 @@ def _rollback_after_failure(session: Session) -> None:
         logger.warning("Rollback after a failed test did not succeed", exc_info=True)
 
 
+def _run_items(test_config: TestConfiguration, tests: List) -> List[tuple]:
+    """(test, repeat) pairs, repeat-major (every test once, then again), so a stopped run
+    still has whole repeats."""
+    from rhesis.backend.app.services.test_set import run_repeats
+
+    return [(test, r) for r in range(run_repeats(test_config.attributes)) for test in tests]
+
+
+def _with_repeat(result: Any, repeat_index: int) -> Any:
+    if isinstance(result, dict):
+        result["repeat_index"] = repeat_index
+    return result
+
+
+def _cut_off(items: List, results: List) -> List:
+    """The (test, repeat) pairs the run deadline stopped mid-call."""
+    stopped = {
+        (r["test_id"], r.get("repeat_index", 0))
+        for r in results
+        if r.get("error") == RUN_TIME_LIMIT_ERROR
+    }
+    return [item for item in items if (str(item[0].id), item[1]) in stopped]
+
+
 def _record_time_limit_errors(
-    session: Session, test_config: TestConfiguration, test_run: TestRun, tests: List
+    session: Session, test_config: TestConfiguration, test_run: TestRun, items: List
 ) -> None:
-    """Write an error row for each test the run deadline stopped or never started.
+    """Write an error row for each (test, repeat) the run deadline stopped or never started.
 
     Results are counted from rows, so without these a run cut short would read as
     complete. Tests that already have a row are left alone.
@@ -91,19 +115,19 @@ def _record_time_limit_errors(
     from rhesis.backend.app.models.test_result import TestResult
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 
-    if not tests:
+    if not items:
         return
     try:
         existing = {
-            str(row.test_id)
-            for row in session.query(TestResult.test_id).filter(
+            (str(row.test_id), row.repeat_index)
+            for row in session.query(TestResult.test_id, TestResult.repeat_index).filter(
                 TestResult.test_run_id == test_run.id,
-                TestResult.test_id.in_([test.id for test in tests]),
+                TestResult.test_id.in_([test.id for test, _ in items]),
                 TestResult.deleted_at.is_(None),
             )
         }
-        for test in tests:
-            if str(test.id) in existing:
+        for test, repeat_index in items:
+            if (str(test.id), repeat_index) in existing:
                 continue
             create_test_result_record(
                 db=session,
@@ -116,6 +140,7 @@ def _record_time_limit_errors(
                 execution_time=0,
                 metrics_results={},
                 processed_result=error_test_output(RUN_TIME_LIMIT_ERROR),
+                repeat_index=repeat_index,
             )
         session.commit()
     except Exception:
@@ -153,13 +178,15 @@ def execute_tests_sequentially(
             between invocation and metric evaluation, just three call frames
             deeper here than in batch.
     """
-    logger.info(f"Starting sequential execution for test run {test_run.id} with {len(tests)} tests")
+    items = _run_items(test_config, tests)
+    total = len(items)
+    logger.info(f"Starting sequential execution for test run {test_run.id} with {total} tests")
 
     start_time = datetime.now(timezone.utc)
     results = []
 
     # Update test run with start information using shared utility
-    update_test_run_start(session, test_run, ExecutionMode.SEQUENTIAL, len(tests), start_time)
+    update_test_run_start(session, test_run, ExecutionMode.SEQUENTIAL, total, start_time)
 
     # Builds only the models this run uses (app/services/run_models.py). Tests and metrics
     # are read again here, so one edited since dispatch still gets its model.
@@ -188,24 +215,24 @@ def execute_tests_sequentially(
     not_run: List = []
 
     # Execute tests one by one
-    for i, test in enumerate(tests, 1):
+    for i, (test, repeat_index) in enumerate(items, 1):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            logger.warning(f"Run time limit reached before test {i}/{len(tests)}, stopping")
+            logger.warning(f"Run time limit reached before test {i}/{total}, stopping")
             if on_emit:
-                on_emit(f"Run time limit reached, {len(tests) - i + 1} tests not run")
-            not_run = tests[i - 1 :]
+                on_emit(f"Run time limit reached, {total - i + 1} tests not run")
+            not_run = items[i - 1 :]
             break
 
         if is_task_revoked(celery_task_id):
             logger.info(
-                f"Revoke detected before test {i}/{len(tests)} — "
+                f"Revoke detected before test {i}/{total} — "
                 f"stopping sequential execution for test run {test_run.id}"
             )
             was_cancelled = True
             break
 
-        logger.info(f"Executing test {i}/{len(tests)}: {test.id}")
+        logger.info(f"Executing test {i}/{total}: {test.id} (repeat {repeat_index})")
 
         if on_test_phase:
             try:
@@ -238,28 +265,28 @@ def execute_tests_sequentially(
                         reference_test_run_id=reference_test_run_id,
                         trace_id=trace_id,
                         on_test_phase=on_test_phase,
+                        repeat_index=repeat_index,
                     ),
                     timeout=remaining,
                 )
             )
-            results.append(result)
+            results.append(_with_repeat(result, repeat_index))
 
-            _narrate_completion(result, i, len(tests), on_progress, on_emit)
+            _narrate_completion(result, i, total, on_progress, on_emit)
 
         except Exception as e:
             _rollback_after_failure(session)
             if isinstance(e, TimeoutError) and time.monotonic() >= deadline:
                 e = TimeoutError(RUN_TIME_LIMIT_ERROR)  # wait_for's own error has no message
-            logger.error(f"Test {i}/{len(tests)} failed: {str(e)}")
+            logger.error(f"Test {i}/{total} failed: {str(e)}")
             # Create failure result using shared utility
-            failure_result = create_failure_result(str(test.id), e)
-            results.append(failure_result)
+            results.append(_with_repeat(create_failure_result(str(test.id), e), repeat_index))
             if on_progress:
-                on_progress(i, len(tests))
+                on_progress(i, total)
             if on_emit:
                 # The reason is the whole point of reading the activity log; the batch
                 # path has always included it and this one silently dropped it.
-                on_emit(f"Test {i}/{len(tests)} failed: {e}")
+                on_emit(f"Test {i}/{total} failed: {e}")
         finally:
             if on_test_phase:
                 try:
@@ -267,13 +294,7 @@ def execute_tests_sequentially(
                 except Exception:
                     logger.debug("on_test_phase(done) failed", exc_info=True)
 
-    cut_off = {r["test_id"] for r in results if r.get("error") == RUN_TIME_LIMIT_ERROR}
-    _record_time_limit_errors(
-        session,
-        test_config,
-        test_run,
-        [test for test in tests if str(test.id) in cut_off] + not_run,
-    )
+    _record_time_limit_errors(session, test_config, test_run, _cut_off(items, results) + not_run)
 
     end_time = datetime.now(timezone.utc)
     execution_time = (end_time - start_time).total_seconds()
@@ -281,7 +302,7 @@ def execute_tests_sequentially(
     if was_cancelled:
         logger.info(
             f"Sequential execution cancelled for test run {test_run.id} "
-            f"after {len(results)}/{len(tests)} tests"
+            f"after {len(results)}/{total} tests"
         )
         # No collect_results dispatch: the run stopped partway, so there is
         # nothing to aggregate and the session is still open here, unlike the
@@ -292,7 +313,7 @@ def execute_tests_sequentially(
         return create_execution_result(
             test_run,
             test_config,
-            len(tests),
+            total,
             ExecutionMode.SEQUENTIAL,
             execution_time=execution_time,
             completed_at=end_time.isoformat(),
@@ -315,7 +336,7 @@ def execute_tests_sequentially(
     return create_execution_result(
         test_run,
         test_config,
-        len(tests),
+        total,
         ExecutionMode.SEQUENTIAL,
         execution_time=execution_time,
         completed_at=end_time.isoformat(),

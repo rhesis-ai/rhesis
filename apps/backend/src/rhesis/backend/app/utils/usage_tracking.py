@@ -40,7 +40,7 @@ from rhesis.backend.app.config.settings import get_application_settings
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.hosted_spend import hosted_spend
 from rhesis.backend.app.services import usage_coalescer
-from rhesis.backend.app.usage_attribution import current_usage_org
+from rhesis.backend.app.usage_attribution import current_usage_org, current_usage_run
 from rhesis.sdk.models.base import (
     CallSettle,
     ModelCallRequest,
@@ -147,6 +147,22 @@ def _record_unattributed(usage: TokenUsage, model: UsageReporting) -> None:
     )
 
 
+def priced_model_name(model: UsageReporting) -> str:
+    """``provider/model``, the form litellm's price list knows."""
+    provider, model_name = _model_identity(model)
+    if "/" in model_name or not provider:
+        return model_name
+    return f"{provider.lower()}/{model_name}"
+
+
+def _tally_run_usage(usage: TokenUsage, model: UsageReporting) -> None:
+    if current_usage_run() is None:
+        return
+    from rhesis.backend.app.services.dev_run.run_usage import record_run_usage
+
+    record_run_usage(priced_model_name(model), usage["input_tokens"], usage["output_tokens"])
+
+
 def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
     """Accrue one model call's tokens against the ambient organization.
 
@@ -158,6 +174,8 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
     """
     if model.usage_metered is None:
         _warn_unstamped(model)
+    # Before the metering skip: a run's Rhesis-side cost counts whoever pays the provider.
+    _tally_run_usage(usage, model)
     quotas_enabled = get_application_settings().usage_quotas_enabled
     if quotas_enabled and model.usage_metered is False:
         return

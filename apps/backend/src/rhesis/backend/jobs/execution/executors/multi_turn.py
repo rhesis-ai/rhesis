@@ -55,6 +55,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
         evaluation_model: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
+        repeat_index: int = 0,
     ) -> Dict[str, Any]:
         """
         Execute a multi-turn test using Penelope.
@@ -88,7 +89,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
         try:
             # Check for existing result to avoid duplicates
             existing_result = check_existing_result(
-                db, test_config_id, test_run_id, test_id, organization_id, user_id
+                db, test_config_id, test_run_id, test_id, organization_id, user_id, repeat_index
             )
             if existing_result:
                 logger.info(f"[MultiTurnExecutor] Found existing result for test {test_id}")
@@ -115,6 +116,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
                 "test_run_id": test_run_id,
                 "test_id": test_id,
                 "test_configuration_id": test_config_id,
+                "repeat_index": repeat_index,
             }
 
             # Run core execution (shared with in-place service)
@@ -147,6 +149,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
                 metrics_results=metrics_results,
                 processed_result=penelope_trace,
                 metadata=get_provider_metadata(output_provider),
+                repeat_index=repeat_index,
             )
 
             # Return execution summary

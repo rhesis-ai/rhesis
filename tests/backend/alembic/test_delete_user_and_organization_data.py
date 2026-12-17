@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(
 _ALEMBIC = Path(__file__).parents[3] / "apps/backend/src/rhesis/backend/alembic"
 _spec = importlib.util.spec_from_file_location(
     "org_deletion_under_test",
-    _ALEMBIC / "versions/5c9e2b7d4a13_keep_rows_in_orgs_that_stay.py",
+    _ALEMBIC / "versions/b77fefdf5475_delete_dev_work_with_user.py",
 )
 _migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_migration)
@@ -38,6 +38,10 @@ _OVERRIDES = {
     ("embedding", "embedding_384"): "[" + ",".join(["0"] * 384) + "]",
     ("metric_result", "source"): "trace",
     ("metric_result", "level"): "metric",
+    ("dev_work_item", "role"): "created",
+    ("probe_read", "phase"): "before",
+    ("run_comparison", "baseline_kind"): "previous",
+    ("run_comparison", "verdict"): "better",
 }
 _TYPE_DEFAULTS = {
     "integer": "1",
@@ -97,6 +101,7 @@ _KEPT_FOR_OWNER = {
 # The user's own credentials and chats, deleted with them everywhere.
 _DELETED_WITH_USER = {
     ("architect_session", "user_id"),
+    ("dev_work", "user_id"),
     ("subscription", "user_id"),
     ("token", "user_id"),
 }
@@ -294,6 +299,15 @@ def test_deletes_the_org_and_leaves_other_orgs_alone(conn):
     assert _scalar(conn, "SELECT count(*) FROM organization WHERE id = :o", o=doomed["id"]) == 0
     assert _users_left(conn, doomed["owner"], doomed["member"]) == 0
     assert _users_left(conn, other["owner"], other["member"]) == 2
+    # oauth_grant has no organization_id; it goes with its user.
+    assert (
+        _scalar(
+            conn,
+            "SELECT count(*) FROM oauth_grant WHERE user_id = ANY(:ids)",
+            ids=[doomed["owner"], doomed["member"]],
+        )
+        == 0
+    )
     test = conn.execute(
         sa.text("SELECT status_id, owner_id, assignee_id FROM test WHERE id = :t"),
         {"t": other_rows["test"]["id"]},

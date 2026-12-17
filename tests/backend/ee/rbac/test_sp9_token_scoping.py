@@ -403,11 +403,8 @@ class TestEeTokenScopesIntersection:
 
 @pytest.mark.integration
 class TestCommunityTokenScopes:
-    def test_community_owner_with_scoped_token_still_allowed(self, test_db):
-        """Community DefaultAuthorizationProvider ignores token scopes entirely.
-
-        The org owner is allowed for any capability regardless of Principal.scopes.
-        """
+    def test_community_owner_is_held_to_token_scopes(self, test_db):
+        """The community provider intersects with token scopes too, the owner included."""
         db = test_db
         org_id = _create_org(db)
         user_id = _create_user(db, org_id)
@@ -426,8 +423,7 @@ class TestCommunityTokenScopes:
                 kind="token",
                 scopes=frozenset(["test_set:read"]),
             )
-            # Community tier: org owner bypasses all checks; scopes are ignored.
-            result = authorize(principal, "test_set:delete", project_id=None, db=db)
-            assert result is True, "Community provider must not enforce token scopes"
+            assert authorize(principal, "test_set:read", project_id=None, db=db) is True
+            assert authorize(principal, "test_set:delete", project_id=None, db=db) is False
         finally:
             set_authorization_provider(previous)

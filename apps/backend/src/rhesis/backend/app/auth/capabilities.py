@@ -253,6 +253,16 @@ class Permission:
         #: Delete a draft report the caller owns (object-level :own qualifier).
         DELETE_OWN = "report:delete:own"
 
+    class DevWork(_PermissionEnum):
+        """A coding agent's work on one checkout and git branch. Rhesis opens it on its own;
+        discarding it is the one action that needs a permission."""
+
+        UPDATE = "dev_work:update"
+
+    class Tag(_PermissionEnum):
+        #: Checked on its own by a dev work discard; the tag routes derive theirs.
+        DELETE = "tag:delete"
+
     class Tool(_PermissionEnum):
         READ = "tool:read"
         CREATE = "tool:create"

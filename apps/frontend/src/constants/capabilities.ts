@@ -158,11 +158,17 @@ export const Capability = {
     UPDATE_OWN: 'report:update:own',
     DELETE_OWN: 'report:delete:own',
   },
+  DevWork: {
+    UPDATE: 'dev_work:update',
+  },
   Tool: {
     READ: 'tool:read',
     CREATE: 'tool:create',
     UPDATE: 'tool:update',
     DELETE: 'tool:delete',
+  },
+  Platform: {
+    MANAGE: 'platform:manage',
   },
   Explorer: {
     READ: 'explorer:read',
@@ -381,6 +387,10 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'report:export': 'Export reports as PDF',
   'report:update:own': 'Edit own draft reports',
   'report:delete:own': 'Delete own draft reports',
+  // A coding agent's work on a branch
+  'dev_work:update': "Discard a branch's work",
+  // Platform
+  'platform:manage': 'Manage the Rhesis platform key',
   // Tools
   'tool:read': 'View tool connections',
   'tool:create': 'Add tool connections',

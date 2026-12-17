@@ -1,0 +1,100 @@
+import React from 'react';
+import { render, screen } from '@/test-utils';
+import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
+import ComparisonVerdict from '../ComparisonVerdict';
+import type {
+  ComparedMetric,
+  RunComparison,
+} from '@/utils/api-client/interfaces/test-run';
+
+const metric = (overrides: Partial<ComparedMetric> = {}): ComparedMetric => ({
+  name: 'Factual Accuracy',
+  tests: 8,
+  before: 0.208,
+  after: 0.917,
+  delta: 0.708,
+  noise: 0.542,
+  p: 0.0312,
+  verdict: 'better',
+  ...overrides,
+});
+
+const comparison = (overrides: Partial<RunComparison> = {}): RunComparison => ({
+  verdict: 'better',
+  metrics: [metric()],
+  ...overrides,
+});
+
+describe('ComparisonVerdict', () => {
+  it('says better with the metric before and after and the noise band', () => {
+    render(<ComparisonVerdict comparison={comparison()} />);
+    expect(screen.getByText('Better')).toBeInTheDocument();
+    expect(screen.getByText('Factual Accuracy: 21% → 92%')).toBeInTheDocument();
+    expect(
+      screen.getByText('Outside the noise band of ±54 points (p 0.0312).')
+    ).toBeInTheDocument();
+  });
+
+  it('says worse', () => {
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          verdict: 'worse',
+          metrics: [metric({ before: 0.9, after: 0.4, verdict: 'worse' })],
+        })}
+      />
+    );
+    expect(screen.getByText('Worse')).toBeInTheDocument();
+    expect(screen.getByText('Factual Accuracy: 90% → 40%')).toBeInTheDocument();
+  });
+
+  it('says no clear change, within the noise band, with what would settle it', () => {
+    const settle =
+      'Run the new code again with repeats=6 to settle Factual Accuracy.';
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          verdict: 'not_distinguishable',
+          metrics: [metric({ verdict: 'not_distinguishable', p: 0.4 })],
+          runs_needed: settle,
+        })}
+      />
+    );
+    expect(screen.getByText('No clear change')).toBeInTheDocument();
+    expect(
+      screen.getByText('Within the noise band of ±54 points (p 0.4).')
+    ).toBeInTheDocument();
+    expect(screen.getByText(settle)).toBeInTheDocument();
+  });
+
+  it('says too few tests, with the note', () => {
+    const note =
+      'Only 5 tests changed on Factual Accuracy; add tests until at least 6 change.';
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          verdict: 'too_few_tests',
+          metrics: [metric({ verdict: 'too_few_tests' })],
+          runs_needed: note,
+        })}
+      />
+    );
+    expect(screen.getByText('Too few tests to tell')).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it('says when there is no verdict', () => {
+    render(<ComparisonVerdict comparison={null} />);
+    expect(
+      screen.getByText(/No verdict for these two runs/)
+    ).toBeInTheDocument();
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = render(
+      <ComparisonVerdict comparison={comparison()} />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

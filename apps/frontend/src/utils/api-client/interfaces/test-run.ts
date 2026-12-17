@@ -155,3 +155,30 @@ export interface VerdictMatrix {
   rows: VerdictRow[];
   kpis: VerdictKpis;
 }
+
+/** Rhesis's verdict on a run against a baseline, from GET /test_runs/{id}/comparisons. */
+export type ComparisonVerdictValue =
+  | 'better'
+  | 'worse'
+  | 'not_distinguishable'
+  | 'too_few_tests';
+
+export interface ComparedMetric {
+  name: string;
+  tests: number;
+  /** Pass rates from 0 to 1. */
+  before: number;
+  after: number;
+  delta: number;
+  /** Half-width of the noise band, in the same 0 to 1 units. */
+  noise: number;
+  p: number;
+  verdict: ComparisonVerdictValue;
+}
+
+export interface RunComparison {
+  verdict: ComparisonVerdictValue;
+  metrics?: ComparedMetric[];
+  runs_needed?: string;
+  tests_matched?: number;
+}

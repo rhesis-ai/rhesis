@@ -58,6 +58,7 @@ config:
   # Backend
   rhesisBaseUrl: "https://stg-api.rhesis.ai"
   frontendUrl: "https://stg-app.rhesis.ai"
+  publicApiUrl: "https://stg-api.rhesis.ai"
   # Disposable-email screening: off | log | enforce. Ran as log from #2511 so the
   # community list's false-positive rate could be measured; enforcing since 2026-08-21.
   authBlockDisposableEmails: "enforce"

@@ -33,6 +33,8 @@ class SocketCredential:
       or it expires.
     - ``client_token``: the (organization, client, issued-at) of a JWT issued to
       an API client, revoked when the client is rotated, disabled or deleted.
+    - ``oauth_grant``: the (grant, user, client, issued-at) of a browser sign-in
+      JWT, revoked when its grant is signed out.
 
     Service delegation JWTs carry none of these and are treated as always-current.
     """
@@ -41,22 +43,30 @@ class SocketCredential:
     session_issued_at: Optional[int] = None
     api_token_value: Optional[str] = None
     client_token: Optional[tuple[str, str, int]] = None
+    oauth_grant: Optional[tuple[str, str, str, int]] = None
 
 
 def credential_from_bearer(token: str, user_id: str, is_session: bool) -> SocketCredential:
     """Describe the credential a Bearer-authenticated socket opened with.
 
     An ``rh-*`` token is re-checked by its DB row; a session JWT by its issue
-    time against the per-user logout mark; an API client's (``azp``) JWT against
-    its client.
+    time against the per-user logout mark; a browser sign-in JWT against its grant;
+    an API client's (``azp``) JWT against its client.
     """
     if token.startswith("rh-"):
         return SocketCredential(user_id=user_id, api_token_value=token)
     try:
         from rhesis.backend.app.auth.token_utils import verify_jwt_token
-        from rhesis.backend.app.auth.user_utils import client_token_claims, get_secret_key
+        from rhesis.backend.app.auth.user_utils import (
+            client_token_claims,
+            get_secret_key,
+            oauth_grant_claims,
+        )
 
         payload = verify_jwt_token(token, get_secret_key())
+        # Browser sign-in tokens carry ``azp`` too, so ``grant`` is checked first.
+        if "grant" in payload:
+            return SocketCredential(user_id=user_id, oauth_grant=oauth_grant_claims(payload))
         if "azp" in payload:
             return SocketCredential(user_id=user_id, client_token=client_token_claims(payload))
         if is_session:
@@ -93,6 +103,10 @@ async def credential_is_current(credential: SocketCredential) -> bool:
             from rhesis.backend.app.auth.user_utils import client_token_current
 
             return await anyio.to_thread.run_sync(client_token_current, *credential.client_token)
+        if credential.oauth_grant is not None:
+            from rhesis.backend.app.auth.user_utils import oauth_grant_allows
+
+            return await anyio.to_thread.run_sync(oauth_grant_allows, *credential.oauth_grant)
         return True
     except Exception as e:
         logger.warning(

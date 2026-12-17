@@ -56,6 +56,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.feature_gates import require_feature
+from rhesis.backend.app.auth.user_utils import refuse_signed_in_apps
 from rhesis.backend.app.dependencies import OffLoopSession, get_off_loop_db_session
 from rhesis.backend.app.features import FeatureName
 from rhesis.backend.app.models.organization import Organization
@@ -332,6 +333,8 @@ def _delete_client(db: Session, org_id: str, client_pk: str) -> tuple[str, str]:
     "/organizations/{org_id}/auth-clients",
     response_model=AuthClientCreatedResponse,
     status_code=status.HTTP_201_CREATED,
+    # A client secret outlives a browser sign-in, so an app's token may not make one.
+    dependencies=[Depends(refuse_signed_in_apps)],
     **capability(Permission.ApiClients.MANAGE),
 )
 @limiter.limit(SSO_ADMIN_RATE_LIMIT)
@@ -402,6 +405,7 @@ async def get_auth_client(
 @router.post(
     "/organizations/{org_id}/auth-clients/{client_pk}/rotate",
     response_model=AuthClientCreatedResponse,
+    dependencies=[Depends(refuse_signed_in_apps)],
     **capability(Permission.ApiClients.MANAGE),
 )
 @limiter.limit(SSO_ADMIN_RATE_LIMIT)

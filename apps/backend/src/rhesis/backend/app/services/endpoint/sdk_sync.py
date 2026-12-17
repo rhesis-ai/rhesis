@@ -13,7 +13,6 @@ from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.models.enums import (
     EndpointConfigSource,
     EndpointConnectionType,
-    EndpointEnvironment,
 )
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, enforce_quota
@@ -34,7 +33,7 @@ def _new_endpoint_data(
         description=description,
         connection_type=EndpointConnectionType.SDK,
         url="",  # Empty for SDK
-        environment=EndpointEnvironment(environment),
+        environment=environment,
         project_id=project_id,
         config_source=EndpointConfigSource.SDK,
         status_id=status_id,

@@ -1,0 +1,228 @@
+"""`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the development
+cycle. `--json` prints the JSON answer. Each call says which checkout and branch it is from,
+so Rhesis groups the work, and `rhesis run` takes this branch's test set and function when
+none is named."""
+
+from __future__ import annotations
+
+import argparse
+import time
+from typing import Any
+from urllib.parse import urlencode
+
+from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lines
+from rhesis.sdk.cli.evidence_commands import comparison_lines
+from rhesis.sdk.entities.test_run import RunStatus
+
+POLL_SECONDS = 5
+#: Exit code when the verdict named by --fail-on was reached, for CI.
+VERDICT_REACHED = 2
+FAIL_ON = {
+    "worse": {"worse"},
+    "not-better": {"worse", "not_distinguishable", "too_few_tests"},
+}
+#: A run summary's status is the run's status in lower case.
+RUNNING = frozenset(s.value.lower() for s in (RunStatus.QUEUED, RunStatus.PROGRESS))
+COMPLETED = RunStatus.COMPLETED.value.lower()
+#: Rhesis's answer when no earlier run on this branch can be the baseline.
+NO_BASELINE = "no_baseline"
+
+
+def cmd_check(args: argparse.Namespace) -> None:
+    api = Api()
+    # The route checks this checkout's environment.
+    query = {"function": args.function} if args.function else {}
+    result = api.request("GET", f"/connector/check?{urlencode(query)}")
+    functions = ", ".join(
+        f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
+        for f in result.get("functions", [])
+    )
+    probes = ", ".join(
+        f"{p['name']}{'' if p.get('partitioned') else ' (not partitioned)'}"
+        for p in result.get("probes", [])
+    )
+    traces = result.get("traces") or {}
+    code = result.get("code") or {}
+    instance = result.get("instance") or {}
+    output(
+        args,
+        result,
+        f"State: {result.get('state')}",
+        f"Functions: {functions}" if functions else None,
+        f"Probes: {probes}" if probes else None,
+        "Traces: arriving" if traces.get("arriving") else "Traces: none recently",
+        f"Code: {code.get('sha')}, {code.get('dirty_count') or len(code.get('dirty') or [])} "
+        "changed files"
+        if code
+        else None,
+        f"Models ready: {'yes' if instance.get('model_ready') else 'no'}",
+        *problem_lines(result.get("problems") or []),
+    )
+
+
+def _started_lines(result: dict[str, Any]) -> list[str]:
+    test_set = result.get("test_set") or {}
+    return [
+        f"Started run {result.get('test_run_id')}.",
+        f"Test set: {test_set.get('name')} ({result.get('tests')} tests)" if test_set else None,
+        f"Probes: {', '.join(result.get('probes') or []) or 'none'}; "
+        f"runs {result.get('execution')}",
+        result.get("note"),
+    ]
+
+
+def _summary_lines(summary: dict[str, Any]) -> list[str]:
+    run = summary.get("run") or {}
+    if run.get("status") in RUNNING:
+        return [f"Run {run.get('id')}: {run.get('status')}, {run.get('done')} of {run.get('of')}"]
+    spent = [
+        f"{run['cost_usd']} USD" if run.get("cost_usd") is not None else None,
+        f"{run['minutes']} minutes" if run.get("minutes") is not None else None,
+    ]
+    spent_text = ", ".join(part for part in spent if part)
+    lines = [
+        f"Run {run.get('id')}: {run.get('status')}" + (f", {spent_text}" if spent_text else ""),
+        summary.get("verdict", ""),
+    ]
+    for metric in summary.get("metrics", []):
+        lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
+    for group in summary.get("failures", []):
+        where = f" at {group['where']}" if group.get("where") else ""
+        lines.append(
+            f"Failure {group['key']}: {group['count']} in {group['tests']} tests, "
+            f"{group.get('metric') or group.get('kind')}: {group.get('what', '')}{where}"
+        )
+    for effect in summary.get("effects", []):
+        lines.append(
+            f"Effects of {effect['probe']}: {effect['keys_changed']} changes in "
+            f"{effect['tests_changed']} conversations"
+        )
+    for warning in summary.get("warnings", []):
+        about = (
+            f" {warning['probe']} ({warning.get('count')} tests): {warning.get('error')}"
+            if warning.get("probe")
+            else ""
+        )
+        lines.append(f"Warning {warning['code']}{about}: {warning.get('fix', '')}")
+    lines.append(f"Open: {summary.get('url')}")
+    return lines
+
+
+def _summary(api: Api, run_id: str) -> dict[str, Any]:
+    return api.request("GET", f"/test_runs/{run_id}/summary")
+
+
+def _wait(api: Api, run_id: str) -> dict[str, Any]:
+    while True:
+        summary = _summary(api, run_id)
+        if (summary.get("run") or {}).get("status") not in RUNNING:
+            return summary
+        time.sleep(POLL_SECONDS)
+
+
+def _compare(api: Api, run_id: str) -> tuple[list[str], str | None]:
+    """The comparison with this branch's previous run, or why there is none yet, and its
+    verdict."""
+    try:
+        result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
+    except CliError as error:
+        if error.code == NO_BASELINE:
+            lines = ["First run on this branch: it is the baseline. Change the code and run again."]
+            return lines, None
+        return [f"No comparison: {error.message}"], None
+    return comparison_lines(result), result.get("verdict")
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    api = Api()
+    body: dict[str, Any] = {"repeats": args.repeats}
+    optional = {
+        "test_set_id": args.test_set,
+        "function": args.function,
+    }
+    body.update({k: v for k, v in optional.items() if v is not None})
+    if args.tag:
+        body["tests_tagged"] = args.tag
+    if args.no_probes:
+        body["probes"] = []
+    elif args.probe:
+        body["probes"] = args.probe
+    result = api.request("POST", "/dev_work/runs", body)
+    started = _started_lines(result)
+    if args.no_wait:
+        output(args, result, *started, f"Open: {result.get('url')}")
+        return 0
+    if not args.json:
+        print("\n".join(line for line in started if line), flush=True)
+    summary = _wait(api, result["test_run_id"])
+    lines: list[str] = []
+    verdict = None
+    if (summary.get("run") or {}).get("status") == COMPLETED:
+        lines, verdict = _compare(api, result["test_run_id"])
+    output(args, summary, *_summary_lines(summary), *lines)
+    if args.fail_on and verdict in FAIL_ON[args.fail_on]:
+        return VERDICT_REACHED
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> None:
+    api = Api()
+    summary = _summary(api, args.run_id)
+    output(args, summary, *_summary_lines(summary))
+
+
+def cmd_discard(args: argparse.Namespace) -> None:
+    result = Api().request("POST", "/dev_work/discard")
+
+    def counts(key: str) -> str:
+        return ", ".join(f"{count} {kind}" for kind, count in (result.get(key) or {}).items())
+
+    kept = counts("kept")
+    output(
+        args,
+        result,
+        f"Discarded what this checkout made on {result.get('branch')}: "
+        f"{counts('deleted') or 'nothing'}.",
+        f"Kept, because something outside this work uses it: {kept}." if kept else None,
+        "The recycle bin can bring it back.",
+    )
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    parents = [api_parent()]
+
+    p = sub.add_parser("check", parents=parents, help="check that your agent is connected")
+    p.add_argument("--function", help="the @endpoint function you will run")
+    p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser(
+        "run",
+        parents=parents,
+        help="run a test set on your local agent, wait, and compare with the last run",
+    )
+    p.add_argument("--test-set", help="test set id (default: this branch's own)")
+    p.add_argument("--function", help="the @endpoint function (default: the only one served)")
+    p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
+    p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
+    probes = p.add_mutually_exclusive_group()
+    probes.add_argument(
+        "--probe", action="append", default=[], help="read only this probe (default: all)"
+    )
+    probes.add_argument("--no-probes", action="store_true", help="read no probes")
+    waiting = p.add_mutually_exclusive_group()
+    waiting.add_argument("--no-wait", action="store_true", help="start the run and return")
+    waiting.add_argument(
+        "--fail-on",
+        choices=sorted(FAIL_ON),
+        help=f"exit {VERDICT_REACHED} when the verdict is worse (or anything but better), for CI",
+    )
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("summary", parents=parents, help="a run's summary")
+    p.add_argument("run_id")
+    p.set_defaults(func=cmd_summary)
+
+    p = sub.add_parser(
+        "discard", parents=parents, help="delete what you made for this checkout and branch"
+    )
+    p.set_defaults(func=cmd_discard)

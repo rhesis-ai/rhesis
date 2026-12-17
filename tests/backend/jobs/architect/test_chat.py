@@ -510,3 +510,24 @@ def test_task_error_payload_carries_model_error_code():
     payload = mock_publish.call_args[0][0].payload
     assert payload["error_code"] == MODEL_NOT_CONFIGURED
     assert payload["error"] == "Your configured model 'Mine' is broken."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "arg, ctx_project, expected", [(None, "ctx-p", "ctx-p"), ("arg-p", "ctx-p", "arg-p")]
+)
+async def test_turn_uses_the_project_on_ctx_when_none_is_passed(arg, ctx_project, expected):
+    """A test run reaches architect_chat through the connector with the project only on ctx."""
+    from rhesis.backend.app.services.architect import runner
+    from rhesis.sdk.context import EndpointContext
+
+    seen = {}
+
+    async def _stop(*_args, project_id=None, **_kwargs):
+        seen["project_id"] = project_id
+        raise RuntimeError("stop")
+
+    ctx = EndpointContext(organization_id="o", user_id="u", project_id=ctx_project)
+    with patch.object(runner, "prepare_and_load_session", _stop), pytest.raises(RuntimeError):
+        await runner.run_architect_turn("hi", ctx, project_id=arg)
+    assert seen["project_id"] == expected

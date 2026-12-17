@@ -177,6 +177,30 @@ def assert_project_access(
     return str(project_id)
 
 
+def work_project_context(
+    request: Request, current_user: User, project_id: Optional[str]
+) -> Optional[str]:
+    """The project of a call that sends checkout context (``WORK_HEADERS``), or None.
+
+    A write also opens or joins the caller's group for that checkout and branch and marks
+    the request so ``get_tenant_db_session`` records new rows under it.
+    """
+    from rhesis.backend.app.services.dev_work import context
+    from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+
+    repo = context.repo_context(request.headers)
+    if repo is None or not context.applies_to(request):
+        return None
+    if not current_user.organization_id:
+        raise HTTPException(status_code=403, detail="User must be associated with an organization")
+    organization_id, user_id = str(current_user.organization_id), str(current_user.id)
+    try:
+        with get_db_with_tenant_variables(organization_id, user_id, "") as db:
+            return context.resolve(request, current_user, repo, project_id, db)
+    except DevWorkProblem as problem:
+        raise problem.http() from problem
+
+
 def get_project_context(
     request: Request,
     current_user: User = Depends(require_current_user_or_token),
@@ -203,7 +227,9 @@ def get_project_context(
       1. ``X-Project-Id`` request header (explicit override)
       2. ``token.project_id`` from the API token used for authentication
          (stored on ``request.state.api_token_project_id`` by the auth layer)
-      3. ``None`` — request is not scoped to a specific project
+      3. The project of the repository the call's checkout headers name (see
+         :func:`work_project_context`)
+      4. ``None`` — request is not scoped to a specific project
 
     When both an explicit header and a project-scoped token are present, the
     values must match — a project-scoped token cannot be used to access a
@@ -235,6 +261,12 @@ def get_project_context(
     # 1. Prefer explicit header (FastAPI already parsed it via the Header() annotation)
     explicit_project_id = x_project_id or request.headers.get("X-Project-Id")
     token_project_id = getattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, None)
+
+    # 3. The rhesis CLI says which checkout and branch the call is for: the project comes from
+    # the repository, and a write joins that checkout and branch's group of work.
+    work = work_project_context(request, current_user, explicit_project_id or token_project_id)
+    if work:
+        return work
 
     # 2. Fall back to the project bound to the API token
     project_id_str = explicit_project_id or token_project_id
@@ -345,12 +377,16 @@ async def bind_usage_attribution(tenant_context: tuple = Depends(get_tenant_cont
 
 
 def _request_tenant_db_session(
+    request: Request,
     tenant_context: tuple = Depends(get_tenant_context),
     project_id: Optional[str] = Depends(get_project_context),
 ):
+    from rhesis.backend.app.services.dev_work.scope import bind_dev_work
+
     organization_id, user_id = tenant_context
 
     with get_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
+        bind_dev_work(db, getattr(request.state, "dev_work_id", None))
         yield db
 
 

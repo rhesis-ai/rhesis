@@ -1,6 +1,7 @@
 """Tests that mcp_tools.yaml contains expected tools and valid structure."""
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 from typing import ClassVar
@@ -1195,8 +1196,10 @@ class TestToolParameterDocumentation:
         bulk = by_name["create_test_set_bulk"].inputSchema
         assert "test_set_type" in bulk["required"]
         assert "tests" in bulk["required"]
-        item_required = bulk["properties"]["tests"]["items"]["required"]
-        assert {"requirement", "category", "topic"} <= set(item_required)
+        # A test needs none of these: the set's metrics can name its judges.
+        item_required = bulk["properties"]["tests"]["items"].get("required", [])
+        assert not {"requirement", "category", "topic"} & set(item_required)
+        assert "metrics" in bulk["properties"]
 
     def test_turn_type_fields_expose_their_allowed_values(self):
         """Bare `string` makes the model learn the two values from prose."""
@@ -1738,3 +1741,126 @@ class TestSavedTargetTools:
 
         assert "suggested_name" in TargetPreview.model_fields
         assert "suggested_name" in self._cfg("preview_target")["description"]
+
+
+@pytest.mark.unit
+class TestWorkTools:
+    """Work is grouped by checkout and branch on the server, and the development cycle runs on
+    the rhesis CLI: no tool takes a session or connects, checks, runs or discards."""
+
+    def _built(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
+
+    def test_no_tool_takes_a_session(self):
+        tools, _ = self._built()
+        for name, tool in tools.items():
+            assert "session_id" not in tool.inputSchema["properties"], name
+
+    def test_there_is_no_session_to_start_or_read(self):
+        tools, _ = self._built()
+        assert not {"start_session", "get_session", "update_session", "log_session"} & set(tools)
+
+    def test_the_development_cycle_is_the_cli(self):
+        tools, _ = self._built()
+        assert not {"connect_agent", "check_agent", "run_agent", "discard_work"} & set(tools)
+
+
+@pytest.mark.unit
+class TestWorkHeaderDispatch:
+    """handle_call_tool forwards the checkout context `rhesis tool` sent, so what it creates
+    joins that checkout and branch's work; with none, nothing is added."""
+
+    def _call(self, monkeypatch, headers=()):
+        import asyncio
+        from types import SimpleNamespace
+
+        import mcp.types as mcp_types
+        from fastapi import FastAPI, Request
+        from mcp.server.lowlevel.server import request_ctx
+        from mcp.shared.context import RequestContext
+
+        from rhesis.backend.app.mcp_server import server as mcp_server
+
+        app = FastAPI()
+
+        @app.get("/test_sets/")
+        def list_sets(request: Request):
+            names = ("x-rhesis-checkout", "x-rhesis-branch")
+            return [{name: request.headers.get(name) for name in names}]
+
+        monkeypatch.setattr(mcp_server, "_visible_tool_names", lambda request, ops: frozenset(ops))
+        handler = mcp_server._create_mcp_server(app).request_handlers[mcp_types.CallToolRequest]
+        call = mcp_types.CallToolRequest(
+            method="tools/call",
+            params=mcp_types.CallToolRequestParams(name="list_test_sets", arguments={}),
+        )
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers]
+        request = Request({"type": "http", "method": "POST", "path": "/mcp", "headers": raw})
+        request.state.user = SimpleNamespace(id="u-1")
+
+        async def run():
+            context = RequestContext(
+                request_id=1, meta=None, session=None, lifespan_context=None, request=request
+            )
+            token = request_ctx.set(context)
+            try:
+                return await handler(call)
+            finally:
+                request_ctx.reset(token)
+
+        return json.loads(asyncio.run(run()).root.content[0].text)["results"]
+
+    def test_the_checkout_context_is_forwarded(self, monkeypatch):
+        sent = [("X-Rhesis-Checkout", "ab12cd34"), ("X-Rhesis-Branch", "fix/refunds")]
+        body = self._call(monkeypatch, sent)
+        assert body[0] == {"x-rhesis-checkout": "ab12cd34", "x-rhesis-branch": "fix/refunds"}
+
+    def test_without_context_nothing_is_added(self, monkeypatch):
+        body = self._call(monkeypatch)
+        assert body[0] == {"x-rhesis-checkout": None, "x-rhesis-branch": None}
+
+
+class TestRunReadingTools:
+    """get_run_summary and the evidence and compare tools (contract 9 and 10)."""
+
+    def _built(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
+
+    @pytest.mark.parametrize(
+        "name,method,path",
+        [
+            ("get_run_summary", "GET", "/test_runs/{test_run_id}/summary"),
+            ("list_failure_groups", "GET", "/test_runs/{test_run_id}/failure_groups"),
+            ("get_trace_compact", "GET", "/telemetry/traces/{trace_id}/compact"),
+            ("compare_runs", "POST", "/test_runs/{test_run_id}/comparisons"),
+        ],
+    )
+    def test_the_tool_resolves_against_its_route(self, name, method, path):
+        tools, operations = self._built()
+        assert name in tools
+        assert operations[name]["method"] == method
+        assert operations[name]["path"] == path
+
+    def test_failure_groups_page_by_ten(self):
+        _, operations = self._built()
+        assert operations["list_failure_groups"]["page_size"] == 10
+
+    def test_get_trace_compact_takes_focus_and_size(self):
+        tools, _ = self._built()
+        schema = tools["get_trace_compact"].inputSchema
+        assert {"focus_span_id", "turn", "max_tokens"} <= set(schema["properties"])
+        assert {"trace_id", "project_id"} <= set(schema["required"])
+
+    def test_compare_runs_takes_the_baseline(self):
+        tools, _ = self._built()
+        schema = tools["compare_runs"].inputSchema
+        assert "baseline" in schema["properties"] and "metric_ids" not in schema["properties"]
+        assert "baseline" not in schema.get("required", [])

@@ -238,6 +238,10 @@ class DefaultAuthorizationProvider(AuthorizationProvider):
        (admin actions reserved for the org owner).
     6. ``project_id`` is ``None`` + permission NOT in ``_OWNER_ONLY_CAPABILITIES`` → allow
        (any org member may perform standard CRUD; the ORM scope limits rows to their org).
+
+    Whatever 2-6 decide, a token's scopes (``Principal.scopes``) then narrow it, as in the
+    EE provider: a scoped ``rh-`` key, an OAuth ``read`` token or a cloud-link key never
+    gets more than its scopes, even for the org owner.
     """
 
     @staticmethod
@@ -290,6 +294,27 @@ class DefaultAuthorizationProvider(AuthorizationProvider):
         return result
 
     def is_authorized(
+        self,
+        principal: Principal,
+        permission: str,
+        *,
+        project_id: Optional[UUID],
+        db: Session,
+    ) -> bool:
+        if not self._allowed_without_scopes(principal, permission, project_id=project_id, db=db):
+            return False
+        # Token scopes (SP9) narrow every decision, the owner's included, as in the EE
+        # provider. Unscoped tokens and interactive sessions carry None and are unaffected.
+        if principal.scopes is not None and str(permission) not in principal.scopes:
+            logger.debug(
+                "authorize: deny — '%s' is outside the token's scopes (principal %s)",
+                permission,
+                principal.user_id,
+            )
+            return False
+        return True
+
+    def _allowed_without_scopes(
         self,
         principal: Principal,
         permission: str,
@@ -350,7 +375,16 @@ class DefaultAuthorizationProvider(AuthorizationProvider):
     ) -> set[str]:
         """Single-context batch version of :meth:`is_authorized` — not
         scope-aware; see :func:`effective_permissions` for the org/project split.
+        Intersected with the token's scopes, as :meth:`is_authorized` is.
         """
+        permissions = self._permissions_without_scopes(principal, project_id=project_id, db=db)
+        if principal.scopes is not None:
+            permissions &= principal.scopes
+        return permissions
+
+    def _permissions_without_scopes(
+        self, principal: Principal, *, project_id: Optional[UUID], db: Session
+    ) -> set[str]:
         if principal.organization_id is None:
             return set()
 

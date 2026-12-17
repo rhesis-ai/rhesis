@@ -1,6 +1,8 @@
 """Internal module for managing the default client state."""
 
 import contextvars
+import os
+import threading
 import warnings
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
@@ -10,6 +12,7 @@ if TYPE_CHECKING:
 
 # Module-level default client (managed transparently)
 _default_client: Optional["Client"] = None
+_create_lock = threading.Lock()
 _parameters_context: contextvars.ContextVar[Optional["ResolvedParameters"]] = (
     contextvars.ContextVar("rhesis_parameters", default=None)
 )
@@ -61,6 +64,36 @@ def get_default_client() -> Optional["Client"]:
         The default client instance, or None if not registered
     """
     return _default_client
+
+
+def require_default_client(decorator: str) -> "Client":
+    """The default client, made once from the environment when the code created none.
+
+    Same as the code calling ``RhesisClient.from_environment()`` itself before the decorator.
+
+    Raises:
+        RuntimeError: No client exists and RHESIS_API_KEY is not set.
+    """
+    with _create_lock:
+        if _default_client is None:
+            _client_from_environment(decorator)
+    assert _default_client is not None
+    return _default_client
+
+
+def _client_from_environment(decorator: str) -> None:
+    from rhesis.sdk.clients.rhesis import CONNECTOR_DISABLED, RhesisClient
+
+    # from_environment() quietly returns a no-op client without a key; a decorator would
+    # then register nothing, so say what is missing instead.
+    if not CONNECTOR_DISABLED and not os.getenv("RHESIS_API_KEY"):
+        raise RuntimeError(
+            f"@{decorator} needs a Rhesis client, and RHESIS_API_KEY is not set. "
+            "Run `rhesis connect` to write the key to .env and start the agent with "
+            "`rhesis serve module:function`, or set RHESIS_API_KEY (and RHESIS_BASE_URL "
+            "for a server other than localhost:8080), or create a RhesisClient first."
+        )
+    RhesisClient.from_environment()  # registers itself as the default
 
 
 def is_client_disabled() -> bool:

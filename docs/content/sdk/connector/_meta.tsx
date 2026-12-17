@@ -6,6 +6,7 @@ const meta: MetaRecord = {
   files: "File Attachments",
   serializers: "Advanced Mapping",
   binding: "Parameter Binding",
+  probes: "Probes",
   examples: "Examples",
 };
 

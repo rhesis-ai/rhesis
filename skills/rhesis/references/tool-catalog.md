@@ -102,6 +102,65 @@ See `references/exploration-strategies.md` for strategy details.
 
 ---
 
+## Reading runs: summary, failures, compact traces, comparison
+
+These read any test run. Building or changing an agent from its code (connect, check, run,
+discard) is the `rhesis` CLI, not MCP tools: see `dev-cycle.md`.
+
+### `get_run_summary`
+A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"` or
+`"progress"`. CLI: `rhesis summary` (`rhesis run` prints it on its own).
+
+**Key parameters:** `test_run_id`.
+
+**Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
+(`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
+`of`), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
+`effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged`, `warnings`
+(`code`, `count`, `fix`; `probe_failed` also names the `probe` and its `error`), `url`.
+
+---
+
+### `list_failure_groups`
+A run's failures grouped by cause, most failing first. A group's `key` is the same in every run,
+so after a change you can say a group is gone. CLI: `rhesis failures`.
+
+**Key parameters:** `test_run_id`, `key` (one group with 10 samples and their reasons).
+
+**Returns:** groups with `key`, `count`, `tests`, `metric` (or `kind: execution_error`), `on`,
+`error`, `what`, `where` (`file:line function`), `samples` (`test`, `repeat`, `trace_id`,
+`span_id`).
+
+---
+
+### `get_trace_compact`
+One trace as numbered text within `max_tokens` (default 4,000), with the judges' numbering,
+failing spans marked `<< fail <metric>`, code locations, effects and each metric's verdict.
+Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
+
+**Key parameters:** `trace_id`, `project_id`, `focus_span_id` (only the turn holding that span),
+`turn`, `max_tokens`.
+
+**Returns:** `text`, `span_ids` (number to span id), `left_out`, `cut`.
+
+---
+
+### `compare_runs`
+Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
+metric over per-test pass rates, Holm's correction across metrics. `rhesis run` prints it
+against this branch's previous run.
+
+**Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other
+code, or a run id).
+
+**Returns:** `comparison_id`, `run`, `baseline` (with `kind`), `verdict` (`better`, `worse`,
+`not_distinguishable`, `too_few_tests`), `method`, `runs_needed`, `tests_matched`, `metrics`
+(`before`, `after`, `delta`, `noise`, `p`, `verdict`), `effects`, `flipped`,
+`cost_usd_per_conversation` (with a `verdict`), `seconds_per_conversation` (before and after,
+no verdict), `settle`, `url`.
+
+---
+
 ## Core listing
 
 ### `list_projects`
