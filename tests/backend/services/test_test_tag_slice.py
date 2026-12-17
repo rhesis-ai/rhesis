@@ -129,7 +129,7 @@ def test_filter_keeps_tagged_tests(test_db, tagged_set):
 def test_ordered_tests_follow_the_slice(test_db, tagged_set, test_org_id):
     test_set, tests = tagged_set
     ordered = get_ordered_tests_for_test_set(test_db, test_set.id, test_org_id, ["smoke"])
-    assert {test_id for test_id, _, _ in ordered} == {str(tests[k].id) for k in ("a", "b", "c")}
+    assert {test_id for test_id, _ in ordered} == {str(tests[k].id) for k in ("a", "b", "c")}
 
 
 def test_empty_slice_names_the_tags(test_db, tagged_set):

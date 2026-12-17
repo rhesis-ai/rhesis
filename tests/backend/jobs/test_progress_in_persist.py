@@ -1,10 +1,7 @@
-"""Batch mode ticks job progress inside the result's transaction.
+"""The engine ticks job progress inside each play's result transaction.
 
-Per test, the runner used to open a session for the result, another for
-``set_progress``, and two more for the two sinks behind ``on_emit``. The
-progress tick now rides in ``persist_result``'s session as one UPDATE, and
-the only ``on_progress`` call left is the settling ``(total, total)`` at the
-end of the batch.
+The progress tick rides in ``persist_result``'s session as one UPDATE, and the only
+``on_progress`` call is the settling ``(total, total)`` at the end of the run.
 """
 
 import uuid
@@ -14,31 +11,33 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.job import Job
-from rhesis.backend.jobs.execution.batch.persist import persist_result
-from rhesis.backend.jobs.execution.batch.runner import run_batch
+from rhesis.backend.jobs.execution.engine.loop import run_loop
+from rhesis.backend.jobs.execution.engine.persist import persist_result
+from rhesis.backend.jobs.execution.engine.play import Play
 from rhesis.backend.jobs.tracking import tick_progress
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
 
 @pytest.mark.unit
-class TestRunnerNoLongerTicksPerTest:
-    def test_run_batch_has_no_progress_callback(self):
-        """The per-test callback is gone from the signature, not just unused,
-        so a future caller cannot quietly reintroduce a session per test."""
+class TestLoopNeverTicksPerPlay:
+    def test_run_loop_has_no_progress_callback(self):
+        """The per-play callback is not in the signature, so a future caller cannot quietly
+        reintroduce a session per play."""
         import inspect
 
-        assert "on_progress" not in inspect.signature(run_batch).parameters
+        assert "on_progress" not in inspect.signature(run_loop).parameters
 
 
 @pytest.mark.unit
-class TestBatchEntrySettlesProgressOnce:
-    def test_on_progress_called_once_with_the_total_at_the_end(self):
-        from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
+class TestRunSettlesProgressOnce:
+    def test_on_progress_called_once_with_every_play_at_the_end(self):
+        from rhesis.backend.jobs.execution.engine import run_plays
 
         tests = [MagicMock(id="t1"), MagicMock(id="t2"), MagicMock(id="t3")]
         results = [{"test_id": t.id, "status": "succeeded", "execution_time": 1} for t in tests]
         test_run = MagicMock()
         test_run.attributes = {"task_id": "task-1"}
+        test_run.run_config = {"repeats": 2}
         ctx = MagicMock(
             organization_id="org-1",
             user_id="user-1",
@@ -46,23 +45,25 @@ class TestBatchEntrySettlesProgressOnce:
             batch_concurrency=1,
             per_test_timeout=30,
             test_data={t.id: {} for t in tests},
+            cancelled=False,
+            deadline_exceeded=False,
         )
         ctx.test_run = test_run
         on_progress = MagicMock()
 
+        engine = "rhesis.backend.jobs.execution.engine"
         with (
-            patch(
-                "rhesis.backend.jobs.execution.batch.prefetch_execution_context",
-                return_value=ctx,
-            ),
-            patch("rhesis.backend.jobs.execution.shared.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.batch.run_batch", return_value=MagicMock()),
-            patch("rhesis.backend.jobs.execution.batch.run_on_thread_loop", return_value=results),
-            patch("rhesis.backend.jobs.execution.shared.trigger_results_collection"),
+            patch(f"{engine}.prefetch_execution_context", return_value=ctx),
+            patch(f"{engine}.update_test_run_start"),
+            patch(f"{engine}.run_loop", new=MagicMock()),
+            patch(f"{engine}.run_on_thread_loop", return_value=results),
+            patch(f"{engine}.is_task_revoked", return_value=False),
+            patch(f"{engine}._persist_failed_results"),
+            patch(f"{engine}.trigger_results_collection"),
         ):
-            execute_tests_as_batch(MagicMock(), test_run, tests, on_progress=on_progress)
+            run_plays(MagicMock(), test_run, tests, on_progress=on_progress)
 
-        assert on_progress.call_args_list == [call(3, 3)]
+        assert on_progress.call_args_list == [call(6, 6)]
 
 
 @pytest.mark.unit
@@ -87,12 +88,12 @@ class TestPersistResultTicksInsideTheTransaction:
                 side_effect=lambda **_: order.append("result"),
             ),
             patch(
-                "rhesis.backend.jobs.execution.batch.persist.tick_progress",
+                "rhesis.backend.jobs.execution.engine.persist.tick_progress",
                 side_effect=lambda db, cid: order.append(("tick", db, cid)),
             ),
         ):
             mock_sessions.return_value.__enter__.return_value = session
-            persist_result(ctx, "t1", MagicMock(), {}, {}, [], False)
+            persist_result(ctx, Play("t1"), MagicMock(), {}, {}, [])
 
         assert order == ["result", ("tick", session, "task-1"), "commit"]
         # One session for the whole thing -- the point of the change.

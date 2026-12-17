@@ -18,10 +18,9 @@ from rhesis.backend.jobs.execution.constants import (
 from rhesis.backend.jobs.execution.conversation import (
     GIVEN_TURNS_NEED_HISTORY,
     SCRIPT_ENDED,
-    first_turn,
+    ContractResolution,
     run_conversation,
 )
-from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
 from rhesis.penelope import HistoryTurn
 from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
 
@@ -344,13 +343,3 @@ class TestSimulation:
 
         assert [f.id for f in target.sent[0][1]] == [str(on_turn)]
         assert [f.id for f in agent.a_execute_test.await_args.kwargs["files"]] == [str(loose)]
-
-
-class TestFirstTurn:
-    def test_input_and_expected_response(self):
-        test = _test(TestSpec(turns=[Turn(input="Capital?", expect=Expect(response="Paris"))]))
-        assert first_turn(test) == ("Capital?", "Paris")
-
-    def test_no_turns_is_empty(self):
-        test = SimpleNamespace(turns=[], test_metadata=None)
-        assert first_turn(test) == ("", "")

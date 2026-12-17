@@ -7,7 +7,7 @@ import pytest
 
 
 class TestOrchestrationPassthrough:
-    """Tests that execute_test_cases passes params to execution strategies."""
+    """execute_test_cases picks the tests and hands them to the engine."""
 
     def test_explorer_topic_markers_and_empty_tests_are_not_run(self):
         """Markers hold the explorer's tree and empty tests have nothing to send."""
@@ -23,20 +23,15 @@ class TestOrchestrationPassthrough:
             ),
             patch("rhesis.backend.jobs.execution.orchestration.only_test_ids", return_value=None),
             patch(
-                "rhesis.backend.jobs.execution.orchestration.get_execution_mode",
-            ) as mock_mode,
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.execute_tests_as_batch",
+                "rhesis.backend.jobs.execution.orchestration.run_plays",
                 return_value={"total_tests": 1},
-            ) as mock_batch,
+            ) as mock_run_plays,
         ):
-            from rhesis.backend.jobs.enums import ExecutionMode
             from rhesis.backend.jobs.execution.orchestration import execute_test_cases
 
-            mock_mode.return_value = ExecutionMode.PARALLEL
             execute_test_cases(session=MagicMock(), test_run=MagicMock(run_config={}))
 
-        assert mock_batch.call_args.args[2] == [real]
+        assert mock_run_plays.call_args.args[2] == [real]
 
     def test_empty_test_set_raises_execution_error(self):
         """execute_test_cases raises TestExecutionError when the set has no tests."""

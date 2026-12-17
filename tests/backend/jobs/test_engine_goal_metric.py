@@ -7,14 +7,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
     PENELOPE_MESSAGE_KEY,
     TARGET_RESPONSE_KEY,
 )
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 from rhesis.sdk.spec import Expect, Simulation, TestSpec
+from tests.backend.fixtures.engine import judge_output
 
 _CONVERSATION = {
     CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Book a flight", TARGET_RESPONSE_KEY: "OK"}]
@@ -63,7 +63,7 @@ class TestTheGoalIsAnOrdinaryMetric:
         ctx = _ctx(per_test_metric_configs={"test-1": [goal, accuracy]})
         evaluator = _evaluator()
 
-        await evaluate_metrics(ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION))
+        await judge_output(ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION))
 
         metrics, _, expectations = evaluator.a_evaluate.call_args.args
         # Its own settings, not a copy of Penelope's judge or verdict.
@@ -78,7 +78,7 @@ class TestTheGoalIsAnOrdinaryMetric:
         ctx = _ctx(per_test_metric_configs={"x": []})
         evaluator = _evaluator()
 
-        results = await evaluate_metrics(
+        results = await judge_output(
             ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION)
         )
 
@@ -94,7 +94,7 @@ class TestTheGoalIsAnOrdinaryMetric:
             "rhesis.backend.jobs.execution.evaluation.stored_contract_for_rescore",
             return_value=(False, None),
         ):
-            results = await evaluate_metrics(
+            results = await judge_output(
                 ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION)
             )
 

@@ -1,6 +1,6 @@
 """The on_test_phase callback chain that drives the verdict grid's live columns.
 
-Every test that enters the batch must eventually report "done", or the
+Every play that enters the loop must eventually report "done", or the
 grid's completed count never reaches total and the progress readout stalls
 short of 100% forever.
 """
@@ -10,7 +10,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.runner import run_batch
+from rhesis.backend.jobs.execution.engine.loop import run_loop
+from rhesis.backend.jobs.execution.engine.play import Play
+
+
+def run_batch(ctx, test_ids, **kwargs):
+    return run_loop(ctx, [Play(tid) for tid in test_ids], **kwargs)
 
 
 def _ctx(test_ids, *, recovery_rounds=0):
@@ -21,7 +26,9 @@ def _ctx(test_ids, *, recovery_rounds=0):
     ctx.celery_task_id = None
     ctx.deadline = None
     ctx.deadline_exceeded = False
-    ctx.existing_result_ids = set()
+    ctx.cancelled = False
+    ctx.has_metrics = False
+    ctx.existing = set()
     ctx.test_data = {tid: {"test": MagicMock(category=None, simulate=False)} for tid in test_ids}
     ctx.input_files = {}
     return ctx
@@ -34,7 +41,7 @@ class TestPhaseReporting:
         explicit report the test would sit in-flight forever.
         """
         ctx = _ctx(["t1"])
-        ctx.existing_result_ids = {"t1"}
+        ctx.existing = {("t1", 0)}
         phases = []
 
         asyncio.run(run_batch(ctx, ["t1"], on_test_phase=lambda tid, p: phases.append((tid, p))))
@@ -58,9 +65,9 @@ class TestPhaseReporting:
         phases = []
         attempts = {"n": 0}
 
-        async def _fake_single(ctx, test_id, semaphore, agent, evaluator, **kwargs):
+        async def _fake_single(ctx, play, agent, evaluator, on_emit, cb):
+            test_id = play.test_id
             attempts["n"] += 1
-            cb = kwargs.get("on_test_phase")
             if cb:
                 cb(test_id, "generating")
                 cb(test_id, "done")
@@ -70,7 +77,7 @@ class TestPhaseReporting:
             return {"test_id": test_id, "status": "succeeded", "execution_time": 1}
 
         with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
+            "rhesis.backend.jobs.execution.engine.loop.run_play",
             side_effect=_fake_single,
         ):
             asyncio.run(
@@ -111,19 +118,19 @@ class TestFailureNarrationIsNotThrottled:
         # 0-indexed t2/t4/t6 complete as current=3/5/7 -- all odd.
         failing = {"t2", "t4", "t6"}
 
-        async def _fake_single(ctx, test_id, semaphore, agent, evaluator, **kwargs):
-            async with semaphore:
-                if test_id in failing:
-                    return {
-                        "test_id": test_id,
-                        "status": "failed",
-                        "error": f"boom-{test_id}",
-                        "execution_time": 1,
-                    }
-                return {"test_id": test_id, "status": "succeeded", "execution_time": 1}
+        async def _fake_single(ctx, play, agent, evaluator, on_emit, on_test_phase):
+            test_id = play.test_id
+            if test_id in failing:
+                return {
+                    "test_id": test_id,
+                    "status": "failed",
+                    "error": f"boom-{test_id}",
+                    "execution_time": 1,
+                }
+            return {"test_id": test_id, "status": "succeeded", "execution_time": 1}
 
         with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
+            "rhesis.backend.jobs.execution.engine.loop.run_play",
             side_effect=_fake_single,
         ):
             asyncio.run(run_batch(ctx, test_ids, on_emit=lambda m: emits.append(m)))

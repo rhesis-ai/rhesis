@@ -6,6 +6,7 @@ once the run's metrics are resolved.
 """
 
 import uuid
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -152,7 +153,7 @@ class TestExecuteTestSet:
 
         run = test_db.get(models.TestRun, response.json()["test_run_id"])
         assert run.attributes["metric_plan"]["metric_backends"] == ["sdk"]
-        assert run.attributes["metric_plan"]["has_conversation"] is False
+        assert run.attributes["metric_plan"]["has_simulated"] is False
 
     def test_llm_metric_is_refused_when_the_orgs_evaluation_model_is_broken(
         self, authenticated_client: TestClient, test_db, llm_metric_target
@@ -231,12 +232,12 @@ class TestExecuteTestSet:
             response = _execute(authenticated_client, conversation_sdk_target)
 
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
-        assert (plan["has_conversation"], plan["has_simulated"]) == (True, True)
+        assert plan["has_simulated"] is True
 
-    def test_scripted_conversation_asks_only_for_the_evaluation_model(
+    def test_scripted_conversation_with_sdk_metrics_asks_for_no_model(
         self, authenticated_client: TestClient, test_db, scripted_sdk_target
     ):
-        """It is judged as a conversation, but nothing drives it: no Penelope."""
+        """Nothing drives it, and its metrics, not its shape, decide whether it needs a judge."""
         with (
             patch(_RESOLVE, return_value=MagicMock()) as resolve,
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
@@ -244,9 +245,9 @@ class TestExecuteTestSet:
             response = _execute(authenticated_client, scripted_sdk_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
+        resolve.assert_not_called()
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
-        assert (plan["has_conversation"], plan["has_simulated"]) == (True, False)
+        assert plan["has_simulated"] is False
 
     def test_conversation_run_is_refused_when_the_execution_model_is_broken(
         self, authenticated_client: TestClient, conversation_sdk_target
@@ -387,12 +388,32 @@ def _one_turn_test(test_db, organization, user, db_status, backend):
     return test
 
 
+@contextmanager
+def _in_place(output):
+    """The in-place play's conversation and judge stubbed; yields them."""
+    from rhesis.backend.app.services import test_execution
+    from rhesis.backend.jobs.execution.conversation import Conversation
+
+    converse = AsyncMock(return_value=Conversation(output=output))
+    judge = AsyncMock(return_value={})
+    with (
+        patch.object(test_execution, "get_endpoint", return_value=MagicMock()),
+        patch.object(test_execution, "_converse", converse),
+        patch.object(test_execution, "_judge", judge),
+    ):
+        # _converse(db, test, endpoint, org, user, execution_model, evaluation_model)
+        yield SimpleNamespace(
+            converse=converse,
+            judge=judge,
+            models=lambda: (converse.call_args.args[6], converse.call_args.args[5]),
+        )
+
+
 class TestExecuteSingleTest:
     """``POST /tests/execute`` runs one test in place, under the same rule."""
 
     def _execute(self, client, test, endpoint, evaluate_metrics=True):
-        with patch("rhesis.backend.app.services.test_execution.TestRunner") as runner_class:
-            runner_class.return_value.run = AsyncMock(return_value=(1.0, {"output": "4"}, {}))
+        with _in_place({"output": "4"}) as play:
             response = client.post(
                 "/tests/execute",
                 json={
@@ -401,7 +422,7 @@ class TestExecuteSingleTest:
                     "evaluate_metrics": evaluate_metrics,
                 },
             )
-        return response, runner_class.return_value.run
+        return response, play
 
     def test_sdk_only_test_runs_without_an_evaluation_model(
         self,
@@ -419,7 +440,7 @@ class TestExecuteSingleTest:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
-        assert run.call_args.kwargs["evaluation_model"] is None
+        assert run.models() == (None, None)
 
     def test_llm_metric_is_refused_when_the_evaluation_model_is_broken(
         self,
@@ -437,7 +458,7 @@ class TestExecuteSingleTest:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
         assert response.json()["detail"]["error_code"] == MODEL_NOT_CONFIGURED
-        run.assert_not_called()
+        run.converse.assert_not_called()
 
     def test_without_metric_evaluation_no_model_is_needed(
         self,
@@ -458,7 +479,7 @@ class TestExecuteSingleTest:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
-        assert run.call_args.kwargs["evaluate_metrics"] is False
+        run.judge.assert_not_called()
 
 
 class TestExecuteSingleSimulatedTest:
@@ -476,13 +497,12 @@ class TestExecuteSingleSimulatedTest:
         return test
 
     def _execute(self, client, test, endpoint):
-        with patch("rhesis.backend.app.services.test_execution.TestRunner") as runner_class:
-            runner_class.return_value.run = AsyncMock(return_value=(1.0, {"turns": 1}, {}))
+        with _in_place({"turns": 1}) as play:
             response = client.post(
                 "/tests/execute",
                 json={"test_id": str(test.id), "endpoint_id": str(endpoint.id)},
             )
-        return response, runner_class.return_value.run
+        return response, play
 
     def test_builds_both_models(
         self, authenticated_client: TestClient, simulated_test, db_endpoint
@@ -491,8 +511,7 @@ class TestExecuteSingleSimulatedTest:
             response, run = self._execute(authenticated_client, simulated_test, db_endpoint)
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert run.call_args.kwargs["evaluation_model"] == "evaluation"
-        assert run.call_args.kwargs["execution_model"] == "execution"
+        assert run.models() == ("evaluation", "execution")
 
     def test_is_refused_when_the_execution_model_cannot_be_built(
         self, authenticated_client: TestClient, simulated_test, db_endpoint
@@ -509,7 +528,7 @@ class TestExecuteSingleSimulatedTest:
         detail = response.json()["detail"]
         assert detail["error_code"] == MODEL_NOT_CONFIGURED
         assert "DEFAULT_EXECUTION_MODEL" in detail["deployment_hint"]
-        run.assert_not_called()
+        run.converse.assert_not_called()
 
 
 class TestRefusedRunLeavesNoRun:

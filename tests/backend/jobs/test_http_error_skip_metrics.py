@@ -1,8 +1,7 @@
 """HTTP errors must not be scored by metrics and must resolve to Error status."""
 
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -11,22 +10,15 @@ from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
-from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
     has_http_error_in_result,
     is_http_error_response,
 )
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
+from rhesis.backend.jobs.execution.evaluation import unscoreable
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
-from rhesis.backend.jobs.execution.executors.output_providers import TestOutput
-from rhesis.backend.jobs.execution.executors.runners import TestRunner
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
-
-
-def _test(spec: TestSpec) -> SimpleNamespace:
-    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
+from tests.backend.fixtures.engine import judge_output
 
 
 def _multi_turn_trace_with_first_http_error(status_code: int = 503) -> dict:
@@ -270,9 +262,10 @@ class TestHasHttpErrorInResult:
         assert not has_http_error_in_result(trace)
 
 
-class TestRunnerSkipsHttpErrorMetrics:
-    @pytest.mark.asyncio
-    async def test_skips_metrics_on_http_error(self):
+class TestHttpErrorsAreNotJudged:
+    """Both the engine and an in-place run ask ``unscoreable`` before judging."""
+
+    def test_an_http_error_is_unscoreable(self):
         http_error = {
             "error": True,
             "error_type": "http_error",
@@ -280,77 +273,30 @@ class TestRunnerSkipsHttpErrorMetrics:
             "message": "Method Not Allowed",
             "output": "Method Not Allowed",
         }
-        mock_provider = MagicMock()
-        mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(response=http_error, execution_time=12.5)
-        )
 
-        evaluate_mock = MagicMock()
-        with patch(
-            "rhesis.backend.jobs.execution.executors.runners.a_evaluate_test",
-            evaluate_mock,
-        ):
-            exec_time, result, metrics = await TestRunner().run(
-                db=MagicMock(),
-                test=_test(TestSpec(turns=[Turn(input="hello")])),
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-                evaluate_metrics=True,
-                output_provider=mock_provider,
-            )
+        assert unscoreable("test-1", http_error) is True
+        assert determine_status_from_metrics({}) == TestResultStatus.ERROR.value
 
-        evaluate_mock.assert_not_called()
-        assert exec_time == 12.5
-        assert result == http_error
-        assert metrics == {}
-        assert determine_status_from_metrics(metrics) == TestResultStatus.ERROR.value
+    def test_a_first_message_http_error_is_unscoreable(self):
+        assert unscoreable("test-1", _multi_turn_trace_with_first_http_error(503)) is True
 
-    @pytest.mark.asyncio
-    async def test_skips_metrics_when_first_message_is_http_error(self):
-        trace = _multi_turn_trace_with_first_http_error(503)
-        mock_provider = MagicMock()
-        mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(
-                response=trace,
-                execution_time=42.0,
-            )
-        )
-
-        evaluate_mock = MagicMock(return_value={"Extra": {"is_successful": False}})
-        with patch(
-            "rhesis.backend.jobs.execution.executors.runners.a_evaluate_test",
-            evaluate_mock,
-        ):
-            exec_time, result, metrics = await TestRunner().run(
-                db=MagicMock(),
-                test=_test(TestSpec(simulation=Simulation(), expect=Expect(goal="Greet"))),
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-                output_provider=mock_provider,
-            )
-
-        evaluate_mock.assert_not_called()
-        assert exec_time == 42.0
-        assert result == trace
-        assert metrics == {}
-        assert determine_status_from_metrics(metrics) == TestResultStatus.ERROR.value
+    def test_a_plain_reply_is_scoreable(self):
+        assert unscoreable("test-1", {"output": "hello"}) is False
 
 
-class TestBatchEvaluateMetricsSkipsHttpError:
+class TestEngineJudgeSkipsHttpError:
     @pytest.mark.asyncio
     async def test_returns_empty_on_http_error(self):
         ctx = MagicMock()
         evaluator = MagicMock()
         evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
 
-        result = await evaluate_metrics(
-            ctx=ctx,
-            evaluator=evaluator,
-            test=MagicMock(),
-            test_id="test-1",
-            output={
+        result = await judge_output(
+            ctx,
+            evaluator,
+            MagicMock(),
+            "test-1",
+            {
                 "error": True,
                 "error_type": "http_error",
                 "status_code": 503,
@@ -368,12 +314,8 @@ class TestBatchEvaluateMetricsSkipsHttpError:
         evaluator = MagicMock()
         evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
 
-        result = await evaluate_metrics(
-            ctx=ctx,
-            evaluator=evaluator,
-            test=MagicMock(),
-            test_id="test-1",
-            output=_multi_turn_trace_with_first_http_error(405),
+        result = await judge_output(
+            ctx, evaluator, MagicMock(), "test-1", _multi_turn_trace_with_first_http_error(405)
         )
 
         evaluator.a_evaluate.assert_not_called()

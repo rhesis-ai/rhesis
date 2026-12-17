@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.invocation import load_input_files_lazy
+from rhesis.backend.jobs.execution.engine.play import load_input_files_lazy
 
 _LOAD = "rhesis.backend.jobs.execution.executors.data.load_test_files"
 

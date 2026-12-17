@@ -32,15 +32,12 @@ def captured(monkeypatch):
     monkeypatch.setattr(orchestration, "tagged_test_filter", lambda *a, **k: ())
     monkeypatch.setattr(orchestration, "tagged_test_match", lambda *a, **k: None)
     monkeypatch.setattr(orchestration, "only_test_ids", lambda *a, **k: None)
-    monkeypatch.setattr(
-        orchestration, "get_execution_mode", lambda *a, **k: orchestration.ExecutionMode.PARALLEL
-    )
 
-    def _batch(session, test_run, tests, **kwargs):
+    def _run_plays(session, test_run, tests, **kwargs):
         out.tests = list(tests)
         return {}
 
-    monkeypatch.setattr(orchestration, "execute_tests_as_batch", _batch)
+    monkeypatch.setattr(orchestration, "run_plays", _run_plays)
     return out
 
 

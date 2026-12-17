@@ -1,4 +1,4 @@
-"""The batch runner's Penelope construction stamps a bare execution model.
+"""The engine's Penelope construction stamps a bare execution model.
 
 ``ctx.execution_model`` can still be a plain provider string --
 ``resolve_default_hosted_model``'s own construction-failure fallback -- and
@@ -16,8 +16,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.batch.runner import run_batch
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.loop import run_loop
+from rhesis.backend.jobs.execution.engine.play import Play
 
 
 def _make_execution_context(**overrides) -> ExecutionContext:
@@ -50,12 +51,12 @@ async def test_string_execution_model_is_stamped_before_penelope_receives_it():
         ) as mock_ensure,
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
         ),
     ):
         mock_agent_class.return_value.model = stamped_model
-        await run_batch(ctx, ["t1"])
+        await run_loop(ctx, [Play("t1")])
 
     mock_ensure.assert_called_once_with("vertex_ai/gemini-2.5-flash")
     mock_agent_class.assert_called_once_with(model=stamped_model)
@@ -73,18 +74,18 @@ async def test_no_execution_model_starts_no_penelope():
     with (
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
         ) as run_gather,
     ):
-        await run_batch(ctx, ["t1"])
+        await run_loop(ctx, [Play("t1")])
 
     mock_agent_class.assert_not_called()
     assert run_gather.call_args.args[3] is None
 
 
 @pytest.mark.asyncio
-async def test_a_batch_with_no_simulated_test_starts_no_penelope():
+async def test_a_run_with_no_simulated_test_starts_no_penelope():
     ctx = _make_execution_context(
         execution_model=MagicMock(),
         test_data={"t1": {"test": MagicMock(simulate=False)}},
@@ -93,11 +94,11 @@ async def test_a_batch_with_no_simulated_test_starts_no_penelope():
     with (
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
         ) as run_gather,
     ):
-        await run_batch(ctx, ["t1"])
+        await run_loop(ctx, [Play("t1")])
 
     mock_agent_class.assert_not_called()
     assert run_gather.call_args.args[3] is None
@@ -106,8 +107,8 @@ async def test_a_batch_with_no_simulated_test_starts_no_penelope():
 @pytest.mark.asyncio
 async def test_a_simulated_test_without_penelope_reports_an_error():
     from rhesis.backend.app.services.test_spec import spec_columns
-    from rhesis.backend.jobs.execution.batch.invocation import run_test
     from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
+    from rhesis.backend.jobs.execution.engine.play import converse
     from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
     spec = TestSpec(simulation=Simulation(), expect=Expect(goal="Book a flight"))
@@ -116,15 +117,15 @@ async def test_a_simulated_test_without_penelope_reports_an_error():
 
     with (
         patch(
-            "rhesis.backend.jobs.execution.batch.invocation.resolve_contract_lazy"
+            "rhesis.backend.jobs.execution.engine.play.resolve_contract_lazy"
         ) as resolve_contract,
         patch("rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"),
     ):
-        result = await run_test(ctx, test, "t1", {}, None)
+        result = (await converse(ctx, Play("t1"), test, None)).conversation
 
     resolve_contract.assert_not_called()
-    assert result["output"] == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
-    assert result["scoreable"] is False
+    assert result.output == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
+    assert result.scoreable is False
 
 
 @pytest.mark.asyncio
@@ -143,11 +144,11 @@ async def test_an_already_resolved_model_is_passed_through_unchanged():
     with (
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
         ),
     ):
         mock_agent_class.return_value.model = resolved_model
-        await run_batch(ctx, ["t1"])
+        await run_loop(ctx, [Play("t1")])
 
     mock_agent_class.assert_called_once_with(model=resolved_model)

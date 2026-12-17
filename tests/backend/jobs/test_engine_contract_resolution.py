@@ -1,9 +1,9 @@
-"""Evaluation contract resolution and threading for batch simulated tests.
+"""Evaluation contract resolution and threading for simulated plays.
 
-The batch executor pre-fetches ``test`` objects into ``ExecutionContext`` in a session that
-has since closed (see ``ExecutionContext``'s docstring), so resolving a test's contract here
+The engine pre-fetches ``test`` objects into ``ExecutionContext`` in a session that has
+since closed (see ``ExecutionContext``'s docstring), so resolving a test's contract here
 needs its own short-lived session and a fresh re-query -- these tests pin that mechanism down,
-plus the fact that it delegates to the same usability rule the live (non-batch) path uses.
+plus the fact that it delegates to the same usability rule an in-place run uses.
 """
 
 from types import SimpleNamespace
@@ -13,12 +13,18 @@ from uuid import uuid4
 import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.batch.invocation import resolve_contract_lazy, run_test
-from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
+from rhesis.backend.jobs.execution.conversation import ContractResolution, Conversation
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.play import (
+    ConversationRun,
+    Play,
+    converse,
+    judge,
+    resolve_contract_lazy,
+)
 from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
-_RESOLVE_CONTRACT = "rhesis.backend.jobs.execution.executors.output_providers.resolve_contract"
+_RESOLVE_CONTRACT = "rhesis.backend.jobs.execution.conversation.resolve_contract"
 _TARGET = "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"
 
 
@@ -90,7 +96,7 @@ class TestResolveContractLazy:
     @pytest.mark.asyncio
     async def test_an_exception_fails_safe_rather_than_propagating(self):
         """Mirrors load_input_files_lazy's own resilience: one test's infra hiccup must not
-        crash the whole batch task."""
+        crash the whole run."""
         ctx = _ctx()
 
         with patch(
@@ -119,8 +125,8 @@ def _target() -> MagicMock:
     return target
 
 
-class TestRunTestContractThreading:
-    """run_test: the lazily resolved contract reaches Penelope, and an unusable one stops
+class TestConverseContractThreading:
+    """converse: the lazily resolved contract reaches Penelope, and an unusable one stops
     the conversation before any turn is sent."""
 
     @staticmethod
@@ -152,22 +158,20 @@ class TestRunTestContractThreading:
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = await run_test(ctx, test, str(test.id), {}, agent)
+            result = (await converse(ctx, Play(str(test.id)), test, agent)).conversation
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
-        assert result["scoreable"] is True
+        assert result.scoreable is True
         # Her goal verdict decided when to stop; it is not copied into the result.
-        assert "metrics" not in result["output"]
+        assert "metrics" not in result.output
         # Evaluation reads this one: the prefetched test never sees it.
-        assert result["contract"].contract == {"prohibited_criteria": ["X"]}
+        assert result.contract.contract == {"prohibited_criteria": ["X"]}
 
     @pytest.mark.asyncio
     async def test_unusable_contract_does_not_run_the_conversation(self):
-        """Nothing this run produced could be scored, so the batch path must not run it either.
-
-        Mirrors the live path (see ``test_output_providers``): every verdict would be discarded
-        downstream, so running the conversation would only spend target and judge tokens on a
-        guaranteed Error.
+        """Nothing this run produced could be scored, so it must not run: every verdict would
+        be discarded downstream, so running the conversation would only spend target and judge
+        tokens on a guaranteed Error.
         """
         ctx = _ctx(test_run=MagicMock(attributes={}))
         test = _simulated_test()
@@ -183,13 +187,13 @@ class TestRunTestContractThreading:
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = await run_test(ctx, test, str(test.id), {}, agent)
+            result = (await converse(ctx, Play(str(test.id)), test, agent)).conversation
 
         agent.a_execute_test.assert_not_called()
         target.send_turn.assert_not_called()
-        assert result["scoreable"] is False
-        assert result["output"]["status"] == "error"
-        assert "too ambiguous" in result["output"]["error"]
+        assert result.scoreable is False
+        assert result.output["status"] == "error"
+        assert "too ambiguous" in result.output["error"]
 
 
 class TestEvaluationReadsTheResolvedContract:
@@ -198,8 +202,6 @@ class TestEvaluationReadsTheResolvedContract:
 
     @pytest.mark.asyncio
     async def test_the_resolved_contract_is_used(self):
-        from rhesis.backend.jobs.execution.batch import evaluation
-
         evaluator = MagicMock(a_evaluate=AsyncMock(return_value={}))
         test = _simulated_test()
         resolved = ContractResolution({"required_criteria": ["Y"]}, True)
@@ -213,7 +215,10 @@ class TestEvaluationReadsTheResolvedContract:
             ),
         ):
             ctx.per_test_metric_configs = {"t": [MagicMock()]}
-            await evaluation.evaluate_metrics(ctx, evaluator, test, "t", {}, contract=resolved)
+            run = ConversationRun(
+                Conversation(output={"conversation_summary": []}, contract=resolved), []
+            )
+            await judge(ctx, evaluator, test, "t", run)
 
         stored.assert_not_called()
         expectations = evaluator.a_evaluate.call_args.args[2]

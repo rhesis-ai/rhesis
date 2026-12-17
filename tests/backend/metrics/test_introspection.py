@@ -102,7 +102,7 @@ class TestBuildMetricEvaluateParams:
 
 
 class TestConversationInputs:
-    """A conversation's input is its goal and its output the transcript."""
+    """A response metric without a target judges a conversation's last turn."""
 
     def test_conversation_input_output(self):
         trace = Trace.from_conversation(
@@ -120,8 +120,7 @@ class TestConversationInputs:
             EvaluationInputs(trace=trace, expectations=Expectations(goal="greet")),
         )
 
-        assert kwargs["input"] == "greet"
-        assert "User: hi" in kwargs["output"] and "Assistant: hello" in kwargs["output"]
+        assert (kwargs["input"], kwargs["output"]) == ("hi", "hello")
         assert kwargs["trace"] is trace
 
 

@@ -1,19 +1,19 @@
-"""#3014: a conversation Penelope stopped early is persisted unscored on the batch path."""
+"""#3014: a conversation Penelope stopped early is persisted unscored."""
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.runner import _execute_single_test
+from rhesis.backend.jobs.execution.engine.play import Play, run_play
+from tests.backend.fixtures.engine import ran
 
-RUNNER = "rhesis.backend.jobs.execution.batch.runner"
+PLAY = "rhesis.backend.jobs.execution.engine.play"
 PASSING_GOAL = {"Goal Achievement": {"is_successful": True, "score": 1.0}}
 
 
 def _ctx():
     ctx = MagicMock()
-    ctx.existing_result_ids = set()
+    ctx.existing = set()
     ctx.test_data = {
         "test-1": {"test": MagicMock(simulate=True), "prompt_content": "", "expected_response": ""}
     }
@@ -28,16 +28,11 @@ async def _run(status):
     output = {"status": status, "conversation_summary": [{"turn": 1, "success": True}]}
     evaluator = MagicMock()
     with (
-        patch(
-            f"{RUNNER}.run_test",
-            new=AsyncMock(return_value={"output": output}),
-        ),
-        patch(f"{RUNNER}.evaluate_metrics", new=AsyncMock(return_value=PASSING_GOAL)) as evaluate,
-        patch("rhesis.backend.jobs.execution.batch.persist.persist_result") as persist,
+        patch(f"{PLAY}.converse", new=AsyncMock(return_value=ran(output))),
+        patch(f"{PLAY}.a_evaluate_test", new=AsyncMock(return_value=PASSING_GOAL)) as evaluate,
+        patch("rhesis.backend.jobs.execution.engine.persist.persist_result") as persist,
     ):
-        result = await _execute_single_test(
-            _ctx(), "test-1", asyncio.Semaphore(1), evaluator=evaluator
-        )
+        result = await run_play(_ctx(), Play("test-1"), evaluator=evaluator)
     return result, evaluate, persist.call_args.args[4]
 
 

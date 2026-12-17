@@ -7,7 +7,7 @@ from sqlalchemy import event
 
 from rhesis.backend.app.models.file import File
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.jobs.execution.batch.context import _prefetch_tests
+from rhesis.backend.jobs.execution.engine.context import _prefetch_tests
 
 
 def _make_tests(db, organization, user, status, count):

@@ -7,7 +7,7 @@ from rhesis.backend.app.services.invokers.common.errors import (
     classify_error_response,
 )
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
-from rhesis.backend.jobs.execution.batch.retry import invoke_with_retry
+from rhesis.backend.jobs.execution.engine.retry import invoke_with_retry
 
 FAST = dict(min_wait=0.001, max_wait=0.01)
 
@@ -285,7 +285,7 @@ class TestInvokeWithRetry:
         """A huge Retry-After waits retry_after_cap, not the header's value."""
         from types import SimpleNamespace
 
-        from rhesis.backend.jobs.execution.batch.retry import _make_wait
+        from rhesis.backend.jobs.execution.engine.retry import _make_wait
 
         exc = EndpointInvocationError("rate limited", transient=True, retry_after=86400)
         state = SimpleNamespace(outcome=SimpleNamespace(exception=lambda: exc))

@@ -44,7 +44,8 @@ from rhesis.backend.app.quota.hosted_spend import (
 from rhesis.backend.app.utils import usage_tracking
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.jobs.base import BaseJob
-from rhesis.backend.jobs.execution.batch.runner import _failure_result, _is_retriable_failure
+from rhesis.backend.jobs.execution.engine.loop import is_retriable_failure
+from rhesis.backend.jobs.execution.engine.play import Play, failure_result
 from rhesis.sdk.models.providers.litellm import LiteLLM
 from rhesis.sdk.models.providers.native import PlatformRefusedCall
 
@@ -554,8 +555,8 @@ class TestThroughput:
             spend.admit(VERTEX, _request("hi"), None)
 
     def test_a_throughput_refusal_is_retried_by_batch_runs(self):
-        result = _failure_result("t1", HostedThroughputExceeded(org_level=False), 1.0)
-        assert _is_retriable_failure(result)
+        result = failure_result(Play("t1"), HostedThroughputExceeded(org_level=False), 1.0)
+        assert is_retriable_failure(result)
 
     def test_generate_content_answers_429(self, authenticated_client):
         with patch(
@@ -671,7 +672,7 @@ class TestErrorSurfaces:
     )
     def test_every_refusal_keeps_its_message_and_is_not_retried(self, refusal):
         assert stream_error_message(refusal) == str(refusal)
-        assert not _is_retriable_failure(_failure_result("t1", refusal, 1.0))
+        assert not is_retriable_failure(failure_result(Play("t1"), refusal, 1.0))
 
     def test_celery_does_not_autoretry_spend_refusals(self):
         for refusal in (HostedModelCapReached(), HostedModelOrgCapReached()):
@@ -684,7 +685,7 @@ class TestErrorSurfaces:
 
     def test_a_refusal_relayed_through_the_rhesis_model_is_not_retried(self):
         relayed = PlatformRefusedCall("Daily capacity.", "hosted_model_at_capacity", 503)
-        assert not _is_retriable_failure(_failure_result("t1", relayed, 1.0))
+        assert not is_retriable_failure(failure_result(Play("t1"), relayed, 1.0))
 
     def test_internal_error_lets_a_wrapped_refusal_through(self):
         try:

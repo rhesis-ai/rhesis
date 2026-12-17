@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rhesis.backend.app.config.settings import JobLimitSettings
-from rhesis.backend.jobs.execution.batch.context import (
+from rhesis.backend.jobs.execution.engine.context import (
     DEFAULT_PER_TEST_TIMEOUT,
     PER_TEST_TIMEOUT_DEFAULT,
     PER_TEST_TIMEOUT_EXPLICIT,
@@ -20,7 +20,7 @@ from rhesis.backend.jobs.execution.batch.context import (
 )
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 
-RUNNER = "rhesis.backend.jobs.execution.batch.runner"
+PLAY = "rhesis.backend.jobs.execution.engine.play"
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +118,8 @@ class TestEffectiveEndpointTimeout:
 
 
 def _ctx_for(endpoint, attrs=None, test_ids=("test-1",)):
-    """A batch context with execution options resolved the way prefetch resolves them."""
-    from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+    """A run context with execution options resolved the way prefetch resolves them."""
+    from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 
     options = resolve_execution_options(attrs or {}, "cfg", effective_endpoint_timeout(endpoint))
     ctx = ExecutionContext(
@@ -165,18 +165,19 @@ def _run_on_fast_clock(coro):
 
 
 async def _run_single_test(ctx, invocation_seconds):
-    from rhesis.backend.jobs.execution.batch.runner import _execute_single_test
+    from rhesis.backend.jobs.execution.conversation import Conversation
+    from rhesis.backend.jobs.execution.engine.play import ConversationRun, Play, run_play
 
     async def _slow_invocation(*args, **kwargs):
         await asyncio.sleep(invocation_seconds)
-        return {"output": {"output": "done"}}
+        return ConversationRun(Conversation(output={"output": "done"}), [])
 
     with (
-        patch(f"{RUNNER}.run_test", new=_slow_invocation),
-        patch(f"{RUNNER}.evaluate_metrics", new=AsyncMock(return_value={})),
-        patch("rhesis.backend.jobs.execution.batch.persist.persist_result"),
+        patch(f"{PLAY}.converse", new=_slow_invocation),
+        patch(f"{PLAY}.judge", new=AsyncMock(return_value={})),
+        patch("rhesis.backend.jobs.execution.engine.persist.persist_result"),
     ):
-        return await _execute_single_test(ctx, "test-1", asyncio.Semaphore(1))
+        return await run_play(ctx, Play("test-1"))
 
 
 class TestASlowConnectorInvocationIsNotCutShort:
@@ -201,27 +202,23 @@ class TestASlowConnectorInvocationIsNotCutShort:
 
     @pytest.mark.parametrize("exc", [TimeoutError("read timeout"), TimeoutError()])
     def test_a_timeout_raised_inside_the_test_is_not_blamed_on_the_limit(self, exc):
-        from rhesis.backend.jobs.execution.batch.runner import (
-            _execute_single_test,
-            _is_retriable_failure,
-        )
+        from rhesis.backend.jobs.execution.engine.loop import is_retriable_failure
+        from rhesis.backend.jobs.execution.engine.play import Play, run_play
         from rhesis.backend.jobs.execution.shared import CALL_TIMEOUT_ERROR
 
         ctx = _ctx_for(_endpoint(None, "REST"))
-        with (
-            patch(f"{RUNNER}.run_test", new=AsyncMock(side_effect=exc)),
-        ):
-            result = asyncio.run(_execute_single_test(ctx, "test-1", asyncio.Semaphore(1)))
+        with patch(f"{PLAY}.converse", new=AsyncMock(side_effect=exc)):
+            result = asyncio.run(run_play(ctx, Play("test-1")))
 
         assert result["status"] == "failed"
         assert result["error"].startswith(CALL_TIMEOUT_ERROR)
         # It already used its retries; a recovery round would only call the slow endpoint again.
-        assert _is_retriable_failure(result) is False
+        assert is_retriable_failure(result) is False
 
 
 class TestTimeoutMessages:
     def test_at_the_server_maximum_it_names_the_setting(self, max_per_test_timeout):
-        from rhesis.backend.jobs.execution.batch.context import per_test_timeout_error
+        from rhesis.backend.jobs.execution.engine.context import per_test_timeout_error
 
         max_per_test_timeout(3000)
         ctx = _ctx_for(_endpoint(3600, "SDK"))
@@ -229,14 +226,14 @@ class TestTimeoutMessages:
         assert "MAX_PER_TEST_TIMEOUT" in per_test_timeout_error(ctx)
 
     def test_at_the_default_it_says_how_high_the_timeout_must_go(self):
-        from rhesis.backend.jobs.execution.batch.context import per_test_timeout_error
+        from rhesis.backend.jobs.execution.engine.context import per_test_timeout_error
 
         ctx = _ctx_for(_endpoint(None))
 
         assert "above 1500s" in per_test_timeout_error(ctx)
 
     def test_an_explicit_limit_points_at_the_execution_option(self):
-        from rhesis.backend.jobs.execution.batch.context import per_test_timeout_error
+        from rhesis.backend.jobs.execution.engine.context import per_test_timeout_error
 
         ctx = _ctx_for(_endpoint(None), attrs={"per_test_timeout": 60})
 
@@ -274,7 +271,7 @@ class TestRunLevelWarnings:
         assert any("shorter than the endpoint's Timeout of 3600s" in w for w in warnings)
 
     def test_the_warning_is_recorded_on_the_run_and_in_the_activity_log(self):
-        from rhesis.backend.jobs.execution.batch import _record_timeout_warnings
+        from rhesis.backend.jobs.execution.engine import _record_timeout_warnings
 
         ctx = _ctx_for(_endpoint(3600, "SDK"), test_ids=[f"t{i}" for i in range(21)])
         ctx.test_run.attributes = {"task_id": "task-1"}
@@ -292,7 +289,7 @@ class TestRunLevelWarnings:
         assert update.call_args.kwargs["user_id"] == "run-owner"
 
     def test_a_redelivered_run_records_each_warning_once(self):
-        from rhesis.backend.jobs.execution.batch import _record_timeout_warnings
+        from rhesis.backend.jobs.execution.engine import _record_timeout_warnings
 
         ctx = _ctx_for(_endpoint(3600, "SDK"), test_ids=[f"t{i}" for i in range(21)])
         ctx.test_run.attributes = {}
