@@ -9,13 +9,12 @@ from rhesis.backend.app.services.annotation_exchange import (
     annotated_turn,
     conversation_turn,
 )
+from rhesis.sdk.spec import TurnSource
+from tests.backend.fixtures.outputs import conversation, reply
 
-SUMMARY = {
-    "conversation_summary": [
-        {"turn": 1, "penelope_message": "Hi", "target_response": "Where to?"},
-        {"turn": 2, "penelope_message": "Rome", "target_response": "How many days?"},
-    ]
-}
+TWO_TURNS = conversation(
+    [("Hi", "Where to?"), ("Rome", "How many days?")], source=TurnSource.SIMULATED
+).dumped()
 
 
 def _annotation(target_type, reference=None):
@@ -42,14 +41,14 @@ class TestAnnotatedTurn:
 
 class TestConversationTurn:
     def test_named_turn(self):
-        assert conversation_turn(SUMMARY, 2) == ("Rome", "How many days?")
+        assert conversation_turn(TWO_TURNS, 2) == ("Rome", "How many days?")
 
     def test_unnamed_or_missing_turn_falls_back_to_turn_one(self):
-        assert conversation_turn(SUMMARY, None) == ("Hi", "Where to?")
-        assert conversation_turn(SUMMARY, 9) == ("Hi", "Where to?")
+        assert conversation_turn(TWO_TURNS, None) == ("Hi", "Where to?")
+        assert conversation_turn(TWO_TURNS, 9) == ("Hi", "Where to?")
 
     def test_single_turn_output_has_no_conversation(self):
-        assert conversation_turn({"output": "Sure"}, None) is None
+        assert conversation_turn(reply("Sure").dumped(), None) is None
         assert conversation_turn(None, 1) is None
 
 

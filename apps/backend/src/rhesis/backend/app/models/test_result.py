@@ -112,16 +112,9 @@ class TestResult(
             content.append(self.status.name)
 
         if self.test_output:
-            if isinstance(self.test_output, dict):
-                # Extract common output fields
-                output_text = self.test_output.get("response") or self.test_output.get("output")
-                if output_text:
-                    content.append(str(output_text))
-                else:
-                    # Fallback: stringify all values if known keys are missing
-                    content.append(" ".join(str(v) for v in self.test_output.values() if v))
-            else:
-                content.append(str(self.test_output))
+            from rhesis.backend.app.services.test_output import search_text
+
+            content.append(search_text(self.test_output))
 
         return " ".join(filter(None, content)).strip()
 

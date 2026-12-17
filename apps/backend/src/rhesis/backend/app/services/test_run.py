@@ -20,6 +20,7 @@ from rhesis.backend.app.outcomes import (
     Outcome,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
+from rhesis.backend.app.services.test_output import stored_output
 from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
@@ -123,7 +124,7 @@ def get_test_results_for_test_run(
         row = {
             "test_id": str(result.test_id) if result.test_id else "N/A",
             "input": first_exchange(turns_as_run(result))[0] or "N/A",
-            "response": result.test_output.get("output", "N/A") if result.test_output else "N/A",
+            "response": _response_text(result.test_output),
             "created_at": result.created_at.isoformat() if result.created_at else "N/A",
         }
 
@@ -583,3 +584,14 @@ def get_verdict_matrix(
         cache.set_matrix(str(test_run.id), columns, matrix)
 
     return matrix
+
+
+def _response_text(test_output: Any) -> str:
+    """A result's reply for the CSV: its one reply, or the whole conversation as text."""
+    output = stored_output(test_output)
+    if output is None:
+        return "N/A"
+    if output.error is not None:
+        return output.error.message
+    text = output.last_reply if output.single_reply else output.transcript()
+    return text or "N/A"

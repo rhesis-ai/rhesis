@@ -61,6 +61,7 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
+from rhesis.backend.app.services.test_output import stored_output
 from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.backend.metrics.applicability import metric_target
@@ -195,14 +196,13 @@ def standing_rejections(
 
 
 def _output_text(test_output: Any) -> str:
-    """What the system under test answered, out of the stored output blob."""
-    if isinstance(test_output, dict):
-        for key in ("response", "output"):
-            value = test_output.get(key)
-            if isinstance(value, str) and value.strip():
-                return value
+    """What the system under test answered: its one reply, or the conversation as text."""
+    output = stored_output(test_output)
+    if output is None:
         return ""
-    return test_output if isinstance(test_output, str) else ""
+    if output.single_reply:
+        return output.last_reply or ""
+    return output.transcript()
 
 
 def _overriding_metric_entry(

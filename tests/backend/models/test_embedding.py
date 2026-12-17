@@ -22,6 +22,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.models import Embedding
 from rhesis.backend.app.models.embedding import EmbeddingConfig
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
+from tests.backend.fixtures.outputs import reply
 
 # Import the test_model fixture
 pytest_plugins = ["tests.backend.metrics.fixtures.metric_fixtures"]
@@ -209,7 +210,7 @@ class TestSearchableTextUnit:
         status = Status(name="Failed")
         test_result = TestResult(
             status=status,
-            test_output={"response": "I don't know the answer to that."},
+            test_output=reply("I don't know the answer to that.").dumped(),
         )
 
         text = test_result.to_searchable_text()
@@ -694,7 +695,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_result = models.TestResult(
             test_id=db_scripted_test.id,
             test_run_id=None,
-            test_output={"response": "hello"},
+            test_output=reply("hello").dumped(),
             status_id=status.id,
             organization_id=test_org_id,
             user_id=None,
@@ -737,7 +738,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_result = models.TestResult(
             test_id=db_scripted_test.id,
             test_run_id=None,
-            test_output={"response": "before"},
+            test_output=reply("before").dumped(),
             status_id=status.id,
             organization_id=test_org_id,
             user_id=None,
@@ -746,7 +747,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_db.commit()
         mock_instance.enqueue_embedding.reset_mock()
 
-        test_result.test_output = {"response": "after update"}
+        test_result.test_output = reply("after update").dumped()
         test_db.commit()
 
         mock_instance.enqueue_embedding.assert_not_called()
@@ -850,7 +851,7 @@ class TestTestResultMetricReasons:
         mock_instance = mock_embedding_service_class.return_value
         test_result = models.TestResult(
             test_id=db_scripted_test.id,
-            test_output={"response": "Paris"},
+            test_output=reply("Paris").dumped(),
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
