@@ -31,7 +31,6 @@ from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.baseline import choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
-from rhesis.backend.app.services.dev_run.finalize import recorded_rhesis_cost
 from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.jobs.enums import RunStatus
@@ -176,6 +175,7 @@ class Measured:
     after: List[float]
     flip: noise.SignFlip
     verdict: ComparisonVerdict
+    tests: List[str] = field(default_factory=list)
 
     @property
     def k(self) -> int:
@@ -210,7 +210,7 @@ def measure_metric(key: str, before: Side, after: Side) -> Measured:
     flip = noise.sign_flip(diffs, _seed(before, after, key))
     verdict = noise.metric_verdict(len(tests), _mean(diffs), flip.p)
     name = after.names.get(key) or before.names.get(key) or key
-    return Measured(key, name, rates_before, rates_after, flip, verdict)
+    return Measured(key, name, rates_before, rates_after, flip, verdict, tests)
 
 
 def _paired_means(
@@ -323,46 +323,59 @@ def _run_view(db: Session, side: Side, kind: Optional[str] = None) -> Dict[str, 
 # --- Close calls -------------------------------------------------------------------------
 
 
-def _cost_per_conversation(side: Side) -> float:
-    agent = sum(sum(costs) for costs in side.cost.values())
-    results = sum(len(v) for v in side.seconds.values()) or len(side.all_tests) or 1
-    return (agent + recorded_rhesis_cost(side.run.attributes)) / results
+def _against(
+    db: Session, measured: Measured, before: Side, after: Side, indices: Sequence[int]
+) -> Dict[str, Any]:
+    """The tests that moved against the metric's change, with their pass counts."""
+    tests = [measured.tests[i] for i in indices]
+    shown = tests[:MAX_FLIPPED]
+    labels = test_labels(db, shown)
+    entries = [
+        {
+            "test": clip(labels.get(t), FLIPPED_LABEL_CHARS) or t,
+            "before": _share(before.rates[measured.key][t]),
+            "after": _share(after.rates[measured.key][t]),
+        }
+        for t in shown
+    ]
+    view: Dict[str, Any] = {"metric": measured.name, "against": entries}
+    if len(tests) > MAX_FLIPPED:
+        view["more_against"] = len(tests) - MAX_FLIPPED
+    return view
 
 
-def _settle(measured: Measured, after: Side) -> Optional[Dict[str, Any]]:
+def _settle(db: Session, measured: Measured, before: Side, after: Side) -> Optional[Dict[str, Any]]:
     if measured.verdict == ComparisonVerdict.TOO_FEW_TESTS:
         return {"metric": measured.name, "tests_now": measured.k, "tests_needed": noise.MIN_TESTS}
     if measured.verdict != ComparisonVerdict.NOT_DISTINGUISHABLE:
         return None
-    planned = noise.settle(
-        measured.before, measured.after, after.repeats, after.repeats, measured.delta
-    )
+    planned = noise.settle(measured.before, measured.after, measured.delta)
     if planned is None:
         return None
-    if planned.tests_changed is not None:
-        return {
-            "metric": measured.name,
-            "tests_changed": planned.tests_changed,
-            "tests_needed": planned.tests_needed,
-        }
-    if planned.repeats_needed is None:
-        return {
-            "metric": measured.name,
-            "tests_now": measured.k,
-            "tests_needed": planned.tests_needed,
-        }
-    conversations = len(after.all_tests) * planned.repeats_needed
+    if planned.against:
+        return _against(db, measured, before, after, planned.against)
     return {
         "metric": measured.name,
-        "repeats_now": after.repeats,
-        "repeats_needed": planned.repeats_needed,
-        "conversations": conversations,
-        "cost_usd": round(conversations * _cost_per_conversation(after), 4),
+        "tests_changed": planned.tests_changed,
+        "tests_needed": planned.tests_needed,
     }
 
 
 def _tests(n: int) -> str:
     return f"{n} test" if n == 1 else f"{n} tests"
+
+
+def _against_text(settle: Dict[str, Any]) -> str:
+    entries = settle["against"]
+    more = len(entries) - 1 + settle.get("more_against", 0)
+    first = entries[0]
+    which = f"{first['test']} ({first['before']} to {first['after']})"
+    if more:
+        which += f" and {_tests(more)} more"
+    return (
+        f"{which} moved against the rest on {settle['metric']}; check "
+        f"{'them' if more else 'it'} first. More repeats settle this only if that move is noise."
+    )
 
 
 def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Optional[str]:
@@ -372,16 +385,13 @@ def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Op
     if not settle:
         return "No metric moved by 2 points or more; more runs would not change the answer."
     first = settle[0]
+    if "against" in first:
+        return _against_text(first)
     if "tests_changed" in first:
         return (
-            f"Only {_tests(first['tests_changed'])} changed on {first['metric']}, so more runs "
-            f"cannot settle it; add tests until at least {first['tests_needed']} change."
-        )
-    if "repeats_needed" in first:
-        return (
-            f"Run the new code again with repeats={first['repeats_needed']} "
-            f"({first['conversations']} conversations, about {first['cost_usd']} USD) "
-            f"to settle {first['metric']}."
+            f"Only {_tests(first['tests_changed'])} moved the same way on {first['metric']}, "
+            "so more runs cannot settle it; add tests until at least "
+            f"{first['tests_needed']} do."
         )
     return (
         f"{first['metric']} has {_tests(first['tests_now'])} in both runs; add tests until at "
@@ -438,7 +448,7 @@ def comparison_result(
     verdict = noise.overall_verdict(
         [noise.MetricOutcome(m.key, m.k, m.delta, m.flip.p) for m in measured]
     )
-    settle = [s for s in (_settle(m, after) for m in measured) if s]
+    settle = [s for s in (_settle(db, m, before, after) for m in measured) if s]
     matched = set(before.all_tests) & set(after.all_tests)
     result: Dict[str, Any] = {
         "run": _run_view(db, after),

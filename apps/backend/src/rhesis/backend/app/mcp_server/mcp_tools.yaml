@@ -3816,9 +3816,10 @@ tools:
       metrics. Also flipped tests, effect rule failures before and after,
       the agent's cost per conversation (with a verdict), seconds per
       conversation (before and after only, no verdict: time moves with a
-      busy machine), and runs_needed: what would settle a close call, or
-      "only N tests changed, add tests" when too few tests moved for any
-      number of runs to settle it. baseline auto takes this branch's
+      busy machine), and runs_needed: what would settle a close call. It
+      asks for more tests when too few moved the same way for any number of
+      runs to settle it, and names a test that moved against the rest
+      instead of asking for runs. baseline auto takes this branch's
       previous run on other code and says which in baseline.kind. Tell the
       developer the verdict in the method's terms and give them url.
     parameters:

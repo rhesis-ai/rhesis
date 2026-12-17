@@ -142,30 +142,34 @@ class TestHolm:
 
 class TestSettle:
     def test_small_differences_are_not_chased(self):
-        assert noise.settle([0.5] * 8, [0.51] * 8, 3, 3, 0.01) is None
-
-    def test_more_repeats_settle_a_noisy_close_call(self):
-        before = [0.0, 1 / 3] * 4
-        after = [1 / 3, 2 / 3] * 4
-        planned = noise.settle(before, after, 3, 3, 1 / 3)
-        assert planned.repeats_needed is not None and planned.repeats_needed > 3
-        assert planned.tests_changed is None
+        assert noise.settle([0.5] * 8, [0.51] * 8, 0.01) is None
 
     def test_too_few_moved_tests_ask_for_tests_not_runs(self):
         # 5 of 7 moved: the smallest p over 5 signs is 2/32, so no repeat count reaches ALPHA.
         before = [1.0] * 7
         after = [6 / 8] * 5 + [1.0, 1.0]
-        planned = noise.settle(before, after, 3, 6, -5 / 28)
-        assert planned == noise.Settle(tests_needed=noise.MIN_TESTS, tests_changed=5)
+        planned = noise.settle(before, after, -5 / 28)
+        assert planned == noise.Settle(tests_changed=5, tests_needed=noise.MIN_TESTS)
 
-    def test_a_tiny_difference_needs_more_tests(self):
-        before = [0.0, 1.0] * 6
-        after = [0.05, 1.0] * 6
-        planned = noise.settle(before, after, 1, 1, 0.025)
-        assert planned.repeats_needed is None
-        assert planned.tests_needed > 12
+    def test_tests_that_moved_against_the_change_do_not_count(self):
+        # 6 moved, but one of them the other way: the best p over 5 agreeing signs is 2/32.
+        before = [0.0] * 5 + [1.0, 0.0, 0.0]
+        after = [1.0] * 5 + [2 / 3, 0.0, 0.0]
+        planned = noise.settle(before, after, (5 - 1 / 3) / 8)
+        assert planned == noise.Settle(tests_changed=5, tests_needed=noise.MIN_TESTS)
 
-    def test_t_quantiles(self):
-        assert noise.t_975(1) == pytest.approx(12.706)
-        assert noise.t_975(10) == pytest.approx(2.228)
-        assert noise.t_975(500) == pytest.approx(1.96)
+    def test_a_test_against_the_change_is_named_not_more_repeats(self):
+        # A real run: 6 tests better, one 3/3 to 1/3, one unchanged; p 0.0625 at 3 repeats.
+        before = [1 / 3, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2 / 3]
+        after = [1.0, 2 / 3, 1.0, 1.0, 1.0, 1.0, 1 / 3, 2 / 3]
+        diffs = [a - b for a, b in zip(after, before, strict=True)]
+        assert noise.sign_flip(diffs).p == pytest.approx(0.0625)
+        planned = noise.settle(before, after, sum(diffs) / 8)
+        assert planned == noise.Settle(against=(6,))
+
+    @pytest.mark.parametrize("moved", range(noise.MIN_TESTS, noise.EXACT_MAX_TESTS + 1))
+    def test_enough_tests_moving_one_way_always_reach_alpha(self, moved):
+        # Why no close call asks for repeats: with no test against, p is 2 / 2^moved.
+        rng = random.Random(moved)
+        diffs = [rng.choice([1 / 3, 2 / 3, 1.0]) for _ in range(moved)]
+        assert noise.sign_flip(diffs + [0.0, 0.0]).p <= noise.ALPHA

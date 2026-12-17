@@ -1,6 +1,6 @@
 """The statistics behind ``compare_runs`` (contract 10.2 to 10.7): an exact paired sign-flip
-test per metric, Holm's correction across metrics, and how many repeats would settle a close
-call. Pure functions over per-test differences; nothing here reads the database."""
+test per metric, Holm's correction across metrics, and what could settle a close call.
+Pure functions over per-test differences; nothing here reads the database."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import hashlib
 import math
 import random
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from rhesis.backend.app.constants import ComparisonVerdict
 
@@ -20,15 +20,8 @@ EXACT_MAX_TESTS = 16
 SAMPLED_PATTERNS = 20_000
 #: Below this difference in pass rate a close call is not worth more runs.
 SETTLE_MIN_DELTA = 0.02
-MAX_REPEATS = 10
 # Float sums of the same values in another order differ in the last bits.
 _TOLERANCE = 1e-9
-# t(0.975, df) for df 1 to 30; 1.96 beyond. Used for planning only.
-_T_975 = (
-    12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
-    2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
-    2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
-)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -118,62 +111,31 @@ def overall_verdict(outcomes: Sequence[MetricOutcome]) -> ComparisonVerdict:
     return ComparisonVerdict.NOT_DISTINGUISHABLE
 
 
-def t_975(df: int) -> float:
-    return _T_975[df - 1] if 1 <= df <= len(_T_975) else 1.96
-
-
-def _within(rates: Sequence[float], repeats: int) -> float:
-    """Mean within-test variance of a pass rate measured over ``repeats`` plays."""
-    if not rates:
-        return 0.0
-    if repeats <= 1:
-        return 0.25
-    return sum(p * (1 - p) / (repeats - 1) for p in rates) / len(rates)
-
-
-def _variance(values: Sequence[float]) -> float:
-    if len(values) < 2:
-        return 0.0
-    mean = sum(values) / len(values)
-    return sum((v - mean) ** 2 for v in values) / (len(values) - 1)
-
-
 @dataclass(frozen=True)
 class Settle:
-    repeats_needed: Optional[int] = None
-    tests_needed: Optional[int] = None
-    #: Set when fewer than MIN_TESTS tests moved: no number of repeats can reach ALPHA then.
+    #: Fewer than MIN_TESTS tests moved with the change: the tests to add until enough do.
     tests_changed: Optional[int] = None
+    tests_needed: Optional[int] = None
+    #: Indices of tests that moved against the change.
+    against: Tuple[int, ...] = ()
 
 
-def settle(
-    before: Sequence[float],
-    after: Sequence[float],
-    repeats_before: int,
-    repeats_after: int,
-    delta: float,
-) -> Optional[Settle]:
-    """More repeats of the new run (or more tests) that would likely settle a close call,
-    by a normal approximation (contract 10.7). None when the difference is too small to
-    chase or there is nothing to plan from."""
-    k = len(before)
-    if k < 2 or abs(delta) < SETTLE_MIN_DELTA:
+def settle(before: Sequence[float], after: Sequence[float], delta: float) -> Optional[Settle]:
+    """What could still settle a close call (contract 10.7). None when the difference is too
+    small to chase or there is nothing to plan from.
+
+    Repeats only sharpen each test's pass rate; the sign-flip p is set by which way each test
+    moved. With ``n`` tests moving with the change the smallest p is ``2 / 2^n``, reached
+    only when none moved against it. So a close call has either fewer than MIN_TESTS tests
+    moving with the change (add tests) or a test that moved against it (check that test:
+    more repeats help only if its move was noise).
+    """
+    if len(before) < 2 or abs(delta) < SETTLE_MIN_DELTA:
         return None
-    diffs = [a - b for a, b in zip(after, before, strict=True)]
-    moved = sum(1 for d in diffs if abs(d) > _TOLERANCE)
-    if moved < MIN_TESTS:
-        return Settle(tests_needed=MIN_TESTS, tests_changed=moved)
-    w_before = _within(before, repeats_before)
-    w_after = _within(after, repeats_after)
-    between = max(_variance(diffs) - w_before - w_after, 0.0)
-    t = t_975(k - 1)
-
-    def half_width(repeats: float) -> float:
-        scaled = w_after * repeats_after / repeats if math.isfinite(repeats) else 0.0
-        return t * math.sqrt((between + scaled + w_before) / k)
-
-    for repeats in range(repeats_after + 1, MAX_REPEATS + 1):
-        if half_width(repeats) < abs(delta):
-            return Settle(repeats_needed=repeats)
-    limit = half_width(math.inf)
-    return Settle(tests_needed=max(k + 1, math.ceil(k * (limit / abs(delta)) ** 2)))
+    direction = 1 if delta > 0 else -1
+    diffs = [(a - b) * direction for a, b in zip(after, before, strict=True)]
+    toward = sum(1 for d in diffs if d > _TOLERANCE)
+    if toward < MIN_TESTS:
+        return Settle(tests_changed=toward, tests_needed=MIN_TESTS)
+    against = tuple(i for i, d in enumerate(diffs) if d < -_TOLERANCE)
+    return Settle(against=against) if against else None
