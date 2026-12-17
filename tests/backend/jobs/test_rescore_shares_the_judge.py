@@ -22,7 +22,7 @@ def _one_turn_test():
 async def _live(test, output):
     ctx = MagicMock(organization_id="org-1", user_id="user-1")
     ctx.endpoint = SimpleNamespace(project_id=None, endpoint_metadata=None)
-    ctx.get_metric_configs_for_test.return_value = ["metric"]
+    ctx.per_test_metric_configs = {"t1": ["metric"]}
     judged = AsyncMock(return_value={"m": {"is_successful": True}})
     with patch(_JUDGE_TRACE, judged):
         metrics = await judge_output(ctx, MagicMock(), test, "t1", output)

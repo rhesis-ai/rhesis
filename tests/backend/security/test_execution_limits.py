@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rhesis.backend.app.config.settings import JobLimitSettings
-from rhesis.backend.jobs.execution.engine.context import (
+from rhesis.backend.jobs.execution.engine.limits import (
     DEFAULT_BATCH_CONCURRENCY,
     DEFAULT_INVOKE_MAX_ATTEMPTS,
     DEFAULT_PER_TEST_TIMEOUT,
@@ -104,7 +104,6 @@ def _ctx(deadline):
 
     ctx = ExecutionContext(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -126,7 +125,7 @@ class TestRunStopsAtItsDeadline:
         started = time.monotonic()
         plays = [Play("t1"), Play("t2")]
         with patch("rhesis.backend.jobs.execution.engine.loop.run_play", side_effect=_hangs):
-            results = asyncio.run(_gather(ctx, plays, asyncio.Semaphore(1), None, None))
+            results = asyncio.run(_gather(ctx, plays, asyncio.Semaphore(1)))
 
         assert time.monotonic() - started < 10
         assert ctx.deadline_exceeded is True
@@ -176,17 +175,18 @@ class TestCancelledPersistStillLands:
     def test_a_cancel_waits_for_the_row_being_written(self):
         import threading
 
-        from rhesis.backend.jobs.execution.engine.play import _persist_to_completion
+        from rhesis.backend.jobs.execution.engine.writer import ResultWriter
 
         started, written = threading.Event(), threading.Event()
 
-        def _slow_persist():
+        def _slow_persist(*args, **kwargs):
             started.set()
             time.sleep(0.3)
             written.set()
 
         async def _main():
-            task = asyncio.create_task(_persist_to_completion(_slow_persist))
+            writer = ResultWriter(_ctx(deadline=None))
+            task = asyncio.create_task(writer.save("play"))
             while not started.is_set():
                 await asyncio.sleep(0.01)
             task.cancel()
@@ -194,8 +194,16 @@ class TestCancelledPersistStillLands:
                 await task
             # The task only ends once the write is done, so the sweep sees the row.
             assert written.is_set()
+            await writer.close()
 
-        asyncio.run(_main())
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables"),
+            patch(
+                "rhesis.backend.jobs.execution.engine.persist.persist_result",
+                side_effect=_slow_persist,
+            ),
+        ):
+            asyncio.run(_main())
 
 
 class TestCeleryLimitsFollowTheExecutionLimit:

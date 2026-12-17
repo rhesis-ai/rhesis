@@ -1,12 +1,8 @@
-"""The one execution engine: a run is a list of plays, each a test at one repeat.
-
-One Celery job runs them all on one async loop under a concurrency limit (``loop.py``);
-sequential mode is a limit of 1. Each play converses with the endpoint, is judged on its
-trace and is written (``play.py``). Three phases: pre-fetch (``context.py``), the loop, then
-error rows for plays that never wrote one and the results collection.
-"""
+"""The one execution engine: a run's plays (each test at each repeat) pre-fetched
+(``context.py``), run on one async loop (``loop.py``, ``play.py``), then swept and collected."""
 
 import logging
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -14,13 +10,12 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.jobs.enums import RunStatus
+from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
 from rhesis.backend.jobs.execution.engine.context import (
     ExecutionContext,
-    execution_mode,
     prefetch_execution_context,
-    timeout_warnings,
 )
+from rhesis.backend.jobs.execution.engine.limits import record_timeout_warnings
 from rhesis.backend.jobs.execution.engine.loop import run_loop
 from rhesis.backend.jobs.execution.engine.play import Play
 from rhesis.backend.jobs.execution.engine.profiling import ResourceSnapshot, log_run_report
@@ -45,11 +40,7 @@ def plays_of(tests: List[Test], repeats: int) -> List[Play]:
 
 
 def _persist_failed_results(ctx: ExecutionContext, results: List[Dict[str, Any]]) -> None:
-    """Write an error row for each play that failed without writing one.
-
-    After the recovery passes. Rows already there (a play a recovery pass wrote, or one being
-    saved when the run was cut off) are left alone, so no play gets two.
-    """
+    """An error row for each failed play that has no row yet, so none gets two."""
     from rhesis.backend.app.database import get_db_with_tenant_variables
     from rhesis.backend.app.models.test_result import TestResult
 
@@ -81,8 +72,8 @@ def _persist_error_record(ctx: ExecutionContext, db, result: dict) -> None:
     from rhesis.backend.jobs.execution.engine.persist import persist_result
 
     test_id = result["test_id"]
-    data = ctx.test_data.get(test_id)
-    if not data:
+    test = ctx.test_data.get(test_id)
+    if test is None:
         logger.warning(f"Cannot persist error record for {test_id}: no pre-fetched test")
         return
     # Same shape as an endpoint's error response: ``error`` a flag, the text in ``output``.
@@ -96,17 +87,14 @@ def _persist_error_record(ctx: ExecutionContext, db, result: dict) -> None:
             error_output["status_code"] = result["status_code"]
     play = Play(test_id, result.get("repeat_index", 0))
     try:
-        persist_result(ctx, play, data["test"], error_output, {}, [], db=db)
+        persist_result(ctx, play, test, error_output, {}, [], db=db)
     except Exception as e:
         logger.warning(f"Failed to persist error record for {test_id}: {e}")
 
 
 def _mark_test_run_cancelled(ctx: ExecutionContext) -> None:
-    """Set the run to Cancelled after a revoke stopped it mid-flight.
-
-    ``revoke()`` without terminate never fires task_revoked for a started task, so nothing
-    else writes the terminal status. Its own session: the job's closed before the loop.
-    """
+    """Set the run Cancelled: a revoke without terminate never fires task_revoked for a
+    started task, so nothing else writes it. Its own session: the job's closed."""
     from rhesis.backend.app.database import get_db_with_tenant_variables
     from rhesis.backend.jobs.execution.run import update_test_run_status
 
@@ -123,50 +111,7 @@ def _mark_test_run_cancelled(ctx: ExecutionContext) -> None:
         logger.warning(f"Could not mark test run {ctx.test_run.id} cancelled: {e}")
 
 
-def _record_timeout_warnings(
-    session: Session, ctx: ExecutionContext, test_count: int, on_emit=None
-) -> None:
-    """Tell the user, on the run and in its activity log, when a limit may stop tests early."""
-    from rhesis.backend.app import schemas
-    from rhesis.backend.app.crud.test_run import update_test_run
-
-    # A warning about the run must never be what stops it.
-    try:
-        warnings = timeout_warnings(ctx, test_count)
-    except Exception as e:
-        logger.warning(f"Could not check timeout limits on {ctx.test_run.id}: {e}")
-        return
-    if not warnings:
-        return
-    for warning in warnings:
-        logger.warning(f"Test run {ctx.test_run.id}: {warning}")
-        if on_emit:
-            on_emit(f"Warning: {warning}")
-
-    try:
-        attributes = dict(ctx.test_run.attributes or {})
-        # A redelivered run comes through here again; keep each warning once.
-        attributes["warnings"] = list(dict.fromkeys([*attributes.get("warnings", []), *warnings]))
-        # The run's own owner: update_item writes the user_id it is given onto the row.
-        run_user_id = ctx.test_run.user_id
-        update_test_run(
-            session,
-            ctx.test_run.id,
-            schemas.TestRunUpdate(attributes=attributes),
-            organization_id=ctx.organization_id or None,
-            user_id=str(run_user_id) if run_user_id else None,
-        )
-        ctx.test_run.attributes = attributes
-    except Exception as e:
-        session.rollback()
-        logger.warning(f"Could not record timeout warnings on {ctx.test_run.id}: {e}")
-
-
-def _summary(results: List[Dict[str, Any]]) -> str:
-    counts = {
-        status: sum(1 for r in results if r.get("status") == status)
-        for status in ("succeeded", "failed", "endpoint_error", "cancelled")
-    }
+def _summary(counts: Counter) -> str:
     parts = [f"{counts['succeeded']} succeeded", f"{counts['failed']} failed"]
     # Apart from both: the endpoint rejected the call, the only fact that matters when a run
     # comes back empty.
@@ -181,6 +126,7 @@ def run_plays(
     session: Session,
     test_run: TestRun,
     tests: List[Test],
+    mode: ExecutionMode = ExecutionMode.PARALLEL,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -190,18 +136,17 @@ def run_plays(
     from rhesis.backend.app.services.test_set import run_repeats
 
     start_time = datetime.now(timezone.utc)
-    mode = execution_mode(test_run)
     plays = plays_of(tests, run_repeats(run_config_of(test_run)))
     update_test_run_start(session, test_run, mode, len(plays), start_time)
 
-    ctx = prefetch_execution_context(session, test_run, tests)
+    ctx = prefetch_execution_context(session, test_run, tests, mode)
     ctx.celery_task_id = (test_run.attributes or {}).get("task_id")
     ctx.deadline = run_deadline()
 
     # Release the connection: everything the loop needs is in ctx (models are expunged), and
     # a connection idle through a long loop starves the writer.
     session.commit()
-    _record_timeout_warnings(session, ctx, len(ctx.test_data), on_emit)
+    record_timeout_warnings(session, ctx, len(ctx.test_data), on_emit)
     session.commit()
     session.close()
 
@@ -220,10 +165,11 @@ def run_plays(
     # Plays that never wrote a row (skipped, cancelled) never ticked; this settles the count.
     if on_progress:
         on_progress(total, total)
+    counts = Counter(result.get("status") for result in results)
     if on_emit and ctx.deadline_exceeded:
         on_emit("Run time limit reached, remaining tests stopped")
     if on_emit:
-        on_emit(_summary(results))
+        on_emit(_summary(counts))
 
     wall_time_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
     log_run_report(
@@ -231,7 +177,7 @@ def run_plays(
         after=ResourceSnapshot.take(),
         wall_time_ms=wall_time_ms,
         total_plays=total,
-        results=results,
+        counts=counts,
         concurrency=ctx.batch_concurrency,
         test_run_id=str(test_run.id),
     )

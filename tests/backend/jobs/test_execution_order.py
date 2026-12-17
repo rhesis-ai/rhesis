@@ -33,7 +33,7 @@ def captured(monkeypatch):
     monkeypatch.setattr(orchestration, "tagged_test_match", lambda *a, **k: None)
     monkeypatch.setattr(orchestration, "only_test_ids", lambda *a, **k: None)
 
-    def _run_plays(session, test_run, tests, **kwargs):
+    def _run_plays(session, test_run, tests, *args, **kwargs):
         out.tests = list(tests)
         return {}
 

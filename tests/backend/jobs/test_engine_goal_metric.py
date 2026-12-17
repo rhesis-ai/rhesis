@@ -24,7 +24,6 @@ _CONVERSATION = {
 def _ctx(**overrides) -> ExecutionContext:
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",

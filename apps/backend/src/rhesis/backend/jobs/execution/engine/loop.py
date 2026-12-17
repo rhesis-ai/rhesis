@@ -1,14 +1,11 @@
-"""The loop: every play of a run under one concurrency limit, then recovery passes.
-
-A cancellation watchdog stops the plays in flight when the run is revoked or reaches its
-deadline. Sequential mode is the same loop with a limit of 1.
-"""
+"""The loop: every play of a run under one concurrency limit (1 in sequential mode), then
+recovery passes, with a watchdog that stops the plays in flight on a revoke or the deadline."""
 
 import asyncio
 import logging
 import time
 from collections import Counter
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from rhesis.backend.app.services.invokers.common.errors import PERMANENT_TARGET_ERROR_TYPES
 from rhesis.backend.app.utils.response_extractor import truncate_for_narration
@@ -117,8 +114,9 @@ class _Narrator:
         ):
             return
         try:
-            data = self._ctx.test_data.get(play.test_id) or {}
-            topic = getattr(getattr(data.get("test"), "topic", None), "name", None)
+            topic = getattr(
+                getattr(self._ctx.test_data.get(play.test_id), "topic", None), "name", None
+            )
             label = f" — {topic}" if topic else ""
             error = result.get("error", "")
             # Bounded: an invocation error carries the target's whole response body.
@@ -147,11 +145,7 @@ async def _gather(
     ctx: ExecutionContext,
     plays: List[Play],
     semaphore: asyncio.Semaphore,
-    penelope_agent: Any,
-    evaluator: Any,
-    narrator: Any = None,
-    on_emit: Any = None,
-    on_test_phase: Any = None,
+    narrator: Optional[_Narrator] = None,
 ) -> List[Dict[str, Any]]:
     """Run ``plays`` as tasks under the limit and gather their results, in order.
 
@@ -164,14 +158,13 @@ async def _gather(
         result: Dict[str, Any] = {}
         try:
             async with semaphore:
-                result = await run_play(
-                    ctx, play, penelope_agent, evaluator, on_emit, on_test_phase
-                )
+                result = await run_play(ctx, play)
             return result
         finally:
             left[play.test_id] -= 1
-            if not left[play.test_id]:
-                ctx.input_files.pop(play.test_id, None)
+            # Free a test's files once its last play is done; [] marks a test with none.
+            if not left[play.test_id] and ctx.input_files.get(play.test_id):
+                del ctx.input_files[play.test_id]
             # A play cancelled before it finished has nothing to narrate.
             if narrator is not None and result:
                 narrator.finished(play, result)
@@ -191,9 +184,6 @@ async def _recover(
     plays: List[Play],
     results: List[Dict[str, Any]],
     semaphore: asyncio.Semaphore,
-    penelope_agent: Any,
-    evaluator: Any,
-    on_test_phase: Any,
 ) -> List[Dict[str, Any]]:
     """Up to ``ctx.recovery_rounds`` more passes over the plays whose failure looks
     transient. The live grid keeps ticking through them; the activity log doesn't, so the
@@ -208,9 +198,7 @@ async def _recover(
         logger.info(
             f"Recovery pass {round_number}/{ctx.recovery_rounds}: retrying {len(retry)} plays"
         )
-        retried = await _gather(
-            ctx, retry, semaphore, penelope_agent, evaluator, on_test_phase=on_test_phase
-        )
+        retried = await _gather(ctx, retry, semaphore)
         recovered = 0
         for play, result in zip(retry, retried, strict=True):
             by_key[play.key] = result
@@ -231,9 +219,7 @@ async def _penelope(ctx: ExecutionContext, plays: List[Play]) -> Any:
     from rhesis.backend.jobs.execution.conversation import penelope_agent
 
     simulates = any(
-        ctx.test_data[play.test_id]["test"].simulate
-        for play in plays
-        if play.test_id in ctx.test_data
+        ctx.test_data[play.test_id].simulate for play in plays if play.test_id in ctx.test_data
     )
     if not simulates:
         return None
@@ -273,24 +259,14 @@ async def run_loop(
     from rhesis.backend.jobs.execution.engine.writer import ResultWriter
 
     semaphore = asyncio.Semaphore(ctx.batch_concurrency)
-    penelope_agent = await _penelope(ctx, plays)
-    evaluator = _evaluator(ctx)
+    ctx.on_emit, ctx.on_test_phase = on_emit, on_test_phase
+    ctx.penelope_agent = await _penelope(ctx, plays)
+    ctx.evaluator = _evaluator(ctx)
     ctx.result_writer = ResultWriter(ctx)
     try:
-        results = await _gather(
-            ctx,
-            plays,
-            semaphore,
-            penelope_agent,
-            evaluator,
-            _Narrator(ctx, len(plays), on_emit),
-            on_emit,
-            on_test_phase,
-        )
+        results = await _gather(ctx, plays, semaphore, _Narrator(ctx, len(plays), on_emit))
         if ctx.recovery_rounds > 0:
-            results = await _recover(
-                ctx, plays, results, semaphore, penelope_agent, evaluator, on_test_phase
-            )
+            results = await _recover(ctx, plays, results, semaphore)
         return results
     finally:
         for task in ctx.contract_tasks.values():

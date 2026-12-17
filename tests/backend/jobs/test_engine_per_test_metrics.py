@@ -20,10 +20,7 @@ from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 def _prefetched(session, tests, organization_id):
     """Stands in for the bulk test load: every test runnable, none with input files."""
     return (
-        {
-            str(t.id): {"test": t, "prompt_content": "prompt", "expected_response": "expected"}
-            for t in tests
-        },
+        {str(t.id): t for t in tests},
         set(),
     )
 
@@ -42,42 +39,12 @@ def _make_execution_context(**overrides) -> ExecutionContext:
     """Build a minimal ExecutionContext with sensible defaults."""
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
     )
     defaults.update(overrides)
     return ExecutionContext(**defaults)
-
-
-# ============================================================================
-# ExecutionContext.get_metric_configs_for_test
-# ============================================================================
-
-
-class TestGetMetricConfigsForTest:
-    """Tests for the per-test metric lookup method on ExecutionContext."""
-
-    def test_returns_per_test_configs(self):
-        """Returns per-test configs when available."""
-        mc_a = [_make_metric_config("MetricA", "JudgeA")]
-        mc_b = [_make_metric_config("MetricB", "JudgeB")]
-        ctx = _make_execution_context(
-            per_test_metric_configs={"test-1": mc_a, "test-2": mc_b},
-        )
-
-        assert ctx.get_metric_configs_for_test("test-1") == mc_a
-        assert ctx.get_metric_configs_for_test("test-2") == mc_b
-
-    def test_returns_empty_for_unknown_test(self):
-        """Returns empty list for a test ID not in per_test_metric_configs."""
-        mc_a = [_make_metric_config("MetricA", "JudgeA")]
-        ctx = _make_execution_context(
-            per_test_metric_configs={"test-1": mc_a},
-        )
-
-        assert ctx.get_metric_configs_for_test("unknown-id") == []
 
 
 class TestHasMetrics:
@@ -134,8 +101,6 @@ class TestPrefetchMetricResolution:
             ctx = prefetch_execution_context(MagicMock(), test_run, [test_1, test_2])
 
         assert ctx.per_test_metric_configs == configs
-        assert ctx.get_metric_configs_for_test("t1")[0].class_name == "JudgeA"
-        assert ctx.get_metric_configs_for_test("t2") == []
 
 
 # ============================================================================

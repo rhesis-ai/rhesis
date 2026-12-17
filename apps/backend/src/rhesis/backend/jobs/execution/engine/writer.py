@@ -1,9 +1,5 @@
-"""One writer per run: finished plays are saved one after another on one session.
-
-Saving each play on a session of its own, in a thread of its own, held as many connections
-as plays finishing at once, most of them waiting on the GIL with a transaction open. The
-writer holds one connection while it has plays to save.
-"""
+"""One writer per run: finished plays are saved in turn on one thread and one session, so the
+run holds one connection, not one per play finishing at once."""
 
 import asyncio
 import logging

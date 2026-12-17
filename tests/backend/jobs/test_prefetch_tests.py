@@ -45,12 +45,12 @@ class TestPrefetchTests:
     def test_loads_each_test(self, test_db, test_organization, db_user, db_status):
         tests = _make_tests(test_db, test_organization, db_user, db_status, 3)
 
-        test_data, with_files = _prefetch_tests(test_db, tests, str(test_organization.id))
+        test_data, input_files = _prefetch_tests(test_db, tests, str(test_organization.id))
 
         assert set(test_data) == {str(t.id) for t in tests}
         for test in tests:
-            assert test_data[str(test.id)] == {"test": test}
-        assert with_files == set()
+            assert test_data[str(test.id)] is test
+        assert input_files == {str(t.id): [] for t in tests}
 
     def test_query_count_does_not_grow_with_tests(
         self, test_db, test_organization, db_user, db_status
@@ -84,7 +84,7 @@ class TestPrefetchTests:
 
         assert set(test_data) == {str(with_turns.id), str(no_turns.id)}
 
-    def test_names_the_tests_with_stored_input_files(
+    def test_marks_only_the_tests_without_stored_input_files(
         self, test_db, test_organization, db_user, db_status
     ):
         stored, pending, none = _make_tests(test_db, test_organization, db_user, db_status, 3)
@@ -103,6 +103,8 @@ class TestPrefetchTests:
             )
         test_db.flush()
 
-        _, with_files = _prefetch_tests(test_db, [stored, pending, none], str(test_organization.id))
+        _, input_files = _prefetch_tests(
+            test_db, [stored, pending, none], str(test_organization.id)
+        )
 
-        assert with_files == {str(stored.id)}
+        assert input_files == {str(pending.id): [], str(none.id): []}

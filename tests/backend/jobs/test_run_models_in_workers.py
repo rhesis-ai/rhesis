@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.engine.context import (
     prefetch_execution_context,
 )
@@ -17,10 +18,7 @@ from rhesis.backend.jobs.execution.engine.context import (
 def _prefetched(session, tests, organization_id):
     """Stands in for the bulk test load: every test runnable, none with input files."""
     return (
-        {
-            str(t.id): {"test": t, "prompt_content": "prompt", "expected_response": "expected"}
-            for t in tests
-        },
+        {str(t.id): t for t in tests},
         set(),
     )
 
@@ -145,7 +143,7 @@ class TestSequentialModeIsALimitOfOne:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            ctx = prefetch_execution_context(MagicMock(), run, [test])
+            ctx = prefetch_execution_context(MagicMock(), run, [test], ExecutionMode(mode))
 
         assert ctx.batch_concurrency == concurrency
 

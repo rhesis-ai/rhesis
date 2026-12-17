@@ -34,7 +34,6 @@ def _config(model_id, name="metric"):
 def _make_execution_context(**overrides) -> ExecutionContext:
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -107,7 +106,7 @@ async def test_the_run_evaluator_receives_the_pre_resolved_judges():
         execution_model=None,
         per_test_metric_configs={"t1": [_config(MODEL_A)]},
         metric_models=pre_resolved,
-        test_data={"t1": {"test": MagicMock(simulate=False)}},
+        test_data={"t1": MagicMock(simulate=False)},
     )
 
     with (

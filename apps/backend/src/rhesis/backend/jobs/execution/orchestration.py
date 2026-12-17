@@ -17,7 +17,7 @@ from rhesis.backend.app.services.test_set import (
     tagged_test_match,
 )
 from rhesis.backend.jobs.execution.engine import run_plays
-from rhesis.backend.jobs.execution.engine.context import execution_mode
+from rhesis.backend.jobs.execution.engine.limits import execution_mode
 from rhesis.backend.jobs.execution.run import TestExecutionError
 
 logger = logging.getLogger(__name__)
@@ -70,6 +70,7 @@ def execute_test_cases(
         session,
         test_run,
         tests,
+        mode,
         on_progress=on_progress,
         on_emit=on_emit,
         on_test_phase=on_test_phase,

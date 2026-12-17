@@ -24,7 +24,6 @@ from rhesis.backend.jobs.execution.engine.play import Play
 def _make_execution_context(**overrides) -> ExecutionContext:
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -41,7 +40,7 @@ async def test_string_execution_model_is_stamped_before_penelope_receives_it():
 
     ctx = _make_execution_context(
         execution_model="vertex_ai/gemini-2.5-flash",
-        test_data={"t1": {"test": MagicMock(simulate=True)}},
+        test_data={"t1": MagicMock(simulate=True)},
     )
 
     with (
@@ -68,7 +67,7 @@ async def test_no_execution_model_starts_no_penelope():
     simulated test reports an Error instead (see ``conversation.run_conversation``)."""
     ctx = _make_execution_context(
         execution_model=None,
-        test_data={"t1": {"test": MagicMock(simulate=True)}},
+        test_data={"t1": MagicMock(simulate=True)},
     )
 
     with (
@@ -76,19 +75,19 @@ async def test_no_execution_model_starts_no_penelope():
         patch(
             "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
-        ) as run_gather,
+        ),
     ):
         await run_loop(ctx, [Play("t1")])
 
     mock_agent_class.assert_not_called()
-    assert run_gather.call_args.args[3] is None
+    assert ctx.penelope_agent is None
 
 
 @pytest.mark.asyncio
 async def test_a_run_with_no_simulated_test_starts_no_penelope():
     ctx = _make_execution_context(
         execution_model=MagicMock(),
-        test_data={"t1": {"test": MagicMock(simulate=False)}},
+        test_data={"t1": MagicMock(simulate=False)},
     )
 
     with (
@@ -96,12 +95,12 @@ async def test_a_run_with_no_simulated_test_starts_no_penelope():
         patch(
             "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
-        ) as run_gather,
+        ),
     ):
         await run_loop(ctx, [Play("t1")])
 
     mock_agent_class.assert_not_called()
-    assert run_gather.call_args.args[3] is None
+    assert ctx.penelope_agent is None
 
 
 @pytest.mark.asyncio
@@ -121,7 +120,7 @@ async def test_a_simulated_test_without_penelope_reports_an_error():
         ) as resolve_contract,
         patch("rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"),
     ):
-        result = (await converse(ctx, Play("t1"), test, None)).conversation
+        result = (await converse(ctx, Play("t1"), test)).conversation
 
     resolve_contract.assert_not_called()
     assert result.output == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
@@ -138,7 +137,7 @@ async def test_an_already_resolved_model_is_passed_through_unchanged():
 
     ctx = _make_execution_context(
         execution_model=resolved_model,
-        test_data={"t1": {"test": MagicMock(simulate=True)}},
+        test_data={"t1": MagicMock(simulate=True)},
     )
 
     with (

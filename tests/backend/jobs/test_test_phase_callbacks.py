@@ -29,7 +29,7 @@ def _ctx(test_ids, *, recovery_rounds=0):
     ctx.cancelled = False
     ctx.has_metrics = False
     ctx.existing = set()
-    ctx.test_data = {tid: {"test": MagicMock(category=None, simulate=False)} for tid in test_ids}
+    ctx.test_data = {tid: MagicMock(category=None, simulate=False) for tid in test_ids}
     ctx.input_files = {}
     return ctx
 
@@ -69,8 +69,8 @@ class TestPhaseReporting:
         phases = []
         attempts = {"n": 0}
 
-        async def _fake_single(ctx, play, agent, evaluator, on_emit, cb):
-            test_id = play.test_id
+        async def _fake_single(ctx, play):
+            test_id, cb = play.test_id, ctx.on_test_phase
             attempts["n"] += 1
             if cb:
                 cb(play, "generating")
@@ -122,7 +122,7 @@ class TestFailureNarrationIsNotThrottled:
         # 0-indexed t2/t4/t6 complete as current=3/5/7 -- all odd.
         failing = {"t2", "t4", "t6"}
 
-        async def _fake_single(ctx, play, agent, evaluator, on_emit, on_test_phase):
+        async def _fake_single(ctx, play):
             test_id = play.test_id
             if test_id in failing:
                 return {

@@ -1,13 +1,10 @@
-"""One play: a test's conversation with the endpoint, judged on its trace, then written.
-
-A play is one test at one repeat. Everything it reads was pre-fetched into the run's
-``ExecutionContext``; the few lookups left (input files, the evaluation contract) open a
-short session of their own.
-"""
+"""One play, a test at one repeat: its conversation, judged on its trace, then written. What
+it reads was pre-fetched; input files and a stale contract open a short session of their own."""
 
 import asyncio
 import logging
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -27,7 +24,8 @@ from rhesis.backend.jobs.execution.conversation import (
     Conversation,
     converse_with_endpoint,
 )
-from rhesis.backend.jobs.execution.engine.context import ExecutionContext, per_test_timeout_error
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.limits import per_test_timeout_error
 from rhesis.backend.jobs.execution.evaluation import endpoint_sdk_version, judge_test
 from rhesis.backend.jobs.execution.shared import CALL_TIMEOUT_ERROR
 from rhesis.sdk.models.base import ModelCallRefused
@@ -47,37 +45,13 @@ class Play:
         return (self.test_id, self.repeat_index)
 
 
-def report_phase(on_test_phase: Any, play: "Play", phase: TestPhase) -> None:
+def report_phase(ctx: ExecutionContext, play: "Play", phase: TestPhase) -> None:
     """Tell the live grid a play moved on; never what stops the play."""
-    if on_test_phase:
+    if ctx.on_test_phase:
         try:
-            on_test_phase(play, phase)
+            ctx.on_test_phase(play, phase)
         except Exception:
             logger.debug(f"on_test_phase({phase}) failed", exc_info=True)
-
-
-def failure_result(play: Play, exc: BaseException, execution_time: float) -> Dict[str, Any]:
-    """A play's failure, keeping whatever the invoker classified.
-
-    ``str(exc)`` alone loses the status code and error category, which the error row and the
-    recovery pass need to tell an endpoint's rejection from a transient failure.
-    """
-    failure: Dict[str, Any] = {
-        "test_id": play.test_id,
-        "repeat_index": play.repeat_index,
-        "status": "failed",
-        "error": str(exc),
-        "execution_time": execution_time,
-        "exception_type": type(exc).__name__,
-    }
-    # A per-minute limit is transient: the recovery pass may retry it.
-    if isinstance(exc, ModelCallRefused) and not getattr(exc, "transient", False):
-        failure["refused"] = True
-    for key in ("status_code", "error_type", "transient"):
-        value = getattr(exc, key, None)
-        if value is not None and value != "":
-            failure[key] = value
-    return failure
 
 
 def outcome(play: Play, status: str, execution_time: float = 0, **extra: Any) -> Dict[str, Any]:
@@ -90,6 +64,22 @@ def outcome(play: Play, status: str, execution_time: float = 0, **extra: Any) ->
     }
 
 
+def failure_result(play: Play, exc: BaseException, execution_time: float) -> Dict[str, Any]:
+    """A play's failure with what the invoker classified, which the error row and the recovery
+    pass need to tell an endpoint's rejection from a transient failure."""
+    failure = outcome(
+        play, "failed", execution_time, error=str(exc), exception_type=type(exc).__name__
+    )
+    # A per-minute limit is transient: the recovery pass may retry it.
+    if isinstance(exc, ModelCallRefused) and not getattr(exc, "transient", False):
+        failure["refused"] = True
+    for key in ("status_code", "error_type", "transient"):
+        value = getattr(exc, key, None)
+        if value is not None and value != "":
+            failure[key] = value
+    return failure
+
+
 # ---------------------------------------------------------------------------
 # What a play reads on demand
 # ---------------------------------------------------------------------------
@@ -99,8 +89,6 @@ async def load_input_files_lazy(ctx: ExecutionContext, test_id: str) -> Optional
     """A test's input file references, loaded once inside the concurrency limit."""
     if test_id in ctx.input_files:
         return ctx.input_files[test_id] or None
-    if ctx.tests_with_files is not None and test_id not in ctx.tests_with_files:
-        return None
 
     def _load():
         from rhesis.backend.app.database import get_db_with_tenant_variables
@@ -200,61 +188,43 @@ def execution_context(ctx: ExecutionContext, play: Play) -> Dict[str, Any]:
 
 
 async def converse(
-    ctx: ExecutionContext, play: Play, test: Test, penelope_agent: Any = None
+    ctx: ExecutionContext, play: Play, test: Test, limit: Optional[asyncio.Timeout] = None
 ) -> ConversationRun:
-    """The test's conversation with the run's endpoint: its written turns, then Penelope."""
-    conversation, deferred_traces = await converse_with_endpoint(
-        test,
-        ctx.endpoint,
-        await load_input_files_lazy(ctx, play.test_id) or [],
-        penelope_agent,
-        lambda: resolve_contract_lazy(ctx, play.test_id),
-        organization_id=ctx.organization_id,
-        user_id=ctx.user_id,
-        project_id=ctx.project_id,
-        test_execution_context=execution_context(ctx, play),
-        invoke_max_attempts=ctx.invoke_max_attempts,
-        invoke_retry_min_wait=ctx.invoke_retry_min_wait,
-        invoke_retry_max_wait=ctx.invoke_retry_max_wait,
-        params=run_parameters(ctx.test_run),
-    )
+    """The test's conversation with the run's endpoint under ``limit``: its written turns,
+    then Penelope. Probes read state around it, outside the limit."""
+    effects = await start_effects(_effects_target(ctx), execution_context(ctx, play))
+    async with limit or nullcontext():
+        conversation, deferred_traces = await converse_with_endpoint(
+            test,
+            ctx.endpoint,
+            await load_input_files_lazy(ctx, play.test_id) or [],
+            ctx.penelope_agent,
+            lambda: resolve_contract_lazy(ctx, play.test_id),
+            organization_id=ctx.organization_id,
+            user_id=ctx.user_id,
+            project_id=ctx.project_id,
+            test_execution_context=execution_context(ctx, play),
+            invoke_max_attempts=ctx.invoke_max_attempts,
+            invoke_retry_min_wait=ctx.invoke_retry_min_wait,
+            invoke_retry_max_wait=ctx.invoke_retry_max_wait,
+            params=run_parameters(ctx.test_run),
+        )
+    await finish_effects(effects, conversation.output)
     return ConversationRun(conversation, deferred_traces)
 
 
-async def _within_limit(
-    ctx: ExecutionContext,
-    limit: asyncio.Timeout,
-    play: Play,
-    test: Test,
-    penelope_agent: Any,
-) -> ConversationRun:
-    """``converse`` under the test's time limit. Probes read state around it, outside."""
-    effects = await start_effects(_effects_target(ctx), execution_context(ctx, play))
-    async with limit:
-        run = await converse(ctx, play, test, penelope_agent)
-    await finish_effects(effects, run.conversation.output)
-    return run
-
-
-async def judge(
-    ctx: ExecutionContext,
-    evaluator: Any,
-    test: Test,
-    test_id: str,
-    run: ConversationRun,
-    on_emit: Any = None,
-) -> Dict[str, Any]:
+async def judge(ctx: ExecutionContext, play: Play, test: Test, run: ConversationRun) -> Dict:
     """The test's metrics judged on its trace. Its spans aren't written yet, so the trace
     includes them until they are."""
 
     def _tell(error: Exception) -> None:
-        if on_emit:
-            on_emit(f"  Metric evaluation failed: {error}")
+        if ctx.on_emit:
+            ctx.on_emit(f"  Metric evaluation failed: {error}")
 
     conversation = run.conversation
     return await judge_test(
-        evaluator,
-        ctx.get_metric_configs_for_test(test_id),
+        ctx.evaluator,
+        ctx.per_test_metric_configs.get(play.test_id, []),
         test,
         conversation.output,
         scoreable=conversation.scoreable,
@@ -272,30 +242,6 @@ async def judge(
         ],
         resolved=conversation.contract,
     )
-
-
-async def _persist_to_completion(persist: Any, *args: Any) -> None:
-    """Run *persist* in a thread and let it finish even if this task is cancelled.
-
-    A cancel (revoke or run deadline) would otherwise return while the thread is still
-    writing the row, and the error sweep could then add a second one.
-    """
-    write = asyncio.ensure_future(asyncio.to_thread(persist, *args))
-    try:
-        await asyncio.shield(write)
-    except asyncio.CancelledError:
-        await asyncio.gather(write, return_exceptions=True)
-        raise
-
-
-async def write(ctx: ExecutionContext, *args: Any) -> None:
-    """Write a finished play: on the run's writer, else on a session of its own."""
-    if ctx.result_writer is not None:
-        await ctx.result_writer.save(*args)
-        return
-    from rhesis.backend.jobs.execution.engine.persist import persist_result
-
-    await _persist_to_completion(persist_result, ctx, *args)
 
 
 # ---------------------------------------------------------------------------
@@ -317,62 +263,42 @@ def _timed_out(
     return outcome(play, "failed", elapsed, error=per_test_timeout_error(ctx))
 
 
-async def run_play(
-    ctx: ExecutionContext,
-    play: Play,
-    penelope_agent: Any = None,
-    evaluator: Any = None,
-    on_emit: Any = None,
-    on_test_phase: Any = None,
-) -> Dict[str, Any]:
-    """Converse, judge and write one play; what happened, for narration and retries.
-
-    Called inside the run's concurrency limit. Every way out reports the test done, so the
-    live grid's count reaches the total.
-    """
+async def run_play(ctx: ExecutionContext, play: Play) -> Dict[str, Any]:
+    """Converse, judge and write one play, inside the run's concurrency limit. Every way out
+    reports the play done, so the live grid's count reaches the total."""
     try:
         if play.key in ctx.existing:
             logger.info(f"Skipping test {play.test_id} repeat {play.repeat_index}: has a result")
             return outcome(play, "skipped")
-        data = ctx.test_data.get(play.test_id)
-        if not data:
+        test = ctx.test_data.get(play.test_id)
+        if test is None:
             return outcome(play, "failed", error="Test data not pre-fetched")
-        return await _play(
-            ctx, play, data["test"], penelope_agent, evaluator, on_emit, on_test_phase
-        )
+        return await _play(ctx, play, test)
     finally:
-        report_phase(on_test_phase, play, TestPhase.DONE)
+        report_phase(ctx, play, TestPhase.DONE)
 
 
-async def _play(
-    ctx: ExecutionContext,
-    play: Play,
-    test: Test,
-    penelope_agent: Any,
-    evaluator: Any,
-    on_emit: Any,
-    on_test_phase: Any,
-) -> Dict[str, Any]:
-    report_phase(on_test_phase, play, TestPhase.GENERATING)
+async def _play(ctx: ExecutionContext, play: Play, test: Test) -> Dict[str, Any]:
+    report_phase(ctx, play, TestPhase.GENERATING)
     started = time.monotonic()
     limit = asyncio.timeout(ctx.per_test_timeout)
     try:
-        run = await _within_limit(ctx, limit, play, test, penelope_agent)
+        run = await converse(ctx, play, test, limit)
     except TimeoutError as e:
         return _timed_out(ctx, play, limit, e, started)
     except Exception as e:
         logger.error(f"Test {play.test_id} failed: {e}", exc_info=True)
         return failure_result(play, e, (time.monotonic() - started) * 1000)
 
-    report_phase(on_test_phase, play, TestPhase.EVALUATING)
+    report_phase(ctx, play, TestPhase.EVALUATING)
     output = run.conversation.output
     endpoint_failure = summarize_endpoint_failure(output)
-    if endpoint_failure and on_emit:
-        on_emit(f"  {endpoint_failure['summary']}, skipping metrics")
-    metrics = await judge(ctx, evaluator, test, play.test_id, run, on_emit)
+    if endpoint_failure and ctx.on_emit:
+        ctx.on_emit(f"  {endpoint_failure['summary']}, skipping metrics")
+    metrics = await judge(ctx, play, test, run)
     elapsed = (time.monotonic() - started) * 1000
     try:
-        await write(ctx, play, test, output, metrics, run.deferred_traces)
+        await ctx.result_writer.save(play, test, output, metrics, run.deferred_traces)
     except Exception as e:
         logger.error(f"Persist failed for {play.test_id}: {e}", exc_info=True)
         return outcome(play, "failed", elapsed, error=f"Persist failed: {e}")

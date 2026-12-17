@@ -12,7 +12,8 @@ import pytest
 
 from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.engine import plays_of
-from rhesis.backend.jobs.execution.engine.context import ExecutionContext, execution_mode
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.limits import execution_mode
 from rhesis.backend.jobs.execution.engine.loop import run_loop
 from rhesis.backend.jobs.execution.engine.play import Play
 from tests.backend.fixtures.engine import ran
@@ -41,11 +42,10 @@ def _ctx(concurrency, tests=TESTS, **overrides) -> ExecutionContext:
     endpoint = MagicMock(project_id=None, environment=None)
     ctx = ExecutionContext(
         test_run=test_run,
-        test_set=MagicMock(),
         endpoint=endpoint,
         organization_id="org-1",
         user_id="user-1",
-        test_data={t.id: {"test": MagicMock(simulate=False, topic=None)} for t in tests},
+        test_data={t.id: MagicMock(simulate=False, topic=None) for t in tests},
         batch_concurrency=concurrency,
         per_test_timeout=30,
         recovery_rounds=0,
@@ -78,7 +78,7 @@ class _Endpoint:
             self.in_flight -= 1
 
 
-async def _judge(ctx, evaluator, test, test_id, run, on_emit=None):
+async def _judge(ctx, play, test, run):
     return {"m": {"is_successful": True, "reason": run.conversation.output["output"]}}
 
 

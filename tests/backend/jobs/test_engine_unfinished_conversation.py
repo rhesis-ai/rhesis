@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rhesis.backend.jobs.execution.engine.play import Play, run_play
-from tests.backend.fixtures.engine import ran
+from tests.backend.fixtures.engine import SavedPlays, ran
 
 PLAY = "rhesis.backend.jobs.execution.engine.play"
 EVALUATION = "rhesis.backend.jobs.execution.evaluation"
@@ -15,28 +15,27 @@ PASSING_GOAL = {"Goal Achievement": {"is_successful": True, "score": 1.0}}
 def _ctx():
     ctx = MagicMock()
     ctx.existing = set()
-    ctx.test_data = {
-        "test-1": {"test": MagicMock(simulate=True), "prompt_content": "", "expected_response": ""}
-    }
+    ctx.test_data = {"test-1": MagicMock(simulate=True)}
     ctx.input_files = {}
-    ctx.result_writer = None
+    ctx.result_writer = SavedPlays()
     ctx.per_test_timeout = 30
-    ctx.get_metric_configs_for_test.return_value = [{"name": "Goal Achievement"}]
+    ctx.per_test_metric_configs = {"test-1": [{"name": "Goal Achievement"}]}
+    ctx.evaluator = MagicMock()
     return ctx
 
 
 async def _run(status):
     output = {"status": status, "conversation_summary": [{"turn": 1, "success": True}]}
-    evaluator = MagicMock()
+    ctx = _ctx()
     with (
         patch(f"{PLAY}.converse", new=AsyncMock(return_value=ran(output))),
         patch(
             f"{EVALUATION}.a_evaluate_test", new=AsyncMock(return_value=PASSING_GOAL)
         ) as evaluate,
-        patch("rhesis.backend.jobs.execution.engine.persist.persist_result") as persist,
     ):
-        result = await run_play(_ctx(), Play("test-1"), evaluator=evaluator)
-    return result, evaluate, persist.call_args.args[4]
+        result = await run_play(ctx, Play("test-1"))
+    (saved,) = ctx.result_writer.saved
+    return result, evaluate, saved[3]
 
 
 @pytest.mark.asyncio

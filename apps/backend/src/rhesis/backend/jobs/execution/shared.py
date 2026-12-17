@@ -1,9 +1,5 @@
-"""
-Shared utilities for test execution modes.
-
-This module contains common logic used by both parallel and sequential execution
-to ensure consistent behavior and results.
-"""
+"""What the engine and a re-score share: the thread's loop, revoke checks, the run's start
+and its hand-off to the results collection."""
 
 import asyncio
 import logging
@@ -86,9 +82,8 @@ def is_task_revoked(task_id: Optional[str]) -> bool:
     worker. Returns False if called outside a worker (e.g. in tests), or if
     no task id is available.
 
-    Shared by both execution modes: revoke() (called by both the test-run
-    cancel endpoint and the job cancel endpoint) populates the same set,
-    whether the task has not started yet, is mid-batch, or is mid-loop.
+    The test-run and the job cancel endpoints both revoke, which fills the same set
+    whether the task has started or not.
     """
     if not task_id:
         return False
@@ -108,18 +103,7 @@ def update_test_run_start(
     start_time: datetime,
     **extra_attributes,
 ) -> None:
-    """
-    Update test run with start information and commit so other processes
-    (e.g. Celery workers) see the updated metadata immediately.
-
-    Args:
-        session: Database session
-        test_run: TestRun object
-        execution_mode: ExecutionMode enum
-        total_tests: Total number of tests
-        start_time: Execution start time
-        **extra_attributes: Additional attributes to set
-    """
+    """Record the run's start, committed so other workers see it at once."""
     attributes = test_run.attributes.copy() if test_run.attributes else {}
     attributes.update(
         {
@@ -147,18 +131,7 @@ def create_execution_result(
     execution_mode: ExecutionMode,
     **extra_data,
 ) -> Dict[str, Any]:
-    """
-    Create a standardized execution result dictionary.
-
-    Args:
-        test_run: TestRun object
-        total_tests: Total number of tests
-        execution_mode: ExecutionMode enum
-        **extra_data: Additional data to include
-
-    Returns:
-        Standardized result dictionary
-    """
+    """What the execution job returns."""
     result = {
         "test_run_id": str(test_run.id),
         "test_set_id": str(test_run.test_set_id),
@@ -171,56 +144,17 @@ def create_execution_result(
 
 
 def trigger_results_collection(test_run: TestRun, results: List[Dict[str, Any]]) -> Any:
-    """
-    Trigger results collection as a Celery task.
-
-    This ensures sequential execution gets the same result processing
-    as parallel execution, including email notifications.
-
-    Args:
-        test_run: TestRun object
-        results: List of test results
-
-    Returns:
-        Celery task result
-    """
+    """Queue ``collect_results`` for the run: its stats, usage, schedule outcome and
+    notifications."""
     test_run_id = str(test_run.id)
     logger.info(f"Triggering results collection for test run {test_run_id}")
-
-    # Create the collect_results task
-    # Note: For chord callbacks, results are passed automatically by Celery
-    # For manual calls, we need to pass them explicitly as the first parameter
-    task = collect_results.s(
-        results,  # This will be the first parameter (results) - required for manual calls
-    ).set(
-        # Pass context in headers so BaseJob.before_start can pick them up
+    task = collect_results.s(results).set(
+        # BaseJob.before_start reads the tenant and the run from the headers.
         headers={
             "organization_id": str(test_run.organization_id) if test_run.organization_id else None,
             "user_id": str(test_run.user_id) if test_run.user_id else None,
             "project_id": str(test_run.project_id) if test_run.project_id else None,
-            "test_run_id": test_run_id,  # Pass test_run_id in headers
+            "test_run_id": test_run_id,
         }
     )
-
-    # Execute the task
     return task.apply_async()
-
-
-def create_failure_result(test_id: str, error: Exception) -> Dict[str, Any]:
-    """
-    Create a standardized failure result.
-
-    Args:
-        test_id: Test ID that failed
-        error: Exception that occurred
-
-    Returns:
-        Failure result dictionary
-    """
-    return {
-        "test_id": test_id,
-        "status": "failed",
-        "error": str(error),
-        "execution_time": 0,
-        "exception_type": type(error).__name__,
-    }

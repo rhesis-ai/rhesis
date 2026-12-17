@@ -31,7 +31,6 @@ _TARGET = "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"
 def _ctx(**overrides) -> ExecutionContext:
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -146,13 +145,13 @@ class TestContractOncePerTest:
 
         current = ContractResolution({"x": 1}, True)
         tests = {
-            "scripted": {"test": SimpleNamespace(simulate=False)},
-            "current": {"test": SimpleNamespace(simulate=True)},
-            "stale": {"test": SimpleNamespace(simulate=True)},
+            "scripted": SimpleNamespace(simulate=False),
+            "current": SimpleNamespace(simulate=True),
+            "stale": SimpleNamespace(simulate=True),
         }
         with patch(
             "rhesis.backend.jobs.execution.conversation.stored_resolution",
-            side_effect=lambda test: current if test is tests["current"]["test"] else None,
+            side_effect=lambda test: current if test is tests["current"] else None,
         ):
             assert _stored_contracts(tests) == {"current": current}
 
@@ -188,9 +187,9 @@ class TestConverseContractThreading:
 
     @pytest.mark.asyncio
     async def test_resolved_contract_is_passed_to_penelope(self):
-        ctx = _ctx(test_run=MagicMock(attributes={}))
-        test = _simulated_test()
         agent = self._agent(metrics={"goal_achievement": {"is_successful": True}})
+        ctx = _ctx(test_run=MagicMock(attributes={}), penelope_agent=agent)
+        test = _simulated_test()
 
         with (
             patch(
@@ -204,7 +203,7 @@ class TestConverseContractThreading:
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = (await converse(ctx, Play(str(test.id)), test, agent)).conversation
+            result = (await converse(ctx, Play(str(test.id)), test)).conversation
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
         assert result.scoreable is True
@@ -219,9 +218,9 @@ class TestConverseContractThreading:
         be discarded downstream, so running the conversation would only spend target and judge
         tokens on a guaranteed Error.
         """
-        ctx = _ctx(test_run=MagicMock(attributes={}))
-        test = _simulated_test()
         agent = self._agent(metrics={"goal_achievement": {"is_successful": True, "score": 1.0}})
+        ctx = _ctx(test_run=MagicMock(attributes={}), penelope_agent=agent)
+        test = _simulated_test()
         target = _target()
 
         with (
@@ -233,7 +232,7 @@ class TestConverseContractThreading:
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = (await converse(ctx, Play(str(test.id)), test, agent)).conversation
+            result = (await converse(ctx, Play(str(test.id)), test)).conversation
 
         agent.a_execute_test.assert_not_called()
         target.send_turn.assert_not_called()
@@ -261,10 +260,11 @@ class TestEvaluationReadsTheResolvedContract:
             ),
         ):
             ctx.per_test_metric_configs = {"t": [MagicMock()]}
+            ctx.evaluator = evaluator
             run = ConversationRun(
                 Conversation(output={"conversation_summary": []}, contract=resolved), []
             )
-            await judge(ctx, evaluator, test, "t", run)
+            await judge(ctx, Play("t"), test, run)
 
         stored.assert_not_called()
         expectations = evaluator.a_evaluate.call_args.args[2]
@@ -276,13 +276,15 @@ class TestJudgedInTheRunsProject:
 
     @pytest.mark.asyncio
     async def test_judge_reads_the_trace_in_the_runs_project(self):
-        ctx = _ctx(project_id="run-project", endpoint=MagicMock(project_id="other"))
+        ctx = _ctx(
+            project_id="run-project", endpoint=MagicMock(project_id="other"), evaluator=MagicMock()
+        )
         ctx.per_test_metric_configs = {"t": [MagicMock()]}
         run = ConversationRun(Conversation(output={"output": "hi"}), [])
         with patch(
             "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             new=AsyncMock(return_value={}),
         ) as evaluate:
-            await judge(ctx, MagicMock(), _simulated_test(), "t", run)
+            await judge(ctx, Play("t"), _simulated_test(), run)
 
         assert evaluate.call_args.kwargs["project_id"] == "run-project"

@@ -315,7 +315,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         ctx.user_id = "user-1"
         ctx.project_id = None
         ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data = {"22222222-2222-2222-2222-222222222222": {"test": MagicMock()}}
+        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = []
@@ -365,7 +365,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         ctx.user_id = "user-1"
         ctx.project_id = None
         ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data = {"22222222-2222-2222-2222-222222222222": {"test": MagicMock()}}
+        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = []

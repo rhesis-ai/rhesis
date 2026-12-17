@@ -1,8 +1,5 @@
-"""Writing a play: its deferred traces, its test result and a progress tick, in one commit.
-
-Then signals conversation completion for a conversation. Runs on the result writer's shared
-session, or a session of its own.
-"""
+"""Writing a play: its spans, then its test result and progress tick in one commit, then the
+signal that its conversation is done."""
 
 import logging
 from contextlib import nullcontext

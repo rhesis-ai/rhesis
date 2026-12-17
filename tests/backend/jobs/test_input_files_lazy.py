@@ -1,4 +1,4 @@
-"""Input files are looked up only for tests known to have some."""
+"""Input files are looked up only for tests prefetch did not mark as having none."""
 
 import asyncio
 from unittest.mock import MagicMock, patch
@@ -10,10 +10,9 @@ from rhesis.backend.jobs.execution.engine.play import load_input_files_lazy
 _LOAD = "rhesis.backend.jobs.execution.executors.data.load_test_files"
 
 
-def _ctx(tests_with_files):
+def _ctx(input_files=None):
     ctx = MagicMock()
-    ctx.input_files = {}
-    ctx.tests_with_files = tests_with_files
+    ctx.input_files = dict(input_files or {})
     ctx.organization_id, ctx.user_id, ctx.project_id = "org", "user", "project"
     return ctx
 
@@ -25,17 +24,16 @@ class TestLoadInputFilesLazy:
             patch("rhesis.backend.app.database.get_db_with_tenant_variables") as session,
             patch(_LOAD) as load,
         ):
-            assert asyncio.run(load_input_files_lazy(_ctx(set()), "t1")) is None
+            assert asyncio.run(load_input_files_lazy(_ctx({"t1": []}), "t1")) is None
         session.assert_not_called()
         load.assert_not_called()
 
-    @pytest.mark.parametrize("known", [{"t1"}, None])
-    def test_a_test_with_files_or_unknown_is_looked_up(self, known):
+    def test_a_test_with_files_is_looked_up(self):
         with (
             patch("rhesis.backend.app.database.get_db_with_tenant_variables"),
             patch(_LOAD, return_value=["file"]) as load,
         ):
-            ctx = _ctx(known)
+            ctx = _ctx()
             assert asyncio.run(load_input_files_lazy(ctx, "t1")) == ["file"]
         load.assert_called_once()
         assert ctx.input_files["t1"] == ["file"]
@@ -45,7 +43,7 @@ class TestLoadInputFilesLazy:
             patch("rhesis.backend.app.database.get_db_with_tenant_variables"),
             patch(_LOAD, return_value=[]) as load,
         ):
-            ctx = _ctx(None)
+            ctx = _ctx()
             assert asyncio.run(load_input_files_lazy(ctx, "t1")) is None
             assert asyncio.run(load_input_files_lazy(ctx, "t1")) is None
         load.assert_called_once()

@@ -246,7 +246,7 @@ class TestMetricLevelNarration:
         from tests.backend.fixtures.engine import judge_output
 
         ctx = MagicMock()
-        ctx.get_metric_configs_for_test.return_value = ["cfg"]
+        ctx.per_test_metric_configs = {"t1": ["cfg"]}
         with patch(
             "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             AsyncMock(return_value=returns),
@@ -298,13 +298,13 @@ class TestRunNarration:
         test2 = MagicMock(simulate=False)
         test2.topic = topic2
         ctx.test_data = {
-            "t1": {"test": test1},
-            "t2": {"test": test2},
+            "t1": test1,
+            "t2": test2,
         }
 
         emit_calls = []
 
-        async def _fake_single(ctx, play, agent, evaluator, on_emit=None, on_test_phase=None):
+        async def _fake_single(ctx, play):
             return {"test_id": play.test_id, "status": "succeeded", "execution_time": 10}
 
         with patch(
@@ -338,11 +338,11 @@ class TestRunNarration:
 
         test1 = MagicMock(simulate=False)
         test1.topic = None
-        ctx.test_data = {"t1": {"test": test1}}
+        ctx.test_data = {"t1": test1}
 
         emit_calls = []
 
-        async def _fake_single(ctx, play, agent, evaluator, on_emit=None, on_test_phase=None):
+        async def _fake_single(ctx, play):
             return {
                 "test_id": play.test_id,
                 "status": "failed",

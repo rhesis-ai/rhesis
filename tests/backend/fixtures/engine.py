@@ -3,7 +3,7 @@
 from typing import Any, Dict, Optional, Sequence
 
 from rhesis.backend.jobs.execution.conversation import ContractResolution, Conversation
-from rhesis.backend.jobs.execution.engine.play import ConversationRun, judge
+from rhesis.backend.jobs.execution.engine.play import ConversationRun, Play, judge
 
 
 def ran(
@@ -28,6 +28,17 @@ async def judge_output(
     output: Dict[str, Any],
     **kwargs: Any,
 ) -> Dict[str, Any]:
-    """``judge`` on a conversation that produced ``output``."""
-    on_emit = kwargs.pop("on_emit", None)
-    return await judge(ctx, evaluator, test, test_id, ran(output, **kwargs), on_emit)
+    """``judge`` on a conversation that produced ``output``, with ``evaluator`` on ``ctx``."""
+    ctx.evaluator = evaluator
+    ctx.on_emit = kwargs.pop("on_emit", None)
+    return await judge(ctx, Play(test_id), test, ran(output, **kwargs))
+
+
+class SavedPlays:
+    """A run's result writer that keeps what it is asked to save."""
+
+    def __init__(self) -> None:
+        self.saved: list = []
+
+    async def save(self, *args: Any) -> None:
+        self.saved.append(args)
