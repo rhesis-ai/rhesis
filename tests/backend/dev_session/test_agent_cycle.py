@@ -1,6 +1,7 @@
 """`rhesis check`, `rhesis run` and the run summary (contract sections 6, 7 and 9.4)."""
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status
@@ -18,6 +19,7 @@ from tests.backend.dev_session.conftest import (
     WORK,
     scoped,
     sdk_endpoint,
+    unique,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
@@ -80,6 +82,83 @@ def _starts(monkeypatch, captured=None):
     monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
 
 
+class TestBranchTestSet:
+    """With no test set named, a set the branch made after its last run wins over that run's."""
+
+    @pytest.fixture
+    def make(self, test_db, session, agent, test_organization, authenticated_user_id):
+        project_id = session["project"]["id"]
+        group_id = uuid.UUID(session["session_id"])
+        # Later than the items the fixtures recorded.
+        start = datetime.now(timezone.utc) + timedelta(hours=1)
+        common = {"organization_id": test_organization.id, "project_id": project_id}
+
+        def record(entity_type, entity_id, minutes):
+            test_db.add(
+                models.DevSessionItem(
+                    dev_session_id=group_id,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    role="created",
+                    created_at=start + timedelta(minutes=minutes),
+                    **common,
+                )
+            )
+
+        def test_set(minutes):
+            found = models.TestSet(name=unique("set"), user_id=authenticated_user_id, **common)
+            test_db.add(found)
+            test_db.flush()
+            record("TestSet", found.id, minutes)
+            return found
+
+        def run(of, minutes):
+            configuration = models.TestConfiguration(
+                endpoint_id=agent.id, test_set_id=of.id, user_id=authenticated_user_id, **common
+            )
+            test_db.add(configuration)
+            test_db.flush()
+            found = models.TestRun(
+                test_configuration_id=configuration.id, user_id=authenticated_user_id, **common
+            )
+            test_db.add(found)
+            test_db.flush()
+            record("TestRun", found.id, minutes)
+
+        def chosen():
+            test_db.flush()
+            group = test_db.get(models.DevSession, group_id)
+            return start_module.branch_test_set(test_db, group)
+
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            yield test_set, run, chosen
+
+    def test_a_set_created_after_the_last_run_wins(self, make):
+        test_set, run, chosen = make
+        old = test_set(0)
+        run(old, 1)
+        new = test_set(2)
+
+        assert chosen().id == new.id
+
+    def test_the_last_run_wins_over_sets_created_before_it(self, make):
+        test_set, run, chosen = make
+        ran = test_set(0)
+        test_set(1)
+        # A run named an older set on purpose; it stays the branch's set.
+        run(ran, 2)
+
+        assert chosen().id == ran.id
+
+    def test_a_deleted_newer_set_falls_back_to_the_last_run(self, make, test_db):
+        test_set, run, chosen = make
+        ran = test_set(0)
+        run(ran, 1)
+        test_set(2).deleted_at = datetime.now(timezone.utc)
+
+        assert chosen().id == ran.id
+
+
 class TestRunAgent:
     def test_the_answer_states_cost_and_time(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -89,6 +168,7 @@ class TestRunAgent:
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["test_set"] == {"id": test_set["id"], "name": test_set["name"]}
         estimate = response.json()["estimate"]
         assert (estimate["tests"], estimate["repeats"], estimate["conversations"]) == (2, 2, 4)
         assert estimate["basis"] == "no earlier run"

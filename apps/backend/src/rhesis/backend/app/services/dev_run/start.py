@@ -2,7 +2,8 @@
 
 The run is tagged local, carries the code the agent reported, and repeats each test inside
 one run. With no test set or function named, it takes this branch's own: the test set its
-work last ran or created, and the only function this checkout serves.
+work created after its last run, else the one that run used, and the only function this
+checkout serves.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import uuid
 from typing import Any, Dict, Optional
 
 import anyio
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
@@ -24,13 +24,17 @@ from rhesis.backend.app.constants import (
 from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
-from rhesis.backend.app.models.dev_session import DevSession, DevSessionItem
+from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test, test_test_set_association
-from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunEstimate, RunStarted
+from rhesis.backend.app.schemas.dev_run import (
+    RunAgentRequest,
+    RunEstimate,
+    RunStarted,
+    RunTestSet,
+)
 from rhesis.backend.app.services.connector.manager import connection_manager
 from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
@@ -132,35 +136,18 @@ def _environments_serving(
     )
 
 
-def _items(db: Session, session: DevSession, entity_type: str) -> list:
-    """Ids of what this branch's work holds of a type, newest first."""
-    return list(
-        db.scalars(
-            select(DevSessionItem.entity_id)
-            .where(
-                DevSessionItem.dev_session_id == session.id,
-                DevSessionItem.entity_type == entity_type,
-                DevSessionItem.deleted_at.is_(None),
-            )
-            .order_by(DevSessionItem.created_at.desc())
-        )
-    )
-
-
 def branch_test_set(db: Session, session: DevSession) -> Optional[TestSet]:
-    """The test set this branch's work last ran, else the one it last created or used."""
-    for run_id in _items(db, session, EntityType.TEST_RUN.value):
-        run = db.get(TestRun, run_id)
-        configuration = run.test_configuration if run is not None else None
-        if configuration is not None and configuration.test_set_id is not None:
-            found = db.get(TestSet, configuration.test_set_id)
-            if found is not None and found.deleted_at is None:
-                return found
-    for set_id in _items(db, session, EntityType.TEST_SET.value):
+    """The test set this branch's work created or used after its last run, else the one that
+    run used."""
+    ran, ran_at = dev_session_crud.last_run_test_set(db, session.id)
+    sets = dev_session_crud.items_by_recency(db, session.id, EntityType.TEST_SET.value)
+    for set_id, recorded_at in sets:
+        if ran is not None and recorded_at <= ran_at:
+            break
         found = db.get(TestSet, set_id)
         if found is not None and found.deleted_at is None:
             return found
-    return None
+    return ran
 
 
 def _test_set_needed(db: Session, session: DevSession) -> DevSessionProblem:
@@ -358,6 +345,7 @@ def run_agent(
         test_run_id=run_id,
         task_id=str(started["task_id"]),
         status="queued",
+        test_set=RunTestSet(id=str(test_set.id), name=test_set.name),
         estimate=estimate,
         url=test_run_url(run_id),
     ).model_dump()

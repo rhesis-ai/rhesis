@@ -74,6 +74,6 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Discard this branch's work | `rhesis discard` |
 | Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool list` lists them) |
 
-`rhesis run` takes the test set this branch's work last ran or created and the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. `rhesis compare --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI.
+`rhesis run` takes the test set this branch's work created after its last run (else the one that run used) and the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. `rhesis compare --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI.
 
 The skill's own instructions are in [`skills/rhesis/references/dev-cycle.md`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis/references/dev-cycle.md). An agent without skills support finds them through a snippet in your repo's `AGENTS.md`; see the skill's [README](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#agents-without-skills-support).

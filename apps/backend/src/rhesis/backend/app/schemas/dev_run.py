@@ -14,7 +14,7 @@ class RunAgentRequest(BaseModel):
     test_set_id: Optional[str] = Field(
         None,
         description="The test set to run (id, nano id or slug). Default: the one this branch's "
-        "work last ran or created.",
+        "work created or used after its last run, else the one that run used.",
     )
     function: Optional[str] = Field(
         None,
@@ -68,10 +68,16 @@ class RunEstimate(BaseModel):
     note: Optional[str] = None
 
 
+class RunTestSet(BaseModel):
+    id: str
+    name: str
+
+
 class RunStarted(BaseModel):
     test_run_id: str
     task_id: str
     status: str
+    test_set: Optional[RunTestSet] = None
     estimate: RunEstimate
     url: str
 

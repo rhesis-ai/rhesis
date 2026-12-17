@@ -25,7 +25,13 @@ ESTIMATE = {
     "basis": "no earlier run",
     "execution": "parallel",
 }
-STARTED = {"test_run_id": "r-1", "task_id": "t", "status": "queued", "estimate": ESTIMATE}
+STARTED = {
+    "test_run_id": "r-1",
+    "task_id": "t",
+    "status": "queued",
+    "test_set": {"id": "ts-1", "name": "Refunds"},
+    "estimate": ESTIMATE,
+}
 COMPARED = {
     "verdict": "better",
     "baseline": {"id": "r-0", "kind": "previous", "repeats": 3},
@@ -88,6 +94,7 @@ def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypat
     assert api.calls("POST", "/dev_sessions/runs")[0].json == {"repeats": 3}
     assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
     out = capsys.readouterr().out
+    assert "Test set: Refunds (2 tests)" in out
     assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
     assert "Refund policy: 5 of 6" in out
     assert "Verdict: better against previous run r-0" in out

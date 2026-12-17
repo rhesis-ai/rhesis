@@ -136,15 +136,18 @@ def cmd_run(args: argparse.Namespace) -> None:
     elif args.probe:
         body["probes"] = args.probe
     result = api.request("POST", "/dev_sessions/runs", body)
+    estimate = result.get("estimate") or {}
+    test_set = result.get("test_set") or {}
     started = [
         f"Started run {result.get('test_run_id')}.",
-        *_estimate_lines(result.get("estimate") or {}),
+        f"Test set: {test_set.get('name')} ({estimate.get('tests')} tests)" if test_set else None,
+        *_estimate_lines(estimate),
     ]
     if args.no_wait:
         output(args, result, *started, f"Open: {result.get('url')}")
         return
     if not args.json:
-        print("\n".join(started), flush=True)
+        print("\n".join(line for line in started if line), flush=True)
     summary = _wait(api, result["test_run_id"])
     verdict = []
     if (summary.get("run") or {}).get("status") == COMPLETED:

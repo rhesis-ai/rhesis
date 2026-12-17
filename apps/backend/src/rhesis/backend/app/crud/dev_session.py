@@ -9,8 +9,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import DevSessionStatus, SessionItemRole
+from rhesis.backend.app.constants import DevSessionStatus, EntityType, SessionItemRole
 from rhesis.backend.app.models.dev_session import DevSession, DevSessionItem
+from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.test_set import TestSet
 
 
 def _now() -> datetime:
@@ -62,6 +65,44 @@ def created_items(db: Session, session_id: uuid.UUID) -> list[tuple[str, uuid.UU
         )
     ).all()
     return [(entity_type, entity_id) for entity_type, entity_id in rows]
+
+
+def items_by_recency(
+    db: Session, session_id: uuid.UUID, entity_type: str
+) -> list[tuple[uuid.UUID, datetime]]:
+    """(id, recorded at) of the group's live items of a type, newest first."""
+    rows = db.execute(
+        select(DevSessionItem.entity_id, DevSessionItem.created_at)
+        .where(
+            DevSessionItem.dev_session_id == session_id,
+            DevSessionItem.entity_type == entity_type,
+            DevSessionItem.deleted_at.is_(None),
+        )
+        .order_by(DevSessionItem.created_at.desc())
+    ).all()
+    return [(entity_id, created_at) for entity_id, created_at in rows]
+
+
+def last_run_test_set(
+    db: Session, session_id: uuid.UUID
+) -> tuple[Optional[TestSet], Optional[datetime]]:
+    """The live test set of the group's newest run that has one, and when that run was
+    recorded."""
+    row = db.execute(
+        select(TestSet, DevSessionItem.created_at)
+        .join(TestConfiguration, TestConfiguration.test_set_id == TestSet.id)
+        .join(TestRun, TestRun.test_configuration_id == TestConfiguration.id)
+        .join(DevSessionItem, DevSessionItem.entity_id == TestRun.id)
+        .where(
+            DevSessionItem.dev_session_id == session_id,
+            DevSessionItem.entity_type == EntityType.TEST_RUN.value,
+            DevSessionItem.deleted_at.is_(None),
+            TestSet.deleted_at.is_(None),
+        )
+        .order_by(DevSessionItem.created_at.desc())
+        .limit(1)
+    ).first()
+    return (row[0], row[1]) if row else (None, None)
 
 
 def record_items(
