@@ -5,7 +5,7 @@ no tenant columns and no RLS: it is read while authenticating, before a tenant i
 bound, and every query filters by the user.
 
 Revision ID: f8b1d3a5c7e9
-Revises: 5c9e2b7d4a13
+Revises: 9d3f6a2c8e51
 Create Date: 2026-12-07
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy import inspect
 from sqlalchemy.dialects.postgresql import UUID
 
 revision: str = "f8b1d3a5c7e9"
-down_revision: Union[str, None] = "5c9e2b7d4a13"
+down_revision: Union[str, None] = "9d3f6a2c8e51"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
