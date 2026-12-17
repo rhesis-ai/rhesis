@@ -71,9 +71,14 @@ def fake_redis():
 
 @contextmanager
 def _database(db=None):
-    """Stand in for the session ``register`` and the run line open."""
+    """Stand in for the session ``register`` and the run line open.
+
+    A context manager like the real one, so a caller that iterates it instead
+    fails here rather than in production.
+    """
     session = db or MagicMock()
 
+    @contextmanager
     def _open(**kwargs):
         yield session
 

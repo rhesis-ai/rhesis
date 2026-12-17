@@ -158,11 +158,9 @@ def register(
         "project_id": project_id,
     }
 
-    db_gen = get_db_with_tenant_variables(
+    with get_db_with_tenant_variables(
         organization_id=org_id, user_id=user_id, project_id=project_id
-    )
-    db = next(db_gen)
-    try:
+    ) as db:
         waits = [(str(tid), *_subject_of(db, str(tid))) for tid in task_ids]
 
         pipe = r.pipeline()
@@ -188,8 +186,6 @@ def register(
             if _is_over(db, run_id, job_status):
                 logger.info("Wait %s was already over when it was made", task_id)
                 _settle(r, task_id, _over_line(db, task_id, run_id, job_status))
-    finally:
-        db_gen.close()
 
 
 def _over_line(db, task_id: str, run_id: Optional[str], job_status: Optional[str]) -> str:
@@ -217,12 +213,8 @@ def on_test_run_finished(run_id: str, status: str, org_id: str, user_id: str) ->
     r.delete(f"arch:run:{run_id}")
 
     # Only once there is someone to tell: most runs have nobody waiting.
-    db_gen = get_db_with_tenant_variables(organization_id=org_id, user_id=user_id)
-    db = next(db_gen)
-    try:
+    with get_db_with_tenant_variables(organization_id=org_id, user_id=user_id) as db:
         line = _run_line(db, run_id, status)
-    finally:
-        db_gen.close()
     _settle(r, _text(named), line)
 
 
