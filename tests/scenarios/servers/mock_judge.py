@@ -99,14 +99,16 @@ _SCORE_RANGE = re.compile(
 
 
 def _in_range(value, text: str):
-    """A numeric judge's score inside the range its prompt asks for, as a real judge's is."""
+    """A numeric judge's score moved inside the range its prompt asks for, as a real judge's
+    is. A score already inside is kept, so answers that were valid stay the same."""
     found = _SCORE_RANGE.search(text)
     if not found or not isinstance(value, dict):
         return value
     score = value.get("score")
     if isinstance(score, (int, float)) and not isinstance(score, bool):
         lo, hi = float(found.group(1)), float(found.group(2))
-        value["score"] = round(lo + random.random() * (hi - lo), 2)
+        if not lo <= score <= hi:
+            value["score"] = round(lo + random.random() * (hi - lo), 2)
     return value
 
 
