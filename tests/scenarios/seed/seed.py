@@ -211,7 +211,19 @@ def judge_model(state):
         },
     )
     state["judge_model"] = row["id"]
-    req("PATCH", "/users/settings", json={"models": {"evaluation": {"model_id": row["id"]}}})
+    # Only judges use the mock; the rest stays on the stack's real model, even after an
+    # earlier run left one of them on the mock.
+    req(
+        "PATCH",
+        "/users/settings",
+        json={
+            "models": {
+                "evaluation": {"model_id": row["id"]},
+                "generation": {"model_id": None},
+                "execution": {"model_id": None},
+            }
+        },
+    )
 
 
 def endpoints(state, P):
