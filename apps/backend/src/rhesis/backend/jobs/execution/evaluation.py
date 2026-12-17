@@ -381,12 +381,13 @@ def _with_probe_notes(metrics: List[Any], probe_notes: Optional[Dict[str, Any]])
     return noted
 
 
-def unscoreable(test_id: str, output: Dict[str, Any], scoreable: bool = True) -> bool:
+def unscoreable(test_id: str, output: Dict[str, Any], scoreable: Optional[bool] = None) -> bool:
     """Whether a test's output must be stored without metrics: the result is then an Error.
 
     Checked before judging, which would otherwise score an error output or a partial
-    transcript. ``scoreable`` is what the run knows; a stored output says it by carrying an
-    error with ``status: error``, as every error row the engine or a re-score writes does.
+    transcript. ``scoreable`` is what a live run knows. A stored output (``None``) says it by
+    carrying an error with ``status: error``, as every error row the engine or a re-score
+    writes does; a live response may carry those fields itself, so it is not read that way.
     """
     if has_endpoint_failure_in_result(output):
         status_code = get_http_error_status_code(output)
@@ -395,7 +396,9 @@ def unscoreable(test_id: str, output: Dict[str, Any], scoreable: bool = True) ->
     if is_unfinished_conversation(output):
         logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
         return True
-    if not scoreable or (output.get("status") == "error" and output.get("error")):
+    if scoreable is None:
+        scoreable = not (output.get("status") == "error" and output.get("error"))
+    if not scoreable:
         logger.info("Test %s reported as Error: %s", test_id, output.get("error"))
         return True
     return False
@@ -407,7 +410,7 @@ async def judge_test(
     test: Test,
     output: Dict[str, Any],
     *,
-    scoreable: bool = True,
+    scoreable: Optional[bool] = None,
     on_error: Optional[Callable[[Exception], None]] = None,
     **evaluate: Any,
 ) -> Dict[str, Any]:

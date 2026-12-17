@@ -287,6 +287,12 @@ class TestHttpErrorsAreNotJudged:
         assert unscoreable("test-1", {"status": "error", "error": "Judging failed"}) is True
         assert unscoreable("test-1", {"status": "error", "output": "a reply"}) is False
 
+    def test_a_live_reply_shaped_like_an_error_row_is_scoreable(self):
+        """An endpoint's own response may carry ``status``/``error``; a live run judges it."""
+        reply = {"status": "error", "error": "unsupported language", "message": "Sorry"}
+        assert unscoreable("test-1", reply, scoreable=True) is False
+        assert unscoreable("test-1", reply, scoreable=False) is True
+
 
 def _make_backend_endpoint_target(invoke) -> BackendEndpointTarget:
     target = BackendEndpointTarget(
