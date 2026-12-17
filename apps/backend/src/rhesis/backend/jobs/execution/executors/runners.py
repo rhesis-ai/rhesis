@@ -101,9 +101,8 @@ def _build_connector_metric_sender(
 
 
 def _effects_target(
-    db: Session,
     test_run: Optional[Any],
-    endpoint_id: str,
+    endpoint: Optional[Any],
     organization_id: str,
     user_id: Optional[str],
 ) -> Optional[ProbeTarget]:
@@ -111,7 +110,6 @@ def _effects_target(
     run_config = run_config_of(test_run) if test_run is not None else {}
     if not run_config.get(RunConfigKey.PROBES.value):
         return None
-    endpoint = _endpoint(db, endpoint_id, organization_id)
     project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
     environment = endpoint.environment if endpoint else None
     return probe_target(run_config, project_id, environment, organization_id, user_id)
@@ -190,11 +188,12 @@ class TestRunner:
         once the output is in, whether or not metrics run.
         """
         test_id = str(test.id)
+        endpoint = _endpoint(db, endpoint_id, organization_id)
         effects = None
         if output_provider is None:
             output_provider = LiveOutput(model=execution_model, evaluation_model=evaluation_model)
             # Probes read state around live calls only; a re-score replays a stored output.
-            target = _effects_target(db, test_run, endpoint_id, organization_id, user_id)
+            target = _effects_target(test_run, endpoint, organization_id, user_id)
             effects = await start_effects(target, test_execution_context)
 
         output = await output_provider.get_output(
@@ -220,7 +219,6 @@ class TestRunner:
         if not evaluate_metrics:
             return execution_time, result, {}
 
-        endpoint = _endpoint(db, endpoint_id, organization_id)
         project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
         if runs_as_conversation(test) and project_id:
             _signal_conversation_complete(result, project_id, organization_id)

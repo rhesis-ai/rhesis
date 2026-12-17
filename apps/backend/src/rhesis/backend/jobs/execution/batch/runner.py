@@ -536,13 +536,15 @@ def _effects_target(ctx: ExecutionContext) -> Optional[ProbeTarget]:
 async def _run_within_limit(
     ctx: ExecutionContext,
     per_test_limit: asyncio.Timeout,
+    test: Any,
+    test_id: str,
     test_execution_context: Dict[str, Any],
-    *run_args: Any,
+    penelope_agent: Any,
 ) -> Dict[str, Any]:
     """``run_test`` under the test's time limit. Probes read state around live calls only,
     outside that limit."""
     effects = await start_effects(_effects_target(ctx), test_execution_context)
-    coro = run_test(ctx, *run_args)
+    coro = run_test(ctx, test, test_id, test_execution_context, penelope_agent)
     async with per_test_limit:
         result = await coro
     await finish_effects(effects, result.get("output", {}))
@@ -613,7 +615,6 @@ async def _execute_single_test(
                 result = await _run_within_limit(
                     ctx,
                     per_test_limit,
-                    test_execution_context,
                     test,
                     test_id,
                     test_execution_context,
