@@ -44,7 +44,9 @@ class TestPhaseReporting:
         ctx.existing = {("t1", 0)}
         phases = []
 
-        asyncio.run(run_batch(ctx, ["t1"], on_test_phase=lambda tid, p: phases.append((tid, p))))
+        asyncio.run(
+            run_batch(ctx, ["t1"], on_test_phase=lambda play, p: phases.append((play.test_id, p)))
+        )
 
         assert phases == [("t1", "done")]
 
@@ -53,7 +55,9 @@ class TestPhaseReporting:
         ctx.test_data = {}
         phases = []
 
-        asyncio.run(run_batch(ctx, ["t1"], on_test_phase=lambda tid, p: phases.append((tid, p))))
+        asyncio.run(
+            run_batch(ctx, ["t1"], on_test_phase=lambda play, p: phases.append((play.test_id, p)))
+        )
 
         assert phases == [("t1", "done")]
 
@@ -69,8 +73,8 @@ class TestPhaseReporting:
             test_id = play.test_id
             attempts["n"] += 1
             if cb:
-                cb(test_id, "generating")
-                cb(test_id, "done")
+                cb(play, "generating")
+                cb(play, "done")
             # Fail the first attempt so a recovery round is triggered.
             if attempts["n"] == 1:
                 return {"test_id": test_id, "status": "failed", "error": "boom"}
@@ -84,7 +88,7 @@ class TestPhaseReporting:
                 run_batch(
                     ctx,
                     ["t1"],
-                    on_test_phase=lambda tid, p: phases.append((tid, p)),
+                    on_test_phase=lambda play, p: phases.append((play.test_id, p)),
                 )
             )
 
@@ -142,3 +146,46 @@ class TestFailureNarrationIsNotThrottled:
 
         # The successes are still throttled -- 40 tests must not produce 40 lines.
         assert len(emits) < 40
+
+
+@pytest.mark.unit
+class TestLiveGridByPlay:
+    """The grid's progress counts plays, so a run with repeats reaches its total, and a
+    repeat finishing doesn't clear a test another repeat is still running."""
+
+    def test_overlapping_repeats_count_each_play(self):
+        from uuid import uuid4
+
+        from rhesis.backend.app.services.test_run_timing import TestPhase
+        from rhesis.backend.jobs.test_run import _make_on_test_phase
+
+        events, recorded = [], []
+        test_id = str(uuid4())
+        first, second = Play(test_id, 0), Play(test_id, 1)
+        with (
+            patch("rhesis.backend.events.emit", side_effect=events.append),
+            patch(
+                "rhesis.backend.app.services.test_run_timing.record_phase_async",
+                side_effect=lambda run, tid, phase: recorded.append((tid, phase)),
+            ),
+        ):
+            task = MagicMock()
+            task.request.id = "task-1"
+            callback = _make_on_test_phase(task, MagicMock(id=uuid4()), str(uuid4()), None, None, 2)
+            callback(first, TestPhase.GENERATING)
+            callback(second, TestPhase.GENERATING)
+            callback(first, TestPhase.DONE)
+            assert [str(t) for t in events[-1].generating_test_ids] == [test_id]
+            assert events[-1].completed == 1
+            callback(second, TestPhase.EVALUATING)
+            callback(second, TestPhase.DONE)
+            # A recovery pass re-running a play doesn't count it twice.
+            callback(second, TestPhase.DONE)
+
+        assert (events[-1].completed, events[-1].total) == (2, 2)
+        assert events[-1].generating_test_ids == []
+        assert recorded == [
+            (test_id, TestPhase.GENERATING),
+            (test_id, TestPhase.EVALUATING),
+            (test_id, TestPhase.DONE),
+        ]

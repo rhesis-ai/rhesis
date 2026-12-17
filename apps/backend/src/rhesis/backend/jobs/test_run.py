@@ -25,52 +25,49 @@ logger = logging.getLogger(__name__)
 
 
 def _make_on_test_phase(self, test_run, org_id, user_id, project_id, total_tests):
-    """Build the in-flight phase callback for the verdict grid's live columns.
+    """The phase callback behind the verdict grid's live columns and its progress count.
 
-    Tracks generating/evaluating test ids locally (there is no shared
-    ExecutionContext between the batch and sequential paths) and emits a
-    TestRunProgressed tick on every transition -- cheap to call at this
-    frequency because TestRunSink coalesces publishes per test run at 500ms;
-    this call site is not where the volume reduction happens.
+    Kept by play, so overlapping repeats of one test don't clear each other: a test is
+    generating while any of its repeats is, and ``completed`` counts plays, as
+    ``total_tests`` does (tests x repeats). A set of finished plays, not a counter, so a
+    recovery pass re-running one doesn't push completed past total. Each tick is cheap:
+    TestRunSink coalesces publishes per run.
 
-    Also stamps each transition's moment into the timing cache, which is what
-    lets the Summary grid animate from real execution timing instead of a
-    scripted sweep. That write is dispatched off-thread (record_phase_async)
-    rather than issued inline: batch execution runs many tests concurrently
-    as coroutines on one shared event loop, and a synchronous Redis
-    round-trip here would block every other in-flight test for its duration.
-    See services/test_run_timing.py.
+    The timing cache keeps one entry per test, as the grid reads it; a test's phase is
+    written when it changes, off-thread (record_phase_async), since a synchronous Redis
+    round trip here would block every play on the loop. See services/test_run_timing.py.
     """
     from datetime import datetime, timezone
 
     from rhesis.backend.app.services.test_run_timing import TestPhase, record_phase_async
 
-    generating_ids: set = set()
-    evaluating_ids: set = set()
-    # A set, not a counter: a recovery pass re-runs a test through the whole
-    # generating -> evaluating -> done cycle, and counting each "done" would
-    # push completed past total.
-    completed_ids: set = set()
-
-    # Read once here rather than inside the callback: after the run's first
-    # commit the ORM object is expired, and touching it from a worker thread
-    # would refresh it off-session.
+    in_flight: dict = {}
+    completed: set = set()
+    test_phases: dict = {}
+    # Read once: after the run's first commit the ORM object is expired, and touching it
+    # from a worker thread would refresh it off-session.
     test_run_id = str(test_run.id)
 
-    def _on_test_phase(test_id: str, phase: TestPhase) -> None:
-        if phase == TestPhase.GENERATING:
-            generating_ids.add(test_id)
-            evaluating_ids.discard(test_id)
-        elif phase == TestPhase.EVALUATING:
-            generating_ids.discard(test_id)
-            evaluating_ids.add(test_id)
-        elif phase == TestPhase.DONE:
-            completed_ids.add(test_id)
-            generating_ids.discard(test_id)
-            evaluating_ids.discard(test_id)
+    def _phase_of_test(test_id: str):
+        phases = {phase for (tid, _), phase in in_flight.items() if tid == test_id}
+        for phase in (TestPhase.GENERATING, TestPhase.EVALUATING):
+            if phase in phases:
+                return phase
+        return TestPhase.DONE
 
-        record_phase_async(test_run_id, test_id, phase)
+    def _on_test_phase(play, phase) -> None:
+        if phase == TestPhase.DONE:
+            in_flight.pop(play.key, None)
+            completed.add(play.key)
+        else:
+            in_flight[play.key] = phase
+        test_phase = _phase_of_test(play.test_id)
+        if test_phases.get(play.test_id) != test_phase:
+            test_phases[play.test_id] = test_phase
+            record_phase_async(test_run_id, play.test_id, test_phase)
 
+        generating = {tid for (tid, _), p in in_flight.items() if p == TestPhase.GENERATING}
+        evaluating = {tid for (tid, _), p in in_flight.items() if p == TestPhase.EVALUATING}
         try:
             from rhesis.backend.events import emit
             from rhesis.backend.events.correlation import resolve_ids
@@ -89,10 +86,10 @@ def _make_on_test_phase(self, test_run, org_id, user_id, project_id, total_tests
                     entity_type="test_run",
                     entity_id=test_run.id,
                     source="execute_test_run",
-                    completed=len(completed_ids),
+                    completed=len(completed),
                     total=total_tests,
-                    generating_test_ids=[UUID(tid) for tid in generating_ids],
-                    evaluating_test_ids=[UUID(tid) for tid in evaluating_ids],
+                    generating_test_ids=[UUID(tid) for tid in generating],
+                    evaluating_test_ids=[UUID(tid) for tid in evaluating - generating],
                 )
             )
         except Exception:

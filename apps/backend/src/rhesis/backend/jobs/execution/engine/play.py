@@ -47,11 +47,11 @@ class Play:
         return (self.test_id, self.repeat_index)
 
 
-def report_phase(on_test_phase: Any, test_id: str, phase: TestPhase) -> None:
-    """Tell the live grid a test moved on; never what stops the play."""
+def report_phase(on_test_phase: Any, play: "Play", phase: TestPhase) -> None:
+    """Tell the live grid a play moved on; never what stops the play."""
     if on_test_phase:
         try:
-            on_test_phase(test_id, phase)
+            on_test_phase(play, phase)
         except Exception:
             logger.debug(f"on_test_phase({phase}) failed", exc_info=True)
 
@@ -355,7 +355,7 @@ async def run_play(
             ctx, play, data["test"], penelope_agent, evaluator, on_emit, on_test_phase
         )
     finally:
-        report_phase(on_test_phase, play.test_id, TestPhase.DONE)
+        report_phase(on_test_phase, play, TestPhase.DONE)
 
 
 async def _play(
@@ -367,7 +367,7 @@ async def _play(
     on_emit: Any,
     on_test_phase: Any,
 ) -> Dict[str, Any]:
-    report_phase(on_test_phase, play.test_id, TestPhase.GENERATING)
+    report_phase(on_test_phase, play, TestPhase.GENERATING)
     started = time.monotonic()
     limit = asyncio.timeout(ctx.per_test_timeout)
     try:
@@ -378,7 +378,7 @@ async def _play(
         logger.error(f"Test {play.test_id} failed: {e}", exc_info=True)
         return failure_result(play, e, (time.monotonic() - started) * 1000)
 
-    report_phase(on_test_phase, play.test_id, TestPhase.EVALUATING)
+    report_phase(on_test_phase, play, TestPhase.EVALUATING)
     output = run.conversation.output
     endpoint_failure = summarize_endpoint_failure(output)
     if endpoint_failure and on_emit:
