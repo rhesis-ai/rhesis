@@ -22,10 +22,11 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A test with nothing to send (no turns, no simulation and no metadata) is left out of runs. Before, it ended with an Error result on every run.
 - A simulated test without a goal now ends with an Error result, "a simulation needs a goal". Before, it was skipped without a message. Add a goal, or turn the simulation off.
 - A re-score is a new run, and the run it judged keeps its results.
+- A test result's `test_output` has one shape for every test: its turns, why it stopped and its error. Scripts that read `conversation_summary`, `goal_evaluation` or the endpoint's raw response from it need to read `turns` instead.
 
 ### Upgrading a self-hosted deployment
 
-1. Back up the database before upgrading. The upgrade rewrites every test into the new shape and drops the old fields. A downgrade brings the old tables and columns back empty, so test text, prompts, categories and test types are lost unless you restore the backup.
+1. Back up the database before upgrading. The upgrade rewrites every test and every test result's output into the new shape and drops the old fields. A downgrade brings the old tables and columns back empty, so test text, prompts, categories and test types are lost unless you restore the backup.
 2. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
 3. Upgrade the Rhesis SDK in apps connected through its connector to 0.25.0 or later (`pip install -U rhesis-sdk`), then restart them, right before or right after upgrading the platform. The platform refuses an older connector when it registers, and an older SDK doesn't retry after that, so its endpoints run no tests until the app is updated and restarted. The update also links their conversations to the right endpoint.
 4. Let queued and running test runs finish before upgrading. The worker task that runs them is renamed, so a run queued by the previous release is not picked up.
