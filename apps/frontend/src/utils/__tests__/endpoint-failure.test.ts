@@ -90,17 +90,6 @@ describe('endpointFailureOfResponse', () => {
     expect(failure?.statusCode).toBe(429);
   });
 
-  it('falls back to response_body from older invokers', () => {
-    const failure = endpointFailureOfResponse({
-      error: 'ws rejected',
-      error_type: 'websocket_connection_error',
-      status_code: 403,
-      response_body: '{"detail":"forbidden"}',
-    });
-
-    expect(failure?.responseBody).toBe('{"detail":"forbidden"}');
-  });
-
   it.each(['sdk_function_error', 'sdk_timeout', 'network_error'])(
     'detects %s, which carries no status',
     errorType => {

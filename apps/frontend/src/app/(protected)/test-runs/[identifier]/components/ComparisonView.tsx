@@ -59,7 +59,7 @@ import {
   resultAnswer,
   resultAsk,
 } from '@/utils/result-summary';
-import { turnsOfResult } from '@/utils/conversation-from-spans';
+import { turnsOfResult } from '@/utils/test-output';
 import { annotationsByTurn } from '@/components/annotations/annotation-summary';
 import RunUsageLines from './RunUsageLines';
 import ComparisonVerdict from './ComparisonVerdict';

@@ -18,13 +18,15 @@ import {
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import {
   conversationToMessages,
-  mergeSpanFilesIntoConversation,
   reconstructConversationFromSpans,
-  turnsOfResult,
   traceMetricsFromSpans,
   turnChecksFromSpans,
   turnToMessages,
 } from '@/utils/conversation-from-spans';
+import {
+  mergeSpanFilesIntoConversation,
+  turnsOfResult,
+} from '@/utils/test-output';
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { useNotifications } from '@/components/common/NotificationContext';
@@ -195,15 +197,16 @@ export default function ConversationTraceView({
   ) : null;
 
   // A test result's stored turns when it has them, else the trace's own.
-  const conversationSummary = testResult ? turnsOfResult(testResult) : [];
-  const turns = mergeSpanFilesIntoConversation(
+  const conversationSummary = testResult
+    ? turnsOfResult(testResult, spanFiles)
+    : [];
+  const turns =
     conversationSummary.length > 0
       ? conversationSummary
-      : rootSpans
-        ? reconstructConversationFromSpans(rootSpans)
-        : [],
-    spanFiles
-  );
+      : mergeSpanFilesIntoConversation(
+          reconstructConversationFromSpans(rootSpans ?? []),
+          spanFiles
+        );
 
   const handleResponseClick = (turnNumber: number) => {
     if (onTurnClick) {

@@ -22,6 +22,7 @@ import RateReviewIcon from '@mui/icons-material/RateReview';
 import {
   ERROR_KIND,
   type MetricResult,
+  type RunError,
   type TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
@@ -29,7 +30,10 @@ import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
 import CarriedReviewIndicator from '@/components/annotations/CarriedReviewIndicator';
 import { STATUS_LABEL } from '@/constants/outcomes';
-import { endpointFailureOf } from '@/utils/endpoint-failure';
+import {
+  endpointFailureOf,
+  type EndpointFailureSummary,
+} from '@/utils/endpoint-failure';
 import {
   getEffectiveTestResultStatus,
   hasConflictingAnnotation,
@@ -59,7 +63,7 @@ import {
   resultExpectedResponse,
   resultGoal,
 } from '@/utils/result-summary';
-import { isSingleReply, sentTurnCount } from '@/utils/conversation-from-spans';
+import { isSingleReply, sentTurnCount } from '@/utils/test-output';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -334,6 +338,61 @@ function CheckGroupCard({
   );
 }
 
+/** Why an Error result has no score, or null when its checks should show. */
+function notScoredText(
+  runError: RunError | null | undefined,
+  endpointFailure: EndpointFailureSummary | null,
+  groups: ResultCheckGroup[]
+): { title: string; body: string; detail?: string } | null {
+  // Penelope stopped before the conversation finished, so the backend left it unscored.
+  if (runError?.kind === ERROR_KIND.SIMULATION) {
+    return {
+      title: 'Not scored: the conversation was stopped before it finished',
+      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Conversation tab for the turns that did run.',
+      detail: runError.message,
+    };
+  }
+  // A "0 of 0 checks passed" line would read as a real score, not the absence of one.
+  if (groups.length > 0) return null;
+  if (endpointFailure) {
+    return {
+      title:
+        endpointFailure.statusCode !== undefined
+          ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
+          : 'Not scored: target endpoint did not return a response',
+      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Conversation tab for what the endpoint returned.',
+    };
+  }
+  // Not run, or the run or its judging failed.
+  return runError ? { title: 'Not scored', body: runError.message } : null;
+}
+
+function NotScored({
+  title,
+  body,
+  detail,
+}: {
+  title: string;
+  body: string;
+  detail?: string;
+}) {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Alert severity="warning" icon={<ErrorOutlineIcon />}>
+        <AlertTitle>{title}</AlertTitle>
+        <Typography variant="body2" sx={detail ? { mb: 1 } : undefined}>
+          {body}
+        </Typography>
+        {detail && (
+          <Typography variant="body2" color="text.secondary">
+            {detail}
+          </Typography>
+        )}
+      </Alert>
+    </Box>
+  );
+}
+
 export default function TestDetailEvaluationTab({
   test,
   metricsSource,
@@ -393,58 +452,9 @@ export default function TestDetailEvaluationTab({
   const runError = test.test_output?.error;
   const endpointFailure = endpointFailureOf(test.test_output);
 
-  // Penelope stopped before the conversation finished, so the backend left it unscored.
-  if (runError?.kind === ERROR_KIND.SIMULATION && status === 'Error') {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
-          <AlertTitle>
-            Not scored: the conversation was stopped before it finished
-          </AlertTitle>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            Only part of the planned conversation took place, so no verdict was
-            recorded. See the Conversation tab for the turns that did run.
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {runError.message}
-          </Typography>
-        </Alert>
-      </Box>
-    );
-  }
-
-  // Nothing was evaluated because the endpoint never answered. A "0 of 0 checks passed"
-  // line would read as a real score rather than as an absence of one.
-  if (endpointFailure && status === 'Error' && groups.length === 0) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
-          <AlertTitle>
-            {endpointFailure.statusCode !== undefined
-              ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
-              : 'Not scored: target endpoint did not return a response'}
-          </AlertTitle>
-          <Typography variant="body2">
-            No metrics were evaluated, because there was no response to evaluate
-            them against. See the Conversation tab for what the endpoint
-            returned.
-          </Typography>
-        </Alert>
-      </Box>
-    );
-  }
-
-  // Not run, or the run or its judging failed: say why instead of an empty score.
-  if (runError && status === 'Error' && groups.length === 0) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
-          <AlertTitle>Not scored</AlertTitle>
-          <Typography variant="body2">{runError.message}</Typography>
-        </Alert>
-      </Box>
-    );
-  }
+  const notScored =
+    status === 'Error' && notScoredText(runError, endpointFailure, groups);
+  if (notScored) return <NotScored {...notScored} />;
 
   return (
     <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>

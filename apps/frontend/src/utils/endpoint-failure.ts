@@ -113,7 +113,6 @@ export function endpointFailureOfResponse(
     error_type: asString(response.error_type),
     status_code: asNumber(response.status_code),
     reason: asString(response.reason),
-    response_content:
-      asString(response.response_content) ?? asString(response.response_body),
+    response_content: asString(response.response_content),
   });
 }

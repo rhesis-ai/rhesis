@@ -20,11 +20,13 @@ import ConversationHistory from '@/components/common/ConversationHistory';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import {
   isTurnRoot,
-  mergeSpanFilesIntoConversation,
   reconstructConversationFromSpans,
-  turnsOfResult,
   type TurnTraceTarget,
 } from '@/utils/conversation-from-spans';
+import {
+  mergeSpanFilesIntoConversation,
+  turnsOfResult,
+} from '@/utils/test-output';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { loadConversationTurns } from '@/utils/conversation-traces';

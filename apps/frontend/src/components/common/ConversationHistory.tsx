@@ -53,7 +53,7 @@ import {
   type ResultCheckGroup,
   type TurnChecks,
 } from '@/utils/result-checks';
-import { sentTurnNumbers } from '@/utils/conversation-from-spans';
+import { isSentTurn, sentTurnNumbers } from '@/utils/test-output';
 
 // Superhero (female) emoji built from code points to avoid linter emoji detection.
 // U+1F9B8 (superhero) + U+200D (ZWJ) + U+2640 (female sign) + U+FE0F (variation selector)
@@ -554,7 +554,7 @@ export default function ConversationHistory({
               )}
 
               {/* Given history was never sent, so there is nothing to annotate */}
-              {onAnnotateTurn && turn.source !== TURN_SOURCE.GIVEN && (
+              {onAnnotateTurn && isSentTurn(turn) && (
                 <Tooltip title="Annotate this turn">
                   <IconButton
                     size="small"
@@ -730,28 +730,22 @@ export default function ConversationHistory({
                         mt: 0.5,
                       }}
                     >
-                      {turn.files.map(file => (
+                      {turn.files.map(({ id, filename, content_type }) => (
                         <Chip
-                          key={
-                            file.id ??
-                            `${file.filename}-${file.content_type ?? ''}`
-                          }
+                          key={id ?? `${filename}-${content_type ?? ''}`}
                           icon={
                             <AttachFileIcon
                               sx={{ fontSize: theme.spacing(2) }}
                             />
                           }
-                          label={file.filename}
+                          label={filename}
                           size="small"
                           variant="outlined"
-                          {...(file.id &&
+                          {...(id &&
                             isAuthenticated(status) && {
                               clickable: true,
                               onClick: () =>
-                                handleDownloadFile({
-                                  id: file.id as string,
-                                  filename: file.filename,
-                                }),
+                                handleDownloadFile({ id, filename }),
                             })}
                           sx={{
                             color: 'text.secondary',

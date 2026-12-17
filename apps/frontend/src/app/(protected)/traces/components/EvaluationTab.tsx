@@ -42,7 +42,8 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import { firstRootOf, sentTurnCount } from '@/utils/conversation-from-spans';
+import { firstRootOf } from '@/utils/conversation-from-spans';
+import { sentTurnCount } from '@/utils/test-output';
 import { FACET_LABELS } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { specOfResult } from '@/utils/api-client/test-spec-api';

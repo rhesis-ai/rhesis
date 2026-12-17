@@ -4,7 +4,7 @@ import {
   type MentionOption,
 } from '@/components/common/MentionTextInput';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { isSentTurn } from '@/utils/conversation-from-spans';
+import { sentTurnNumbers, turnsOfResult } from '@/utils/test-output';
 import type {
   SpanNode,
   TraceDetailResponse,
@@ -66,12 +66,7 @@ export function useTestResultAnnotationTargets(
 
   // Given history was never sent, so it can't be annotated.
   const turns = useMemo(
-    () =>
-      turnOptions(
-        (conversationTest?.test_output?.turns ?? [])
-          .filter(isSentTurn)
-          .map(turn => turn.index + 1)
-      ),
+    () => turnOptions(sentTurnNumbers(turnsOfResult(conversationTest ?? {}))),
     [conversationTest]
   );
 

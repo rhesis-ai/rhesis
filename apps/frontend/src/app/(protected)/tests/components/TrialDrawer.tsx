@@ -26,11 +26,7 @@ import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { isSingleExchange } from '@/utils/test-spec';
 import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
-import {
-  conversationTurnOf,
-  lastReply,
-  sentTurnCount,
-} from '@/utils/conversation-from-spans';
+import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 
@@ -220,7 +216,7 @@ export default function TrialDrawer({
       if (isConversation) {
         setTrialResponse({
           type: 'conversation',
-          conversation: (output?.turns ?? []).map(conversationTurnOf),
+          conversation: turnsOfResult(executeResponse),
           sentCount: sentTurnCount(output),
           execution_time: executeResponse.execution_time,
           status: executeResponse.status,

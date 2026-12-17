@@ -1,6 +1,6 @@
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { sentTurnCount } from '@/utils/conversation-from-spans';
+import { sentTurnCount } from '@/utils/test-output';
 
 export function formatDuration(ms: number): string {
   const mins = Math.floor(ms / 60000);

@@ -36,7 +36,7 @@ import {
   ChatMessage,
 } from './shared/types';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
-import { conversationTurnOf } from '@/utils/conversation-from-spans';
+import { turnsOfResult } from '@/utils/test-output';
 import ChipGroup from './shared/ChipGroup';
 import TestSampleCard from './shared/TestSampleCard';
 import ActionBar from '@/components/common/ActionBar';
@@ -343,9 +343,7 @@ export default function TestGenerationInterface({
               evaluate_metrics: false,
             });
 
-            const conversation = (executeResponse.test_output?.turns ?? []).map(
-              conversationTurnOf
-            );
+            const conversation = turnsOfResult(executeResponse);
 
             setLocalTestSamples(prev =>
               prev.map(s =>
@@ -532,9 +530,7 @@ export default function TestGenerationInterface({
             evaluate_metrics: false,
           });
 
-          const conversation = (executeResponse.test_output?.turns ?? []).map(
-            conversationTurnOf
-          );
+          const conversation = turnsOfResult(executeResponse);
 
           setLocalTestSamples(prev =>
             prev.map(s =>

@@ -6,7 +6,7 @@ import {
 } from '@/utils/api-client/interfaces/test-spec';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
 import { askOf, facetOf, isSingleExchange } from '@/utils/test-spec';
-import { isSingleReply, lastReply } from '@/utils/conversation-from-spans';
+import { isSingleReply, lastReply } from '@/utils/test-output';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 // Its output says it simulated even when the result stored no spec.
