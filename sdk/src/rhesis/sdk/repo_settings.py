@@ -1,8 +1,8 @@
-"""Per-repository Rhesis settings: `.rhesis/settings.json` and `.rhesis/settings.local.json`.
+"""Per-repository Rhesis settings in `.rhesis/settings.local.json`.
 
-The shared file is optional and may be committed. The local file holds this developer's choice
-(cloud or local, instance URL, project, session) and is kept out of git through
-`.git/info/exclude`. The CLI and `rhesis mcp` both read these files.
+The file holds this developer's choice (cloud or local, instance URL, project) and this
+checkout's id, and is kept out of git through `.git/info/exclude`. The CLI and `rhesis mcp`
+both read it.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from rhesis.environments import checkout_environment, is_checkout_id, new_checko
 from rhesis.sdk.config import DEFAULT_BASE_URL
 
 SETTINGS_DIR = ".rhesis"
-SHARED_FILE = "settings.json"
 LOCAL_FILE = "settings.local.json"
 
 CLOUD_API_URL = DEFAULT_BASE_URL
@@ -42,7 +41,6 @@ class SettingKey(str, Enum):
     INSTANCE = "instance"
     API_URL = "api_url"
     PROJECT_ID = "project_id"
-    PROJECT_NAME = "project_name"
     CHECKOUT_ID = "checkout_id"
 
 
@@ -54,7 +52,6 @@ class RepoSettings:
     instance: InstanceKind
     api_url: str
     project_id: str | None
-    project_name: str | None
     configured: bool
     repo_root: str
     checkout_id: str | None = None
@@ -79,7 +76,7 @@ def checkout_environment_here(start: Path | None = None) -> str | None:
     `rhesis connect` set up, else None. The id lives in `.rhesis/settings.local.json`, which
     is never committed, so a deployed copy of the repo never takes a local environment."""
     try:
-        _, local = read_files(find_repo_root(start))
+        local = read_local(find_repo_root(start))
     except SettingsError:
         return None
     checkout = local.get(SettingKey.CHECKOUT_ID.value)
@@ -112,9 +109,8 @@ def read_dotenv(cwd: Path | None = None) -> dict[str, str]:
     return {k: v for k, v in dotenv_values(path).items() if v}
 
 
-def read_files(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    folder = root / SETTINGS_DIR
-    return _read_json(folder / SHARED_FILE), _read_json(folder / LOCAL_FILE)
+def read_local(root: Path) -> dict[str, Any]:
+    return _read_json(root / SETTINGS_DIR / LOCAL_FILE)
 
 
 def _parse_instance(value: Any) -> InstanceKind | None:
@@ -125,7 +121,7 @@ def _parse_instance(value: Any) -> InstanceKind | None:
 
 
 def _api_url(cwd: Path, local: Mapping[str, Any], env: Mapping[str, str] | None) -> str | None:
-    """The instance to talk to. The shared (committed) file never names it.
+    """The instance to talk to.
 
     A URL from a file is not enough to send credentials there: `credentials.resolve_auth`
     only sends them to the cloud, to a URL from the process environment, or to one the
@@ -140,19 +136,13 @@ def _api_url(cwd: Path, local: Mapping[str, Any], env: Mapping[str, str] | None)
 
 
 def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> RepoSettings:
-    """Each key: environment, then the local file, then the shared file, then the default.
-
-    The instance URL is the exception; see `_api_url`.
-    """
+    """Each key: environment, then the local file, then the default. The instance URL is read
+    as `_api_url` says."""
     cwd = cwd or Path.cwd()
     root = find_repo_root(cwd)
-    shared, local = read_files(root)
+    local = read_local(root)
     process = os.environ if env is None else env
-
-    def pick(key: SettingKey) -> Any:
-        return local.get(key.value) or shared.get(key.value)
-
-    file_instance = _parse_instance(pick(SettingKey.INSTANCE))
+    file_instance = _parse_instance(local.get(SettingKey.INSTANCE.value))
     instance = file_instance or InstanceKind.CLOUD
     api_url = _api_url(cwd, local, env) or DEFAULT_API_URLS[instance]
     return RepoSettings(
@@ -161,12 +151,10 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
         project_id=(
             process.get(ENV_PROJECT_ID)
             or read_dotenv(cwd).get(ENV_PROJECT_ID)
-            or pick(SettingKey.PROJECT_ID)
+            or local.get(SettingKey.PROJECT_ID.value)
         ),
-        project_name=pick(SettingKey.PROJECT_NAME),
         configured=file_instance is not None,
         repo_root=str(root),
-        # Only the local file: an id in the shared file would be the same in every clone.
         checkout_id=local.get(SettingKey.CHECKOUT_ID.value),
     )
 
@@ -179,7 +167,7 @@ def ensure_checkout_id(root: Path) -> str:
     so two checkouts of one agent never answer each other's runs."""
     # `rhesis mcp` handles calls on threads; two first calls must not make two ids.
     with _CHECKOUT_LOCK:
-        _shared, local = read_files(root)
+        local = read_local(root)
         existing = local.get(SettingKey.CHECKOUT_ID.value)
         if is_checkout_id(existing):
             return existing

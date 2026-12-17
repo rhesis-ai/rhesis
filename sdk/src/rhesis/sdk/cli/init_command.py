@@ -17,7 +17,7 @@ from rhesis.sdk.repo_settings import (
     SettingKey,
     find_repo_root,
     normalize_url,
-    read_files,
+    read_local,
     resolve,
     update_local,
 )
@@ -33,17 +33,15 @@ def cmd_init(args: argparse.Namespace) -> None:
         return
 
     root = find_repo_root()
-    _, local = read_files(root)
+    local = read_local(root)
     values: dict[Any, Any] = {}
     if instance is not None:
         api_url = normalize_url(args.url or DEFAULT_API_URLS[instance])
         if local.get(SettingKey.API_URL.value) not in (None, api_url):
             # A project from another instance means nothing on this one.
-            values.update({SettingKey.PROJECT_ID: None, SettingKey.PROJECT_NAME: None})
+            values[SettingKey.PROJECT_ID] = None
         values.update({SettingKey.INSTANCE: instance, SettingKey.API_URL: api_url})
     if args.project is not None:
-        if local.get(SettingKey.PROJECT_ID.value) != args.project:
-            values[SettingKey.PROJECT_NAME] = None
         values[SettingKey.PROJECT_ID] = args.project
     path = update_local(root, values)
     if instance is not None:

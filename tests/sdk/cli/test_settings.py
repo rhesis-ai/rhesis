@@ -61,19 +61,15 @@ def test_init_skips_exclude_when_already_ignored(repo):
 
 def test_resolution_order(repo, monkeypatch):
     (repo / ".rhesis").mkdir()
-    (repo / ".rhesis" / "settings.json").write_text(
-        json.dumps({"instance": "local", "api_url": "http://shared:8080", "project_id": "p-shared"})
-    )
-    settings = resolve()
-    assert settings.instance == InstanceKind.LOCAL
-    # The shared file never names where credentials go.
-    assert settings.api_url == LOCAL_API_URL
-    assert settings.project_id == "p-shared"
-    assert settings.configured is True
+    # A committed settings.json is not read.
+    (repo / ".rhesis" / "settings.json").write_text(json.dumps({"instance": "local"}))
+    assert resolve().configured is False
 
     (repo / ".rhesis" / "settings.local.json").write_text(
-        json.dumps({"project_id": "p-local", "api_url": "http://local:8080"})
+        json.dumps({"instance": "local", "project_id": "p-local", "api_url": "http://local:8080"})
     )
+    settings = resolve()
+    assert settings.instance == InstanceKind.LOCAL and settings.configured is True
     assert resolve().project_id == "p-local"
     assert resolve().api_url == "http://local:8080"
 
@@ -114,7 +110,7 @@ def test_a_repo_named_instance_gets_no_credentials(
 def test_a_local_instance_on_this_machine_needs_no_confirmation(repo):
     # Credentials sent to loopback never leave the machine.
     (repo / ".rhesis").mkdir()
-    (repo / ".rhesis" / "settings.json").write_text(json.dumps({"instance": "local"}))
+    (repo / ".rhesis" / "settings.local.json").write_text(json.dumps({"instance": "local"}))
     store_session(LOCAL_API_URL)
     assert resolve().api_url == LOCAL_API_URL
     assert credentials.resolve_auth(LOCAL_API_URL).token == "at-1"
