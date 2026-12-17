@@ -141,6 +141,13 @@ class ToolResult(BaseModel):
             "failure and should not be reported as one."
         ),
     )
+    reason: Optional[str] = Field(
+        default=None,
+        description=(
+            "A ToolOutcome naming why the call did not succeed, set where that "
+            "was decided rather than read back off the error text."
+        ),
+    )
     duration_ms: Optional[int] = Field(
         default=None,
         description="Wall-clock execution time in milliseconds.",
