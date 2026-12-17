@@ -61,7 +61,9 @@ the last release (the release tool's last `v*` tag) from its GHCR backend and wo
 seeds it through its own API with `seed/previous.py`, in the test shape that release takes. Then it
 runs this checkout's migrations and stops if one fails (output in `out/logs/upgrade-migrate.log`).
 It starts this checkout's backend and worker itself and checks that the release's tests (what each
-asks and expects), run verdicts, file, annotation and report read back whole. If they don't, the
+asks and expects), run verdicts, file, annotation and report read back whole, and that every
+result's output has its turns and stop reason. A tier other than core also runs a conversation set
+on the release and annotates its first turn, then checks its turns, status and turn annotation. If they don't, the
 scenarios still run and the run fails at the end. `seed.py` adds the rest of the seed, then the
 tier runs. Stop your own backend and worker first and leave the frontend running. It needs Docker
 Desktop, because the release's containers reach the helpers on `host.docker.internal` and on Linux
