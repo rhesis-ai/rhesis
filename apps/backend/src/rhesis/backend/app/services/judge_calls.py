@@ -1,7 +1,8 @@
 """How many judge calls a run of a test set makes, counted before it starts.
 
 Each metric that applies to a test costs its class's ``MODEL_CALLS_PER_UNIT`` per unit it
-judges: one for a response or a whole conversation, one per turn for a turn metric. A
+judges: one per turn for a metric whose target is a turn, else one (a metric with no target
+judges a conversation's last turn). A
 simulated conversation's length isn't known before it runs, so it counts its turn limit.
 Penelope also judges the goal on each simulated turn to decide when to stop.
 """
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
 from rhesis.backend.app.services.metric_scope import MetricScope, MetricScopes, scope_kept
-from rhesis.backend.metrics.applicability import metric_class, metric_target, needs_model
+from rhesis.backend.metrics.applicability import metric_class, needs_model, own_target
 from rhesis.sdk.metrics.targets import TargetKind
 
 
@@ -47,7 +48,7 @@ def _calls(metric: Any, test: Any) -> int:
     if not needs_model(metric):
         return 0
     per_unit = getattr(metric_class(metric), "MODEL_CALLS_PER_UNIT", None) or 1
-    units = _turns(test) if metric_target(metric) == TargetKind.TURN else 1
+    units = _turns(test) if own_target(metric) == TargetKind.TURN else 1
     return per_unit * units
 
 

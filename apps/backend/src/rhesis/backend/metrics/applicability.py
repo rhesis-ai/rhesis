@@ -98,14 +98,20 @@ def _stored_target(metric: Any) -> Any:
     return getattr(metric, "target", None)
 
 
-def metric_target(metric: Any) -> Optional[str]:
-    """What the metric judges (``"turn"``, ``"conversation"``, ...): its own target, else its
-    class's default; None when neither is known."""
+def own_target(metric: Any) -> Optional[str]:
+    """What the metric's own target judges (``"turn"``, ...); None when it sets none."""
     target = _stored_target(metric)
     if isinstance(target, dict):
         target = target.get("on")
     target = getattr(target, "value", target)
-    if isinstance(target, str) and target:
+    return target if isinstance(target, str) and target else None
+
+
+def metric_target(metric: Any) -> Optional[str]:
+    """What the metric judges (``"turn"``, ``"conversation"``, ...): its own target, else its
+    class's default; None when neither is known."""
+    target = own_target(metric)
+    if target:
         return target
     cls = _builtin_class(metric)
     if cls is None:
