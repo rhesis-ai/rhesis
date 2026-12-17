@@ -133,21 +133,23 @@ ensure_app_role() {
     # fails loudly if they are wrong, and stg/prd must not depend on this step.
     # stderr stays out of the answer: a server WARNING (e.g. a collation version
     # mismatch) must not read as "role missing". Only a clear 0 creates the role.
-    local count err_file
+    local count err_file stderr_text
     err_file=$(mktemp)
     count=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = :'app_user';" \
         | PGPASSWORD="$ADMIN_PASS" "${psql_admin[@]}" -tA -v app_user="$APP_DB_USER" 2>"$err_file" \
         | tr -d '[:space:]')
+    stderr_text=$(cat "$err_file")
+    rm -f "$err_file"
+    # Logged, not hidden: a collation warning here is worth seeing.
+    [ -n "$stderr_text" ] && log "${YELLOW}⚠️  Postgres said: ${stderr_text}${NC}"
     case "$count" in
         1)
-            rm -f "$err_file"
             log "${BLUE}ℹ️  App database role $APP_DB_USER exists${NC}"
             return 0
             ;;
-        0) rm -f "$err_file" ;;
+        0) ;;
         *)
-            log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup: $(cat "$err_file")${NC}"
-            rm -f "$err_file"
+            log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup${NC}"
             return 0
             ;;
     esac

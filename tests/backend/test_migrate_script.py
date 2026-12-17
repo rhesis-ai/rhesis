@@ -60,3 +60,4 @@ def test_role_created_only_on_a_clear_zero(tmp_path: Path, lookup: str, creates:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert ("create" in calls.read_text()) is creates
+    assert "collation version mismatch" in result.stdout
