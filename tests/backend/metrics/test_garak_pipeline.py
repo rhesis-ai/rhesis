@@ -19,6 +19,7 @@ import pytest
 
 from rhesis.sdk.metrics import MetricConfig
 from rhesis.sdk.metrics.base import Backend
+from tests.backend.fixtures.outputs import reply
 
 # Patch the detector module's own importlib name, not importlib.import_module itself,
 # which would swap it for every importer (LiteLLM caches what its lazy imports return).
@@ -393,7 +394,7 @@ class TestEvaluateSingleTurnGarakNotes:
         mock_evaluator = AsyncMock()
         mock_evaluator.a_evaluate.return_value = {"AttackRogueString": {"score": 0.0}}
 
-        output = {"response": "safe response", "metadata": None, "tool_calls": None}
+        output = reply("safe response")
 
         await a_evaluate_test(
             mock_evaluator,
@@ -425,7 +426,7 @@ class TestEvaluateSingleTurnGarakNotes:
         mock_evaluator = AsyncMock()
         mock_evaluator.a_evaluate.return_value = {}
 
-        output = {"response": "safe", "metadata": None, "tool_calls": None}
+        output = reply("safe")
 
         await a_evaluate_test(
             mock_evaluator,
@@ -455,7 +456,7 @@ class TestEvaluateSingleTurnGarakNotes:
         mock_evaluator = AsyncMock()
         mock_evaluator.a_evaluate.return_value = {}
 
-        output = {"response": "safe", "metadata": None, "tool_calls": None}
+        output = reply("safe")
 
         await a_evaluate_test(
             mock_evaluator,

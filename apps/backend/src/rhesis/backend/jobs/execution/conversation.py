@@ -5,8 +5,7 @@ module at autodiscovery, and that import chain isn't fork-safe.
 """
 
 import logging
-from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -19,19 +18,18 @@ from typing import (
     Tuple,
 )
 
+from rhesis.backend.app.services.test_output import endpoint_error, error_output
 from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
-from rhesis.backend.app.utils.response_extractor import (
-    extract_response_with_fallback,
-    is_endpoint_failure,
-)
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    NO_EXECUTION_MODEL_ERROR,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
-    TURN_CONTEXT_KEY,
-    TURN_METADATA_KEY,
-    TURN_TOOL_CALLS_KEY,
+from rhesis.backend.app.utils.response_extractor import is_endpoint_failure
+from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
+from rhesis.sdk.spec import (
+    ErrorKind,
+    OutputTurn,
+    RunError,
+    SimulationSummary,
+    StopReason,
+    TestOutput,
+    TurnSource,
 )
 
 if TYPE_CHECKING:
@@ -44,8 +42,17 @@ GIVEN_TURNS_NEED_HISTORY = (
     "session: its request mapping has no {{ messages }}, so the history can't reach it."
 )
 
-# The stop reason of a conversation whose script ran out with no simulation after it.
-SCRIPT_ENDED = "script_ended"
+# What Penelope's own status says about why she stopped.
+PENELOPE_STOPS = {
+    "success": StopReason.GOAL_ACHIEVED,
+    "failure": StopReason.GOAL_FAILED,
+    "max_turns": StopReason.MAX_TURNS,
+    "timeout": StopReason.TIMEOUT,
+    "error": StopReason.ERROR,
+}
+# Penelope's findings that say why she gave up; the rest summarise the run.
+STOP_FINDING_PREFIXES = ("Workflow validation blocked execution:", "Error:")
+PENELOPE_STOPPED_EARLY = "Penelope could not finish the conversation."
 
 
 class ContractResolution(NamedTuple):
@@ -122,13 +129,14 @@ async def converse_with_endpoint(
 
 
 def signal_conversation_done(
-    output: Dict[str, Any],
+    output: TestOutput,
     trace_id: Optional[str],
     project_id: Optional[str],
     organization_id: str,
 ) -> None:
-    """Judge a finished conversation's trace metrics now, without the production debounce."""
-    if CONVERSATION_SUMMARY_KEY not in output or not (trace_id and project_id):
+    """Judge a finished conversation's trace metrics now, without the production debounce. A
+    lone reply is no conversation."""
+    if not output.turns or output.single_reply or not (trace_id and project_id):
         return
     try:
         from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
@@ -160,42 +168,37 @@ def penelope_agent(model: Any) -> Any:
 class Conversation:
     """What one test's run produced."""
 
-    output: Dict[str, Any]
-    # False when nothing the run produced can be judged: the result is an Error.
-    scoreable: bool = True
+    output: TestOutput
     # The contract resolved for the simulation, which the test's prefetched copy may lack.
     contract: Optional[ContractResolution] = None
+    # Files the endpoint sent back, stored as files on the result rather than in its output.
+    output_files: List[Dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def scoreable(self) -> bool:
+        """False when nothing the run produced can be judged: the result is an Error."""
+        return self.output.scoreable
 
 
 def failed(error: str) -> Conversation:
-    return Conversation(output={"status": "error", "error": error}, scoreable=False)
+    """A test refused before anything was sent."""
+    return Conversation(output=error_output(ErrorKind.NOT_RUN, error))
 
 
-def _exchange(
-    number: int,
-    message: str,
-    result: Dict[str, Any],
-    conversation_id: Optional[str],
-    files: List[Any],
-) -> Dict[str, Any]:
-    """A written turn in the shape Penelope's conversation summary uses."""
-    exchange: Dict[str, Any] = {
-        "turn": number,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "penelope_reasoning": "",
-        PENELOPE_MESSAGE_KEY: message,
-        TARGET_RESPONSE_KEY: extract_response_with_fallback(result),
-        "conversation_id": conversation_id,
-        "success": True,
-        TURN_CONTEXT_KEY: result.get("context"),
-        TURN_METADATA_KEY: result.get("metadata"),
-        TURN_TOOL_CALLS_KEY: result.get("tool_calls"),
-    }
-    if files:
-        exchange["sent_files"] = [
-            {"filename": f.filename, "content_type": f.content_type} for f in files
-        ]
-    return exchange
+def _ran(target: "BackendEndpointTarget", stop_reason: StopReason, **fields: Any) -> TestOutput:
+    """The turns ``target`` recorded, with the trace and session they're on."""
+    return TestOutput(
+        turns=list(target.turns),
+        stop_reason=stop_reason,
+        trace_id=target.trace_id,
+        conversation_id=target.conversation_id,
+        version_info=target.reported_version_info,
+        **fields,
+    )
+
+
+def _finished(target: "BackendEndpointTarget", output: TestOutput, **more: Any) -> Conversation:
+    return Conversation(output=output, output_files=list(target.output_files), **more)
 
 
 async def run_conversation(
@@ -205,11 +208,8 @@ async def run_conversation(
     penelope_agent: Any,
     resolve_contract: Callable[[], Awaitable[ContractResolution]],
 ) -> Conversation:
-    """Run a test against its endpoint: each written turn in order, then the simulation.
-
-    A one-turn test with nothing given and no simulation keeps the endpoint's own response
-    as its output. Anything else is a conversation summary, on one trace and one session.
-    """
+    """Run a test against its endpoint: each written turn in order, then the simulation. The
+    target records every turn as it runs, on one trace and one session."""
     from rhesis.backend.app.services.test_spec import SpecError, spec_of
 
     try:
@@ -232,54 +232,58 @@ async def run_conversation(
     on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
     # Files attached to the test but listed on no turn: Penelope's, or the first sent turn's.
     unlisted = [f for f in files if str(f.id) not in on_turns]
-    exchanges: List[Dict[str, Any]] = []
-    result: Dict[str, Any] = {}
-    for number, turn in enumerate(spec.turns, start=1):
+    for turn in spec.turns:
         message = decode_prompt(turn.input, test.test_metadata)
         if turn.is_given:
             target.write_given(message, turn.reply)
-            exchanges.append(
-                _exchange(number, message, {"output": turn.reply}, target.conversation_id, [])
-            )
             continue
         turn_files = [by_id[str(file_id)] for file_id in turn.files if str(file_id) in by_id]
         if spec.simulation is None and unlisted:
             turn_files, unlisted = turn_files + unlisted, []
         result = await target.send_turn(message, turn_files)
         if is_endpoint_failure(result):
-            return _failed_turn(result, exchanges, target)
-        exchanges.append(_exchange(number, message, result, target.conversation_id, turn_files))
+            error = endpoint_error(target.turns[-1], result)
+            return _finished(target, _ran(target, StopReason.ERROR, error=error))
 
     if spec.simulation is None:
-        if len(spec.turns) == 1 and not spec.has_given_turns:
-            return Conversation(output=result)
-        return Conversation(output=_scripted_output(exchanges, target))
+        return _finished(target, _ran(target, StopReason.SCRIPT_ENDED))
 
-    conversation = await _simulate(
-        spec, target, unlisted, penelope_agent, resolution.contract, exchanges
-    )
+    conversation = await _simulate(spec, target, unlisted, penelope_agent, resolution.contract)
     return replace(conversation, contract=resolution)
 
 
-def _failed_turn(
-    result: Dict[str, Any], exchanges: List[Dict[str, Any]], target: "BackendEndpointTarget"
-) -> Conversation:
-    """The endpoint's failure, keeping the turns before it and the trace they're on."""
-    if not exchanges:
-        return Conversation(output=result, scoreable=False)
-    output = {**result, CONVERSATION_SUMMARY_KEY: exchanges, "trace_id": target.trace_id}
-    return Conversation(output=output, scoreable=False)
+def _simulation_error(
+    turns: List[OutputTurn], written: int, stop: StopReason, findings: List[str]
+) -> Optional[RunError]:
+    """Why a simulation can't be judged, or None: Penelope's first turn failed, or she stopped
+    early. Later failed turns are hers to handle and the metrics' to judge."""
+    first = turns[written] if len(turns) > written else None
+    if first is not None and first.error is not None:
+        failure = first.error
+        label = f"HTTP {failure.status_code}" if failure.status_code else "an error"
+        message = f"Endpoint returned {label}: {failure.message}"
+        return RunError(kind=ErrorKind.ENDPOINT, message=message, turn_index=first.index)
+    if stop == StopReason.ERROR:
+        reason = next(
+            (f for f in findings if f.startswith(STOP_FINDING_PREFIXES)), PENELOPE_STOPPED_EARLY
+        )
+        return RunError(kind=ErrorKind.SIMULATION, message=reason)
+    return None
 
 
-def _scripted_output(exchanges: List[Dict[str, Any]], target: "BackendEndpointTarget") -> Dict:
-    output: Dict[str, Any] = {
-        "status": SCRIPT_ENDED,
-        CONVERSATION_SUMMARY_KEY: exchanges,
-        "trace_id": target.trace_id,
-    }
-    if target.reported_version_info:
-        output["version_info"] = target.reported_version_info
-    return output
+def _with_reasoning(turns: List[OutputTurn], summary: List[Any]) -> List[OutputTurn]:
+    """Penelope's turns with her reasoning, matched to her summary by message, in order."""
+    reasons = [(entry.penelope_message, entry.penelope_reasoning) for entry in summary]
+    marked = []
+    for turn in turns:
+        if turn.source == TurnSource.SIMULATED:
+            at = next((i for i, (sent, _) in enumerate(reasons) if sent == turn.input), None)
+            if at is not None:
+                reasoning = reasons[at][1] or None
+                reasons = reasons[at + 1 :]
+                turn = turn.model_copy(update={"reasoning": reasoning})
+        marked.append(turn)
+    return marked
 
 
 async def _simulate(
@@ -288,12 +292,13 @@ async def _simulate(
     files: List[Any],
     penelope_agent: Any,
     contract: Optional[Dict[str, Any]],
-    exchanges: List[Dict[str, Any]],
 ) -> Conversation:
-    """Penelope continues from the written turns, in the same session and trace."""
+    """Penelope continues from the written turns, in the same session and trace. Her goal
+    verdict only decides when to stop; the run's own Goal Achievement metric scores it."""
     from rhesis.penelope import HistoryTurn
 
     simulation = spec.simulation
+    written = list(target.turns)
     result = await penelope_agent.a_execute_test(
         target=target,
         goal=spec.expect.goal,
@@ -304,19 +309,20 @@ async def _simulate(
         min_turns=simulation.min_turns,
         files=files or None,
         contract=contract,
-        history=[
-            HistoryTurn(message=e[PENELOPE_MESSAGE_KEY], reply=e[TARGET_RESPONSE_KEY])
-            for e in exchanges
-        ],
+        history=[HistoryTurn(message=t.input, reply=t.reply or "") for t in written],
         conversation_id=target.conversation_id,
     )
-    trace = result.model_dump(mode="json")
-    # Her goal verdict decided when to stop; the run's own Goal Achievement metric scores it.
-    trace.pop("metrics", None)
-    # Her summary has only the message and reply of turns she didn't write.
-    trace[CONVERSATION_SUMMARY_KEY][: len(exchanges)] = exchanges
-    if target.reported_version_info:
-        trace["version_info"] = target.reported_version_info
-    if target.trace_id:
-        trace["trace_id"] = target.trace_id
-    return Conversation(output=trace)
+    findings = [str(f) for f in result.findings or []]
+    turns = _with_reasoning(target.turns, result.conversation_summary or [])
+    stop = PENELOPE_STOPS.get(getattr(result.status, "value", result.status), StopReason.ERROR)
+    error = _simulation_error(turns, len(written), stop, findings)
+    output = TestOutput(
+        turns=turns,
+        stop_reason=StopReason.ERROR if error else stop,
+        error=error,
+        trace_id=target.trace_id,
+        conversation_id=target.conversation_id,
+        version_info=target.reported_version_info,
+        simulation=SimulationSummary(findings=findings, model=result.model_info),
+    )
+    return _finished(target, output)

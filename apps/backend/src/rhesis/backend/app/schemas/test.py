@@ -156,7 +156,8 @@ class TestExecuteResponse(BaseModel):
 
     test_id: str
     execution_time: float  # Milliseconds
-    test_output: Optional[Union[str, Dict[str, Any]]] = None  # Always returned
+    # What the run recorded (``rhesis.sdk.spec.TestOutput``).
+    test_output: Optional[Dict[str, Any]] = None
     test_metrics: Optional[Dict[str, Any]] = None  # Only if evaluate_metrics=True
     status: str  # "Pass", "Fail", "Error", or "Pending"
 

@@ -11,18 +11,14 @@ from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services import test_execution
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
 from rhesis.backend.app.services.test_spec import spec_columns
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    NO_EXECUTION_MODEL_ERROR,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
-)
+from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 from rhesis.backend.jobs.execution.conversation import (
     ContractResolution,
     Conversation,
     signal_conversation_done,
 )
-from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+from rhesis.sdk.spec import ErrorKind, Expect, RunError, Simulation, StopReason, TestSpec, Turn
+from tests.backend.fixtures.outputs import conversation, failed, reply
 
 _INTERPRETATION_SERVICE = "rhesis.backend.app.services.test_interpretation"
 # The real one would resolve a default model and make a live LLM call.
@@ -78,12 +74,8 @@ async def _converse(test, model=None, evaluation_model=None) -> Conversation:
     )
 
 
-def _penelope(summary=None, metrics=None):
-    result = MagicMock()
-    result.model_dump.return_value = {
-        CONVERSATION_SUMMARY_KEY: summary or [],
-        "metrics": metrics or {},
-    }
+def _penelope(status="success"):
+    result = SimpleNamespace(status=status, findings=[], conversation_summary=[], model_info=None)
     agent = MagicMock()
     agent.a_execute_test = AsyncMock(return_value=result)
     return MagicMock(return_value=agent), agent
@@ -95,7 +87,8 @@ class TestConverse:
         with _endpoint_answers({"output": "hello world"}) as service:
             conversation = await _converse(_one_turn())
 
-        assert conversation.output == {"output": "hello world"}
+        assert conversation.output.single_reply
+        assert conversation.output.last_reply == "hello world"
         assert conversation.scoreable is True
         assert service.invoke_endpoint.await_args.kwargs["input_data"]["input"] == "What is 2+2?"
 
@@ -124,14 +117,11 @@ class TestConverse:
 
         assert service.invoke_endpoint.await_count == 1
         # A transient failure comes back as the result: there are no recovery rounds here.
-        assert conversation.output["status_code"] == 503
+        assert conversation.output.endpoint_failure().status_code == 503
         assert conversation.scoreable is False
 
-    async def test_runs_penelope_and_drops_her_goal_verdict(self):
-        agent_class, agent = _penelope(
-            [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}],
-            {"goal_achieved": True},
-        )
+    async def test_runs_penelope_and_records_why_she_stopped(self):
+        agent_class, agent = _penelope("success")
         with (
             _endpoint_answers(),
             patch(_RESOLVE_CONTRACT, return_value=ContractResolution(None, True)),
@@ -140,7 +130,7 @@ class TestConverse:
             conversation = await _converse(_simulated(), model=MagicMock())
 
         assert conversation.scoreable is True
-        assert "metrics" not in conversation.output
+        assert conversation.output.stop_reason == StopReason.GOAL_ACHIEVED
         kwargs = agent.a_execute_test.await_args.kwargs
         assert (kwargs["goal"], kwargs["max_turns"], kwargs["history"]) == ("Greet the user", 3, [])
 
@@ -156,7 +146,7 @@ class TestConverse:
         agent_class.assert_not_called()
         resolve.assert_not_called()
         service.invoke_endpoint.assert_not_awaited()
-        assert conversation.output == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
+        assert conversation.output.error.message == NO_EXECUTION_MODEL_ERROR
         assert conversation.scoreable is False
 
     async def test_a_test_that_does_not_simulate_builds_no_penelope(self):
@@ -183,7 +173,7 @@ class TestConverse:
         assert conversation.scoreable is False
         # The run's own evaluation model interprets, and the result says why it couldn't.
         assert resolve.call_args.args[3] is evaluation_model
-        assert "too ambiguous" in conversation.output["error"]
+        assert "too ambiguous" in conversation.output.error.message
 
     async def test_string_model_is_stamped_before_penelope_receives_it(self):
         """Penelope's own string branch would build a model with no usage provenance."""
@@ -231,7 +221,7 @@ async def _judge(test, conversation, project_id=None):
 class TestJudge:
     async def test_judges_the_test_on_its_output(self):
         judged = {"accuracy": {"score": 0.9, "is_successful": True}}
-        output = {"output": "4", "context": "doc"}
+        output = reply({"output": "4", "context": "doc"})
         with _judging(judged) as evaluate:
             metrics = await _judge(_one_turn(), Conversation(output=output))
 
@@ -245,13 +235,15 @@ class TestJudge:
     async def test_the_resolved_contract_is_judged_against(self):
         resolved = ContractResolution({"required_criteria": ["Y"]}, True)
         with _judging() as evaluate:
-            await _judge(_simulated(), Conversation(output={}, contract=resolved))
+            await _judge(
+                _simulated(), Conversation(output=conversation([("Hi", "Hey")]), contract=resolved)
+            )
 
         assert evaluate.call_args.kwargs["resolved"] is resolved
 
     async def test_no_metrics_is_no_verdict(self):
         with _judging(metrics=()) as evaluate:
-            metrics = await _judge(_one_turn(), Conversation(output={"output": "4"}))
+            metrics = await _judge(_one_turn(), Conversation(output=reply("4")))
 
         evaluate.assert_not_called()
         assert metrics == {}
@@ -259,7 +251,7 @@ class TestJudge:
     async def test_a_judge_failure_is_no_verdict(self):
         with _judging() as evaluate:
             evaluate.side_effect = RuntimeError("judge down")
-            metrics = await _judge(_one_turn(), Conversation(output={"output": "4"}))
+            metrics = await _judge(_one_turn(), Conversation(output=reply("4")))
 
         assert metrics == {}
 
@@ -268,7 +260,7 @@ class TestConversationDoneSignal:
     """The engine and an in-place run tell the trace-metrics cache a conversation is done."""
 
     def test_a_conversation_signals_its_trace_complete(self):
-        output = {CONVERSATION_SUMMARY_KEY: [], "trace_id": "a" * 32}
+        output = conversation([("Hi", "Hey"), ("Bye", "Bye")], trace_id="a" * 32)
         with patch(_SIGNAL) as signal:
             signal_conversation_done(output, "a" * 32, "proj", "org-1")
 
@@ -276,12 +268,12 @@ class TestConversationDoneSignal:
 
     def test_a_lone_reply_signals_nothing(self):
         with patch(_SIGNAL) as signal:
-            signal_conversation_done({"output": "4"}, "a" * 32, "proj", "org-1")
+            signal_conversation_done(reply("4"), "a" * 32, "proj", "org-1")
 
         signal.assert_not_called()
 
     def test_a_signal_failure_does_not_propagate(self):
-        output = {CONVERSATION_SUMMARY_KEY: []}
+        output = conversation([("Hi", "Hey"), ("Bye", "Bye")])
         with patch(_SIGNAL, side_effect=RuntimeError("redis down")):
             signal_conversation_done(output, "a" * 32, "proj", "org-1")
 
@@ -307,21 +299,20 @@ class TestOnlyScoreableOutputsAreJudged:
         return result, judge
 
     async def test_an_unscoreable_output_skips_every_metric(self):
-        result, judge = await self._execute(
-            Conversation(output={"status": "error", "error": "no"}, scoreable=False)
-        )
+        result, judge = await self._execute(Conversation(output=failed("no")))
 
         judge.assert_not_called()
         assert result["test_metrics"] is None
 
     async def test_a_conversation_penelope_stopped_early_is_not_scored(self):
         """#3014: Penelope ended the run with status "error"; its partial transcript isn't."""
-        output = {"status": "error", CONVERSATION_SUMMARY_KEY: [{"turn": 1}]}
+        stopped = RunError(kind=ErrorKind.SIMULATION, message="Penelope stopped early.")
+        output = conversation([("Hi", "Hey")], StopReason.ERROR, error=stopped)
         _, judge = await self._execute(Conversation(output=output))
 
         judge.assert_not_called()
 
     async def test_a_scoreable_output_is_judged(self):
-        _, judge = await self._execute(Conversation(output={CONVERSATION_SUMMARY_KEY: []}))
+        _, judge = await self._execute(Conversation(output=conversation([("Hi", "Hey")])))
 
         judge.assert_awaited_once()

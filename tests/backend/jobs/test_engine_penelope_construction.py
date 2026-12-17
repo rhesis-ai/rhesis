@@ -123,7 +123,7 @@ async def test_a_simulated_test_without_penelope_reports_an_error():
         result = (await converse(ctx, Play("t1"), test)).conversation
 
     resolve_contract.assert_not_called()
-    assert result.output == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
+    assert result.output.error.message == NO_EXECUTION_MODEL_ERROR
     assert result.scoreable is False
 
 

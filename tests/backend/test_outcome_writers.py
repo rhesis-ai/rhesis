@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
+from rhesis.sdk.spec import ErrorKind, RunError, StopReason
 from tests.backend.fixtures.metric_results import store_test_metrics
+from tests.backend.fixtures.outputs import conversation, failed, reply
 
 _SAVEPOINT_WORDS = ("SAVEPOINT", "RELEASE")
 
@@ -72,7 +74,7 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
 class TestCreateTestResultRecordOutcome:
     """jobs/execution/executors/results.py -- the main production writer."""
 
-    def _create(self, setup, metrics_results, processed_result=None):
+    def _create(self, setup, metrics_results, output=None):
         from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 
         result_id = create_test_result_record(
@@ -83,7 +85,7 @@ class TestCreateTestResultRecordOutcome:
             organization_id=setup["org_id"],
             user_id=setup["user_id"],
             metrics_results=metrics_results,
-            processed_result=processed_result or {"output": "hi", "status_code": 200},
+            output=output or reply("hi"),
         )
         assert result_id is not None
         setup["db"].commit()
@@ -120,7 +122,7 @@ class TestCreateTestResultRecordOutcome:
                 organization_id=setup["org_id"],
                 user_id=setup["user_id"],
                 metrics_results={"Accuracy": {"is_successful": True}},
-                processed_result={"output": "hi", "status_code": 200},
+                output=reply("hi"),
             )
         finally:
             event.remove(engine, "before_cursor_execute", record)
@@ -189,7 +191,7 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(
             outcome_writer_setup,
             {},
-            processed_result={"error": "boom", "error_type": "sdk_timeout"},
+            output=reply({"error": "boom", "error_type": "sdk_timeout"}),
         )
         assert (row.execution, row.verdict) == ("error", None)
 
@@ -202,7 +204,7 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(
             outcome_writer_setup,
             {},
-            processed_result={"status": "error", "error": "could not be interpreted"},
+            output=failed("could not be interpreted"),
         )
         assert (row.execution, row.verdict) == ("error", None)
 
@@ -213,11 +215,7 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(
             outcome_writer_setup,
             {"Goal Achievement": {"is_successful": True}},
-            processed_result={
-                "status": "error",
-                "conversation_summary": [{"turn": 1, "success": True}],
-                "findings": ["Workflow validation blocked execution: ..."],
-            },
+            output=_stopped_early(),
         )
         assert (row.execution, row.verdict) == ("error", None)
         assert _stored(outcome_writer_setup["db"], row) == {}
@@ -229,7 +227,7 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(
             outcome_writer_setup,
             {"Accuracy": {"is_successful": True}},
-            processed_result={"output": "hi", "status": "error"},
+            output=reply({"output": "hi", "status": "error"}),
         )
         assert (row.execution, row.verdict) == ("ok", "pass")
 
@@ -241,7 +239,7 @@ class TestCreateTestResultRecordOutcome:
         row = self._create(
             outcome_writer_setup,
             {"Accuracy": {"is_successful": True}},
-            processed_result={"output": {}, "status_code": 500, "error": "Internal error"},
+            output=reply({"output": "Internal error", "status_code": 500, "error": True}),
         )
         assert (row.execution, row.verdict) == ("error", None)
         assert row.status.name == "Error"
@@ -384,6 +382,12 @@ class TestTestResultRouterOutcome:
         assert (updated.execution, updated.verdict) == ("error", None)
 
 
+def _stopped_early():
+    """Penelope ended the conversation on an error after one turn."""
+    stopped = RunError(kind=ErrorKind.SIMULATION, message="Workflow validation blocked it.")
+    return conversation([("Hi", "Hello")], StopReason.ERROR, error=stopped)
+
+
 def _stored(db, row):
     """The result's stored metrics dict, read back from its rows."""
     from rhesis.backend.app.crud.metric_result import SubjectKey
@@ -416,7 +420,7 @@ def annotated_result(outcome_writer_setup):
         user_id=outcome_writer_setup["user_id"],
         execution="ok",
         verdict="pass",
-        test_output={"conversation_summary": [{"turn": 1, "success": True}]},
+        test_output=conversation([("Hi", "Hello")]).dumped(),
     )
     db.add(row)
     store_test_metrics(db, row, {"metrics": {"Accuracy": {"is_successful": True}}})
@@ -425,46 +429,79 @@ def annotated_result(outcome_writer_setup):
     return row
 
 
+def _turn_annotation(row, verdict, turn="Turn 1"):
+    """A reviewer's verdict on one turn, stored as the annotation it is."""
+    db = Session.object_session(row)
+    status = get_or_create_status(
+        db, verdict, "TestResult", organization_id=str(row.organization_id)
+    )
+    annotation = models.Annotation(
+        entity_type="TestResult",
+        entity_id=row.id,
+        target_type="turn",
+        target_reference=turn,
+        status_id=status.id,
+        organization_id=row.organization_id,
+        user_id=row.user_id,
+    )
+    db.add(annotation)
+    db.flush()
+    return annotation
+
+
 @pytest.mark.unit
 class TestRecalculateOverallStatusFoldsInTurns:
-    """Bug 3: a turn-level annotation was written to test_output and then
-    silently ignored by recalculate_overall_status, which read only
-    test_metrics. The trace override twin function already ANDs
-    in turns_passed; this pins that the test_result override now matches it.
-    """
+    """A turn annotation is the reviewer's verdict on that turn, as on a trace: the overall
+    status is recalculated from the metric rows and the latest turn annotations."""
 
     def test_turn_override_can_flip_an_otherwise_passing_result_to_fail(self, annotated_result):
         from rhesis.backend.app.services.annotation_override.test_result import apply_override
 
-        annotation = _mock_annotation(
-            target_type="turn",
-            target_reference="Turn 1",
-            user_id=annotated_result.user_id,
-        )
+        annotation = _turn_annotation(annotated_result, "Fail")
         apply_override(annotated_result, annotation, {"name": "Fail"})
 
-        assert (annotated_result.execution, annotated_result.verdict) == (
-            "ok",
-            "fail",
-        )
-        turn = annotated_result.test_output["conversation_summary"][0]
-        assert turn["success"] is False
-        assert turn["override"]["original_value"] is True
+        assert (annotated_result.execution, annotated_result.verdict) == ("ok", "fail")
+        # The verdict is the annotation; the stored output is left as it ran.
+        assert "success" not in annotated_result.test_output["turns"][0]
 
     def test_turn_override_agreeing_with_metrics_stays_passed(self, annotated_result):
         from rhesis.backend.app.services.annotation_override.test_result import apply_override
 
-        annotation = _mock_annotation(
-            target_type="turn",
-            target_reference="Turn 1",
-            user_id=annotated_result.user_id,
-        )
+        annotation = _turn_annotation(annotated_result, "Pass")
         apply_override(annotated_result, annotation, {"name": "Pass"})
 
-        assert (annotated_result.execution, annotated_result.verdict) == (
-            "ok",
-            "pass",
+        assert (annotated_result.execution, annotated_result.verdict) == ("ok", "pass")
+
+    def test_the_latest_annotation_on_a_turn_wins(self, annotated_result):
+        from rhesis.backend.app.services.annotation_override.test_result import (
+            recalculate_overall_status,
+            turn_verdicts,
         )
+
+        db = Session.object_session(annotated_result)
+        _turn_annotation(annotated_result, "Fail")
+        db.commit()
+        _turn_annotation(annotated_result, "Pass")
+        db.commit()
+
+        assert turn_verdicts(db, annotated_result) == {"Turn 1": True}
+        recalculate_overall_status(annotated_result)
+        assert annotated_result.verdict == "pass"
+
+    def test_deleting_the_failing_annotation_restores_the_pass(self, annotated_result):
+        from rhesis.backend.app.services.annotation_override.test_result import (
+            apply_override,
+            revert_override,
+        )
+
+        db = Session.object_session(annotated_result)
+        annotation = _turn_annotation(annotated_result, "Fail")
+        apply_override(annotated_result, annotation, {"name": "Fail"})
+        assert annotated_result.verdict == "fail"
+
+        revert_override(db, annotated_result, "turn", "Turn 1", str(annotation.id), None)
+
+        assert (annotated_result.execution, annotated_result.verdict) == ("ok", "pass")
 
 
 @pytest.mark.unit
@@ -614,11 +651,7 @@ class TestConversationStoppedEarlyStaysErrorUnderAnnotation:
             user_id=setup["user_id"],
             execution="error",
             verdict=None,
-            test_output={
-                "status": "error",
-                "conversation_summary": [{"turn": 1, "success": True}],
-                "goal_evaluation": {"all_criteria_met": True},
-            },
+            test_output=_stopped_early().dumped(),
         )
         db.add(row)
         db.commit()
@@ -629,9 +662,7 @@ class TestConversationStoppedEarlyStaysErrorUnderAnnotation:
         from rhesis.backend.app.services.annotation_override.test_result import apply_override
 
         row = self._row(outcome_writer_setup)
-        annotation = _mock_annotation(
-            target_type="turn", target_reference="Turn 1", user_id=row.user_id
-        )
+        annotation = _turn_annotation(row, "Pass")
         apply_override(row, annotation, {"name": "Pass"})
 
         assert (row.execution, row.verdict) == ("error", None)

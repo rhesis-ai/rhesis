@@ -134,7 +134,7 @@ async def execute_test_in_place(
     return {
         "test_id": str(test.id),
         "execution_time": execution_time,
-        "test_output": test_output,
+        "test_output": test_output.dumped(),
         "test_metrics": test_metrics,
         "status": status,
     }
@@ -172,7 +172,7 @@ async def _converse(
     )
     persist_deferred_traces(db, deferred_traces)
     output = conversation.output
-    signal_conversation_done(output, output.get("trace_id"), project_id, organization_id)
+    signal_conversation_done(output, output.trace_id, project_id, organization_id)
     return conversation
 
 
@@ -187,7 +187,7 @@ async def _judge(
 ) -> Dict[str, Any]:
     """The test's metrics judged on its trace, by the step a run's play uses."""
     output = conversation.output
-    if unscoreable(str(test.id), output, conversation.scoreable):
+    if unscoreable(str(test.id), output):
         return {}
     metrics = MetricScopes(db, organization_id, user_id).configs(test)
     evaluator = (
@@ -198,7 +198,6 @@ async def _judge(
         metrics,
         test,
         output,
-        scoreable=conversation.scoreable,
         organization_id=organization_id,
         project_id=str(endpoint.project_id) if endpoint.project_id else None,
         user_id=user_id,

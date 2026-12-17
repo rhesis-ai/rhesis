@@ -2,19 +2,19 @@
 
 Read with the SDK from the trace evaluation reads, so copied calls are exactly what the
 tool-calls rule compares: recorded calls win over reported ones within each turn, each turn's
-calls are those under its root, and a multi-turn test's trace is read with its conversation
-summary, which leaves out a failed turn the conversation retried.
+calls are those under its root, and a conversation's trace is read with its test result's
+turns, which leaves out a failed attempt the conversation retried.
 """
 
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.test_result import get_trace_conversation_summary
+from rhesis.backend.app.crud.test_result import get_trace_turns
 from rhesis.backend.app.schemas.telemetry import TraceToolCalls
 from rhesis.backend.app.services.telemetry.evaluation_trace import (
     stored_evaluation_trace,
-    with_conversation_summary,
+    with_turn_texts,
 )
 
 
@@ -25,9 +25,9 @@ def trace_tool_calls(
     trace = stored_evaluation_trace(db, trace_id, organization_id, project_id)
     if trace is None:
         return None
-    summary = get_trace_conversation_summary(db, trace_id)
-    if summary:
-        trace = with_conversation_summary(trace, summary)
+    turns = get_trace_turns(db, trace_id)
+    if turns:
+        trace = with_turn_texts(trace, turns)
     per_turn = trace.tool_calls_per_turn()
     return TraceToolCalls.model_validate(
         {

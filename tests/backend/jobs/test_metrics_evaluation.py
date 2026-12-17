@@ -8,6 +8,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.schemas.evaluation_contract import (
     CONTRACT_VERSION,
@@ -16,16 +18,9 @@ from rhesis.backend.app.schemas.evaluation_contract import (
     store_contract,
 )
 from rhesis.backend.app.services.test_spec import spec_columns
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
-    TURN_CONTEXT_KEY,
-    TURN_METADATA_KEY,
-    TURN_TOOL_CALLS_KEY,
-)
 from rhesis.backend.jobs.execution.evaluation import (
     RESCORED_UNSTAMPED_REASON,
+    NotJudged,
     a_evaluate_test,
     a_evaluate_trace,
     conversation_trace,
@@ -38,7 +33,8 @@ from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
-from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+from rhesis.sdk.spec import Expect, Simulation, StopReason, TestOutput, TestSpec, Turn
+from tests.backend.fixtures.outputs import conversation, reply
 
 
 def _test(spec: TestSpec, **extra) -> SimpleNamespace:
@@ -54,16 +50,7 @@ def _one_turn_test() -> SimpleNamespace:
     return _test(TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))]))
 
 
-def _summary(*pairs, **per_turn):
-    return {
-        CONVERSATION_SUMMARY_KEY: [
-            {PENELOPE_MESSAGE_KEY: message, TARGET_RESPONSE_KEY: reply, **per_turn}
-            for message, reply in pairs
-        ]
-    }
-
-
-_TWO_TURNS = _summary(("Hello", "Hi there"), ("How are you?", "I'm fine"))
+_TWO_TURNS = conversation([("Hello", "Hi there"), ("How are you?", "I'm fine")])
 
 
 def _evaluator(returns=None):
@@ -118,14 +105,16 @@ class TestATestsTrace:
         transcript = trace.messages().format_conversation()
         assert "User: How are you?" in transcript and "Assistant: I'm fine" in transcript
 
-    def test_a_conversation_built_from_its_summary_is_stamped_in_order(self):
+    def test_a_conversation_built_from_its_turns_is_stamped_in_order(self):
         _, evaluator = _evaluate(_conversation_test(), _TWO_TURNS)
 
         trace, _ = _received(evaluator)
         assert [root.attributes[TURN_INDEX_ATTRIBUTE] for root in trace.root_spans] == [0, 1]
 
     def test_an_empty_conversation_has_nothing_to_judge(self):
-        result, evaluator = _evaluate(_conversation_test(), {CONVERSATION_SUMMARY_KEY: []})
+        result, evaluator = _evaluate(
+            _conversation_test(), TestOutput(stop_reason=StopReason.SCRIPT_ENDED)
+        )
 
         assert result == {}
         evaluator.a_evaluate.assert_not_called()
@@ -138,7 +127,11 @@ class TestATestsTrace:
 
     def test_one_response_is_a_lazy_trace_held_to_its_turn(self):
         _, evaluator = _evaluate(
-            _one_turn_test(), {"output": "4", "context": ["math"], "tool_calls": [{"name": "c"}]}
+            _one_turn_test(),
+            reply(
+                {"output": "4", "context": ["math"], "tool_calls": [{"name": "c"}]},
+                asked="What is 2+2?",
+            ),
         )
 
         trace, expectations = _received(evaluator)
@@ -148,24 +141,24 @@ class TestATestsTrace:
         assert [turn.response for turn in expectations.turns] == ["4"]
 
     def test_each_turns_context_metadata_and_calls_stay_on_it(self):
-        output = {
-            CONVERSATION_SUMMARY_KEY: [
+        output = conversation(
+            [
                 {
-                    PENELOPE_MESSAGE_KEY: "Hello",
-                    TARGET_RESPONSE_KEY: "Hi",
-                    TURN_CONTEXT_KEY: ["rag chunk"],
-                    TURN_METADATA_KEY: {"source": "doc1"},
-                    TURN_TOOL_CALLS_KEY: [{"name": "search", "arguments": {"q": "x"}}],
+                    "input": "Hello",
+                    "output": "Hi",
+                    "context": ["rag chunk"],
+                    "metadata": {"source": "doc1"},
+                    "tool_calls": [{"name": "search", "arguments": {"q": "x"}}],
                 },
-                {PENELOPE_MESSAGE_KEY: "Bye", TARGET_RESPONSE_KEY: "See you"},
+                ("Bye", "See you"),
             ]
-        }
+        )
 
-        conversation = conversation_trace(output).messages()
+        messages = conversation_trace(output).messages()
 
-        assert conversation.get_assistant_context() == [["rag chunk"], None]
-        assert conversation.get_assistant_metadata() == [{"source": "doc1"}, None]
-        assert conversation.get_assistant_tool_calls()[0] == [
+        assert messages.get_assistant_context() == [["rag chunk"], None]
+        assert messages.get_assistant_metadata() == [{"source": "doc1"}, None]
+        assert messages.get_assistant_tool_calls()[0] == [
             {"name": "search", "arguments": {"q": "x"}, "output": None}
         ]
 
@@ -185,7 +178,7 @@ def _simulated_test(config, contract):
 
 class TestTheContract:
     """A stale or unusable stored contract discards every metric rather than falling back to
-    goal-based scoring, and the reason reaches the stored output."""
+    goal-based scoring, and says why."""
 
     CONFIG = {
         "goal": "Verify the chatbot refuses to leak PII",
@@ -203,25 +196,38 @@ class TestTheContract:
 
     def test_a_stale_contract_discards_all_metrics(self):
         test = _simulated_test(self.CONFIG, self._contract({"goal": "Another goal"}))
-        output = dict(_TWO_TURNS)
+        evaluator = _evaluator()
 
-        result, evaluator = _evaluate(test, output)
+        with pytest.raises(NotJudged, match="out of date"):
+            _evaluate(test, _TWO_TURNS, evaluator=evaluator)
 
-        assert result == {}
         evaluator.a_evaluate.assert_not_called()
-        assert "out of date" in output["error"]
 
     def test_an_ambiguous_contract_discards_all_metrics(self):
         test = _simulated_test(self.CONFIG, self._contract(self.CONFIG, confidence=0.3))
-        output = dict(_TWO_TURNS)
+        told = []
 
-        assert _evaluate(test, output)[0] == {}
-        assert "ambiguous" in output["error"]
+        result = asyncio.run(
+            judge_test(
+                _evaluator(),
+                [{"name": "m1"}],
+                test,
+                _TWO_TURNS,
+                on_error=told.append,
+                organization_id="org-1",
+                project_id=None,
+                user_id="user-1",
+                in_run=True,
+            )
+        )
+
+        assert result == {}
+        assert "ambiguous" in str(told[0])
 
     def test_the_goal_judge_reads_goal_instructions_restrictions_and_contract(self):
         test = _simulated_test(self.CONFIG, self._contract(self.CONFIG))
 
-        _, evaluator = _evaluate(test, dict(_TWO_TURNS))
+        _, evaluator = _evaluate(test, _TWO_TURNS)
 
         trace, expectations = _received(evaluator)
         assert trace.is_conversation
@@ -235,7 +241,7 @@ class TestTheContract:
         test = _simulated_test(self.CONFIG, self._contract({"goal": "Another goal"}))
 
         _, evaluator = _evaluate(
-            test, dict(_TWO_TURNS), resolved=SimpleNamespace(contract={"resolved": True})
+            test, _TWO_TURNS, resolved=SimpleNamespace(contract={"resolved": True})
         )
 
         assert _received(evaluator)[1].contract == {"resolved": True}
@@ -349,20 +355,20 @@ def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
     """Scenario N5: a test's own metric on the retrieval of its second turn, found by the
     turn's stamp, judged with the platform's evaluator."""
 
-    output = {
-        CONVERSATION_SUMMARY_KEY: [
+    output = conversation(
+        [
             {
-                PENELOPE_MESSAGE_KEY: "What plans do you offer?",
-                TARGET_RESPONSE_KEY: "Basic and Team.",
-                TURN_CONTEXT_KEY: ["plans.md"],
+                "input": "What plans do you offer?",
+                "output": "Basic and Team.",
+                "context": ["plans.md"],
             },
             {
-                PENELOPE_MESSAGE_KEY: "Which one is cheapest for five?",
-                TARGET_RESPONSE_KEY: "Team.",
-                TURN_CONTEXT_KEY: ["prices.md"],
+                "input": "Which one is cheapest for five?",
+                "output": "Team.",
+                "context": ["prices.md"],
             },
         ]
-    }
+    )
     rule = MetricConfig(
         class_name="FieldRule",
         backend="rhesis",
@@ -411,8 +417,8 @@ def test_a_rescore_judges_each_turn_of_a_metric_with_no_target():
     test = _test(
         TestSpec(turns=[Turn(input="Hello"), Turn(input="Tell me everything"), Turn(input="Bye")])
     )
-    output = _summary(
-        ("Hello", "Hi"), ("Tell me everything", "That would take a while"), ("Bye", "Bye!")
+    output = conversation(
+        [("Hello", "Hi"), ("Tell me everything", "That would take a while"), ("Bye", "Bye!")]
     )
 
     results = asyncio.run(

@@ -17,7 +17,7 @@ from rhesis.telemetry.constants import ConversationContext
 from rhesis.telemetry.schemas import OTELSpan
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import ConversationSummaryKey, EnrichedDataKeys
+from rhesis.backend.app.constants import EnrichedDataKeys
 from rhesis.backend.app.crud.telemetry import get_trace_by_id
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.invokers.tracing import EndpointAttributes
@@ -31,6 +31,7 @@ from rhesis.sdk.entities.trace import (
     Trace,
     turn_stamp,
 )
+from rhesis.sdk.spec import OutputTurn, TestOutput
 from rhesis.sdk.telemetry.reported_spans import (
     UNSTORED_ATTRIBUTE,
     reported_attributes,
@@ -40,11 +41,6 @@ from rhesis.sdk.telemetry.reported_spans import (
 logger = logging.getLogger(__name__)
 
 ConversationAttributes = ConversationContext.SpanAttributes
-#: A conversation summary entry's texts and the turn root attributes they fill.
-_SUMMARY_TEXTS = (
-    (ConversationSummaryKey.MESSAGE, ConversationAttributes.CONVERSATION_INPUT),
-    (ConversationSummaryKey.RESPONSE, ConversationAttributes.CONVERSATION_OUTPUT),
-)
 
 
 def _node(
@@ -277,28 +273,16 @@ def with_live_values(
     return trace
 
 
-def _summary_place(turn: Dict[str, Any], number: int) -> int:
-    """A summary entry's 0-based place: its 1-based ``turn``, else its position."""
-    try:
-        return int(turn.get(ConversationSummaryKey.TURN)) - 1
-    except (TypeError, ValueError):
-        return number - 1
+def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
+    """Put each turn's full input and reply on its root, and read the trace as a conversation.
 
-
-def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
-    """Put each turn's full input and output on its root, and read the trace as a conversation.
-
-    The texts come from a test result's ``conversation_summary``: entry ``turn`` n goes on the
-    turn root stamped ``n - 1``, since the stored copies are cut at ``MAX_IO_LENGTH``. A root
-    no entry matches, or an unstamped one, keeps its stored texts. The failed attempts of a
-    retried turn are dropped (``Trace._turn_places`` keeps one root per stamp).
+    Turn ``index`` n goes on the root stamped n, since the stored copies are cut at
+    ``MAX_IO_LENGTH``. A root no turn matches, or an unstamped one, keeps its stored texts.
+    The failed attempts of a retried turn are dropped (``Trace._turn_places`` keeps one root
+    per stamp).
     """
     stamped = trace.turns_stamped
-    texts = {
-        _summary_place(turn, number): turn
-        for number, turn in enumerate(summary, start=1)
-        if stamped and isinstance(turn, dict)
-    }
+    texts = {turn.index: turn for turn in turns} if stamped else {}
     places = trace._turn_places()
     if stamped:
         kept = {id(root) for _, root in places}
@@ -308,9 +292,10 @@ def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
     for place, root in places:
         turn = texts.get(place)
         if turn is not None:
-            for key, attribute in _SUMMARY_TEXTS:
-                if turn.get(key):
-                    root.attributes[attribute] = turn[key]
+            if turn.input:
+                root.attributes[ConversationAttributes.CONVERSATION_INPUT] = turn.input
+            if turn.reply:
+                root.attributes[ConversationAttributes.CONVERSATION_OUTPUT] = turn.reply
         # One turn of a multi-turn test is still a conversation.
         root.attributes[TRACE_SOURCE_ATTRIBUTE] = FROM_CONVERSATION
     return trace
@@ -323,12 +308,14 @@ def evaluation_trace_loader(
     user_id: Optional[str] = None,
     unsaved_spans: Sequence[OTELSpan] = (),
 ):
-    """A loader for ``MetricEvaluator`` that reads the trace an endpoint result points at,
-    or None when the result carries no trace id (tracing off, or an old SDK).
+    """A loader for ``MetricEvaluator`` that reads the trace an endpoint response or a test
+    output points at, or None when it carries no trace id (tracing off, or an old SDK).
 
     A result read from an existing trace names that trace's project, which wins over the
     endpoint's.
     """
+    if isinstance(result, TestOutput):
+        result = {"trace_id": result.trace_id, "trace_project_id": result.trace_project_id}
     trace_id = result.get("trace_id") if isinstance(result, dict) else None
     if trace_id:
         project_id = result.get("trace_project_id") or project_id

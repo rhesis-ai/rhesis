@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional
 
 from pydantic import UUID4, ConfigDict, Field, field_validator
 
@@ -31,7 +31,8 @@ class TestResultBase(Base):
     test_metrics: Optional[Dict[str, Any]] = None
     # The test as it ran (``rhesis.sdk.spec.TestSpec``).
     test_spec: Optional[Dict[str, Any]] = None
-    test_output: Optional[Union[str, Dict[str, Any]]] = None
+    # What the run recorded (``rhesis.sdk.spec.TestOutput``).
+    test_output: Optional[Dict[str, Any]] = None
     user_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None
 
@@ -46,6 +47,15 @@ class _SpecChecked(TestResultBase):
         from rhesis.sdk.spec import TestSpec
 
         return TestSpec.model_validate(value).model_dump(mode="json", exclude_none=True)
+
+    @field_validator("test_output")
+    @classmethod
+    def _valid_output(cls, value: Any) -> Optional[Dict[str, Any]]:
+        if value is None:
+            return None
+        from rhesis.sdk.spec import TestOutput
+
+        return TestOutput.model_validate(value).dumped()
 
 
 class TestResultCreate(_SpecChecked):

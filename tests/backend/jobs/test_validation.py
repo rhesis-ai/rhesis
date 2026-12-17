@@ -69,6 +69,6 @@ async def test_a_test_that_breaks_a_rule_is_not_run(test, rule):
     conversation = await run_conversation(test, target, [], MagicMock(), AsyncMock())
 
     assert conversation.scoreable is False
-    assert "breaks a rule" in conversation.output["error"]
-    assert rule in conversation.output["error"]
+    assert "breaks a rule" in conversation.output.error.message
+    assert rule in conversation.output.error.message
     target.send_turn.assert_not_awaited()

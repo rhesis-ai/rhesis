@@ -21,6 +21,7 @@ from rhesis.backend.app.services.invokers.tracing import (
     turn_attributes,
 )
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+from rhesis.sdk.spec import TurnSource
 
 PENELOPE_TARGET = "rhesis.backend.jobs.execution.penelope_target"
 db_session = object()
@@ -190,6 +191,72 @@ class TestWriteGiven:
 
         assert target.deferred_traces == []
         assert target.turn_index == 1
+
+
+@pytest.mark.asyncio
+class TestTargetRecordsEachTurn:
+    """The target records every turn as it runs: what the stored output's turns are."""
+
+    async def test_given_sent_and_simulated_turns_in_order(self):
+        target = _target()
+        target.endpoint_service.invoke_endpoint.side_effect = [
+            {"output": "To Paris.", "context": ["addresses.md"], "intent": "where"},
+            {"output": "Refund started.", "tool_calls": [{"name": "refund"}]},
+        ]
+
+        target.write_given("Change my address.", "Sure.")
+        await target.send_turn("Where will it go?")
+        await target.a_send_message("Refund?", conversation_id=target.conversation_id)
+
+        turns = target.turns
+        assert [(t.index, t.source, t.input, t.reply) for t in turns] == [
+            (0, TurnSource.GIVEN, "Change my address.", "Sure."),
+            (1, TurnSource.SCRIPT, "Where will it go?", "To Paris."),
+            (2, TurnSource.SIMULATED, "Refund?", "Refund started."),
+        ]
+        # The given turn's span is the one the target wrote for it.
+        assert turns[0].span_id == target.deferred_traces[0].otel_span.span_id
+        assert turns[1].context == ["addresses.md"]
+        assert turns[1].fields == {"intent": "where"}
+        assert turns[2].tool_calls == [{"name": "refund"}]
+
+    async def test_a_deferred_span_is_the_turns_span(self):
+        target = _target()
+        deferred = given_turn_trace(target._endpoint, "org-1", None, "c" * 32, None, "m", "r")
+        target.endpoint_service.invoke_endpoint.return_value = {
+            "output": "one",
+            "_deferred_trace": deferred,
+        }
+
+        await target.send_turn("first")
+
+        assert target.turns[0].span_id == deferred.otel_span.span_id
+
+    async def test_a_failed_simulated_turn_is_recorded_with_its_failure(self):
+        target = _target()
+        target.endpoint_service.invoke_endpoint.side_effect = EndpointInvocationError(
+            "Bad Request", transient=False, status_code=400, error_type="http_error"
+        )
+
+        response = await target.a_send_message("Hello?")
+
+        assert response.success is False
+        (turn,) = target.turns
+        assert (turn.index, turn.source, turn.reply) == (0, TurnSource.SIMULATED, None)
+        assert turn.error.message == "Bad Request"
+
+    async def test_returned_files_are_kept_off_the_turn(self):
+        target = _target()
+        returned = {"filename": "a.png", "content_type": "image/png", "data": "aGk="}
+        target.endpoint_service.invoke_endpoint.return_value = {
+            "output": "Here it is.",
+            "output_files": [returned],
+        }
+
+        await target.send_turn("Draw it")
+
+        assert target.output_files == [returned]
+        assert target.turns[0].fields is None
 
 
 UNAVAILABLE = ErrorResponse(

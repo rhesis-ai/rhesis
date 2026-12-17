@@ -23,6 +23,7 @@ from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.telemetry.enrichment import EnrichmentService
 from rhesis.backend.app.services.telemetry.linking_service import TraceLinkingService
+from tests.backend.fixtures.outputs import reply
 
 fake = Faker()
 
@@ -81,7 +82,7 @@ class TestTraceLinkingTiming:
             test_id=test.id,
             status_id=status.id,
             organization_id=organization_id,
-            test_output={},
+            test_output=reply("ok").dumped(),
         )
 
         return test_result_crud.create_test_result(

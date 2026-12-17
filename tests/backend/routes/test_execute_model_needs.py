@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 from rhesis.backend.app.utils.model_errors import MODEL_NOT_CONFIGURED, ModelConfigurationError
+from tests.backend.fixtures.outputs import reply
 
 _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _OWN_MODEL_BROKEN = ModelConfigurationError("API key not found for provider 'openai'")
@@ -88,7 +89,7 @@ def _target(test_db, db_test_run, test_set, endpoint):
                 test_id=test_id,
                 organization_id=db_test_run.organization_id,
                 user_id=db_test_run.user_id,
-                test_output={"output": "ok"},
+                test_output=reply("ok").dumped(),
             )
         )
     test_db.commit()
@@ -394,7 +395,7 @@ def _in_place(output):
     from rhesis.backend.app.services import test_execution
     from rhesis.backend.jobs.execution.conversation import Conversation
 
-    converse = AsyncMock(return_value=Conversation(output=output))
+    converse = AsyncMock(return_value=Conversation(output=reply(output)))
     judge = AsyncMock(return_value={})
     with (
         patch.object(test_execution, "get_endpoint", return_value=MagicMock()),
@@ -413,7 +414,7 @@ class TestExecuteSingleTest:
     """``POST /tests/execute`` runs one test in place, under the same rule."""
 
     def _execute(self, client, test, endpoint, evaluate_metrics=True):
-        with _in_place({"output": "4"}) as play:
+        with _in_place("4") as play:
             response = client.post(
                 "/tests/execute",
                 json={
@@ -497,7 +498,7 @@ class TestExecuteSingleSimulatedTest:
         return test
 
     def _execute(self, client, test, endpoint):
-        with _in_place({"turns": 1}) as play:
+        with _in_place("Hello") as play:
             response = client.post(
                 "/tests/execute",
                 json={"test_id": str(test.id), "endpoint_id": str(endpoint.id)},

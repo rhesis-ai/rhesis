@@ -10,6 +10,7 @@ from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution import rescore
 from rhesis.sdk.spec import Expect, TestSpec, Turn
 from tests.backend.fixtures.engine import judge_output
+from tests.backend.fixtures.outputs import reply
 
 _JUDGE_TRACE = "rhesis.backend.jobs.execution.evaluation.a_evaluate_trace"
 
@@ -57,8 +58,8 @@ def _rescored(test, output):
 def test_a_one_turn_result_is_judged_alike_live_and_rescored(output):
     test = _one_turn_test()
 
-    live_metrics, live = asyncio.run(_live(test, dict(output)))
-    rescored_metrics, again = _rescored(test, dict(output))
+    live_metrics, live = asyncio.run(_live(test, reply(output, asked="What is 2+2?")))
+    rescored_metrics, again = _rescored(test, reply(output, asked="What is 2+2?"))
 
     assert live_metrics == rescored_metrics
     live_trace, again_trace = live.args[2], again.args[2]

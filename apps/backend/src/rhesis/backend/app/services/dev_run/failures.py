@@ -21,6 +21,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import DevRunError, FailureKind, MetricResultLevel
 from rhesis.backend.app.outcomes import Execution
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+from rhesis.backend.app.services.test_output import stored_output
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.telemetry.attributes import AIAttributes, CodeAttributes, code_location
 
@@ -160,28 +161,15 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
 
 
 def _output_error(output: Any) -> Tuple[Optional[str], Optional[str]]:
-    if not isinstance(output, dict):
+    """An errored result's error type, when an endpoint failed, and its message."""
+    stored = stored_output(output)
+    if stored is None or stored.error is None:
         return None, None
-    message = output.get("error") or output.get("message")
-    if not message:
-        return _conversation_error(output)
-    return output.get("error_type"), str(message)
-
-
-def _conversation_error(output: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
-    """A simulated test keeps the agent's error inside the conversation: the last message
-    Penelope sent that came back with ``success: false``."""
-    for turn in reversed(output.get("history") or []):
-        for execution in reversed((turn or {}).get("executions") or []):
-            content = ((execution or {}).get("tool_message") or {}).get("content")
-            try:
-                answer = json.loads(content) if isinstance(content, str) else content
-            except ValueError:
-                continue
-            if isinstance(answer, dict) and answer.get("success") is False and answer.get("error"):
-                details = (answer.get("metadata") or {}).get("error_details") or {}
-                return details.get("error_type"), str(answer["error"])
-    return None, None
+    failure = stored.endpoint_failure()
+    if failure is None:
+        return None, stored.error.message
+    # The endpoint's own message, not the run's one-line summary of it.
+    return failure.error_type, failure.message
 
 
 def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:

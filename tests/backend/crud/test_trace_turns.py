@@ -1,10 +1,11 @@
-"""Which test result's conversation summary a trace is read with."""
+"""Which test result's turns a trace is read with."""
 
 import uuid
 
 import pytest
 
-from rhesis.backend.app.crud.test_result import get_trace_conversation_summary
+from rhesis.backend.app.crud.test_result import get_trace_turns
+from tests.backend.fixtures.outputs import reply
 from tests.backend.routes.test_trace_tool_calls import (
     _root,
     _store,
@@ -14,7 +15,7 @@ from tests.backend.routes.test_trace_tool_calls import (
 
 
 @pytest.mark.integration
-class TestTraceConversationSummary:
+class TestTraceTurns:
     def test_the_first_roots_result_is_used(
         self, test_db, test_org_id, authenticated_user_id, db_project
     ):
@@ -32,7 +33,7 @@ class TestTraceConversationSummary:
             ],
         )
 
-        assert get_trace_conversation_summary(test_db, trace_id) == _summary(1)
+        assert get_trace_turns(test_db, trace_id) == _summary(1).turns
 
     def test_a_later_roots_link_is_not_used(
         self, test_db, test_org_id, authenticated_user_id, db_project
@@ -49,17 +50,15 @@ class TestTraceConversationSummary:
             ],
         )
 
-        assert get_trace_conversation_summary(test_db, trace_id) is None
+        assert get_trace_turns(test_db, trace_id) is None
 
-    def test_a_result_without_a_summary_gives_none(
-        self, test_db, test_org_id, authenticated_user_id, db_project
-    ):
+    def test_a_lone_reply_gives_none(self, test_db, test_org_id, authenticated_user_id, db_project):
         project = str(db_project.id)
-        result = _test_result(test_db, test_org_id, authenticated_user_id, db_project, [])
+        result = _test_result(test_db, test_org_id, authenticated_user_id, db_project, reply("4"))
         trace_id = uuid.uuid4().hex
         _store(test_db, test_org_id, [_root(trace_id, project, result_id=result)])
 
-        assert get_trace_conversation_summary(test_db, trace_id) is None
+        assert get_trace_turns(test_db, trace_id) is None
 
     def test_an_unknown_trace_gives_none(self, test_db):
-        assert get_trace_conversation_summary(test_db, uuid.uuid4().hex) is None
+        assert get_trace_turns(test_db, uuid.uuid4().hex) is None

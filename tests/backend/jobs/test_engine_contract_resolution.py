@@ -22,7 +22,8 @@ from rhesis.backend.jobs.execution.engine.play import (
     judge,
     resolve_contract_lazy,
 )
-from rhesis.sdk.spec import Expect, Simulation, TestSpec
+from rhesis.sdk.spec import Expect, Simulation, StopReason, TestSpec
+from tests.backend.fixtures.outputs import conversation, reply
 
 _RESOLVE_CONTRACT = "rhesis.backend.jobs.execution.conversation.resolve_contract"
 _TARGET = "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"
@@ -189,6 +190,8 @@ def _target() -> MagicMock:
     target = MagicMock(takes_history=True, conversation_id=None, trace_id=None)
     target.reported_version_info = None
     target.deferred_traces = []
+    target.turns = []
+    target.output_files = []
     return target
 
 
@@ -197,19 +200,17 @@ class TestConverseContractThreading:
     the conversation before any turn is sent."""
 
     @staticmethod
-    def _agent(metrics=None):
+    def _agent():
         agent = MagicMock()
-        result = MagicMock()
-        result.model_dump.return_value = {
-            "conversation_summary": [],
-            "metrics": metrics or {},
-        }
+        result = SimpleNamespace(
+            status="success", findings=[], conversation_summary=[], model_info=None
+        )
         agent.a_execute_test = AsyncMock(return_value=result)
         return agent
 
     @pytest.mark.asyncio
     async def test_resolved_contract_is_passed_to_penelope(self):
-        agent = self._agent(metrics={"goal_achievement": {"is_successful": True}})
+        agent = self._agent()
         ctx = _ctx(test_run=MagicMock(attributes={}), penelope_agent=agent)
         test = _simulated_test()
 
@@ -229,8 +230,8 @@ class TestConverseContractThreading:
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
         assert result.scoreable is True
-        # Her goal verdict decided when to stop; it is not copied into the result.
-        assert "metrics" not in result.output
+        # Her goal verdict only decided when to stop.
+        assert result.output.stop_reason == StopReason.GOAL_ACHIEVED
         # Evaluation reads this one: the prefetched test never sees it.
         assert result.contract.contract == {"prohibited_criteria": ["X"]}
 
@@ -240,7 +241,7 @@ class TestConverseContractThreading:
         be discarded downstream, so running the conversation would only spend target and judge
         tokens on a guaranteed Error.
         """
-        agent = self._agent(metrics={"goal_achievement": {"is_successful": True, "score": 1.0}})
+        agent = self._agent()
         ctx = _ctx(test_run=MagicMock(attributes={}), penelope_agent=agent)
         test = _simulated_test()
         target = _target()
@@ -259,8 +260,8 @@ class TestConverseContractThreading:
         agent.a_execute_test.assert_not_called()
         target.send_turn.assert_not_called()
         assert result.scoreable is False
-        assert result.output["status"] == "error"
-        assert "too ambiguous" in result.output["error"]
+        assert result.output.stop_reason == StopReason.ERROR
+        assert "too ambiguous" in result.output.error.message
 
 
 class TestEvaluationReadsTheResolvedContract:
@@ -284,7 +285,7 @@ class TestEvaluationReadsTheResolvedContract:
             ctx.per_test_metric_configs = {"t": [MagicMock()]}
             ctx.evaluator = evaluator
             run = ConversationRun(
-                Conversation(output={"conversation_summary": []}, contract=resolved), []
+                Conversation(output=conversation([("Hi", "Hello")]), contract=resolved), []
             )
             await judge(ctx, Play("t"), test, run)
 
@@ -302,7 +303,7 @@ class TestJudgedInTheRunsProject:
             project_id="run-project", endpoint=MagicMock(project_id="other"), evaluator=MagicMock()
         )
         ctx.per_test_metric_configs = {"t": [MagicMock()]}
-        run = ConversationRun(Conversation(output={"output": "hi"}), [])
+        run = ConversationRun(Conversation(output=reply("hi")), [])
         with patch(
             "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             new=AsyncMock(return_value={}),

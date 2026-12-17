@@ -161,11 +161,12 @@ def _run_on_fast_clock(coro):
 async def _run_single_test(ctx, invocation_seconds):
     from rhesis.backend.jobs.execution.conversation import Conversation
     from rhesis.backend.jobs.execution.engine.play import ConversationRun, Play, run_play
+    from tests.backend.fixtures.outputs import reply
 
     async def _slow_invocation(ctx, play, test, limit):
         async with limit:
             await asyncio.sleep(invocation_seconds)
-        return ConversationRun(Conversation(output={"output": "done"}), [])
+        return ConversationRun(Conversation(output=reply("done")), [])
 
     with (
         patch(f"{PLAY}.converse", new=_slow_invocation),

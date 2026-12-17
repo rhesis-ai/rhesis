@@ -12,6 +12,7 @@ from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.metric_results import store_trace_rows
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
 from tests.backend.fixtures.metric_results import store_test_metrics
+from tests.backend.fixtures.outputs import conversation, reply
 
 ROOT, TOOL, OTHER = "1" * 16, "a" * 16, "b" * 16
 
@@ -331,9 +332,42 @@ class TestPostedResults:
             authenticated_client, run_parts, {"metrics": {"M": {"is_successful": True}}}
         )
 
-        authenticated_client.put(f"/test_results/{result_id}", json={"test_output": {"o": 1}})
+        authenticated_client.put(
+            f"/test_results/{result_id}", json={"test_output": reply("1").dumped()}
+        )
 
         assert [r.metric_name for r in _stored(test_db, result_id)] == ["M"]
+
+    def test_a_posted_output_must_be_a_test_output(self, authenticated_client, run_parts):
+        body = {"test_run_id": str(run_parts.test_run_id), "test_id": str(run_parts.test_id)}
+
+        old_shape = authenticated_client.post(
+            "/test_results/", json={**body, "test_output": {"output": "hi"}}
+        )
+        stored_shape = authenticated_client.post(
+            "/test_results/", json={**body, "test_output": reply("hi").dumped()}
+        )
+
+        assert old_shape.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert stored_shape.status_code == status.HTTP_200_OK, stored_shape.text
+
+    def test_the_grid_keeps_only_each_turns_texts(self, authenticated_client, run_parts):
+        output = conversation(
+            [{"input": "Hi", "output": "Hello", "context": ["doc"], "tool_calls": [{"n": 1}]}]
+        ).dumped()
+        body = {"test_run_id": str(run_parts.test_run_id), "test_id": str(run_parts.test_id)}
+        posted = authenticated_client.post("/test_results/", json={**body, "test_output": output})
+        assert posted.status_code == status.HTTP_200_OK, posted.text
+
+        rows = authenticated_client.get(
+            "/test_results/",
+            params={"$filter": f"id eq '{posted.json()['id']}'", "strip_conversation": True},
+        ).json()
+
+        (turn,) = rows[0]["test_output"]["turns"]
+        assert (turn["input"], turn["reply"]) == ("Hi", "Hello")
+        assert "context" not in turn and "tool_calls" not in turn
+        assert rows[0]["test_output"]["stop_reason"] == "script_ended"
 
     def test_a_result_posted_without_metrics_writes_none(
         self, authenticated_client, test_db, run_parts

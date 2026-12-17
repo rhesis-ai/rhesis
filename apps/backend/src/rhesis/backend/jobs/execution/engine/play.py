@@ -17,8 +17,8 @@ from rhesis.backend.app.services.dev_run.effects import (
 )
 from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 from rhesis.backend.app.services.run_config import run_config_of, run_parameters
+from rhesis.backend.app.services.test_output import failure_summary
 from rhesis.backend.app.services.test_run_timing import TestPhase
-from rhesis.backend.app.utils.response_extractor import summarize_endpoint_failure
 from rhesis.backend.jobs.execution.conversation import (
     ContractResolution,
     Conversation,
@@ -211,7 +211,7 @@ async def converse(
             invoke_retry_max_wait=ctx.invoke_retry_max_wait,
             params=run_parameters(ctx.test_run),
         )
-    await finish_effects(effects, conversation.output)
+    await finish_effects(effects, conversation.output.trace_id)
     return ConversationRun(conversation, deferred_traces)
 
 
@@ -229,7 +229,6 @@ async def judge(ctx: ExecutionContext, play: Play, test: Test, run: Conversation
         ctx.per_test_metric_configs.get(play.test_id, []),
         test,
         conversation.output,
-        scoreable=conversation.scoreable,
         on_error=_tell,
         organization_id=ctx.organization_id,
         project_id=ctx.project_id,
@@ -294,13 +293,15 @@ async def _play(ctx: ExecutionContext, play: Play, test: Test) -> Dict[str, Any]
 
     report_phase(ctx, play, TestPhase.EVALUATING)
     output = run.conversation.output
-    endpoint_failure = summarize_endpoint_failure(output)
+    endpoint_failure = failure_summary(output)
     if endpoint_failure and ctx.on_emit:
         ctx.on_emit(f"  {endpoint_failure['summary']}, skipping metrics")
     metrics = await judge(ctx, play, test, run)
     elapsed = (time.monotonic() - started) * 1000
     try:
-        await ctx.result_writer.save(play, test, output, metrics, run.deferred_traces)
+        await ctx.result_writer.save(
+            play, test, output, metrics, run.deferred_traces, run.conversation.output_files
+        )
     except Exception as e:
         logger.error(f"Persist failed for {play.test_id}: {e}", exc_info=True)
         return outcome(play, "failed", elapsed, error=f"Persist failed: {e}")
