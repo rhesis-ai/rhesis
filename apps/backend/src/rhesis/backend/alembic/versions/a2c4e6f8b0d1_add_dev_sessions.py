@@ -77,7 +77,6 @@ def _create_session() -> None:
         _SESSION,
         *_base_columns(),
         sa.Column("user_id", UUID(), sa.ForeignKey("user.id"), nullable=False),
-        sa.Column("title", sa.String(200), nullable=False),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.Column("repo", JSONB(), nullable=False),
         sa.Column("branch", sa.String(200), nullable=False),

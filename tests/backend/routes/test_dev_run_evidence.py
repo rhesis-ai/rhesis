@@ -91,7 +91,6 @@ class _World:
                 organization_id=self.org,
                 project_id=self.project.id,
                 user_id=self.user,
-                title=branch,
                 branch=branch,
                 repo={"name": "agent", "key": None, "remote_url": None, "checkout_id": checkout},
             )
@@ -99,9 +98,7 @@ class _World:
             self.db.flush()
         return group
 
-    def run(
-        self, failing, *, origin=RunOrigin.LOCAL, code_version=None, created=WHEN, group=None
-    ):
+    def run(self, failing, *, origin=RunOrigin.LOCAL, code_version=None, created=WHEN, group=None):
         """A completed run in ``group`` (default: main); tests whose index is in ``failing``
         refund twice."""
         db, org = self.db, self.org

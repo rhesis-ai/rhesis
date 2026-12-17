@@ -282,8 +282,6 @@ def run_agent(
     """The started run, once the agent is connected."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
-    if request.title and request.title != session.title:
-        session.title = request.title
     project_id = str(session.project_id)
     environment = session_environment(session)
     agent = anyio.from_thread.run(read_agent, project_id, environment) or {}

@@ -4,7 +4,6 @@ Callers run these with the session scoped to the group's project.
 """
 
 from collections import defaultdict
-from typing import Optional
 
 from sqlalchemy.orm import Session
 
@@ -13,8 +12,6 @@ from rhesis.backend.app.constants import DevSessionStatus, EntityType
 from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
-
-_TITLE_LENGTH = 200
 
 # Runs first, so their results go before the tests and metrics they point at.
 DISCARD_ORDER: tuple[tuple[str, type], ...] = (
@@ -35,10 +32,9 @@ def open_or_join(
     project: models.Project,
     repo: dict,
     branch: str,
-    title: Optional[str] = None,
 ) -> DevSession:
-    """The caller's active group for this checkout and branch, made when there is none.
-    A title renames it; a new group is named after its branch."""
+    """The caller's active group for this checkout and branch, made when there is none and
+    named after its branch."""
     group = dev_session_crud.find_active_group(db, user_id, repo.get("checkout_id"), branch)
     if group is None:
         return dev_session_crud.create_dev_session(
@@ -46,12 +42,9 @@ def open_or_join(
             organization_id=project.organization_id,
             project_id=project.id,
             user_id=user_id,
-            title=(title or branch)[:_TITLE_LENGTH],
             repo=repo,
             branch=branch,
         )
-    if title and title != group.title:
-        group.title = title[:_TITLE_LENGTH]
     dev_session_crud.touch(db, group.id)
     return group
 

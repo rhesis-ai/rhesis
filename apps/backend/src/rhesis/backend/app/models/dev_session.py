@@ -30,14 +30,13 @@ class DevSession(Base, ActivityTrackableMixin, ProjectMixin, OrganizationMixin):
     checkout and git branch. Rhesis opens and joins it on its own; nobody names it."""
 
     __tablename__ = "dev_session"
-    __audit__ = AuditPolicy(resource="dev_session", plain=("repo", "branch"), label="title")
+    __audit__ = AuditPolicy(resource="dev_session", plain=("repo", "branch"), label="branch")
     __table_args__ = (
         Index("ix_dev_session_project_user_status", "project_id", "user_id", "status"),
         _values_check("status", DevSessionStatus, "ck_dev_session_status"),
     )
 
     user_id = Column(GUID(), ForeignKey("user.id"), nullable=False, index=True)
-    title = Column(String(200), nullable=False)
     status = Column(
         String(16),
         nullable=False,

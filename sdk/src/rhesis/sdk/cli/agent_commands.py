@@ -132,7 +132,6 @@ def cmd_run(args: argparse.Namespace) -> None:
         "test_set_id": args.test_set,
         "function": args.function,
         "endpoint_id": args.endpoint,
-        "title": args.title,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
     if args.tag:
@@ -190,7 +189,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     target.add_argument("--function", help="the @endpoint function (default: the only one served)")
     target.add_argument("--endpoint", help="an endpoint id instead")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
-    p.add_argument("--title", help="name this branch's work (default: the branch)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
     probes.add_argument(

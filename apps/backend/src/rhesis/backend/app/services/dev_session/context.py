@@ -146,15 +146,13 @@ def _project_for(
 # --- The group ---------------------------------------------------------------------------
 
 
-def join_group(
-    db: Session, user: User, project: Project, context: RepoContext, title: Optional[str] = None
-) -> DevSession:
+def join_group(db: Session, user: User, project: Project, context: RepoContext) -> DevSession:
     """Open or join the caller's group for this checkout and branch."""
     org_id, user_id = str(user.organization_id), str(user.id)
     repo = {**repo_record(context.name, context.remote_url), CHECKOUT_ID_KEY: context.checkout_id}
     with temporary_project_scope(db, org_id, user_id, str(project.id)):
         group = service.open_or_join(
-            db, user_id=user_id, project=project, repo=repo, branch=context.branch, title=title
+            db, user_id=user_id, project=project, repo=repo, branch=context.branch
         )
         db.commit()
     return group

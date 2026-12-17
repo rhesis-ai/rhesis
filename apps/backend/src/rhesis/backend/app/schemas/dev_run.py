@@ -30,12 +30,6 @@ class RunAgentRequest(BaseModel):
         description="Probes to read before and after each test. Default: every probe the "
         "agent registered; [] for none.",
     )
-    title: Optional[str] = Field(
-        None,
-        min_length=1,
-        max_length=200,
-        description="Names this branch's work, e.g. the developer's request. Default: the branch.",
-    )
 
     @model_validator(mode="after")
     def _function_or_endpoint(self) -> "RunAgentRequest":

@@ -225,7 +225,6 @@ class TestRunAgent:
                 organization_id=test_organization.id,
                 project_id=project_id,
                 user_id=authenticated_user_id,
-                title="empty",
                 branch="empty",
                 repo={"name": "agent", "key": None, "remote_url": None, "checkout_id": None},
             )
@@ -296,33 +295,6 @@ class TestRunAgent:
         assert stored.git_sha == CODE["git_sha"] and stored.dirty is True
         # The test set was made in this branch's work, so it stays a created item.
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "created")} <= roles
-
-    def test_a_title_names_the_branchs_work(
-        self,
-        authenticated_client,
-        session,
-        agent,
-        test_set,
-        test_db,
-        monkeypatch,
-        test_organization,
-        authenticated_user_id,
-    ):
-        _connected(monkeypatch)
-        monkeypatch.setattr(
-            start_module,
-            "execute_test_set_on_endpoint",
-            lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
-        )
-        title = "Refunds go out twice on a slow provider"
-
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], title=title)
-
-        assert response.status_code == status.HTTP_200_OK, response.text
-        with scoped(test_db, test_organization.id, authenticated_user_id, session["project"]["id"]):
-            test_db.expire_all()
-            group = test_db.get(models.DevSession, uuid.UUID(session["session_id"]))
-        assert group.title == title and group.branch == "main"
 
     def test_a_run_without_work_context_says_how_to_give_it(
         self, authenticated_client, session, test_set

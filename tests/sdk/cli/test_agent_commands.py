@@ -118,7 +118,7 @@ def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
 
 def test_run_passes_what_is_named(api, api_key, monkeypatch):
     _finished(api, monkeypatch)
-    args = ["run", "--test-set", "ts", "--function", "handle", "--title", "Refunds twice"]
+    args = ["run", "--test-set", "ts", "--function", "handle"]
 
     assert main([*args, "--repeats", "5"]) == 0
 
@@ -126,7 +126,6 @@ def test_run_passes_what_is_named(api, api_key, monkeypatch):
         "repeats": 5,
         "test_set_id": "ts",
         "function": "handle",
-        "title": "Refunds twice",
     }
 
 

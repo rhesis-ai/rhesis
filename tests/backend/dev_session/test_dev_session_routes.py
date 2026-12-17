@@ -57,7 +57,7 @@ class TestProject:
             )
         assert member is not None
         group = group_of(test_db, test_organization.id, authenticated_user_id, row.id, CHECKOUT)
-        assert group.branch == group.title == "main"
+        assert group.branch == "main"
         assert group.repo["checkout_id"] == CHECKOUT
 
     def test_matches_the_project_by_key(
@@ -182,7 +182,7 @@ class TestGrouping:
             test_db, test_organization, authenticated_user_id, begun, checkout, branch
         )
         assert group.id != first.id
-        assert group.branch == group.title == branch
+        assert group.branch == branch
         assert group.repo["checkout_id"] == checkout
 
     def test_reads_do_not_open_a_group(
