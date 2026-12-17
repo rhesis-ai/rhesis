@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-# Importing the backend conftest starts the containers and sets the env vars
-# before any app module is imported. Only its helpers are used from here.
-from tests.backend.conftest import _run_migrations
+# Importing the backend conftest starts the containers, sets the env vars and migrates the
+# database before any app module is imported.
+import tests.backend.conftest  # noqa: F401
 from tests.backend.fixtures.auth import get_or_create_session_auth
 
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -41,7 +41,6 @@ def _git_short_sha() -> str:
 @pytest.fixture(scope="session")
 def bench_auth() -> tuple[str, str, str]:
     """(organization_id, user_id, api_token) on a migrated database."""
-    _run_migrations()
     return get_or_create_session_auth()
 
 

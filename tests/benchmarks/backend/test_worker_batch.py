@@ -1,10 +1,9 @@
 """Worker write-path benchmark: what one executed test costs the database.
 
-Runs the real batch executor (``execute_tests_as_batch``) over a real test set,
-test configuration and test run, with only the endpoint invocation faked. The
-result rows, progress updates, activity-log lines and websocket sink lookups
-all hit the real engine, so pool checkouts and statements per test are the
-production numbers, not an estimate.
+Runs the real engine (``run_plays``) over a real test set and test run, with only the
+conversation with the endpoint faked. The result rows, progress updates, activity-log
+lines and websocket sink lookups all hit the real database, so pool checkouts and
+statements per test are the production numbers, not an estimate.
 """
 
 from __future__ import annotations
@@ -13,7 +12,8 @@ import asyncio
 import os
 import time
 import uuid
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from sqlalchemy import text
 
@@ -23,12 +23,13 @@ from tests.benchmarks.backend.support import EngineCounter, app_client
 BATCH_TESTS = int(os.environ.get("BENCH_BATCH_TESTS", "100"))
 
 
-async def _fake_run_test(ctx, test, test_id, prompt_content, *_args, **_kwargs):
+async def _fake_converse(ctx, play, test, limit=None):
+    from rhesis.backend.jobs.execution.conversation import Conversation
+    from rhesis.backend.jobs.execution.engine.play import ConversationRun
+
     await asyncio.sleep(0.001)
-    return {
-        "output": {"input": prompt_content, "response": f"ok {test_id[:8]}"},
-        "deferred_traces": [],
-    }
+    output = {"input": test.turns[0]["input"], "response": f"ok {play.test_id[:8]}"}
+    return ConversationRun(Conversation(output=output), [])
 
 
 async def _setup_entities(token: str, n: int) -> tuple[str, str, str, str]:
@@ -78,7 +79,7 @@ def test_worker_batch(bench_auth, results):
     from rhesis.backend.app.models.test_set import TestSet
     from rhesis.backend.jobs import tracking
     from rhesis.backend.jobs.enums import RunStatus
-    from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
+    from rhesis.backend.jobs.execution.engine import run_plays
     from rhesis.backend.jobs.execution.run import (
         create_test_run,
         draft_run,
@@ -124,17 +125,14 @@ def test_worker_batch(bench_auth, results):
     counter = EngineCounter()
     try:
         with (
-            patch("rhesis.backend.jobs.execution.batch.runner.run_test", _fake_run_test),
+            patch("rhesis.backend.jobs.execution.engine.play.converse", _fake_converse),
             patch("rhesis.backend.app.services.invokers.auth.manager.AuthenticationManager"),
+            # The tests have no metrics and nothing simulated, so no model is built.
             patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model",
-                return_value=MagicMock(name="fake-model"),
+                "rhesis.backend.jobs.execution.engine.context.resolve_run_models",
+                return_value=SimpleNamespace(execution=None, evaluation=None),
             ),
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_default_hosted_model",
-                return_value=MagicMock(name="fake-model"),
-            ),
-            patch("rhesis.backend.jobs.execution.shared.trigger_results_collection"),
+            patch("rhesis.backend.jobs.execution.engine.trigger_results_collection"),
             get_db_with_tenant_variables(org, user, project_id) as session,
         ):
             test_run = get_test_run(session, uuid.UUID(test_run_id), organization_id=org)
@@ -144,7 +142,7 @@ def test_worker_batch(bench_auth, results):
 
             with counter.active():
                 start = time.perf_counter()
-                result = execute_tests_as_batch(
+                result = run_plays(
                     session,
                     test_run,
                     tests,
@@ -171,7 +169,7 @@ def test_worker_batch(bench_auth, results):
         ).scalar_one()
 
     # Assert totals, not just timings: a fake whose shape drifted would make
-    # the batch skip work and report a beautiful number.
+    # the run skip work and report a beautiful number.
     assert written == BATCH_TESTS, (written, result)
 
     results["scenarios"]["worker_batch"] = {
@@ -181,7 +179,4 @@ def test_worker_batch(bench_auth, results):
         "checkouts_per_test": counter.checkouts / BATCH_TESTS,
         "statements_per_test": counter.statements / BATCH_TESTS,
         "results_written": written,
-        "batch_status_counts": {
-            k: v for k, v in result.items() if isinstance(v, int) and k != "total_tests"
-        },
     }
