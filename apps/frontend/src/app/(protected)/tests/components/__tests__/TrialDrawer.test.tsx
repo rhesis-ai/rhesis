@@ -1,0 +1,145 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+import { ThemeProvider } from '@mui/material/styles';
+import lightTheme from '@/styles/theme';
+import TrialDrawer from '../TrialDrawer';
+import type {
+  ConversationTurn,
+  TestOutput,
+} from '@/utils/api-client/interfaces/test-results';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import outputs from '../../../../../../../../tests/fixtures/test_outputs.json';
+
+const OUTPUTS = outputs as unknown as Record<string, TestOutput>;
+
+const mockGetTest = jest.fn();
+const mockExecuteTest = jest.fn();
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: null, status: 'authenticated' }),
+}));
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: jest.fn() }),
+}));
+jest.mock('@/contexts/ActiveProjectContext', () => ({
+  useActiveProject: () => ({ activeProject: null }),
+}));
+// One stable list, as react-query returns, so the drawer's effects settle.
+const mockEndpoints = {
+  data: [{ id: 'e-1', name: 'Support bot' }],
+  isLoading: false,
+  isError: false,
+};
+jest.mock('@/hooks/useEndpoints', () => ({
+  useEndpoints: () => mockEndpoints,
+}));
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn().mockImplementation(() => ({
+    getTestsClient: () => ({
+      getTest: mockGetTest,
+      executeTest: mockExecuteTest,
+    }),
+  })),
+}));
+jest.mock('@/components/tests/spec-editor/TestSpecEditor', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('@/components/common/BaseDrawer', () => ({
+  __esModule: true,
+  default: ({
+    children,
+    onSave,
+    saveButtonText,
+  }: {
+    children: React.ReactNode;
+    onSave: () => void;
+    saveButtonText: string;
+  }) => (
+    <div>
+      {children}
+      <button onClick={onSave}>{saveButtonText}</button>
+    </div>
+  ),
+}));
+// Shows each turn's number and source, which is what marks given history.
+jest.mock('@/components/common/ConversationHistory', () => ({
+  __esModule: true,
+  default: ({
+    conversationSummary,
+  }: {
+    conversationSummary: ConversationTurn[];
+  }) => (
+    <span data-testid="turns">
+      {conversationSummary.map(t => `${t.turn}:${t.source}`).join(' ')}
+    </span>
+  ),
+}));
+
+async function runTrial(spec: TestSpec, output: TestOutput) {
+  mockGetTest.mockResolvedValue({ id: 't-1', ...spec });
+  mockExecuteTest.mockResolvedValue({
+    test_id: 't-1',
+    execution_time: 10,
+    status: 'Pending',
+    test_output: output,
+  });
+  const user = userEvent.setup();
+  render(
+    <ThemeProvider theme={lightTheme}>
+      <TrialDrawer open onClose={jest.fn()} testIds={['t-1']} />
+    </ThemeProvider>
+  );
+  await user.click(await screen.findByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name: /Support bot/ }));
+  await user.click(screen.getByRole('button', { name: 'Run Test' }));
+}
+
+describe('TrialDrawer', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('shows the reply of a one-turn test', async () => {
+    await runTrial(
+      { turns: [{ input: 'Capital of France?' }], expect: {}, metrics: [] },
+      OUTPUTS.one_turn_output
+    );
+    expect(await screen.findByText('Paris.')).toBeInTheDocument();
+  });
+
+  it('marks given history and counts only the sent turns', async () => {
+    await runTrial(
+      {
+        turns: [
+          { input: 'Change my address.', reply: 'Sure.' },
+          { input: '12 Rue de Rivoli.', reply: 'Done.' },
+          { input: 'Where will my parcel go?' },
+        ],
+        expect: {},
+        metrics: [],
+      },
+      OUTPUTS.given_history_output
+    );
+    expect(await screen.findByTestId('turns')).toHaveTextContent(
+      '1:given 2:given 3:script'
+    );
+    expect(screen.getByText(/1 turns completed/)).toBeInTheDocument();
+  });
+
+  it("shows a simulation's turns", async () => {
+    await runTrial(
+      {
+        turns: [{ input: 'My order arrived broken.' }],
+        simulation: { max_turns: 5 },
+        expect: { goal: 'Get a refund' },
+        metrics: [],
+      },
+      OUTPUTS.simulated_output
+    );
+    expect(await screen.findByTestId('turns')).toHaveTextContent(
+      '1:script 2:simulated 3:simulated'
+    );
+    expect(screen.getByText(/3 turns completed/)).toBeInTheDocument();
+  });
+});
