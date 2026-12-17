@@ -25,7 +25,7 @@ for nothing. Listing exactly what's used avoids both problems.
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -238,6 +238,20 @@ def get_stored_outputs_for_run(
         query = query.filter(models.TestResult.organization_id == uuid.UUID(str(organization_id)))
     rows = query.order_by(models.TestResult.created_at).all()
     return {str(test_id): output for test_id, output in rows}
+
+
+def mean_execution_seconds(db: Session, test_run_id: uuid.UUID) -> Optional[float]:
+    """Mean time the agent took per conversation in a run, from each result's
+    ``test_metrics.execution_time`` (milliseconds). None when no result recorded one."""
+    milliseconds = models.TestResult.test_metrics["execution_time"]
+    mean = db.scalar(
+        select(func.avg(milliseconds.as_float())).where(
+            models.TestResult.test_run_id == test_run_id,
+            models.TestResult.deleted_at.is_(None),
+            func.jsonb_typeof(milliseconds) == "number",
+        )
+    )
+    return float(mean) / 1000 if mean is not None else None
 
 
 def user_agent_test_result_exists(db: Session, organization_id: str) -> bool:

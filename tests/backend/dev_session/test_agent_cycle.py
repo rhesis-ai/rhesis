@@ -178,6 +178,66 @@ class TestRunAgent:
         # Two tests can never show a change in a comparison, so it says so with the run.
         assert estimate["note"].startswith("With 2 tests, comparing this run")
 
+    def test_the_basis_shows_the_last_runs_measured_cost_and_length(
+        self,
+        authenticated_client,
+        session,
+        agent,
+        test_set,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+        monkeypatch,
+    ):
+        from rhesis.backend.app.services.dev_run import estimate as estimate_module
+
+        project_id = session["project"]["id"]
+        common = {
+            "organization_id": test_organization.id,
+            "project_id": project_id,
+            "user_id": authenticated_user_id,
+        }
+        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
+            configuration = models.TestConfiguration(endpoint_id=agent.id, **common)
+            done = models.Status(name="Completed", **common)
+            test_db.add_all([configuration, done])
+            test_db.flush()
+            # 24 conversations of about 3.3 s each, 8 at a time: 11 s of wall time.
+            run = models.TestRun(
+                test_configuration_id=configuration.id,
+                status_id=done.id,
+                attributes={
+                    "started_at": "2026-12-17T01:41:46+00:00",
+                    "completed_at": "2026-12-17T01:41:57+00:00",
+                    "total_tests": 24,
+                },
+                **common,
+            )
+            test_db.add(run)
+            test_db.flush()
+            test_db.add_all(
+                models.TestResult(
+                    test_run_id=run.id,
+                    test_configuration_id=configuration.id,
+                    test_metrics={"execution_time": 3335.4},
+                    **common,
+                )
+                for _ in range(24)
+            )
+            test_db.flush()
+        usage = {str(run.id): {"total_cost_usd": 0.0096, "models": ["gpt-4o-mini"]}}
+        monkeypatch.setattr(estimate_module, "get_usage_statistics_for_runs", lambda *a, **k: usage)
+        _connected(monkeypatch)
+        _starts(monkeypatch)
+
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        estimate = response.json()["estimate"]
+        assert estimate["basis"] == "last run of handle: 0.0004 USD and 3.3 s per conversation"
+        # Minutes come from wall time: 11 s over 24 conversations, times 4 now.
+        assert estimate["minutes"] == {"low": 0.1, "high": 0.2}
+
     def test_takes_this_branchs_test_set_and_only_function(
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
@@ -600,3 +660,13 @@ def test_agent_state_is_read_back(monkeypatch):
         asyncio.run(code_module.remember_agent("p1", "LOCAL", "0.24.0", CODE))
         state = asyncio.run(code_module.read_agent("p1", "local"))
     assert state["sdk_version"] == "0.24.0" and state["code"]["git_sha"] == CODE["git_sha"]
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(0.00042, "0.00042"), (0.0004, "0.0004"), (3.3354, "3.3"), (21.4, "21"), (0.0, "0")],
+)
+def test_small_figures_keep_two_significant_digits(value, text):
+    from rhesis.backend.app.services.dev_run.estimate import significant
+
+    assert significant(value) == text

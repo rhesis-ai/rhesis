@@ -1163,3 +1163,24 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
         )
         .all()
     )
+
+
+def last_run_of_endpoint(
+    db: Session, endpoint_id: uuid.UUID, status_name: str
+) -> Optional[models.TestRun]:
+    """The endpoint's newest live run in ``status_name`` (RunStatus is the caller's)."""
+    return (
+        db.query(models.TestRun)
+        .join(
+            models.TestConfiguration,
+            models.TestRun.test_configuration_id == models.TestConfiguration.id,
+        )
+        .join(models.Status, models.TestRun.status_id == models.Status.id)
+        .filter(
+            models.TestConfiguration.endpoint_id == endpoint_id,
+            models.Status.name == status_name,
+            models.TestRun.deleted_at.is_(None),
+        )
+        .order_by(models.TestRun.created_at.desc())
+        .first()
+    )

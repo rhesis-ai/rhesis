@@ -14,13 +14,11 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
+from rhesis.backend.app.crud.test_result import mean_execution_seconds
+from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs, last_run_of_endpoint
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.models.test_configuration import TestConfiguration
-from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.hosted_pricing import cost_usd, priced_as
 from rhesis.backend.app.schemas.dev_run import CostRange, Range, RunEstimate
@@ -85,19 +83,8 @@ def run_seconds(attributes: Dict[str, Any]) -> Optional[float]:
 def last_run_history(
     db: Session, endpoint: Endpoint, shape: RunShape, organization_id: str
 ) -> History:
-    """Per-conversation cost and wall time of the endpoint's last completed run."""
-    run = (
-        db.query(TestRun)
-        .join(TestConfiguration, TestRun.test_configuration_id == TestConfiguration.id)
-        .join(Status, TestRun.status_id == Status.id)
-        .filter(
-            TestConfiguration.endpoint_id == endpoint.id,
-            Status.name == RunStatus.COMPLETED.value,
-            TestRun.deleted_at.is_(None),
-        )
-        .order_by(TestRun.created_at.desc())
-        .first()
-    )
+    """Per-conversation cost and share of wall time of the endpoint's last completed run."""
+    run = last_run_of_endpoint(db, endpoint.id, RunStatus.COMPLETED.value)
     results = (run.attributes or {}).get("total_tests") if run else None
     seconds = run_seconds(run.attributes or {}) if run else None
     if not run or not results or seconds is None:
@@ -108,13 +95,23 @@ def last_run_history(
     usage = get_usage_statistics_for_runs(db, [run.id], organization_id).get(str(run.id), {})
     cost = usage.get("total_cost_usd") or 0.0
     per_cost = cost / results if usage.get("models") else None
-    per_seconds = seconds / results
-    cost_text = f"{per_cost:.3f} USD and " if per_cost is not None else ""
-    return History(
-        per_cost,
-        per_seconds,
-        f"last run of {endpoint.name}: {cost_text}{per_seconds:.0f} s per conversation",
-    )
+    # Wall time over conversations run in parallel is far below one conversation's length,
+    # so the text shows the measured length and the minutes use the wall time.
+    measured = mean_execution_seconds(db, run.id)
+    parts = [f"{significant(per_cost)} USD" if per_cost is not None else None]
+    parts.append(f"{significant(measured)} s" if measured is not None else None)
+    shown = " and ".join(p for p in parts if p)
+    basis = f"last run of {endpoint.name}" + (f": {shown} per conversation" if shown else "")
+    return History(per_cost, seconds / results, basis)
+
+
+def significant(value: float, digits: int = 2) -> str:
+    """``value`` to ``digits`` significant figures, so 0.00042 does not print as 0.000."""
+    if value == 0:
+        return "0"
+    decimals = max(digits - 1 - math.floor(math.log10(abs(value))), 0)
+    text = f"{value:.{decimals}f}"
+    return text.rstrip("0").rstrip(".") if decimals else text
 
 
 def rhesis_cost(db: Session, user: User, shape: RunShape) -> Range:
