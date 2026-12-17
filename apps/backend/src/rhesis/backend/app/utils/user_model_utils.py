@@ -672,9 +672,8 @@ def resolve_default_hosted_model(
     Build the system default model, after gating it on the org's token quota.
 
     For the callers that have an organization but no resolvable *user* to
-    resolve through: the execution/evaluation model resolution in the batch
-    and sequential test-execution paths when a test config carries no user,
-    and explorer suggestions. :func:`resolve_model` uses it internally for
+    resolve through: a run's execution and evaluation models when the run
+    carries no user, and explorer suggestions. :func:`resolve_model` uses it internally for
     the same reason, when a user has configured nothing for a purpose.
 
     Public rather than underscore-prefixed because those out-of-module

@@ -231,14 +231,9 @@ class TestRunTimingCache(RedisBackedCache):
 
 _cache = TestRunTimingCache()
 
-# Batch execution runs many tests concurrently as coroutines on one shared
-# event loop; a synchronous Redis round-trip called inline from any of them
-# would block every other in-flight test for its duration. record_phase_async
-# below offloads the write to this pool instead -- the same reason
-# TestRunProgressed's own publish is deferred to a thread by TestRunSink
-# rather than issued inline. Sequential execution has no event loop running
-# between tests either, so this can't lean on asyncio primitives; plain OS
-# threads work unchanged in both call sites.
+# The engine runs a run's plays as coroutines on one event loop; a synchronous Redis
+# round-trip inline would block every other play in flight. record_phase_async offloads the
+# write to this pool, as TestRunSink does for TestRunProgressed's publish.
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="trtiming")
 
 

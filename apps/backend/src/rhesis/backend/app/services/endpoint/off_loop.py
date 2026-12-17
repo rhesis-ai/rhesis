@@ -6,7 +6,7 @@ awaits it makes on the target endpoint. A coroutine route handler that passed
 it a live ``Session`` would run every one of those queries on the event loop,
 blocking every other request in the worker for their duration.
 
-So this module does what the batch runner already does: pre-fetch what the
+So this module does what the execution engine already does: pre-fetch what the
 invocation needs -- the endpoint, the trace to continue, extracted file text and
 the endpoint's auth token -- run ``invoke_endpoint`` in its DB-free mode
 (``db=None``, ``deferred_trace=True``, endpoint passed in), then write the

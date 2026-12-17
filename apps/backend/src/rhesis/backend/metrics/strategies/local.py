@@ -728,8 +728,8 @@ def _select_metric_model(
 ) -> Optional[Any]:
     """Pick the judge model for a metric that configured its own `model_id`.
 
-    Prefers a pre-resolved model over the session, because the batch path runs
-    after its session is closed and can only resolve while it is still open.
+    Prefers a pre-resolved model over the session, because a run judges after its
+    session is closed and can only resolve while it is still open.
     Returning None here means the caller falls back to the default judge, so
     every path that cannot honour the override says so at warning level -- a
     silently ignored override is indistinguishable from having configured none.
@@ -855,7 +855,7 @@ def prepare_metrics(
         db: Optional database session for fetching metric-specific models.
         organization_id: Optional organization ID for secure model lookups.
         metric_models: Models already resolved by `model_id` for callers with no live
-            session (the batch path). Key present with a value means resolved; key
+            session (a run, a re-score). Key present with a value means resolved; key
             present with `None` means resolution was attempted and failed; key absent
             means not attempted, so fall back to resolving against `db`.
         refused: Filled with an error result per metric whose model it can't judge
