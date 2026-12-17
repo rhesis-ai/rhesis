@@ -1274,13 +1274,16 @@ class TestConversation:
             (2, "And exchanges?", ""),
         ]
 
-    def test_a_test_result_summary_wins_over_the_spans(self):
-        """The summary is what the run recorded per turn, so it is what the platform shows."""
-        summary = [{"turn": 1, "penelope_message": "Hi", "target_response": "Hello"}]
-        trace = conversation_trace([("ignored", "ignored")], {"conversation_summary": summary})
+    def test_a_test_results_turns_win_over_the_spans(self):
+        """The turns are what the run recorded, in full, so they are what the platform shows."""
+        output = {
+            "turns": [{"index": 0, "source": "script", "input": "Hi", "reply": "Hello"}],
+            "stop_reason": "script_ended",
+        }
+        trace = conversation_trace([("ignored", "ignored")], output)
 
-        assert [(t.user_message, t.assistant_response) for t in trace.conversation()] == [
-            ("Hi", "Hello")
+        assert [(t.turn, t.user_message, t.assistant_response) for t in trace.conversation()] == [
+            (1, "Hi", "Hello")
         ]
 
     def test_a_trace_without_a_conversation_has_no_turns(self, detail_payload):
