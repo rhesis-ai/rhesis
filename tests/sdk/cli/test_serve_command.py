@@ -3,6 +3,7 @@ function is registered."""
 
 import json
 import subprocess
+import time
 
 import pytest
 
@@ -65,7 +66,8 @@ def test_a_change_restarts_the_agent_and_an_exit_is_told_once():
         children.append(_Child())
         return children[-1]
 
-    supervisor = Supervisor(spawn, lambda: dict(state["files"]), said.append)
+    exits = []
+    supervisor = Supervisor(spawn, lambda: dict(state["files"]), said.append, exits.append)
     supervisor.tick()
     assert len(children) == 1 and not said
 
@@ -78,6 +80,12 @@ def test_a_change_restarts_the_agent_and_an_exit_is_told_once():
     supervisor.tick()
     supervisor.tick()
     assert said[1:] == ["The agent exited with 1; waiting for a change."]
+    assert exits == [1]
+
+    # A crash keeps the watch going: the next edit may fix it.
+    state["files"] = {"bot.py": 3.0}
+    supervisor.tick()
+    assert len(children) == 3 and children[2].poll() is None
 
 
 def test_the_env_file_with_the_key_is_used(tmp_path):
@@ -126,6 +134,40 @@ def test_an_agent_that_stops_while_starting_points_at_the_log(
     assert main(["serve", "bot.graph:ask"]) == 1
 
     assert "serve.log" in capsys.readouterr().err
+
+
+def test_an_agent_that_crashes_at_import_fails_fast_with_its_traceback(
+    api, api_key, repo, capsys, monkeypatch
+):
+    (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+    (repo / "bot.py").write_text("raise RuntimeError('needs a client')\n")
+    api.route("GET", "/connector/check", Reply(body={"state": "not_connected", "functions": []}))
+    monkeypatch.setattr(serve_command, "READY_SECONDS", 30)
+
+    started = time.monotonic()
+    try:
+        assert main(["serve", "bot:ask"]) == 1
+    finally:
+        serve_command.stop(repo)
+
+    assert time.monotonic() - started < 15
+    err = capsys.readouterr().err
+    assert "exited with 1 before it registered" in err
+    assert "RuntimeError: needs a client" in err
+    assert "serve.log" in err
+    assert "waiting for a change" not in err
+
+
+def test_an_agent_that_never_registers_times_out(api, api_key, repo, capsys, monkeypatch):
+    (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+    api.route("GET", "/connector/check", Reply(body={"state": "not_connected", "functions": []}))
+    monkeypatch.setattr(serve_command, "start_supervisor", lambda *a: _Child())
+    monkeypatch.setattr(serve_command, "READY_SECONDS", 0.2)
+    monkeypatch.setattr(serve_command, "POLL_SECONDS", 0.05)
+
+    assert main(["serve", "bot.graph:ask"]) == 1
+
+    assert "did not register within" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("args", [["serve"]], ids=["no-target"])

@@ -33,20 +33,24 @@ from rhesis.sdk.repo_settings import (
 
 LOG_FILE = "serve.log"
 PID_FILE = "serve.pid"
+EXIT_FILE = "serve.exit"  # the agent's exit code, while it is down
+EXITED = "The agent exited with"
+LOG_TAIL_LINES = 15
 WATCHED = (".py", ".md", ".txt", ".yaml", ".yml", ".json", ".toml", ".j2", ".jinja")
 SKIPPED_DIRS = {".git", ".venv", "venv", "node_modules", SETTINGS_DIR, "__pycache__", ".mypy_cache"}
 POLL_SECONDS = 1.0
 STOP_SECONDS = 5.0
 READY_SECONDS = 90
 # Runs inside the agent's own environment: imports the module (its @endpoint functions
-# register with its client), then holds the connection open.
+# register with a client, made from the environment unless the module made one), then holds
+# the connection open.
 RUNNER = """
 import importlib, sys
 importlib.import_module(sys.argv[1].partition(":")[0])
 from rhesis.sdk.decorators import get_default_client
 client = get_default_client()
 if client is None:
-    sys.exit("The module created no RhesisClient: add client = RhesisClient.from_environment().")
+    sys.exit("The module registered nothing: put @endpoint from rhesis.sdk on the function.")
 client.connect()
 """
 
@@ -100,8 +104,9 @@ class Supervisor:
         spawn: Callable[[], subprocess.Popen],
         changes: Callable[[], dict[str, float]],
         say: Callable[[str], None],
+        exited: Callable[[int], None] = lambda code: None,
     ):
-        self.spawn, self.changes, self.say = spawn, changes, say
+        self.spawn, self.changes, self.say, self.exited = spawn, changes, say, exited
         self.seen = changes()
         self.child = spawn()
         self.exit_told = False
@@ -115,7 +120,8 @@ class Supervisor:
             self.child = self.spawn()
             self.exit_told = False
         elif self.child.poll() is not None and not self.exit_told:
-            self.say(f"The agent exited with {self.child.returncode}; waiting for a change.")
+            self.say(f"{EXITED} {self.child.returncode}; waiting for a change.")
+            self.exited(self.child.returncode)
             self.exit_told = True
 
     def stop_child(self) -> None:
@@ -131,11 +137,17 @@ class Supervisor:
 def supervise(root: Path, target: str, env_file: Path) -> None:
     """The background process: run the agent, restart it on a change, until stopped."""
 
+    exit_file = root / SETTINGS_DIR / EXIT_FILE
+
     def spawn() -> subprocess.Popen:
+        exit_file.unlink(missing_ok=True)
         command = [*launcher(root), "-c", RUNNER, target]
         return subprocess.Popen(command, cwd=root, env=agent_environment(root, env_file))
 
-    supervisor = Supervisor(spawn, lambda: snapshot(root), lambda m: print(m, flush=True))
+    def exited(code: int) -> None:
+        exit_file.write_text(str(code))
+
+    supervisor = Supervisor(spawn, lambda: snapshot(root), lambda m: print(m, flush=True), exited)
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     while not stopping:
@@ -147,7 +159,7 @@ def supervise(root: Path, target: str, env_file: Path) -> None:
 def _state_dir(root: Path) -> Path:
     folder = root / SETTINGS_DIR
     folder.mkdir(exist_ok=True)
-    for name in (LOG_FILE, PID_FILE):
+    for name in (LOG_FILE, PID_FILE, EXIT_FILE):
         ensure_git_excluded(root, folder / name)
     return folder
 
@@ -187,19 +199,49 @@ def _registered(api: Api, function: str | None) -> bool:
     return function in served if function else result.get("state") == "connected"
 
 
+def _log_tail(log: Path, start: int) -> str:
+    """The last lines this run wrote to the log: the agent's traceback when it crashed."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(start)
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    # The supervisor's own line would say it waits for a change; the fix says rerun.
+    lines = [line for line in lines if not line.startswith(EXITED)]
+    return "\n".join(lines[-LOG_TAIL_LINES:])
+
+
+def _agent_crashed(exit_file: Path, log: Path, log_start: int) -> CliError | None:
+    try:
+        code = exit_file.read_text().strip()
+    except OSError:
+        return None
+    tail, shown = _log_tail(log, log_start), os.path.relpath(log)
+    return CliError(
+        f"The agent exited with {code} before it registered."
+        + (f" Last lines of {shown}:\n{tail}" if tail else ""),
+        f"Fix the error (full log: {shown}), then run `rhesis serve` again.",
+    )
+
+
 def _wait_until_registered(
-    api: Api, function: str | None, process: subprocess.Popen, log: Path
+    api: Api, function: str | None, process: subprocess.Popen, log: Path, log_start: int = 0
 ) -> None:
+    exit_file = log.parent / EXIT_FILE
     deadline = time.monotonic() + READY_SECONDS
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise CliError("The agent stopped while starting.", f"Read {log} for its error.")
+        crashed = _agent_crashed(exit_file, log, log_start)
+        if crashed:
+            raise crashed
         if _registered(api, function):
             return
         time.sleep(POLL_SECONDS)
     raise CliError(
         f"The agent did not register within {READY_SECONDS} s.",
-        f"Read {log}; the module must create a RhesisClient and put @endpoint on the function.",
+        f"Read {log}; the function named in module:function needs @endpoint from rhesis.sdk.",
     )
 
 
@@ -224,10 +266,12 @@ def cmd_serve(args: argparse.Namespace) -> None:
     stop(root)
     folder = _state_dir(root)
     log = folder / LOG_FILE
+    (folder / EXIT_FILE).unlink(missing_ok=True)
+    log_start = log.stat().st_size if log.exists() else 0
     process = start_supervisor(root, args.target, env_file, log)
     (folder / PID_FILE).write_text(str(process.pid))
     function = args.target.partition(":")[2] or None
-    _wait_until_registered(Api(), function, process, log)
+    _wait_until_registered(Api(), function, process, log, log_start)
     shown = os.path.relpath(log)
     output(
         args,
