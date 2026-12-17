@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import schemas
@@ -270,3 +271,68 @@ def update_test_run_status(
         organization_id=str(test_run.organization_id) if test_run.organization_id else None,
         user_id=str(test_run.user_id) if test_run.user_id else None,
     )
+
+    if status_name in _TERMINAL_RUN_STATUSES:
+        _announce_when_committed(session, test_run, status_name)
+
+
+_TERMINAL_RUN_STATUSES = frozenset(
+    {
+        RunStatus.COMPLETED.value,
+        RunStatus.PARTIAL.value,
+        RunStatus.FAILED.value,
+        RunStatus.CANCELLED.value,
+    }
+)
+
+
+def _announce_when_committed(session: Session, test_run: TestRun, status_name: str) -> None:
+    """Say the run is over once that is true for everyone, not just here.
+
+    ``update_item`` flushes; the commit belongs to whoever owns the session.
+    A listener opening its own session would not find the status it was told
+    about, and a rollback would leave it told about an ending that never
+    happened. So the announcement waits for the commit, and a rollback simply
+    never makes it.
+
+    The ids are read now rather than in the callback: the instance is expired
+    by the commit that triggers it.
+    """
+    announcement = (
+        test_run.id,
+        test_run.organization_id,
+        test_run.project_id,
+        test_run.user_id,
+        status_name,
+    )
+
+    def _announce(_session) -> None:
+        _emit_run_finished(*announcement)
+
+    event.listen(session, "after_commit", _announce, once=True)
+
+
+def _emit_run_finished(run_id, organization_id, project_id, user_id, status_name: str) -> None:
+    """One ``TestRunFinished``. Never raises: a listener's problem is not the run's."""
+    try:
+        from rhesis.backend.events import emit
+        from rhesis.backend.events.correlation import resolve_ids
+        from rhesis.backend.events.types import TestRunFinished
+
+        trace_id, span_id = resolve_ids()
+        emit(
+            TestRunFinished(
+                occurred_at=datetime.now(timezone.utc),
+                organization_id=organization_id,
+                project_id=project_id,
+                user_id=user_id,
+                trace_id=trace_id,
+                span_id=span_id,
+                entity_type="test_run",
+                entity_id=run_id,
+                source="test_run",
+                status=status_name,
+            )
+        )
+    except Exception:
+        logger.warning("Could not announce the end of run %s", run_id, exc_info=True)

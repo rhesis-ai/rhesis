@@ -15,7 +15,6 @@ from celery.signals import (
     worker_shutdown,
 )
 
-import rhesis.backend.jobs.architect.monitor  # noqa: F401
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.logging import set_logger
 

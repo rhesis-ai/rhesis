@@ -90,13 +90,12 @@ def run_exploration_task(
     ) -> None:
         """Publish a progress event when the task is awaited by an architect.
 
-        Resolves the architect session lazily on every call. The
-        ``arch:task:<id>`` Redis key is set by ``register_awaiting_tasks``
-        which runs near the END of the architect's turn — after the
-        agent has dispatched this task. By the time we reach this call
-        site (even ``"started"`` typically lands a beat later), the key
-        is usually present. ``publish_task_progress`` silently no-ops
-        when the key isn't (yet) there, so a missed start is harmless.
+        Resolves the architect session lazily on every call. The wait is
+        recorded near the END of the architect's turn, after the agent has
+        dispatched this task, so by the time we reach this call site (even
+        ``"started"`` typically lands a beat later) it is usually there.
+        ``publish_task_progress`` silently no-ops when it is not yet, so a
+        missed start is harmless.
         """
         if not task_id:
             return
