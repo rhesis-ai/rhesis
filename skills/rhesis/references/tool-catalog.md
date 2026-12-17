@@ -265,8 +265,8 @@ Get details of a specific test run including status, timing, and the `attributes
 Get full details of a specific test result. Use this to drill into individual failures and understand why a test failed.
 
 **Key fields in the response:**
-- `test_output.turns` — each turn's `input` and `reply` (the endpoint's answer), with `error` on a failed call
-- `test_output.stop_reason`, `test_output.error` — why the run ended, and why it is an Error when it is one
+- `test_output.turns` holds each turn's `input` and `reply` (the endpoint's answer), with `error` on a failed call.
+- `test_output.stop_reason` and `test_output.error` say why the run ended, and why it is an Error when it is one.
 - `test_metrics.metrics` — dict of metric name → evaluation result, each containing:
   - `is_successful` — whether this metric passed
   - `score` — the numeric or categorical score

@@ -59,13 +59,13 @@ list_test_results
   $select=id,status,test_spec,requirement,metric_scores
 ```
 
-Keep `$select` minimal. Add `response` only if you need the full endpoint response — it is a large field that causes truncation.
+Keep `$select` minimal.
 
 **Status values:** `Passed` | `Failed`
 
 To understand a specific failure in depth, call `get_test_result` with the result ID. Key fields:
-- `test_output.turns` — each turn that ran: `input`, `reply`, `source` (`script`, `given`, `simulated`), and `error` when that call failed
-- `test_output.error` — why the result is an Error, when it is one
+- `test_output.turns` holds each turn that ran, with its `input`, `reply`, `source` (`script`, `given` or `simulated`), and `error` when that call failed.
+- `test_output.error` says why the result is an Error, when it is one.
 - `test_metrics.metrics` — dict of metric name → `{is_successful, score, reason, threshold}`
 - `reason` — the evaluator's explanation; most useful for failure analysis
 
