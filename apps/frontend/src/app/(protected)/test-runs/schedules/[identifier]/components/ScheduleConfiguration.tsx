@@ -93,7 +93,11 @@ export default function ScheduleConfiguration({
           open={editing}
           onClose={() => setEditing(false)}
           mode="executeTestSet"
-          data={{ testSetId: schedule.test_set?.id ?? '', schedule }}
+          data={{
+            testSetId: schedule.test_set?.id ?? '',
+            testSetName: schedule.test_set?.name ?? undefined,
+            schedule,
+          }}
         />
       )}
     </SectionCard>

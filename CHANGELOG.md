@@ -94,6 +94,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A test still without a verdict when its run ends reads as "no verdict" instead of pulsing amber for good.
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
+- The run drawer now opens with the test set already named. It showed "Loading..." first, even when the page that opened it already knew the name.
 
 ## [0.23.1] - 2026-11-28
 
