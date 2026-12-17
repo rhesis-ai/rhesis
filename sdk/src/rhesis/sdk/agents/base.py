@@ -301,6 +301,7 @@ class MCPTool:
                 success=False,
                 content="",
                 error=content,
+                reason=ToolOutcome.SERVER_ERROR,
             )
 
         return ToolResult(tool_name=tool_name, success=True, content=content)
@@ -425,6 +426,7 @@ class BaseAgent:
                             tool_name=tool_name,
                             success=False,
                             error=str(e),
+                            reason=ToolOutcome.TOOL_ERROR,
                         )
             elif isinstance(tool, MCPTool):
                 # A provider answers an unknown name with an error rather than passing,
@@ -441,12 +443,14 @@ class BaseAgent:
                         tool_name=tool_name,
                         success=False,
                         error=str(e),
+                        reason=ToolOutcome.TOOL_ERROR,
                     )
 
         return ToolResult(
             tool_name=tool_name,
             success=False,
             error=f"Tool '{tool_name}' not found",
+            reason=ToolOutcome.UNKNOWN_TOOL,
         )
 
     async def _provider_serves(self, provider: "MCPTool", tool_name: str) -> bool:
@@ -1131,7 +1135,7 @@ class BaseAgent:
             else:
                 self._record_outcome(
                     call.tool_name,
-                    result.reason or ToolOutcome.SERVER_ERROR,
+                    result.reason or ToolOutcome.TOOL_ERROR,
                     step.iteration,
                     _server_error_detail(result.error),
                 )

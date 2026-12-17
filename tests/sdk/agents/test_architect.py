@@ -9,7 +9,7 @@ from rhesis.sdk.agents.architect.agent import CHART_NUDGE, HELD_BACK_SEED, Archi
 from rhesis.sdk.agents.architect.config import ArchitectConfig
 from rhesis.sdk.agents.architect.plan import ArchitectPlan, MetricSpec, RequirementSpec
 from rhesis.sdk.agents.base import BaseAgent, BaseTool
-from rhesis.sdk.agents.constants import AgentMode
+from rhesis.sdk.agents.constants import AgentMode, ToolOutcome
 from rhesis.sdk.agents.schemas import AgentAction, ExecutionStep, ToolCall, ToolResult
 from rhesis.sdk.models.base import BaseLLM
 
@@ -5092,7 +5092,7 @@ class TestArchitectToolOutcomeRecord:
         return _mock_model()
 
     @staticmethod
-    def _tool(name, required=(), error=None):
+    def _tool(name, required=(), error=None, reason=None):
         class Named(BaseTool):
             @property
             def name(self) -> str:
@@ -5109,7 +5109,7 @@ class TestArchitectToolOutcomeRecord:
 
             async def execute(self, **kwargs) -> ToolResult:
                 if error:
-                    return ToolResult(tool_name=name, success=False, error=error)
+                    return ToolResult(tool_name=name, success=False, error=error, reason=reason)
                 return ToolResult(tool_name=name, success=True, content="{}")
 
         return Named()
@@ -5147,7 +5147,8 @@ class TestArchitectToolOutcomeRecord:
                 "detail": {"detail": [{"type": "dict_type", "loc": ["body", "config"]}]},
             }
         )
-        agent = _make_agent(mock_model, tools=[self._tool("create_metric", error=body)])
+        tool = self._tool("create_metric", error=body, reason=ToolOutcome.SERVER_ERROR)
+        agent = _make_agent(mock_model, tools=[tool])
         with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
             await self._turn(agent, mock_model, _tool_dict("create_metric", {"name": "Tone"}))
 
@@ -5158,11 +5159,10 @@ class TestArchitectToolOutcomeRecord:
     @pytest.mark.asyncio
     async def test_a_call_held_to_load_its_parameters_is_recorded(self, mock_model, caplog):
         """It left no trace at all before, which is why it could not be counted."""
-        agent = _make_agent(
-            mock_model, tools=[self._tool("get_trace", required=("trace_id",))], tools_loaded=False
-        )
+        agent = _make_agent(mock_model, tools=[self._tool("create_metric")], tools_loaded=False)
+        agent._mutating_tools = frozenset({"create_metric"})
         with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
-            await self._turn(agent, mock_model, _tool_dict("get_trace", {"trace_id": "t1"}))
+            await self._turn(agent, mock_model, _tool_dict("create_metric", {"name": "Tone"}))
 
         assert "not_loaded" in self._outcomes(caplog)
 
@@ -5215,12 +5215,32 @@ class TestArchitectToolOutcomeRecord:
     @pytest.mark.asyncio
     async def test_the_same_failing_call_twice_is_recorded_as_refused(self, mock_model, caplog):
         body = json.dumps({"status_code": 500, "detail": "boom"})
-        agent = _make_agent(mock_model, tools=[self._tool("create_metric", error=body)])
+        tool = self._tool("create_metric", error=body, reason=ToolOutcome.SERVER_ERROR)
+        agent = _make_agent(mock_model, tools=[tool])
         send = _tool_dict("create_metric", {"name": "Tone"})
         with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
             await self._turn(agent, mock_model, send, _tool_dict("create_metric", {"name": "Tone"}))
 
         assert self._outcomes(caplog) == ["server_error", "repeat_refused"]
+
+    @pytest.mark.asyncio
+    async def test_a_tool_that_breaks_is_not_counted_as_a_server_refusal(self, mock_model, caplog):
+        """Counting it as one would hide a broken tool behind a working server."""
+        agent = _make_agent(mock_model, tools=[self._tool("get_trace", error="boom")])
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("get_trace", {}))
+
+        assert self._outcomes(caplog) == ["tool_error"]
+
+    @pytest.mark.asyncio
+    async def test_a_name_no_tool_answers_to_is_recorded_as_its_own_kind(self, mock_model, caplog):
+        agent = _make_agent(mock_model, tools=[self._tool("list_metrics")])
+        agent._tool_schemas["ghost"] = {"type": "object", "properties": {}}
+        agent._loaded_tools.add("ghost")
+        with caplog.at_level("INFO", logger="rhesis.sdk.agents.base"):
+            await self._turn(agent, mock_model, _tool_dict("ghost", {}))
+
+        assert self._outcomes(caplog) == ["unknown_tool"]
 
     @pytest.mark.asyncio
     async def test_a_call_that_ran_beside_one_waiting_is_recorded(self, mock_model, caplog):

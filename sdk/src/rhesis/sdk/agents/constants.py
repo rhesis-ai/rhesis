@@ -49,6 +49,11 @@ class ToolOutcome(StrEnum):
     use. They are kept apart because the fix for each is different: a held call
     is the agent's own machinery, a rejected one is the model writing a call it
     could have written correctly, and a failed one is the server disagreeing.
+
+    ``SERVER_ERROR`` is only a call the server answered and refused.
+    ``TOOL_ERROR`` is one that never got an answer, and ``UNKNOWN_TOOL`` one
+    for a name no tool answers to. Counting all three as a server refusal
+    would hide a broken tool behind a working server.
     """
 
     OK = "ok"
@@ -60,8 +65,10 @@ class ToolOutcome(StrEnum):
     PLAN_CONSTRAINT = "plan_constraint"
     BAD_ARGUMENTS = "bad_arguments"
     REPEAT_REFUSED = "repeat_refused"
-    # Sent, and the server refused it.
+    # Sent, and it came back without a result.
     SERVER_ERROR = "server_error"
+    TOOL_ERROR = "tool_error"
+    UNKNOWN_TOOL = "unknown_tool"
 
 
 class AgentMode(StrEnum):
