@@ -4,16 +4,19 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import select, union, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import DevWorkStatus, EntityType, WorkItemRole
 from rhesis.backend.app.models.dev_work import DevWork, DevWorkItem
+from rhesis.backend.app.models.metric import requirement_metric_association
+from rhesis.backend.app.models.requirement import Requirement
+from rhesis.backend.app.models.tag import TaggedItem
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.app.models.test_set import TestSet
+from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
 
 
 def _now() -> datetime:
@@ -138,3 +141,54 @@ def record_items(
         .on_conflict_do_nothing(constraint="uq_dev_work_item_entity")
     )
     connection.execute(statement)
+
+
+def metrics_used_outside(
+    db: Session, metric_ids: list[uuid.UUID], inside: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *metric_ids*, those a live test set or requirement not in *inside* uses."""
+    if not metric_ids:
+        return set()
+    links = test_set_metric_association.c
+    by_set = (
+        select(links.metric_id)
+        .join(TestSet, TestSet.id == links.test_set_id)
+        .where(
+            links.metric_id.in_(metric_ids),
+            TestSet.id.not_in(inside),
+            TestSet.deleted_at.is_(None),
+        )
+    )
+    tuned = select(TestSet.metric_id).where(
+        TestSet.metric_id.in_(metric_ids), TestSet.id.not_in(inside), TestSet.deleted_at.is_(None)
+    )
+    links = requirement_metric_association.c
+    by_requirement = (
+        select(links.metric_id)
+        .join(Requirement, Requirement.id == links.requirement_id)
+        .where(
+            links.metric_id.in_(metric_ids),
+            Requirement.id.not_in(inside),
+            Requirement.deleted_at.is_(None),
+        )
+    )
+    return set(db.scalars(union(by_set, tuned, by_requirement)))
+
+
+def tags_used_outside(
+    db: Session, tag_ids: list[uuid.UUID], inside: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *tag_ids*, those on a live item not in *inside*."""
+    if not tag_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(TaggedItem.tag_id)
+            .where(
+                TaggedItem.tag_id.in_(tag_ids),
+                TaggedItem.entity_id.not_in(inside),
+                TaggedItem.deleted_at.is_(None),
+            )
+            .distinct()
+        )
+    )

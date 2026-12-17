@@ -173,11 +173,17 @@ def cmd_summary(args: argparse.Namespace) -> None:
 
 def cmd_discard(args: argparse.Namespace) -> None:
     result = Api().request("POST", "/dev_work/discard")
-    deleted = ", ".join(f"{count} {kind}" for kind, count in (result.get("deleted") or {}).items())
+
+    def counts(key: str) -> str:
+        return ", ".join(f"{count} {kind}" for kind, count in (result.get(key) or {}).items())
+
+    kept = counts("kept")
     output(
         args,
         result,
-        f"Discarded what this checkout made on {result.get('branch')}: {deleted or 'nothing'}.",
+        f"Discarded what this checkout made on {result.get('branch')}: "
+        f"{counts('deleted') or 'nothing'}.",
+        f"Kept, because something outside this work uses it: {kept}." if kept else None,
         "The recycle bin can bring it back.",
     )
 

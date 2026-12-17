@@ -43,13 +43,17 @@ def test_discard(api, api_key, capsys):
     api.route(
         "POST",
         "/dev_work/discard",
-        Reply(200, {"branch": "main", "deleted": {"Requirement": 2, "TestSet": 1}}),
+        Reply(
+            200,
+            {"branch": "main", "deleted": {"Requirement": 2, "TestSet": 1}, "kept": {"Tag": 1}},
+        ),
     )
 
     assert main(["discard"]) == 0
 
     out = capsys.readouterr().out
     assert "2 Requirement, 1 TestSet" in out and "recycle bin" in out
+    assert "outside this work uses it: 1 Tag" in out
 
 
 def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):

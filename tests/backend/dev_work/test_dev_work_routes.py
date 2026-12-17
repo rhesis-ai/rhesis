@@ -232,12 +232,97 @@ class TestGrouping:
         assert response.json() == {
             "branch": "main",
             "deleted": {"TestSet": 1, "Requirement": 1},
+            "kept": {},
         }
         with as_project(test_db, project_id):
             test_db.expire_all()
             assert test_db.get(models.Requirement, made_here.id).deleted_at is not None
             assert test_db.get(models.Requirement, made_there.id).deleted_at is None
             assert test_db.get(models.TestSet, used.id).deleted_at is None
+
+    def _made(self, test_db, ids, project_id, group, *rows):
+        """Rows made by a call in *group*, as get_tenant_db_session records them."""
+        with scoped(test_db, *ids, project_id), under_session(test_db, group.id):
+            test_db.add_all(rows)
+            test_db.flush()
+        return rows
+
+    def test_a_metric_or_tag_used_outside_the_work_is_kept(
+        self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
+    ):
+        from rhesis.backend.app.models.test_set import test_set_metric_association
+
+        project_id = begun["project"]["id"]
+        ids = (test_organization.id, authenticated_user_id)
+        here = self._group(test_db, test_organization, authenticated_user_id, begun)
+        shared_metric, own_metric = (
+            models.Metric(name=unique("m"), evaluation_prompt="p", score_type="binary")
+            for _ in range(2)
+        )
+        shared_tag = models.Tag(name=unique("t"))
+        self._made(test_db, ids, project_id, here, shared_metric, own_metric, shared_tag)
+        with scoped(test_db, *ids, project_id):
+            outside = models.TestSet(name="Someone else's set")
+            test_db.add(outside)
+            test_db.flush()
+            test_db.execute(
+                test_set_metric_association.insert().values(
+                    test_set_id=outside.id,
+                    metric_id=shared_metric.id,
+                    organization_id=ids[0],
+                    user_id=ids[1],
+                )
+            )
+            test_db.add(
+                models.TaggedItem(tag_id=shared_tag.id, entity_id=outside.id, entity_type="TestSet")
+            )
+            test_db.flush()
+
+        response = authenticated_client.post(
+            f"{WORK}discard", headers=work_headers(begun["name"], checkout_id=CHECKOUT)
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["kept"] == {"Metric": 1, "Tag": 1}
+        assert response.json()["deleted"]["Metric"] == 1
+        with as_project(test_db, project_id):
+            test_db.expire_all()
+            assert test_db.get(models.Metric, shared_metric.id).deleted_at is None
+            assert test_db.get(models.Tag, shared_tag.id).deleted_at is None
+            assert test_db.get(models.Metric, own_metric.id).deleted_at is not None
+
+    def test_a_type_the_caller_cannot_delete_refuses_the_whole_discard(
+        self,
+        authenticated_client,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+        begun,
+        monkeypatch,
+    ):
+        from rhesis.backend.app.routers import dev_work as dev_work_router
+
+        project_id = begun["project"]["id"]
+        ids = (test_organization.id, authenticated_user_id)
+        here = self._group(test_db, test_organization, authenticated_user_id, begun)
+        [made] = self._made(test_db, ids, project_id, here, models.Requirement(name=unique("r")))
+        monkeypatch.setattr(
+            dev_work_router,
+            "authorize",
+            lambda principal, permission, **_: permission != "requirement:delete",
+        )
+
+        response = authenticated_client.post(
+            f"{WORK}discard", headers=work_headers(begun["name"], checkout_id=CHECKOUT)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN, response.text
+        assert "requirement:delete" in response.json()["detail"]
+        with as_project(test_db, project_id):
+            test_db.expire_all()
+            assert test_db.get(models.Requirement, made.id).deleted_at is None
+            # The first write's test set stays too: nothing is deleted.
+            assert self._group(test_db, test_organization, authenticated_user_id, begun)
 
     def test_after_a_discard_the_branch_starts_afresh(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, begun

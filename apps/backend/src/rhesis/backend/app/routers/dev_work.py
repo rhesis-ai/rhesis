@@ -11,7 +11,9 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, capability
+from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.quota_gates import require_job_capacity, require_quota
+from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
     DEV_WORK_RESOURCE_NAME,
@@ -88,7 +90,7 @@ def run_agent(
     _job_capacity: None = Depends(require_job_capacity),
 ):
     """Run a test set on the developer's local agent, tagged local, with repeats. The test set
-    and the function default to this branch's own; the answer carries the estimate."""
+    and the function default to this branch's own."""
     with _call_group(request, db, current_user, project_id) as group:
         try:
             return start.run_agent(db, current_user, group, payload)
@@ -106,9 +108,23 @@ def discard_work(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Delete what this checkout and branch's work created (tests, test sets, metrics,
-    requirements, targets, runs, tags) to the recycle bin. The next call starts afresh."""
+    requirements, targets, runs, tags) to the recycle bin. A metric or tag that something
+    outside the work uses is kept. The next call starts afresh."""
     with _call_group(request, db, current_user, project_id) as group:
+        plan = service.plan_discard(db, group)
+        principal = resolve_principal_from_request(current_user, request)
+        # All or nothing: each type needs the permission its own DELETE route checks.
+        for entity_type in plan.delete:
+            needed = service.DELETE_PERMISSION[entity_type]
+            if not authorize(principal, needed, project_id=group.project_id, db=db):
+                raise denial(
+                    needed,
+                    request,
+                    current_user,
+                    f"Discarding this work deletes {entity_type} rows, which needs {needed}.",
+                    project_id=group.project_id,
+                )
         deleted = service.discard(
-            db, group, str(current_user.organization_id), str(current_user.id)
+            db, group, plan, str(current_user.organization_id), str(current_user.id)
         )
-        return Discarded(branch=group.branch, deleted=deleted)
+        return Discarded(branch=group.branch, deleted=deleted, kept=plan.kept)

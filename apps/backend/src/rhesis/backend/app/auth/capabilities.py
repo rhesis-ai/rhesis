@@ -259,6 +259,10 @@ class Permission:
 
         UPDATE = "dev_work:update"
 
+    class Tag(_PermissionEnum):
+        #: Checked on its own by a dev work discard; the tag routes derive theirs.
+        DELETE = "tag:delete"
+
     class Tool(_PermissionEnum):
         READ = "tool:read"
         CREATE = "tool:create"
