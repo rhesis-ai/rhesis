@@ -117,7 +117,8 @@ rhesis tool create_metric --args '{
 For a flow with back-and-forth, a test carries a `simulation` instead of written turns:
 `expect.goal` (what the agent should achieve) and `expect.restrictions`, with
 `simulation.instructions` (how to play the user) and `simulation.max_turns` (4 to 6 for a first
-check); Penelope plays it and judges the goal. Aim tests at the risk: retries, a user who repeats themselves, an id that doesn't exist.
+check); Penelope plays it and judges the goal. Aim tests at the risk: retries, a user who repeats
+themselves, an id that doesn't exist.
 `rhesis tool <name> --describe` shows everything a tool takes; targets are in
 `metric-targets.md`.
 
