@@ -1,7 +1,8 @@
 name: "[Skill] Sync to rhesis-ai/skills"
 
-# Publishes skills/rhesis/ to the standalone rhesis-ai/skills repo so users install a small
-# repo instead of cloning this one. The mirror is read-only and rebuilt from scratch each
+# Publishes every folder under skills/ that holds a SKILL.md (rhesis, rhesis-update, ...) to
+# the standalone rhesis-ai/skills repo, as one plugin, so users install a small repo instead of
+# cloning this one. The mirror is read-only and rebuilt from scratch each
 # run, so anything committed directly there is discarded.
 #
 # It runs when a platform release is published, not on every merge: the Claude Code plugin

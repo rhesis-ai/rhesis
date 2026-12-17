@@ -208,12 +208,12 @@ This video connects an LLM application with a single `@endpoint` decorator and r
 
 ## Environment
 
-The `environment` parameter defaults to `development` and must be one of:
+The `environment` parameter defaults to `local-<checkout id>` inside a checkout that `rhesis init` or `rhesis connect` set up (the id is in `.rhesis/settings.local.json`), and to `development` anywhere else. It must be one of:
 
 - **`development`**: Local iteration and testing
 - **`staging`**: Pre-production validation
 - **`production`**: Live systems
-- **`local`**: A developer machine
+- **`local`** or **`local-<checkout id>`**: A developer machine, one environment per checkout
 
 <Callout type="warning">
   **Production**: Changes take effect immediately. Test in development/staging first.

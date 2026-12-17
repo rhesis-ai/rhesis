@@ -28,7 +28,7 @@ client = RhesisClient(
 | `api_key` | No | API key for authentication. Falls back to `RHESIS_API_KEY` env var. |
 | `base_url` | No | API base URL. Falls back to `RHESIS_BASE_URL` env var. Default: `https://api.rhesis.ai` |
 | `project_id` | No | Leave unset: the project comes from the API key. If set (or `RHESIS_PROJECT_ID` is), it must match the key's project. |
-| `environment` | No | Environment name. Falls back to `RHESIS_ENVIRONMENT` env var. Default: `development` |
+| `environment` | No | Environment name. Falls back to `RHESIS_ENVIRONMENT` env var. Default: `local-<checkout id>` inside a checkout that `rhesis init` or `rhesis connect` set up, else `development` |
 
 ## Project
 
@@ -66,6 +66,7 @@ The `environment` parameter determines where your endpoints and traces are regis
 | `development` | Local development and testing |
 | `staging` | Pre-production validation |
 | `production` | Live systems |
+| `local`, `local-<checkout id>` | A developer machine; `rhesis connect` gives each checkout its own |
 
 ## Disabling the Client
 

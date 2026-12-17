@@ -63,7 +63,7 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Step | Command |
 | --- | --- |
 | Choose cloud or local | `rhesis init --cloud`, `rhesis init --local --url <API URL>`, `rhesis init` to print the settings |
-| Sign in | `rhesis login` |
+| Sign in, check who you are, sign out | `rhesis login`, `rhesis whoami`, `rhesis logout` |
 | Start the agent, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
 | Check the connection | `rhesis check` |
 | Run, wait, and compare with the last run | `rhesis run` (`--test-set`, `--function`, `--repeats`, `--no-wait`, `--fail-on worse`) |
