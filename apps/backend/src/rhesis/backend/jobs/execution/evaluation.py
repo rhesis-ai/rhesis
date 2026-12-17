@@ -425,54 +425,6 @@ async def judge_test(
         return {}
 
 
-def connector_metric_sender(
-    project_id: Optional[str],
-    environment: Optional[str],
-    organization_id: Optional[str] = None,
-):
-    """An async callable that sends connector metrics over WebSocket RPC.
-
-    Project-scoped (``ws:routing:{project_id}:{environment}``) when both are known, falling
-    back to the org-scoped route (``ws:metric:{organization_id}:{metric_name}``, which every
-    connector registering a ``@metric`` writes) on ``sdk_disconnected``. None when neither
-    route is known, so the evaluator skips connector metrics.
-    """
-    if not (project_id and environment) and not organization_id:
-        return None
-
-    async def _send(metric_run_id, metric_name, inputs):
-        from rhesis.backend.app.services.connector.rpc_client import get_rpc_client
-
-        rpc = await get_rpc_client()
-
-        if project_id and environment:
-            result = await rpc.send_and_await_metric_result(
-                project_id=project_id,
-                environment=environment,
-                metric_run_id=metric_run_id,
-                metric_name=metric_name,
-                inputs=inputs,
-                timeout=30.0,
-            )
-            if result.get("error") != "sdk_disconnected" or not organization_id:
-                return result
-            logger.info(
-                f"No project route for {project_id}:{environment}; "
-                f"falling back to org-scoped dispatch for metric '{metric_name}'"
-            )
-
-        assert organization_id is not None
-        return await rpc.send_and_await_metric_by_org(
-            organization_id=organization_id,
-            metric_run_id=metric_run_id,
-            metric_name=metric_name,
-            inputs=inputs,
-            timeout=30.0,
-        )
-
-    return _send
-
-
 def evaluator_for(
     db: Session,
     endpoint: Optional[Any],
@@ -482,7 +434,8 @@ def evaluator_for(
 ) -> MetricEvaluator:
     """The evaluator a test's metrics run in when a session is at hand: the run's judge, and
     the tested endpoint's connector for SDK metrics."""
-    from rhesis.backend.app.services.endpoint_report import unreported_targets_of
+    from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
+    from rhesis.backend.app.services.endpoint_report import unreported_targets
     from rhesis.backend.app.utils.user_model_utils import text_model_for
 
     project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
@@ -495,7 +448,5 @@ def evaluator_for(
             project_id, endpoint.environment if endpoint else None, organization_id
         ),
         require_model=True,
-        unreported_targets=unreported_targets_of(db, endpoint.id, organization_id)
-        if endpoint
-        else {},
+        unreported_targets=unreported_targets(endpoint) if endpoint else {},
     )

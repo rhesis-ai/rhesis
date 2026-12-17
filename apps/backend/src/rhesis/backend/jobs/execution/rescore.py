@@ -32,6 +32,7 @@ from rhesis.backend.app.crud.telemetry import root_span_rows, trace_ids_of_test_
 from rhesis.backend.app.crud.test_result import newest_result_ids
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import bind_scope_to_session, get_db_with_tenant_variables
+from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
 from rhesis.backend.app.services.metric_results import carry_overrides, owning_session
 from rhesis.backend.app.services.metric_scope import MetricScopes
 from rhesis.backend.app.services.rescore import Rescore
@@ -45,11 +46,7 @@ from rhesis.backend.jobs.execution.engine.context import (
     finished_plays,
     resolve_metric_judge_models,
 )
-from rhesis.backend.jobs.execution.evaluation import (
-    connector_metric_sender,
-    judge_test,
-    unscoreable,
-)
+from rhesis.backend.jobs.execution.evaluation import judge_test, unscoreable
 from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 from rhesis.backend.jobs.execution.run import TestExecutionError, update_test_run_status
 from rhesis.backend.jobs.execution.shared import (
@@ -207,7 +204,7 @@ def _sources(
 
 
 def _judging(db: Session, run: _Run, result_ids: List[Any]) -> _Judging:
-    from rhesis.backend.app.services.endpoint_report import unreported_targets_of
+    from rhesis.backend.app.services.endpoint_report import unreported_targets
     from rhesis.backend.app.utils.user_model_utils import text_model_for
 
     # Loaded with its test set and endpoint, which the run's own row raises on.
@@ -227,9 +224,7 @@ def _judging(db: Session, run: _Run, result_ids: List[Any]) -> _Judging:
             ),
             metric_models=resolve_metric_judge_models(db, run.organization_id, configs),
             require_model=True,
-            unreported_targets=unreported_targets_of(db, endpoint.id, run.organization_id)
-            if endpoint
-            else {},
+            unreported_targets=unreported_targets(endpoint) if endpoint else {},
         ),
     )
 

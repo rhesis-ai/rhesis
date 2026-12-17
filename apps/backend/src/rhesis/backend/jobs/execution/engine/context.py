@@ -245,7 +245,7 @@ def _metric_configs(
 
 
 def _metric_sender(project_id: str, endpoint: Endpoint, organization_id: str) -> Any:
-    from rhesis.backend.jobs.execution.evaluation import connector_metric_sender
+    from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
 
     try:
         return connector_metric_sender(project_id or None, endpoint.environment, organization_id)
