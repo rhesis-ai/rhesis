@@ -150,7 +150,7 @@ async def _converse(
     evaluation_model: Any,
 ) -> Conversation:
     """The test's conversation with the endpoint, its spans written as they come."""
-    from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
+    from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
 
     project_id = str(endpoint.project_id) if endpoint.project_id else None
 
@@ -170,8 +170,7 @@ async def _converse(
         invoke_max_attempts=1,
         raise_transient=False,
     )
-    for trace in deferred_traces:
-        persist_deferred_trace(db, trace)
+    persist_deferred_traces(db, deferred_traces)
     output = conversation.output
     signal_conversation_done(output, output.get("trace_id"), project_id, organization_id)
     return conversation

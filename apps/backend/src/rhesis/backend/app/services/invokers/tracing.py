@@ -7,7 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -77,44 +77,55 @@ def persist_deferred_trace(
     db: Session, trace_data: DeferredTraceData | DeferredConversationLink
 ) -> None:
     """Write deferred trace data to DB using a live session."""
+    persist_deferred_traces(db, [trace_data])
+
+
+def persist_deferred_traces(
+    db: Session, deferred: Iterable[DeferredTraceData | DeferredConversationLink]
+) -> None:
+    """Write a conversation's deferred traces: every turn's spans in one store per project,
+    then each turn's files on its own invocation span, then the first-turn links."""
     from rhesis.backend.app.services.endpoint.service import EndpointService
     from rhesis.backend.app.services.telemetry.enrichment import EnrichmentService
 
-    if isinstance(trace_data, DeferredConversationLink):
-        EndpointService._link_first_turn_trace(
-            db=db,
-            trace_id=trace_data.trace_id,
-            conversation_id=trace_data.conversation_id,
-            organization_id=trace_data.organization_id,
-            project_id=trace_data.project_id,
-            endpoint_id=trace_data.endpoint_id,
-        )
-        return
+    turns: Dict[tuple, List[DeferredTraceData]] = {}
+    for item in deferred:
+        if isinstance(item, DeferredConversationLink):
+            EndpointService._link_first_turn_trace(
+                db=db,
+                trace_id=item.trace_id,
+                conversation_id=item.conversation_id,
+                organization_id=item.organization_id,
+                project_id=item.project_id,
+                endpoint_id=item.endpoint_id,
+            )
+        else:
+            turns.setdefault((item.organization_id, item.project_id), []).append(item)
 
-    enrichment_service = EnrichmentService(db)
-    stored_spans, _, _ = enrichment_service.create_and_enrich_spans(
-        spans=trace_data.spans,
-        organization_id=trace_data.organization_id,
-        project_id=trace_data.project_id,
-    )
-
-    if stored_spans and trace_data.file_data:
-        _store_trace_files(
-            db=db,
-            trace_id=stored_spans[0].id,
-            files=trace_data.file_data,
-            organization_id=trace_data.organization_id,
+    for (organization_id, project_id), group in turns.items():
+        stored, _, _ = EnrichmentService(db).create_and_enrich_spans(
+            spans=[span for turn in group for span in turn.spans],
+            organization_id=organization_id,
+            project_id=project_id,
         )
-
-    if trace_data.first_turn_link and stored_spans:
-        EndpointService._link_first_turn_trace(
-            db=db,
-            trace_id=trace_data.first_turn_link["trace_id"],
-            conversation_id=trace_data.first_turn_link["conversation_id"],
-            organization_id=trace_data.organization_id,
-            project_id=trace_data.project_id,
-            endpoint_id=trace_data.first_turn_link.get("endpoint_id"),
-        )
+        row_ids = {row.span_id: row.id for row in stored}
+        for turn in group:
+            row_id = row_ids.get(turn.otel_span.span_id)
+            if row_id is None:
+                continue
+            if turn.file_data:
+                _store_trace_files(
+                    db=db, trace_id=row_id, files=turn.file_data, organization_id=organization_id
+                )
+            if turn.first_turn_link:
+                EndpointService._link_first_turn_trace(
+                    db=db,
+                    trace_id=turn.first_turn_link["trace_id"],
+                    conversation_id=turn.first_turn_link["conversation_id"],
+                    organization_id=organization_id,
+                    project_id=project_id,
+                    endpoint_id=turn.first_turn_link.get("endpoint_id"),
+                )
 
 
 class EndpointAttributes:

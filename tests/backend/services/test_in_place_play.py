@@ -63,7 +63,7 @@ def _endpoint_answers(*responses):
     service.invoke_endpoint = AsyncMock(side_effect=list(responses) or [{"output": "ok"}])
     with (
         patch.object(test_execution, "load_test_files", return_value=[]),
-        patch("rhesis.backend.app.services.invokers.tracing.persist_deferred_trace") as persist,
+        patch("rhesis.backend.app.services.invokers.tracing.persist_deferred_traces") as persist,
         patch(
             "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
             return_value=service,
@@ -113,7 +113,7 @@ class TestConverse:
         with _endpoint_answers({"output": "ok", "_deferred_trace": deferred}) as service:
             await _converse(_one_turn())
 
-        assert [c.args[1] for c in service.persist.call_args_list] == [deferred]
+        assert service.persist.call_args.args[1] == [deferred]
 
     async def test_one_attempt_because_a_client_is_waiting(self):
         """Retry waits would outlast the HTTP request."""

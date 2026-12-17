@@ -58,12 +58,11 @@ def _write(
     metrics_results: Dict[str, Any],
     deferred_traces: list,
 ) -> None:
-    from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
+    from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 
     try:
-        for trace_data in deferred_traces:
-            persist_deferred_trace(db, trace_data)
+        persist_deferred_traces(db, deferred_traces)
 
         create_test_result_record(
             db=db,
