@@ -38,8 +38,9 @@ collect_results`}
    the test simulates.
 5. **Evaluation** (`evaluation.py`): `judge_test` reads the trace once and judges it with the
    metrics that apply, each against the expectations of the turn it judges. A metric with no
-   target that reads the input and output judges the last turn. Runs, re-scores (`rescore.py`)
-   and in-place execution all judge with this one step.
+   target judges its default target (`validate_metric_configs` fills it in), so one that reads
+   the input and output judges each turn. Runs, re-scores (`rescore.py`) and in-place execution
+   all judge with this one step.
 6. **Data and results** (`executors/data.py`, `executors/results.py`): loading tests and files, and
    storing results, metric rows and output files.
 
