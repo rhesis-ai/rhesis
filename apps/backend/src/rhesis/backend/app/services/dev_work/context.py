@@ -39,10 +39,8 @@ from rhesis.backend.app.services.dev_work.repo import (
 from rhesis.dev_cycle import BRANCH_HEADER, CHECKOUT_HEADER, REMOTE_HEADER, REPO_NAME_HEADER
 from rhesis.environments import is_checkout_id
 
-#: Request state: the call's checkout id, its work context, and whether it made the project.
+#: Request state: the call's checkout id.
 STATE_CHECKOUT = "work_checkout_id"
-STATE_CONTEXT = "work_context"
-STATE_PROJECT_CREATED = "work_project_created"
 #: Request state the tenant session reads to record new rows under the group.
 STATE_GROUP = "dev_work_id"
 
@@ -117,8 +115,9 @@ def _new_project(request: Request, db: Session, repo: dict, user: User) -> Proje
 
 def _project_for(
     request: Request, db: Session, user: User, repo: dict, project_id: Optional[str]
-) -> tuple[Project, bool]:
-    """The repository's project and whether this call made it."""
+) -> tuple[Optional[Project], bool]:
+    """The repository's project and whether this call made it. Only a write makes one or
+    links one found by name; a read with no match has no project."""
     from rhesis.backend.app.dependencies import assert_project_access
 
     if project_id:
@@ -127,16 +126,20 @@ def _project_for(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         return project, False
+    write = opens_group(request)
     project = match_repo_project(db, repo)
     if project is None:
-        return _new_project(request, db, repo, user), True
+        return (_new_project(request, db, repo, user), True) if write else (None, False)
     try:
         assert_project_access(request, user, str(project.id), db)
     except HTTPException as error:
         if error.status_code == 403:
             raise _not_accessible(project, str(error.detail)) from error
         raise
-    link_repo(db, project, repo)
+    principal = resolve_principal_from_request(user, request)
+    # Without project:update the project still matches by name; it just isn't linked.
+    if write and authorize(principal, Permission.Project.UPDATE, project_id=project.id, db=db):
+        link_repo(db, project, repo)
     return project, False
 
 
@@ -157,13 +160,14 @@ def join_group(db: Session, user: User, project: Project, context: RepoContext) 
 
 def resolve(
     request: Request, user: User, context: RepoContext, project_id: Optional[str], db: Session
-) -> str:
-    """The call's project; on a write, also its group, recorded on the request."""
+) -> Optional[str]:
+    """The call's project; on a write, also its group, recorded on the request. None for a
+    read from a repository with no project yet."""
     repo = repo_record(context.name, context.remote_url)
     project, created = _project_for(request, db, user, repo, project_id)
     setattr(request.state, STATE_CHECKOUT, context.checkout_id)
-    setattr(request.state, STATE_CONTEXT, context)
-    setattr(request.state, STATE_PROJECT_CREATED, created)
+    if project is None:
+        return None
     if created:
         db.commit()
     if opens_group(request):

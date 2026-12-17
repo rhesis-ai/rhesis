@@ -88,6 +88,49 @@ class TestProject:
         test_db.refresh(project)
         assert project.attributes["repo"]["key"] == _key(name)
 
+    def test_a_read_neither_makes_nor_links_a_project(
+        self, authenticated_client, test_db, test_organization, authenticated_user_id, org_scope
+    ):
+        name = unique("Agent")
+        project = make_project(test_db, test_organization.id, authenticated_user_id, name)
+        unknown = unique("nothing-yet")
+
+        for repo_name in (name, unknown):
+            headers = work_headers(repo_name, REMOTE.format(name=repo_name), CHECKOUT)
+            response = authenticated_client.get("/test_sets/", headers=headers)
+            assert response.status_code == status.HTTP_200_OK, response.text
+
+        test_db.refresh(project)
+        assert "repo" not in (project.attributes or {})
+        with bypass_tenant_filter():
+            names = {p.name for p in test_db.query(models.Project).all()}
+        assert unknown not in names
+
+    def test_linking_by_name_needs_project_update(
+        self,
+        authenticated_client,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+        org_scope,
+        monkeypatch,
+    ):
+        from rhesis.backend.app.services.dev_work import context
+
+        name = unique("Agent")
+        project = make_project(test_db, test_organization.id, authenticated_user_id, name)
+        monkeypatch.setattr(
+            context, "authorize", lambda principal, permission, **_: permission != "project:update"
+        )
+
+        response = begin(authenticated_client, name.lower(), REMOTE.format(name=name))
+
+        # The write still lands in the project; only the link waits for someone who may edit it.
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert project_of(test_db, name) == str(project.id)
+        test_db.refresh(project)
+        assert "repo" not in (project.attributes or {})
+
     def test_two_projects_with_the_name_is_ambiguous(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, org_scope
     ):
