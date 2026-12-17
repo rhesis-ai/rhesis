@@ -94,7 +94,7 @@ def _completed_summary(
     )
     code = {"sha": "4f2c1a9", "dirty": ["prompts/support.md"], "surface": "9be1c3"}
     monkeypatch.setattr(summary_module, "_results", lambda db, test_run: results)
-    monkeypatch.setattr(summary_module, "_cost", lambda db, test_run: 0.41)
+    monkeypatch.setattr(summary_module, "_costs", lambda db, test_run: (0.41, 0.3))
     monkeypatch.setattr(summary_module, "_code", lambda db, test_run: code)
     monkeypatch.setattr(summary_module, "_effects", lambda db, test_run: list(effects))
     monkeypatch.setattr(

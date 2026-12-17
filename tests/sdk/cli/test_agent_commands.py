@@ -153,6 +153,13 @@ def test_run_json_prints_the_summary(api, api_key, capsys, monkeypatch):
     assert json.loads(capsys.readouterr().out) == DONE
 
 
+def test_summary_splits_the_cost_into_the_agent_and_rhesis(api, api_key, capsys):
+    run = {**DONE["run"], "cost_usd": 0.0196, "agent_cost_usd": 0.0098}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "run": run}))
+    assert main(["summary", "r-1"]) == 0
+    assert "completed, 0.0196 USD (agent 0.0098, Rhesis 0.0098)" in capsys.readouterr().out
+
+
 def test_summary_plain(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/summary", Reply(body=DONE))
     assert main(["summary", "r-1"]) == 0

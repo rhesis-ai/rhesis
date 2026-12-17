@@ -591,6 +591,21 @@ class TestSummaryWarnings:
             RunWarning.RHESIS_USAGE_MISSING.value,
         ]
 
+    def test_the_cost_names_the_agent_share(self, monkeypatch):
+        from rhesis.backend.app.services.dev_run import summary as summary_module
+
+        run = models.TestRun(
+            id=uuid.uuid4(),
+            organization_id=uuid.uuid4(),
+            attributes={"rhesis_usage": {"cost_usd": 0.009834}},
+        )
+        monkeypatch.setattr(
+            summary_module,
+            "get_usage_statistics_for_runs",
+            lambda db, ids, org: {str(run.id): {"total_cost_usd": 0.009766}},
+        )
+        assert summary_module._costs(None, run) == (0.0196, 0.0098)
+
 
 def test_agent_state_is_read_back(monkeypatch):
     import asyncio
