@@ -10,23 +10,27 @@ from rhesis.sdk.spec import (
     ErrorKind,
     OutputTurn,
     RunError,
+    SimulationSummary,
     StopReason,
     TestOutput,
     TurnSource,
 )
-from rhesis.sdk.spec.examples import OUTPUTS, dumped_outputs, output_schema
+from rhesis.sdk.spec.examples import OUTPUTS, dumped_outputs
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 
 class TestFixtures:
-    """Regenerate the fixture files from ``dumped_outputs()`` and ``output_schema()``."""
+    """Regenerate the fixtures from ``dumped_outputs()`` and the model's JSON Schema."""
 
     def test_the_fixture_file_holds_every_example(self):
         assert json.loads((FIXTURES / "test_outputs.json").read_text()) == dumped_outputs()
 
     def test_the_schema_file_matches_the_model(self):
-        assert json.loads((FIXTURES / "test_output.schema.json").read_text()) == output_schema()
+        assert (
+            json.loads((FIXTURES / "test_output.schema.json").read_text())
+            == TestOutput.model_json_schema()
+        )
 
     @pytest.mark.parametrize("name", list(OUTPUTS))
     def test_each_fixture_reads_back(self, name):
@@ -80,6 +84,31 @@ class TestReading:
     def test_one_sent_turn_reads_as_a_single_reply(self):
         assert OUTPUTS["one_turn_output"]().single_reply
         assert not OUTPUTS["simulated_output"]().single_reply
+
+    def test_a_simulation_that_sent_nothing_stays_a_conversation(self):
+        turn = OutputTurn(index=0, source=TurnSource.SCRIPT, input="Hi", reply="Hello")
+        output = TestOutput(
+            turns=[turn], stop_reason=StopReason.MAX_TURNS, simulation=SimulationSummary()
+        )
+        assert not output.single_reply and output.is_conversation
+        assert output.text().startswith("User: Hi")
+
+    def test_one_reply_is_its_text(self):
+        output = OUTPUTS["one_turn_output"]()
+        assert not output.is_conversation and output.text() == output.last_reply
+
+    def test_transcript_marks_given_turns(self):
+        lines = OUTPUTS["given_history_output"]().transcript().splitlines()
+        assert lines[0].startswith("User (given): ") and lines[1].startswith("Assistant (given): ")
+
+    def test_only_a_simulated_turn_has_reasoning(self):
+        turn = OutputTurn(index=0, source=TurnSource.SCRIPT, input="Hi", reasoning="why")
+        with pytest.raises(ValidationError, match="reasoning"):
+            TestOutput(turns=[turn], stop_reason=StopReason.SCRIPT_ENDED)
+
+    def test_a_script_that_ended_simulated_nothing(self):
+        with pytest.raises(ValidationError, match="simulation"):
+            TestOutput(stop_reason=StopReason.SCRIPT_ENDED, simulation=SimulationSummary())
 
     def test_transcript_lists_every_turn(self):
         text = OUTPUTS["script_output"]().transcript()

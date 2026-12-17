@@ -344,11 +344,6 @@ OUTPUTS = {
 }
 
 
-def output_schema() -> dict:
-    """``TestOutput``'s JSON Schema."""
-    return TestOutput.model_json_schema()
-
-
 def dumped_outputs() -> Dict[str, dict]:
     """Every output example as ``test_result.test_output`` holds it."""
     return {name: build().dumped() for name, build in OUTPUTS.items()}

@@ -152,6 +152,10 @@ class TestOutput(BaseModel):
         index = self.error.turn_index if self.error else None
         if index is not None and not (0 <= index < len(self.turns)):
             raise ValueError("error.turn_index: names no turn")
+        if any(t.reasoning and t.source != TurnSource.SIMULATED for t in self.turns):
+            raise ValueError("turns: only a simulated turn has reasoning")
+        if self.simulation is not None and self.stop_reason == StopReason.SCRIPT_ENDED:
+            raise ValueError("simulation: a run whose script ended simulated nothing")
         return self
 
     @property
@@ -172,7 +176,16 @@ class TestOutput(BaseModel):
     @property
     def single_reply(self) -> bool:
         """One turn, sent, and nothing simulated: read as one question and its answer."""
-        return len(self.turns) == 1 and self.turns[0].source == TurnSource.SCRIPT
+        return (
+            len(self.turns) == 1
+            and self.turns[0].source == TurnSource.SCRIPT
+            and self.simulation is None
+        )
+
+    @property
+    def is_conversation(self) -> bool:
+        """Turns to read as a conversation, not one question and its answer."""
+        return bool(self.turns) and not self.single_reply
 
     def endpoint_failure(self) -> Optional[EndpointFailure]:
         """The endpoint failure that made this an Error, if one did."""
@@ -183,13 +196,18 @@ class TestOutput(BaseModel):
         return self.error.failure
 
     def transcript(self) -> str:
-        """Every turn as text, for search and exports."""
+        """Every turn as text, for search and exports; given history is marked."""
         lines = []
         for turn in self.turns:
-            lines.append(f"User: {turn.input}")
+            given = "" if turn.sent else " (given)"
+            lines.append(f"User{given}: {turn.input}")
             if turn.reply:
-                lines.append(f"Assistant: {turn.reply}")
+                lines.append(f"Assistant{given}: {turn.reply}")
         return "\n".join(lines)
+
+    def text(self) -> str:
+        """The one reply, or the whole conversation as text."""
+        return (self.last_reply or "") if self.single_reply else self.transcript()
 
     def dumped(self) -> Dict[str, Any]:
         """The JSON ``test_result.test_output`` holds."""
