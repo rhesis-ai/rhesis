@@ -31,8 +31,10 @@ from rhesis.backend.jobs.execution.evaluation import (
     conversation_trace,
     endpoint_sdk_version,
     evaluate_trace,
+    judge_test,
 )
 from rhesis.backend.jobs.execution.executors.results import not_judged_entries
+from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
@@ -346,7 +348,6 @@ def test_production_scoring_judges_every_metric_with_no_test():
 def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
     """Scenario N5: a test's own metric on the retrieval of its second turn, found by the
     turn's stamp, judged with the platform's evaluator."""
-    from rhesis.backend.metrics.evaluator import MetricEvaluator
 
     output = {
         CONVERSATION_SUMMARY_KEY: [
@@ -377,3 +378,56 @@ def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
     assert judged["is_successful"] is True, judged["reason"]
     assert judged["matched"] == 1
     assert [row["measured"] for row in judged["spans"]] == ["prices.md"]
+
+
+def _short_reply_rule() -> MetricConfig:
+    """A native rule with no target and no model: its default is each turn."""
+    return MetricConfig(
+        class_name="FieldRule",
+        backend="rhesis",
+        name="Short reply",
+        parameters={"field": "length.output", "op": "<=", "value": 10},
+    )
+
+
+def test_a_production_conversation_judges_each_turn_of_a_metric_with_no_target():
+    trace = Trace.from_conversation(
+        [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi"},
+            {"role": "user", "content": "Tell me everything"},
+            {"role": "assistant", "content": "That would take a while"},
+        ]
+    )
+
+    results = evaluate_trace(MetricEvaluator(), [_short_reply_rule()], trace)
+
+    judged = results["Short reply"]
+    assert (judged["matched"], judged["passed"], judged["is_successful"]) == (2, 1, False)
+    assert [row["turn"] for row in judged["spans"]] == [0, 1]
+
+
+def test_a_rescore_judges_each_turn_of_a_metric_with_no_target():
+    test = _test(
+        TestSpec(turns=[Turn(input="Hello"), Turn(input="Tell me everything"), Turn(input="Bye")])
+    )
+    output = _summary(
+        ("Hello", "Hi"), ("Tell me everything", "That would take a while"), ("Bye", "Bye!")
+    )
+
+    results = asyncio.run(
+        judge_test(
+            MetricEvaluator(),
+            [_short_reply_rule()],
+            test,
+            output,
+            organization_id="org-1",
+            project_id=None,
+            user_id="user-1",
+            in_run=True,
+            rescore=True,
+        )
+    )
+
+    judged = results["Short reply"]
+    assert (judged["matched"], judged["passed"], judged["is_successful"]) == (3, 2, False)

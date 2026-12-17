@@ -109,17 +109,34 @@ def own_target(metric: Any) -> Optional[str]:
 
 def metric_target(metric: Any) -> Optional[str]:
     """What the metric judges (``"turn"``, ``"conversation"``, ...): its own target, else its
-    class's default; None when neither is known."""
-    target = own_target(metric)
-    if target:
-        return target
-    cls = _builtin_class(metric)
-    if cls is None:
-        return None
-    from rhesis.sdk.metrics.targets import default_target
+    default; None when neither is known."""
+    return own_target(metric) or default_target(metric)
 
-    default = default_target(cls)
+
+def default_target(metric: Any) -> Optional[str]:
+    """The target a metric with none of its own is judged on, by the rule its page shows
+    (``metric_targets``): a native class's default, else a turn when an SDK metric's function
+    reads the input or output, else the run. None when it must be chosen."""
+    _, class_name = _backend_and_class(metric)
+    try:
+        from rhesis.backend.app.schemas.metric import accepted_params, metric_targets
+
+        _, default = metric_targets(
+            class_name if isinstance(class_name, str) else None,
+            ground_truth_required=_compares_with_response(metric),
+            accepted=accepted_params(_column(metric, "evaluation_examples")),
+        )
+    except ImportError:  # a core install, which runs no metric
+        return None
     return default.value if default is not None else None
+
+
+def _column(metric: Any, name: str) -> Any:
+    if isinstance(metric, dict):
+        return metric.get(name)
+    if isinstance(metric, MetricModel) and name in sa_inspect(metric).unloaded:
+        return None
+    return getattr(metric, name, None)
 
 
 def _builtin_class(metric: Any) -> Any:

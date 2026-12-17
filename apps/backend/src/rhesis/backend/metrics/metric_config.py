@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.constants import MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.metric_types import ScoreType
-from rhesis.backend.metrics.inputs import EvaluationInputs, judges_last_turn
+from rhesis.backend.metrics.applicability import default_target
+from rhesis.backend.metrics.inputs import EvaluationInputs
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.utils import diagnose_invalid_metric
 from rhesis.sdk.metrics import BaseMetric, Expectations, MetricConfig, MetricResult
@@ -85,14 +86,11 @@ async def a_evaluate_metric(
 def build_metric_evaluate_params(metric: BaseMetric, inputs: EvaluationInputs) -> Dict[str, Any]:
     """The kwargs for ``metric.a_evaluate()``: whichever of ``input``, ``output``, ``trace``
     and ``expectations`` its signature declares. The trace is read only for a metric that
-    declares it. A response metric judges the last turn (see ``EvaluationInputs.texts``)."""
-    from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
-
+    declares it."""
     params = _get_metric_signature(metric)
-    of_turn = judges_last_turn(params, isinstance(metric, ConversationalMetricBase))
     values = {
-        "input": lambda: inputs.texts(of_turn)[0],
-        "output": lambda: inputs.texts(of_turn)[1],
+        "input": lambda: inputs.texts()[0],
+        "output": lambda: inputs.texts()[1],
         "trace": inputs.load_trace,
         "expectations": lambda: _expectations_for(metric, inputs.expectations),
     }
@@ -248,6 +246,15 @@ def normalize_config(
     raise TypeError(f"Unsupported config type: {type(config).__name__}")
 
 
+def _with_default_target(config: MetricConfig) -> MetricConfig:
+    """``config`` with its default target when it stores none, so every metric is judged on
+    a target: a response metric on each turn, a conversational one on the conversation."""
+    if config.target is not None:
+        return config
+    kind = default_target(config)
+    return config if kind is None else dataclasses.replace(config, target={"on": kind})
+
+
 def validate_metric_configs(
     metrics: List[Union[Dict[str, Any], MetricConfig, MetricModel]],
 ) -> Tuple[List[MetricConfig], Dict[str, Any]]:
@@ -295,7 +302,7 @@ def validate_metric_configs(
             )
             logger.warning(f"Invalid metric configuration {i}: {error_reason}")
         else:
-            metric_configs.append(config)
+            metric_configs.append(_with_default_target(config))
 
     if invalid_metric_results:
         logger.warning(

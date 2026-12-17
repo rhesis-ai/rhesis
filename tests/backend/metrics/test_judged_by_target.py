@@ -1,105 +1,241 @@
-"""A metric with no target is judged by what it reads, not by the test's shape.
+"""A metric with no stored target is judged on its default target.
 
-A response metric (one reading ``input``/``output``) judges a turn: a one-turn test's only
-turn, as always, and a conversation's last one. Anything else reads a conversation whole.
+A response metric (one reading ``input``/``output``) judges each sent turn: a one-turn test's
+only turn, as always, and every turn of a conversation, combined into one verdict. A
+conversational metric judges the conversation once. An SDK metric follows the same rule by
+the parameters its function declares.
 """
 
+import asyncio
 import json
-from unittest.mock import MagicMock
 
+import pytest
+
+from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
-from rhesis.backend.metrics.strategies.connector import _connector_inputs
-from rhesis.sdk.entities.trace import Trace
+from rhesis.backend.metrics.metric_config import evaluate_metric, validate_metric_configs
+from rhesis.backend.metrics.strategies.connector import ConnectorStrategy
+from rhesis.sdk.entities.trace import GIVEN_TURN, TURN_SOURCE_ATTRIBUTE, Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig, MetricResult
+from rhesis.sdk.metrics.base import BaseMetric
+from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
 
+#: Replies of ten characters or fewer pass; the second is too long.
 CONVERSATION = [
     {"role": "user", "content": "Book a flight"},
     {"role": "assistant", "content": "Where to?"},
     {"role": "user", "content": "Lisbon, Friday"},
     {"role": "assistant", "content": "Booked: Lisbon, Friday 9:00"},
+    {"role": "user", "content": "Thanks"},
+    {"role": "assistant", "content": "Enjoy!"},
 ]
 
 
-def _response_metric():
-    def evaluate(input, output):
-        return MetricResult(score=1.0)
+class ShortReply(BaseMetric):
+    """Passes when the output is at most ten characters."""
 
-    metric = MagicMock(requires_ground_truth=False)
-    metric.evaluate = evaluate
-    return metric
+    def __init__(self):
+        super().__init__(MetricConfig(name="Short reply"), model=None)
+
+    def set_model(self, model):
+        return model
+
+    def evaluate(self, input=None, output=None):
+        passed = len(output) <= 10
+        return MetricResult(
+            score=float(len(output)),
+            details={"reason": f"{len(output)} chars", "is_successful": passed},
+        )
 
 
-def _conversation_inputs():
-    return EvaluationInputs(
-        trace=Trace.from_conversation(CONVERSATION),
-        expectations=Expectations(goal="Book a flight to Lisbon"),
+class WholeConversation(ConversationalMetricBase):
+    def __init__(self):
+        super().__init__(MetricConfig(name="Whole conversation"))
+        self.judged = []
+
+    def _set_model(self, model):
+        return None
+
+    def evaluate(self, trace=None, expectations=None):
+        self.judged.append(trace)
+        return MetricResult(score=1.0, details={"reason": "Kept the goal", "is_successful": True})
+
+
+def _default(config: MetricConfig):
+    [validated], invalid = validate_metric_configs([config])
+    assert not invalid
+    return validated.target
+
+
+def _native(class_name, target=None):
+    return MetricConfig(
+        class_name=class_name,
+        backend="rhesis",
+        name=class_name,
+        evaluation_prompt="Judge it",
+        score_type="numeric",
+        threshold=0.5,
+        target=target,
     )
 
 
+def _sdk(accepted=("input", "output"), target=None):
+    connection = {"sdk_connection": {"metric_name": "short_reply"}}
+    if accepted is not None:
+        connection["sdk_connection"]["accepted_params"] = list(accepted)
+    return MetricConfig(
+        class_name="short_reply",
+        backend="sdk",
+        name="short_reply",
+        threshold=10,
+        threshold_operator="<=",
+        evaluation_examples=json.dumps(connection),
+        target=target,
+    )
+
+
+def _one_turn():
+    return EvaluationInputs(trace=ResponseTrace(input="What is 2+2?", output="4"))
+
+
+def _conversation(given_first_turn=False):
+    trace = Trace.from_conversation(CONVERSATION)
+    if given_first_turn:
+        trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
+    return EvaluationInputs(trace=trace, expectations=Expectations(goal="Book a flight"))
+
+
+@pytest.mark.unit
+class TestTheDefault:
+    """The rule the metric's page shows (``metric_targets``), filled in before judging."""
+
+    def test_a_response_metric_judges_each_turn(self):
+        assert _default(_native("NumericJudge")) == {"on": "turn"}
+
+    def test_a_conversational_metric_judges_the_conversation(self):
+        assert _default(_native("GoalAchievementJudge")) == {"on": "conversation"}
+
+    def test_a_metric_reading_only_the_trace_judges_the_run(self):
+        assert _default(_native("ToolCallTrajectory")) == {"on": "run"}
+
+    def test_a_stored_target_is_kept(self):
+        assert _default(_native("NumericJudge", {"on": "tool_call"})) == {"on": "tool_call"}
+
+    def test_an_sdk_metric_by_the_parameters_its_function_reads(self):
+        assert _default(_sdk(("input", "output"))) == {"on": "turn"}
+        assert _default(_sdk(("trace",))) == {"on": "run"}
+
+    def test_an_sdk_metric_from_an_older_sdk_judges_each_turn(self):
+        """Its parameters weren't recorded: it takes a judge's default, as its page says."""
+        assert _default(_sdk(accepted=None)) == {"on": "turn"}
+
+    def test_the_callers_config_is_left_as_it_was(self):
+        config = _native("NumericJudge")
+
+        validate_metric_configs([config])
+
+        assert config.target is None
+
+
+@pytest.mark.unit
 class TestNativeMetrics:
-    def test_a_one_turn_test_is_judged_as_before(self):
-        inputs = EvaluationInputs(trace=ResponseTrace(input="What is 2+2?", output="4"))
+    def test_a_one_turn_test_gets_the_metrics_own_result(self):
+        metric = ShortReply()
 
-        kwargs = build_metric_evaluate_params(_response_metric(), inputs)
+        result = evaluate_metric(metric, _one_turn(), _default(_native("NumericJudge")))
 
-        assert (kwargs["input"], kwargs["output"]) == ("What is 2+2?", "4")
+        own = metric.evaluate(input="What is 2+2?", output="4")
+        assert (result.score, result.details["reason"]) == (own.score, own.details["reason"])
+        assert result.details["is_successful"] is True
+        assert not {"target", "matched", "spans"} & set(result.details)
 
-    def test_a_response_metric_on_a_conversation_judges_the_last_turn(self):
-        kwargs = build_metric_evaluate_params(_response_metric(), _conversation_inputs())
+    def test_each_turn_of_a_conversation_is_judged_and_combined(self):
+        result = evaluate_metric(ShortReply(), _conversation(), {"on": "turn"})
 
-        assert (kwargs["input"], kwargs["output"]) == (
-            "Lisbon, Friday",
-            "Booked: Lisbon, Friday 9:00",
-        )
+        details = result.details
+        assert details["target"] == "turn" and details["label"] == "turns"
+        assert (details["matched"], details["passed"]) == (3, 2)
+        assert details["is_successful"] is False
+        assert details["reason"] == "2 of 3 turns passed. #2: 27 chars"
+        assert [row["turn"] for row in details["spans"]] == [0, 1, 2]
+        assert [row["is_successful"] for row in details["spans"]] == [True, False, True]
 
-    def test_anything_but_a_turn_still_reads_the_goal_and_transcript(self):
-        judged_input, judged_output = _conversation_inputs().texts(of_turn=False)
+    def test_given_turns_are_left_out(self):
+        result = evaluate_metric(ShortReply(), _conversation(given_first_turn=True), "turn")
 
-        assert judged_input == "Book a flight to Lisbon"
-        assert "Book a flight" in judged_output and "Booked: Lisbon" in judged_output
+        assert [row["turn"] for row in result.details["spans"]] == [1, 2]
+
+    def test_a_conversational_metric_is_judged_once_on_the_whole_conversation(self):
+        metric = WholeConversation()
+        inputs = _conversation()
+
+        result = evaluate_metric(metric, inputs, _default(_native("GoalAchievementJudge")))
+
+        [judged] = metric.judged
+        assert judged is inputs.trace and len(judged.root_spans) == 3
+        assert result.details == {"reason": "Kept the goal", "is_successful": True}
 
 
+class _Sender:
+    def __init__(self):
+        self.sent = []
+
+    async def __call__(self, metric_run_id, metric_name, inputs):
+        self.sent.append(inputs)
+        return {"status": "success", "score": float(len(inputs["output"])), "details": {}}
+
+
+def _connector(config, inputs):
+    sender = _Sender()
+    [validated], _ = validate_metric_configs([config])
+    results = asyncio.run(
+        ConnectorStrategy(connector_metric_sender=sender).a_evaluate([validated], inputs)
+    )
+    return sender.sent, results[config.name]
+
+
+@pytest.mark.unit
 class TestConnectorMetrics:
     """An SDK function served through the connector follows the same rule."""
 
-    @staticmethod
-    def _config(accepted, target=None):
-        return MetricConfig(
-            class_name="sdk_metric",
-            backend="sdk",
-            name="SDK metric",
-            evaluation_examples=json.dumps({"sdk_connection": {"accepted_params": accepted}}),
-            target=target,
-        )
+    def test_a_one_turn_test_is_sent_as_before(self):
+        sent, result = _connector(_sdk(), _one_turn())
 
-    def test_a_response_function_on_a_conversation_gets_the_last_turn(self):
-        payload = _connector_inputs(self._config(["input", "output"]), _conversation_inputs())
+        assert [(s["input"], s["output"]) for s in sent] == [("What is 2+2?", "4")]
+        assert result["is_successful"] is True
+        assert "spans" not in result
 
-        assert (payload["input"], payload["output"]) == (
-            "Lisbon, Friday",
-            "Booked: Lisbon, Friday 9:00",
-        )
+    def test_each_turn_of_a_conversation_is_sent_on_its_own(self):
+        sent, result = _connector(_sdk(), _conversation())
 
-    def test_a_function_reading_the_trace_too_gets_the_last_turn_as_a_native_one(self):
-        inputs = _conversation_inputs()
+        assert [s["output"] for s in sent] == ["Where to?", "Booked: Lisbon, Friday 9:00", "Enjoy!"]
+        assert (result["matched"], result["passed"], result["is_successful"]) == (3, 2, False)
 
-        payload = _connector_inputs(self._config(["input", "output", "trace"]), inputs)
+    def test_one_from_an_older_sdk_does_the_same(self):
+        sent, _ = _connector(_sdk(accepted=None), _conversation())
 
-        assert (payload["input"], payload["output"]) == (
-            "Lisbon, Friday",
-            "Booked: Lisbon, Friday 9:00",
-        )
+        assert len(sent) == 3
+
+    def test_a_function_reading_only_the_trace_gets_the_conversation_once(self):
+        sent, _ = _connector(_sdk(("trace",)), _conversation())
+
+        [payload] = sent
+        assert payload["input"] == "Book a flight"
         assert payload["trace"]["root_spans"]
 
-    def test_a_function_reading_only_the_trace_gets_the_conversation(self):
-        payload = _connector_inputs(self._config(["trace"]), _conversation_inputs())
 
-        assert payload["input"] == "Book a flight to Lisbon"
+@pytest.mark.unit
+def test_the_evaluator_judges_a_rule_without_a_target_on_each_turn():
+    """End to end through the evaluator, with a native rule that needs no model."""
+    rule = MetricConfig(
+        class_name="FieldRule",
+        backend="rhesis",
+        name="Short reply",
+        parameters={"field": "length.output", "op": "<=", "value": 10},
+    )
 
-    def test_a_one_turn_test_is_sent_as_before(self):
-        inputs = EvaluationInputs(trace=ResponseTrace(input="What is 2+2?", output="4"))
+    results = MetricEvaluator().evaluate([rule], Trace.from_conversation(CONVERSATION))
 
-        payload = _connector_inputs(self._config(["input", "output"]), inputs)
-
-        assert (payload["input"], payload["output"]) == ("What is 2+2?", "4")
+    judged = results["Short reply"]
+    assert (judged["matched"], judged["passed"], judged["label"]) == (3, 2, "turns")
+    assert judged["is_successful"] is False
