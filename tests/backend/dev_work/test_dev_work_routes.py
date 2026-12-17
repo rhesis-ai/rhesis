@@ -5,10 +5,10 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DevSessionStatus
+from rhesis.backend.app.constants import DevWorkStatus
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import bypass_tenant_filter
-from tests.backend.dev_session.conftest import (
+from tests.backend.dev_work.conftest import (
     WORK,
     begin,
     group_of,
@@ -253,5 +253,5 @@ class TestGrouping:
         fresh = self._group(test_db, test_organization, authenticated_user_id, begun)
         assert fresh is not None and fresh.id != first_id
         with as_project(test_db, begun["project"]["id"]):
-            old = test_db.get(models.DevSession, first_id)
-            assert old.status == DevSessionStatus.DISCARDED.value
+            old = test_db.get(models.DevWork, first_id)
+            assert old.status == DevWorkStatus.DISCARDED.value

@@ -1,4 +1,4 @@
-"""Dev sessions (groups of work) and their items."""
+"""A branch's work and its items."""
 
 import uuid
 from datetime import datetime, timezone
@@ -9,8 +9,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import DevSessionStatus, EntityType, SessionItemRole
-from rhesis.backend.app.models.dev_session import DevSession, DevSessionItem
+from rhesis.backend.app.constants import DevWorkStatus, EntityType, WorkItemRole
+from rhesis.backend.app.models.dev_work import DevWork, DevWorkItem
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
@@ -21,85 +21,85 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def create_dev_session(db: Session, **fields) -> DevSession:
-    session = DevSession(created_at=_now(), updated_at=_now(), **fields)
-    db.add(session)
+def create_dev_work(db: Session, **fields) -> DevWork:
+    work = DevWork(created_at=_now(), updated_at=_now(), **fields)
+    db.add(work)
     db.flush()
-    return session
+    return work
 
 
-def get_dev_session(db: Session, session_id: uuid.UUID) -> Optional[DevSession]:
+def get_dev_work(db: Session, work_id: uuid.UUID) -> Optional[DevWork]:
     return db.scalars(
-        select(DevSession).where(DevSession.id == session_id, DevSession.deleted_at.is_(None))
+        select(DevWork).where(DevWork.id == work_id, DevWork.deleted_at.is_(None))
     ).first()
 
 
 def find_active_group(
     db: Session, user_id: str, checkout_id: Optional[str], branch: str
-) -> Optional[DevSession]:
+) -> Optional[DevWork]:
     """The caller's active group for this checkout and branch, in the request's project."""
     return db.scalars(
-        select(DevSession)
+        select(DevWork)
         .where(
-            DevSession.user_id == user_id,
-            DevSession.status == DevSessionStatus.ACTIVE.value,
-            DevSession.branch == branch,
-            DevSession.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
-            DevSession.deleted_at.is_(None),
+            DevWork.user_id == user_id,
+            DevWork.status == DevWorkStatus.ACTIVE.value,
+            DevWork.branch == branch,
+            DevWork.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
+            DevWork.deleted_at.is_(None),
         )
-        .order_by(DevSession.updated_at.desc())
+        .order_by(DevWork.updated_at.desc())
     ).first()
 
 
-def touch(db: Session, session_id: uuid.UUID) -> None:
+def touch(db: Session, work_id: uuid.UUID) -> None:
     """Mark the group as used now. A plain UPDATE, so no activity entry."""
-    db.execute(update(DevSession).where(DevSession.id == session_id).values(updated_at=_now()))
+    db.execute(update(DevWork).where(DevWork.id == work_id).values(updated_at=_now()))
 
 
-def created_items(db: Session, session_id: uuid.UUID) -> list[tuple[str, uuid.UUID]]:
+def created_items(db: Session, work_id: uuid.UUID) -> list[tuple[str, uuid.UUID]]:
     rows = db.execute(
-        select(DevSessionItem.entity_type, DevSessionItem.entity_id).where(
-            DevSessionItem.dev_session_id == session_id,
-            DevSessionItem.role == SessionItemRole.CREATED.value,
-            DevSessionItem.deleted_at.is_(None),
+        select(DevWorkItem.entity_type, DevWorkItem.entity_id).where(
+            DevWorkItem.dev_work_id == work_id,
+            DevWorkItem.role == WorkItemRole.CREATED.value,
+            DevWorkItem.deleted_at.is_(None),
         )
     ).all()
     return [(entity_type, entity_id) for entity_type, entity_id in rows]
 
 
 def items_by_recency(
-    db: Session, session_id: uuid.UUID, entity_type: str
+    db: Session, work_id: uuid.UUID, entity_type: str
 ) -> list[tuple[uuid.UUID, datetime]]:
     """(id, recorded at) of the group's live items of a type, newest first."""
     rows = db.execute(
-        select(DevSessionItem.entity_id, DevSessionItem.created_at)
+        select(DevWorkItem.entity_id, DevWorkItem.created_at)
         .where(
-            DevSessionItem.dev_session_id == session_id,
-            DevSessionItem.entity_type == entity_type,
-            DevSessionItem.deleted_at.is_(None),
+            DevWorkItem.dev_work_id == work_id,
+            DevWorkItem.entity_type == entity_type,
+            DevWorkItem.deleted_at.is_(None),
         )
-        .order_by(DevSessionItem.created_at.desc())
+        .order_by(DevWorkItem.created_at.desc())
     ).all()
     return [(entity_id, created_at) for entity_id, created_at in rows]
 
 
 def last_run_test_set(
-    db: Session, session_id: uuid.UUID
+    db: Session, work_id: uuid.UUID
 ) -> tuple[Optional[TestSet], Optional[datetime]]:
     """The live test set of the group's newest run that has one, and when that run was
     recorded."""
     row = db.execute(
-        select(TestSet, DevSessionItem.created_at)
+        select(TestSet, DevWorkItem.created_at)
         .join(TestConfiguration, TestConfiguration.test_set_id == TestSet.id)
         .join(TestRun, TestRun.test_configuration_id == TestConfiguration.id)
-        .join(DevSessionItem, DevSessionItem.entity_id == TestRun.id)
+        .join(DevWorkItem, DevWorkItem.entity_id == TestRun.id)
         .where(
-            DevSessionItem.dev_session_id == session_id,
-            DevSessionItem.entity_type == EntityType.TEST_RUN.value,
-            DevSessionItem.deleted_at.is_(None),
+            DevWorkItem.dev_work_id == work_id,
+            DevWorkItem.entity_type == EntityType.TEST_RUN.value,
+            DevWorkItem.deleted_at.is_(None),
             TestSet.deleted_at.is_(None),
         )
-        .order_by(DevSessionItem.created_at.desc())
+        .order_by(DevWorkItem.created_at.desc())
         .limit(1)
     ).first()
     return (row[0], row[1]) if row else (None, None)
@@ -108,11 +108,11 @@ def last_run_test_set(
 def record_items(
     connection: Connection,
     *,
-    dev_session_id: uuid.UUID,
+    dev_work_id: uuid.UUID,
     organization_id: Optional[str],
     project_id: Optional[str],
     entities: Iterable[tuple[str, uuid.UUID]],
-    role: SessionItemRole,
+    role: WorkItemRole,
 ) -> None:
     """Record *entities* under the group; an entity it already has is left as it is.
 
@@ -120,7 +120,7 @@ def record_items(
     """
     rows = [
         {
-            "dev_session_id": dev_session_id,
+            "dev_work_id": dev_work_id,
             "organization_id": organization_id,
             "project_id": project_id,
             "entity_type": entity_type,
@@ -133,8 +133,8 @@ def record_items(
     if not rows:
         return
     statement = (
-        pg_insert(DevSessionItem.__table__)
+        pg_insert(DevWorkItem.__table__)
         .values(rows)
-        .on_conflict_do_nothing(constraint="uq_dev_session_item_entity")
+        .on_conflict_do_nothing(constraint="uq_dev_work_item_entity")
     )
     connection.execute(statement)

@@ -16,7 +16,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import DevRunError, MetricResultLevel
 from rhesis.backend.app.crud.metric_result import results_for_trace
 from rhesis.backend.app.services.dev_run.failures import clip, test_labels
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_evaluation_trace
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.trace_text import keep_root, numbered_spans, render_trace
@@ -111,7 +111,7 @@ def _focused(trace: Trace, focus_span_id: Optional[str], turn: Optional[int]) ->
     if turn is not None:
         roots = trace._turn_roots()
         if not 1 <= turn <= len(roots):
-            raise DevSessionProblem(
+            raise DevWorkProblem(
                 422,
                 DevRunError.INVALID_REQUEST,
                 f"The trace has {len(roots)} turns; turn {turn} is not one of them.",
@@ -127,7 +127,7 @@ def _focused(trace: Trace, focus_span_id: Optional[str], turn: Optional[int]) ->
             current_root = numbered.span.span_id
         root_of[numbered.span.span_id] = current_root
     if focus_span_id not in root_of:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.TRACE_NOT_FOUND,
             f"Span {focus_span_id} is not in trace {trace.trace_id}.",
@@ -154,7 +154,7 @@ def compact_trace(
 ) -> Dict[str, Any]:
     trace = stored_evaluation_trace(db, trace_id, organization_id, project_id)
     if trace is None:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.TRACE_NOT_FOUND,
             f"No trace {trace_id} in this project.",

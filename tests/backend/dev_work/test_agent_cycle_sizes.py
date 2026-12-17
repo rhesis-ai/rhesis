@@ -81,7 +81,7 @@ def _completed_summary(
     run = models.TestRun(
         id=uuid.uuid4(),
         origin=RunOrigin.LOCAL.value,
-        dev_session_id=uuid.uuid4(),
+        dev_work_id=uuid.uuid4(),
         attributes={
             "status": "Completed",
             "repeats": 3,

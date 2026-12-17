@@ -13,8 +13,8 @@ from rhesis.backend.app.services.connector.manager import (
     _register_scope,
 )
 from rhesis.backend.app.services.dev_run import start as start_module
-from rhesis.backend.app.services.dev_session.repo import session_environment
-from tests.backend.dev_session.conftest import (
+from rhesis.backend.app.services.dev_work.repo import work_environment
+from tests.backend.dev_work.conftest import (
     WORK,
     begin,
     group_of,
@@ -40,7 +40,7 @@ def checkout_id():
     return CHECKOUT
 
 
-def _start(client, session, test_set, seen, monkeypatch):
+def _start(client, work, test_set, seen, monkeypatch):
     """A run started without a worker; the environments it looked in land in ``seen``."""
 
     async def read_agent(project_id, environment):
@@ -58,12 +58,12 @@ def _start(client, session, test_set, seen, monkeypatch):
         lambda *a, **k: {"test_run_id": uuid.uuid4(), "task_id": "task-1"},
     )
     body = {"function": "handle", "test_set_id": test_set["id"]}
-    return client.post(f"{WORK}runs", json=body, headers=session["headers"])
+    return client.post(f"{WORK}runs", json=body, headers=work["headers"])
 
 
 class TestContext:
-    def test_the_context_names_the_checkout_environment(self, session):
-        assert session["environment"] == ENV
+    def test_the_context_names_the_checkout_environment(self, work):
+        assert work["environment"] == ENV
 
     @pytest.mark.parametrize("sent", [None, "Not An Id!"], ids=["none", "malformed"])
     def test_work_without_a_valid_checkout_stays_local(
@@ -80,30 +80,30 @@ class TestContext:
         assert response.status_code == status.HTTP_200_OK, response.text
         project_id = project_of(test_db, name)
         group = group_of(test_db, test_organization.id, authenticated_user_id, project_id)
-        assert session_environment(group) == "local"
+        assert work_environment(group) == "local"
 
 
 class TestRun:
     def test_runs_the_function_this_checkout_registered(
         self,
         authenticated_client,
-        session,
+        work,
         test_set,
         test_db,
         test_organization,
         authenticated_user_id,
         monkeypatch,
     ):
-        sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, ENV)
+        sdk_endpoint(test_db, work, test_organization.id, authenticated_user_id, ENV)
         seen = []
-        response = _start(authenticated_client, session, test_set, seen, monkeypatch)
+        response = _start(authenticated_client, work, test_set, seen, monkeypatch)
         assert response.status_code == status.HTTP_200_OK, response.text
         assert seen == [ENV]
 
     def test_another_checkouts_function_is_not_used(
         self,
         authenticated_client,
-        session,
+        work,
         test_set,
         test_db,
         test_organization,
@@ -112,8 +112,8 @@ class TestRun:
     ):
         # The same function registered from another checkout, or from an older plain-local one.
         for environment in ("local-ffff0000", "local"):
-            sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id, environment)
-        response = _start(authenticated_client, session, test_set, [], monkeypatch)
+            sdk_endpoint(test_db, work, test_organization.id, authenticated_user_id, environment)
+        response = _start(authenticated_client, work, test_set, [], monkeypatch)
         assert response.status_code == status.HTTP_404_NOT_FOUND
         detail = response.json()["detail"]
         assert f"environment {ENV}" in detail["message"]
@@ -126,7 +126,7 @@ class TestCheck:
     def test_checks_this_checkouts_environment(
         self,
         authenticated_client,
-        session,
+        work,
         monkeypatch,
         test_db,
         test_organization,
@@ -148,17 +148,17 @@ class TestCheck:
         monkeypatch.setattr(manager, "environment_statuses", statuses)
         monkeypatch.setattr(manager, "served_names", served_names)
         monkeypatch.setattr(router_module, "read_agent", read_agent)
-        project_id = session["project"]["id"]
+        project_id = work["project"]["id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-            response = authenticated_client.get("/connector/check", headers=session["headers"])
+            response = authenticated_client.get("/connector/check", headers=work["headers"])
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
         assert seen == [ENV] and body["environment"] == ENV
         assert "rhesis serve" in body["problems"][0]["fix"]
 
-    def test_an_unknown_environment_is_refused(self, authenticated_client, session):
+    def test_an_unknown_environment_is_refused(self, authenticated_client, work):
         response = authenticated_client.get(
-            "/connector/check?environment=nowhere", headers=session["headers"]
+            "/connector/check?environment=nowhere", headers=work["headers"]
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 

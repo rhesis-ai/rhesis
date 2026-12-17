@@ -68,8 +68,8 @@ class TestRun(
         GUID(), ForeignKey("code_version.id", ondelete="SET NULL"), nullable=True, index=True
     )
     surface_id = Column(GUID(), ForeignKey("agent_surface.id", ondelete="SET NULL"), nullable=True)
-    dev_session_id = Column(
-        GUID(), ForeignKey("dev_session.id", ondelete="SET NULL"), nullable=True, index=True
+    dev_work_id = Column(
+        GUID(), ForeignKey("dev_work.id", ondelete="SET NULL"), nullable=True, index=True
     )
     owner_id = Column(GUID(), ForeignKey("user.id"))
     assignee_id = Column(GUID(), ForeignKey("user.id"))

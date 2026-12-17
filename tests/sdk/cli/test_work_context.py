@@ -42,7 +42,7 @@ def test_outside_a_checkout_no_context_is_sent(api, api_key, tmp_path, monkeypat
 def test_discard(api, api_key, capsys):
     api.route(
         "POST",
-        "/dev_sessions/discard",
+        "/dev_work/discard",
         Reply(200, {"branch": "main", "deleted": {"Requirement": 2, "TestSet": 1}}),
     )
 
@@ -65,7 +65,7 @@ def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):
         "branch": "fix/refunds",
         "environment": f"local-{resolve().checkout_id}",
     }
-    assert api.calls("POST", "/dev_sessions/current") == []
+    assert api.calls("POST", "/dev_work/current") == []
 
 
 def test_init_show_makes_no_checkout_id(api, repo, capsys):

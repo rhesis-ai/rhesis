@@ -38,7 +38,7 @@ from rhesis.backend.app.services.dev_run.compare import read_comparison
 from rhesis.backend.app.services.dev_run.failures import PAGE_SIZE as FAILURE_PAGE_SIZE
 from rhesis.backend.app.services.dev_run.failures import run_failure_groups
 from rhesis.backend.app.services.dev_run.summary import run_summary
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
@@ -363,7 +363,7 @@ def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
         db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
     )
     if db_test_run is None:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.RUN_NOT_FOUND,
             "No test run with this id in a project you can read.",

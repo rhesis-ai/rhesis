@@ -18,13 +18,13 @@ SOURCE_SDK = "sdk"
 
 
 def dev_run_attributes(
-    dev_session_id: Any,
+    dev_work_id: Any,
     code_version: Optional[CodeVersion],
 ) -> Dict[str, Any]:
-    """What a local run started from a session carries."""
+    """What a local run started from a branch's work carries."""
     return {
         "origin": RunOrigin.LOCAL.value,
-        "dev_session_id": str(dev_session_id) if dev_session_id else None,
+        "dev_work_id": str(dev_work_id) if dev_work_id else None,
         "code_version_id": str(code_version.id) if code_version else None,
     }
 
@@ -38,12 +38,12 @@ def version_info_of(code_version: CodeVersion) -> Dict[str, Any]:
 
 
 def stamp_dev_run(db: Session, test_run: TestRun, config_attributes: Dict[str, Any]) -> None:
-    """Copy origin, session and code version onto the new run; show the code as its version."""
+    """Copy origin, work and code version onto the new run; show the code as its version."""
     dev_run = config_attributes.get(DEV_RUN_KEY)
     if not isinstance(dev_run, dict):
         return
     test_run.origin = RunOrigin(dev_run.get("origin", RunOrigin.PLATFORM.value)).value
-    test_run.dev_session_id = dev_run.get("dev_session_id")
+    test_run.dev_work_id = dev_run.get("dev_work_id")
     test_run.code_version_id = dev_run.get("code_version_id")
     code_version_id = test_run.code_version_id
     code_version = db.get(CodeVersion, code_version_id) if code_version_id else None

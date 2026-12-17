@@ -5,21 +5,21 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import DevSessionError
+from rhesis.backend.app.constants import DevWorkError
 from rhesis.backend.app.crud import project as project_crud
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.services.project import create_member_project
 from rhesis.dev_cycle import normalise_remote, remote_without_credentials
 from rhesis.environments import checkout_environment
 
-#: Key in a session's ``repo`` record; the project's record never has it.
+#: Key in a work's ``repo`` record; the project's record never has it.
 CHECKOUT_ID_KEY = "checkout_id"
 
 
 def repo_record(name: str, remote_url: Optional[str]) -> dict:
-    """What a session and its project store about the repository, never with credentials.
+    """What a work and its project store about the repository, never with credentials.
     With a remote, the name is the remote's repository name: the checkout's folder may be
     called anything (``repo``, ``app``, a worktree name)."""
     key = normalise_remote(remote_url)
@@ -30,10 +30,10 @@ def repo_record(name: str, remote_url: Optional[str]) -> dict:
     }
 
 
-def session_environment(session: models.DevSession) -> str:
-    """Where the session's agent registers: ``local-<checkout id>`` for the checkout that
+def work_environment(work: models.DevWork) -> str:
+    """Where the work's agent registers: ``local-<checkout id>`` for the checkout that
     started it, so another checkout of the same repo never answers its runs."""
-    return checkout_environment((session.repo or {}).get(CHECKOUT_ID_KEY))
+    return checkout_environment((work.repo or {}).get(CHECKOUT_ID_KEY))
 
 
 def _repo_key(project: models.Project) -> Optional[str]:
@@ -68,10 +68,10 @@ def create_repo_project(
     return create_member_project(db, project, organization, user)
 
 
-def _ambiguous(name: str, projects: list[models.Project]) -> DevSessionProblem:
-    return DevSessionProblem(
+def _ambiguous(name: str, projects: list[models.Project]) -> DevWorkProblem:
+    return DevWorkProblem(
         409,
-        DevSessionError.AMBIGUOUS_PROJECT,
+        DevWorkError.AMBIGUOUS_PROJECT,
         f"{len(projects)} projects are named {name!r} and none is linked to this repository.",
         "Pass project_id with the id of the project to use.",
         extra={"candidates": [{"id": str(p.id), "name": p.name} for p in projects]},

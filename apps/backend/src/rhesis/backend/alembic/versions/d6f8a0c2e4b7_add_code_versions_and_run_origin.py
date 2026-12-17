@@ -2,7 +2,7 @@
 
 ``code_version`` and ``agent_surface`` store, once per fingerprint per project, the code
 a run ran on and what its models were sent. ``test_run`` gains where it was started
-(``origin``), links to both, and its dev session. ``test_result`` gains ``repeat_index``
+(``origin``), links to both, and its dev work. ``test_result`` gains ``repeat_index``
 so one run can hold several repeats of a test.
 
 Revision ID: d6f8a0c2e4b7
@@ -142,7 +142,7 @@ def _add_run_columns() -> None:
     links = (
         ("code_version_id", _CODE, True),
         ("surface_id", _SURFACE, False),
-        ("dev_session_id", "dev_session", True),
+        ("dev_work_id", "dev_work", True),
     )
     for column, target, indexed in links:
         if _column_exists("test_run", column):
@@ -183,7 +183,7 @@ def downgrade() -> None:
     if _column_exists("test_result", "repeat_index"):
         op.drop_index("ix_test_result_run_test_repeat", table_name="test_result")
         op.drop_column("test_result", "repeat_index")
-    for column in ("dev_session_id", "surface_id", "code_version_id"):
+    for column in ("dev_work_id", "surface_id", "code_version_id"):
         if _column_exists("test_run", column):
             op.drop_constraint(f"fk_test_run_{column}", "test_run", type_="foreignkey")
             op.drop_column("test_run", column)

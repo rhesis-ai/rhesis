@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(
 _ALEMBIC = Path(__file__).parents[3] / "apps/backend/src/rhesis/backend/alembic"
 _spec = importlib.util.spec_from_file_location(
     "org_deletion_under_test",
-    _ALEMBIC / "versions/b77fefdf5475_delete_dev_sessions_with_user.py",
+    _ALEMBIC / "versions/b77fefdf5475_delete_dev_work_with_user.py",
 )
 _migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_migration)
@@ -38,8 +38,8 @@ _OVERRIDES = {
     ("embedding", "embedding_384"): "[" + ",".join(["0"] * 384) + "]",
     ("metric_result", "source"): "trace",
     ("metric_result", "level"): "metric",
-    ("dev_session_event", "kind"): "note",
-    ("dev_session_item", "role"): "created",
+    ("dev_work_event", "kind"): "note",
+    ("dev_work_item", "role"): "created",
     ("probe_read", "phase"): "before",
     ("run_comparison", "baseline_kind"): "merged",
     ("run_comparison", "verdict"): "better",
@@ -102,7 +102,7 @@ _KEPT_FOR_OWNER = {
 # The user's own credentials and chats, deleted with them everywhere.
 _DELETED_WITH_USER = {
     ("architect_session", "user_id"),
-    ("dev_session", "user_id"),
+    ("dev_work", "user_id"),
     ("subscription", "user_id"),
     ("token", "user_id"),
 }

@@ -185,8 +185,8 @@ def work_project_context(
     A write also opens or joins the caller's group for that checkout and branch and marks
     the request so ``get_tenant_db_session`` records new rows under it.
     """
-    from rhesis.backend.app.services.dev_session import context
-    from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+    from rhesis.backend.app.services.dev_work import context
+    from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 
     repo = context.repo_context(request.headers)
     if repo is None or not context.applies_to(request):
@@ -197,7 +197,7 @@ def work_project_context(
     try:
         with get_db_with_tenant_variables(organization_id, user_id, "") as db:
             return context.resolve(request, current_user, repo, project_id, db)
-    except DevSessionProblem as problem:
+    except DevWorkProblem as problem:
         raise problem.http() from problem
 
 
@@ -381,12 +381,12 @@ def _request_tenant_db_session(
     tenant_context: tuple = Depends(get_tenant_context),
     project_id: Optional[str] = Depends(get_project_context),
 ):
-    from rhesis.backend.app.services.dev_session.scope import bind_dev_session
+    from rhesis.backend.app.services.dev_work.scope import bind_dev_work
 
     organization_id, user_id = tenant_context
 
     with get_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
-        bind_dev_session(db, getattr(request.state, "dev_session_id", None))
+        bind_dev_work(db, getattr(request.state, "dev_work_id", None))
         yield db
 
 

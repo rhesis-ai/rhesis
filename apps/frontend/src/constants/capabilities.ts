@@ -158,13 +158,13 @@ export const Capability = {
     UPDATE_OWN: 'report:update:own',
     DELETE_OWN: 'report:delete:own',
   },
-  DevSession: {
-    READ: 'dev_session:read',
-    CREATE: 'dev_session:create',
-    UPDATE: 'dev_session:update',
-    DELETE: 'dev_session:delete',
-    UPDATE_OWN: 'dev_session:update:own',
-    DELETE_OWN: 'dev_session:delete:own',
+  DevWork: {
+    READ: 'dev_work:read',
+    CREATE: 'dev_work:create',
+    UPDATE: 'dev_work:update',
+    DELETE: 'dev_work:delete',
+    UPDATE_OWN: 'dev_work:update:own',
+    DELETE_OWN: 'dev_work:delete:own',
   },
   Tool: {
     READ: 'tool:read',
@@ -393,12 +393,12 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'report:update:own': 'Edit own draft reports',
   'report:delete:own': 'Delete own draft reports',
   // Dev sessions
-  'dev_session:read': 'View sessions',
-  'dev_session:create': 'Start sessions',
-  'dev_session:update': 'Keep or discard sessions',
-  'dev_session:delete': 'Delete sessions',
-  'dev_session:update:own': 'Keep or discard own sessions',
-  'dev_session:delete:own': 'Delete own sessions',
+  'dev_work:read': 'View sessions',
+  'dev_work:create': 'Start sessions',
+  'dev_work:update': 'Keep or discard sessions',
+  'dev_work:delete': 'Delete sessions',
+  'dev_work:update:own': 'Keep or discard own sessions',
+  'dev_work:delete:own': 'Delete own sessions',
   // Platform
   'platform:manage': 'Manage the Rhesis platform key',
   // Tools

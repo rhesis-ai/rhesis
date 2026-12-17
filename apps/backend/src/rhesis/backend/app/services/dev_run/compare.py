@@ -32,7 +32,7 @@ from rhesis.backend.app.services.dev_run.baseline import choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
 from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
 
@@ -418,7 +418,7 @@ def _method(k: int, before: Side, after: Side, metrics: int, exact: bool) -> str
 def _require_finished(run: TestRun) -> None:
     status = run.status.name if run.status else None
     if status != RunStatus.COMPLETED.value:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             409,
             DevRunError.RUN_NOT_FINISHED,
             f"Run {run.id} is {(status or 'queued').lower()}, not completed.",
@@ -506,7 +506,7 @@ def _store(
         verdict.value,
         ComparisonMethod.SIGN_FLIP_V1.value,
         result,
-        dev_session_id=run.dev_session_id,
+        dev_work_id=run.dev_work_id,
     )
     url = f"{run_url(run)}/compare?baseline={baseline.id}"
     output = {"comparison_id": str(comparison.id), **result, "url": url}

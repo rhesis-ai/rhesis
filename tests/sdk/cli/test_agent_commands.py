@@ -81,7 +81,7 @@ def test_check_plain_output_gives_each_fix(api, api_key, capsys):
 def _finished(api, monkeypatch, compare=None):
     """A run that is queued, then progressing, then done; and its comparison answer."""
     monkeypatch.setattr(agent_commands, "POLL_SECONDS", 0)
-    api.route("POST", "/dev_sessions/runs", Reply(body=STARTED))
+    api.route("POST", "/dev_work/runs", Reply(body=STARTED))
     replies = iter([{"run": {"id": "r-1", "status": "progress", "done": 2, "of": 6}}, DONE])
     api.route("GET", "/test_runs/r-1/summary", lambda request: Reply(body=next(replies)))
     api.route("POST", "/test_runs/r-1/comparisons", compare or Reply(body=COMPARED))
@@ -93,7 +93,7 @@ def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypat
     assert main(["run"]) == 0
 
     # The test set and function are this branch's own; repeats default to 3.
-    assert api.calls("POST", "/dev_sessions/runs")[0].json == {"repeats": 3}
+    assert api.calls("POST", "/dev_work/runs")[0].json == {"repeats": 3}
     assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
     out = capsys.readouterr().out
     assert "Test set: Refunds (2 tests)" in out
@@ -122,7 +122,7 @@ def test_run_passes_what_is_named(api, api_key, monkeypatch):
 
     assert main([*args, "--repeats", "5"]) == 0
 
-    assert api.calls("POST", "/dev_sessions/runs")[0].json == {
+    assert api.calls("POST", "/dev_work/runs")[0].json == {
         "repeats": 5,
         "test_set_id": "ts",
         "function": "handle",
@@ -137,7 +137,7 @@ def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):
 
 
 def test_run_no_wait_returns_at_once(api, api_key, capsys):
-    api.route("POST", "/dev_sessions/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
+    api.route("POST", "/dev_work/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
 
     assert main(["run", "--no-wait"]) == 0
 
@@ -170,10 +170,10 @@ def test_check_lists_probes(api, api_key, capsys):
 
 def test_run_chooses_probes(api, api_key, capsys):
     started = {**STARTED, "probes": ["refunds"], "execution": "sequential, because ..."}
-    api.route("POST", "/dev_sessions/runs", Reply(body=started))
+    api.route("POST", "/dev_work/runs", Reply(body=started))
     assert main(["run", "--no-wait", "--probe", "refunds"]) == 0
     assert main(["run", "--no-wait", "--no-probes"]) == 0
-    first, second = api.calls("POST", "/dev_sessions/runs")
+    first, second = api.calls("POST", "/dev_work/runs")
     assert first.json["probes"] == ["refunds"] and second.json["probes"] == []
     assert "Probes: refunds; runs sequential" in capsys.readouterr().out
 

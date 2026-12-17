@@ -14,7 +14,7 @@ def add_comparison(
     verdict: str,
     method: str,
     result: Dict[str, Any],
-    dev_session_id: Optional[Any] = None,
+    dev_work_id: Optional[Any] = None,
 ) -> RunComparison:
     comparison = RunComparison(
         organization_id=test_run.organization_id,
@@ -22,7 +22,7 @@ def add_comparison(
         test_run_id=test_run.id,
         baseline_run_id=baseline.id,
         baseline_kind=baseline_kind,
-        dev_session_id=dev_session_id,
+        dev_work_id=dev_work_id,
         verdict=verdict,
         method=method,
         result=result,

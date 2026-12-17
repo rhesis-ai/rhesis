@@ -28,8 +28,8 @@ class RunComparison(Base, ProjectMixin, OrganizationMixin):
     baseline_run_id = Column(GUID(), ForeignKey("test_run.id", ondelete="CASCADE"), nullable=False)
     # What auto resolved to, never auto itself.
     baseline_kind = Column(String(16), nullable=False)
-    dev_session_id = Column(
-        GUID(), ForeignKey("dev_session.id", ondelete="SET NULL"), nullable=True, index=True
+    dev_work_id = Column(
+        GUID(), ForeignKey("dev_work.id", ondelete="SET NULL"), nullable=True, index=True
     )
     verdict = Column(String(24), nullable=False)
     # ComparisonMethod, so stored results stay readable if the method changes.

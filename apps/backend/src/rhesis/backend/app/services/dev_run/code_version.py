@@ -102,7 +102,7 @@ def upsert_code_version(
         if code.get("on_main") and not existing.on_main:
             existing.on_main = True
         return existing
-    from rhesis.backend.app.services.dev_session.repo import normalise_remote
+    from rhesis.backend.app.services.dev_work.repo import normalise_remote
 
     files = _dirty_files(code)
     attributes = {"repo_root_name": code.get("repo_root_name")}

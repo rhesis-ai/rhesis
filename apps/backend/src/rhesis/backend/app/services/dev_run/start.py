@@ -16,15 +16,15 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
     DevRunError,
-    DevSessionStatus,
+    DevWorkStatus,
     EntityType,
     ExecutionMode,
-    SessionItemRole,
+    WorkItemRole,
 )
-from rhesis.backend.app.crud import dev_session as dev_session_crud
+from rhesis.backend.app.crud import dev_work as dev_work_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
-from rhesis.backend.app.models.dev_session import DevSession
+from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
@@ -37,8 +37,8 @@ from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_run.summary import test_run_url
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
-from rhesis.backend.app.services.dev_session.repo import session_environment
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem, work_ended
+from rhesis.backend.app.services.dev_work.repo import work_environment
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
     REPEATS_KEY,
@@ -58,14 +58,14 @@ _FIX_CONNECT = (
 )
 
 
-def _problem(status: int, code: DevRunError, message: str, fix: str, **extra) -> DevSessionProblem:
-    return DevSessionProblem(status, code, message, fix, extra=extra or None)
+def _problem(status: int, code: DevRunError, message: str, fix: str, **extra) -> DevWorkProblem:
+    return DevWorkProblem(status, code, message, fix, extra=extra or None)
 
 
-def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest) -> Endpoint:
+def resolve_endpoint(db: Session, work: DevWork, request: RunAgentRequest) -> Endpoint:
     """The function named, or the only function this checkout serves."""
-    environment = session_environment(session)
-    endpoints = sdk_endpoints_by_function(db, str(session.project_id), environment)
+    environment = work_environment(work)
+    endpoints = sdk_endpoints_by_function(db, str(work.project_id), environment)
     if request.function is None:
         if len(endpoints) == 1:
             return next(iter(endpoints.values()))
@@ -82,7 +82,7 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
         return endpoints[request.function]
     known = sorted(endpoints)
     listed = f" Registered: {', '.join(known)}." if known else ""
-    elsewhere = _environments_serving(db, session, request.function, environment)
+    elsewhere = _environments_serving(db, work, request.function, environment)
     if elsewhere:
         listed += (
             f" It is registered in {', '.join(elsewhere)}: another checkout, or an agent "
@@ -98,11 +98,11 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
 
 
 def _environments_serving(
-    db: Session, session: DevSession, function: Optional[str], environment: str
+    db: Session, work: DevWork, function: Optional[str], environment: str
 ) -> list:
     """Other local environments where the function is registered, to explain a miss."""
     rows = db.query(Endpoint).filter(
-        Endpoint.project_id == session.project_id, Endpoint.environment != environment
+        Endpoint.project_id == work.project_id, Endpoint.environment != environment
     )
     return sorted(
         {
@@ -113,11 +113,11 @@ def _environments_serving(
     )
 
 
-def branch_test_set(db: Session, session: DevSession) -> Optional[TestSet]:
+def branch_test_set(db: Session, work: DevWork) -> Optional[TestSet]:
     """The test set this branch's work created or used after its last run, else the one that
     run used."""
-    ran, ran_at = dev_session_crud.last_run_test_set(db, session.id)
-    sets = dev_session_crud.items_by_recency(db, session.id, EntityType.TEST_SET.value)
+    ran, ran_at = dev_work_crud.last_run_test_set(db, work.id)
+    sets = dev_work_crud.items_by_recency(db, work.id, EntityType.TEST_SET.value)
     for set_id, recorded_at in sets:
         if ran is not None and recorded_at <= ran_at:
             break
@@ -127,10 +127,10 @@ def branch_test_set(db: Session, session: DevSession) -> Optional[TestSet]:
     return ran
 
 
-def _test_set_needed(db: Session, session: DevSession) -> DevSessionProblem:
+def _test_set_needed(db: Session, work: DevWork) -> DevWorkProblem:
     recent = (
         db.query(TestSet)
-        .filter(TestSet.project_id == session.project_id, TestSet.deleted_at.is_(None))
+        .filter(TestSet.project_id == work.project_id, TestSet.deleted_at.is_(None))
         .order_by(TestSet.created_at.desc())
         .limit(_CHOICES)
         .all()
@@ -145,16 +145,14 @@ def _test_set_needed(db: Session, session: DevSession) -> DevSessionProblem:
     )
 
 
-def _resolve_tests(
-    db: Session, session: DevSession, request: RunAgentRequest
-) -> tuple[TestSet, list]:
+def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tuple[TestSet, list]:
     if request.test_set_id is None:
-        test_set = branch_test_set(db, session)
+        test_set = branch_test_set(db, work)
         if test_set is None:
-            raise _test_set_needed(db, session)
+            raise _test_set_needed(db, work)
     else:
         test_set = test_set_crud.resolve_test_set(
-            request.test_set_id, db, organization_id=str(session.organization_id)
+            request.test_set_id, db, organization_id=str(work.organization_id)
         )
     if test_set is None:
         raise _problem(
@@ -237,49 +235,45 @@ def _require_served(
     )
 
 
-def _record_items(db: Session, session: DevSession, run_id: str, endpoint, test_set) -> None:
+def _record_items(db: Session, work: DevWork, run_id: str, endpoint, test_set) -> None:
     common = {
-        "dev_session_id": session.id,
-        "organization_id": str(session.organization_id),
-        "project_id": str(session.project_id),
+        "dev_work_id": work.id,
+        "organization_id": str(work.organization_id),
+        "project_id": str(work.project_id),
     }
     connection = db.connection()
-    dev_session_crud.record_items(
+    dev_work_crud.record_items(
         connection,
         entities=[(EntityType.TEST_RUN.value, uuid.UUID(run_id))],
-        role=SessionItemRole.CREATED,
+        role=WorkItemRole.CREATED,
         **common,
     )
-    dev_session_crud.record_items(
+    dev_work_crud.record_items(
         connection,
         entities=[(Endpoint.__name__, endpoint.id), (EntityType.TEST_SET.value, test_set.id)],
-        role=SessionItemRole.USED,
+        role=WorkItemRole.USED,
         **common,
     )
 
 
-def run_agent(
-    db: Session, user: User, session: DevSession, request: RunAgentRequest
-) -> Dict[str, Any]:
+def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) -> Dict[str, Any]:
     """The started run, once the agent is connected."""
-    if session.status != DevSessionStatus.ACTIVE.value:
-        raise session_ended(session.status)
-    project_id = str(session.project_id)
-    environment = session_environment(session)
+    if work.status != DevWorkStatus.ACTIVE.value:
+        raise work_ended(work.status)
+    project_id = str(work.project_id)
+    environment = work_environment(work)
     agent = anyio.from_thread.run(read_agent, project_id, environment) or {}
-    endpoint = resolve_endpoint(db, session, request)
-    test_set, tests = _resolve_tests(db, session, request)
+    endpoint = resolve_endpoint(db, work, request)
+    test_set, tests = _resolve_tests(db, work, request)
     chosen = choose_probes(agent, request.probes)
     probes = [p["name"] for p in chosen]
     sequential, execution = execution_text(chosen)
     _require_served(project_id, environment, function_name_of(endpoint), probes)
 
-    code_version = upsert_code_version(
-        db, agent.get("code"), str(session.organization_id), project_id
-    )
+    code_version = upsert_code_version(db, agent.get("code"), str(work.organization_id), project_id)
     attributes = {
         REPEATS_KEY: request.repeats,
-        DEV_RUN_KEY: dev_run_attributes(session.id, code_version),
+        DEV_RUN_KEY: dev_run_attributes(work.id, code_version),
     }
     if probes:
         attributes[PROBES_KEY] = probes
@@ -291,13 +285,13 @@ def run_agent(
         endpoint.id,
         user,
         test_configuration_attributes=attributes,
-        organization_id=str(session.organization_id),
+        organization_id=str(work.organization_id),
         user_id=str(user.id),
-        metrics=run_metric_entries(db, str(session.organization_id), request.metrics),
+        metrics=run_metric_entries(db, str(work.organization_id), request.metrics),
         tests_tagged=request.tests_tagged,
     )
     run_id = str(started["test_run_id"])
-    _record_items(db, session, run_id, endpoint, test_set)
+    _record_items(db, work, run_id, endpoint, test_set)
     db.commit()
     return RunStarted(
         test_run_id=run_id,

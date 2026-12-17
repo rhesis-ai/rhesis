@@ -15,7 +15,7 @@ from rhesis.backend.app.services.dev_run import start as start_module
 from rhesis.backend.app.services.dev_run.code_version import fingerprint, upsert_code_version
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_run
 from rhesis.backend.app.services.test_set import run_repeats
-from tests.backend.dev_session.conftest import (
+from tests.backend.dev_work.conftest import (
     WORK,
     scoped,
     sdk_endpoint,
@@ -41,8 +41,8 @@ CODE = {
 
 
 @pytest.fixture
-def agent(test_db, session, authenticated_user_id, test_organization):
-    return sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id)
+def agent(test_db, work, authenticated_user_id, test_organization):
+    return sdk_endpoint(test_db, work, test_organization.id, authenticated_user_id)
 
 
 def _connected(monkeypatch, served=("handle",), code=CODE, probes=(), served_probes=None):
@@ -66,9 +66,9 @@ REFUNDS = {"name": "refunds", "description": "Refunds per order", "partitioned":
 EMAILS = {"name": "emails", "description": "", "partitioned": True}
 
 
-def _run(client, session, **body):
+def _run(client, work, **body):
     payload = {"function": "handle", "repeats": 2, **body}
-    return client.post(f"{WORK}runs", json=payload, headers=session["headers"])
+    return client.post(f"{WORK}runs", json=payload, headers=work["headers"])
 
 
 def _starts(monkeypatch, captured=None):
@@ -86,17 +86,17 @@ class TestBranchTestSet:
     """With no test set named, a set the branch made after its last run wins over that run's."""
 
     @pytest.fixture
-    def make(self, test_db, session, agent, test_organization, authenticated_user_id):
-        project_id = session["project"]["id"]
-        group_id = uuid.UUID(session["session_id"])
+    def make(self, test_db, work, agent, test_organization, authenticated_user_id):
+        project_id = work["project"]["id"]
+        group_id = uuid.UUID(work["work_id"])
         # Later than the items the fixtures recorded.
         start = datetime.now(timezone.utc) + timedelta(hours=1)
         common = {"organization_id": test_organization.id, "project_id": project_id}
 
         def record(entity_type, entity_id, minutes):
             test_db.add(
-                models.DevSessionItem(
-                    dev_session_id=group_id,
+                models.DevWorkItem(
+                    dev_work_id=group_id,
                     entity_type=entity_type,
                     entity_id=entity_id,
                     role="created",
@@ -127,7 +127,7 @@ class TestBranchTestSet:
 
         def chosen():
             test_db.flush()
-            group = test_db.get(models.DevSession, group_id)
+            group = test_db.get(models.DevWork, group_id)
             return start_module.branch_test_set(test_db, group)
 
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
@@ -161,11 +161,11 @@ class TestBranchTestSet:
 
 class TestRunAgent:
     def test_the_answer_names_the_test_set_and_warns_of_too_few_tests(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch)
         _starts(monkeypatch)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
@@ -175,13 +175,13 @@ class TestRunAgent:
         assert body["note"].startswith("With 2 tests, comparing this run")
 
     def test_takes_this_branchs_test_set_and_only_function(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch)
         captured = {}
         _starts(monkeypatch, captured)
         response = authenticated_client.post(
-            f"{WORK}runs", json={"repeats": 2}, headers=session["headers"]
+            f"{WORK}runs", json={"repeats": 2}, headers=work["headers"]
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
@@ -191,20 +191,20 @@ class TestRunAgent:
     def test_several_functions_are_listed(
         self,
         authenticated_client,
-        session,
+        work,
         agent,
         test_set,
         test_db,
         test_organization,
         authenticated_user_id,
     ):
-        other = sdk_endpoint(test_db, session, test_organization.id, authenticated_user_id)
+        other = sdk_endpoint(test_db, work, test_organization.id, authenticated_user_id)
         other.endpoint_metadata = {
             "sdk_connection": {**agent.endpoint_metadata["sdk_connection"], "function_name": "x"}
         }
         test_db.flush()
         response = authenticated_client.post(
-            f"{WORK}runs", json={"test_set_id": test_set["id"]}, headers=session["headers"]
+            f"{WORK}runs", json={"test_set_id": test_set["id"]}, headers=work["headers"]
         )
 
         assert response.status_code == status.HTTP_409_CONFLICT, response.text
@@ -214,14 +214,14 @@ class TestRunAgent:
         assert "--function" in detail["fix"]
 
     def test_a_branch_without_a_test_set_is_told_how_to_name_one(
-        self, test_db, test_organization, authenticated_user_id, session
+        self, test_db, test_organization, authenticated_user_id, work
     ):
         from rhesis.backend.app.schemas.dev_run import RunAgentRequest
-        from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+        from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 
-        project_id = session["project"]["id"]
+        project_id = work["project"]["id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-            fresh = models.DevSession(
+            fresh = models.DevWork(
                 organization_id=test_organization.id,
                 project_id=project_id,
                 user_id=authenticated_user_id,
@@ -230,14 +230,14 @@ class TestRunAgent:
             )
             test_db.add(fresh)
             test_db.flush()
-            with pytest.raises(DevSessionProblem) as refused:
+            with pytest.raises(DevWorkProblem) as refused:
                 start_module._resolve_tests(test_db, fresh, RunAgentRequest())
 
         assert refused.value.code.value == "test_set_needed"
         assert "--test-set" in refused.value.fix
 
-    def test_unknown_function_names_the_fix(self, authenticated_client, session, agent, test_set):
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], function="other")
+    def test_unknown_function_names_the_fix(self, authenticated_client, work, agent, test_set):
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], function="other")
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
         detail = response.json()["detail"]
@@ -246,10 +246,10 @@ class TestRunAgent:
         assert "@endpoint" in detail["fix"]
 
     def test_not_connected_is_refused(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, served=())
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_409_CONFLICT, response.text
         assert response.json()["detail"]["code"] == "not_connected"
@@ -257,7 +257,7 @@ class TestRunAgent:
     def test_starts_a_local_run_with_repeats_and_its_code(
         self,
         authenticated_client,
-        session,
+        work,
         agent,
         test_set,
         test_db,
@@ -273,7 +273,7 @@ class TestRunAgent:
             return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
 
         monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
@@ -283,21 +283,19 @@ class TestRunAgent:
         assert attributes["repeats"] == 2
         dev_run = attributes[DEV_RUN_KEY]
         assert dev_run["origin"] == RunOrigin.LOCAL.value
-        assert dev_run["dev_session_id"] == session["session_id"]
-        with scoped(test_db, test_organization.id, authenticated_user_id, session["project"]["id"]):
+        assert dev_run["dev_work_id"] == work["work_id"]
+        with scoped(test_db, test_organization.id, authenticated_user_id, work["project"]["id"]):
             stored = test_db.get(CodeVersion, uuid.UUID(dev_run["code_version_id"]))
             roles = {
                 (item.entity_type, item.role)
-                for item in test_db.query(models.DevSessionItem).filter_by(
-                    dev_session_id=session["session_id"]
-                )
+                for item in test_db.query(models.DevWorkItem).filter_by(dev_work_id=work["work_id"])
             }
         assert stored.git_sha == CODE["git_sha"] and stored.dirty is True
         # The test set was made in this branch's work, so it stays a created item.
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "created")} <= roles
 
     def test_a_run_without_work_context_says_how_to_give_it(
-        self, authenticated_client, session, test_set
+        self, authenticated_client, work, test_set
     ):
         payload = {"function": "handle", "test_set_id": test_set["id"]}
 
@@ -309,34 +307,32 @@ class TestRunAgent:
 
 class TestRunProbes:
     def test_the_answer_lists_probes_and_says_why_it_runs_one_at_a_time(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS, EMAILS))
         _starts(monkeypatch)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         body = response.json()
         assert body["probes"] == ["refunds", "emails"]
         assert body["execution"] == "sequential, because probe refunds is not partitioned"
 
     def test_partitioned_probes_keep_tests_parallel(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS, EMAILS))
         _starts(monkeypatch)
-        response = _run(
-            authenticated_client, session, test_set_id=test_set["id"], probes=["emails"]
-        )
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], probes=["emails"])
 
         body = response.json()
         assert body["probes"] == ["emails"]
         assert body["execution"].startswith("parallel")
 
     def test_an_unknown_probe_names_the_registered_ones(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS,))
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], probes=["x"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], probes=["x"])
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
         detail = response.json()["detail"]
@@ -344,7 +340,7 @@ class TestRunProbes:
         assert "Registered: refunds" in detail["message"] and "@probe" in detail["fix"]
 
     def test_the_run_reads_its_probes_one_test_at_a_time(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS,))
         captured = {}
@@ -354,7 +350,7 @@ class TestRunProbes:
             return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
 
         monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
         attributes = captured["test_configuration_attributes"]
@@ -362,7 +358,7 @@ class TestRunProbes:
         assert attributes["execution_mode"] == "Sequential"
 
     def test_no_probes_runs_parallel(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS,))
         captured = {}
@@ -372,24 +368,24 @@ class TestRunProbes:
             return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
 
         monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
-        response = _run(authenticated_client, session, test_set_id=test_set["id"], probes=[])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], probes=[])
 
         assert response.status_code == status.HTTP_200_OK, response.text
         attributes = captured["test_configuration_attributes"]
         assert "probes" not in attributes and "execution_mode" not in attributes
 
     def test_a_probe_no_process_serves_is_refused(
-        self, authenticated_client, session, agent, test_set, monkeypatch
+        self, authenticated_client, work, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS,), served_probes=())
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_409_CONFLICT, response.text
         assert "probe refunds" in response.json()["detail"]["message"]
 
 
 class TestCheckAgent:
-    def _check(self, client, session, monkeypatch, connected, served, code=CODE):
+    def _check(self, client, work, monkeypatch, connected, served, code=CODE):
         from rhesis.backend.app.routers import connector_enrollment as router_module
 
         async def statuses(project_id, envs):
@@ -407,12 +403,12 @@ class TestCheckAgent:
         monkeypatch.setattr(manager, "environment_statuses", statuses)
         monkeypatch.setattr(manager, "served_names", served_names)
         monkeypatch.setattr(router_module, "read_agent", read_agent)
-        return client.get("/connector/check", headers=session["headers"])
+        return client.get("/connector/check", headers=work["headers"])
 
     def test_not_connected_says_how_to_start_the_agent(
-        self, authenticated_client, session, monkeypatch
+        self, authenticated_client, work, monkeypatch
     ):
-        response = self._check(authenticated_client, session, monkeypatch, False, ())
+        response = self._check(authenticated_client, work, monkeypatch, False, ())
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
@@ -422,13 +418,13 @@ class TestCheckAgent:
         assert "rhesis serve" in body["problems"][0]["fix"]
 
     def test_connected_reports_functions_and_code(
-        self, authenticated_client, session, agent, monkeypatch
+        self, authenticated_client, work, agent, monkeypatch
     ):
-        response = self._check(authenticated_client, session, monkeypatch, True, ("handle",))
+        response = self._check(authenticated_client, work, monkeypatch, True, ("handle",))
 
         body = response.json()
         assert body["state"] == "connected"
-        # The route reads on its own session, which can't see the uncommitted endpoint.
+        # The route reads on its own work, which can't see the uncommitted endpoint.
         assert [(f["name"], f["connected"]) for f in body["functions"]] == [("handle", True)]
         assert body["code"] == {
             "sha": "4f2c1a9",
@@ -438,9 +434,9 @@ class TestCheckAgent:
         assert {p["code"] for p in body["problems"]} == {CheckProblem.NO_TRACES.value}
         assert body["probes"] == [{"name": "refunds", "partitioned": False}]
 
-    def test_an_old_sdk_is_named(self, authenticated_client, session, monkeypatch):
+    def test_an_old_sdk_is_named(self, authenticated_client, work, monkeypatch):
         response = self._check(
-            authenticated_client, session, monkeypatch, True, ("handle",), code=None
+            authenticated_client, work, monkeypatch, True, ("handle",), code=None
         )
 
         codes = {p["code"] for p in response.json()["problems"]}
@@ -475,9 +471,9 @@ class TestCodeVersion:
         assert fingerprint(changed) != fingerprint(CODE)
 
     def test_upsert_stores_once_per_project(
-        self, test_db, session, test_organization, authenticated_user_id
+        self, test_db, work, test_organization, authenticated_user_id
     ):
-        project_id = session["project"]["id"]
+        project_id = work["project"]["id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
             first = upsert_code_version(test_db, CODE, str(test_organization.id), project_id)
             again = upsert_code_version(
@@ -488,9 +484,9 @@ class TestCodeVersion:
         assert [f["path"] for f in first.dirty_files] == ["app/tools.py", "prompts/support.md"]
 
     def test_credentials_in_a_remote_are_dropped(
-        self, test_db, session, test_organization, authenticated_user_id
+        self, test_db, work, test_organization, authenticated_user_id
     ):
-        project_id = session["project"]["id"]
+        project_id = work["project"]["id"]
         code = {**CODE, "git_sha": "1" * 40, "remote_key": "https://u:tok@GitHub.com/acme/x.git"}
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
             row = upsert_code_version(test_db, code, str(test_organization.id), project_id)
@@ -506,20 +502,20 @@ class TestRepeats:
         assert run_repeats(attributes) == expected
 
     def test_stamp_carries_origin_session_and_version(
-        self, test_db, session, test_organization, authenticated_user_id
+        self, test_db, work, test_organization, authenticated_user_id
     ):
-        project_id = session["project"]["id"]
+        project_id = work["project"]["id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
             stored = upsert_code_version(test_db, CODE, str(test_organization.id), project_id)
             run = models.TestRun(attributes={}, origin=RunOrigin.PLATFORM.value)
             dev_run = {
                 "origin": "local",
-                "dev_session_id": session["session_id"],
+                "dev_work_id": work["work_id"],
                 "code_version_id": str(stored.id),
             }
             stamp_dev_run(test_db, run, {DEV_RUN_KEY: dev_run})
         assert run.origin == "local"
-        assert str(run.dev_session_id) == session["session_id"]
+        assert str(run.dev_work_id) == work["work_id"]
         assert run.attributes["version_info"] == {"git_sha": "4f2c1a9", "dirty": 2}
         assert run.attributes["version_info_source"] == "sdk"
 

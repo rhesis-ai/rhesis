@@ -5,13 +5,13 @@ from contextlib import contextmanager
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY
+from rhesis.backend.app.constants import DEV_WORK_INFO_KEY
 from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import RequestScope
 from tests.backend.fixtures.rls import scope_to_project
 
-WORK = "/dev_sessions/"
+WORK = "/dev_work/"
 
 
 @contextmanager
@@ -36,11 +36,11 @@ def scoped(test_db, organization_id, user_id, project_id=None):
 @contextmanager
 def under_session(test_db, session_id):
     """Writes on test_db are recorded under the group, as a call with checkout headers is."""
-    test_db.info[DEV_SESSION_INFO_KEY] = str(session_id)
+    test_db.info[DEV_WORK_INFO_KEY] = str(session_id)
     try:
         yield
     finally:
-        test_db.info.pop(DEV_SESSION_INFO_KEY, None)
+        test_db.info.pop(DEV_WORK_INFO_KEY, None)
 
 
 def unique(name: str) -> str:
@@ -90,7 +90,7 @@ def resolve_work_on_writes(client) -> None:
     from fastapi import Depends, Request
 
     from rhesis.backend.app.dependencies import get_project_context, get_tenant_db_session
-    from rhesis.backend.app.services.dev_session.scope import bind_dev_session
+    from rhesis.backend.app.services.dev_work.scope import bind_dev_work
 
     overrides = client.app.dependency_overrides
     test_session = overrides.get(get_tenant_db_session)
@@ -100,11 +100,11 @@ def resolve_work_on_writes(client) -> None:
     def with_work(
         request: Request, _project=Depends(get_project_context), db=Depends(test_session)
     ):
-        bind_dev_session(db, getattr(request.state, "dev_session_id", None))
+        bind_dev_work(db, getattr(request.state, "dev_work_id", None))
         try:
             yield db
         finally:
-            db.info.pop(DEV_SESSION_INFO_KEY, None)
+            db.info.pop(DEV_WORK_INFO_KEY, None)
 
     with_work.resolves_work = True
     overrides[get_tenant_db_session] = with_work
@@ -132,11 +132,11 @@ def project_of(test_db, repo_name, checkout_id=None, branch="main") -> str:
     for project_id in project_ids:
         with as_project(test_db, project_id), bypass_tenant_filter():
             group = (
-                test_db.query(models.DevSession)
+                test_db.query(models.DevWork)
                 .filter(
-                    func.lower(models.DevSession.repo["name"].astext) == repo_name.lower(),
-                    models.DevSession.branch == branch,
-                    models.DevSession.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
+                    func.lower(models.DevWork.repo["name"].astext) == repo_name.lower(),
+                    models.DevWork.branch == branch,
+                    models.DevWork.repo["checkout_id"].astext.is_not_distinct_from(checkout_id),
                 )
                 .first()
             )
@@ -147,7 +147,7 @@ def project_of(test_db, repo_name, checkout_id=None, branch="main") -> str:
 
 def group_of(test_db, organization_id, user_id, project_id, checkout_id=None, branch="main"):
     """The caller's active group for this checkout and branch."""
-    from rhesis.backend.app.crud.dev_session import find_active_group
+    from rhesis.backend.app.crud.dev_work import find_active_group
 
     with scoped(test_db, organization_id, user_id, project_id):
         return find_active_group(test_db, str(user_id), checkout_id, branch)
@@ -155,7 +155,7 @@ def group_of(test_db, organization_id, user_id, project_id, checkout_id=None, br
 
 @pytest.fixture
 def project_check_uses_test_db(test_db, monkeypatch):
-    """The X-Project-Id and checkout checks open their own session, which can't see
+    """The X-Project-Id and checkout checks open their own database session, which can't see
     uncommitted rows."""
     from rhesis.backend.app import dependencies
 
@@ -183,12 +183,12 @@ def readiness(monkeypatch):
 
 @pytest.fixture
 def checkout_id():
-    """The checkout the ``session`` fixture works from; None for a plain local one."""
+    """The checkout the ``work`` fixture works from; None for a plain local one."""
     return None
 
 
 @pytest.fixture
-def session(
+def work(
     authenticated_client,
     org_scope,
     readiness,
@@ -211,13 +211,13 @@ def session(
         "project": {"id": project_id},
         "environment": checkout_environment(checkout_id),
         "headers": headers,
-        "session_id": str(group.id),
+        "work_id": str(group.id),
     }
 
 
-def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"):
+def sdk_endpoint(test_db, work, organization_id, user_id, environment="local"):
     """A local SDK endpoint for function `handle`, as registration leaves it."""
-    project_id = session["project"]["id"]
+    project_id = work["project"]["id"]
     with scoped(test_db, organization_id, user_id, project_id):
         endpoint = models.Endpoint(
             name="handle",
@@ -241,8 +241,8 @@ def sdk_endpoint(test_db, session, organization_id, user_id, environment="local"
 
 
 @pytest.fixture
-def test_set(authenticated_client, session):
-    """Two refund tests, created in the session's work."""
+def test_set(authenticated_client, work):
+    """Two refund tests, created in this branch's work."""
     body = {
         "name": unique("refunds"),
         "test_set_type": "Single-Turn",
@@ -256,7 +256,7 @@ def test_set(authenticated_client, session):
             for text in ("Refund A17", "Refund B2")
         ],
     }
-    response = authenticated_client.post("/test_sets/bulk", json=body, headers=session["headers"])
+    response = authenticated_client.post("/test_sets/bulk", json=body, headers=work["headers"])
     assert response.status_code == 200, response.text
     return response.json()
 

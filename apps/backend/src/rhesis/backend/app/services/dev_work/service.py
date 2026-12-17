@@ -8,9 +8,9 @@ from collections import defaultdict
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DevSessionStatus, EntityType
-from rhesis.backend.app.crud import dev_session as dev_session_crud
-from rhesis.backend.app.models.dev_session import DevSession
+from rhesis.backend.app.constants import DevWorkStatus, EntityType
+from rhesis.backend.app.crud import dev_work as dev_work_crud
+from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 # Runs first, so their results go before the tests and metrics they point at.
@@ -32,12 +32,12 @@ def open_or_join(
     project: models.Project,
     repo: dict,
     branch: str,
-) -> DevSession:
+) -> DevWork:
     """The caller's active group for this checkout and branch, made when there is none and
     named after its branch."""
-    group = dev_session_crud.find_active_group(db, user_id, repo.get("checkout_id"), branch)
+    group = dev_work_crud.find_active_group(db, user_id, repo.get("checkout_id"), branch)
     if group is None:
-        return dev_session_crud.create_dev_session(
+        return dev_work_crud.create_dev_work(
             db,
             organization_id=project.organization_id,
             project_id=project.id,
@@ -45,21 +45,21 @@ def open_or_join(
             repo=repo,
             branch=branch,
         )
-    dev_session_crud.touch(db, group.id)
+    dev_work_crud.touch(db, group.id)
     return group
 
 
-def discard(db: Session, group: DevSession, organization_id: str, user_id: str) -> dict[str, int]:
+def discard(db: Session, group: DevWork, organization_id: str, user_id: str) -> dict[str, int]:
     """Soft-delete everything the group created, through the usual cascades, so the recycle
     bin can bring it back, and end the group. Items it only used are left alone."""
     by_type: dict[str, list] = defaultdict(list)
-    for entity_type, entity_id in dev_session_crud.created_items(db, group.id):
+    for entity_type, entity_id in dev_work_crud.created_items(db, group.id):
         by_type[entity_type].append(entity_id)
     deleted = {}
     for entity_type, model in DISCARD_ORDER:
         if by_type.get(entity_type):
             bulk_delete_by_ids(db, model, by_type[entity_type], organization_id, user_id)
             deleted[entity_type] = len(by_type[entity_type])
-    group.status = DevSessionStatus.DISCARDED.value
+    group.status = DevWorkStatus.DISCARDED.value
     db.commit()
     return deleted

@@ -87,7 +87,7 @@ class _World:
         from tests.backend.fixtures.rls import as_project
 
         with as_project(self.db, self.project.id):
-            group = models.DevSession(
+            group = models.DevWork(
                 organization_id=self.org,
                 project_id=self.project.id,
                 user_id=self.user,
@@ -111,7 +111,7 @@ class _World:
             status_id=self.completed.id,
             origin=origin.value,
             code_version_id=code_version.id if code_version else None,
-            dev_session_id=(group or self.main).id,
+            dev_work_id=(group or self.main).id,
             attributes={"repeats": REPEATS, "tests": TESTS},
             created_at=created,
         )

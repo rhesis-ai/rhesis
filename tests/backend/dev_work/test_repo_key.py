@@ -1,8 +1,8 @@
-"""A session's repository record never keeps credentials."""
+"""A work's repository record never keeps credentials."""
 
 import pytest
 
-from rhesis.backend.app.services.dev_session.repo import repo_record
+from rhesis.backend.app.services.dev_work.repo import repo_record
 
 KEY = "github.com/acme/support-agent"
 

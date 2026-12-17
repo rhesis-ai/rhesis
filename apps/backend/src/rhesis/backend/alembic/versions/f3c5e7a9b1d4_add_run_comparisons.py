@@ -1,7 +1,7 @@
 """Add run comparisons
 
 ``run_comparison`` keeps each ``compare_runs`` result: a run, its baseline, the verdict and
-the whole output, so a session can show what was compared and how.
+the whole output, so the comparison page can show what was compared and how.
 
 Revision ID: f3c5e7a9b1d4
 Revises: e9b3d5f7a1c2
@@ -48,9 +48,9 @@ def _create_table() -> None:
         ),
         sa.Column("baseline_kind", sa.String(16), nullable=False),
         sa.Column(
-            "dev_session_id",
+            "dev_work_id",
             UUID(),
-            sa.ForeignKey("dev_session.id", ondelete="SET NULL"),
+            sa.ForeignKey("dev_work.id", ondelete="SET NULL"),
             nullable=True,
         ),
         sa.Column("verdict", sa.String(24), nullable=False),
@@ -70,7 +70,7 @@ def _create_table() -> None:
     op.create_index(f"ix_{_TABLE}_organization_id", _TABLE, ["organization_id"])
     op.create_index(f"ix_{_TABLE}_project_id", _TABLE, ["project_id"])
     op.create_index(f"ix_{_TABLE}_test_run_id", _TABLE, ["test_run_id"])
-    op.create_index(f"ix_{_TABLE}_dev_session_id", _TABLE, ["dev_session_id"])
+    op.create_index(f"ix_{_TABLE}_dev_work_id", _TABLE, ["dev_work_id"])
 
 
 def _enable_rls() -> None:

@@ -14,12 +14,12 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
 from rhesis.backend.app.constants import BaselineKind, DevRunError, RunOrigin
-from rhesis.backend.app.models.dev_session import DevSession
+from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.jobs.enums import RunStatus
 
 _SDK_CONNECTION = "sdk_connection"
@@ -70,22 +70,22 @@ def _candidates(db: Session, run: TestRun) -> Query:
 
 
 def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
-    if run.dev_session_id is None:
+    if run.dev_work_id is None:
         return None
     query = _candidates(db, run).filter(TestRun.origin == RunOrigin.LOCAL.value)
     if run.code_version_id is not None:
         query = query.filter(
             or_(TestRun.code_version_id.is_(None), TestRun.code_version_id != run.code_version_id)
         )
-    found = query.filter(TestRun.dev_session_id == run.dev_session_id).first()
+    found = query.filter(TestRun.dev_work_id == run.dev_work_id).first()
     if found is not None:
         return found
-    group = db.get(DevSession, run.dev_session_id)
+    group = db.get(DevWork, run.dev_work_id)
     if group is None:
         return None
     return (
-        query.join(DevSession, TestRun.dev_session_id == DevSession.id)
-        .filter(DevSession.branch == group.branch)
+        query.join(DevWork, TestRun.dev_work_id == DevWork.id)
+        .filter(DevWork.branch == group.branch)
         .first()
     )
 
@@ -96,14 +96,14 @@ def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
     except ValueError:
         found = None
     if found is None or found.deleted_at is not None:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.RUN_NOT_FOUND,
             f"No baseline run {baseline_id} in a project you can read.",
             "Pass baseline as auto, previous, or the id of an earlier run.",
         )
     if found.id == run.id or found.project_id != run.project_id:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             422,
             DevRunError.BASELINE_NOT_COMPARABLE,
             "A run can only be compared with another run of the same project.",
@@ -117,7 +117,7 @@ def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, 
         return _explicit(db, run, baseline), BaselineKind.EXPLICIT
     found = previous_baseline(db, run)
     if found is None:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.NO_BASELINE,
             "No earlier completed run of this test set on this branch and other code.",

@@ -147,7 +147,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         body["probes"] = []
     elif args.probe:
         body["probes"] = args.probe
-    result = api.request("POST", "/dev_sessions/runs", body)
+    result = api.request("POST", "/dev_work/runs", body)
     started = _started_lines(result)
     if args.no_wait:
         output(args, result, *started, f"Open: {result.get('url')}")
@@ -172,7 +172,7 @@ def cmd_summary(args: argparse.Namespace) -> None:
 
 
 def cmd_discard(args: argparse.Namespace) -> None:
-    result = Api().request("POST", "/dev_sessions/discard")
+    result = Api().request("POST", "/dev_work/discard")
     deleted = ", ".join(f"{count} {kind}" for kind, count in (result.get("deleted") or {}).items())
     output(
         args,

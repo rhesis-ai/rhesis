@@ -2,16 +2,16 @@ from typing import Any, Optional, Union
 
 from fastapi import HTTPException
 
-from rhesis.backend.app.constants import DevRunError, DevSessionError
+from rhesis.backend.app.constants import DevRunError, DevWorkError
 
 
-class DevSessionProblem(Exception):
-    """An error a dev session route returns as ``{"code", "message", "fix"}``."""
+class DevWorkProblem(Exception):
+    """An error a dev work route returns as ``{"code", "message", "fix"}``."""
 
     def __init__(
         self,
         status_code: int,
-        code: Union[DevSessionError, DevRunError],
+        code: Union[DevWorkError, DevRunError],
         message: str,
         fix: str,
         extra: Optional[dict[str, Any]] = None,
@@ -30,10 +30,10 @@ class DevSessionProblem(Exception):
         return HTTPException(status_code=self.status_code, detail=self.detail())
 
 
-def session_ended(status: str) -> DevSessionProblem:
-    return DevSessionProblem(
+def work_ended(status: str) -> DevWorkProblem:
+    return DevWorkProblem(
         409,
-        DevSessionError.SESSION_ENDED,
+        DevWorkError.WORK_ENDED,
         f"This branch's work was {status}.",
         "Call again: the next call on this branch starts afresh.",
     )

@@ -34,7 +34,7 @@ from rhesis.backend.app.services.dev_run.guidance import (
     bridge_guidance,
     otlp_guidance,
 )
-from rhesis.backend.app.services.dev_session.context import STATE_CHECKOUT
+from rhesis.backend.app.services.dev_work.context import STATE_CHECKOUT
 from rhesis.backend.app.utils.rate_limit import ENROLLMENT_REDEEM_LIMIT, limiter
 from rhesis.environments import Environment, checkout_environment, is_valid_environment
 

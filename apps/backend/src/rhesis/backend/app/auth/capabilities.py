@@ -253,15 +253,15 @@ class Permission:
         #: Delete a draft report the caller owns (object-level :own qualifier).
         DELETE_OWN = "report:delete:own"
 
-    class DevSession(_PermissionEnum):
+    class DevWork(_PermissionEnum):
         """A coding agent's work for one request. Keep and discard are updates."""
 
-        READ = "dev_session:read"
-        CREATE = "dev_session:create"
-        UPDATE = "dev_session:update"
-        DELETE = "dev_session:delete"
-        UPDATE_OWN = "dev_session:update:own"
-        DELETE_OWN = "dev_session:delete:own"
+        READ = "dev_work:read"
+        CREATE = "dev_work:create"
+        UPDATE = "dev_work:update"
+        DELETE = "dev_work:delete"
+        UPDATE_OWN = "dev_work:update:own"
+        DELETE_OWN = "dev_work:delete:own"
 
     class Tool(_PermissionEnum):
         READ = "tool:read"
@@ -436,7 +436,7 @@ class ResourceType(_PermissionEnum):
 
     ANNOTATION = "annotation"
     COMMENT = "comment"
-    DEV_SESSION = "dev_session"
+    DEV_WORK = "dev_work"
     EXPERIMENT = "experiment"
     REPORT = "report"
     TASK = "task"

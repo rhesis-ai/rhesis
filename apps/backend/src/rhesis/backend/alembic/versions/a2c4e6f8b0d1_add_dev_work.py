@@ -1,8 +1,8 @@
-"""Add dev sessions: dev_session and dev_session_item
+"""Add dev work: dev_work and dev_work_item
 
-A dev session groups a coding agent's work on one checkout and git branch: Rhesis opens
+A dev_work row groups a coding agent's work on one checkout and git branch: Rhesis opens
 and joins it on its own. Items record what it created or used, so discard can delete
-them. Also seeds the six ``dev_session:*`` permissions. Built-in roles compute their sets
+them. Also seeds the six ``dev_work:*`` permissions. Built-in roles compute their sets
 from code, so no ``role_permission`` rows.
 
 Revision ID: a2c4e6f8b0d1
@@ -22,17 +22,17 @@ down_revision: Union[str, None] = "f8b1d3a5c7e9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-_SESSION = "dev_session"
-_ITEM = "dev_session_item"
-_TABLES = (_SESSION, _ITEM)
+_WORK = "dev_work"
+_ITEM = "dev_work_item"
+_TABLES = (_WORK, _ITEM)
 
 _PERMISSIONS: list[tuple[str, str, str]] = [
-    ("dev_session:read", "Read dev sessions", "read"),
-    ("dev_session:create", "Start dev session", "create"),
-    ("dev_session:update", "Update dev session", "update"),
-    ("dev_session:delete", "Delete dev session", "delete"),
-    ("dev_session:update:own", "Update own dev session", "update:own"),
-    ("dev_session:delete:own", "Delete own dev session", "delete:own"),
+    ("dev_work:read", "Read dev work", "read"),
+    ("dev_work:create", "Start dev work", "create"),
+    ("dev_work:update", "Update dev work", "update"),
+    ("dev_work:delete", "Delete dev work", "delete"),
+    ("dev_work:update:own", "Update own dev work", "update:own"),
+    ("dev_work:delete:own", "Delete own dev work", "delete:own"),
 ]
 
 
@@ -56,11 +56,11 @@ def _base_columns() -> list[sa.Column]:
     ]
 
 
-def _session_fk() -> sa.Column:
+def _work_fk() -> sa.Column:
     return sa.Column(
-        "dev_session_id",
+        "dev_work_id",
         UUID(),
-        sa.ForeignKey("dev_session.id", ondelete="CASCADE"),
+        sa.ForeignKey("dev_work.id", ondelete="CASCADE"),
         nullable=False,
     )
 
@@ -72,35 +72,33 @@ def _create_base_indexes(table: str) -> None:
     op.create_index(f"ix_{table}_project_id", table, ["project_id"])
 
 
-def _create_session() -> None:
+def _create_work() -> None:
     op.create_table(
-        _SESSION,
+        _WORK,
         *_base_columns(),
         sa.Column("user_id", UUID(), sa.ForeignKey("user.id"), nullable=False),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.Column("repo", JSONB(), nullable=False),
         sa.Column("branch", sa.String(200), nullable=False),
-        sa.CheckConstraint("status IN ('active','discarded')", name="ck_dev_session_status"),
+        sa.CheckConstraint("status IN ('active','discarded')", name="ck_dev_work_status"),
     )
-    _create_base_indexes(_SESSION)
-    op.create_index("ix_dev_session_user_id", _SESSION, ["user_id"])
-    op.create_index(
-        "ix_dev_session_project_user_status", _SESSION, ["project_id", "user_id", "status"]
-    )
+    _create_base_indexes(_WORK)
+    op.create_index("ix_dev_work_user_id", _WORK, ["user_id"])
+    op.create_index("ix_dev_work_project_user_status", _WORK, ["project_id", "user_id", "status"])
 
 
 def _create_item() -> None:
     op.create_table(
         _ITEM,
         *_base_columns(),
-        _session_fk(),
+        _work_fk(),
         sa.Column("entity_type", sa.String(64), nullable=False),
         sa.Column("entity_id", UUID(), nullable=False),
         sa.Column("role", sa.String(8), nullable=False),
         sa.UniqueConstraint(
-            "dev_session_id", "entity_type", "entity_id", name="uq_dev_session_item_entity"
+            "dev_work_id", "entity_type", "entity_id", name="uq_dev_work_item_entity"
         ),
-        sa.CheckConstraint("role IN ('created','used')", name="ck_dev_session_item_role"),
+        sa.CheckConstraint("role IN ('created','used')", name="ck_dev_work_item_role"),
     )
     _create_base_indexes(_ITEM)
 
@@ -138,7 +136,7 @@ def _seed_permissions() -> None:
                 is_retired, created_at, updated_at
             )
             VALUES (
-                gen_random_uuid(), :name, :display_name, 'dev_session',
+                gen_random_uuid(), :name, :display_name, 'dev_work',
                 :action, 'project', false, now(), now()
             )
             ON CONFLICT (name) DO NOTHING
@@ -152,8 +150,8 @@ def _seed_permissions() -> None:
 
 
 def upgrade() -> None:
-    if not _table_exists(_SESSION):
-        _create_session()
+    if not _table_exists(_WORK):
+        _create_work()
     if not _table_exists(_ITEM):
         _create_item()
     # Outside the guards, so a table made some other way gets the policies too.

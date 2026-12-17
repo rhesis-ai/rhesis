@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import DevRunError, FailureKind, MetricResultLevel
 from rhesis.backend.app.outcomes import Execution
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.telemetry.attributes import AIAttributes, CodeAttributes, code_location
 
@@ -428,7 +428,7 @@ def run_failure_groups(
         return [group_view(g, labels, samples=LIST_SAMPLES) for g in page]
     group = next((g for g in groups if g.key == key), None)
     if group is None:
-        raise DevSessionProblem(
+        raise DevWorkProblem(
             404,
             DevRunError.GROUP_NOT_FOUND,
             f"Run {test_run.id} has no failure group {key}.",

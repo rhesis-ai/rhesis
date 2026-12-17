@@ -17,19 +17,19 @@ from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.constants import (
-    DevSessionError,
+    DevWorkError,
 )
 from rhesis.backend.app.crud import project as project_crud
 from rhesis.backend.app.database import temporary_project_scope
-from rhesis.backend.app.models.dev_session import DevSession
+from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
-from rhesis.backend.app.services.dev_session import service
-from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
-from rhesis.backend.app.services.dev_session.repo import (
+from rhesis.backend.app.services.dev_work import service
+from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+from rhesis.backend.app.services.dev_work.repo import (
     CHECKOUT_ID_KEY,
     create_repo_project,
     link_repo,
@@ -44,7 +44,7 @@ STATE_CHECKOUT = "work_checkout_id"
 STATE_CONTEXT = "work_context"
 STATE_PROJECT_CREATED = "work_project_created"
 #: Request state the tenant session reads to record new rows under the group.
-STATE_GROUP = "dev_session_id"
+STATE_GROUP = "dev_work_id"
 
 _BRANCH_LENGTH = 200
 _NAME_LENGTH = 200
@@ -94,10 +94,10 @@ def opens_group(request: Request) -> bool:
 # --- The project -------------------------------------------------------------------------
 
 
-def _not_accessible(project: Project, reason: str) -> DevSessionProblem:
-    return DevSessionProblem(
+def _not_accessible(project: Project, reason: str) -> DevWorkProblem:
+    return DevWorkProblem(
         403,
-        DevSessionError.PROJECT_NOT_ACCESSIBLE,
+        DevWorkError.PROJECT_NOT_ACCESSIBLE,
         f"Project {project.name!r} matches this repository, but this call cannot open it: "
         f"{reason}.",
         "Ask a project owner to add you, or set the project with `rhesis init --project <id>`.",
@@ -143,7 +143,7 @@ def _project_for(
 # --- The group ---------------------------------------------------------------------------
 
 
-def join_group(db: Session, user: User, project: Project, context: RepoContext) -> DevSession:
+def join_group(db: Session, user: User, project: Project, context: RepoContext) -> DevWork:
     """Open or join the caller's group for this checkout and branch."""
     org_id, user_id = str(user.organization_id), str(user.id)
     repo = {**repo_record(context.name, context.remote_url), CHECKOUT_ID_KEY: context.checkout_id}

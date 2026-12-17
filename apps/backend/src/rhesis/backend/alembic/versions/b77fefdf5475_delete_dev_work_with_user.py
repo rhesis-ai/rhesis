@@ -1,6 +1,6 @@
-"""Delete a deleted user's dev sessions
+"""Delete a deleted user's dev work
 
-A dev session is one developer's work log, like their Architect sessions, so
+A dev_work row is one developer's work log, like their Architect sessions, so
 delete_user_and_organization_data deletes it with them instead of passing it to the
 organization's owner. Its items and events go with it; the runs and entities it tagged stay.
 
@@ -35,7 +35,7 @@ def previous_migration():
 
 # Mirrored in alembic/delete_user_and_organization_data.sql.
 PROCEDURE = previous_migration().PROCEDURE.replace(
-    _PERSONAL, "ARRAY['architect_session', 'dev_session', 'subscription', 'token']"
+    _PERSONAL, "ARRAY['architect_session', 'dev_work', 'subscription', 'token']"
 )
 
 

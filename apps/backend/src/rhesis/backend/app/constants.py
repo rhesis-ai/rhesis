@@ -30,7 +30,7 @@ class EntityType(Enum):
     TRACE = "Trace"
     ARCHITECT_SESSION = "ArchitectSession"
     ANNOTATION = "Annotation"
-    DEV_SESSION = "DevSession"
+    DEV_WORK = "DevWork"
     SAVED_TARGET = "SavedTarget"
     TAG = "Tag"
 
@@ -149,19 +149,19 @@ REPORT_ROUTE_PREFIX = "/reports"
 REPORT_RESOURCE_NAME = "report"
 REPORT_TAG = "reports"
 
-DEV_SESSION_ROUTE_PREFIX = "/dev_sessions"
-DEV_SESSION_RESOURCE_NAME = "dev_session"
-DEV_SESSION_TAG = "dev_sessions"
+DEV_WORK_ROUTE_PREFIX = "/dev_work"
+DEV_WORK_RESOURCE_NAME = "dev_work"
+DEV_WORK_TAG = "dev_work"
 #: ``db.info`` key naming the group a request's new rows are recorded under.
-DEV_SESSION_INFO_KEY = "_dev_session"
+DEV_WORK_INFO_KEY = "_dev_work"
 
 
-class DevSessionStatus(str, Enum):
+class DevWorkStatus(str, Enum):
     ACTIVE = "active"
     DISCARDED = "discarded"
 
 
-class SessionItemRole(str, Enum):
+class WorkItemRole(str, Enum):
     CREATED = "created"
     USED = "used"
 
@@ -276,12 +276,12 @@ AGENT_STATE_KEY_PREFIX = "ws:agent:"
 RUN_CODE_KEY_PREFIX = "run_code:"
 
 
-class DevSessionError(str, Enum):
-    """``detail.code`` of the errors the dev session routes return."""
+class DevWorkError(str, Enum):
+    """``detail.code`` of the errors the dev work routes return."""
 
     AMBIGUOUS_PROJECT = "ambiguous_project"
     PROJECT_NOT_ACCESSIBLE = "project_not_accessible"
-    SESSION_ENDED = "session_ended"
+    WORK_ENDED = "work_ended"
     #: The call says nothing about which checkout and branch it is for.
     NO_WORK_CONTEXT = "no_work_context"
 
