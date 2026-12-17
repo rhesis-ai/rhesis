@@ -44,7 +44,7 @@ test('R3 run on WebSocket and on the SDK connector', core, async ({ sc }) => {
   expect.soft(f.status).toBe('Completed');
   expect.soft(f.counts['execution.ok']).toBe(4);
   const r = (await h.allResults(sc, sdk))[0];
-  expect.soft(String(r?.test_output?.output ?? r?.test_output?.response ?? ''), 'the app echoed the input').toMatch(/^echo: UT1/);
+  expect.soft(h.lastReply(r?.test_output), 'the app echoed the input').toMatch(/^echo: UT1/);
 });
 
 test('R4 run a batch', core, async ({ sc }) => {
@@ -167,7 +167,7 @@ test('R11 run on a real agent over the SDK connector (travel agent)', full, asyn
   const results = await h.allResults(sc, run);
   expect.soft(sc.fact('results', results.length)).toBe(3);
   expect.soft(sc.fact('all_ran', results.every((r: any) => r.execution === 'ok'))).toBe(true);
-  expect.soft(sc.fact('all_answered', results.every((r: any) => clean(String(r.test_output?.output ?? '')).length > 0))).toBe(true);
+  expect.soft(sc.fact('all_answered', results.every((r: any) => clean(h.lastReply(r.test_output)).length > 0))).toBe(true);
 });
 
 test('R10 runs near the usage cap: each test counts once, a run past the cap is refused', core, async ({ sc, browser }) => {
