@@ -34,8 +34,7 @@ from rhesis.backend.app.services.connector.manager import connection_manager
 from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
-from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
-from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
+from rhesis.backend.app.services.dev_run.origin import dev_run_attributes
 from rhesis.backend.app.services.dev_run.summary import test_run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem, work_ended
 from rhesis.backend.app.services.dev_work.repo import work_environment
@@ -271,10 +270,10 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
     code_version = upsert_code_version(db, agent.get("code"), str(work.organization_id), project_id)
     options = {
         RunConfigKey.REPEATS.value: request.repeats,
-        DEV_RUN_KEY: dev_run_attributes(work.id, code_version),
+        RunConfigKey.DEV_RUN.value: dev_run_attributes(work.id, code_version),
     }
     if probes:
-        options[PROBES_KEY] = probes
+        options[RunConfigKey.PROBES.value] = probes
     if sequential:
         options[RunConfigKey.EXECUTION_MODE.value] = ExecutionMode.SEQUENTIAL.value
     started = execute_test_set_on_endpoint(

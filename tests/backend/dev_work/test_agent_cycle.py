@@ -13,7 +13,8 @@ from rhesis.backend.app.services.dev_run import check as check_module
 from rhesis.backend.app.services.dev_run import code_version as code_module
 from rhesis.backend.app.services.dev_run import start as start_module
 from rhesis.backend.app.services.dev_run.code_version import fingerprint, upsert_code_version
-from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_run
+from rhesis.backend.app.services.dev_run.origin import stamp_dev_run
+from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.test_set import run_repeats
 from tests.backend.dev_work.conftest import (
     WORK,
@@ -318,7 +319,7 @@ class TestRunAgent:
         assert body["url"].endswith(f"/test-runs/{body['test_run_id']}")
         attributes = captured["execution_options"]
         assert attributes["repeats"] == 2
-        dev_run = attributes[DEV_RUN_KEY]
+        dev_run = attributes[RunConfigKey.DEV_RUN.value]
         assert dev_run["origin"] == RunOrigin.LOCAL.value
         assert dev_run["dev_work_id"] == work["work_id"]
         with scoped(test_db, test_organization.id, authenticated_user_id, work["project"]["id"]):
@@ -550,7 +551,7 @@ class TestRepeats:
                 "dev_work_id": work["work_id"],
                 "code_version_id": str(stored.id),
             }
-            stamp_dev_run(test_db, run, {DEV_RUN_KEY: dev_run})
+            stamp_dev_run(test_db, run, {RunConfigKey.DEV_RUN.value: dev_run})
         assert run.origin == "local"
         assert str(run.dev_work_id) == work["work_id"]
         assert run.attributes["version_info"] == {"git_sha": "4f2c1a9", "dirty": 2}

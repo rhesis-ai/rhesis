@@ -13,8 +13,6 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.version_info import VERSION_INFO_KEY, VERSION_INFO_SOURCE_KEY
 
-#: ``run_config`` key ``rhesis run`` sets.
-DEV_RUN_KEY = RunConfigKey.DEV_RUN.value
 SOURCE_SDK = "sdk"
 
 
@@ -40,7 +38,7 @@ def version_info_of(code_version: CodeVersion) -> Dict[str, Any]:
 
 def stamp_dev_run(db: Session, test_run: TestRun, run_config: Dict[str, Any]) -> None:
     """Copy origin, work and code version onto the new run; show the code as its version."""
-    dev_run = run_config.get(DEV_RUN_KEY)
+    dev_run = run_config.get(RunConfigKey.DEV_RUN.value)
     if not isinstance(dev_run, dict):
         return
     test_run.origin = RunOrigin(dev_run.get("origin", RunOrigin.PLATFORM.value)).value

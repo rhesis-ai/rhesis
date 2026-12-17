@@ -31,8 +31,6 @@ from rhesis.telemetry.schemas import AIOperationType, SpanKind, StatusCode
 
 logger = logging.getLogger(__name__)
 
-#: run_config key with the names of the probes a run reads.
-PROBES_KEY = RunConfigKey.PROBES.value
 MAX_CHANGE_SPANS = 50
 MAX_VALUE_CHARS = 2000
 MAX_KEYS = 1000
@@ -176,7 +174,7 @@ def probe_target(
     user_id: Optional[str],
 ) -> Optional[ProbeTarget]:
     """The run's probes, or None when it reads none."""
-    probes = [str(name) for name in (run_config or {}).get(PROBES_KEY) or []]
+    probes = [str(name) for name in (run_config or {}).get(RunConfigKey.PROBES.value) or []]
     if not probes or not (project_id and environment and organization_id):
         return None
     return ProbeTarget(probes, project_id, environment, organization_id, user_id or "")

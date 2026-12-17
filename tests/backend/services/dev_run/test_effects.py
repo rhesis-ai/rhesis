@@ -18,7 +18,6 @@ from rhesis.backend.app.services.dev_run.effects import (
     MAX_CHANGE_SPANS,
     MAX_KEYS,
     MAX_VALUE_CHARS,
-    PROBES_KEY,
     Change,
     ChangeKind,
     EffectReads,
@@ -32,6 +31,7 @@ from rhesis.backend.app.services.dev_run.effects import (
     store_effects,
 )
 from rhesis.backend.app.services.dev_run.summary import _effects, _probe_warnings
+from rhesis.backend.app.services.run_config import RunConfigKey
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
 CONTEXT = {
@@ -98,7 +98,7 @@ class TestReads:
     def test_a_run_without_probes_reads_nothing(self):
         assert probe_target({}, "p", "local", "o", "u") is None
         assert probe_target(None, "p", "local", "o", "u") is None
-        run_config = {PROBES_KEY: ["refunds"]}
+        run_config = {RunConfigKey.PROBES.value: ["refunds"]}
         assert probe_target(run_config, "p", "local", "o", "u").probes == ["refunds"]
         assert asyncio.run(start_effects(None, CONTEXT)) is None
 
