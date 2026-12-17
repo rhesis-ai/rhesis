@@ -39,11 +39,8 @@ const MAX_STAGGER_SPAN = 1.7;
 
 /**
  * Fraction of a test's total duration treated as its evaluation tail when the
- * generating -> evaluating boundary wasn't reported. Both execution paths
- * report it (sequential fires it from inside execute_test's call chain, not
- * its own loop -- see jobs/execution/sequential.py), so this is a defensive
- * fallback for a dropped timestamp (a Redis hiccup, a TTL lapse), not the
- * expected case for either path.
+ * generating -> evaluating boundary wasn't reported: a dropped timestamp (a Redis
+ * hiccup, a TTL lapse), or a run from before the engine reported it in every mode.
  */
 const SEQUENTIAL_TAIL_RATIO = 0.3;
 
