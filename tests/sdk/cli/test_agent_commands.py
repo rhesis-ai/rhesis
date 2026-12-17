@@ -16,21 +16,15 @@ CHECK = {
     "code": None,
     "problems": [{"code": "no_connection", "message": "Not connected.", "fix": "Start it."}],
 }
-ESTIMATE = {
-    "conversations": 6,
-    "tests": 2,
-    "repeats": 3,
-    "cost_usd": {"low": 0.01, "high": 0.03, "agent": None, "rhesis": {"low": 0.01, "high": 0.03}},
-    "minutes": {"low": 0.5, "high": 1.0},
-    "basis": "no earlier run",
-    "execution": "parallel",
-}
 STARTED = {
     "test_run_id": "r-1",
     "task_id": "t",
     "status": "queued",
     "test_set": {"id": "ts-1", "name": "Refunds"},
-    "estimate": ESTIMATE,
+    "tests": 2,
+    "probes": [],
+    "execution": "parallel",
+    "note": "With 2 tests, comparing this run with another can never show a change.",
 }
 COMPARED = {
     "verdict": "better",
@@ -50,7 +44,15 @@ COMPARED = {
     "url": "https://app.rhesis.ai/test-runs/r-1/compare?baseline=r-0",
 }
 DONE = {
-    "run": {"id": "r-1", "status": "completed", "origin": "local", "tests": 2, "repeats": 3},
+    "run": {
+        "id": "r-1",
+        "status": "completed",
+        "origin": "local",
+        "tests": 2,
+        "repeats": 3,
+        "minutes": 0.5,
+        "cost_usd": 0.02,
+    },
     "verdict": "5 of 6 conversations passed every check",
     "metrics": [{"name": "Refund policy", "passed": 5, "of": 6}],
     "errors": 0,
@@ -95,7 +97,8 @@ def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypat
     assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
     out = capsys.readouterr().out
     assert "Test set: Refunds (2 tests)" in out
-    assert "6 conversations (2 tests x 3 repeats)" in out and "0.01 to 0.03 USD" in out
+    assert "can never show a change" in out
+    assert "Run r-1: completed, 0.02 USD, 0.5 minutes" in out
     assert "Refund policy: 5 of 6" in out
     assert "Verdict: better against previous run r-0" in out
     assert len(api.calls("GET", "/test_runs/r-1/summary")) == 2
@@ -160,8 +163,8 @@ def test_check_lists_probes(api, api_key, capsys):
 
 
 def test_run_chooses_probes(api, api_key, capsys):
-    estimate = {**ESTIMATE, "probes": ["refunds"], "execution": "sequential, because ..."}
-    api.route("POST", "/dev_sessions/runs", Reply(body={**STARTED, "estimate": estimate}))
+    started = {**STARTED, "probes": ["refunds"], "execution": "sequential, because ..."}
+    api.route("POST", "/dev_sessions/runs", Reply(body=started))
     assert main(["run", "--no-wait", "--probe", "refunds"]) == 0
     assert main(["run", "--no-wait", "--no-probes"]) == 0
     first, second = api.calls("POST", "/dev_sessions/runs")

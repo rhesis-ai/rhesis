@@ -1,4 +1,4 @@
-"""check_agent, run_agent's estimate and get_run_summary stay inside contract 14's limits,
+"""check_agent and get_run_summary stay inside contract 14's limits,
 measured with o200k_base as the MCP server sends them; and the summary's own rules."""
 
 import uuid
@@ -9,7 +9,6 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import FailureKind, RunOrigin, RunWarning
 from rhesis.backend.app.models.project import Project
-from rhesis.backend.app.schemas.dev_run import CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import check as check_module
 from rhesis.backend.app.services.dev_run import summary as summary_module
 from rhesis.backend.app.services.dev_run.failures import Failure, Group, group_view
@@ -48,22 +47,6 @@ def _failing_check():
 
 def test_a_failing_check_is_under_500_tokens(count):
     assert count(_failing_check()) < 500
-
-
-def test_the_estimate_is_small(count):
-    estimate = RunEstimate(
-        dry_run=True,
-        conversations=30,
-        tests=10,
-        repeats=3,
-        cost_usd=CostRange(
-            low=0.3, high=0.55, agent=Range(low=0.25, high=0.42), rhesis=Range(low=0.05, high=0.13)
-        ),
-        minutes=Range(low=3, high=6),
-        basis="last run of handle: 0.014 USD and 21 s per conversation",
-        execution="parallel, up to 10 conversations at a time",
-    )
-    assert count(estimate.model_dump()) < 300
 
 
 def _result(metrics, verdict="fail", execution="ok"):

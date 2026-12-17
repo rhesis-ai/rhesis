@@ -144,10 +144,9 @@ rhesis run
 ```
 
 It runs this branch's test set on the function the checkout serves, each test 3 times, waits, and
-prints the cost estimate, the checks with their pass counts, the failures grouped by cause with
+prints what the run cost, the checks with their pass counts, the failures grouped by cause with
 where in the code, and the verdict against this branch's previous run. The first run says it is
-the baseline. Name `--test-set <id>` or `--function <name>` only when it asks which. Tell the
-developer the cost it printed.
+the baseline. Name `--test-set <id>` or `--function <name>` only when it asks which.
 
 If a warning says `agent_steps_missing`, only the entry function was traced: fix the
 instrumentation before you read failures. If the failures show the test is wrong rather than

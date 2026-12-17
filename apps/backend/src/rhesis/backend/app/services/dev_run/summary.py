@@ -7,6 +7,7 @@ top failure groups, effects, errors and warnings, with a link.
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
@@ -23,7 +24,6 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
-from rhesis.backend.app.services.dev_run.estimate import run_seconds
 from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view, prune
 from rhesis.backend.app.services.dev_run.finalize import (
     RHESIS_USAGE_KEY,
@@ -101,6 +101,15 @@ def _cost(db: Session, test_run: TestRun) -> Optional[float]:
     agent = float(usage.get(str(test_run.id), {}).get("total_cost_usd") or 0.0)
     total = agent + recorded_rhesis_cost(test_run.attributes)
     return round(total, 4) if total else None
+
+
+def run_seconds(attributes: Dict[str, Any]) -> Optional[float]:
+    try:
+        started = datetime.fromisoformat(attributes["started_at"])
+        ended = datetime.fromisoformat(attributes["completed_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return max((ended - started).total_seconds(), 0.0)
 
 
 def _minutes(attributes: Dict[str, Any]) -> Optional[float]:

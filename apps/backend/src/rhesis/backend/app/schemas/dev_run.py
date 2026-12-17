@@ -44,30 +44,6 @@ class RunAgentRequest(BaseModel):
         return self
 
 
-class Range(BaseModel):
-    low: float
-    high: float
-
-
-class CostRange(BaseModel):
-    low: float
-    high: float
-    agent: Optional[Range] = None
-    rhesis: Range
-
-
-class RunEstimate(BaseModel):
-    conversations: int
-    tests: int
-    repeats: int
-    cost_usd: CostRange
-    minutes: Range
-    basis: str
-    probes: List[str] = Field(default_factory=list)
-    execution: str
-    note: Optional[str] = None
-
-
 class RunTestSet(BaseModel):
     id: str
     name: str
@@ -78,7 +54,10 @@ class RunStarted(BaseModel):
     task_id: str
     status: str
     test_set: Optional[RunTestSet] = None
-    estimate: RunEstimate
+    tests: int
+    probes: List[str] = Field(default_factory=list)
+    execution: str
+    note: Optional[str] = None
     url: str
 
 

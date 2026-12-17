@@ -27,19 +27,14 @@ from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test, test_test_set_association
-from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
+from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.schemas.dev_run import (
-    RunAgentRequest,
-    RunEstimate,
-    RunStarted,
-    RunTestSet,
-)
+from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunStarted, RunTestSet
 from rhesis.backend.app.services.connector.manager import connection_manager
+from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
-from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_run.summary import test_run_url
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
@@ -204,17 +199,6 @@ def _resolve_tests(
     return test_set, tests
 
 
-def _metric_count(db: Session, test_set: TestSet, request: RunAgentRequest) -> int:
-    if request.metrics:
-        return len(request.metrics)
-    count = (
-        db.query(test_set_metric_association)
-        .filter(test_set_metric_association.c.test_set_id == test_set.id)
-        .count()
-    )
-    return max(count, 1)
-
-
 def choose_probes(agent: Dict[str, Any], requested: Optional[list]) -> list[Dict[str, Any]]:
     """The probes the run reads: those asked for, else every one the agent registered."""
     registered = {p["name"]: p for p in agent.get("probes") or [] if p.get("name")}
@@ -234,30 +218,21 @@ def choose_probes(agent: Dict[str, Any], requested: Optional[list]) -> list[Dict
 
 
 def execution_text(probes: list[Dict[str, Any]]) -> tuple[bool, str]:
-    """Whether the run goes one test at a time, and the estimate's sentence saying why."""
+    """Whether the run goes one test at a time, and the sentence saying why."""
     shared = [p["name"] for p in probes if not p.get("partitioned")]
     if shared:
         return True, f"sequential, because probe {', '.join(shared)} is not partitioned"
     return False, f"parallel, up to {DEFAULT_BATCH_CONCURRENCY} conversations at a time"
 
 
-def plan_estimate(
-    db: Session, user: User, session: DevSession, request: RunAgentRequest, agent: Dict[str, Any]
-) -> tuple[Endpoint, TestSet, RunEstimate, bool]:
-    """The run's endpoint, test set and estimate, and whether it must go one test at a time."""
-    endpoint = resolve_endpoint(db, session, request)
-    test_set, tests = _resolve_tests(db, session, request)
-    probes = choose_probes(agent, request.probes)
-    sequential, execution = execution_text(probes)
-    shape = RunShape(
-        tests=tests,
-        repeats=request.repeats,
-        metrics=_metric_count(db, test_set, request),
-        concurrency=1 if sequential else DEFAULT_BATCH_CONCURRENCY,
+def too_few_tests_note(tests: int) -> Optional[str]:
+    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
+    if tests >= noise.MIN_TESTS:
+        return None
+    return (
+        f"With {tests} tests, comparing this run with another can never show a change. "
+        f"Add tests until there are at least {noise.MIN_TESTS} before the baseline run."
     )
-    estimate = estimate_run(db, user, session, endpoint, shape, execution)
-    estimate.probes = [p["name"] for p in probes]
-    return endpoint, test_set, estimate, sequential
 
 
 def _require_served(
@@ -304,7 +279,7 @@ def _record_items(db: Session, session: DevSession, run_id: str, endpoint, test_
 def run_agent(
     db: Session, user: User, session: DevSession, request: RunAgentRequest
 ) -> Dict[str, Any]:
-    """The started run, with its estimate, once the agent is connected."""
+    """The started run, once the agent is connected."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
     if request.title and request.title != session.title:
@@ -312,9 +287,12 @@ def run_agent(
     project_id = str(session.project_id)
     environment = session_environment(session)
     agent = anyio.from_thread.run(read_agent, project_id, environment) or {}
-    endpoint, test_set, estimate, sequential = plan_estimate(db, user, session, request, agent)
-    function = function_name_of(endpoint)
-    _require_served(project_id, environment, function, estimate.probes)
+    endpoint = resolve_endpoint(db, session, request)
+    test_set, tests = _resolve_tests(db, session, request)
+    chosen = choose_probes(agent, request.probes)
+    probes = [p["name"] for p in chosen]
+    sequential, execution = execution_text(chosen)
+    _require_served(project_id, environment, function_name_of(endpoint), probes)
 
     code_version = upsert_code_version(
         db, agent.get("code"), str(session.organization_id), project_id
@@ -323,8 +301,8 @@ def run_agent(
         REPEATS_KEY: request.repeats,
         DEV_RUN_KEY: dev_run_attributes(session.id, code_version),
     }
-    if estimate.probes:
-        attributes[PROBES_KEY] = estimate.probes
+    if probes:
+        attributes[PROBES_KEY] = probes
     if sequential:
         attributes[EXECUTION_MODE_KEY] = ExecutionMode.SEQUENTIAL.value
     started = execute_test_set_on_endpoint(
@@ -346,6 +324,9 @@ def run_agent(
         task_id=str(started["task_id"]),
         status="queued",
         test_set=RunTestSet(id=str(test_set.id), name=test_set.name),
-        estimate=estimate,
+        tests=len(tests),
+        probes=probes,
+        execution=execution,
+        note=too_few_tests_note(len(tests)),
         url=test_run_url(run_id),
     ).model_dump()

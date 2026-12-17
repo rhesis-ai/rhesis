@@ -54,16 +54,14 @@ def cmd_check(args: argparse.Namespace) -> None:
     )
 
 
-def _estimate_lines(estimate: dict[str, Any]) -> list[str]:
-    cost = estimate.get("cost_usd") or {}
-    minutes = estimate.get("minutes") or {}
+def _started_lines(result: dict[str, Any]) -> list[str]:
+    test_set = result.get("test_set") or {}
     return [
-        f"{estimate.get('conversations')} conversations "
-        f"({estimate.get('tests')} tests x {estimate.get('repeats')} repeats)",
-        f"Cost: {cost.get('low')} to {cost.get('high')} USD; time: "
-        f"{minutes.get('low')} to {minutes.get('high')} minutes ({estimate.get('basis')})",
-        f"Probes: {', '.join(estimate.get('probes') or []) or 'none'}; "
-        f"runs {estimate.get('execution')}",
+        f"Started run {result.get('test_run_id')}.",
+        f"Test set: {test_set.get('name')} ({result.get('tests')} tests)" if test_set else None,
+        f"Probes: {', '.join(result.get('probes') or []) or 'none'}; "
+        f"runs {result.get('execution')}",
+        result.get("note"),
     ]
 
 
@@ -71,7 +69,15 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
     run = summary.get("run") or {}
     if run.get("status") in RUNNING:
         return [f"Run {run.get('id')}: {run.get('status')}, {run.get('done')} of {run.get('of')}"]
-    lines = [f"Run {run.get('id')}: {run.get('status')}", summary.get("verdict", "")]
+    spent = [
+        f"{run['cost_usd']} USD" if run.get("cost_usd") is not None else None,
+        f"{run['minutes']} minutes" if run.get("minutes") is not None else None,
+    ]
+    spent_text = ", ".join(part for part in spent if part)
+    lines = [
+        f"Run {run.get('id')}: {run.get('status')}" + (f", {spent_text}" if spent_text else ""),
+        summary.get("verdict", ""),
+    ]
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
     for group in summary.get("failures", []):
@@ -136,13 +142,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     elif args.probe:
         body["probes"] = args.probe
     result = api.request("POST", "/dev_sessions/runs", body)
-    estimate = result.get("estimate") or {}
-    test_set = result.get("test_set") or {}
-    started = [
-        f"Started run {result.get('test_run_id')}.",
-        f"Test set: {test_set.get('name')} ({estimate.get('tests')} tests)" if test_set else None,
-        *_estimate_lines(estimate),
-    ]
+    started = _started_lines(result)
     if args.no_wait:
         output(args, result, *started, f"Open: {result.get('url')}")
         return

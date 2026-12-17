@@ -160,7 +160,7 @@ class TestBranchTestSet:
 
 
 class TestRunAgent:
-    def test_the_answer_states_cost_and_time(
+    def test_the_answer_names_the_test_set_and_warns_of_too_few_tests(
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch)
@@ -168,75 +168,11 @@ class TestRunAgent:
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["test_set"] == {"id": test_set["id"], "name": test_set["name"]}
-        estimate = response.json()["estimate"]
-        assert (estimate["tests"], estimate["repeats"], estimate["conversations"]) == (2, 2, 4)
-        assert estimate["basis"] == "no earlier run"
-        assert estimate["cost_usd"]["agent"] is None
-        assert estimate["minutes"]["low"] <= estimate["minutes"]["high"]
-        assert "budget" not in estimate and "dry_run" not in estimate
+        body = response.json()
+        assert body["test_set"] == {"id": test_set["id"], "name": test_set["name"]}
+        assert body["tests"] == 2
         # Two tests can never show a change in a comparison, so it says so with the run.
-        assert estimate["note"].startswith("With 2 tests, comparing this run")
-
-    def test_the_basis_shows_the_last_runs_measured_cost_and_length(
-        self,
-        authenticated_client,
-        session,
-        agent,
-        test_set,
-        test_db,
-        test_organization,
-        authenticated_user_id,
-        monkeypatch,
-    ):
-        from rhesis.backend.app.services.dev_run import estimate as estimate_module
-
-        project_id = session["project"]["id"]
-        common = {
-            "organization_id": test_organization.id,
-            "project_id": project_id,
-            "user_id": authenticated_user_id,
-        }
-        with scoped(test_db, test_organization.id, authenticated_user_id, project_id):
-            configuration = models.TestConfiguration(endpoint_id=agent.id, **common)
-            done = models.Status(name="Completed", **common)
-            test_db.add_all([configuration, done])
-            test_db.flush()
-            # 24 conversations of about 3.3 s each, 8 at a time: 11 s of wall time.
-            run = models.TestRun(
-                test_configuration_id=configuration.id,
-                status_id=done.id,
-                attributes={
-                    "started_at": "2026-12-17T01:41:46+00:00",
-                    "completed_at": "2026-12-17T01:41:57+00:00",
-                    "total_tests": 24,
-                },
-                **common,
-            )
-            test_db.add(run)
-            test_db.flush()
-            test_db.add_all(
-                models.TestResult(
-                    test_run_id=run.id,
-                    test_configuration_id=configuration.id,
-                    test_metrics={"execution_time": 3335.4},
-                    **common,
-                )
-                for _ in range(24)
-            )
-            test_db.flush()
-        usage = {str(run.id): {"total_cost_usd": 0.0096, "models": ["gpt-4o-mini"]}}
-        monkeypatch.setattr(estimate_module, "get_usage_statistics_for_runs", lambda *a, **k: usage)
-        _connected(monkeypatch)
-        _starts(monkeypatch)
-
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
-
-        assert response.status_code == status.HTTP_200_OK, response.text
-        estimate = response.json()["estimate"]
-        assert estimate["basis"] == "last run of handle: 0.0004 USD and 3.3 s per conversation"
-        # Minutes come from wall time: 11 s over 24 conversations, times 4 now.
-        assert estimate["minutes"] == {"low": 0.1, "high": 0.2}
+        assert body["note"].startswith("With 2 tests, comparing this run")
 
     def test_takes_this_branchs_test_set_and_only_function(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -309,25 +245,6 @@ class TestRunAgent:
         assert detail["code"] == "function_not_found"
         assert "Registered: handle" in detail["message"]
         assert "@endpoint" in detail["fix"]
-
-    def _priced(self, monkeypatch, high):
-        from rhesis.backend.app.services.dev_run import estimate as estimate_module
-
-        monkeypatch.setattr(
-            estimate_module,
-            "rhesis_cost",
-            lambda db, user, shape: estimate_module.Range(low=high / 2, high=high),
-        )
-
-    def test_an_expensive_run_is_not_held_back(
-        self, authenticated_client, session, agent, test_set, monkeypatch
-    ):
-        self._priced(monkeypatch, 50)
-        _connected(monkeypatch, served=())
-        response = _run(authenticated_client, session, test_set_id=test_set["id"])
-
-        # Nothing refuses a run on cost: the answer reports it.
-        assert response.json()["detail"]["code"] == "not_connected"
 
     def test_not_connected_is_refused(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -419,16 +336,16 @@ class TestRunAgent:
 
 
 class TestRunProbes:
-    def test_estimate_lists_probes_and_says_why_it_runs_one_at_a_time(
+    def test_the_answer_lists_probes_and_says_why_it_runs_one_at_a_time(
         self, authenticated_client, session, agent, test_set, monkeypatch
     ):
         _connected(monkeypatch, probes=(REFUNDS, EMAILS))
         _starts(monkeypatch)
         response = _run(authenticated_client, session, test_set_id=test_set["id"])
 
-        estimate = response.json()["estimate"]
-        assert estimate["probes"] == ["refunds", "emails"]
-        assert estimate["execution"] == "sequential, because probe refunds is not partitioned"
+        body = response.json()
+        assert body["probes"] == ["refunds", "emails"]
+        assert body["execution"] == "sequential, because probe refunds is not partitioned"
 
     def test_partitioned_probes_keep_tests_parallel(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -439,9 +356,9 @@ class TestRunProbes:
             authenticated_client, session, test_set_id=test_set["id"], probes=["emails"]
         )
 
-        estimate = response.json()["estimate"]
-        assert estimate["probes"] == ["emails"]
-        assert estimate["execution"].startswith("parallel")
+        body = response.json()
+        assert body["probes"] == ["emails"]
+        assert body["execution"].startswith("parallel")
 
     def test_an_unknown_probe_names_the_registered_ones(
         self, authenticated_client, session, agent, test_set, monkeypatch
@@ -660,13 +577,3 @@ def test_agent_state_is_read_back(monkeypatch):
         asyncio.run(code_module.remember_agent("p1", "LOCAL", "0.24.0", CODE))
         state = asyncio.run(code_module.read_agent("p1", "local"))
     assert state["sdk_version"] == "0.24.0" and state["code"]["git_sha"] == CODE["git_sha"]
-
-
-@pytest.mark.parametrize(
-    ("value", "text"),
-    [(0.00042, "0.00042"), (0.0004, "0.0004"), (3.3354, "3.3"), (21.4, "21"), (0.0, "0")],
-)
-def test_small_figures_keep_two_significant_digits(value, text):
-    from rhesis.backend.app.services.dev_run.estimate import significant
-
-    assert significant(value) == text

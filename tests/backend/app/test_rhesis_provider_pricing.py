@@ -1,13 +1,10 @@
-"""A ``rhesis`` provider model is priced as the cloud model behind it, in the estimate
-and in the recorded run usage."""
-
-from types import SimpleNamespace
+"""A ``rhesis`` provider model is priced as the cloud model behind it in the recorded run
+usage."""
 
 import pytest
 
 from rhesis.backend.app.config.settings import get_rhesis_settings
 from rhesis.backend.app.quota import hosted_pricing
-from rhesis.backend.app.services.dev_run import estimate
 from rhesis.backend.app.services.dev_run.run_usage import price_usage
 
 
@@ -38,20 +35,6 @@ class TestPricedAs:
 
     def test_the_cloud_model_has_a_listed_price(self):
         assert _cloud_cost(1000, 300) > 0
-
-
-@pytest.mark.unit
-class TestEstimate:
-    def test_a_rhesis_model_is_priced_at_the_cloud_model_not_the_fallback(self, monkeypatch):
-        monkeypatch.setattr(estimate, "model_name_for", lambda *_a: "rhesis/rhesis")
-        monkeypatch.setattr(hosted_pricing, "_fallback_rate", lambda: 1.0)
-        multi_turn = SimpleNamespace(test_configuration={"goal": "g", "max_turns": 2})
-        shape = estimate.RunShape(tests=[multi_turn], repeats=1, metrics=1, concurrency=1)
-
-        cost = estimate.rhesis_cost(None, None, shape)
-
-        per_high = 2 * _cloud_cost(*estimate.PENELOPE_TOKENS) + _cloud_cost(*estimate.JUDGE_TOKENS)
-        assert cost.high == pytest.approx(round(per_high * estimate.HIGH, 4))
 
 
 @pytest.mark.unit
