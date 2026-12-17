@@ -47,6 +47,12 @@ create anything, or run a test.
 
 Type `/rhesis` to start the skill, or ask for Rhesis work and Claude Code loads it on its own.
 
+The plugin also stops Claude Code from reading `.env` and key files (`.pem`, `id_rsa`,
+`credentials.json` and the like) or printing the environment, in every session, so keys don't
+end up in the chat. Templates such as `.env.example` stay readable. To check that an agent's
+Rhesis key works, Claude Code runs `rhesis check` instead. The check needs `python3`; without it,
+nothing is blocked.
+
 <Callout type="warning">
   **If `/mcp` offers a claude.ai connector named "Rhesis AI", it is not the plugin's server.** Do
   not authenticate it. Authenticate `plugin:rhesis:rhesis` instead. If that one is missing or
