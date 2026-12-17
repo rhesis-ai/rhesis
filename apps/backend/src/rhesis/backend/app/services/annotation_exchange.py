@@ -25,7 +25,7 @@ from rhesis.backend.app.services.annotation_override.common import (
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.test_output import stored_output
-from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
+from rhesis.backend.app.services.test_spec import first_exchange, result_exchange
 
 CONVERSATION_INPUT = "rhesis.conversation.input"
 CONVERSATION_OUTPUT = "rhesis.conversation.output"
@@ -74,7 +74,7 @@ def conversation_turn(test_output: Any, turn: Optional[int]) -> Optional[Exchang
     """One turn of a conversation's result as (user message, reply), by its 1-based number;
     the first sent turn when unnamed. None for a lone reply, which isn't a conversation."""
     output = stored_output(test_output)
-    if output is None or not output.turns or output.single_reply:
+    if output is None or not output.is_conversation:
         return None
     by_number = {t.index + 1: t for t in output.turns}
     chosen = by_number.get(turn) if turn is not None else None
@@ -98,7 +98,7 @@ def _test_result_exchanges(
         if turn:
             exchanges[annotation.id] = turn
             continue
-        ask = first_exchange(turns_as_run(result))[0]
+        ask = result_exchange(result)[0]
         exchanges[annotation.id] = (_text(ask), output_text(result.test_output))
     return exchanges
 

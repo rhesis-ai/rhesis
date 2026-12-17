@@ -300,6 +300,6 @@ def get_trace_turns(db: Session, trace_id: str) -> Optional[List[OutputTurn]]:
         db.query(models.TestResult.test_output).filter(models.TestResult.id == result_id).scalar()
     )
     stored = stored_output(output)
-    if stored is None or not stored.turns or stored.single_reply:
+    if stored is None or not stored.is_conversation:
         return None
     return stored.turns

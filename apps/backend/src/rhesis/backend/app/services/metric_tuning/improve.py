@@ -51,6 +51,7 @@ from rhesis.backend.app.schemas.metric_tuning import (
 )
 from rhesis.backend.app.schemas.metric_tuning_metadata import parse_metric_tuning_case_metadata
 from rhesis.backend.app.schemas.metric_types import check_score_fields
+from rhesis.backend.app.services.annotation_exchange import exchanges_for
 from rhesis.backend.app.services.annotation_override.common import (
     annotation_passed,
     find_metric_key,
@@ -61,8 +62,7 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
-from rhesis.backend.app.services.test_output import stored_output
-from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
+from rhesis.backend.app.services.test_spec import first_exchange, result_exchange
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.sdk.metrics.targets import TargetKind
@@ -193,16 +193,6 @@ def standing_rejections(
             )
         )
     return rejections
-
-
-def _output_text(test_output: Any) -> str:
-    """What the system under test answered: its one reply, or the conversation as text."""
-    output = stored_output(test_output)
-    if output is None:
-        return ""
-    if output.single_reply:
-        return output.last_reply or ""
-    return output.transcript()
 
 
 def _overriding_metric_entry(
@@ -348,6 +338,7 @@ def run_rejections(
     )
 
     stored = entries_by_test_result(db, list(results))
+    exchanges = exchanges_for(db, named_this_metric)
     found: List[Rejection] = []
     for annotation in named_this_metric:
         result = results.get(annotation.entity_id)
@@ -360,13 +351,13 @@ def run_rejections(
         if not comment:
             continue
 
-        ask, reference = first_exchange(turns_as_run(result))
+        ask, output = exchanges[annotation.id]
         override = entry["override"]
         found.append(
             Rejection(
                 input=_clip(ask) or "",
-                output=_clip(_output_text(result.test_output)) or "",
-                reference_answer=_clip(reference),
+                output=_clip(output) or "",
+                reference_answer=_clip(result_exchange(result)[1]),
                 # What the metric said before the person overruled it. The live
                 # is_successful now holds their verdict, so reading that would
                 # show the model its own output as the thing to fix.
