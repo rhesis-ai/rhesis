@@ -122,6 +122,8 @@ export interface ArchitectToolPayload {
   args?: Record<string, unknown>;
   reasoning?: string;
   success?: boolean;
+  /** Held back rather than run, and due to be sent again. Never a failure. */
+  deferred?: boolean;
   preview?: string;
   error?: string;
   duration_ms?: number;

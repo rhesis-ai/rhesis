@@ -183,4 +183,58 @@ describe('ToolCallList', () => {
 
     expect(screen.getByText('2 failed')).toBeInTheDocument();
   });
+
+  it('counts a held-back call apart from a failure', () => {
+    const tools = [
+      ...makeDone(1, { tool: 'held', success: false, deferred: true }),
+      ...makeDone(1, { tool: 'broken', success: false, startedAt: 5 }),
+      ...makeDone(2).map((t, i) => ({
+        ...t,
+        tool: `ok_${i}`,
+        startedAt: 10 + i,
+      })),
+    ];
+    render(<ToolCallList completedTools={tools} activeTools={[]} />);
+
+    expect(screen.getByText('1 not sent, 1 failed')).toBeInTheDocument();
+  });
+
+  it('does not colour a held-back call as an error', () => {
+    const colourOf = (tool: Partial<CompletedTool>) => {
+      const { unmount } = render(
+        <ToolCallList
+          completedTools={makeDone(1, { description: 'Row', ...tool })}
+          activeTools={[]}
+        />
+      );
+      const colour = window.getComputedStyle(screen.getByText('Row')).color;
+      unmount();
+      return colour;
+    };
+
+    const held = colourOf({ success: false, deferred: true });
+
+    expect(held).not.toBe(colourOf({ success: false }));
+    expect(held).toBe(colourOf({ success: true }));
+  });
+
+  it('drops a held-back call once the same tool goes through', () => {
+    const tools: CompletedTool[] = [
+      ...makeDone(1, {
+        tool: 'create_metric',
+        description: 'Creating metric: Tone',
+        success: false,
+        deferred: true,
+      }),
+      ...makeDone(1, {
+        tool: 'create_metric',
+        description: 'Created metric: Tone',
+        startedAt: 20,
+      }),
+    ];
+    render(<ToolCallList completedTools={tools} activeTools={[]} />);
+
+    expect(screen.queryByText('Creating metric: Tone')).not.toBeInTheDocument();
+    expect(screen.getByText('Created metric: Tone')).toBeInTheDocument();
+  });
 });
