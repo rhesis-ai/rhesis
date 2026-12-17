@@ -133,11 +133,9 @@ def architect_chat_task(
                 logger.warning("Failed to park conversation output: %s", exc)
 
         if result.pending_tasks:
-            from rhesis.backend.jobs.architect.monitor import (
-                register_awaiting_tasks,
-            )
+            from rhesis.backend.app.services.architect import waits
 
-            register_awaiting_tasks(
+            waits.register(
                 session_id=session_id,
                 task_ids=[t["task_id"] for t in result.pending_tasks],
                 org_id=org_id,

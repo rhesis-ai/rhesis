@@ -4,8 +4,7 @@ Background workers (e.g. ``run_exploration_task``) call
 :func:`publish_task_progress` to surface per-step status to the user
 who is watching the architect chat.  The helper looks up the
 architect session that is awaiting the given Celery task via the
-``arch:task:<id>`` Redis key set by ``register_awaiting_tasks`` and
-publishes a ``ARCHITECT_TASK_PROGRESS`` event onto the architect
+wait recorded for that task and publishes a ``ARCHITECT_TASK_PROGRESS`` event onto the architect
 session's WebSocket channel.
 
 If the task is not currently awaited (e.g. invoked outside an
@@ -15,7 +14,6 @@ continues to function normally for non-architect callers.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Optional
 
@@ -24,8 +22,8 @@ from rhesis.backend.app.schemas.websocket import (
     EventType,
     WebSocketMessage,
 )
+from rhesis.backend.app.services.architect.waits import session_for
 from rhesis.backend.app.services.websocket.publisher import publish_event
-from rhesis.backend.jobs.architect.monitor import _get_redis
 
 logger = logging.getLogger(__name__)
 
@@ -33,27 +31,10 @@ logger = logging.getLogger(__name__)
 def lookup_session_for_task(task_id: str) -> Optional[str]:
     """Return the architect session_id awaiting ``task_id``, or ``None``.
 
-    Reads ``arch:task:<task_id>`` (set by ``register_awaiting_tasks``)
-    and decodes the JSON to extract ``session_id``.  Returns ``None``
-    when the key is absent — i.e. when the task wasn't dispatched
-    from an architect session, or has already been resolved.
+    ``None`` when the task wasn't dispatched from an architect session, or
+    has already been resolved.
     """
-    try:
-        r = _get_redis()
-        raw = r.get(f"arch:task:{task_id}")
-    except Exception:
-        logger.debug("Failed to look up arch:task:%s", task_id, exc_info=True)
-        return None
-    if raw is None:
-        return None
-    try:
-        ctx = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return None
-    if not isinstance(ctx, dict):
-        return None
-    sid = ctx.get("session_id")
-    return str(sid) if sid else None
+    return session_for(task_id)
 
 
 def publish_task_progress(

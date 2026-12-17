@@ -42,9 +42,9 @@ class EntityType(Enum):
         return entity_type
 
 
-#: Prefix on the synthetic user message the architect monitor sends when it
-#: auto-resumes a session after the background tasks it was awaiting finish.
-#: Shared because three places key off it: the monitor builds the message, the
+#: Prefix on the synthetic user message that auto-resumes a session once the
+#: background work it was waiting for has finished. Shared because three
+#: places key off it: ``services/architect/waits.py`` builds the message, the
 #: runner routes it to the auto-resume handler, and the notification catalog
 #: uses it to tell a plan-concluding turn from an ordinary interactive one.
 ARCHITECT_RESUME_PREFIX = "[TASK_COMPLETED]"
