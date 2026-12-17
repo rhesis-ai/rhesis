@@ -102,9 +102,9 @@ def check_results(results: list[dict]) -> None:
 
     expected_outputs = {echo(prompt) for prompt in PROMPTS}
     for result in results:
-        test_output = result.get("test_output")
-        # The backend allows a plain string here too.
-        output = test_output.get("output") if isinstance(test_output, dict) else test_output
+        test_output = result.get("test_output") or {}
+        replies = [turn.get("reply") for turn in test_output.get("turns") or []]
+        output = replies[-1] if replies else None
         if output not in expected_outputs:
             sys.exit(f"the endpoint answer did not come back: test_output={test_output}")
 
@@ -151,10 +151,7 @@ def run_test_set() -> None:
             name=f"Nightly SDK run {uuid.uuid4().hex[:8]}",
             description="Nightly SDK run against a live backend",
             short_description="Nightly",
-            tests=[
-                {"topic": "Nightly › Echo", "requirement": "Echo", "input": p}
-                for p in PROMPTS
-            ],
+            tests=[{"topic": "Nightly › Echo", "requirement": "Echo", "input": p} for p in PROMPTS],
         )
         test_set.push()
 

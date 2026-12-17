@@ -163,6 +163,7 @@ def release_conversation(state, P):
     print("release conversation run", seed.wait_run(P, run), flush=True)
     res = next(r for r in seed.results(P, run) if r.get("test_output"))
     statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
+    fail = statuses.get("Fail") or statuses["Failed"]
     note = req(
         "POST",
         "/annotations/",
@@ -171,15 +172,17 @@ def release_conversation(state, P):
             "project_id": P,
             "entity_type": "TestResult",
             "entity_id": res["id"],
-            "status_id": statuses.get("Fail") or statuses["Failed"],
+            "status_id": fail,
             "target": {"type": "turn", "reference": "Turn 1"},
             "comments": "Release annotation: the first reply ignores the order number.",
         },
     )
+    # The Fail turn annotation sets the result's status.
+    annotated = req("GET", f"/test_results/{res['id']}", project=P)
     state["release"]["conversation"] = {
         "run": run,
         "result": res["id"],
-        "status": res.get("status_id"),
+        "status": annotated.get("status_id"),
         "annotation": note["id"],
     }
 
@@ -242,6 +245,9 @@ def conversation_problems(P, conversation):
         problems.append(f"conversation {result['id']} lost its turns")
     if result.get("status_id") != conversation["status"]:
         problems.append(f"conversation {result['id']} changed status")
+    status = (result.get("status") or {}).get("name")
+    if status not in ("Fail", "Failed") and result.get("verdict") != "fail":
+        problems.append(f"conversation {result['id']} lost its Fail turn verdict")
     note = req("GET", f"/annotations/{conversation['annotation']}", project=P)
     target = (note.get("target_type"), note.get("target_reference"))
     if target != ("turn", "Turn 1"):
