@@ -239,11 +239,11 @@ def _fallback_plan_from_results(
         if test_set_id
         else []
     )
-    test_order = [test_id for test_id, _, _ in ordered]
-    requirement_by_test = {test_id: req_id for test_id, req_id, _ in ordered}
+    test_order = [test_id for test_id, _ in ordered]
+    requirement_by_test = dict(ordered)
 
     tests_by_group: Dict[Optional[str], List[str]] = {}
-    for test_id, req_id, _ in ordered:
+    for test_id, req_id in ordered:
         tests_by_group.setdefault(req_id, []).append(test_id)
 
     verdict_rows = test_run_crud.get_metric_verdicts_for_run(

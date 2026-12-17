@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.expectations import Expectations
+from rhesis.sdk.metrics.targets import Target, TargetKind, matching_units
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,14 @@ def _one_turn(trace: Trace) -> Trace:
         others = {id(root) for root in turns[1:]}
         trace.root_spans = [root for root in trace.root_spans if id(root) not in others]
     return trace
+
+
+def last_turn_input_output(trace: Trace) -> Tuple[str, str]:
+    """The input and output of the last turn the endpoint answered (given turns left out)."""
+    turns = matching_units(trace, Target(on=TargetKind.TURN))
+    if not turns:
+        return judged_input_output(trace)
+    return turns[-1].input or "", turns[-1].output or ""
 
 
 @dataclass
@@ -93,6 +102,7 @@ class EvaluationInputs:
     expectations: Optional[Expectations] = None
 
     _judged: Optional[Tuple[str, str]] = field(default=None, init=False, repr=False)
+    _last_turn: Optional[Tuple[str, str]] = field(default=None, init=False, repr=False)
     _trace_json: Optional[Dict[str, Any]] = field(default=None, init=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
@@ -107,6 +117,18 @@ class EvaluationInputs:
         if self._judged is None:
             self._judged = judged_input_output(self.trace, self.expectations)
         return self._judged
+
+    def texts(self, of_turn: bool = False) -> Tuple[str, str]:
+        """The input and output a metric with no target judges. A response metric
+        (``of_turn``) judges the last turn, as it judges a one-turn test's only turn; any
+        other reads a conversation as its goal and transcript."""
+        if isinstance(self.trace, ResponseTrace) or not of_turn:
+            return self._input_output()
+        if not self.trace.is_conversation:
+            return self._input_output()
+        if self._last_turn is None:
+            self._last_turn = last_turn_input_output(self.trace)
+        return self._last_turn
 
     @property
     def input_text(self) -> str:

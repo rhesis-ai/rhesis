@@ -736,20 +736,19 @@ def get_ordered_tests_for_test_set(
     test_set_id: uuid.UUID,
     organization_id: str | None = None,
     tests_tagged: Sequence[str] = (),
-) -> List[Tuple[str, Optional[str], bool]]:
-    """Return ``[(test_id, requirement_id, is_conversation)]`` for a test set, by test id.
+) -> List[Tuple[str, Optional[str]]]:
+    """Return ``[(test_id, requirement_id)]`` for a test set, by test id.
 
     With ``tests_tagged``, only the tests carrying any of them, like the run itself.
 
     Lean projection query (no ORM model hydration) used to snapshot the metric
-    plan's ``test_order`` at dispatch time, as the fallback column list for a
-    legacy test run with no stored plan, and (via ``is_conversation``) to apply
-    the same response/conversation scope filtering the execution path uses.
+    plan's ``test_order`` at dispatch time, and as the fallback column list for a
+    legacy test run with no stored plan.
     """
     from rhesis.backend.app.models.test import Test, test_test_set_association
 
     query = (
-        db.query(Test.id, Test.requirement_id, Test.is_conversation)
+        db.query(Test.id, Test.requirement_id)
         .join(test_test_set_association, test_test_set_association.c.test_id == Test.id)
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
@@ -766,12 +765,8 @@ def get_ordered_tests_for_test_set(
 
     rows = query.order_by(Test.id).all()
     return [
-        (
-            str(test_id),
-            str(requirement_id) if requirement_id else None,
-            bool(is_conversation),
-        )
-        for test_id, requirement_id, is_conversation in rows
+        (str(test_id), str(requirement_id) if requirement_id else None)
+        for test_id, requirement_id in rows
     ]
 
 

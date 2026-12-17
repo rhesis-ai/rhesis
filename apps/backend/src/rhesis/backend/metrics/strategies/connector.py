@@ -186,13 +186,26 @@ def _wants_trace(config: MetricConfig) -> bool:
     return "trace" in (_accepted_params(config) or [])
 
 
+def _judges_turn(config: MetricConfig) -> bool:
+    """A response metric with no target: a function reading the input and output, not the
+    trace. It judges the last turn, as a native one does."""
+    accepted = _accepted_params(config)
+    return (
+        config.target is None
+        and accepted is not None
+        and "trace" not in accepted
+        and bool({"input", "output"} & set(accepted))
+    )
+
+
 def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[str, Any]:
     """The inputs sent to one SDK metric. The trace, the largest input by far, goes only
     to a metric that asked for it."""
     expectations = inputs.expectations
+    judged_input, judged_output = inputs.texts(_judges_turn(config))
     payload: Dict[str, Any] = {
-        "input": inputs.input_text,
-        "output": inputs.output_text,
+        "input": judged_input,
+        "output": judged_output,
         "expectations": expectations.model_dump(exclude_none=True) if expectations else None,
     }
     if _wants_trace(config):

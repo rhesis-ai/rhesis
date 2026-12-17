@@ -43,11 +43,11 @@ def _turns(test: Any) -> int:
     return test.max_turns or PenelopeConfig.get_default_max_turns()
 
 
-def _calls(metric: Any, test: Any, conversation: bool) -> int:
+def _calls(metric: Any, test: Any) -> int:
     if not needs_model(metric):
         return 0
     per_unit = getattr(metric_class(metric), "MODEL_CALLS_PER_UNIT", None) or 1
-    units = _turns(test) if conversation and metric_target(metric) == TargetKind.TURN else 1
+    units = _turns(test) if metric_target(metric) == TargetKind.TURN else 1
     return per_unit * units
 
 
@@ -64,19 +64,19 @@ def estimate_judge_calls(
     tests = {
         str(test.id): test
         for test in db.query(models.Test).filter(
-            models.Test.id.in_([uuid.UUID(test_id) for test_id, _, _ in ordered])
+            models.Test.id.in_([uuid.UUID(test_id) for test_id, _ in ordered])
         )
     }
     scopes = MetricScopes(db, organization_id, test_set=test_set, picked=picked)
     by_scope: Counter = Counter()
     goal_stops = 0
     with scope_kept(db):
-        for test_id, _, conversation in ordered:
+        for test_id, _ in ordered:
             test = tests.get(test_id)
             if test is None:
                 continue
             for s in scopes.applying(test):
-                by_scope[s.scope.value] += _calls(s.subject, test, conversation)
+                by_scope[s.scope.value] += _calls(s.subject, test)
             if test.simulate and not replay:
                 goal_stops += _turns(test)
     return JudgeCallEstimate(
