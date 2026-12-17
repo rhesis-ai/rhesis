@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from opentelemetry import trace
 
+from rhesis.sdk.telemetry.code_location import code_attributes
 from rhesis.sdk.telemetry.retrieval import record_documents, record_query, retrieval_query
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext as ConvContextConstants
@@ -177,6 +178,7 @@ class Tracer:
         result_id = context.get(fields.TEST_RESULT_ID)
         if result_id:
             span.set_attribute(attrs.TEST_RESULT_ID, result_id)
+        span.set_attribute(attrs.REPEAT_INDEX, int(context.get(fields.REPEAT_INDEX) or 0))
 
         turn_index = context.get(fields.TURN_INDEX)
         if turn_index is not None and _TURN_ROOT.get() is span:
@@ -407,6 +409,7 @@ class Tracer:
         span.set_attribute(AIAttributes.FUNCTION_NAME, function_name)
         span.set_attribute(AIAttributes.FUNCTION_ARGS_COUNT, len(args))
         span.set_attribute(AIAttributes.FUNCTION_KWARGS_COUNT, len(kwargs))
+        span.set_attributes(code_attributes(func))
 
         capture = _capture_content()
 

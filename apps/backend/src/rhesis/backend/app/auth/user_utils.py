@@ -10,6 +10,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.client_token_hook import get_client_token_check
 from rhesis.backend.app.auth.constants import (
+    LOCAL_INSTANCE_ISSUED_FOR,
+    LOCAL_INSTANCE_ROUTES,
+    OAUTH_REFRESH_CLIENT_PREFIX,
     UNAUTHORIZED_MESSAGE,
     AuthenticationMethod,
     AuthProviderType,
@@ -259,12 +262,85 @@ def client_token_current(organization_id: str, client_id: str, issued_at: int) -
         return check(db, organization_id, client_id, issued_at)
 
 
+#: The browser sign-in grant behind the request's access token, when there is one.
+REQUEST_STATE_OAUTH_GRANT = "oauth_grant_id"
+
+
+def oauth_grant_of(request) -> Optional[str]:
+    return getattr(request.state, REQUEST_STATE_OAUTH_GRANT, None)
+
+
+#: ``token.issued_for`` of the ``rh-`` key that authenticated the request.
+REQUEST_STATE_API_TOKEN_ISSUED_FOR = "api_token_issued_for"
+
+
+def revoking_grant(request) -> Optional[str]:
+    """The browser sign-in whose revocation must also end a key this request mints: the
+    app's own grant, or the one an app-enrolled key was issued for."""
+    grant = oauth_grant_of(request)
+    if grant:
+        return grant
+    issued_for = getattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, None) or ""
+    if issued_for.startswith(OAUTH_REFRESH_CLIENT_PREFIX):
+        return issued_for.removeprefix(OAUTH_REFRESH_CLIENT_PREFIX)
+    return None
+
+
+def oauth_grant_claims(payload: dict) -> tuple[str, str, str, int]:
+    """The (grant, user, client, issued-at) a browser sign-in JWT is checked by."""
+    return (
+        str(payload.get("grant")),
+        str(payload.get("sub")),
+        str(payload.get("azp")),
+        int(payload.get("iat", 0)),
+    )
+
+
+def oauth_grant_allows(grant_id: str, user_id: str, client_id: str, issued_at: int) -> bool:
+    """Whether a browser sign-in token's grant still stands. Runs in a worker thread.
+
+    The grant must exist, belong to the token's user and client, be unrevoked,
+    and not be newer than the token. This is what makes revoking a grant end its
+    access tokens at once instead of when they expire.
+    """
+    from rhesis.backend.app.crud.oauth_grant import get_active_grant
+
+    with get_db() as db:
+        grant = get_active_grant(db, grant_id, user_id)
+        if grant is None or grant.client_id != client_id:
+            return False
+        return issued_at >= int(grant.token_epoch.timestamp())
+
+
+def bound_token_current(payload: dict) -> bool:
+    """Whether a JWT bound to a browser sign-in or an API client still stands.
+
+    Browser sign-in tokens carry ``azp`` too, so ``grant`` is checked first.
+    Runs in a worker thread.
+    """
+    if "grant" in payload:
+        return oauth_grant_allows(*oauth_grant_claims(payload))
+    if "azp" in payload:
+        return client_token_current(*client_token_claims(payload))
+    return True
+
+
 class _ApiTokenAuth(NamedTuple):
     user: User
     project_id: Optional[str]
     scopes: Optional[frozenset]
     token_id: str
     token_hint: Optional[str]
+    issued_for: Optional[str] = None
+
+
+def _route_allowed_for_key(request, issued_for: Optional[str]) -> bool:
+    """A local instance's cloud-link key works on its own few routes and nowhere else."""
+    if issued_for != LOCAL_INSTANCE_ISSUED_FOR:
+        return True
+    url = getattr(request, "url", None)
+    method = getattr(request, "method", None)
+    return url is not None and (method, url.path) in LOCAL_INSTANCE_ROUTES
 
 
 def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
@@ -289,11 +365,19 @@ def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
             scopes=None if scopes is None else frozenset(scopes),
             token_id=str(token.id),
             token_hint=token.token_obfuscated,
+            issued_for=getattr(token, "issued_for", None),
         )
 
 
-def _store_api_token_state(request, project_id: Optional[str], scopes: Optional[frozenset]):
+def _store_api_token_state(
+    request,
+    project_id: Optional[str],
+    scopes: Optional[frozenset],
+    issued_for: Optional[str] = None,
+):
     """Record what an API token carries so downstream dependencies can scope by it."""
+    if issued_for is not None:
+        setattr(request.state, REQUEST_STATE_API_TOKEN_ISSUED_FOR, issued_for)
     # get_project_context falls back to the token's project_id
     if project_id is not None:
         setattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, project_id)
@@ -363,9 +447,7 @@ async def get_user_from_jwt(token: str, secret_key: str) -> Optional[User]:
         user_id = user_info.get("id")
 
         if user_id:
-            if "azp" in payload and not await anyio.to_thread.run_sync(
-                client_token_current, *client_token_claims(payload)
-            ):
+            if not await anyio.to_thread.run_sync(bound_token_current, payload):
                 return None
             # Service delegation tokens back running jobs, so logout leaves them be.
             if payload.get("type") == "session" and await is_session_revoked(
@@ -431,9 +513,13 @@ async def _resolve_authenticated_user(
     # Try bearer token
     if credentials.credentials.startswith("rh-"):
         resolved = await anyio.to_thread.run_sync(_load_user_for_api_token, credentials.credentials)
+        if resolved and not _route_allowed_for_key(request, resolved.issued_for):
+            return None
         if resolved:
             user = resolved.user
-            _store_api_token_state(request, resolved.project_id, resolved.scopes)
+            _store_api_token_state(
+                request, resolved.project_id, resolved.scopes, resolved.issued_for
+            )
             record_credential(request, ActorType.API_TOKEN, resolved.token_id, resolved.token_hint)
             if not without_context and not user.organization_id:
                 raise HTTPException(
@@ -477,6 +563,8 @@ async def _resolve_authenticated_user(
                 setattr(request.state, REQUEST_STATE_AUTH_KIND, AuthKind.TOKEN)
                 # azp is the EE API client's client_id.
                 record_credential(request, ActorType.API_CLIENT, str(payload["azp"]))
+                if payload.get("grant"):
+                    setattr(request.state, REQUEST_STATE_OAUTH_GRANT, str(payload["grant"]))
                 project_claim = payload.get("project")
                 if project_claim:
                     setattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, str(project_claim))
@@ -539,6 +627,21 @@ async def require_current_user_or_token(
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     return user
+
+
+async def refuse_signed_in_apps(
+    request: Request, current_user: User = Depends(require_current_user_or_token)
+) -> User:
+    """Dependency: an app signed in by browser may not mint ``rh-`` keys.
+
+    A key outlives the sign-in, so revoking the app would leave the key working.
+    """
+    if oauth_grant_of(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apps signed in through the browser cannot create API keys.",
+        )
+    return current_user
 
 
 async def require_current_user_or_token_without_context(

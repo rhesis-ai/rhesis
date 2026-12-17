@@ -6,8 +6,15 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test, runs_as_conversation
+from rhesis.backend.app.services.dev_run.effects import (
+    ProbeTarget,
+    finish_effects,
+    probe_target,
+    start_effects,
+)
 from rhesis.backend.app.services.endpoint_report import unreported_targets_of
 from rhesis.backend.app.services.metric_scope import metrics_of_test
+from rhesis.backend.app.services.run_config import RunConfigKey, run_config_of
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
@@ -93,6 +100,21 @@ def _build_connector_metric_sender(
     return _send
 
 
+def _effects_target(
+    test_run: Optional[Any],
+    endpoint: Optional[Any],
+    organization_id: str,
+    user_id: Optional[str],
+) -> Optional[ProbeTarget]:
+    """Where the run's probes are read, or None when it reads none."""
+    run_config = run_config_of(test_run) if test_run is not None else {}
+    if not run_config.get(RunConfigKey.PROBES.value):
+        return None
+    project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
+    environment = endpoint.environment if endpoint else None
+    return probe_target(run_config, project_id, environment, organization_id, user_id)
+
+
 def evaluator_for(
     db: Session,
     endpoint: Optional[Any],
@@ -166,8 +188,13 @@ class TestRunner:
         once the output is in, whether or not metrics run.
         """
         test_id = str(test.id)
+        endpoint = _endpoint(db, endpoint_id, organization_id)
+        effects = None
         if output_provider is None:
             output_provider = LiveOutput(model=execution_model, evaluation_model=evaluation_model)
+            # Probes read state around live calls only; a re-score replays a stored output.
+            target = _effects_target(test_run, endpoint, organization_id, user_id)
+            effects = await start_effects(target, test_execution_context)
 
         output = await output_provider.get_output(
             db=db,
@@ -177,6 +204,7 @@ class TestRunner:
             user_id=user_id,
             test_execution_context=test_execution_context,
         )
+        await finish_effects(effects, output.response)
         execution_time = output.execution_time
         result = output.response
 
@@ -191,7 +219,6 @@ class TestRunner:
         if not evaluate_metrics:
             return execution_time, result, {}
 
-        endpoint = _endpoint(db, endpoint_id, organization_id)
         project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
         if runs_as_conversation(test) and project_id:
             _signal_conversation_complete(result, project_id, organization_id)

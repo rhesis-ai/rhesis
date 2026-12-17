@@ -51,6 +51,15 @@ All span names follow the pattern: `ai.<domain>.<action>`
 | `ai.agent.invoke` | `AIOperationType.AGENT_INVOKE` | Agent execution |
 | `ai.agent.handoff` | `AIOperationType.AGENT_HANDOFF` | Transition between agents |
 
+### Effect spans
+
+Rhesis writes these itself when a test run reads [probes](/sdk/connector/probes), so your code never opens them. Each holds the test's `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.repeat`.
+
+| Span Name | Constant | Description |
+|-----------|----------|-------------|
+| `ai.effect` | `AIOperationType.EFFECT` | What one probe found changed by one test |
+| `ai.effect.change` | `AIOperationType.EFFECT_CHANGE` | One changed key, under its `ai.effect` span. The [`effect` target](/docs/metrics/targets) judges these |
+
 ## Using Constants
 
 <CodeBlock filename="app.py" language="python">
@@ -146,6 +155,33 @@ span.set_attribute(AIAttributes.LLM_TOKENS_OUTPUT, 200)`}
 | `AGENT_INPUT_CONTENT` | `ai.agent.input` | Agent input |
 | `AGENT_OUTPUT_CONTENT` | `ai.agent.output` | Agent output |
 
+### Effect Attributes
+
+| Constant | Key | Description |
+|----------|-----|-------------|
+| `EFFECT_PROBE` | `ai.effect.probe` | Name of the probe that read the state |
+| `EFFECT_CHANGES` | `ai.effect.changes` | On `ai.effect`, the number of changed keys |
+| `EFFECT_ADDED`, `EFFECT_REMOVED`, `EFFECT_CHANGED` | `ai.effect.added`, `ai.effect.removed`, `ai.effect.changed` | On `ai.effect`, the number of keys added, removed and changed |
+| `EFFECT_TRUNCATED` | `ai.effect.truncated` | On `ai.effect`, true when there were more changes than change spans |
+| `EFFECT_KEY` | `ai.effect.key` | On `ai.effect.change`, the key that changed |
+| `EFFECT_KIND` | `ai.effect.kind` | On `ai.effect.change`, `added`, `removed` or `changed` |
+| `EFFECT_BEFORE`, `EFFECT_AFTER` | `ai.effect.before`, `ai.effect.after` | On `ai.effect.change`, the value before and after the test, as JSON text |
+| `EFFECT_DELTA` | `ai.effect.delta` | On `ai.effect.change`, after minus before when both are numbers. A missing value counts as 0 |
+
+### Code location
+
+`@endpoint` and `@observe` spans carry where their function is, so a failure points at a file and function. Set them yourself on a span you open by hand. The constants are in `rhesis.telemetry.attributes.CodeAttributes`.
+
+| Constant | Key | Description |
+|----------|-----|-------------|
+| `FUNCTION_NAME` | `code.function.name` | The function's qualified name |
+| `FILE_PATH` | `code.file.path` | The source file, relative to the repository when it is inside one |
+| `LINE_NUMBER` | `code.line.number` | The line the function starts on |
+
+### Test attributes
+
+Spans of a test run carry `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.repeat`. The last is the repeat index, from 0, when a run plays each test several times.
+
 ### Operation Type Values
 
 | Constant | Value | Description |
@@ -160,6 +196,8 @@ span.set_attribute(AIAttributes.LLM_TOKENS_OUTPUT, 200)`}
 | `OPERATION_TRANSFORM` | `transform` | Transform operation |
 | `OPERATION_AGENT_INVOKE` | `agent.invoke` | Agent invocation |
 | `OPERATION_AGENT_HANDOFF` | `agent.handoff` | Agent handoff |
+| `OPERATION_EFFECT` | `effect` | Effect of a test, read by a probe |
+| `OPERATION_EFFECT_CHANGE` | `effect.change` | One changed key of an effect |
 
 ## Supported Providers
 

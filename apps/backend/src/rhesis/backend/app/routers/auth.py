@@ -12,7 +12,7 @@ from pydantic import BaseModel, EmailStr, Field, ValidationError
 from sqlalchemy.orm import Session
 from starlette.responses import RedirectResponse
 
-from rhesis.backend.app.auth.constants import AuthProviderType
+from rhesis.backend.app.auth.constants import OAUTH_REFRESH_CLIENT_PREFIX, AuthProviderType
 from rhesis.backend.app.auth.disposable_email import DisposableEmailError
 from rhesis.backend.app.auth.email_verification import (
     refuse_if_verification_lapsed,
@@ -65,8 +65,7 @@ from rhesis.backend.app.auth.used_token_store import (
 )
 from rhesis.backend.app.auth.user_utils import (
     RegistrationDisabledError,
-    client_token_claims,
-    client_token_current,
+    bound_token_current,
     drop_credentials_of_unverified_account,
     find_or_create_magic_link_user,
     find_or_create_user_from_auth,
@@ -1761,6 +1760,10 @@ def refresh_tokens(
     # (because AuthClient is an EE concept) and is invoked here via
     # a hook the EE bootstrap registers. UI / SSO refresh tokens
     # have NULL client_id and skip the hook entirely.
+    # An app's sign-in refreshes only at /oauth/token, which re-checks its grant.
+    if (token_row.client_id or "").startswith(OAUTH_REFRESH_CLIENT_PREFIX):
+        raise _refresh_refused(user)
+
     if token_row.client_id is not None:
         minter = get_refresh_client_minter()
         if minter is None:
@@ -1851,7 +1854,8 @@ def logout(
             secret_key = get_secret_key()
             payload = verify_jwt_token(session_token, secret_key)
             user_info = payload.get("user", {})
-            user_id = user_info.get("id")
+            # Only a person's own sign-in may sign them out everywhere, never an app's token.
+            user_id = None if "azp" in payload else user_info.get("id")
 
             if user_id:
                 logger.info(f"Logout called for user {user_id} via JWT token")
@@ -1963,9 +1967,7 @@ async def verify_auth(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Session has been invalidated",
                 )
-        if "azp" in payload and not await anyio.to_thread.run_sync(
-            client_token_current, *client_token_claims(payload)
-        ):
+        if not await anyio.to_thread.run_sync(bound_token_current, payload):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
         return {

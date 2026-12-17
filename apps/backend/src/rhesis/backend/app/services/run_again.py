@@ -127,7 +127,7 @@ def run_batch_again(
 ) -> Dict[str, Any]:
     """Start a new batch with each run's settings. With ``failures_only``, a run with no
     failed or errored tests is left out."""
-    from rhesis.backend.app.services.test_set import count_tests_for, enforce_test_execution_quota
+    from rhesis.backend.app.services.test_set import count_plays_for, enforce_test_execution_quota
 
     for run in runs:
         _check_runnable(run)
@@ -145,7 +145,7 @@ def run_batch_again(
         db,
         organization_id,
         user_id,
-        sum(count_tests_for(db, run.test_set_id, config) for run, config in members),
+        sum(count_plays_for(db, run.test_set_id, config) for run, config in members),
     )
     enforce_job_capacity(db, organization_id, user_id, slots=len(members))
 

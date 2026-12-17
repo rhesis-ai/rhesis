@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+
 ### Changed
 
 - **Tests Without Prompts**: the app reads and writes tests only as turns, a simulation and expectations. Saving a conversation as a test sends `facet` and reads the drafted turns, simulation and expectations. Tests are searched and sorted by their content. The prompts and categories clients are removed.
@@ -86,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Re-scores Are Marked**: a re-score is marked as one: "Re-score of <run>" (linked) or "Re-score of production traces, from … to …" in the runs list, above the run's tabs and on its Configuration tab.
 - **File Import Columns**: the file import drawer maps columns to `input`, `turns` (JSON), `goal`, `instructions`, `restrictions`, `scenario`, `min_turns` and `max_turns`; Prompt Content and Category are gone. The drawer has an accessible name.
 - **Insights by Run Tag**: the Insights filter has a Run Tag picker at the bottom. Picking one or more tags, such as a release, counts only the test runs carrying any of them, and the Test Runs list shows only those runs. Include experiment runs moves below the Test Runs list. The tags carry over to the failed tests a column links to.
+- **Signed-In Apps**: the Tokens page lists the apps signed in with your account, such as the `rhesis` command line, with their access and last use. Signing one out stops it at once.
+- **Browser Sign-In for Coding Agents**: `/oauth/authorize` is the consent page a coding agent or the `rhesis` CLI opens to sign in, naming the app and where it will send you back. A new user finishing onboarding returns to it, and so does someone signing in again after their session expired, so a CLI or MCP sign-in started then no longer hangs.
+- **Sign in to Rhesis Cloud**: the Models page of an instance with no working platform key offers "Sign in to Rhesis cloud", which lets the instance use your cloud account's models. It shows an error when the sign-in address is refused.
 - **Saved Targets**: "Use a saved target", beside More targets in the metric's Target section, makes the metric follow a target saved in the project. Its conditions show read-only with Edit target and Detach (which copies only the conditions), and the pass rule stays the metric's own. "Save as a target", also in the Describe frame, saves the current target through a drawer with a suggested name. Each saved target has a page with its definition, the metrics using it and its matches; editing it shows a banner naming the metrics whose next results will change. Metric cards on a saved target show its name and link to its page, and the metrics filter has "Your targets".
 - **Evaluate Spans Like This**: a span's Evaluation tab in the trace view opens a panel proposing a target from the span, with per-call values left out, and its matches. "Add to a metric" puts the target on a new metric or replaces an existing metric's target, with Undo, and "Save as a target" saves it. When the proposed conditions match a saved target, that saved target is used instead of a copy.
 - **Waiting for Quiet**: A conversation whose metrics wait for it to go quiet reads "Waiting for quiet · in 4 minutes" in the traces list's Evaluation column, instead of showing nothing until they run.

@@ -30,3 +30,11 @@ export function safeReturnTo(
     return fallback;
   }
 }
+
+/**
+ * Full-page navigation to `value` when it is a same-origin path, otherwise to
+ * the default page. A function so tests can mock it.
+ */
+export function goToReturnTo(value: string | null | undefined): void {
+  window.location.assign(safeReturnTo(value));
+}

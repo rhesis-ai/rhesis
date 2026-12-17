@@ -42,3 +42,4 @@ class TestExecutionContext(BaseModel):
     turn_source: Optional[str] = Field(
         None, description="Who wrote the turn: script, given or simulated"
     )
+    repeat_index: int = Field(0, ge=0, description="Which repeat of the test within its run")

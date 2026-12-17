@@ -8,6 +8,8 @@ import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from rhesis.environments import is_valid_environment
+from rhesis.sdk.code_state import empty_state, read_code_state
 from rhesis.sdk.config import SDK_VERSION, backend_headers
 from rhesis.sdk.connector.connection import WebSocketConnection
 from rhesis.sdk.connector.executor import TestExecutor
@@ -16,18 +18,22 @@ from rhesis.sdk.connector.registry import (
     DEFAULT_METRIC_PARAMS,
     FunctionRegistry,
     MetricRegistry,
+    ProbeRegistry,
 )
 from rhesis.sdk.connector.schemas import (
     CONNECTED_MIN_SDK_VERSION,
     REGISTERED_ENDPOINT_IDS,
     ExecuteMetricMessage,
+    ExecuteProbeMessage,
     ExecuteTestMessage,
     MetricResultMessage,
+    ProbeResultMessage,
     RegisterMessage,
     TestResultMessage,
     TestStatus,
 )
 from rhesis.sdk.connector.types import ConnectionState, Environment, MessageType, RetryConfig
+from rhesis.sdk.probes import ProbeContext, ProbePhase
 from rhesis.sdk.telemetry import Tracer
 
 logger = logging.getLogger(__name__)
@@ -48,6 +54,14 @@ def warn_if_outdated(minimum: Any, running: str = SDK_VERSION) -> None:
             f"rhesis-sdk {running} is older than {minimum}, the oldest version this platform "
             f"registers. Update it: pip install -U 'rhesis-sdk>={minimum}'"
         )
+
+
+async def _code_state() -> dict[str, Any]:
+    """The process's git state, read off the event loop. Never raises."""
+    try:
+        return await asyncio.to_thread(read_code_state)
+    except Exception as e:
+        return empty_state(f"could not read the code state: {e}")
 
 
 class ConnectorManager:
@@ -88,10 +102,11 @@ class ConnectorManager:
         """
         environment = environment.lower()
 
-        if environment not in Environment.ALL:
+        if not is_valid_environment(environment):
             raise ValueError(
                 f"Invalid environment: '{environment}'. "
-                f"Valid environments: {', '.join(Environment.ALL)}"
+                f"Valid environments: {', '.join(Environment.ALL)}, or local-<checkout id> "
+                "as `rhesis connect` writes it"
             )
 
         if identity_override is not None:
@@ -111,6 +126,7 @@ class ConnectorManager:
 
         self._registry = FunctionRegistry()
         self._metric_registry = MetricRegistry()
+        self._probe_registry = ProbeRegistry()
         self._executor = TestExecutor()
         self._tracer = Tracer(
             api_key=api_key,
@@ -250,42 +266,22 @@ class ConnectorManager:
             self._start_connection()
 
     def register_function(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
-        """
-        Register a function for remote triggering.
-
-        Args:
-            name: Function name
-            func: Function callable
-            metadata: Additional metadata
-        """
-        if not self._initialized:
-            self.initialize()
-
-        self._registry.register(name, func, metadata)
-
-        # If connection is active, send updated registration
-        if self._connection and self._connection.websocket:
-            try:
-                self._spawn(self._send_registration())
-            except RuntimeError:
-                # No event loop running, registration will be sent when connection is established
-                logger.debug("No event loop running, registration will be sent on connection")
+        """Register a function for remote triggering."""
+        self._register(self._registry, name, func, metadata)
 
     def register_metric(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
-        """
-        Register an SDK-side metric for remote evaluation.
+        """Register an SDK-side metric for remote evaluation (score_type, accepted_params...)."""
+        self._register(self._metric_registry, name, func, metadata)
 
-        Args:
-            name: Metric name
-            func: Metric callable
-            metadata: Additional metadata (score_type, accepted_params, etc.)
-        """
+    def register_probe(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
+        """Register a probe the backend calls before and after each test."""
+        self._register(self._probe_registry, name, func, metadata)
+
+    def _register(self, registry: Any, name: str, func: Callable, metadata: dict[str, Any]) -> None:
         if not self._initialized:
             self.initialize()
-
-        self._metric_registry.register(name, func, metadata)
-
-        # If connection is active, send updated registration
+        registry.register(name, func, metadata)
+        # On a live connection, send the new registration now; otherwise it goes on connect.
         if self._connection and self._connection.websocket:
             try:
                 self._spawn(self._send_registration())
@@ -314,6 +310,8 @@ class ConnectorManager:
             environment=self.environment,
             functions=functions,
             metrics=metrics,
+            probes=self._probe_registry.get_all_metadata(),
+            code=await _code_state(),
         )
 
         try:
@@ -337,6 +335,8 @@ class ConnectorManager:
             self._spawn(self._handle_test_request(message))
         elif message_type == MessageType.EXECUTE_METRIC.value:
             self._spawn(self._handle_metric_request(message))
+        elif message_type == MessageType.EXECUTE_PROBE.value:
+            self._spawn(self._handle_probe_request(message))
         elif message_type == MessageType.PING.value:
             await self._handle_ping()
         elif message_type == MessageType.CONNECTED.value:
@@ -354,7 +354,11 @@ class ConnectorManager:
                 f"org={self._organization_id}, user={self._user_id})"
             )
         elif message_type == MessageType.RESULT_ACK.value:
-            self._outbox.ack(message.get("test_run_id") or message.get("metric_run_id"))
+            self._outbox.ack(
+                message.get("test_run_id")
+                or message.get("metric_run_id")
+                or message.get("probe_run_id")
+            )
         elif message_type == MessageType.REGISTERED.value:
             self._handle_registered(message)
             if message.get("status") == "error":
@@ -520,6 +524,7 @@ class ConnectorManager:
             error=error,
             duration_ms=duration_ms,
             trace_id=trace_id,
+            code=await _code_state(),
         )
 
         if await self._outbox.send(message.model_dump()):
@@ -613,6 +618,36 @@ class ConnectorManager:
 
         if await self._outbox.send(message.model_dump()):
             logger.info(f"Sent metric result for run {metric_run_id}: {status}")
+
+    async def _handle_probe_request(self, message: dict[str, Any]) -> None:
+        """Read a probe's state for the backend, before or after a test."""
+        try:
+            probe_msg = ExecuteProbeMessage(**message)
+        except Exception as e:
+            logger.error(f"Invalid probe request: {e}")
+            return
+        func = self._probe_registry.get(probe_msg.probe_name)
+        try:
+            context = ProbeContext(
+                test_run_id=str(probe_msg.context.get("test_run_id", "")),
+                test_id=str(probe_msg.context.get("test_id", "")),
+                repeat_index=int(probe_msg.context.get("repeat_index") or 0),
+                phase=ProbePhase(probe_msg.phase),
+            )
+        except (TypeError, ValueError) as e:
+            context, error = None, f"Invalid probe request: {e}"
+        else:
+            error = f"Probe '{probe_msg.probe_name}' is not registered in this process"
+        if func is None or context is None:
+            result = {"status": TestStatus.ERROR, "state": None, "error": error, "duration_ms": 0}
+        else:
+            metadata = self._probe_registry.get_metadata(probe_msg.probe_name)
+            result = await self._executor.execute_probe(
+                func, probe_msg.probe_name, context, metadata.get("takes_context", True)
+            )
+        reply = ProbeResultMessage(probe_run_id=probe_msg.probe_run_id, **result)
+        if self._connection and await self._outbox.send(reply.model_dump()):
+            logger.info(f"Sent probe result {probe_msg.probe_name} ({probe_msg.phase})")
 
     async def _send_to_backend(self, message: dict[str, Any]) -> None:
         if not self._connection:

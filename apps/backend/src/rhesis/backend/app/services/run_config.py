@@ -26,6 +26,12 @@ class RunConfigKey(str, Enum):
     TESTS_TAGGED_MATCH = "tests_tagged_match"
     PARAMETERS_REF = "parameters_ref"
     ONLY_TEST_IDS = "only_test_ids"
+    # How many times the run plays each test.
+    REPEATS = "repeats"
+    # The probes a ``rhesis run`` reads around each test (services/dev_run/effects.py).
+    PROBES = "probes"
+    # Origin, work and code version of a ``rhesis run`` (services/dev_run/origin.py).
+    DEV_RUN = "dev_run"
     # What a re-score judges again: a source run or a production window (services/rescore.py).
     RESCORE = "rescore"
     # What parameters_ref resolved to when the run was created.

@@ -59,6 +59,7 @@ export const endpointKeys = {
 export const metricKeys = createEntityKeys('metrics');
 export const sourceKeys = createEntityKeys('sources');
 export const taskKeys = createEntityKeys('tasks');
+/** Coding agent sessions and their pages. */
 export const jobKeys = {
   ...createEntityKeys('jobs'),
   /** A job's log entries, keyed by cursor so a poll does not clobber earlier pages. */
@@ -209,8 +210,18 @@ export const platformKeyKeys = {
   all: () => ['platform-rhesis-key'] as const,
 };
 
+/** The current user's signed-in apps (OAuth grants). */
+export const oauthGrantKeys = {
+  all: () => ['oauth-grants'] as const,
+};
+
 // Token and cost totals for one test run's traces, scoped by project because
 // the metrics endpoint is.
+export const testRunComparisonKeys = {
+  detail: (projectId: string, testRunId: string, baselineId: string) =>
+    ['test-run-comparison', projectId, testRunId, baselineId] as const,
+};
+
 export const testRunUsageKeys = {
   all: () => ['test-run-usage'] as const,
   detail: (projectId: string, testRunId: string) =>

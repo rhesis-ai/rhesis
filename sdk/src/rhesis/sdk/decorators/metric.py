@@ -7,14 +7,13 @@ from functools import wraps
 from typing import Any
 
 from rhesis.sdk.connector.registry import METRIC_ALLOWED_PARAMS
+from rhesis.sdk.decorators._state import is_client_disabled, require_default_client
 from rhesis.sdk.metrics.arguments import (
     EVALUATION_PARAMETERS,
     REPLACED_PARAMETERS,
     TRACE_SHORTCUTS,
     evaluation_arguments,
 )
-
-from ._state import get_default_client, is_client_disabled
 
 logger = logging.getLogger(__name__)
 
@@ -110,15 +109,9 @@ def metric(
     """
 
     def decorator(func: Callable) -> Callable:
+        _default_client = require_default_client("metric")
         if is_client_disabled():
             return func
-
-        _default_client = get_default_client()
-        if _default_client is None:
-            raise RuntimeError(
-                "RhesisClient not initialized. Create a RhesisClient instance "
-                "before using @metric decorator."
-            )
 
         accepted_params = _validate_metric_signature(func)
         metric_name = name or func.__name__

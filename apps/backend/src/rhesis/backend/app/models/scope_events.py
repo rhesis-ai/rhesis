@@ -82,6 +82,8 @@ from enum import Enum
 from sqlalchemy import and_, event, or_
 from sqlalchemy.orm import Mapper, Session, with_loader_criteria
 
+from rhesis.backend.app.constants import DEV_WORK_INFO_KEY
+
 logger = logging.getLogger(__name__)
 
 # Tables force-excluded from auto_filter despite matching column presence.
@@ -327,6 +329,17 @@ def _tenant_options(organization_id, project_id) -> tuple:
     return options
 
 
+def record_dev_work_items(session, flush_context):
+    """What a request made in a group of work (the CLI's checkout headers) becomes the
+    group's items."""
+    if _kill_switch_active() or not session.info.get(DEV_WORK_INFO_KEY):
+        return
+    from rhesis.backend.app.services.dev_work.capture import record_new_rows
+
+    scope = _scope_from_session(session)
+    record_new_rows(session, scope.organization_id, scope.project_id)
+
+
 def setup_scope_listeners():
     """
     Register auto-filter and auto-stamp event listeners.
@@ -418,6 +431,9 @@ def setup_scope_listeners():
                 target.user_id = scope.user_id
             if "project_id" in col_names and getattr(target, "project_id", None) is None:
                 target.project_id = scope.project_id
+
+    # Listener 3: after_flush, so the new rows have their ids.
+    event.listen(Session, "after_flush", record_dev_work_items)
 
     _listeners_registered = True
     logger.info("Scope event listeners registered (auto-filter + auto-stamp)")

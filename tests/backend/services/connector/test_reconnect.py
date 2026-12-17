@@ -178,7 +178,12 @@ async def test_result_on_a_new_connection_of_the_same_scope_resolves_the_waiter(
     ack = await _send_result(manager, "conn-b", "run-1")
 
     assert (await asyncio.wait_for(waiter, timeout=1))["status"] == "success"
-    assert ack == {"type": "result_ack", "test_run_id": "run-1", "metric_run_id": None}
+    assert ack == {
+        "type": "result_ack",
+        "test_run_id": "run-1",
+        "metric_run_id": None,
+        "probe_run_id": None,
+    }
     assert "run-1" not in manager._pending[TEST]
 
 

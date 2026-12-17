@@ -27,11 +27,12 @@ import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { isSingleExchange } from '@/utils/test-spec';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 
 interface EndpointOption {
   id: UUID;
   name: string;
-  environment?: 'development' | 'staging' | 'production' | 'local';
+  environment?: Endpoint['environment'];
   project_id?: string;
   project_name?: string;
 }

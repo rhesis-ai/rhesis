@@ -326,10 +326,12 @@ class TestEndpointManagerIntegration:
 class TestEndpointDecoratorEdgeCases:
     """Tests for edge cases and error conditions."""
 
-    def test_endpoint_without_client_raises_error(self):
-        """Test that using @endpoint without RhesisClient raises error."""
+    def test_endpoint_without_client_or_key_raises_error(self, monkeypatch):
+        """With no client and no RHESIS_API_KEY, @endpoint says what is missing."""
+        monkeypatch.delenv("RHESIS_API_KEY", raising=False)
+        monkeypatch.setattr("rhesis.sdk.clients.rhesis.CONNECTOR_DISABLED", False)
         with patch("rhesis.sdk.decorators._state._default_client", None):
-            with pytest.raises(RuntimeError, match="RhesisClient not initialized"):
+            with pytest.raises(RuntimeError, match="RHESIS_API_KEY is not set"):
 
                 @endpoint()
                 def some_func():

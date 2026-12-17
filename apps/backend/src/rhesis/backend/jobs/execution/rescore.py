@@ -174,7 +174,12 @@ def _judge_result(run: _Run, result_id: Any) -> Outcome:
         result = db.get(models.TestResult, result_id)
         # A retried job keeps what it already judged.
         if check_existing_result(
-            db, run.test_run_id, str(result.test_id), run.organization_id, run.user_id
+            db,
+            run.test_run_id,
+            str(result.test_id),
+            run.organization_id,
+            run.user_id,
+            repeat_index=result.repeat_index,
         ):
             return Outcome.JUDGED
         test = as_run(db, result)
@@ -205,6 +210,7 @@ def _judge_result(run: _Run, result_id: Any) -> Outcome:
             metrics,
             output,
             trace_id,
+            repeat_index=result.repeat_index,
         )
         db.commit()
     return Outcome.JUDGED

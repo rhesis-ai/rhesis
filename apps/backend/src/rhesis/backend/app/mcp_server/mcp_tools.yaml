@@ -141,7 +141,8 @@ tools:
           or one string split on " > ", e.g. "Safety > Jailbreak". "/"
           never splits.
           Use list_requirements and list_topics to reuse existing values
-          rather than inventing near-duplicates.
+          rather than inventing near-duplicates. Both are optional: with the
+          set's metrics naming the judges, a test needs neither.
 
           3. Expected tool calls are a list of {name, arguments} in the
           order expected, where arguments is optional and lists only the
@@ -240,6 +241,12 @@ tools:
         description: >
           Omit. Free-form storage the synthesizers use to record how a
           test set was produced.
+      metrics:
+        description: >
+          Judges for every test in the set, by name or id, so no requirement
+          is needed to link them. "Matches the expected answer" is built in:
+          it compares each reply with its turn's expect.response and fails
+          any wrong, contradicted or missing fact.
 
   - name: generate_test_set
     label: Generating test set
@@ -1356,8 +1363,8 @@ tools:
         for the last two). Default target "turn"; it can take every target,
         for example {"field": "error_count", "op": "==", "value": 0,
         "target": {"on": "tool_call"}}.
-      - "ResponseRule": compares the output with the test's
-        expected_response. config {"match": "exact" | "contains" | "matches"
+      - "ResponseRule": compares the output with its turn's
+        expect.response. config {"match": "exact" | "contains" | "matches"
         | "similar"}; with "similar" also "min_similarity" (0 to 1) and
         optionally "similarity" ("rouge_l", the default, or
         "edit_distance"). Set ground_truth_required true. It judges each
@@ -1386,6 +1393,10 @@ tools:
         (query as input, documents as output), "model_call", "agent",
         "guardrail": each span of that kind. These presets also take "name",
         only the tool, agent or model with that name.
+      - "effect": each change a probe found in the agent's state (one key,
+        "ai.effect.before" and "ai.effect.after", "ai.effect.delta" when both
+        are numbers). "name" picks the probe. A test with no change has none,
+        so the metric is not applicable there, never a pass.
       - "span": each span its "where" conditions pick, of any kind. It needs
         at least one condition and takes no "name". The presets are short
         forms of it.
@@ -1590,7 +1601,7 @@ tools:
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
-          test's expected_response. Defaults to false. Such a metric is not
+          turn's expect.response. Defaults to false. Such a metric is not
           applicable to a test with no expected response on any turn, and
           can't take the "conversation" target.
       context_required:
@@ -3812,6 +3823,101 @@ tools:
         description: >
           "desc" (default, newest first) or "asc". Rows are always ordered by
           occurred_at.
+
+  # ── Reading a run: summary, failures, compact traces, comparison ──
+  # The development cycle itself (connect, check, run, discard) is the rhesis CLI.
+  - name: get_run_summary
+    label: Reading run summary
+    method: GET
+    path: /test_runs/{test_run_id}/summary
+    requires_confirmation: false
+    description: >
+      A run in a few hundred tokens. While it goes: status, done and of.
+      When it ends: the code it ran on, how many conversations passed every
+      check, passed and of per metric (worst first), the top 5 failure
+      groups (each with a key, what failed, where in the code, and one
+      sample trace_id and span_id), effects, errors, warnings with fixes,
+      and url, the run's page in Rhesis. Read failing traces with
+      get_trace_compact, not get_trace.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The test run."
+
+  - name: list_failure_groups
+    label: Reading failure groups
+    method: GET
+    path: /test_runs/{test_run_id}/failure_groups
+    page_size: 10
+    requires_confirmation: false
+    description: >
+      A run's failures grouped by cause, most failing first. A group shares
+      the metric, what was judged (on: a tool call, an effect, the
+      conversation), the agent, the error class and a rule's expected value.
+      Its key is stable across runs, so after a change you can say "group
+      7c1e2a90 is gone". Each group has count, tests, what (a rule's measured
+      and expected value, an effect's change, or the judge's reason), where
+      (file:line function) and 3 samples with trace_id and span_id. With
+      key: that one group with 10 samples and each sample's reason. Tests
+      that errored form groups of kind execution_error.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The test run."
+      key:
+        description: "A group's key, for that group with 10 samples."
+
+  - name: get_trace_compact
+    label: Reading trace
+    method: GET
+    path: /telemetry/traces/{trace_id}/compact
+    requires_confirmation: false
+    description: >
+      One trace as numbered text, at most max_tokens (default 4,000). The
+      numbers are the judges' own, so [6] in a judge's reason is [6] here.
+      Each span shows its kind, name, time, status, code location and its
+      inputs and outputs, cut to fit. Failing judged spans end with "<< fail
+      <metric>", effects list their changes, and a results block gives each
+      metric's verdict. span ids maps the marked numbers to span ids. Use
+      focus_span_id (a failure sample's span_id) to read only the turn
+      holding that span. Prefer this to get_trace for reading a failure.
+    parameters:
+      trace_id:
+        description: "REQUIRED. A sample's trace_id."
+      project_id:
+        description: "REQUIRED. The trace's project id."
+      focus_span_id:
+        description: "Read only the turn holding this span."
+      turn:
+        description: "Read only this turn of a conversation, from 1."
+      max_tokens:
+        description: "Size limit, 1,000 to 12,000 (default 4,000)."
+
+  - name: compare_runs
+    label: Comparing runs
+    method: POST
+    path: /test_runs/{test_run_id}/comparisons
+    requires_confirmation: false
+    description: >
+      Is a run better or worse than its baseline, beyond the noise? Pairs
+      the runs by test, takes each test's pass rate over its repeats, and
+      runs a paired sign-flip test per metric. verdict is better, worse,
+      not_distinguishable or too_few_tests (fewer than 6 matched tests can
+      never show a change). Per metric: before, after, delta, noise (a
+      change that did nothing stays within plus or minus noise 95% of the
+      time) and p. The overall verdict uses Holm's correction across
+      metrics. Also flipped tests, effect rule failures before and after,
+      the agent's cost per conversation (with a verdict), seconds per
+      conversation (before and after only, no verdict: time moves with a
+      busy machine), and runs_needed: what would settle a close call. It
+      asks for more tests when too few moved the same way for any number of
+      runs to settle it, and names a test that moved against the rest
+      instead of asking for runs. baseline auto takes this branch's
+      previous run on other code and says which in baseline.kind. Tell the
+      developer the verdict in the method's terms and give them url.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The run after the change."
+      baseline:
+        description: "auto (default, this branch's previous run on other code) or a run id."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status

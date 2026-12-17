@@ -12,6 +12,7 @@ import {
   BatchRunAgainResult,
   RescoreRequest,
   RescoreResult,
+  RunComparison,
 } from './interfaces/test-run';
 import { Requirement } from './interfaces/requirement';
 import type {
@@ -222,6 +223,16 @@ export class TestRunsClient extends BaseApiClient {
     const params = columns ? `?columns=${columns}` : '';
     return this.fetch<VerdictMatrix>(
       `${API_ENDPOINTS.testRuns}/${testRunId}/verdict-matrix${params}`
+    );
+  }
+
+  /** Rhesis's verdict on this run against the baseline: stored, else computed and not kept. */
+  async getComparison(
+    testRunId: string,
+    baselineId: string
+  ): Promise<RunComparison> {
+    return this.fetch<RunComparison>(
+      `${API_ENDPOINTS.testRuns}/${testRunId}/comparisons?baseline=${encodeURIComponent(baselineId)}`
     );
   }
 

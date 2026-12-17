@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def run_id_of(message: dict[str, Any]) -> str | None:
-    return message.get("test_run_id") or message.get("metric_run_id")
+    return message.get("test_run_id") or message.get("metric_run_id") or message.get("probe_run_id")
 
 
 def is_connection_error(error: Exception) -> bool:

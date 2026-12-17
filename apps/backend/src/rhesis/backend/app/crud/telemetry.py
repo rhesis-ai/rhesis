@@ -26,6 +26,7 @@ from typing import (
 from uuid import UUID
 
 from sqlalchemy import (
+    Integer,
     String,
     Text,
     and_,
@@ -106,6 +107,7 @@ from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import bulk_update, clean_strings_recursive
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include, resolve_chain
 from rhesis.telemetry.attributes import AIAttributes
+from rhesis.telemetry.constants import TestExecutionContext
 
 logger = logging.getLogger(__name__)
 
@@ -292,15 +294,37 @@ def first_root_of(spans: List[models.Trace]) -> Optional[models.Trace]:
     return min(roots, key=lambda span: (span.start_time, span.id), default=None)
 
 
-def get_first_root_id(db: Session, trace_id: str) -> Optional[UUID]:
-    """The row id of the first root span of the trace with this OTEL id, if ingested."""
+def get_first_root_id(db: Session, trace_id: str, column: Any = models.Trace.id) -> Optional[Any]:
+    """*column* (the row id by default) of the first root span of the trace with this OTEL
+    id, if ingested."""
     row = (
-        db.query(models.Trace.id)
+        db.query(column)
         .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
         .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
         .first()
     )
     return row[0] if row else None
+
+
+def effect_totals(db: Session, test_run_id: Any) -> List[Tuple[str, int, int]]:
+    """Per probe of a run: tests with at least one change, and changes in all."""
+    probe = models.Trace.attributes[AIAttributes.EFFECT_PROBE].astext
+    changes = cast(models.Trace.attributes[AIAttributes.EFFECT_CHANGES].astext, Integer)
+    rows = (
+        db.query(
+            probe,
+            func.count().filter(changes > 0),
+            func.coalesce(func.sum(changes), 0),
+        )
+        .filter(
+            models.Trace.test_run_id == test_run_id,
+            models.Trace.span_type == AIAttributes.OPERATION_EFFECT,
+        )
+        .group_by(probe)
+        .order_by(probe)
+        .all()
+    )
+    return [(name, int(tests), int(total)) for name, tests, total in rows]
 
 
 # ============================================================================
@@ -1844,6 +1868,7 @@ def update_traces_with_test_result_id(
     test_id: str,
     test_result_id: str,
     organization_id: str,
+    repeat_index: int = 0,
 ) -> int:
     """
     Update test_result_id for all traces matching the test execution context.
@@ -1882,6 +1907,14 @@ def update_traces_with_test_result_id(
                 models.Trace.test_run_id == test_run_uuid,
                 models.Trace.test_id == test_id_uuid,
                 models.Trace.organization_id == org_uuid,
+                # Spans of repeat 0 may carry no repeat attribute.
+                func.coalesce(
+                    models.Trace.attributes[
+                        TestExecutionContext.SpanAttributes.REPEAT_INDEX
+                    ].astext,
+                    "0",
+                )
+                == str(repeat_index),
                 # Only update if test_result_id is NULL (idempotent)
                 models.Trace.test_result_id.is_(None),
             ],

@@ -50,7 +50,7 @@ Install: `/plugin marketplace add rhesis-ai/skills` then `/plugin install rhesis
 Claude Code, which brings the MCP server with it. Any other agent: `npx skills add rhesis-ai/skills -g`,
 then connect the MCP server separately.
 
-`SKILL.md` routes to these docs and to `skills/rhesis/references/` in the repo. Connect the Rhesis MCP server for tool calls.
+`SKILL.md` routes to these docs and to `skills/rhesis/references/` in the repo. Connect the Rhesis MCP server for tool calls. An agent whose MCP client can't sign in runs `rhesis login` once, then uses `rhesis mcp` as its MCP server. Building and changing an agent from its code is the [development cycle](/docs/agent-skill/development-cycle), which runs on the `rhesis` command line.
 
 ## Architect
 

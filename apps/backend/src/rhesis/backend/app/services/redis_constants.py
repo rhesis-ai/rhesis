@@ -23,6 +23,7 @@ class RedisDatabase:
     PERMISSION_CACHE = 5  # authorization PDP decision cache (SP5)
     OWASP_SECTIONS_CACHE = 6
     TEST_RUN_TIMING = 7  # per-test execution phase offsets, for the verdict grid animation
+    RUN_USAGE = 7  # shares DB with test run timing: Rhesis tokens (run_usage:), code (run_code:)
     VERDICT_MATRIX_CACHE = 8  # encoded verdict grid for a terminal (finished) test run
     AUDIT_REPEATS = 9  # one row a minute: audit_log.viewed, denied reads, failed refreshes
     BEAT_HEARTBEAT = 10  # set by each beat heartbeat; its absence means scheduled jobs stopped

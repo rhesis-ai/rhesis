@@ -41,6 +41,7 @@ import { PreflightClient } from './preflight-client';
 import { ResolveClient } from './resolve-client';
 import { InsightsClient } from './insights-client';
 import { NotificationsClient } from './notifications-client';
+import { OAuthClient } from './oauth-client';
 
 export class ApiClientFactory {
   private sessionToken?: string;
@@ -113,6 +114,10 @@ export class ApiClientFactory {
 
   getTokensClient(): TokensClient {
     return new TokensClient(this.sessionToken, undefined, this.projectId);
+  }
+
+  getOAuthClient(): OAuthClient {
+    return new OAuthClient(this.sessionToken, undefined, this.projectId);
   }
 
   getServicesClient(): ServicesClient {

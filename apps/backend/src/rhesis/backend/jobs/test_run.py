@@ -8,6 +8,7 @@ from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.rescore import rescore_of
 from rhesis.backend.app.services.usage import dispatch_accrual
+from rhesis.backend.app.usage_attribution import run_usage_attribution
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import SilentJob
 from rhesis.backend.jobs.enums import RunStatus
@@ -158,18 +159,20 @@ def execute_test_run(self, test_run_id: str):
             on_test_phase = _make_on_test_phase(
                 self, test_run, org_id, user_id, project_id, total_tests
             )
-            if rescore is not None:
-                result = execute_rescore(
-                    db, test_run, rescore, on_progress=self.set_progress, on_emit=self.emit
-                )
-            else:
-                result = execute_test_cases(
-                    db,
-                    test_run,
-                    on_progress=self.set_progress,
-                    on_emit=self.emit,
-                    on_test_phase=on_test_phase,
-                )
+            # Tallies the run's own Penelope and judge calls for its cost.
+            with run_usage_attribution(str(test_run.id)):
+                if rescore is not None:
+                    result = execute_rescore(
+                        db, test_run, rescore, on_progress=self.set_progress, on_emit=self.emit
+                    )
+                else:
+                    result = execute_test_cases(
+                        db,
+                        test_run,
+                        on_progress=self.set_progress,
+                        on_emit=self.emit,
+                        on_test_phase=on_test_phase,
+                    )
             self.emit("Execution complete")
 
             # Accrued for the tests this run actually processed, not the set's live count.

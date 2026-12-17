@@ -157,6 +157,21 @@ describe('proxy middleware', () => {
       expect(mockGetFreshAccessToken).not.toHaveBeenCalled();
     });
 
+    it('keeps the query string in return_to', async () => {
+      mockGetToken.mockResolvedValue(null);
+      const query = '?client_id=https%3A%2F%2Fapp.example%2Fc.json&state=a%26b';
+
+      const response = await proxy(makeRequest(`/oauth/authorize${query}`));
+
+      const returnTo = redirectUrl(response).searchParams.get('return_to');
+      expect(returnTo).toBe(`/oauth/authorize${query}`);
+      const back = new URL(returnTo ?? '', ORIGIN);
+      expect(back.searchParams.get('client_id')).toBe(
+        'https://app.example/c.json'
+      );
+      expect(back.searchParams.get('state')).toBe('a&b');
+    });
+
     it('reads the session cookie under the exact NextAuth cookie name', async () => {
       mockGetToken.mockResolvedValue(null);
 
@@ -176,12 +191,16 @@ describe('proxy middleware', () => {
         refreshedCookie: null,
       });
 
-      const response = await proxy(makeRequest('/endpoints'));
+      const response = await proxy(makeRequest('/oauth/authorize?state=s'));
 
       const url = redirectUrl(response);
       expect(url.pathname).toBe('/');
       expect(url.searchParams.get('session_expired')).toBe('true');
       expect(url.searchParams.get('force_logout')).toBe('true');
+      // A CLI sign-in started now must land back on its consent request.
+      expect(url.searchParams.get('return_to')).toBe(
+        '/oauth/authorize?state=s'
+      );
       expect(clearsSessionCookie(response)).toBe(true);
 
       // Backend logout is invoked with the (stale) access token so the
@@ -227,6 +246,32 @@ describe('proxy middleware', () => {
       const response = await proxy(makeRequest(ONBOARDING_PATH));
 
       expect(isPassThrough(response)).toBe(true);
+    });
+  });
+
+  describe('OAuth consent through onboarding', () => {
+    const consent =
+      '/oauth/authorize?client_id=https%3A%2F%2Fapp.example%2Fc.json&state=a%26b';
+
+    it('returns a new user to the consent page after onboarding', async () => {
+      // Signed in without an organization: the consent request goes to onboarding.
+      authenticatedState({ organizationId: null });
+      const toOnboarding = redirectUrl(await proxy(makeRequest(consent)));
+      expect(toOnboarding.pathname).toBe(ONBOARDING_PATH);
+      expect(toOnboarding.searchParams.get('return_to')).toBe(consent);
+
+      // Onboarding finished: the same onboarding URL now leads to consent.
+      authenticatedState();
+      const back = redirectUrl(
+        await proxy(
+          makeRequest(`${toOnboarding.pathname}${toOnboarding.search}`)
+        )
+      );
+      expect(`${back.pathname}${back.search}`).toBe(consent);
+      expect(back.searchParams.get('client_id')).toBe(
+        'https://app.example/c.json'
+      );
+      expect(back.searchParams.get('state')).toBe('a&b');
     });
   });
 

@@ -49,7 +49,8 @@ class _SpecChecked(TestResultBase):
 
 
 class TestResultCreate(_SpecChecked):
-    pass
+    # Only on create: an update's full dump would otherwise reset it to 0.
+    repeat_index: int = 0
 
 
 class TestResultUpdate(_SpecChecked):
@@ -67,6 +68,7 @@ class TestResult(TestResultBase, WithPermittedActions, ServerIdentity):
 
     created_at: datetime
     updated_at: datetime
+    repeat_index: int = 0
     last_annotation: Optional[Dict[str, Any]] = None
     matches_annotation: bool = False
     annotation_summary: Optional[Dict[str, Any]] = None

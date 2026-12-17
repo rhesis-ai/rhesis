@@ -147,3 +147,28 @@ def with_usage_attribution(fn: Callable[..., T]) -> Callable[..., T]:
         return ctx.run(fn, *args, **kwargs)
 
     return _run
+
+
+# The test run whose Rhesis-side model calls (Penelope, judges) are being tallied.
+_usage_run: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "usage_attribution_run", default=None
+)
+
+
+def current_usage_run() -> Optional[str]:
+    """Test run to tally usage emitted right now against, if any is bound."""
+    return _usage_run.get()
+
+
+@contextmanager
+def run_usage_attribution(test_run_id: Optional[Union[str, UUID]]) -> Iterator[None]:
+    """Tally usage emitted inside the block against *test_run_id*, besides the org."""
+    token = _usage_run.set(str(test_run_id) if test_run_id else None)
+    try:
+        yield
+    finally:
+        try:
+            _usage_run.reset(token)
+        except ValueError:
+            # Token from another context: clear rather than leak into the next task.
+            _usage_run.set(None)

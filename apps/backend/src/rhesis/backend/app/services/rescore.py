@@ -127,7 +127,7 @@ def rescore_sources(db: Session, runs: List[Any]) -> Dict[str, RescoreSource]:
 
 
 def source_result_count(db: Session, source_run_id: Any) -> int:
-    """The results of the run a re-score judges again, one per test."""
+    """The results of the run a re-score judges again, one per test and repeat."""
     from rhesis.backend.app.crud.test_result import newest_result_ids
 
     return len(newest_result_ids(db, source_run_id))

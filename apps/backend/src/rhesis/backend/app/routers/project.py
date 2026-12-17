@@ -20,7 +20,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
-from rhesis.backend.app.services.usage_notifications import notify_stock_crossing
+from rhesis.backend.app.services.project import create_member_project
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 
 router = RhesisRouter(
@@ -39,38 +39,11 @@ router = RhesisRouter(
 def create_project(
     project: schemas.ProjectCreate,
     db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
     _quota_gate: Organization = Depends(require_quota(QuotaResource.PROJECTS)),
 ):
     """Create a new project. The creating user is automatically enrolled as a member."""
-    from rhesis.backend.app.services.project_membership import enroll_user_in_project
-
-    organization_id, user_id = tenant_context
-
-    if not project.user_id:
-        project.user_id = current_user.id
-
-    if not project.owner_id:
-        project.owner_id = current_user.id
-
-    new_project = project_crud.create_project(
-        db=db, project=project, organization_id=organization_id, user_id=user_id
-    )
-
-    # Auto-enroll the creator so the project is immediately visible in their listing.
-    enroll_user_in_project(
-        db=db,
-        user_id=str(current_user.id),
-        project_id=str(new_project.id),
-        organization_id=organization_id,
-    )
-    db.commit()
-    db.refresh(new_project)
-
-    notify_stock_crossing(db, _quota_gate, QuotaResource.PROJECTS)
-
-    return new_project
+    return create_member_project(db, project, _quota_gate, current_user)
 
 
 @router.get("/mine", response_model=list[schemas.ProjectDetail])

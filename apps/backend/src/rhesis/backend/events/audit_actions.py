@@ -50,6 +50,9 @@ AUDIT_ONLY_ACTIONS: frozenset[str] = frozenset(
         "saved_target.created",
         "saved_target.deleted",
         "saved_target.updated",
+        # Branch work opens on its own and ends with its user; only discarding has a capability.
+        "dev_work.created",
+        "dev_work.deleted",
         # Superuser only; no capability grants it.
         "organization.deleted",
         "password.changed",

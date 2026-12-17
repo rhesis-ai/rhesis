@@ -108,13 +108,48 @@ async def claim_token_jti(
         raise TokenStoreUnavailableError("Token store temporarily unavailable")
 
 
-def _auth_code_key(code: str) -> str:
-    """Key the stored tokens by a hash of the code, not the code itself.
+def _one_use_key(prefix: str, secret: str) -> str:
+    return f"{prefix}{hashlib.sha256(secret.encode('utf-8')).hexdigest()}"
 
-    The code is a bearer secret while it lives; hashing means a Redis
-    dump/monitor never exposes directly usable codes.
+
+async def _available_redis():
+    from rhesis.backend.app.services.connector.redis_client import redis_manager
+
+    await redis_manager.initialize()
+    if not redis_manager.is_available:
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    return redis_manager.client
+
+
+async def store_one_use(prefix: str, secret: str, payload: dict, ttl_seconds: int) -> None:
+    """Store *payload* under a one-use secret (an OAuth code, an enrollment code).
+
+    The key is a hash of the secret, so a Redis dump never holds a usable code.
+    Raises TokenStoreUnavailableError when Redis is down: these flows have no fallback.
     """
-    return f"{AUTH_CODE_KEY_PREFIX}{hashlib.sha256(code.encode('utf-8')).hexdigest()}"
+    client = await _available_redis()
+    try:
+        await client.set(_one_use_key(prefix, secret), json.dumps(payload), ex=ttl_seconds)
+    except Exception as e:
+        logger.warning("Failed to store one-use payload: %s", type(e).__name__)
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+
+
+async def consume_one_use(prefix: str, secret: str) -> Optional[dict]:
+    """Fetch and delete in one step, so a second use finds nothing."""
+    client = await _available_redis()
+    try:
+        raw = await client.getdel(_one_use_key(prefix, secret))
+    except Exception as e:
+        logger.warning("Failed to consume one-use payload: %s", type(e).__name__)
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    if raw is None:
+        return None
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 async def store_auth_code_tokens(
@@ -129,58 +164,18 @@ async def store_auth_code_tokens(
         TokenStoreUnavailableError: If Redis is not available. Callers fall
             back to the legacy JWT-embedded code so logins keep working.
     """
-    from rhesis.backend.app.services.connector.redis_client import (
-        redis_manager,
-    )
-
-    # Opportunistically reconnect if Redis was down at startup.
-    await redis_manager.initialize()
-
-    if not redis_manager.is_available:
-        raise TokenStoreUnavailableError("Token store temporarily unavailable")
-
     payload: Dict[str, str] = {"session_token": session_token}
     if refresh_token:
         payload["refresh_token"] = refresh_token
-
-    try:
-        await redis_manager.client.set(_auth_code_key(code), json.dumps(payload), ex=ttl_seconds)
-    except Exception as e:
-        logger.warning("Failed to store auth code tokens: %s", type(e).__name__)
-        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    await store_one_use(AUTH_CODE_KEY_PREFIX, code, payload, ttl_seconds)
 
 
 async def consume_auth_code_tokens(code: str) -> Optional[Dict[str, str]]:
-    """Atomically fetch-and-delete the tokens for an opaque auth code.
-
-    GETDEL makes single-use inherent: a second exchange of the same code
-    finds nothing. Returns None when the code is unknown, expired, or
-    already used.
+    """Fetch-and-delete the tokens for an opaque auth code. None when the code is
+    unknown, expired, or already used.
 
     Raises:
         TokenStoreUnavailableError: If Redis is not available (the tokens
             may exist but cannot be reached — distinct from "invalid code").
     """
-    from rhesis.backend.app.services.connector.redis_client import (
-        redis_manager,
-    )
-
-    # Opportunistically reconnect if Redis was down at startup.
-    await redis_manager.initialize()
-
-    if not redis_manager.is_available:
-        raise TokenStoreUnavailableError("Token store temporarily unavailable")
-
-    try:
-        raw = await redis_manager.client.getdel(_auth_code_key(code))
-    except Exception as e:
-        logger.warning("Failed to consume auth code: %s", type(e).__name__)
-        raise TokenStoreUnavailableError("Token store temporarily unavailable")
-
-    if raw is None:
-        return None
-    try:
-        return json.loads(raw)
-    except (TypeError, ValueError):
-        logger.warning("Auth code payload was not valid JSON; treating as invalid")
-        return None
+    return await consume_one_use(AUTH_CODE_KEY_PREFIX, code)

@@ -83,11 +83,17 @@ check_node() {
 # Prompts
 # ============================================================================
 
-# Declines when there is no tty to ask on.
+# Declines, and says why, when there is no tty to ask on.
+can_prompt() {
+    [ -t 0 ] && return 0
+    warn "No terminal to confirm in, so this was skipped. Run the command in your own terminal." >&2
+    return 1
+}
+
 confirm() {
     local prompt="$1"
     local reply=""
-    [ -t 0 ] || return 1
+    can_prompt || return 1
     read -r -p "$(echo -e "${YELLOW}${prompt} [y/N]: ${NC}")" reply
     [[ "$reply" =~ ^[Yy]$ ]]
 }
@@ -95,7 +101,7 @@ confirm() {
 confirm_typed() {
     local prompt="$1"
     local reply=""
-    [ -t 0 ] || return 1
+    can_prompt || return 1
     read -r -p "$(echo -e "${YELLOW}${prompt} Type 'yes' to confirm: ${NC}")" reply
     [[ "$reply" =~ ^[Yy][Ee][Ss]$ ]]
 }

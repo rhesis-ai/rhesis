@@ -3,12 +3,14 @@
 import asyncio
 import contextvars
 import inspect
+import json
 import logging
 import time
 from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
 from rhesis.sdk.connector.schemas import TestStatus
 from rhesis.sdk.connector.serializer import TypeSerializer
 from rhesis.sdk.decorators.direct_call import connector_call
@@ -44,6 +46,31 @@ async def _flush_spans() -> None:
         )
     except Exception:
         logger.debug("Span flush before responding failed", exc_info=True)
+
+
+def _probe_state(state: Any) -> dict[str, Any]:
+    """The probe's return value as plain JSON, or a clear error when it can't be sent."""
+    if not isinstance(state, dict):
+        raise TypeError(f"a probe must return a dict (a JSON object), got {type(state).__name__}")
+    text = json.dumps(state, default=str)
+    if len(text.encode()) > MAX_PROBE_STATE_BYTES:
+        raise ValueError(
+            f"the state is {len(text.encode()) // 1024} KB, over the "
+            f"{MAX_PROBE_STATE_BYTES // 1024} KB limit; read only this test's rows by ctx.tag"
+        )
+    return json.loads(text)
+
+
+async def _call(func: Callable, *args: Any, **kwargs: Any) -> Any:
+    """Await a coroutine function; run a sync one on a thread, so a long call (an LLM, say)
+    doesn't block the WebSocket's pings. The thread gets a copy of the context, so
+    contextvars such as the test execution context reach the function and the tracer."""
+    if asyncio.iscoroutinefunction(func):
+        return await func(*args, **kwargs)
+    ctx = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(
+        None, partial(ctx.run, func, *args, **kwargs)
+    )
 
 
 class TestExecutor:
@@ -208,7 +235,8 @@ class TestExecutor:
             # Extract test execution context (internal parameter, not for user function)
             # Store in context variable so tracer can access it
             test_context = inputs.pop(TestContextConstants.CONTEXT_KEY, None)
-            if test_context and not disable_tracing:
+            # Set even with tracing off, so current_test() still tells agent code its test.
+            if test_context:
                 logger.debug(
                     f"Test context for {function_name}: "
                     f"run={test_context.get(TestContextConstants.Fields.TEST_RUN_ID)}"
@@ -243,20 +271,7 @@ class TestExecutor:
                 # Execute function (sync or async). The platform records this turn's input
                 # and output, so the endpoint doesn't record them as a direct call would.
                 with connector_call():
-                    if asyncio.iscoroutinefunction(func):
-                        result = await func(**prepared_inputs)
-                    else:
-                        # Run sync functions in thread pool to avoid blocking the event loop
-                        # This is critical for long-running functions (e.g., LLM calls) so the
-                        # WebSocket can continue responding to pings during execution
-                        loop = asyncio.get_running_loop()
-                        # Copy context to the thread so contextvars (like
-                        # test_execution_context) are available in the function and its
-                        # nested calls (e.g., tracer)
-                        ctx = contextvars.copy_context()
-                        result = await loop.run_in_executor(
-                            None, partial(ctx.run, func, **prepared_inputs)
-                        )
+                    result = await _call(func, **prepared_inputs)
 
                 # Handle generators (consume and collect output)
                 result = await self._consume_generator(result)
@@ -348,14 +363,7 @@ class TestExecutor:
                     filtered_inputs["expectations"]
                 )
 
-            if asyncio.iscoroutinefunction(metric_func):
-                result = await metric_func(**filtered_inputs)
-            else:
-                loop = asyncio.get_running_loop()
-                ctx = contextvars.copy_context()
-                result = await loop.run_in_executor(
-                    None, partial(ctx.run, metric_func, **filtered_inputs)
-                )
+            result = await _call(metric_func, **filtered_inputs)
 
             # Normalize result to score + details
             if isinstance(result, dict):
@@ -389,6 +397,25 @@ class TestExecutor:
                 "error": str(e),
                 "duration_ms": duration_ms,
             }
+
+    async def execute_probe(
+        self, probe_func: Callable, probe_name: str, context: Any, takes_context: bool
+    ) -> dict[str, Any]:
+        """Read one probe's state. Returns ``status``, ``state``, ``error``, ``duration_ms``."""
+        start_time = time.time()
+        args = (context,) if takes_context else ()
+        try:
+            state = _probe_state(await _call(probe_func, *args))
+            status, error = TestStatus.SUCCESS, None
+        except Exception as e:
+            logger.error(f"Error running probe {probe_name}: {e}")
+            state, status, error = None, TestStatus.ERROR, f"{type(e).__name__}: {e}"
+        return {
+            "status": status,
+            "state": state,
+            "error": error,
+            "duration_ms": (time.time() - start_time) * 1000,
+        }
 
     async def _consume_generator(self, result: Any) -> Any:
         """

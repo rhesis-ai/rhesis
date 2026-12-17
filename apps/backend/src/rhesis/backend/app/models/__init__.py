@@ -7,7 +7,9 @@ from .annotation import Annotation
 from .architect import ArchitectMessage, ArchitectSession
 from .base import Base
 from .chunk import Chunk
+from .code_version import AgentSurface, CodeVersion
 from .comment import Comment
+from .dev_work import DevWork, DevWorkItem
 from .embedding import Embedding
 from .endpoint import Endpoint
 from .execution_trace import ExecutionTrace
@@ -20,9 +22,11 @@ from .metric_result import MetricResult
 from .mixins import ProjectMixin, TagsMixin
 from .model import Model
 from .notification import Notification
+from .oauth_grant import OAuthGrant
 from .organization import Organization
 
 # Import models with dependencies
+from .probe_read import ProbeRead
 from .project import Project
 from .project_membership import ProjectMembership
 from .refresh_token import RefreshToken
@@ -33,6 +37,7 @@ from .report import (
     report_test_run_association,
 )
 from .requirement import Requirement, requirement_source_association
+from .run_comparison import RunComparison
 from .saved_target import SavedTarget
 from .source import Source
 
@@ -77,6 +82,10 @@ __all__ = [
     "TestSet",
     "Chunk",
     "Comment",
+    "CodeVersion",
+    "AgentSurface",
+    "DevWork",
+    "DevWorkItem",
     "Embedding",
     "Endpoint",
     "Experiment",
@@ -103,11 +112,14 @@ __all__ = [
     "TagsMixin",
     "ProjectMixin",
     "Token",
+    "OAuthGrant",
     "RefreshToken",
+    "RunComparison",
     "Report",
     "SavedTarget",
     "ReportResult",
     "Organization",
+    "ProbeRead",
     "Project",
     "ProjectMembership",
     "Task",

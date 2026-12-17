@@ -11,7 +11,14 @@ import time
 from typing import Any, Dict, List, Optional
 
 from rhesis.backend.app.models.test import runs_as_conversation
+from rhesis.backend.app.services.dev_run.effects import (
+    ProbeTarget,
+    finish_effects,
+    probe_target,
+    start_effects,
+)
 from rhesis.backend.app.services.invokers.common.errors import PERMANENT_TARGET_ERROR_TYPES
+from rhesis.backend.app.services.run_config import run_config_of
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
@@ -516,6 +523,34 @@ async def _save_result(ctx: ExecutionContext, *args: Any) -> None:
     await _persist_to_completion(persist_result, ctx, *args)
 
 
+def _effects_target(ctx: ExecutionContext) -> Optional[ProbeTarget]:
+    return probe_target(
+        run_config_of(ctx.test_run),
+        ctx.project_id,
+        ctx.endpoint.environment if ctx.endpoint else None,
+        ctx.organization_id,
+        ctx.user_id,
+    )
+
+
+async def _run_within_limit(
+    ctx: ExecutionContext,
+    per_test_limit: asyncio.Timeout,
+    test: Any,
+    test_id: str,
+    test_execution_context: Dict[str, Any],
+    penelope_agent: Any,
+) -> Dict[str, Any]:
+    """``run_test`` under the test's time limit. Probes read state around live calls only,
+    outside that limit."""
+    effects = await start_effects(_effects_target(ctx), test_execution_context)
+    coro = run_test(ctx, test, test_id, test_execution_context, penelope_agent)
+    async with per_test_limit:
+        result = await coro
+    await finish_effects(effects, result.get("output", {}))
+    return result
+
+
 async def _execute_single_test(
     ctx: ExecutionContext,
     test_id: str,
@@ -565,6 +600,7 @@ async def _execute_single_test(
         test_execution_context = {
             "test_run_id": str(ctx.test_run.id),
             "test_id": test_id,
+            "repeat_index": ctx.repeat_index,
         }
 
         start_time = time.monotonic()
@@ -576,9 +612,14 @@ async def _execute_single_test(
         try:
             # --- Run the test ---
             try:
-                coro = run_test(ctx, test, test_id, test_execution_context, penelope_agent)
-                async with per_test_limit:
-                    result = await coro
+                result = await _run_within_limit(
+                    ctx,
+                    per_test_limit,
+                    test,
+                    test_id,
+                    test_execution_context,
+                    penelope_agent,
+                )
                 output = result.get("output", {})
                 deferred_traces = result.get("deferred_traces", deferred_traces)
                 scoreable = result.get("scoreable", True)

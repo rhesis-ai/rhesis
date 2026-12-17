@@ -87,6 +87,7 @@ def _write(
             user_id=ctx.user_id,
             metrics_results=metrics_results,
             processed_result=output,
+            repeat_index=ctx.repeat_index,
         )
         tick_progress(db, ctx.celery_task_id)
 
