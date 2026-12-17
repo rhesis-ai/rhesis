@@ -156,8 +156,20 @@ class TestCancelledRunIsStillCollected:
         mock_trigger.assert_called_once()
         assert result["status"] == "cancelled"
 
-    def test_a_revoke_after_the_last_play_still_counts(self):
+    def test_a_revoke_after_the_last_play_leaves_a_complete_run(self):
         results = [{"test_id": "t1", "status": "succeeded", "execution_time": 10}]
+
+        result, mock_mark, mock_trigger = self._run(results, revoked=True)
+
+        mock_mark.assert_not_called()
+        mock_trigger.assert_called_once()
+        assert result.get("status") != "cancelled"
+
+    def test_a_revoke_that_stopped_a_play_cancels_the_run(self):
+        results = [
+            {"test_id": "t1", "status": "succeeded", "execution_time": 10},
+            {"test_id": "t2", "status": "cancelled", "execution_time": 0},
+        ]
 
         result, mock_mark, mock_trigger = self._run(results, revoked=True)
 

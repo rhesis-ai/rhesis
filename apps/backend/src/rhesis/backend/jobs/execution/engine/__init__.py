@@ -183,7 +183,9 @@ def run_plays(
         test_run_id=str(test_run.id),
     )
 
-    cancelled = ctx.cancelled or is_task_revoked(ctx.celery_task_id)
+    # A revoke that arrived after every play had finished leaves a complete run, not a
+    # cancelled one.
+    cancelled = ctx.cancelled or (counts["cancelled"] > 0 and is_task_revoked(ctx.celery_task_id))
     if cancelled:
         # Before the collection, which keeps the status and still counts the finished tests.
         _mark_test_run_cancelled(ctx)
