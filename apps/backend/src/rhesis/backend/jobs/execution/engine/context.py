@@ -294,6 +294,8 @@ def prefetch_execution_context(
     )
     if not endpoint:
         raise ValueError(f"Endpoint {test_run.endpoint_id} not found")
+    # A run with no project of its own stores its spans in the endpoint's, as spans need one.
+    project_id = project_id or str(endpoint.project_id or "")
     _prime_auth(session, endpoint)
 
     test_data, input_files = _prefetch_tests(session, tests, organization_id)
