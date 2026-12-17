@@ -11,10 +11,10 @@ The service uses a shared implementation to avoid code duplication.
 import logging
 from typing import List, Optional
 
+from rhesis.telemetry.constants import TestExecutionContext
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestExecutionContext
 from rhesis.backend.app.crud.telemetry import update_traces_with_test_result_id
 
 logger = logging.getLogger(__name__)

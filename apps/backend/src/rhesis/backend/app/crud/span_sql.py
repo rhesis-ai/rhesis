@@ -36,10 +36,10 @@ from rhesis.backend.app.constants import (
     AISpanAttributes,
     EnrichedDataKeys,
     SpanType,
-    TestExecutionContext,
 )
 from rhesis.backend.app.crud.usage_sql import span_total_tokens_expr
 from rhesis.backend.app.schemas.telemetry import SpanFilters, TraceSource, TraceType
+from rhesis.telemetry.constants import TestExecutionContext
 
 SPAN_SORT_FIELDS = frozenset({"start_time", "duration_ms", "span_name", "total_tokens", "cost_usd"})
 

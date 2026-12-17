@@ -2,6 +2,7 @@ import os
 from enum import Enum, StrEnum
 
 from rhesis.telemetry.attributes import AIAttributes
+from rhesis.telemetry.constants import TestExecutionContext as TestExecutionContext
 
 # Largest WebSocket message accepted, sized for base64-encoded file attachments. The
 # server (uvicorn_worker.py, start.sh) refuses bigger frames before buffering them.
@@ -602,27 +603,3 @@ class EnrichedDataKeys:
     OUTPUT_TOKENS = "output_tokens"
     MODELS_USED = "models_used"
     PROVIDERS_USED = "providers_used"
-
-
-# Test Execution Context Constants
-class TestExecutionContext:
-    """Constants for test execution context injection."""
-
-    # Key for context in function kwargs dict
-    CONTEXT_KEY = "_rhesis_test_context"
-
-    # Field names in context dict
-    class Fields:
-        TEST_RUN_ID = "test_run_id"
-        TEST_ID = "test_id"
-        TEST_RESULT_ID = "test_result_id"
-        REPEAT_INDEX = "repeat_index"
-
-    # Span attribute names (OpenTelemetry semantic conventions)
-    class SpanAttributes:
-        TEST_RUN_ID = "rhesis.test.run_id"
-        TEST_ID = "rhesis.test.id"
-        TEST_RESULT_ID = "rhesis.test.result_id"
-        TURN_INDEX = "rhesis.turn.index"
-        TURN_SOURCE = "rhesis.turn.source"
-        REPEAT_INDEX = "rhesis.test.repeat"

@@ -58,7 +58,6 @@ from rhesis.backend.app.constants import (
     AISpanAttributes,
     EnrichedDataKeys,
     EntityType,
-    TestExecutionContext,
 )
 from rhesis.backend.app.crud.span_sql import (
     SKIP_AGENT,
@@ -108,6 +107,7 @@ from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import bulk_update, clean_strings_recursive
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include, resolve_chain
 from rhesis.telemetry.attributes import AIAttributes
+from rhesis.telemetry.constants import TestExecutionContext
 
 logger = logging.getLogger(__name__)
 
