@@ -180,7 +180,9 @@ def execute_test_run(self, test_run_id: str):
         final_result = create_task_result(self.request.id, test_run_id, **result_copy)
         self.log_with_context(
             "info",
-            "Test run execution completed successfully",
+            "Test run execution cancelled"
+            if result.get("status") == "cancelled"
+            else "Test run execution completed successfully",
             test_run_id=test_run_id,
             total_tests=result.get("total_tests", 0),
         )
