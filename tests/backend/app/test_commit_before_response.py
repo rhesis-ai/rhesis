@@ -62,9 +62,7 @@ def _post(app: FastAPI, path: str, events: list) -> bytes:
     request = [{"type": "http.request", "body": b""}]
 
     async def receive():
-        if request:
-            return request.pop()
-        await anyio.sleep_forever()
+        return request.pop() if request else {"type": "http.disconnect"}
 
     async def send(message):
         events.append(message["type"])
