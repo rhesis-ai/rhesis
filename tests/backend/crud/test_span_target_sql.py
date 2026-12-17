@@ -12,6 +12,7 @@ conversation metric runs); ``Target.select`` alone would give one unit for any t
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -229,6 +230,11 @@ def _odd_values(s: Seed) -> None:
     s.add("function.spaced", r, at=90.5, attrs={"amount": "\t42\n", "size": 10**400})
     s.add("function.nbsp", r, at=90.6, attrs={"amount": " 150"})
     s.add("function.wide", r, at=90.7, attrs={"amount": "５", "size": "٥"})
+    for offset, response_id in enumerate(
+        ("9007199254740992", "9007199254740993", 9007199254740992, 9007199254740993),
+        start=8,
+    ):
+        s.add("function.numeric-id", r, at=90 + offset / 10, attrs={"response_id": response_id})
 
 
 def seed(project_id: str) -> List[OTELSpanCreate]:
@@ -286,7 +292,13 @@ TARGETS = [
     ("amount == 100 from 1e2", span(c("amount", "==", 100)), False),
     ("amount < 0 never -inf", span(c("amount", "<", 0)), True),
     ("amount > 1e300 never inf", span(c("amount", ">", 1e300)), True),
-    ("amount == 0 from 1e-999", span(c("amount", "==", 0)), False),
+    ("amount == 0 excludes 1e-999", span(c("amount", "==", 0)), True),
+    ("amount == tiny nonzero", span(c("amount", "==", "1e-999")), False),
+    ("response id == lower", span(c("response_id", "==", "9007199254740992")), False),
+    ("response id == upper", span(c("response_id", "==", "9007199254740993")), False),
+    ("response id > lower", span(c("response_id", ">", "9007199254740992")), False),
+    ("response id in upper", span(c("response_id", "in", [9007199254740993])), False),
+    ("duration threshold stays exact", span(c("duration_ms", "==", "1000.00000000000001")), True),
     ("amount == text 1e999", span(c("amount", "==", "1e999")), False),
     ("amount != 99", {"on": "tool_call", "where": [c("amount", "!=", 99)]}, False),
     ("amount not_in", {"on": "tool_call", "where": [c("amount", "not_in", [99, "80"])]}, False),
@@ -419,7 +431,7 @@ def test_the_list_picks_what_the_sdk_picks(
     assert page_total == len(truth) or not page
 
 
-# Text at the edges of what reads as a number: the SDK's number() and the SQL must agree.
+# Eligibility follows number(); SQL retains the original value for exact comparisons.
 NUMBER_EDGES = [
     "5",
     " 5",
@@ -433,6 +445,10 @@ NUMBER_EDGES = [
     "５",
     "٥",
     ".5",
+    "0.1",
+    "9007199254740992",
+    "9007199254740993",
+    "1.0000000000000001",
     "5.",
     "1.e5",
     "+1",
@@ -458,7 +474,8 @@ NUMBER_EDGES = [
 @pytest.mark.parametrize("value", NUMBER_EDGES, ids=[repr(v)[:30] for v in NUMBER_EDGES])
 def test_text_reads_as_the_same_number(test_db, value):
     in_sql = test_db.execute(sa.select(_text_number(sa.literal(value, sa.Text)))).scalar()
-    assert in_sql == number(value)
+    expected = Decimal(value) if number(value) is not None else None
+    assert in_sql == expected
 
 
 def test_a_huge_integer_to_compare_with_is_no_number():

@@ -273,6 +273,9 @@ def test_output_operators():
         ("<", "200", "201", True),
         ("==", "true", 1, False),
         ("==", "-0", 0, True),
+        ("==", "0.1", 0.1, True),
+        ("==", "1e-999", 0, False),
+        (">", "1e-999", 0, True),
     ],
 )
 def test_numeric_comparisons_preserve_precision(

@@ -173,9 +173,14 @@ def number(value: Any) -> Optional[float]:
 
 
 def _comparison_number(value: Any) -> Optional[Decimal]:
-    """Keep comparison precision while retaining the supported numeric input checks."""
+    """``value`` as an exact Decimal, or None when ``number()`` rejects it.
+
+    Numeric eligibility follows the finite-float checks in ``number()``, but comparison
+    preserves the original value: ``1e-999`` stays nonzero and integers past 2**53 distinct.
+    """
     if number(value) is None:
         return None
+    # str() keeps 0.1 equal to "0.1"; Decimal(0.1) would expose its binary approximation.
     return Decimal(str(value))
 
 
