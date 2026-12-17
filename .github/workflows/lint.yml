@@ -233,6 +233,11 @@ jobs:
       - name: Validate skill
         run: python scripts/skill/validate.py
 
+      - name: Test plugin hooks
+        run: |
+          pip install pytest
+          pytest tests/skill -v --no-header -p no:cacheprovider
+
   kubernetes:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.targets), 'kubernetes')
