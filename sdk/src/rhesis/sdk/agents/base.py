@@ -1065,8 +1065,9 @@ class BaseAgent:
     ) -> ToolResult:
         """Report a call rejected before sending the way a failed call is reported.
 
-        ``failed=False`` is for a call that was right to make, only not yet: it is
-        not counted, so sending it again unchanged is not refused as a repeat.
+        ``failed=False`` is for a call that was right to make, only not yet. It is
+        not counted, so sending it again unchanged is not refused as a repeat, and
+        it rides out on the result as ``deferred`` so the UI does not show it red.
         """
         refused = self._refuse_repeated_failure(tool_call) if failed else None
         if refused:
@@ -1078,7 +1079,9 @@ class BaseAgent:
             arguments=tool_call.arguments,
             reasoning=reasoning,
         )
-        result = ToolResult(tool_name=tool_call.tool_name, success=False, error=error)
+        result = ToolResult(
+            tool_name=tool_call.tool_name, success=False, error=error, deferred=not failed
+        )
         if failed:
             self._note_outcome(tool_call, result)
         await _emit(
