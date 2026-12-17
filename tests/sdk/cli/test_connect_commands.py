@@ -244,3 +244,14 @@ def test_write_env_values_creates_the_file_private(tmp_path):
     finally:
         os.umask(old)
     assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_write_env_values_makes_an_existing_file_private(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("A=1\n")
+    path.chmod(0o644)
+
+    write_env_values(path, {"RHESIS_API_KEY": "rh-key"})
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

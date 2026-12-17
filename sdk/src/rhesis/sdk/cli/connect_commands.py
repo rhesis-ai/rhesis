@@ -60,8 +60,11 @@ def write_env_values(path: Path, values: dict[str, str]) -> None:
             continue
         kept.append(line)
     kept.extend(f"{key}={_quote(value)}" for key, value in values.items() if key not in written)
-    # Created 0600, so the key is never readable by others, even briefly.
+    # Created 0600, so the key is never readable by others, even briefly. The mode only
+    # applies to a new file, so an existing one is narrowed before the key goes in.
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write("\n".join(kept) + "\n")
 
