@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lines
 from rhesis.sdk.cli.evidence_commands import comparison_lines
+from rhesis.sdk.entities.test_run import RunStatus
 
 POLL_SECONDS = 5
 #: Exit code when the verdict named by --fail-on was reached, for CI.
@@ -20,18 +21,17 @@ FAIL_ON = {
     "worse": {"worse"},
     "not-better": {"worse", "not_distinguishable", "too_few_tests"},
 }
-RUNNING = ("queued", "progress")
-COMPLETED = "completed"
+#: A run summary's status is the run's status in lower case.
+RUNNING = frozenset(s.value.lower() for s in (RunStatus.QUEUED, RunStatus.PROGRESS))
+COMPLETED = RunStatus.COMPLETED.value.lower()
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
 NO_BASELINE = "no_baseline"
 
 
 def cmd_check(args: argparse.Namespace) -> None:
     api = Api()
-    # Without --environment this checkout's environment is used.
-    query = {"environment": args.environment} if args.environment else {}
-    if args.function:
-        query["function"] = args.function
+    # The route checks this checkout's environment.
+    query = {"function": args.function} if args.function else {}
     result = api.request("GET", f"/connector/check?{urlencode(query)}")
     functions = ", ".join(
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
@@ -139,7 +139,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     optional = {
         "test_set_id": args.test_set,
         "function": args.function,
-        "endpoint_id": args.endpoint,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
     if args.tag:
@@ -168,7 +167,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_summary(args: argparse.Namespace) -> None:
     api = Api()
-    summary = _wait(api, args.run_id) if args.wait else _summary(api, args.run_id)
+    summary = _summary(api, args.run_id)
     output(args, summary, *_summary_lines(summary))
 
 
@@ -188,7 +187,6 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("check", parents=parents, help="check that your agent is connected")
     p.add_argument("--function", help="the @endpoint function you will run")
-    p.add_argument("--environment", help="default: this checkout's")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser(
@@ -197,9 +195,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="run a test set on your local agent, wait, and compare with the last run",
     )
     p.add_argument("--test-set", help="test set id (default: this branch's own)")
-    target = p.add_mutually_exclusive_group()
-    target.add_argument("--function", help="the @endpoint function (default: the only one served)")
-    target.add_argument("--endpoint", help="an endpoint id instead")
+    p.add_argument("--function", help="the @endpoint function (default: the only one served)")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
@@ -218,7 +214,6 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("summary", parents=parents, help="a run's summary")
     p.add_argument("run_id")
-    p.add_argument("--wait", action="store_true", help="wait until the run ends")
     p.set_defaults(func=cmd_summary)
 
     p = sub.add_parser(

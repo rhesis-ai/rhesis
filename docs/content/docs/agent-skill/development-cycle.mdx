@@ -62,7 +62,7 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 
 | Step | Command |
 | --- | --- |
-| Choose cloud or local | `rhesis init --cloud`, `rhesis init --local --url <API URL>`, `rhesis init --show` |
+| Choose cloud or local | `rhesis init --cloud`, `rhesis init --local --url <API URL>`, `rhesis init` to print the settings |
 | Sign in | `rhesis login` |
 | Start the agent, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
 | Check the connection | `rhesis check` |
@@ -71,7 +71,7 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Failures by cause | `rhesis failures <run_id>` |
 | One failing trace | `rhesis trace <trace_id> --span <span_id>` |
 | Discard this branch's work | `rhesis discard` |
-| Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool list` lists them) |
+| Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool` lists them) |
 
 `rhesis run` takes the test set this branch's work created after its last run (else the one that run used) and the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. `rhesis run --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI. To compare a run with a baseline you choose, call the `compare_runs` tool.
 

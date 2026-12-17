@@ -60,13 +60,9 @@ def _describe(api: Api, name: str) -> int:
     return 0
 
 
-#: `rhesis tool list` lists the tools too; agents guess it before the bare form.
-LIST = "list"
-
-
 def cmd_tool(args: argparse.Namespace) -> int:
     api = Api()
-    if args.name in (None, LIST):
+    if args.name is None:
         tools = _call(api, "tools/list", {}).get("tools", [])
         for tool in sorted(tools, key=lambda t: t["name"]):
             print(tool["name"])

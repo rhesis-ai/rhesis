@@ -27,7 +27,7 @@ command for the JSON answer.
 
 ## 1. Where Rhesis runs
 
-Run `rhesis init --show`. If `configured` is true, use it. If not, pick the instance yourself
+Run `rhesis init`. If `configured` is true, use it. If not, pick the instance yourself
 when anything says which one:
 
 - the developer named an address ("Rhesis runs at http://localhost:8380"): `rhesis init --local

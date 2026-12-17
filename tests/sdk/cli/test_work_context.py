@@ -65,7 +65,7 @@ def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):
     main(["summary", "r-1"])  # the first call names the checkout, so it has an id
     capsys.readouterr()
 
-    assert main(["init", "--show"]) == 0
+    assert main(["init"]) == 0
 
     shown = json.loads(capsys.readouterr().out)
     assert shown["work"] == {
@@ -76,7 +76,7 @@ def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):
 
 
 def test_init_show_makes_no_checkout_id(api, repo, capsys):
-    assert main(["init", "--show"]) == 0
+    assert main(["init"]) == 0
 
     assert json.loads(capsys.readouterr().out)["work"]["environment"] is None
     assert resolve().checkout_id is None

@@ -63,10 +63,7 @@ def _problem(status: int, code: DevRunError, message: str, fix: str, **extra) ->
 
 
 def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest) -> Endpoint:
-    """The endpoint named by id, the function named, or the only function this checkout
-    serves."""
-    if request.endpoint_id:
-        return _endpoint_by_id(db, session, request.endpoint_id)
+    """The function named, or the only function this checkout serves."""
     environment = session_environment(session)
     endpoints = sdk_endpoints_by_function(db, str(session.project_id), environment)
     if request.function is None:
@@ -98,21 +95,6 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
         f"No {named} has registered in environment {environment}.{listed}",
         _FIX_CONNECT.format(environment=environment),
     )
-
-
-def _endpoint_by_id(db: Session, session: DevSession, endpoint_id: str) -> Endpoint:
-    try:
-        found = db.get(Endpoint, uuid.UUID(endpoint_id))
-    except ValueError:
-        found = None
-    if found is None or found.project_id != session.project_id:
-        raise _problem(
-            404,
-            DevRunError.ENDPOINT_NOT_FOUND,
-            "No endpoint with this id in this repository's project.",
-            "Pass function instead: the name of the @endpoint function.",
-        )
-    return found
 
 
 def _environments_serving(

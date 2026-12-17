@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 from rhesis.dev_cycle import normalise_remote
+from rhesis.sdk.repo_settings import run_git
 
 REPO_ROOT_ENV = "RHESIS_REPO_ROOT"
 MAX_DIRTY_FILES = 200
 CACHE_SECONDS = 2.0
-_GIT_TIMEOUT_S = 10
 _DEFAULT_BRANCH_REFS = ("refs/remotes/origin/HEAD", "origin/main", "origin/master")
 #: Untracked files a running agent writes as it runs (``nohup ... > agent.log``). They change
 #: with every request, so counting them would report the code as changed during every run.
@@ -57,21 +57,18 @@ def empty_state(error: Optional[str] = None) -> dict[str, Any]:
     }
 
 
-def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    try:
-        result = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, timeout=_GIT_TIMEOUT_S
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise _GitError(f"git {args[0]} failed: {exc}") from exc
+def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    result = run_git(cwd, *args)
+    if result is None:
+        raise _GitError(f"git {args[0]} failed: git is missing or timed out")
     if check and result.returncode != 0:
-        message = result.stderr.decode(errors="replace").strip().splitlines()
+        message = result.stderr.strip().splitlines()
         raise _GitError(f"git {args[0]} failed: {message[0] if message else result.returncode}")
     return result
 
 
-def _out(result: subprocess.CompletedProcess) -> str:
-    return result.stdout.decode(errors="replace").strip()
+def _out(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stdout.strip()
 
 
 def _status_of(code: str) -> FileStatus:
@@ -86,9 +83,9 @@ def _status_of(code: str) -> FileStatus:
     return FileStatus.MODIFIED
 
 
-def _parse_porcelain(raw: bytes) -> list[tuple[str, FileStatus]]:
+def _parse_porcelain(raw: str) -> list[tuple[str, FileStatus]]:
     """``git status --porcelain=v1 -z``: a rename's entry is followed by its old path."""
-    entries = raw.decode(errors="surrogateescape").split("\0")
+    entries = raw.split("\0")
     files: list[tuple[str, FileStatus]] = []
     i = 0
     while i < len(entries):

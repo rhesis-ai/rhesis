@@ -25,9 +25,9 @@ from rhesis.sdk.repo_settings import (
 
 def cmd_init(args: argparse.Namespace) -> None:
     instance = InstanceKind.CLOUD if args.cloud else InstanceKind.LOCAL if args.local else None
-    if args.url and instance is None and not args.show:
+    if args.url and instance is None:
         raise CliError("--url needs --cloud or --local.", "Run `rhesis init --local --url URL`.")
-    if args.show or (instance is None and args.project is None):
+    if instance is None and args.project is None:
         settings = resolve()
         print_json({**settings.to_dict(), "work": work_context(settings)})
         return
@@ -64,9 +64,10 @@ def cmd_init(args: argparse.Namespace) -> None:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("init", help="choose cloud or local for this repo")
+    p = sub.add_parser(
+        "init", help="choose cloud or local for this repo; without options, print the settings"
+    )
     group = p.add_mutually_exclusive_group()
-    group.add_argument("--show", action="store_true", help="print the resolved settings as JSON")
     group.add_argument("--cloud", action="store_true", help="use Rhesis cloud")
     group.add_argument("--local", action="store_true", help="use a Rhesis instance you run")
     p.add_argument(

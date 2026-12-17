@@ -19,7 +19,7 @@ from tests.sdk.cli.conftest import git, store_session
 
 def _show(capsys) -> dict:
     capsys.readouterr()
-    assert main(["init", "--show"]) == 0
+    assert main(["init"]) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -34,7 +34,6 @@ def test_show_unconfigured_defaults_to_cloud(repo, capsys):
     assert shown["instance"] == "cloud"
     assert shown["api_url"] == CLOUD_API_URL
     assert shown["project_id"] is None
-    assert main(["init"]) == 0  # no flags means --show
 
 
 def test_init_local_writes_local_file_and_excludes_it(repo, capsys):
@@ -257,7 +256,7 @@ def test_url_needs_instance(repo, capsys):
 def test_broken_settings_file_is_an_error(repo, capsys):
     (repo / ".rhesis").mkdir()
     (repo / ".rhesis" / "settings.local.json").write_text("{nope")
-    assert main(["init", "--show"]) == 1
+    assert main(["init"]) == 1
     assert "settings.local.json" in capsys.readouterr().err
 
 

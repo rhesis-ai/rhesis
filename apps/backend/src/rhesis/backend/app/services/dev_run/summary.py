@@ -31,6 +31,7 @@ from rhesis.backend.app.services.dev_run.finalize import (
     recorded_rhesis_cost,
 )
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
+from rhesis.backend.jobs.enums import RunStatus
 
 MAX_METRICS = 8
 MAX_GROUPS = 5
@@ -70,7 +71,9 @@ def run_url(test_run: TestRun) -> str:
 
 def _status(test_run: TestRun) -> str:
     attributes = test_run.attributes or {}
-    return attributes.get("status") or (test_run.status.name if test_run.status else "Queued")
+    if attributes.get("status"):
+        return attributes["status"]
+    return test_run.status.name if test_run.status else RunStatus.QUEUED.value
 
 
 def _results(db: Session, test_run: TestRun) -> List[TestResult]:

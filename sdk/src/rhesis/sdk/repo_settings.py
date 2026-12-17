@@ -193,10 +193,23 @@ def update_local(root: Path, values: Mapping[str, Any]) -> Path:
     return path
 
 
+GIT_TIMEOUT_S = 10
+
+
 def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    """None when git is missing or hangs."""
     try:
-        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
-    except OSError:
+        return subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            # surrogateescape keeps a non-UTF-8 file name usable as a path.
+            encoding="utf-8",
+            errors="surrogateescape",
+            check=False,
+            timeout=GIT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
         return None
 
 

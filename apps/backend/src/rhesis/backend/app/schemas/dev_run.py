@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from rhesis.backend.app.constants import MAX_RUN_REPEATS
 from rhesis.backend.app.schemas.test_set import ExecutionMetric
@@ -21,7 +21,6 @@ class RunAgentRequest(BaseModel):
         max_length=255,
         description="The @endpoint function name. Default: the only one this checkout serves.",
     )
-    endpoint_id: Optional[str] = Field(None, description="Instead of function.")
     repeats: int = Field(3, ge=1, le=MAX_RUN_REPEATS)
     metrics: Optional[List[ExecutionMetric]] = None
     tests_tagged: List[str] = Field(default_factory=list)
@@ -30,12 +29,6 @@ class RunAgentRequest(BaseModel):
         description="Probes to read before and after each test. Default: every probe the "
         "agent registered; [] for none.",
     )
-
-    @model_validator(mode="after")
-    def _function_or_endpoint(self) -> "RunAgentRequest":
-        if self.function and self.endpoint_id:
-            raise ValueError("Pass function or endpoint_id, not both.")
-        return self
 
 
 class RunTestSet(BaseModel):

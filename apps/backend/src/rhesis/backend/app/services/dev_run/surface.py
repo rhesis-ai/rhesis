@@ -30,8 +30,6 @@ from rhesis.telemetry.genai import (
 logger = logging.getLogger(__name__)
 
 MAX_PROMPT_BYTES = 64 * 1024
-#: Set by framework integrations that see the tool definitions an LLM call was given.
-LLM_TOOLS_ATTRIBUTE = "ai.llm.tools"
 #: ``content`` flag: no definitions were recorded, so tools are the ones that were called.
 OBSERVED_CALLS_ONLY = "observed_calls_only"
 _SYSTEM_ROLE = "system"
@@ -102,12 +100,10 @@ def _tool_definition(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def _declared_tools(span: Any) -> List[Dict[str, Any]]:
-    attributes = span.attributes or {}
-    for key in (GEN_AI_TOOL_DEFINITIONS, LLM_TOOLS_ATTRIBUTE):
-        value = _decode(attributes.get(key))
-        if isinstance(value, list):
-            return [t for t in (_tool_definition(v) for v in value) if t]
-    return []
+    value = _decode((span.attributes or {}).get(GEN_AI_TOOL_DEFINITIONS))
+    if not isinstance(value, list):
+        return []
+    return [t for t in (_tool_definition(v) for v in value) if t]
 
 
 def _model(span: Any) -> Optional[Dict[str, Any]]:

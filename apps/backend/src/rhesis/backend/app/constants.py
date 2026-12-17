@@ -230,7 +230,6 @@ class DevRunError(str, Enum):
     FUNCTION_NEEDED = "function_needed"
     #: This branch has no test set of its own yet and the call named none.
     TEST_SET_NEEDED = "test_set_needed"
-    ENDPOINT_NOT_FOUND = "endpoint_not_found"
     TEST_SET_NOT_FOUND = "test_set_not_found"
     NO_TESTS = "no_tests"
     NOT_CONNECTED = "not_connected"

@@ -200,7 +200,7 @@ def test_summary_shows_effects_and_probe_failures(api, api_key, capsys):
 
 
 def test_summary_shows_a_warning_that_names_no_probe(api, api_key, capsys):
-    # agent_steps_missing has no probe; reading one crashed `rhesis run --wait` (KeyError).
+    # agent_steps_missing has no probe; reading one crashed the summary (KeyError).
     warning = {"code": "agent_steps_missing", "count": 6, "fix": "Trace the agent's steps."}
     api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "warnings": [warning]}))
     assert main(["summary", "r-1"]) == 0
