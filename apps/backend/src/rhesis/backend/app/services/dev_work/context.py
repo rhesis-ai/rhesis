@@ -34,6 +34,7 @@ from rhesis.backend.app.services.dev_work.repo import (
     create_repo_project,
     link_repo,
     match_repo_project,
+    needs_link,
     repo_record,
 )
 from rhesis.dev_cycle import BRANCH_HEADER, CHECKOUT_HEADER, REMOTE_HEADER, REPO_NAME_HEADER
@@ -136,11 +137,15 @@ def _project_for(
         if error.status_code == 403:
             raise _not_accessible(project, str(error.detail)) from error
         raise
-    principal = resolve_principal_from_request(user, request)
     # Without project:update the project still matches by name; it just isn't linked.
-    if write and authorize(principal, Permission.Project.UPDATE, project_id=project.id, db=db):
+    if write and needs_link(project, repo) and _may_update(request, db, user, project):
         link_repo(db, project, repo)
     return project, False
+
+
+def _may_update(request: Request, db: Session, user: User, project: Project) -> bool:
+    principal = resolve_principal_from_request(user, request)
+    return authorize(principal, Permission.Project.UPDATE, project_id=project.id, db=db)
 
 
 # --- The group ---------------------------------------------------------------------------

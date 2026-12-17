@@ -53,10 +53,14 @@ def match_repo_project(db: Session, repo: dict) -> Optional[models.Project]:
     return unlinked[0] if unlinked else None
 
 
+def needs_link(project: models.Project, repo: dict) -> bool:
+    """A project matched by name, not yet linked to a repository with a remote."""
+    return bool(repo["key"]) and not _repo_key(project)
+
+
 def link_repo(db: Session, project: models.Project, repo: dict) -> None:
-    """A project matched by name learns the repository's key, so the next match is by key."""
-    if repo["key"] and not _repo_key(project):
-        project_crud.set_project_repo(db, project, repo)
+    """The project learns the repository's key, so the next match is by key."""
+    project_crud.set_project_repo(db, project, repo)
 
 
 def create_repo_project(
