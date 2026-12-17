@@ -35,6 +35,7 @@ from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
+from rhesis.telemetry.schemas import AIOperationType
 
 MAX_FLIPPED = 3
 MAX_EFFECTS = 3
@@ -107,13 +108,18 @@ def _read_metrics(db: Session, side: Side) -> None:
 def _read_results(db: Session, side: Side) -> Dict[str, str]:
     """Per-test verdicts and times; returns each result's test id, for costs."""
     result = models.TestResult
-    # Time in the endpoint: the result's turns (root spans) added up.
+    # Time in the endpoint: the result's turns (root spans) added up. A test without a trace
+    # gets its probe reads as an ai.effect root, which is not endpoint time.
     turns = (
         select(
             models.Trace.test_result_id.label("result_id"),
             func.sum(models.Trace.duration_ms).label("milliseconds"),
         )
-        .where(models.Trace.test_run_id == side.run.id, models.Trace.parent_span_id.is_(None))
+        .where(
+            models.Trace.test_run_id == side.run.id,
+            models.Trace.parent_span_id.is_(None),
+            models.Trace.span_name != AIOperationType.EFFECT.value,
+        )
         .group_by(models.Trace.test_result_id)
         .subquery()
     )
