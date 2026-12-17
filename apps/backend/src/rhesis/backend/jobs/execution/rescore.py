@@ -44,12 +44,11 @@ from rhesis.backend.app.utils.response_extractor import (
     is_unfinished_conversation,
 )
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
-from rhesis.backend.jobs.execution.evaluation import a_evaluate_test
+from rhesis.backend.jobs.execution.evaluation import a_evaluate_test, evaluator_for
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
     create_test_result_record,
 )
-from rhesis.backend.jobs.execution.executors.runners import evaluator_for
 from rhesis.backend.jobs.execution.run import TestExecutionError, update_test_run_status
 from rhesis.backend.jobs.execution.shared import (
     create_execution_result,

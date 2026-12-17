@@ -43,9 +43,8 @@ class TestPhase(str, Enum):
     Defined here rather than in jobs/execution/ -- this module is the
     service-layer owner of the concept, and jobs/ depends on app/services/,
     never the reverse (see apps/backend/AGENTS.md's "Jobs layout"). Every
-    on_test_phase call site across both execution paths (sequential.py,
-    batch/runner.py, executors/runners.py) imports this rather than passing
-    a bare string, so a typo at a call site is a type error, not a silently
+    on_test_phase call site (jobs/execution/engine/play.py) imports this
+    rather than passing a bare string, so a typo at a call site is a type error, not a silently
     dropped phase transition -- the exact failure mode that shipped the
     test_status 'G'/'E' mismatch bug earlier.
     """

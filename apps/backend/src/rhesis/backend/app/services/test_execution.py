@@ -1,13 +1,14 @@
 """
 In-place test execution service.
 
-Provides synchronous test execution without worker infrastructure or database persistence.
-Reuses existing executor logic but skips all database operations.
+One play answered in the request: the test's conversation and, if asked, its metrics judged
+on the trace, with no result stored. The same steps as a run's play (``jobs/execution/``).
 """
 
 import logging
+import time
 from typing import Any, Dict, Optional, Tuple
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import anyio
 from sqlalchemy.orm import Session
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
-from rhesis.backend.app.models.test import runs_as_conversation
+from rhesis.backend.app.crud.endpoint import get_endpoint
 from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.metric_scope import MetricScopes
@@ -32,10 +33,21 @@ from rhesis.backend.app.services.test_spec import (
     spec_from_payload,
 )
 from rhesis.backend.app.services.usage import dispatch_accrual
-from rhesis.backend.jobs.execution.executors.data import get_test
+from rhesis.backend.jobs.execution.constants import CONVERSATION_SUMMARY_KEY
+from rhesis.backend.jobs.execution.conversation import (
+    Conversation,
+    penelope_agent,
+    resolve_contract,
+    run_conversation,
+)
+from rhesis.backend.jobs.execution.evaluation import (
+    a_evaluate_test,
+    endpoint_sdk_version,
+    evaluator_for,
+    unscoreable,
+)
+from rhesis.backend.jobs.execution.executors.data import get_test, load_test_files
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
-from rhesis.backend.jobs.execution.executors.output_providers import LiveOutput
-from rhesis.backend.jobs.execution.executors.runners import TestRunner
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +90,9 @@ async def execute_test_in_place(
         Exception: If execution fails
 
     Note:
-        The prefetch below runs off the event loop, but the runners this hands
-        ``db`` to (``jobs/execution/executors/runners.py``) still query inside
-        their own awaits -- metric lookup, endpoint routing, metric evaluation.
-        Until those move off the loop too, ``POST /tests/execute`` stays in
+        The prefetch below runs off the event loop, but the steps after it still query
+        ``db`` inside their own awaits -- metric lookup, endpoint routing, metric
+        evaluation. Until those move off the loop too, ``POST /tests/execute`` stays in
         ``tests/backend/test_no_sync_db_on_loop.py``'s allowlist.
     """
     # The test lookup and model resolution are the only database work that
@@ -97,18 +108,20 @@ async def execute_test_in_place(
     )
     logger.info(f"[InPlaceExecution] Executing test {test.id}")
 
-    execution_time, test_output, metrics_results = await TestRunner().run(
-        db=db,
-        test=test,
-        endpoint_id=endpoint_id,
-        organization_id=organization_id,
-        user_id=user_id,
-        execution_model=execution_model,
-        evaluation_model=evaluation_model,
-        evaluate_metrics=evaluate_metrics,
-        # One attempt: the caller holds an HTTP request open, and retry waits would outlast it.
-        output_provider=LiveOutput(execution_model, evaluation_model, invoke_attempts=1),
+    endpoint = get_endpoint(db, UUID(str(endpoint_id)), organization_id, None)
+    if endpoint is None:
+        raise ValueError(f"Endpoint {endpoint_id} not found or not accessible")
+    started = time.monotonic()
+    conversation = await _converse(
+        db, test, endpoint, organization_id, user_id, execution_model, evaluation_model
     )
+    execution_time = (time.monotonic() - started) * 1000
+    test_output = conversation.output
+    metrics_results: Dict[str, Any] = {}
+    if evaluate_metrics and not unscoreable(str(test.id), test_output, conversation.scoreable):
+        metrics_results = await _judge(
+            db, test, endpoint, conversation, organization_id, user_id, evaluation_model
+        )
 
     test_metrics = None
     status = TestResultStatus.ERROR.value
@@ -125,6 +138,93 @@ async def execute_test_in_place(
         "test_metrics": test_metrics,
         "status": status,
     }
+
+
+async def _converse(
+    db: Session,
+    test: Any,
+    endpoint: Any,
+    organization_id: str,
+    user_id: str,
+    execution_model: Any,
+    evaluation_model: Any,
+) -> Conversation:
+    """The test's conversation with the endpoint, its spans written as they come."""
+    from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
+    from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+
+    target = BackendEndpointTarget(
+        endpoint=endpoint,
+        organization_id=organization_id,
+        user_id=user_id,
+        project_id=str(endpoint.project_id) if endpoint.project_id else None,
+        # One attempt: the caller holds an HTTP request open, and retry waits would outlast it.
+        invoke_max_attempts=1,
+        test_parameters=test.test_parameters,
+        raise_transient=False,
+    )
+
+    async def _resolve_contract():
+        return resolve_contract(db, test, user_id, evaluation_model)
+
+    conversation = await run_conversation(
+        test,
+        target,
+        load_test_files(db, test.id),
+        penelope_agent(execution_model) if test.simulate else None,
+        _resolve_contract,
+    )
+    for trace in target.deferred_traces:
+        persist_deferred_trace(db, trace)
+    return conversation
+
+
+async def _judge(
+    db: Session,
+    test: Any,
+    endpoint: Any,
+    conversation: Conversation,
+    organization_id: str,
+    user_id: str,
+    evaluation_model: Any,
+) -> Dict[str, Any]:
+    """The test's metrics judged on its trace; none when it has no metrics or judging fails."""
+    project_id = str(endpoint.project_id) if endpoint.project_id else None
+    output = conversation.output
+    if CONVERSATION_SUMMARY_KEY in output and project_id and output.get("trace_id"):
+        _signal_conversation_complete(output["trace_id"], project_id, organization_id)
+    metrics = MetricScopes(db, organization_id, user_id).configs(test)
+    if not metrics:
+        return {}
+    evaluator = evaluator_for(db, endpoint, organization_id, user_id, evaluation_model)
+    try:
+        return await a_evaluate_test(
+            evaluator,
+            metrics,
+            test,
+            output,
+            organization_id=organization_id,
+            project_id=project_id,
+            user_id=user_id,
+            in_run=False,
+            sdk_version=endpoint_sdk_version(endpoint),
+            resolved=conversation.contract,
+        )
+    except Exception as e:
+        logger.warning(f"Error evaluating metrics for test {test.id}: {e}")
+        return {}
+
+
+def _signal_conversation_complete(trace_id: str, project_id: str, organization_id: str) -> None:
+    """Judge the conversation's trace metrics now, without the production debounce."""
+    try:
+        from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
+            signal_conversation_complete,
+        )
+
+        signal_conversation_complete(trace_id, project_id, organization_id)
+    except Exception as e:
+        logger.warning(f"Failed to signal conversation complete for trace {trace_id}: {e}")
 
 
 def _log_resolved_models(user_id: str, evaluation_model: Any, execution_model: Any) -> None:
@@ -160,7 +260,7 @@ def _model_needs(
         scopes = MetricScopes(db, organization_id, user_id)
         applying = scopes.applying(test)
         backends = metric_backends(db, (s.subject for s in applying))
-    return model_needs(backends, runs_as_conversation(test), bool(test.simulate))
+    return model_needs(backends, bool(test.simulate))
 
 
 def _prepare_execution(

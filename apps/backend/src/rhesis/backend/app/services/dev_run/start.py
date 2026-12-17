@@ -44,7 +44,7 @@ from rhesis.backend.app.services.test_set import (
     execute_test_set_on_endpoint,
     filter_tests_by_tags,
 )
-from rhesis.backend.jobs.execution.batch.context import DEFAULT_BATCH_CONCURRENCY
+from rhesis.backend.jobs.execution.engine.context import DEFAULT_BATCH_CONCURRENCY
 from rhesis.environments import is_local_environment
 
 #: How many candidates an "which one?" error lists.

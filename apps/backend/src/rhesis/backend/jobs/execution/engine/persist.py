@@ -1,32 +1,33 @@
-"""
-Synchronous DB persistence for batch test results.
+"""Writing a play: its deferred traces, its test result and a progress tick, in one commit.
 
-Writes deferred traces, creates the test-result record, ticks the job's progress
-counter in the same transaction, and signals conversation completion for
-conversations. Runs on the result writer's shared session, or a session of its own.
+Then signals conversation completion for a conversation. Runs on the result writer's shared
+session, or a session of its own.
 """
 
 import logging
 from contextlib import nullcontext
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.constants import CONVERSATION_SUMMARY_KEY
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 from rhesis.backend.jobs.tracking import tick_progress
+
+if TYPE_CHECKING:
+    from rhesis.backend.jobs.execution.engine.play import Play
 
 logger = logging.getLogger(__name__)
 
 
 def persist_result(
     ctx: ExecutionContext,
-    test_id: str,
+    play: "Play",
     test: Test,
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    conversational: bool,
     db: Optional[Session] = None,
 ) -> None:
     """Write deferred traces, write test result, tick progress, commit.
@@ -34,10 +35,9 @@ def persist_result(
     On *db* when given (the run's result writer shares one session across tests),
     else on a session of its own.
 
-    The progress tick rides in the result's transaction on purpose: it used to
-    be a separate ``set_progress`` call per test, each on its own session, and
-    it is only true once the row is there. A failed persist means no tick,
-    and the batch's final ``on_progress(total, total)`` settles the count.
+    The progress tick rides in the result's transaction on purpose: it is only true once the
+    row is there. A failed persist means no tick, and the run's final
+    ``on_progress(total, total)`` settles the count.
     """
     from rhesis.backend.app.database import get_db_with_tenant_variables
 
@@ -49,27 +49,17 @@ def persist_result(
         )
     )
     with session as s:
-        _write(
-            s,
-            ctx,
-            test_id,
-            test,
-            output,
-            metrics_results,
-            deferred_traces,
-            conversational,
-        )
+        _write(s, ctx, play, test, output, metrics_results, deferred_traces)
 
 
 def _write(
     db: Session,
     ctx: ExecutionContext,
-    test_id: str,
+    play: "Play",
     test: Test,
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    conversational: bool,
 ) -> None:
     from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
@@ -82,18 +72,18 @@ def _write(
             db=db,
             test=test,
             test_run_id=str(ctx.test_run.id),
-            test_id=test_id,
+            test_id=play.test_id,
             organization_id=ctx.organization_id,
             user_id=ctx.user_id,
             metrics_results=metrics_results,
             processed_result=output,
-            repeat_index=ctx.repeat_index,
+            repeat_index=play.repeat_index,
         )
         tick_progress(db, ctx.celery_task_id)
 
         db.commit()
 
-        if conversational and deferred_traces:
+        if CONVERSATION_SUMMARY_KEY in output and deferred_traces:
             _signal_conversation_complete(ctx, deferred_traces)
     except Exception:
         db.rollback()
@@ -112,6 +102,6 @@ def _signal_conversation_complete(ctx: ExecutionContext, deferred_traces: list) 
             )
 
             signal_conversation_complete(trace_id, project_id, ctx.organization_id)
-            logger.info(f"[BATCH] Signaled conversation complete for trace {trace_id}")
+            logger.info(f"Signaled conversation complete for trace {trace_id}")
     except Exception as e:
-        logger.warning(f"[BATCH] Failed to signal conversation complete: {e}")
+        logger.warning(f"Failed to signal conversation complete: {e}")

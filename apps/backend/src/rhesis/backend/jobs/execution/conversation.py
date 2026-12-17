@@ -7,9 +7,8 @@ module at autodiscovery, and that import chain isn't fork-safe.
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, NamedTuple, Optional
 
-from rhesis.backend.app.models.test import runs_as_conversation
 from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
 from rhesis.backend.app.utils.response_extractor import (
     extract_response_with_fallback,
@@ -26,7 +25,6 @@ from rhesis.backend.jobs.execution.constants import (
 )
 
 if TYPE_CHECKING:
-    from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
     from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
 logger = logging.getLogger(__name__)
@@ -40,6 +38,62 @@ GIVEN_TURNS_NEED_HISTORY = (
 SCRIPT_ENDED = "script_ended"
 
 
+class ContractResolution(NamedTuple):
+    contract: Optional[Dict[str, Any]]
+    usable: bool
+    # Why the contract can't be used, worded for the user; empty when it can.
+    reason: str = ""
+
+
+def unusable_contract_error(reason: str) -> str:
+    """The error a test that can't be scored reports instead of running."""
+    return f"The test was not run because it could not be scored. {reason}".strip()
+
+
+def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> ContractResolution:
+    """The evaluation contract a simulated test runs with, interpreted on first use.
+
+    ``ensure_contract`` sets it on the test without committing: the scope around every caller
+    commits it, and a commit here could land ahead of that scope's other pending writes.
+    ``model`` is the run's evaluation model; without one the user's default is resolved.
+
+    ``usable`` is False only when an interpretation came back too unsure to score: the test
+    then reports Error, never a verdict nobody should trust. A test that doesn't simulate has
+    nothing to interpret and is ``(None, True)``.
+    """
+    from rhesis.backend.app.schemas.evaluation_contract import authored_fields
+    from rhesis.backend.app.services.test_interpretation import (
+        contract_usability,
+        ensure_contract,
+    )
+
+    if authored_fields(test) is None:
+        return ContractResolution(None, True)
+
+    evaluation_contract = ensure_contract(db, test, user_id=user_id, model=model)
+    usable, reason = contract_usability(evaluation_contract)
+    if not usable:
+        logger.warning("Test %s has no usable evaluation contract: %s", test.id, reason)
+        return ContractResolution(None, False, reason)
+    return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)
+
+
+def penelope_agent(model: Any) -> Any:
+    """Penelope on the run's execution model, or None without one (simulated tests then
+    report Error, see ``run_conversation``)."""
+    if not model:
+        return None
+    from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
+    from rhesis.backend.app.utils.user_model_utils import ensure_language_model
+    from rhesis.penelope import PenelopeAgent
+
+    # Penelope is a separate package and can't stamp usage provenance itself; a bare provider
+    # string would otherwise reach her own unstamped get_model.
+    agent = PenelopeAgent(model=ensure_language_model(model))
+    stamp_usage_provenance(agent.model, metered=True)
+    return agent
+
+
 @dataclass
 class Conversation:
     """What one test's run produced."""
@@ -48,14 +102,7 @@ class Conversation:
     # False when nothing the run produced can be judged: the result is an Error.
     scoreable: bool = True
     # The contract resolved for the simulation, which the test's prefetched copy may lack.
-    contract: Optional["ContractResolution"] = None
-
-
-def first_turn(test: Any) -> Tuple[str, str]:
-    """The input and expected response a one-turn test is judged with."""
-    turn = (test.turns or [{}])[0]
-    expected = (turn.get("expect") or {}).get("response") or ""
-    return decode_prompt(turn.get("input") or "", test.test_metadata), expected
+    contract: Optional[ContractResolution] = None
 
 
 def failed(error: str) -> Conversation:
@@ -94,7 +141,7 @@ async def run_conversation(
     target: "BackendEndpointTarget",
     files: List[Any],
     penelope_agent: Any,
-    resolve_contract: Callable[[], Awaitable["ContractResolution"]],
+    resolve_contract: Callable[[], Awaitable[ContractResolution]],
 ) -> Conversation:
     """Run a test against its endpoint: each written turn in order, then the simulation.
 
@@ -102,9 +149,6 @@ async def run_conversation(
     as its output. Anything else is a conversation summary, on one trace and one session.
     """
     from rhesis.backend.app.services.test_spec import SpecError, spec_of
-    from rhesis.backend.jobs.execution.executors.output_providers import (
-        unusable_contract_error,
-    )
 
     try:
         spec = spec_of(test)
@@ -145,7 +189,7 @@ async def run_conversation(
         exchanges.append(_exchange(number, message, result, target.conversation_id, turn_files))
 
     if spec.simulation is None:
-        if not runs_as_conversation(test):
+        if len(spec.turns) == 1 and not spec.has_given_turns:
             return Conversation(output=result)
         return Conversation(output=_scripted_output(exchanges, target))
 

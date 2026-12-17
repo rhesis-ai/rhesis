@@ -1,5 +1,4 @@
-"""
-Batch execution context: shared data pre-fetched before async execution.
+"""What every play of a run shares, pre-fetched before the async loop starts.
 
 This module owns the ExecutionContext dataclass and the prefetch function
 that populates it from a live DB session.  After prefetch, all SQLAlchemy
@@ -20,11 +19,13 @@ from rhesis.backend.app.config.settings import (
     get_job_limit_settings,
 )
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.test import Test, runs_as_conversation
+from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
+from rhesis.backend.app.services.run_config import run_config_of
 from rhesis.backend.app.services.run_models import metric_backends, resolve_run_models
+from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 from rhesis.sdk.metrics import MetricConfig
 
@@ -52,6 +53,16 @@ _EXECUTION_OPTION_BOUNDS = (
     ("invoke_retry_max_wait", DEFAULT_INVOKE_RETRY_MAX_WAIT, float, 0, "max_invoke_retry_wait"),
     ("recovery_rounds", DEFAULT_RECOVERY_ROUNDS, int, 0, "max_recovery_rounds"),
 )
+
+
+def execution_mode(test_run: TestRun) -> ExecutionMode:
+    """The run's execution mode; Parallel when it names none or an unknown one."""
+    mode = run_config_of(test_run).get("execution_mode", ExecutionMode.PARALLEL)
+    try:
+        return ExecutionMode(mode)
+    except ValueError:
+        logger.warning(f"Invalid execution_mode {mode!r} on test run {test_run.id}, using Parallel")
+        return ExecutionMode.PARALLEL
 
 
 # Where a run's per_test_timeout came from; the timeout message explains each differently.
@@ -197,7 +208,7 @@ def timeout_warnings(ctx: "ExecutionContext", test_count: int) -> List[str]:
 
 @dataclass
 class ExecutionContext:
-    """Pre-fetched shared data for all tests in a batch."""
+    """Pre-fetched shared data for every play of a run."""
 
     test_run: TestRun
     test_set: TestSet
@@ -221,12 +232,11 @@ class ExecutionContext:
     input_files: Dict[str, List] = field(default_factory=dict)
     # Tests with attached input files; None (unknown) means look up every test.
     tests_with_files: Optional[Set[str]] = None
-    # Set while run_batch runs (batch/writer.py); saves each test on one shared session.
+    # Set while the loop runs (engine/writer.py); saves each play on one shared session.
     result_writer: Optional[Any] = None
-    # Tests of the current repeat that already have a result; set per repeat.
-    existing_result_ids: Set[str] = field(default_factory=set)
-    existing_by_repeat: Dict[int, Set[str]] = field(default_factory=dict)
-    repeat_index: int = 0
+    # (test_id, repeat_index) of the plays that already have a result: a retried job skips them.
+    existing: Set[Tuple[str, int]] = field(default_factory=set)
+    # Plays at once; 1 in sequential mode.
     batch_concurrency: int = DEFAULT_BATCH_CONCURRENCY
     per_test_timeout: int = DEFAULT_PER_TEST_TIMEOUT
     per_test_timeout_source: str = PER_TEST_TIMEOUT_DEFAULT
@@ -240,14 +250,13 @@ class ExecutionContext:
     invoke_retry_max_wait: float = DEFAULT_INVOKE_RETRY_MAX_WAIT
     # Celery task ID for cooperative cancellation checks inside the async loop.
     celery_task_id: Optional[str] = None
-    # How many recovery passes to run after the main batch (0 = no retries).
+    # How many recovery passes to run after the main pass (0 = no retries).
     recovery_rounds: int = DEFAULT_RECOVERY_ROUNDS
-    # Snapshot of test_data taken before the main pass, used to persist error
-    # records after the batch for tests that failed without a DB row.
-    test_data_snapshot: Dict[str, Any] = field(default_factory=dict)
     # time.monotonic() value after which the run stops starting or continuing tests.
     deadline: Optional[float] = None
     deadline_exceeded: bool = False
+    # Set when the run was revoked mid-flight.
+    cancelled: bool = False
 
     def get_metric_configs_for_test(self, test_id: str) -> List[MetricConfig]:
         return self.per_test_metric_configs.get(test_id, [])
@@ -350,12 +359,27 @@ def _prefetch_tests(
     return test_data, entity_ids_with_files(session, "Test", [t.id for t in loaded.values()])
 
 
+def _existing_plays(session: Session, test_run: TestRun) -> Set[Tuple[str, int]]:
+    """The plays a retried job already finished, as (test_id, repeat_index)."""
+    from rhesis.backend.app.models.test_result import TestResult
+
+    try:
+        rows = session.query(TestResult.test_id, TestResult.repeat_index).filter(
+            TestResult.test_run_id == test_run.id,
+            TestResult.deleted_at.is_(None),
+        )
+        return {(str(row.test_id), row.repeat_index) for row in rows}
+    except Exception as e:
+        logger.warning(f"Failed to check existing results: {e}")
+        return set()
+
+
 def prefetch_execution_context(
     session: Session,
     test_run: TestRun,
     tests: List[Test],
 ) -> ExecutionContext:
-    """Pre-fetch all shared data in a single session before async execution."""
+    """Pre-fetch all shared data in a single session before the async loop."""
     from rhesis.backend.app.crud import endpoint as endpoint_crud
     from rhesis.backend.app.database import bind_scope_to_session
     from rhesis.backend.app.services.test_set import get_test_set
@@ -425,7 +449,6 @@ def prefetch_execution_context(
         session,
         test_run,
         live_backends=metric_backends(session, judging.values()),
-        live_conversational=any(runs_as_conversation(td["test"]) for td in test_data.values()),
         live_simulates=any(td["test"].simulate for td in test_data.values()),
     )
     evaluation_text_model = _resolve_text_model(session, user_id, run_models.evaluation)
@@ -436,42 +459,22 @@ def prefetch_execution_context(
     # judge instead of the model the user picked.
     metric_models = _resolve_metric_judge_models(session, organization_id, per_test_metric_configs)
 
-    # Batch check existing results
-    existing_by_repeat: Dict[int, Set[str]] = {}
-    try:
-        from rhesis.backend.app.models.test_result import TestResult
+    existing = _existing_plays(session, test_run)
 
-        existing = (
-            session.query(TestResult.test_id, TestResult.repeat_index)
-            .filter(
-                TestResult.test_run_id == test_run.id,
-                TestResult.deleted_at.is_(None),
-            )
-            .all()
-        )
-        for row in existing:
-            existing_by_repeat.setdefault(row.repeat_index, set()).add(str(row.test_id))
-    except Exception as e:
-        logger.warning(f"Failed to batch-check existing results: {e}")
-
-    # Build connector metric sender
-    connector_metric_sender = None
+    sender = None
     try:
-        from rhesis.backend.jobs.execution.executors.runners import (
-            _build_connector_metric_sender,
-        )
+        from rhesis.backend.jobs.execution.evaluation import connector_metric_sender
 
         project_id = str(endpoint.project_id) if endpoint.project_id else None
-        environment = endpoint.environment
-        connector_metric_sender = _build_connector_metric_sender(
-            project_id, environment, organization_id
-        )
+        sender = connector_metric_sender(project_id, endpoint.environment, organization_id)
     except Exception as e:
         logger.warning(f"Failed to build connector metric sender: {e}")
 
     execution_options = resolve_execution_options(
         attrs, str(test_run.id), effective_endpoint_timeout(endpoint)
     )
+    if execution_mode(test_run) is ExecutionMode.SEQUENTIAL:
+        execution_options["batch_concurrency"] = 1
 
     unreported = unreported_targets(endpoint)
 
@@ -499,9 +502,8 @@ def prefetch_execution_context(
         metric_models=metric_models,
         test_data=test_data,
         tests_with_files=tests_with_files,
-        existing_result_ids=existing_by_repeat.get(0, set()),
-        existing_by_repeat=existing_by_repeat,
-        connector_metric_sender=connector_metric_sender,
+        existing=existing,
+        connector_metric_sender=sender,
         unreported_targets=unreported,
         **execution_options,
     )

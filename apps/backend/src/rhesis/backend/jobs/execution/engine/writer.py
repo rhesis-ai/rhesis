@@ -1,8 +1,8 @@
-"""One writer per batch: finished tests are saved one after another on one session.
+"""One writer per run: finished plays are saved one after another on one session.
 
-Each test used to save on a session of its own, in a thread of its own, so a run held
-as many connections as it had tests finishing at once, most of them waiting on the GIL
-with a transaction open. The writer holds one connection while it has tests to save.
+Saving each play on a session of its own, in a thread of its own, held as many connections
+as plays finishing at once, most of them waiting on the GIL with a transaction open. The
+writer holds one connection while it has plays to save.
 """
 
 import asyncio
@@ -10,7 +10,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, List, Optional, Tuple
 
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class ResultWriter:
         """Save one test; returns once it is committed, raises what saving it raised.
 
         Not cut short by a cancel (revoke or run deadline): the error sweep in
-        batch/__init__ would otherwise write a second row for a test being saved.
+        engine/__init__ would otherwise write a second row for a play being saved.
         """
         done: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
         await self._queue.put((args, done))
@@ -68,7 +68,7 @@ class ResultWriter:
     def _save_group(self, loop: asyncio.AbstractEventLoop, group: List[_Item]) -> None:
         """Save each test on one session; release each one as soon as its own row commits."""
         from rhesis.backend.app.database import get_db_with_tenant_variables
-        from rhesis.backend.jobs.execution.batch import persist
+        from rhesis.backend.jobs.execution.engine import persist
 
         ctx = self._ctx
         settled = 0
@@ -86,7 +86,7 @@ class ResultWriter:
                     loop.call_soon_threadsafe(_settle, done, error)
                     settled += 1
         except Exception as e:
-            logger.error(f"[BATCH] Result writer session failed: {e}", exc_info=True)
+            logger.error(f"Result writer session failed: {e}", exc_info=True)
             for _, done in group[settled:]:
                 loop.call_soon_threadsafe(_settle, done, e)
 

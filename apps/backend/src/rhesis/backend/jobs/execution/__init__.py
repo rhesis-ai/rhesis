@@ -8,7 +8,6 @@ from rhesis.backend.jobs.execution.run import (
     create_test_run,
     update_test_run_status,
 )
-from rhesis.backend.jobs.execution.test_execution import execute_test
 
 __all__ = [
     "create_test_run",
@@ -18,5 +17,4 @@ __all__ = [
     "collect_results",
     "a_evaluate_test",
     "evaluate_trace",
-    "execute_test",
 ]

@@ -1,7 +1,7 @@
 """Data retrieval utilities for test execution."""
 
 import logging
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import Any, List, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -10,9 +10,6 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.utils.query_utils import include
 
 logger = logging.getLogger(__name__)
-
-if TYPE_CHECKING:
-    from rhesis.backend.app.models.test_run import TestRun
 
 
 def get_test(db: Session, test_id: str, organization_id: Optional[str] = None) -> Test:
@@ -79,20 +76,3 @@ def load_test_files(db: Session, test_id: Any) -> List[Any]:
             exc_info=True,
         )
         return []
-
-
-def get_live_metric_backends(
-    db: Session,
-    tests: List[Test],
-    test_run: Optional["TestRun"],
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-) -> List[str]:
-    """Backends of the metrics that judge *tests* right now."""
-    from rhesis.backend.app.services.metric_scope import MetricScopes
-    from rhesis.backend.app.services.run_models import metric_backends
-
-    scopes = MetricScopes(
-        db, organization_id, user_id, getattr(test_run, "test_set", None), test_run
-    )
-    return metric_backends(db, (s.subject for test in tests for s in scopes.for_test(test)))
