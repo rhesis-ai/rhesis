@@ -157,6 +157,29 @@ def _state(connected: bool, functions: List[Dict[str, Any]]) -> CheckState:
     return CheckState.PARTLY_CONNECTED
 
 
+def check_without_project(db: Session, user: User, environment: str) -> Dict[str, Any]:
+    """Before the first `rhesis serve` the repository has no project yet; models can still be
+    checked."""
+    readiness = instance_readiness(db, user)
+    problem = _problem(
+        CheckProblem.NO_CONNECTION,
+        "This repository has no Rhesis project yet, so no agent is connected.",
+        "Start the agent with `rhesis serve <module:function>` in this checkout; it makes the "
+        "project. Then run `rhesis check` again.",
+    )
+    return {
+        "state": CheckState.NOT_CONNECTED.value,
+        "instance": {"kind": readiness["kind"], "model_ready": readiness["model_ready"]},
+        "project": None,
+        "environment": environment,
+        "functions": [],
+        "probes": [],
+        "traces": {"arriving": False, "last_seen_s": None, "source": None},
+        "code": None,
+        "problems": [problem, *readiness.get("problems", [])],
+    }
+
+
 def check_agent(
     db: Session,
     user: User,
