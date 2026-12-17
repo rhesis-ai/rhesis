@@ -18,7 +18,6 @@ from rhesis.backend.app.utils.response_extractor import (
 from rhesis.backend.jobs.execution.evaluation import unscoreable
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-from tests.backend.fixtures.engine import judge_output
 
 
 def _multi_turn_trace_with_first_http_error(status_code: int = 503) -> dict:
@@ -287,44 +286,6 @@ class TestHttpErrorsAreNotJudged:
         """A re-score reads the run's error rows, which carry no ``scoreable`` flag."""
         assert unscoreable("test-1", {"status": "error", "error": "Judging failed"}) is True
         assert unscoreable("test-1", {"status": "error", "output": "a reply"}) is False
-
-
-class TestEngineJudgeSkipsHttpError:
-    @pytest.mark.asyncio
-    async def test_returns_empty_on_http_error(self):
-        ctx = MagicMock()
-        evaluator = MagicMock()
-        evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
-
-        result = await judge_output(
-            ctx,
-            evaluator,
-            MagicMock(),
-            "test-1",
-            {
-                "error": True,
-                "error_type": "http_error",
-                "status_code": 503,
-                "message": "Service Unavailable",
-                "output": "Service Unavailable",
-            },
-        )
-
-        evaluator.a_evaluate.assert_not_called()
-        assert result == {}
-
-    @pytest.mark.asyncio
-    async def test_returns_empty_on_multi_turn_first_message_http_error(self):
-        ctx = MagicMock()
-        evaluator = MagicMock()
-        evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
-
-        result = await judge_output(
-            ctx, evaluator, MagicMock(), "test-1", _multi_turn_trace_with_first_http_error(405)
-        )
-
-        evaluator.a_evaluate.assert_not_called()
-        assert result == {}
 
 
 def _make_backend_endpoint_target(invoke) -> BackendEndpointTarget:

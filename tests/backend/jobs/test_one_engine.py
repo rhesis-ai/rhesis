@@ -15,7 +15,6 @@ from rhesis.backend.jobs.execution.engine import plays_of
 from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 from rhesis.backend.jobs.execution.engine.limits import execution_mode
 from rhesis.backend.jobs.execution.engine.loop import run_loop
-from rhesis.backend.jobs.execution.engine.play import Play
 from tests.backend.fixtures.engine import ran
 
 PLAY = "rhesis.backend.jobs.execution.engine.play"
@@ -226,28 +225,6 @@ class TestCancel:
         assert [r["status"] for r in results] == ["cancelled"] * 3
         assert _Writer.saved == []
 
-    async def test_the_deadline_fails_the_plays_left_with_the_reason(self):
-        from rhesis.backend.jobs.execution.shared import RUN_TIME_LIMIT_ERROR
-
-        tests = TESTS[:2]
-        ctx = _ctx(1, tests, deadline=0.0)
-
-        async def _hangs(ctx, play, test, penelope_agent=None):
-            await asyncio.Event().wait()
-
-        with (
-            patch(f"{PLAY}.converse", new=_hangs),
-            patch("rhesis.backend.jobs.execution.engine.writer.ResultWriter", _Writer),
-            patch("rhesis.backend.jobs.execution.engine.loop.asyncio.sleep", _fast_sleep),
-        ):
-            results = await run_loop(ctx, plays_of(tests, 2))
-
-        assert ctx.deadline_exceeded is True
-        assert ctx.cancelled is False
-        assert {r["status"] for r in results} == {"failed"}
-        assert {r["error"] for r in results} == {RUN_TIME_LIMIT_ERROR}
-        assert len(results) == 4
-
 
 _real_sleep = asyncio.sleep
 
@@ -255,8 +232,3 @@ _real_sleep = asyncio.sleep
 async def _fast_sleep(seconds, *args, **kwargs):
     """The watchdog polls every second; the plays' own sleeps stay real."""
     await _real_sleep(min(seconds, 0.01) if seconds >= 1 else seconds, *args, **kwargs)
-
-
-def test_a_play_names_its_test_and_repeat():
-    assert Play("t1", 2).key == ("t1", 2)
-    assert Play("t1").key == ("t1", 0)

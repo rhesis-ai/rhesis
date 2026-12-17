@@ -20,7 +20,6 @@ from rhesis.backend.jobs.execution.constants import (
 from rhesis.backend.jobs.execution.conversation import (
     ContractResolution,
     Conversation,
-    resolve_contract,
     signal_conversation_done,
 )
 from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
@@ -203,53 +202,6 @@ class TestConverse:
 
         mock_ensure.assert_called_once_with("vertex_ai/gemini-2.5-flash")
         agent_class.assert_called_once_with(model=stamped_model)
-
-
-class TestResolveContract:
-    """resolve_contract: shared by an in-place run and the engine."""
-
-    def test_usable_contract_is_returned_as_a_plain_dict(self):
-        mock_contract = MagicMock()
-        mock_contract.model_dump.return_value = {"prohibited_criteria": ["X"]}
-
-        with (
-            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=mock_contract),
-            patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
-        ):
-            contract, usable, _ = resolve_contract(MagicMock(), _simulated(), "user-1")
-
-        assert usable is True
-        assert contract == {"prohibited_criteria": ["X"]}
-
-    def test_unusable_contract_returns_none_and_false(self):
-        with (
-            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()),
-            patch(
-                f"{_INTERPRETATION_SERVICE}.contract_usability",
-                return_value=(False, "too ambiguous"),
-            ),
-        ):
-            contract, usable, reason = resolve_contract(MagicMock(), _simulated(), "user-1")
-
-        assert (contract, usable, reason) == (None, False, "too ambiguous")
-
-    def test_the_run_model_interprets(self):
-        model = MagicMock()
-        with (
-            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()) as ensure,
-            patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
-        ):
-            resolve_contract(MagicMock(), _simulated(), "user-1", model)
-
-        assert ensure.call_args.kwargs["model"] is model
-
-    def test_a_test_that_does_not_simulate_has_nothing_to_interpret(self):
-        """It scores without a contract rather than reporting Error."""
-        with patch(f"{_INTERPRETATION_SERVICE}.ensure_contract") as ensure:
-            contract, usable, _ = resolve_contract(MagicMock(), _one_turn(), "user-1")
-
-        assert (contract, usable) == (None, True)
-        ensure.assert_not_called()
 
 
 @contextmanager

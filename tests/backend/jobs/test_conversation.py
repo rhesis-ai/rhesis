@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -19,6 +19,7 @@ from rhesis.backend.jobs.execution.conversation import (
     GIVEN_TURNS_NEED_HISTORY,
     SCRIPT_ENDED,
     ContractResolution,
+    resolve_contract,
     run_conversation,
 )
 from rhesis.penelope import HistoryTurn
@@ -343,3 +344,55 @@ class TestSimulation:
 
         assert [f.id for f in target.sent[0][1]] == [str(on_turn)]
         assert [f.id for f in agent.a_execute_test.await_args.kwargs["files"]] == [str(loose)]
+
+
+_INTERPRETATION_SERVICE = "rhesis.backend.app.services.test_interpretation"
+_ONE_TURN = TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))])
+_SIMULATED = TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal="Greet the user"))
+
+
+class TestResolveContract:
+    """resolve_contract: shared by an in-place run, the engine and a re-score."""
+
+    def test_usable_contract_is_returned_as_a_plain_dict(self):
+        mock_contract = MagicMock()
+        mock_contract.model_dump.return_value = {"prohibited_criteria": ["X"]}
+
+        with (
+            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=mock_contract),
+            patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
+        ):
+            contract, usable, _ = resolve_contract(MagicMock(), _test(_SIMULATED), "user-1")
+
+        assert usable is True
+        assert contract == {"prohibited_criteria": ["X"]}
+
+    def test_unusable_contract_returns_none_and_false(self):
+        with (
+            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()),
+            patch(
+                f"{_INTERPRETATION_SERVICE}.contract_usability",
+                return_value=(False, "too ambiguous"),
+            ),
+        ):
+            contract, usable, reason = resolve_contract(MagicMock(), _test(_SIMULATED), "user-1")
+
+        assert (contract, usable, reason) == (None, False, "too ambiguous")
+
+    def test_the_run_model_interprets(self):
+        model = MagicMock()
+        with (
+            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()) as ensure,
+            patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
+        ):
+            resolve_contract(MagicMock(), _test(_SIMULATED), "user-1", model)
+
+        assert ensure.call_args.kwargs["model"] is model
+
+    def test_a_test_that_does_not_simulate_has_nothing_to_interpret(self):
+        """It scores without a contract rather than reporting Error."""
+        with patch(f"{_INTERPRETATION_SERVICE}.ensure_contract") as ensure:
+            contract, usable, _ = resolve_contract(MagicMock(), _test(_ONE_TURN), "user-1")
+
+        assert (contract, usable) == (None, True)
+        ensure.assert_not_called()
