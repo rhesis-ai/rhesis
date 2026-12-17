@@ -187,7 +187,7 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
 function testMeta(test: TestResultDetail): string {
   const spec = specOfResult(test);
   const parts = [FACET_LABELS[resultFacet(test)]];
-  const used = test.test_output?.turns_used;
+  const used = sentTurnCount(test.test_output);
   const max = spec.simulation?.max_turns;
   if (used) {
     parts.push(
@@ -244,7 +244,6 @@ export default function EvaluationTab({
       testResult
         ? buildResultChecks({
             metrics: testResult.test_metrics?.metrics,
-            goalEvaluation: testResult.test_output?.goal_evaluation,
             requirementName: testResult.test?.requirement?.name,
             ownMetricNames: ownMetricNamesOf(testResult),
           })
@@ -256,10 +255,7 @@ export default function EvaluationTab({
   const turnCount = useMemo(
     () =>
       testResult
-        ? sentTurnCount(
-            testResult.test_output?.conversation_summary ?? [],
-            specOfResult(testResult)
-          ) || undefined
+        ? sentTurnCount(testResult.test_output) || undefined
         : undefined,
     [testResult]
   );

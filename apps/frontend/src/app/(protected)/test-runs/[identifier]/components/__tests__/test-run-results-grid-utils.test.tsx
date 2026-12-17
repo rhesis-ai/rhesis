@@ -58,4 +58,20 @@ describe('getTestResultDisplayStatus', () => {
     expect(status.notApplicable).toBeUndefined();
     expect(status.passed).toBe(true);
   });
+
+  it('says why a result with nothing judged is an Error', () => {
+    const status = getTestResultDisplayStatus({
+      ...result({}),
+      execution: 'error',
+      verdict: null,
+      test_output: {
+        turns: [],
+        stop_reason: 'error',
+        error: { kind: 'not_run', message: 'The goal is unclear.' },
+      },
+    } as TestResultDetail);
+
+    expect(status.hasExecutionError).toBe(true);
+    expect(status.errorReason).toBe('The goal is unclear.');
+  });
 });

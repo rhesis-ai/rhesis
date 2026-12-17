@@ -19,17 +19,17 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import RateReviewIcon from '@mui/icons-material/RateReview';
-import type {
-  MetricResult,
-  TestResultDetail,
+import {
+  ERROR_KIND,
+  type MetricResult,
+  type TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
 import CarriedReviewIndicator from '@/components/annotations/CarriedReviewIndicator';
 import { STATUS_LABEL } from '@/constants/outcomes';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
-import { getConversationStopReason } from '@/utils/conversation-stopped-early';
+import { endpointFailureOf } from '@/utils/endpoint-failure';
 import {
   getEffectiveTestResultStatus,
   hasConflictingAnnotation,
@@ -59,8 +59,7 @@ import {
   resultExpectedResponse,
   resultGoal,
 } from '@/utils/result-summary';
-import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { sentTurnCount } from '@/utils/conversation-from-spans';
+import { isSingleReply, sentTurnCount } from '@/utils/conversation-from-spans';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -141,13 +140,7 @@ function MetricActions({
 }
 
 /** The judge's overall reasoning, which mostly restates the criteria, so it starts closed. */
-function Reasoning({
-  reason,
-  evidence,
-}: {
-  reason: string;
-  evidence: string[];
-}) {
+function Reasoning({ reason }: { reason: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Box sx={{ px: 2.25, py: 1, borderTop: 1, borderColor: 'divider' }}>
@@ -180,17 +173,6 @@ function Reasoning({
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {reason}
         </Typography>
-        {evidence.map((item, index) => (
-          <Typography
-            // eslint-disable-next-line react/no-array-index-key -- display-only, never reorders
-            key={index}
-            variant="body2"
-            color="text.secondary"
-            sx={{ mt: 0.5 }}
-          >
-            {`• ${item}`}
-          </Typography>
-        ))}
       </Collapse>
     </Box>
   );
@@ -248,9 +230,13 @@ function JudgedAgainst({
   test: TestResultDetail;
   expectedResponse?: string;
 }) {
-  const contextItems =
-    test.test_output?.context?.filter(item => item.trim()) ?? [];
-  const metadata = test.test_output?.metadata;
+  const turn = isSingleReply(test.test_output)
+    ? test.test_output?.turns[0]
+    : undefined;
+  const contextItems = (turn?.context ?? [])
+    .map(item => (typeof item === 'string' ? item : JSON.stringify(item)))
+    .filter(item => item.trim());
+  const metadata = turn?.metadata;
   const hasMetadata = !!metadata && Object.keys(metadata).length > 0;
   if (!expectedResponse && contextItems.length === 0 && !hasMetadata) {
     return null;
@@ -342,12 +328,7 @@ function CheckGroupCard({
       }
       footer={
         showReasoning &&
-        groupMetric && (
-          <Reasoning
-            reason={groupMetric.reason}
-            evidence={test.test_output?.goal_evaluation?.evidence ?? []}
-          />
-        )
+        groupMetric && <Reasoning reason={groupMetric.reason} />
       }
     />
   );
@@ -378,7 +359,6 @@ export default function TestDetailEvaluationTab({
       withCitationTrace(
         buildResultChecks({
           metrics: test.test_metrics?.metrics,
-          goalEvaluation: test.test_output?.goal_evaluation,
           requirementName: test.test?.requirement?.name,
           metricsSource,
           ownMetricNames: ownMetricNamesOf(test),
@@ -390,11 +370,7 @@ export default function TestDetailEvaluationTab({
 
   // The sent turns shown in the conversation view, so "All turns" means those.
   const turnCount = useMemo(
-    () =>
-      sentTurnCount(
-        test.test_output?.conversation_summary ?? [],
-        specOfResult(test)
-      ) || undefined,
+    () => sentTurnCount(test.test_output) || undefined,
     [test]
   );
 
@@ -414,13 +390,11 @@ export default function TestDetailEvaluationTab({
   }, [test.annotation_summary]);
 
   const status = getEffectiveTestResultStatus(test);
-  const endpointFailure = getEndpointFailure(test.test_output);
-  const stopReason = getConversationStopReason(test.test_output);
+  const runError = test.test_output?.error;
+  const endpointFailure = endpointFailureOf(test.test_output);
 
   // Penelope stopped before the conversation finished, so the backend left it unscored.
-  // Its last in-run judgement still sits in goal_evaluation; showing those checks would
-  // put a partial verdict under an Error status.
-  if (stopReason && status === 'Error') {
+  if (runError?.kind === ERROR_KIND.SIMULATION && status === 'Error') {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="warning" icon={<ErrorOutlineIcon />}>
@@ -432,7 +406,7 @@ export default function TestDetailEvaluationTab({
             recorded. See the Conversation tab for the turns that did run.
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {stopReason}
+            {runError.message}
           </Typography>
         </Alert>
       </Box>
@@ -455,6 +429,18 @@ export default function TestDetailEvaluationTab({
             them against. See the Conversation tab for what the endpoint
             returned.
           </Typography>
+        </Alert>
+      </Box>
+    );
+  }
+
+  // Not run, or the run or its judging failed: say why instead of an empty score.
+  if (runError && status === 'Error' && groups.length === 0) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
+          <AlertTitle>Not scored</AlertTitle>
+          <Typography variant="body2">{runError.message}</Typography>
         </Alert>
       </Box>
     );

@@ -1,5 +1,6 @@
 import shapes from '../../../../../tests/fixtures/test_shapes.json';
 import schema from '../../../../../tests/fixtures/test_spec.schema.json';
+import outputSchema from '../../../../../tests/fixtures/test_output.schema.json';
 import type {
   Expect,
   Simulation,
@@ -7,6 +8,16 @@ import type {
   TestSpec,
   Turn,
 } from '@/utils/api-client/interfaces/test-spec';
+import {
+  ERROR_KIND,
+  STOP_REASON,
+  type EndpointFailure,
+  type OutputTurn,
+  type RunError,
+  type SentFile,
+  type SimulationSummary,
+  type TestOutput,
+} from '@/utils/api-client/interfaces/test-results';
 import {
   cleanSpec,
   facetOf,
@@ -70,20 +81,93 @@ const KEYS = {
   } satisfies Record<keyof TestMetric, 1>,
 };
 
+// The same for a result's stored output, against `test_output.schema.json`.
+const OUTPUT_KEYS = {
+  TestOutput: {
+    turns: 1,
+    stop_reason: 1,
+    error: 1,
+    trace_id: 1,
+    trace_project_id: 1,
+    conversation_id: 1,
+    simulation: 1,
+    version_info: 1,
+  } satisfies Record<keyof TestOutput, 1>,
+  OutputTurn: {
+    index: 1,
+    source: 1,
+    input: 1,
+    reply: 1,
+    files: 1,
+    span_id: 1,
+    context: 1,
+    metadata: 1,
+    tool_calls: 1,
+    fields: 1,
+    reasoning: 1,
+    error: 1,
+  } satisfies Record<keyof OutputTurn, 1>,
+  RunError: {
+    kind: 1,
+    message: 1,
+    turn_index: 1,
+    failure: 1,
+  } satisfies Record<keyof RunError, 1>,
+  EndpointFailure: {
+    message: 1,
+    error_type: 1,
+    status_code: 1,
+    reason: 1,
+    response_content: 1,
+    details: 1,
+  } satisfies Record<keyof EndpointFailure, 1>,
+  SentFile: { id: 1, filename: 1, content_type: 1 } satisfies Record<
+    keyof SentFile,
+    1
+  >,
+  SimulationSummary: { findings: 1, model: 1 } satisfies Record<
+    keyof SimulationSummary,
+    1
+  >,
+};
+
 type SchemaDef = { properties: Record<string, unknown> };
-const DEFS = (schema as unknown as { $defs: Record<string, SchemaDef> }).$defs;
+type EnumDef = { enum: string[] };
+type Schema = SchemaDef & { $defs: Record<string, SchemaDef & EnumDef> };
+const SPEC_SCHEMA = schema as unknown as Schema;
+const OUTPUT_SCHEMA = outputSchema as unknown as Schema;
+
+function propertiesOf(source: Schema, root: string, name: string) {
+  return name === root ? source.properties : source.$defs[name].properties;
+}
 
 describe('test spec types', () => {
   it.each(Object.entries(KEYS))(
     '%s has the SDK schema fields',
     (name, keys) => {
-      const properties =
-        name === 'TestSpec'
-          ? (schema as unknown as SchemaDef).properties
-          : DEFS[name].properties;
+      const properties = propertiesOf(SPEC_SCHEMA, 'TestSpec', name);
       expect(Object.keys(keys).sort()).toEqual(Object.keys(properties).sort());
     }
   );
+});
+
+describe('test output types', () => {
+  it.each(Object.entries(OUTPUT_KEYS))(
+    '%s has the SDK schema fields',
+    (name, keys) => {
+      const properties = propertiesOf(OUTPUT_SCHEMA, 'TestOutput', name);
+      expect(Object.keys(keys).sort()).toEqual(Object.keys(properties).sort());
+    }
+  );
+
+  it.each([
+    ['StopReason', STOP_REASON],
+    ['ErrorKind', ERROR_KIND],
+  ])('%s has the SDK enum values', (name, values) => {
+    expect(Object.values(values).sort()).toEqual(
+      [...OUTPUT_SCHEMA.$defs[name].enum].sort()
+    );
+  });
 });
 
 describe('specProblems', () => {

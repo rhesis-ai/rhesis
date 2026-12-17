@@ -19,9 +19,8 @@ export class TestResultsClient extends BaseApiClient {
   async getTestResults(
     params: Partial<PaginationParams> & {
       filter?: string;
-      /** Drop test_output.conversation_summary (the full multi-turn transcript)
-       * from each result -- for a caller rendering a results grid rather than
-       * a conversation view. */
+      /** Keep only each turn's text, files and error in test_output, for a
+       * caller rendering a results grid rather than a conversation view. */
       stripConversation?: boolean;
     } = {}
   ): Promise<PaginatedResponse<TestResultDetail>> {

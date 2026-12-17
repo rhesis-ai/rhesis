@@ -57,11 +57,18 @@ describe('TestResultHeader', () => {
       execution: 'error',
       verdict: null,
       test_output: {
-        output: 'HTTP 400 error from endpoint: Bad Request',
-        error: 'HTTP 400 error from endpoint',
-        error_type: 'http_error',
-        status_code: 400,
-        reason: 'Bad Request',
+        turns: [],
+        stop_reason: 'error',
+        error: {
+          kind: 'endpoint',
+          message: 'Endpoint returned HTTP 400: Bad Request',
+          failure: {
+            message: 'HTTP 400 error from endpoint',
+            error_type: 'http_error',
+            status_code: 400,
+            reason: 'Bad Request',
+          },
+        },
       },
     } as unknown as TestResultDetail;
 
@@ -69,5 +76,21 @@ describe('TestResultHeader', () => {
     expect(
       screen.getByText('Target endpoint returned HTTP 400 (Bad Request)')
     ).toBeInTheDocument();
+  });
+
+  it('shows nothing for an Error the endpoint did not cause', () => {
+    const notRun = {
+      ...scored,
+      execution: 'error',
+      verdict: null,
+      test_output: {
+        turns: [],
+        stop_reason: 'error',
+        error: { kind: 'not_run', message: 'The goal is unclear.' },
+      },
+    } as unknown as TestResultDetail;
+
+    const { container } = renderHeader(notRun);
+    expect(container).toBeEmptyDOMElement();
   });
 });

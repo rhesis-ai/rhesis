@@ -63,11 +63,13 @@ export function useTestResultAnnotationTargets(
     [test]
   );
 
-  const turns = useMemo(() => {
-    const summary = conversationTest?.test_output?.conversation_summary;
-    if (!Array.isArray(summary)) return [];
-    return turnOptions(summary.map((turn: { turn: number }) => turn.turn));
-  }, [conversationTest]);
+  const turns = useMemo(
+    () =>
+      turnOptions(
+        (conversationTest?.test_output?.turns ?? []).map(turn => turn.index + 1)
+      ),
+    [conversationTest]
+  );
 
   return { metrics, turns };
 }

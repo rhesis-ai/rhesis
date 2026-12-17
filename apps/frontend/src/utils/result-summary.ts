@@ -1,17 +1,20 @@
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { FACET, type Facet } from '@/utils/api-client/interfaces/test-spec';
+import {
+  FACET,
+  TURN_SOURCE,
+  type Facet,
+} from '@/utils/api-client/interfaces/test-spec';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
 import { askOf, facetOf, isSingleExchange } from '@/utils/test-spec';
+import { isSingleReply, lastReply } from '@/utils/conversation-from-spans';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
-// A result whose test broke a spec rule, or is gone, stores no spec; its output still shows a simulation.
+// Its output says it simulated even when the result stored no spec.
 function storedSimulation(result: TestResultDetail): boolean {
-  if (result.test_spec) return false;
   const output = result.test_output;
-  return !!(
-    output?.conversation_summary?.length ||
-    output?.goal_evaluation ||
-    output?.turns_used
+  return (
+    !!output?.simulation ||
+    !!output?.turns?.some(turn => turn.source === TURN_SOURCE.SIMULATED)
   );
 }
 
@@ -24,7 +27,10 @@ export function resultFacet(result: TestResultDetail): Facet {
 
 /** Whether the result is a conversation, not one question and its reply. */
 export function isConversationResult(result: TestResultDetail): boolean {
-  return storedSimulation(result) || !isSingleExchange(specOfResult(result));
+  // A run that sent nothing is read from its test.
+  return result.test_output?.turns?.length
+    ? !isSingleReply(result.test_output)
+    : !isSingleExchange(specOfResult(result));
 }
 
 /** What the result's test asked, labelled as a goal or as what the user said. */
@@ -56,9 +62,7 @@ export function resultExpectedResponse(
   return written.at(-1)?.expect?.response ?? undefined;
 }
 
-/** What came back: the goal's verdict for a conversation, else the reply. */
+/** What came back: the last sent turn's reply. */
 export function resultAnswer(result: TestResultDetail): string {
-  return isConversationResult(result)
-    ? (result.test_output?.goal_evaluation?.reason ?? '')
-    : (result.test_output?.output ?? '');
+  return lastReply(result.test_output) ?? '';
 }

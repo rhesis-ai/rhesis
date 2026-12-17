@@ -96,7 +96,10 @@ const makeResult = (
         },
       },
     },
-    test_output: { output: 'ok', context: [], session_id: 'sess' },
+    test_output: {
+      turns: [{ index: 0, source: 'script', input: 'hi', reply: 'ok' }],
+      stop_reason: 'script_ended',
+    },
     status: { id: u(10), name: 'Pass' },
     ...overrides,
   }) as unknown as TestResultDetail;

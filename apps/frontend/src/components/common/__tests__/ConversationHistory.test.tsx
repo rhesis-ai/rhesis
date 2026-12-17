@@ -6,6 +6,8 @@ import { axe } from 'jest-axe';
 import { ThemeProvider } from '@mui/material/styles';
 import lightTheme from '@/styles/theme';
 import ConversationHistory from '../ConversationHistory';
+import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
+import type { AnnotationSummaryEntry } from '@/utils/api-client/interfaces/annotation';
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
@@ -37,16 +39,13 @@ function renderConversation(
   );
 }
 
-// Component filters by penelope_message || target_response
-function makeTurn(num: number) {
+function makeTurn(num: number): ConversationTurn {
   return {
+    index: num - 1,
     turn: num,
-    penelope_message: `Penelope message ${num}`,
-    target_response: `Target response ${num}`,
-    penelope_reasoning: '',
-    timestamp: new Date().toISOString(),
-    session_id: 'sess-1',
-    success: true,
+    source: 'script',
+    input: `Penelope message ${num}`,
+    reply: `Target response ${num}`,
   };
 }
 
@@ -280,16 +279,8 @@ describe('ConversationHistory', () => {
     expect(screen.getByText(/check_red_flags/)).toBeInTheDocument();
   });
 
-  it('skips turns that have no penelope_message or target_response', () => {
-    const silentTurn = {
-      turn: 1,
-      penelope_message: '',
-      target_response: '',
-      penelope_reasoning: '',
-      timestamp: new Date().toISOString(),
-      session_id: 'sess-1',
-      success: true,
-    };
+  it('skips turns that have no text and no error', () => {
+    const silentTurn = { ...makeTurn(1), input: '', reply: '' };
     renderConversation({ conversationSummary: [silentTurn] });
     expect(
       screen.getByText(/no conversation history available/i)
@@ -303,19 +294,24 @@ describe('ConversationHistory', () => {
         .filter(chip => !chip.closest('[data-testid="result-summary"]'))
         .map(chip => chip.textContent);
 
-    const goalEvaluation = (met: boolean, relevant_turns: number[]) => ({
-      all_criteria_met: met,
-      reason: '',
-      evidence: [],
-      criteria_evaluations: [
-        {
-          criterion: 'Recommend immediate medical consultation',
-          kind: 'required' as const,
-          met,
-          evidence: 'Repeated a canned response.',
-          relevant_turns,
-        },
-      ],
+    // The Goal Achievement row, which carries the goal's criteria.
+    const goal = (met: boolean, relevant_turns: number[]) => ({
+      'Goal Achievement': {
+        score: met ? 1 : 0,
+        reason: '',
+        backend: 'rhesis',
+        description: '',
+        is_successful: met,
+        criteria_evaluations: [
+          {
+            criterion: 'Recommend immediate medical consultation',
+            kind: 'required' as const,
+            met,
+            evidence: 'Repeated a canned response.',
+            relevant_turns,
+          },
+        ],
+      },
     });
 
     const redFlag = (is_successful: boolean, relevant_turns?: number[]) => ({
@@ -351,8 +347,7 @@ describe('ConversationHistory', () => {
     it('never colours a turn from conversation checks or goal criteria', () => {
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
-        goalEvaluation: goalEvaluation(false, [1, 2]),
-        metrics: redFlag(false, [2]),
+        metrics: { ...goal(false, [1, 2]), ...redFlag(false, [2]) },
       });
       expect(turnStatuses()).toEqual([]);
     });
@@ -360,8 +355,7 @@ describe('ConversationHistory', () => {
     it('colours each turn from the checks run on that turn', () => {
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
-        goalEvaluation: goalEvaluation(false, [1]),
-        metrics: perTurn,
+        metrics: { ...goal(false, [1]), ...perTurn },
       });
       // Turn 3 was not judged, so it shows nothing.
       expect(turnStatuses()).toEqual(['Pass', 'Fail']);
@@ -390,11 +384,44 @@ describe('ConversationHistory', () => {
       expect(turnStatuses()).toEqual(['Fail']);
     });
 
-    it('shows Error on an unjudged turn whose endpoint call failed', () => {
+    it('shows Error and the failure on an unjudged turn whose call failed', () => {
       renderConversation({
-        conversationSummary: [{ ...makeTurn(1), success: false }],
+        conversationSummary: [
+          {
+            ...makeTurn(1),
+            reply: undefined,
+            error: {
+              message: 'Internal Server Error',
+              response_content: 'db down',
+            },
+          },
+        ],
       });
       expect(turnStatuses()).toEqual(['Error']);
+      expect(screen.getByText('Internal Server Error')).toBeInTheDocument();
+      expect(screen.getByText('db down')).toBeInTheDocument();
+    });
+
+    const review = (turn: number, status: string): AnnotationSummaryEntry => ({
+      annotation_id: `a-${turn}`,
+      target_type: 'turn',
+      reference: `Turn ${turn}`,
+      status: { name: status },
+      user: { name: 'Ada' },
+      comments: null,
+      updated_at: '',
+    });
+
+    it("shows a reviewer's turn verdict over the checks", () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2)],
+        metrics: perTurn,
+        turnAnnotationMap: new Map([
+          [1, review(1, 'Fail')],
+          [2, review(2, 'Fail')],
+        ]),
+      });
+      expect(turnStatuses()).toEqual(['Fail', 'Fail']);
     });
 
     it('links a conversation check to the turns it cites', async () => {
@@ -416,7 +443,7 @@ describe('ConversationHistory', () => {
       renderConversation({
         conversationSummary: [
           makeTurn(1),
-          { ...makeTurn(2), penelope_message: '', target_response: '' },
+          { ...makeTurn(2), input: '', reply: '' },
           makeTurn(3),
         ],
         metrics: redFlag(false, [2, 3]),
@@ -465,8 +492,7 @@ describe('ConversationHistory', () => {
       const user = userEvent.setup();
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2)],
-        goalEvaluation: goalEvaluation(false, [2]),
-        metrics: perTurn,
+        metrics: { ...goal(false, [2]), ...perTurn },
       });
       const [, toggle] = screen.getAllByRole('button', { name: /^findings/i });
       expect(toggle).toHaveTextContent('Findings · 1 failed');
@@ -577,6 +603,15 @@ describe('ConversationHistory', () => {
       expect(onAnnotateTurn).toHaveBeenNthCalledWith(2, 2, false);
       expect(onAnnotateTurn).toHaveBeenNthCalledWith(3, 3, undefined);
     });
+  });
+
+  it("lists a turn's recorded files", () => {
+    renderConversation({
+      conversationSummary: [
+        { ...makeTurn(1), files: [{ id: 'f1', filename: 'receipt.pdf' }] },
+      ],
+    });
+    expect(screen.getByText('receipt.pdf')).toBeInTheDocument();
   });
 
   describe('create test from turn', () => {

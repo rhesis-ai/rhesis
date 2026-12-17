@@ -4,6 +4,8 @@ import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import type {
   ConversationTurn,
   MetricResult,
+  OutputTurn,
+  TestOutput,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 import {
@@ -163,52 +165,27 @@ function turnSourceOf(span: SpanNode): TurnSource | undefined {
     : undefined;
 }
 
-/**
- * Reconstruct conversation turns from trace span attributes when
- * test_output.conversation_summary is missing (same fallback as traces UI).
- */
+/** A trace's turns, read from its root spans, for a trace no test result ran. */
 export function reconstructConversationFromSpans(
   rootSpans: SpanNode[]
 ): ConversationTurn[] {
   return rootSpans.filter(isTurnRoot).map((span, i) => ({
+    index: i,
     turn: i + 1,
-    timestamp: span.start_time,
-    penelope_message: String(
-      span.attributes['rhesis.conversation.input'] || ''
-    ),
-    target_response: String(
-      span.attributes['rhesis.conversation.output'] || ''
-    ),
-    penelope_reasoning: '',
-    session_id: span.span_id,
-    // Whether the call itself went through; metric verdicts reach the turns as findings.
-    success: span.status_code !== 'ERROR',
+    input: String(span.attributes['rhesis.conversation.input'] || ''),
+    reply: String(span.attributes['rhesis.conversation.output'] || ''),
+    span_id: span.span_id,
     source: turnSourceOf(span),
+    // The call itself failed; metric verdicts reach the turns as findings.
+    ...(span.status_code === 'ERROR' && {
+      error: { message: span.status_message || 'The call failed' },
+    }),
   }));
 }
 
-/** A turn's source: its root span's stamp, else given or script from the written turn. */
-export function withSources(
-  conversation: ConversationTurn[],
-  rootSpans: SpanNode[],
-  spec: Pick<TestSpec, 'turns'>
-): ConversationTurn[] {
-  const stamped = new Map<number, TurnSource>();
-  for (const span of rootSpans) {
-    const place = span.attributes?.[TURN_ATTRIBUTE.INDEX];
-    const source = turnSourceOf(span);
-    if (source && place !== null && place !== undefined && place !== '') {
-      stamped.set(Number(place), source);
-    }
-  }
-  return conversation.map((turn, i) => {
-    const written = spec.turns[i];
-    const source =
-      turn.source ??
-      stamped.get(i) ??
-      (written && (isGiven(written) ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT));
-    return source ? { ...turn, source } : turn;
-  });
+/** An output turn as the conversation views show it, numbered from 1. */
+export function conversationTurnOf(turn: OutputTurn): ConversationTurn {
+  return { ...turn, turn: turn.index + 1 };
 }
 
 /**
@@ -233,46 +210,56 @@ export function mergeSpanFilesIntoConversation(
   if (spanFiles.length === 0) return conversation;
   return conversation.map((turn, i) => ({
     ...turn,
-    penelope_files: spanFiles[i] ?? [],
+    span_files: spanFiles[i] ?? [],
   }));
 }
 
-/** A result's turns: the stored summary when there is one, else the trace's turns with what each expected. */
-export function resolveConversationSummary(
-  test: TestResultDetail,
-  rootSpans: SpanNode[],
-  spanFiles: FileResponse[][],
-  spec: Pick<TestSpec, 'turns'>
+/**
+ * A result's turns as it stored them, with each turn's span files (one list per turn root,
+ * in order) and what each written turn expected.
+ */
+export function turnsOfResult(
+  result: Pick<TestResultDetail, 'test_output' | 'test_spec'>,
+  spanFiles: FileResponse[][] = []
 ): ConversationTurn[] {
-  const stored = test.test_output?.conversation_summary ?? [];
-  // A stored summary holds the written turns by place, then any simulated ones.
-  const turns =
-    stored.length > 0
-      ? withSources(stored, rootSpans, spec)
-      : reconstructConversationFromSpans(rootSpans);
+  const turns = (result.test_output?.turns ?? []).map(conversationTurnOf);
   return withExpectations(
     mergeSpanFilesIntoConversation(turns, spanFiles),
-    spec
+    result.test_spec ?? { turns: [] }
   );
+}
+
+/** Whether the turn was sent to the endpoint: given history never is. */
+export function isSentTurn(turn: Pick<ConversationTurn, 'source'>): boolean {
+  return turn.source !== TURN_SOURCE.GIVEN;
 }
 
 /** The turns sent to the endpoint, by number: every turn but given history. */
 export function sentTurnNumbers(
   turns: Pick<ConversationTurn, 'turn' | 'source'>[]
 ): number[] {
-  return turns.filter(t => t.source !== TURN_SOURCE.GIVEN).map(t => t.turn);
+  return turns.filter(isSentTurn).map(t => t.turn);
 }
 
-/** How many of a result's shown turns were sent, so a check citing all of them names none. */
-export function sentTurnCount(
-  summary: ConversationTurn[],
-  spec: Pick<TestSpec, 'turns'>
-): number {
-  return sentTurnNumbers(
-    withSources(summary, [], spec).filter(
-      t => t.penelope_message || t.target_response
-    )
-  ).length;
+/** How many turns of a run were sent, so a check citing all of them names none. */
+export function sentTurnCount(output: TestOutput | null | undefined): number {
+  return (output?.turns ?? []).filter(isSentTurn).length;
+}
+
+/** One question and its reply, sent, with nothing simulated: shown as an exchange. */
+export function isSingleReply(output: TestOutput | null | undefined): boolean {
+  const turns = output?.turns ?? [];
+  return turns.length === 1 && turns[0].source === TURN_SOURCE.SCRIPT;
+}
+
+/** The last sent turn's reply. */
+export function lastReply(
+  output: TestOutput | null | undefined
+): string | undefined {
+  return (
+    (output?.turns ?? []).filter(turn => isSentTurn(turn) && turn.reply).at(-1)
+      ?.reply ?? undefined
+  );
 }
 
 /**
@@ -281,11 +268,11 @@ export function sentTurnCount(
  */
 export function turnToMessages(turn: ConversationTurn): ConversationMessage[] {
   const messages: ConversationMessage[] = [];
-  if (turn.penelope_message?.trim()) {
-    messages.push({ role: 'user', content: turn.penelope_message });
+  if (turn.input?.trim()) {
+    messages.push({ role: 'user', content: turn.input });
   }
-  if (turn.target_response?.trim()) {
-    messages.push({ role: 'assistant', content: turn.target_response });
+  if (turn.reply?.trim()) {
+    messages.push({ role: 'assistant', content: turn.reply });
   }
   return messages;
 }

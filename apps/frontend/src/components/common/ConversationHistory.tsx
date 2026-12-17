@@ -20,12 +20,10 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
-import {
+import type {
   ConversationTurn,
-  GoalEvaluation,
   MetricResult,
 } from '@/utils/api-client/interfaces/test-results';
-import type { FileResponse } from '@/utils/api-client/interfaces/file';
 import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
 import MarkdownContent from '@/components/common/MarkdownContent';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
@@ -33,6 +31,7 @@ import { TURN_SOURCE } from '@/utils/api-client/interfaces/test-spec';
 import StatusChip from '@/components/common/StatusChip';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import { STATUS_LABEL, type TestResultStatus } from '@/constants/outcomes';
+import { isPassedStatusName } from '@/utils/test-result-status';
 import { JsonPreview } from '@/app/(protected)/endpoints/components/JsonPreview';
 import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-styles';
 import { looksLikeMarkdown, parseJsonString } from '@/utils/message-content';
@@ -142,7 +141,6 @@ function renderMessageContent(content: string) {
 
 interface ConversationHistoryProps {
   conversationSummary: ConversationTurn[];
-  goalEvaluation?: GoalEvaluation;
   /** The test's metric results; per-turn ones colour their turns. */
   metrics?: Record<string, MetricResult>;
   /** The result's stored rows; their per-turn units colour the turns when present. */
@@ -186,7 +184,6 @@ interface ConversationHistoryProps {
   selectedTurn?: number | null;
   /** A one-turn test: its one exchange is shown without turn numbers. */
   singleExchange?: boolean;
-  /** Required when turns carry penelope_files for authenticated downloads. */
 }
 
 /** "Findings · 1 failed", or how many passed when none failed. */
@@ -204,7 +201,6 @@ function findingsLabel(groups: ResultCheckGroup[]): string {
  */
 export default function ConversationHistory({
   conversationSummary,
-  goalEvaluation,
   metrics,
   metricResults,
   turnChecks,
@@ -239,7 +235,7 @@ export default function ConversationHistory({
   const { status } = useSession();
 
   const handleDownloadFile = useCallback(
-    async (file: FileResponse) => {
+    async (file: { id: string; filename: string }) => {
       if (!isAuthenticated(status)) return;
       try {
         const factory = new ApiClientFactory();
@@ -319,16 +315,14 @@ export default function ConversationHistory({
     }));
   };
 
-  // Filter out turns that don't have actual conversation content
-  // (e.g., internal analysis-only turns where Penelope used analyze_response tool)
+  // A span with no conversation text is no turn to show.
   const actualConversationTurns =
     conversationSummary?.filter(
-      turn => turn.penelope_message || turn.target_response
+      turn => turn.input || turn.reply || turn.error
     ) || [];
 
   const checkGroups = buildResultChecks({
     metrics,
-    goalEvaluation,
     requirementName,
     metricsSource,
     ownMetricNames,
@@ -409,14 +403,19 @@ export default function ConversationHistory({
           !!turn.metadata && Object.keys(turn.metadata).length > 0;
         const hasToolCalls = !!turn.tool_calls && turn.tool_calls.length > 0;
 
-        // A human override wins. Otherwise a turn shows the verdict of the checks about it,
-        // and no verdict at all when none ran on it, unless the call to the target failed.
-        const shownStatus = turn.override
-          ? turn.success
+        // A reviewer's annotation wins. Otherwise a turn shows the verdict of the checks
+        // about it, and no verdict at all when none ran on it, unless its call failed.
+        const automatedStatus: TestResultStatus | undefined =
+          turnVerdict(checksByTurn, turn.turn) ??
+          (turn.error ? 'Error' : undefined);
+        const turnAnnotation = turnAnnotationMap.get(turn.turn);
+        const reviewedStatus: TestResultStatus | undefined = turnAnnotation
+          ?.status?.name
+          ? isPassedStatusName(turnAnnotation.status.name)
             ? 'Pass'
             : 'Fail'
-          : (turnVerdict(checksByTurn, turn.turn) ??
-            (turn.success ? undefined : 'Error'));
+          : undefined;
+        const shownStatus = reviewedStatus ?? automatedStatus;
         const turnPassed =
           shownStatus === 'Pass'
             ? true
@@ -424,8 +423,10 @@ export default function ConversationHistory({
               ? false
               : undefined;
 
-        const turnAnnotation = turnAnnotationMap.get(turn.turn);
-        const turnIsOverruled = !!turn.override;
+        const turnIsOverruled =
+          !!reviewedStatus &&
+          !!automatedStatus &&
+          reviewedStatus !== automatedStatus;
         const turnIsConfirmed = !!turnAnnotation && !turnIsOverruled;
 
         return (
@@ -673,21 +674,18 @@ export default function ConversationHistory({
                   sx={{
                     wordBreak: 'break-word',
                     mb:
-                      turn.penelope_reasoning ||
-                      (turn.penelope_files && turn.penelope_files.length > 0) ||
-                      (turn.sent_files && turn.sent_files.length > 0)
+                      turn.reasoning ||
+                      (turn.span_files && turn.span_files.length > 0) ||
+                      (turn.files && turn.files.length > 0)
                         ? 1
                         : 0,
                   }}
                 >
-                  <MarkdownContent
-                    content={turn.penelope_message || ''}
-                    variant="body2"
-                  />
+                  <MarkdownContent content={turn.input || ''} variant="body2" />
                 </Box>
 
-                {turn.penelope_files &&
-                  turn.penelope_files.length > 0 &&
+                {turn.span_files &&
+                  turn.span_files.length > 0 &&
                   isAuthenticated(status) && (
                     <Box
                       sx={{
@@ -697,7 +695,7 @@ export default function ConversationHistory({
                         mt: 0.5,
                       }}
                     >
-                      {turn.penelope_files.map(file => (
+                      {turn.span_files.map(file => (
                         <Chip
                           key={file.id}
                           icon={
@@ -720,10 +718,10 @@ export default function ConversationHistory({
                     </Box>
                   )}
 
-                {/* Fallback: show sent_files when no span-based penelope_files */}
-                {(!turn.penelope_files || turn.penelope_files.length === 0) &&
-                  turn.sent_files &&
-                  turn.sent_files.length > 0 && (
+                {/* The files the turn recorded, when its span has none to list */}
+                {(!turn.span_files || turn.span_files.length === 0) &&
+                  turn.files &&
+                  turn.files.length > 0 && (
                     <Box
                       sx={{
                         display: 'flex',
@@ -732,9 +730,12 @@ export default function ConversationHistory({
                         mt: 0.5,
                       }}
                     >
-                      {turn.sent_files.map(file => (
+                      {turn.files.map(file => (
                         <Chip
-                          key={`${file.filename}-${file.content_type ?? ''}`}
+                          key={
+                            file.id ??
+                            `${file.filename}-${file.content_type ?? ''}`
+                          }
                           icon={
                             <AttachFileIcon
                               sx={{ fontSize: theme.spacing(2) }}
@@ -743,6 +744,15 @@ export default function ConversationHistory({
                           label={file.filename}
                           size="small"
                           variant="outlined"
+                          {...(file.id &&
+                            isAuthenticated(status) && {
+                              clickable: true,
+                              onClick: () =>
+                                handleDownloadFile({
+                                  id: file.id as string,
+                                  filename: file.filename,
+                                }),
+                            })}
                           sx={{
                             color: 'text.secondary',
                             borderColor: theme.palette.divider,
@@ -754,7 +764,7 @@ export default function ConversationHistory({
                   )}
 
                 {/* Penelope's Reasoning (collapsible within message) */}
-                {turn.penelope_reasoning && (
+                {turn.reasoning && (
                   <>
                     <Box sx={{ mt: 1 }}>
                       <DetailToggle
@@ -783,7 +793,7 @@ export default function ConversationHistory({
                           Reasoning
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
-                          {turn.penelope_reasoning}
+                          {turn.reasoning}
                         </Typography>
                       </Box>
                     </Collapse>
@@ -827,7 +837,20 @@ export default function ConversationHistory({
                     mb: 0,
                   }}
                 >
-                  {renderMessageContent(turn.target_response || '')}
+                  {turn.reply || !turn.error ? (
+                    renderMessageContent(turn.reply || '')
+                  ) : (
+                    <>
+                      <Typography variant="body2" color="error.main">
+                        {turn.error.message}
+                      </Typography>
+                      {turn.error.response_content && (
+                        <Box sx={{ mt: 1 }}>
+                          {renderMessageContent(turn.error.response_content)}
+                        </Box>
+                      )}
+                    </>
+                  )}
                 </Box>
 
                 {/* Context, metadata and tool calls: one line of toggles, panels below */}

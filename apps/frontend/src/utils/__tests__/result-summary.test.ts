@@ -32,7 +32,17 @@ describe('result-summary', () => {
   it('reads a stored spec as one exchange', () => {
     const r = result({
       test_spec: exchange,
-      test_output: { output: 'Thirty days' } as TestResultDetail['test_output'],
+      test_output: {
+        turns: [
+          {
+            index: 0,
+            source: 'script',
+            input: 'What is the refund window?',
+            reply: 'Thirty days',
+          },
+        ],
+        stop_reason: 'script_ended',
+      },
     });
     expect(resultFacet(r)).toBe(FACET.SCRIPTED);
     expect(isConversationResult(r)).toBe(false);
@@ -48,8 +58,17 @@ describe('result-summary', () => {
     const r = result({
       test_spec: simulated,
       test_output: {
-        goal_evaluation: { reason: 'Refund granted' },
-      } as TestResultDetail['test_output'],
+        turns: [
+          { index: 0, source: 'given', input: 'Hi', reply: 'Hello' },
+          {
+            index: 1,
+            source: 'simulated',
+            input: 'A refund, please',
+            reply: 'Refund granted',
+          },
+        ],
+        stop_reason: 'goal_achieved',
+      },
     });
     expect(resultFacet(r)).toBe(FACET.SIMULATED);
     expect(isConversationResult(r)).toBe(true);
@@ -67,14 +86,43 @@ describe('result-summary', () => {
     expect(resultExpectedResponse(r)).toBeUndefined();
   });
 
-  it('reads a result with no stored spec but a transcript as a simulation', () => {
+  it('reads a result with no stored spec but simulated turns as a simulation', () => {
     const r = result({
       test_output: {
-        conversation_summary: [{ turn: 1 }],
-      } as TestResultDetail['test_output'],
+        turns: [{ index: 0, source: 'simulated', input: 'Hi', reply: 'Hey' }],
+        stop_reason: 'max_turns',
+      },
     });
     expect(resultFacet(r)).toBe(FACET.SIMULATED);
     expect(isConversationResult(r)).toBe(true);
+  });
+
+  it('reads one given turn and its follow-up as a conversation', () => {
+    const r = result({
+      test_spec: exchange,
+      test_output: {
+        turns: [
+          { index: 0, source: 'given', input: 'Hi', reply: 'Hello' },
+          { index: 1, source: 'script', input: 'Refund?', reply: 'Yes' },
+        ],
+        stop_reason: 'script_ended',
+      },
+    });
+    expect(isConversationResult(r)).toBe(true);
+    expect(resultFacet(r)).toBe(FACET.SCRIPTED);
+  });
+
+  it('reads a test that sent nothing from its spec', () => {
+    const r = result({
+      test_spec: exchange,
+      test_output: {
+        turns: [],
+        stop_reason: 'error',
+        error: { kind: 'not_run', message: 'Not run' },
+      },
+    });
+    expect(isConversationResult(r)).toBe(false);
+    expect(resultAnswer(r)).toBe('');
   });
 
   it('expects the reply of the last written turn, not a given one', () => {

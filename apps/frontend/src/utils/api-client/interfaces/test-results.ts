@@ -88,29 +88,113 @@ export interface TestMetrics {
   execution_time: number;
 }
 
-// Penelope conversation interfaces
-export interface SentFile {
-  filename: string;
-  content_type?: string;
+/** Why a conversation ended, mirroring the SDK's `StopReason`. */
+export const STOP_REASON = {
+  SCRIPT_ENDED: 'script_ended',
+  GOAL_ACHIEVED: 'goal_achieved',
+  GOAL_FAILED: 'goal_failed',
+  MAX_TURNS: 'max_turns',
+  TIMEOUT: 'timeout',
+  ERROR: 'error',
+} as const;
+export type StopReason = (typeof STOP_REASON)[keyof typeof STOP_REASON];
+
+/** Why a result is an Error, mirroring the SDK's `ErrorKind`. */
+export const ERROR_KIND = {
+  NOT_RUN: 'not_run',
+  ENDPOINT: 'endpoint',
+  SIMULATION: 'simulation',
+  RUN: 'run',
+  JUDGING: 'judging',
+} as const;
+export type ErrorKind = (typeof ERROR_KIND)[keyof typeof ERROR_KIND];
+
+/** A call to the endpoint that failed, as the invoker reported it. */
+export interface EndpointFailure {
+  /** The target's own words when it gave any, else the invoker's. */
+  message: string;
+  /** `http_error`, `network_error`, `sdk_timeout` and the like. */
+  error_type?: string | null;
+  status_code?: number | null;
+  reason?: string | null;
+  /** The target's response body, usually where the real reason is. */
+  response_content?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
-export interface ConversationTurn {
+/** A file sent with a turn. */
+export interface SentFile {
+  /** Absent on files recorded before results kept their ids. */
+  id?: string | null;
+  filename: string;
+  content_type?: string | null;
+}
+
+/** One turn as it ran. */
+export interface OutputTurn {
+  /** Its place in the conversation; users see `index + 1`. */
+  index: number;
+  source: TurnSource;
+  input: string;
+  /** Absent when the call failed. */
+  reply?: string | null;
+  files?: SentFile[];
+  span_id?: string | null;
+  context?: unknown[] | null;
+  metadata?: Record<string, unknown> | null;
+  tool_calls?: Array<Record<string, unknown>> | null;
+  /** The response mapping's other fields. */
+  fields?: Record<string, unknown> | null;
+  /** Penelope's reasoning, on the turns she wrote. */
+  reasoning?: string | null;
+  error?: EndpointFailure | null;
+}
+
+/** Why a result is an Error. */
+export interface RunError {
+  kind: ErrorKind;
+  /** For the user. */
+  message: string;
+  /** The turn that failed; its `error` holds the details. */
+  turn_index?: number | null;
+  /** An endpoint failure with no turn recorded for it. */
+  failure?: EndpointFailure | null;
+}
+
+/** What Penelope reports besides the turns she wrote. */
+export interface SimulationSummary {
+  findings?: string[];
+  model?: Record<string, unknown> | null;
+}
+
+/**
+ * What a result stores about its run (`test_result.test_output`), mirroring the SDK's
+ * `TestOutput`. `__tests__/test-spec.test.ts` checks the keys against its JSON Schema.
+ */
+export interface TestOutput {
+  turns: OutputTurn[];
+  stop_reason: StopReason;
+  /** Set when the result is an Error; nothing is judged then. */
+  error?: RunError | null;
+  trace_id?: string | null;
+  /** Only on results judged from a trace stored in another project. */
+  trace_project_id?: string | null;
+  conversation_id?: string | null;
+  simulation?: SimulationSummary | null;
+  version_info?: Record<string, unknown> | null;
+}
+
+/**
+ * A turn as the conversation views show it: an output turn, or one read from a trace's
+ * spans, with what its span and its test add.
+ */
+export interface ConversationTurn extends Omit<OutputTurn, 'source'> {
+  /** What users see: `index + 1`. */
   turn: number;
-  timestamp: string;
-  penelope_reasoning: string;
-  penelope_message: string;
-  target_response: string;
-  context?: unknown[];
-  metadata?: Record<string, unknown>;
-  tool_calls?: Array<Record<string, unknown>>;
-  session_id: string;
-  success: boolean;
-  override?: OverrideMarker;
-  penelope_files?: FileResponse[];
-  /** Files sent to the target in this turn (filename + content_type only, populated by Penelope). */
-  sent_files?: SentFile[] | null;
-  /** Who wrote the turn; a given turn was handed over as history, never sent. */
+  /** Absent on a span that doesn't say who wrote it. */
   source?: TurnSource;
+  /** The turn's files read from its span, which can be downloaded. */
+  span_files?: FileResponse[];
   /** What the test expected of this turn, from the test as it ran. */
   expected?: Expect | null;
 }
@@ -126,99 +210,6 @@ export interface CriterionEvaluation {
   met: boolean;
   evidence: string;
   relevant_turns: number[];
-}
-
-export interface GoalEvaluation {
-  all_criteria_met: boolean;
-  reason: string;
-  evidence: string[];
-  criteria_evaluations: CriterionEvaluation[];
-  criteria_total?: number;
-  criteria_met?: number;
-  criteria_failed?: number;
-  failed_criteria?: string[];
-  /** Whether the interpreted contract read this test as adversarial. Contract-scored only. */
-  adversarial?: boolean;
-  /**
-   * The evaluation contract used to score this run, echoed alongside the criteria (see
-   * schemas/evaluation_contract.py). Present only for contract-based scoring.
-   */
-  contract?: {
-    adversarial: boolean;
-    required_criteria: string[];
-    prohibited_criteria: string[];
-    simulated_user_objective: string;
-  };
-}
-
-export interface TestOutput {
-  // A one-turn test's fields.
-  // Optional because a failed invocation may produce no model answer at all; read it
-  // through getEndpointFailure() (utils/endpoint-failure.ts) rather than assuming a string.
-  output?: string;
-  context?: string[];
-  metadata?: Record<string, unknown>;
-
-  // Conversation (Penelope) fields
-  goal?: string;
-  goal_achieved?: boolean;
-  turns_used?: number;
-  conversation_summary?: ConversationTurn[];
-  goal_evaluation?: GoalEvaluation;
-  stats?: {
-    total_turns?: number;
-  };
-  /** Set when the result was scored from an existing trace: that trace, and its project. */
-  trace_id?: string;
-  trace_project_id?: string;
-  // Status field for conversations
-  status?: 'success' | 'failure' | 'timeout' | 'error' | 'max_turns';
-  // Penelope's summary lines; on status 'error' one of them says why it stopped.
-  findings?: string[];
-  /**
-   * Why this result has no metrics and reports Error. Two unrelated writers set it, with
-   * two different types, so narrow before using it as text:
-   *
-   * - A failed invocation stores the invoker's boolean flag (`true`), with the human text
-   *   in `output`/`message`. Read those, or `getEndpointFailure()`, for the reason.
-   * - A goal's contract that was stale or too ambiguous to score against stores prose
-   *   (stored_contract_for_rescore / resolve_contract).
-   */
-  error?: string | boolean;
-
-  /**
-   * Invoker failure detail, present when the target rejected or never answered the call.
-   * Written by every invoker via ErrorResponse, and by the engine's error records.
-   * `error_type` is the discriminator: `http_error` for a 4xx/5xx, or an invoker-specific
-   * category such as `sdk_timeout` / `network_error` that carries no status code.
-   * Read these through getEndpointFailure() rather than individually.
-   */
-  error_type?: string;
-  status_code?: number;
-  reason?: string;
-  /** The target's own response body, which is usually where the real reason is. */
-  response_content?: string;
-  /** Pre-existing rows only: the WebSocket invoker used to write the body here. */
-  response_body?: string;
-  response_headers?: Record<string, unknown>;
-  request?: Record<string, unknown>;
-
-  /** Conversation: the invoker error is nested in the first turn's tool message. */
-  history?: PenelopeTurn[];
-}
-
-/**
- * One entry of a Penelope trace's `history`. Only the parts the UI reads are typed: the
- * first `send_message_to_target` interaction is where a conversation's endpoint failure is
- * recorded, and nothing else in the frontend had been reaching into it.
- */
-export interface PenelopeTurn {
-  target_interaction?: {
-    tool_name?: string;
-    tool_message?: {
-      content?: string | Record<string, unknown>;
-    };
-  };
 }
 
 export interface TestRun {

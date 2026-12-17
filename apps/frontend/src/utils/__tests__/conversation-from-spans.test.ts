@@ -1,20 +1,23 @@
 import {
   firstRootOf,
   conversationToMessages,
+  isSingleReply,
+  lastReply,
   reconstructConversationFromSpans,
-  resolveConversationSummary,
   sentTurnCount,
   sentTurnNumbers,
   conversationRootSpans,
   traceMetricsFromSpans,
   turnChecksFromSpans,
   turnToMessages,
+  turnsOfResult,
   withExpectations,
 } from '@/utils/conversation-from-spans';
+import outputs from '../../../../../tests/fixtures/test_outputs.json';
 import { turnVerdict } from '@/utils/result-checks';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import type {
-  ConversationTurn,
+  TestOutput,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 
@@ -39,12 +42,16 @@ describe('conversation from spans', () => {
       },
     }) as unknown as SpanNode['trace_metrics'];
 
-  it('marks a turn unsuccessful only when its own call failed', () => {
+  it('marks a turn failed only when its own call failed', () => {
     const turns = reconstructConversationFromSpans([
       span({ trace_metrics: traceMetrics(false) }),
-      span({ status_code: 'ERROR' }),
+      span({ status_code: 'ERROR', status_message: 'Timed out' }),
     ]);
-    expect(turns.map(t => t.success)).toEqual([true, false]);
+    expect(turns.map(t => t.error?.message)).toEqual([undefined, 'Timed out']);
+    expect(turns.map(t => [t.index, t.turn])).toEqual([
+      [0, 1],
+      [1, 2],
+    ]);
   });
 
   it('returns turn and conversation metrics together', () => {
@@ -259,65 +266,75 @@ describe('turns as the test ran them', () => {
   });
 });
 
-describe('a stored conversation summary', () => {
-  const exchange = (turn: number, message: string): ConversationTurn => ({
-    turn,
-    timestamp: '',
-    penelope_reasoning: '',
-    penelope_message: message,
-    target_response: `reply to ${message}`,
-    session_id: '',
-    success: true,
-  });
-  const result = (summary: ConversationTurn[]) =>
-    ({
-      test_output: { conversation_summary: summary },
-    }) as unknown as TestResultDetail;
-  const script = {
-    turns: [
-      { input: 'Hi', reply: 'Hello', files: [], expect: {} },
-      { input: 'Refund it', files: [], expect: { response: 'Refunded.' } },
-    ],
-  };
-  const summary = [
-    exchange(1, 'Hi'),
-    exchange(2, 'Refund it'),
-    exchange(3, 'Thanks'),
-  ];
+describe("a result's stored turns", () => {
+  const OUTPUTS = outputs as unknown as Record<string, TestOutput>;
+  const result = (output: TestOutput, spec?: TestResultDetail['test_spec']) =>
+    ({ test_output: output, test_spec: spec }) as TestResultDetail;
 
-  it('marks given turns and shows expectations before the trace loads', () => {
-    const turns = resolveConversationSummary(result(summary), [], [], script);
-    expect(turns.map(t => [t.source, t.expected?.response ?? null])).toEqual([
-      ['given', null],
-      ['script', 'Refunded.'],
-      [undefined, null],
+  it('numbers turns from 1 and keeps their source and texts', () => {
+    const turns = turnsOfResult(result(OUTPUTS.given_history_output));
+    expect(turns.map(t => [t.turn, t.source, t.input, t.reply])).toEqual([
+      [
+        1,
+        'given',
+        "I'd like to change my delivery address.",
+        "Sure, what's the new one?",
+      ],
+      [2, 'given', '12 Rue de Rivoli, Paris.', 'Done. Anything else?'],
+      [3, 'script', 'Where will my parcel go?', 'To 12 Rue de Rivoli, Paris.'],
     ]);
   });
 
-  it("takes each turn's source from the stamp on its place", () => {
-    const stamped = (place: number, source: string) =>
-      span({
-        attributes: {
-          'rhesis.conversation.input': 'x',
-          'rhesis.turn.index': place,
-          'rhesis.turn.source': source,
-        },
-      });
-    const turns = resolveConversationSummary(
-      result(summary),
-      [stamped(0, 'given'), stamped(1, 'script'), stamped(2, 'simulated')],
-      [],
-      script
+  it("puts span files and each written turn's expectations on its turn", () => {
+    const file = { id: 'f1', filename: 'receipt.pdf' };
+    const turns = turnsOfResult(
+      result(OUTPUTS.simulated_output, {
+        turns: [
+          { input: 'My order arrived broken.', expect: { response: 'Sorry' } },
+        ],
+        simulation: { max_turns: 5 },
+        expect: { goal: 'Get a refund' },
+        metrics: [],
+      }),
+      [[file as never], [], []]
     );
-    expect(turns.map(t => t.source)).toEqual(['given', 'script', 'simulated']);
+    expect(turns.map(t => t.span_files?.length)).toEqual([1, 0, 0]);
+    expect(turns.map(t => t.expected?.response ?? null)).toEqual([
+      'Sorry',
+      null,
+      null,
+    ]);
+    expect(turns[1].reasoning).toBe('Give the order number to move forward.');
+  });
+
+  it('keeps a failed turn and its error', () => {
+    const turns = turnsOfResult(result(OUTPUTS.failed_turn_output));
+    expect(turns[1].reply).toBeUndefined();
+    expect(turns[1].error?.status_code).toBe(500);
+  });
+
+  it('has no turns for a test that was not run', () => {
+    expect(turnsOfResult(result(OUTPUTS.not_run_output))).toEqual([]);
   });
 
   it('counts only the turns sent to the endpoint', () => {
-    expect(sentTurnCount(summary, script)).toBe(2);
+    expect(sentTurnCount(OUTPUTS.given_history_output)).toBe(1);
+    expect(sentTurnCount(OUTPUTS.simulated_output)).toBe(3);
+    expect(sentTurnCount(undefined)).toBe(0);
     expect(
-      sentTurnNumbers(
-        resolveConversationSummary(result(summary), [], [], script)
-      )
-    ).toEqual([2, 3]);
+      sentTurnNumbers(turnsOfResult(result(OUTPUTS.given_history_output)))
+    ).toEqual([3]);
+  });
+
+  it('reads one sent turn as a single reply', () => {
+    expect(isSingleReply(OUTPUTS.one_turn_output)).toBe(true);
+    expect(isSingleReply(OUTPUTS.script_output)).toBe(false);
+    expect(isSingleReply(OUTPUTS.not_run_output)).toBe(false);
+  });
+
+  it("answers with the last sent turn's reply", () => {
+    expect(lastReply(OUTPUTS.simulated_output)).toBe('Refund started.');
+    expect(lastReply(OUTPUTS.failed_turn_output)).toBe('Which order?');
+    expect(lastReply(OUTPUTS.not_run_output)).toBeUndefined();
   });
 });

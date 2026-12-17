@@ -1,6 +1,5 @@
 import type {
   CriterionEvaluation,
-  GoalEvaluation,
   MetricResult,
   TestResultDetail,
   UnitResult,
@@ -88,7 +87,6 @@ export interface ResultCheckGroup {
 
 interface ResultCheckInput {
   metrics?: Record<string, MetricResult>;
-  goalEvaluation?: GoalEvaluation;
   requirementName?: string;
   metricsSource?: MetricsSource | string;
   /** The test's own metrics, which belong with the goal under "This test". */
@@ -112,22 +110,12 @@ export function ownMetricNamesOf(
   ]);
 }
 
-const DEFAULT_GOAL_METRIC = 'Goal Achievement';
-
 const verdictOf = (m: MetricResult): boolean | null =>
   !m.error && typeof m.is_successful === 'boolean' ? m.is_successful : null;
 
-function goalChecks(
-  name: string,
-  result: MetricResult | undefined,
-  goalEvaluation?: GoalEvaluation
-): ResultCheck[] {
-  // A re-score stores fresh criteria on the metric; goal_evaluation keeps the live run's.
-  const criteria =
-    result?.criteria_evaluations ?? goalEvaluation?.criteria_evaluations ?? [];
-  if (criteria.length === 0) {
-    return result ? [metricCheck(name, result)] : [];
-  }
+function goalChecks(name: string, result: MetricResult): ResultCheck[] {
+  const criteria = result.criteria_evaluations ?? [];
+  if (criteria.length === 0) return [metricCheck(name, result)];
   // Must-do first, then must-not-do; the index keeps criteria with identical text apart.
   return criteria
     .map((c, i) => ({
@@ -350,7 +338,6 @@ function metricsGroupTitle(
 /** A result's checks, grouped by where they come from: the test itself, or its metrics. */
 export function buildResultChecks({
   metrics = {},
-  goalEvaluation,
   requirementName,
   metricsSource,
   ownMetricNames: own,
@@ -360,12 +347,7 @@ export function buildResultChecks({
   const isOwn = ([name]: [string, MetricResult]) => !!own?.has(name);
   const testOwn = entries.filter(e => !isGoalMetricName(e[0]) && isOwn(e));
   const others = entries.filter(e => !isGoalMetricName(e[0]) && !isOwn(e));
-  // A live run can carry goal_evaluation criteria without the metric entry.
-  const [goalName, goalResult] =
-    goal ??
-    (goalEvaluation?.criteria_evaluations?.length
-      ? [DEFAULT_GOAL_METRIC, undefined]
-      : []);
+  const [goalName, goalResult] = goal ?? [];
 
   const groups: ResultCheckGroup[] = [];
   if (goalName || testOwn.length > 0) {
@@ -373,7 +355,7 @@ export function buildResultChecks({
       key: 'test',
       title: 'This test',
       checks: [
-        ...(goalName ? goalChecks(goalName, goalResult, goalEvaluation) : []),
+        ...(goalName && goalResult ? goalChecks(goalName, goalResult) : []),
         ...testOwn.map(([name, result]) => metricCheck(name, result)),
       ],
       metric: goalName,

@@ -13,7 +13,6 @@ import {
   STATUS_LABEL,
   type TestResultStatus,
 } from '@/constants/outcomes';
-import { getEndpointFailure } from './endpoint-failure';
 
 // Re-export the TestResultStatus type for convenience
 export type { TestResultStatus } from '@/constants/outcomes';
@@ -245,9 +244,7 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
   const naNote =
     notApplicable.length > 0 ? ` (${notApplicable.length} not applicable)` : '';
 
-  // A goal verdict says more than metrics that didn't apply, so it goes first.
-  const hasGoal = !!test.test_output?.goal_evaluation;
-  if (metrics.length === 0 && notApplicable.length > 0 && !hasGoal) {
+  if (metrics.length === 0 && notApplicable.length > 0) {
     const names = notApplicable.map(([name]) => name).join(', ');
     const reason = notApplicable[0][1].reason?.trim();
     const headline = `${countMetrics(notApplicable.length)} not applicable: ${names}.`;
@@ -279,25 +276,11 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
       : `${headline}${naNote}: ${names}.`;
   }
 
-  const goalEvaluation = test.test_output?.goal_evaluation;
-  const goalReason = goalEvaluation?.reason?.trim();
-  if (goalReason) {
-    return goalReason;
-  }
-
-  const evidence = goalEvaluation?.evidence
-    ?.map(item => item.trim())
-    .filter(Boolean);
-  if (evidence && evidence.length > 0) {
-    return evidence.join(' · ');
-  }
-
-  // Last resort, and the only thing available when the endpoint refused the call: there is
-  // no metric reasoning to show because nothing was evaluated. Returning '' left the grid's
-  // Evaluation cell showing a bare dash for the whole run.
-  const failure = getEndpointFailure(test.test_output);
-  if (failure) {
-    return failure.summary;
+  // Last resort, and the only thing there when nothing was judged: why the result is an
+  // Error. Returning '' left the grid's Evaluation cell showing a bare dash for the run.
+  const errorMessage = test.test_output?.error?.message?.trim();
+  if (errorMessage) {
+    return errorMessage;
   }
 
   return '';

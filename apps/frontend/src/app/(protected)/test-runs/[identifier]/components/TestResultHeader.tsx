@@ -5,7 +5,7 @@ import { Alert, AlertTitle, Box } from '@mui/material';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
+import { endpointFailureOf } from '@/utils/endpoint-failure';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 
 /**
@@ -15,7 +15,7 @@ import { BORDER_RADIUS } from '@/styles/theme-constants';
  */
 export default function TestResultHeader({ test }: { test: TestResultDetail }) {
   const status = getEffectiveTestResultStatus(test);
-  const endpointFailure = getEndpointFailure(test.test_output);
+  const endpointFailure = endpointFailureOf(test.test_output);
 
   // Gated on the status, so an overridden result loses it.
   if (!endpointFailure || status !== 'Error') return null;

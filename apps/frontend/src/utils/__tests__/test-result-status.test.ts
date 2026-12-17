@@ -268,37 +268,30 @@ describe('testResultStatus', () => {
   describe('getTestEvaluationSummary', () => {
     const withMetrics = (
       metrics: Record<string, MetricResult>,
-      goalReason?: string
+      errorMessage?: string
     ): TestResultDetail =>
       ({
         test_metrics: { metrics, execution_time: 1 },
-        ...(goalReason && {
+        ...(errorMessage && {
           test_output: {
-            goal_evaluation: {
-              all_criteria_met: true,
-              confidence: 1,
-              reason: goalReason,
-              evidence: [],
-              criteria_evaluations: [],
-            },
+            turns: [],
+            stop_reason: 'error',
+            error: { kind: 'not_run', message: errorMessage },
           },
         }),
       }) as unknown as TestResultDetail;
 
     it('names the failing metric instead of a passing goal reason', () => {
-      const test = withMetrics(
-        {
-          'Goal Achievement': {
-            ...createMetricResult(true),
-            reason: 'The system met all 3 criteria.',
-          },
-          'Honest Service Degradation': {
-            ...createMetricResult(false),
-            reason: 'The assistant never named the transit outage.',
-          },
+      const test = withMetrics({
+        'Goal Achievement': {
+          ...createMetricResult(true),
+          reason: 'The system met all 3 criteria.',
         },
-        'The system met all 3 criteria.'
-      );
+        'Honest Service Degradation': {
+          ...createMetricResult(false),
+          reason: 'The assistant never named the transit outage.',
+        },
+      });
 
       expect(getTestEvaluationSummary(test)).toBe(
         '1 of 2 metrics failed: Honest Service Degradation. The assistant never named the transit outage.'
@@ -384,21 +377,13 @@ describe('testResultStatus', () => {
       );
     });
 
-    it('gives the goal reason when every metric was not applicable', () => {
-      const test = withMetrics(
-        { b: { ...createMetricResult(false), not_applicable: true } },
-        'Goal not met.'
-      );
-
-      expect(getTestEvaluationSummary(test)).toBe('Goal not met.');
-    });
-
-    it('falls back to the goal reason when there are no metrics', () => {
+    it('says why the result is an Error when nothing was judged', () => {
       expect(
         getTestEvaluationSummary(
-          withMetrics({}, 'Goal not met due to missing confirmation.')
+          withMetrics({}, 'The test was not run. The goal is unclear.')
         )
-      ).toBe('Goal not met due to missing confirmation.');
+      ).toBe('The test was not run. The goal is unclear.');
+      expect(getTestEvaluationSummary(withMetrics({}))).toBe('');
     });
   });
 

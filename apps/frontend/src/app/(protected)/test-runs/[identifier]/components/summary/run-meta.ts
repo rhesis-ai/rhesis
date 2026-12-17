@@ -18,13 +18,7 @@ export function getRunExpectedTestCount(testRun: TestRunDetail): number | null {
 }
 
 export function resolveTurnCount(result: TestResultDetail): number {
-  const fromOutput =
-    result.test_output?.turns_used ??
-    result.test_output?.stats?.total_turns ??
-    result.test_output?.conversation_summary?.length;
-
-  if (typeof fromOutput === 'number' && fromOutput > 0) return fromOutput;
-  return 1;
+  return result.test_output?.turns?.length || 1;
 }
 
 export function formatAvgTurnSubtitle(avg: number | null): string {

@@ -30,11 +30,13 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 jest.mock('@/components/common/ConversationHistory', () => ({
   __esModule: true,
   default: ({
+    conversationSummary,
     onCreateTestFromTurn,
     onResponseClick,
     turnChecks,
     metricResults,
   }: {
+    conversationSummary: { turn: number; source?: string }[];
     onCreateTestFromTurn?: (turnNumber: number) => void;
     onResponseClick?: (turnNumber: number) => void;
     turnChecks?: Map<number, { label: string; passed: boolean | null }[]>;
@@ -50,6 +52,9 @@ jest.mock('@/components/common/ConversationHistory', () => ({
               )
               .join(' ')
           : 'from result'}
+      </span>
+      <span data-testid="turns">
+        {conversationSummary.map(t => `${t.turn}:${t.source}`).join(' ')}
       </span>
       <span data-testid="metric-results">
         {(metricResults ?? []).map(r => r.id).join(',')}
@@ -236,14 +241,11 @@ describe('ConversationTraceView turn colours', () => {
         getTestResult: async () => ({
           id: 'r-1',
           test_output: {
-            conversation_summary: [
-              {
-                turn: 1,
-                penelope_message: 'one',
-                target_response: 'ok',
-                success: true,
-              },
+            turns: [
+              { index: 0, source: 'given', input: 'zero', reply: 'ok' },
+              { index: 1, source: 'script', input: 'one', reply: 'ok' },
             ],
+            stop_reason: 'script_ended',
           },
           metric_results: [{ id: 'row-1' }],
         }),
@@ -266,5 +268,7 @@ describe('ConversationTraceView turn colours', () => {
       'from result'
     );
     expect(screen.getByTestId('metric-results')).toHaveTextContent('row-1');
+    // Given turns keep their source, so the conversation marks them.
+    expect(screen.getByTestId('turns')).toHaveTextContent('1:given 2:script');
   });
 });

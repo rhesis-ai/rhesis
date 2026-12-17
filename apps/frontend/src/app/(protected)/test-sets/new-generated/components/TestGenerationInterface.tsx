@@ -36,7 +36,7 @@ import {
   ChatMessage,
 } from './shared/types';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
-import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
+import { conversationTurnOf } from '@/utils/conversation-from-spans';
 import ChipGroup from './shared/ChipGroup';
 import TestSampleCard from './shared/TestSampleCard';
 import ActionBar from '@/components/common/ActionBar';
@@ -343,17 +343,9 @@ export default function TestGenerationInterface({
               evaluate_metrics: false,
             });
 
-            let conversation: ConversationTurn[] = [];
-            if (
-              executeResponse.test_output &&
-              typeof executeResponse.test_output === 'object'
-            ) {
-              conversation = Array.isArray(
-                executeResponse.test_output.conversation_summary
-              )
-                ? executeResponse.test_output.conversation_summary
-                : [];
-            }
+            const conversation = (executeResponse.test_output?.turns ?? []).map(
+              conversationTurnOf
+            );
 
             setLocalTestSamples(prev =>
               prev.map(s =>
@@ -540,17 +532,9 @@ export default function TestGenerationInterface({
             evaluate_metrics: false,
           });
 
-          let conversation: ConversationTurn[] = [];
-          if (
-            executeResponse.test_output &&
-            typeof executeResponse.test_output === 'object'
-          ) {
-            conversation = Array.isArray(
-              executeResponse.test_output.conversation_summary
-            )
-              ? executeResponse.test_output.conversation_summary
-              : [];
-          }
+          const conversation = (executeResponse.test_output?.turns ?? []).map(
+            conversationTurnOf
+          );
 
           setLocalTestSamples(prev =>
             prev.map(s =>

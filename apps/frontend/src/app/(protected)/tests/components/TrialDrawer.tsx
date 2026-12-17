@@ -25,7 +25,12 @@ import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { isSingleExchange } from '@/utils/test-spec';
-import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
+import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
+import {
+  conversationTurnOf,
+  lastReply,
+  sentTurnCount,
+} from '@/utils/conversation-from-spans';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 
@@ -90,6 +95,8 @@ export default function TrialDrawer({
     type: 'exchange' | 'conversation';
     output?: unknown;
     conversation?: ConversationTurn[];
+    /** Turns sent to the endpoint; given history doesn't count. */
+    sentCount?: number;
     execution_time?: number;
     status?: string;
     raw_response?: unknown;
@@ -209,27 +216,12 @@ export default function TrialDrawer({
         evaluate_metrics: false,
       });
 
+      const output = executeResponse.test_output;
       if (isConversation) {
-        // Extract conversation from test_output
-        let conversation: ConversationTurn[] = [];
-        if (
-          executeResponse.test_output &&
-          typeof executeResponse.test_output === 'object'
-        ) {
-          if (executeResponse.test_output.conversation_summary) {
-            conversation = Array.isArray(
-              executeResponse.test_output.conversation_summary
-            )
-              ? executeResponse.test_output.conversation_summary
-              : [];
-          } else if (Array.isArray(executeResponse.test_output)) {
-            conversation = executeResponse.test_output;
-          }
-        }
-
         setTrialResponse({
           type: 'conversation',
-          conversation,
+          conversation: (output?.turns ?? []).map(conversationTurnOf),
+          sentCount: sentTurnCount(output),
           execution_time: executeResponse.execution_time,
           status: executeResponse.status,
           raw_response: executeResponse,
@@ -237,7 +229,7 @@ export default function TrialDrawer({
       } else {
         setTrialResponse({
           type: 'exchange',
-          output: executeResponse.test_output,
+          output: lastReply(output) ?? output?.error?.message,
           execution_time: executeResponse.execution_time,
           status: executeResponse.status,
         });
@@ -390,8 +382,8 @@ export default function TrialDrawer({
                   <Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="caption" color="text.secondary">
-                        Test Execution: {trialResponse.conversation.length}{' '}
-                        turns completed
+                        Test Execution: {trialResponse.sentCount ?? 0} turns
+                        completed
                       </Typography>
                     </Box>
                     <ConversationHistory
