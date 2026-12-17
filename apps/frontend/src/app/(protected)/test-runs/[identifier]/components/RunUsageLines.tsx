@@ -81,13 +81,27 @@ function Delta({
  * difference between two runs, and half a comparison invites the reader to
  * infer one.
  */
+/**
+ * The smallest non-zero of both costs and their difference. Writing all three to its decimals
+ * keeps $0.0105 from showing as $0.01 beside a baseline of $0.0098.
+ */
+function sharedSize(a: number, b: number): number | undefined {
+  // Rounded as Delta rounds it, so float noise doesn't ask for six decimals.
+  const delta = Number((a - b).toFixed(6));
+  const sizes = [a, b, delta].map(Math.abs).filter(size => size > 0);
+  return sizes.length ? Math.min(...sizes) : undefined;
+}
+
 export default function RunUsageLines({
   usage,
   compareTo,
+  pairedWith,
 }: {
   usage: TraceMetricsResponse | null;
   /** The other run's usage, when this is the side that shows the delta. */
   compareTo?: TraceMetricsResponse | null;
+  /** The other run's usage on the side without the delta, for matching decimals. */
+  pairedWith?: TraceMetricsResponse | null;
 }) {
   const { format: money } = useCurrency();
 
@@ -99,16 +113,22 @@ export default function RunUsageLines({
   // to be priced on both sides before a difference means anything.
   const comparable = compareTo != null && compareTo.total_traces > 0;
   const canCompareCost = comparable && costKnown && isCostKnown(compareTo);
+  const other = compareTo ?? pairedWith;
+  const size =
+    costKnown && other && other.total_traces > 0 && isCostKnown(other)
+      ? sharedSize(usage.total_cost_usd, other.total_cost_usd)
+      : undefined;
+  const cost = (value: number) => money(value, size);
 
   return (
     <>
       <StatLine label="Cost">
-        {costKnown ? money(usage.total_cost_usd) : NO_COST_DATA}
+        {costKnown ? cost(usage.total_cost_usd) : NO_COST_DATA}
         {canCompareCost && (
           <Delta
             current={usage.total_cost_usd}
             baseline={compareTo.total_cost_usd}
-            format={money}
+            format={cost}
           />
         )}
       </StatLine>
