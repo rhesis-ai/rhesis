@@ -166,6 +166,22 @@ describe('RunUsageLines', () => {
       expect(screen.getByText('(+$0.04)')).toBeInTheDocument();
     });
 
+    it('writes both runs and the change to the same decimals', () => {
+      const current = usage({ total_cost_usd: 0.010535 });
+      const baseline = usage({ total_cost_usd: 0.009834 });
+      const { unmount } = render(
+        <RunUsageLines usage={current} compareTo={baseline} />
+      );
+
+      // Sized alone, the current run read "$0.01" beside a baseline of "$0.0098".
+      expect(screen.getByText('$0.010535')).toBeInTheDocument();
+      expect(screen.getByText('(+$0.000701)')).toBeInTheDocument();
+      unmount();
+
+      render(<RunUsageLines usage={baseline} pairedWith={current} />);
+      expect(screen.getByText('$0.009834')).toBeInTheDocument();
+    });
+
     it('says nothing when the two runs cost the same', () => {
       render(
         <RunUsageLines

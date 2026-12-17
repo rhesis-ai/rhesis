@@ -57,6 +57,15 @@ describe('buildComparisonTests', () => {
     expect(tests[0].change).toBe('regressed');
   });
 
+  it('counts a test that passed most runs before and after as unchanged, as the verdict does', () => {
+    const tests = buildComparisonTests(
+      repeat('a', true, true, true),
+      repeat('a', true, true, false)
+    );
+
+    expect(tests[0].change).toBe('unchanged');
+  });
+
   it('leaves a test the baseline never played out of the counts', () => {
     const tests = buildComparisonTests(
       [...repeat('a', true), ...repeat('new', true)],

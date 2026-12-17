@@ -23,7 +23,7 @@ interface CurrencyContextValue {
   /** The business day the rates are from, or null when that is unknown. */
   asOf: string | null;
   /** Bound formatter, for the call sites that pass one by reference. */
-  format: (amountUsd: number) => string;
+  format: (amountUsd: number, sizedBy?: number) => string;
   /** The same cost in every other currency, for a hover. */
   alternatives: (amountUsd: number) => string[];
   /** Those alternatives as a native title, with the rates' date. */
