@@ -4,13 +4,13 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 This document covers common issues you may encounter with the Rhesis worker system and how to resolve them.
 
-Test runs use the **async batch engine** (one Celery task per run with internal `asyncio` fan-out). For how that works and how to debug it, see [Test Execution](/contribute/worker/test-execution), [Execution Modes](/contribute/worker/execution-modes), and [Background Tasks](/contribute/worker/background-tasks).
+Test runs use one **execution engine** (one Celery task per run with internal `asyncio` fan-out, in either execution mode). For how that works and how to debug it, see [Test Execution](/contribute/worker/test-execution), [Execution Modes](/contribute/worker/execution-modes), and [Background Tasks](/contribute/worker/background-tasks).
 
 ## Dealing with Stuck Tasks
 
-Tasks can appear stuck when the worker is overloaded, the broker connection drops, a long-running batch is still executing, or a task hits retries/time limits. Typical causes:
+Tasks can appear stuck when the worker is overloaded, the broker connection drops, a long-running run is still executing, or a task hits retries/time limits. Typical causes:
 
-1. The execution worker crashed or was scaled down while a batch task was running
+1. The execution worker crashed or was scaled down while a test run task was running
 2. Redis or network issues between workers and the broker
 3. A task exceeded its time limit or is waiting on an external dependency
 
@@ -32,7 +32,7 @@ celery -A rhesis.backend.worker control revoke <task_id>`}
 {`celery -A rhesis.backend.worker purge -f`}
 </CodeBlock>
 
-Celery configuration for brokers, retries, and execution task time limits lives in `apps/backend/src/rhesis/backend/celery/config.py`. For test-run-specific behavior (cancellation watchdog, batch concurrency), see [Test Execution](/contribute/worker/test-execution).
+Celery configuration for brokers, retries, and execution task time limits lives in `apps/backend/src/rhesis/backend/celery/config.py`. For test-run-specific behavior (cancellation watchdog, concurrency), see [Test Execution](/contribute/worker/test-execution).
 
 ## Tenant Context Issues
 
@@ -48,18 +48,8 @@ Ensure that:
 2. The `organization_id` and `user_id` are correctly passed to the task
 3. The tenant context is explicitly set at the beginning of database operations
 
-The `execute_single_test` task in `jobs/execution/batch/runner.py` includes defensive coding to handle such issues:
-
-<CodeBlock language="python" isTerminal={false}>
-{`# Access context from task request - task headers take precedence over kwargs
-task = self.request
-request_user_id = getattr(task, 'user_id', None)
-request_org_id = getattr(task, 'organization_id', None)
-
-# Use passed parameters if available, otherwise use request context
-user_id = user_id or request_user_id
-organization_id = organization_id or request_org_id`}
-</CodeBlock>
+The engine's lookups after prefetch (input files, the evaluation contract, result writes) each
+open a session with `get_db_with_tenant_variables`, passing the run's organization, user and project.
 
 ## Common Worker Errors
 
@@ -98,11 +88,11 @@ organization_id = organization_id or request_org_id`}
 
 **Symptoms**: Test runs start but never complete, remain in progress indefinitely
 
-**Cause**: Async batch execution did not finish or `collect_results` never ran (worker crash, revoke, broker outage, or time limit).
+**Cause**: The engine did not finish or `collect_results` never ran (worker crash, revoke, broker outage, or time limit).
 
 **Solution**:
 1. Check active Celery tasks: `celery -A rhesis.backend.worker inspect active`
-2. Review worker logs for batch runner events and revoke/cancellation messages
+2. Review worker logs for engine events and revoke/cancellation messages
 3. Confirm the test run moves from `Progress` to a terminal status (`Completed`, `Failed`, `Partial`, `Cancelled`)
 
 ## Worker Registration and Status Checking

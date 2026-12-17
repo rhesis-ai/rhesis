@@ -2,87 +2,32 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Execution Modes
 
-## Overview
+A test run executes in one of two modes, **Parallel** or **Sequential**. Both run on the same
+engine ([Test Execution System](/contribute/worker/test-execution)); the mode only sets how many
+plays (each test once per repeat) run at once.
 
-When executing a test run (a test set against an endpoint), Rhesis supports two execution modes: **Sequential** and **Parallel**. The mode determines how multiple tests are scheduled and executed.
+## Parallel (default)
 
-## Parallel Execution (Default)
+Up to `batch_concurrency` plays run at once (default `10`; the `BATCH_CONCURRENCY` setting
+overrides it). A run whose `run_config` names no `execution_mode`, or an unknown one, runs in
+parallel. Use it for independent tests against an endpoint that handles concurrent requests.
 
-### Description
+## Sequential
 
-A single Celery task runs the tests concurrently through an async batch engine. This is the default
-mode and the fastest.
+A concurrency limit of 1: each play finishes before the next one starts. It wins over both
+`batch_concurrency` and `BATCH_CONCURRENCY`. Use it for rate-limited or stateful endpoints, tests
+that depend on each other, and debugging one test at a time.
 
-### How It Works
+Plays start in list order: every test, then every test again for the next repeat. A play that
+failed for a transient reason is retried in a recovery pass after the others, so it can finish
+out of order. Set `recovery_rounds` to `0` in the run's `run_config` when the order must hold
+strictly. The `RECOVERY_ROUNDS` environment variable, when set, wins over the run's value.
 
-<CodeBlock language="text" isTerminal={false}>
-{`Test Run
-    ↓
-Single Celery Task (execute_test_run)
-    ↓
-Async Batch Engine (semaphore-gated)
-    ├─→ coroutine: Test A
-    ├─→ coroutine: Test B
-    └─→ coroutine: Test C
-    ↓
-Collect Results`}
-</CodeBlock>
-
-- Tests are executed asynchronously within a single worker task
-- Concurrency is managed internally using an asyncio batch runner and semaphore limits
-- Results are collected after the entire batch completes
-
-### Use Cases
-
-**Best for:** independent tests against endpoints that handle concurrent requests without rate
-limits, and large test suites where speed matters.
-
-**Considerations:** may overwhelm an endpoint or hit rate limits, and concurrent failures are
-harder to debug.
-
-### Configuration
-
-Parallel is the default. A run whose `run_config` names no `execution_mode`, or an unknown one,
-runs in parallel.
-
----
-
-## Sequential Execution
-
-### Description
-
-Tests are executed one after another in sequence. Each test must complete before the next one starts.
-
-### How It Works
-
-<CodeBlock language="text" isTerminal={false}>
-{`Test Run
-    ↓
-Test 1
-    ↓
-Test 2
-    ↓
-Test 3
-    ↓
-Collect Results`}
-</CodeBlock>
-
-- Tests execute in order
-- One test at a time
-- No concurrent load on endpoint
-- Predictable execution pattern
-
-### Use Cases
-
-**Best for:** rate-limited or stateful endpoints, tests with dependencies on each other, and
-debugging (one test at a time is easier to trace).
-
-**Considerations:** slower overall, with longer waits for results.
-
-### Configuration
+## Setting the mode
 
 Choose the mode when starting the run. It is stored as `execution_mode` in the run's
-`run_config`, and the worker reads it from there with `get_execution_mode(test_run)`:
+`run_config`, and the worker reads it once with `execution_mode(test_run)`
+(`jobs/execution/engine/limits.py`):
 
 <CodeBlock language="python" filename="run_sequential.py" isTerminal={false}>
 {`from rhesis.sdk.enums import ExecutionMode
@@ -90,146 +35,9 @@ Choose the mode when starting the run. It is stored as `execution_mode` in the r
 test_set.execute(endpoint, mode=ExecutionMode.SEQUENTIAL)`}
 </CodeBlock>
 
----
-
-## Implementation Details
-
-### Execution Flow
-
-Both modes produce identical result structures:
-
-<CodeBlock language="python" filename="result_structure.py" isTerminal={false}>
-{`{
-    "status": "completed",
-    "total_tests": 10,
-    "tests_passed": 8,
-    "tests_failed": 2,
-    "execution_errors": 0,
-    "execution_time": "2m 15s",
-    "completed_at": "2024-01-15 10:30:00"
-}`}
-</CodeBlock>
-
-### Result Processing
-
-Both modes use the same `collect_results` task for consistency:
-
-- Status tracking: `status`, `final_status`, `task_state`
-- Progress metrics: `completed_tests`, `failed_tests`, `total_tests`
-- Timing information: `started_at`, `completed_at`, `execution_time`
-- Email notifications triggered for both modes
-
-### Task Orchestration
-
-#### Parallel Mode (`batch/__init__.py`)
-
-Parallel mode now uses a single task with an internal async fan-out:
-
-<CodeBlock language="python" filename="batch_runner.py" isTerminal={false}>
-{`# 1) Build execution context (prefetch test + metric data)
-ctx = prefetch_execution_context(session, test_run, tests)
-
-# 2) Run all tests concurrently with a semaphore
-results = _run_async(run_batch(ctx, test_ids))
-
-# 3) Trigger standard result collection
-trigger_results_collection(test_run, results)`}
-</CodeBlock>
-
-Inside `run_batch`, each test is executed as an `asyncio` task and guarded by:
-
-- `batch_concurrency` (default `10`)
-- `per_test_timeout` (default: the endpoint's timeout plus 300 seconds, at least `1800`)
-- cooperative cancellation checks against Celery revoke state
-- one recovery pass for transient failures
-
-#### Sequential Mode (`sequential.py`)
-
-Sequential mode runs each test one-by-one in process, then triggers the same
-results collection task used by parallel mode:
-
-<CodeBlock language="python" filename="sequential.py" isTerminal={false}>
-{`results = []
-for test in tests:
-    result = asyncio.run(
-        execute_test(
-            db=session,
-            test_run_id=str(test_run.id),
-            test_id=str(test.id),
-            endpoint_id=str(test_run.endpoint_id),
-        )
-    )
-    results.append(result)
-
-trigger_results_collection(test_run, results)`}
-</CodeBlock>
-
----
-
-## Choosing an Execution Mode
-
-### Decision Matrix
-
-| Scenario                      | Recommended Mode | Reason                           |
-| ----------------------------- | ---------------- | -------------------------------- |
-| Production regression suite   | **Parallel**     | Fast feedback, independent tests |
-| Rate-limited API              | **Sequential**   | Avoid hitting rate limits        |
-| Development/debugging         | **Sequential**   | Easier to trace issues           |
-| High-traffic endpoint         | **Parallel**     | Endpoint designed for load       |
-| Tests have dependencies       | **Sequential**   | Ensure proper order              |
-| Small test suite (< 5 tests)  | **Either**       | Minimal time difference          |
-| Large test suite (> 50 tests) | **Parallel**     | Significant time savings         |
-| Stateful endpoint             | **Sequential**   | Maintain state consistency       |
-
-### Performance Comparison
-
-Example with 20 tests, 5s average test time:
-
-| Mode                 | Execution Time | Resource Usage |
-| -------------------- | -------------- | -------------- |
-| Parallel (concurrency 5) | ~20-25 seconds | High       |
-| Sequential           | ~100 seconds   | Low            |
-
----
-
-## Monitoring and Debugging
-
-### Parallel Mode
-
-<CodeBlock language="bash" isTerminal={true}>
-{`# Check worker status
-celery -A rhesis.backend.worker inspect active
-
-# Monitor task progress
-celery -A rhesis.backend.worker events`}
-</CodeBlock>
-
-### Sequential Mode
-
-<CodeBlock language="bash" isTerminal={true}>
-{`# Follow sequential execution
-tail -f celery.log | grep "execute_test"`}
-</CodeBlock>
-
-### Common Issues
-
-**Parallel Mode:**
-
-- Endpoint returns 429 (rate limit) → Switch to Sequential
-- Inconsistent test results → Check for race conditions
-- Worker overload → Reduce concurrency or use Sequential
-- Run stuck in `Progress` after worker issues → check task failure/revoked signals and run status transitions
-
-**Sequential Mode:**
-
-- Tests taking too long → Consider Parallel if endpoint can handle it
-- Bottleneck in single test → Optimize that test first
-
----
+If the endpoint answers `429` (rate limited), switch to Sequential or lower `batch_concurrency`.
 
 ## Related Documentation
 
-- [Test Execution System](/contribute/worker/test-execution) - Overall architecture
-- [Test Shapes](/contribute/worker/test-shapes) - turns, given history and simulation
-- [Background Tasks](/contribute/worker/background-tasks) - Celery configuration
-- [Architecture](/contribute/worker/architecture) - Worker system details
+- [Test Execution System](/contribute/worker/test-execution): the engine, limits and recovery
+- [Test Shapes](/contribute/worker/test-shapes): turns, given history and simulation

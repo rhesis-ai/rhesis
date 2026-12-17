@@ -166,10 +166,8 @@ def summarize_endpoint_failure(result: Union[Dict, Any]) -> Optional[Dict[str, A
     """Describe a failed invocation for logs and job activity narration.
 
     Returns ``None`` when the result is not a failure, so callers can use it as both the
-    test and the value. Lives here rather than in ``jobs/`` because the sequential
-    executors, the batch runner and the activity log all need the same wording -- and
-    because a reader opening the Jobs page to ask "why did this run produce nothing?"
-    should not get a different answer depending on which execution mode ran.
+    test and the value. Lives here rather than in ``jobs/`` because the engine and the
+    activity log need the same wording.
 
     Keys: ``summary`` (log-ready line), ``message`` (the target's own reason) and
     ``status_code`` (``None`` for failures that never carried one, e.g. SDK/connector).

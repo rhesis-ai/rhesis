@@ -43,9 +43,8 @@ class TestPhase(str, Enum):
     Defined here rather than in jobs/execution/ -- this module is the
     service-layer owner of the concept, and jobs/ depends on app/services/,
     never the reverse (see apps/backend/AGENTS.md's "Jobs layout"). Every
-    on_test_phase call site across both execution paths (sequential.py,
-    batch/runner.py, executors/runners.py) imports this rather than passing
-    a bare string, so a typo at a call site is a type error, not a silently
+    on_test_phase call site (jobs/execution/engine/play.py) imports this
+    rather than passing a bare string, so a typo at a call site is a type error, not a silently
     dropped phase transition -- the exact failure mode that shipped the
     test_status 'G'/'E' mismatch bug earlier.
     """
@@ -232,14 +231,9 @@ class TestRunTimingCache(RedisBackedCache):
 
 _cache = TestRunTimingCache()
 
-# Batch execution runs many tests concurrently as coroutines on one shared
-# event loop; a synchronous Redis round-trip called inline from any of them
-# would block every other in-flight test for its duration. record_phase_async
-# below offloads the write to this pool instead -- the same reason
-# TestRunProgressed's own publish is deferred to a thread by TestRunSink
-# rather than issued inline. Sequential execution has no event loop running
-# between tests either, so this can't lean on asyncio primitives; plain OS
-# threads work unchanged in both call sites.
+# The engine runs a run's plays as coroutines on one event loop; a synchronous Redis
+# round-trip inline would block every other play in flight. record_phase_async offloads the
+# write to this pool, as TestRunSink does for TestRunProgressed's publish.
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="trtiming")
 
 

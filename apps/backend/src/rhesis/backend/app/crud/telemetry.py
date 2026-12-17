@@ -47,6 +47,7 @@ from sqlalchemy import (
     text,
     true,
     union,
+    update,
 )
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.orm import Session, aliased, make_transient_to_detached, undefer
@@ -1870,69 +1871,46 @@ def update_traces_with_test_result_id(
     organization_id: str,
     repeat_index: int = 0,
 ) -> int:
-    """
-    Update test_result_id for all traces matching the test execution context.
-
-    This links traces to their test result record after the test completes.
-    Works for all trace sources:
-    - SDK automatic tracing (spans sent from client)
-    - REST/WebSocket manual tracing (spans created by backend)
-
-    Args:
-        db: Database session
-        test_run_id: Test run UUID string
-        test_id: Test UUID string
-        test_result_id: Test result UUID string to set
-        organization_id: Organization UUID string for multi-tenancy
-
-    Returns:
-        Number of spans updated
-    """
-    logger.debug(
-        f"[TRACE_LINKING] Starting trace linking for test_result_id={test_result_id}, "
-        f"test_run_id={test_run_id}, test_id={test_id}, organization_id={organization_id}"
-    )
-
-    # Convert string UUIDs to UUID objects
-    test_run_uuid = uuid.UUID(test_run_id)
-    test_id_uuid = uuid.UUID(test_id)
-    test_result_uuid = uuid.UUID(test_result_id)
-    org_uuid = uuid.UUID(organization_id)
-
-    result = len(
-        bulk_update(
-            db,
-            models.Trace,
-            [
-                models.Trace.test_run_id == test_run_uuid,
-                models.Trace.test_id == test_id_uuid,
-                models.Trace.organization_id == org_uuid,
-                # Spans of repeat 0 may carry no repeat attribute.
-                func.coalesce(
-                    models.Trace.attributes[
-                        TestExecutionContext.SpanAttributes.REPEAT_INDEX
-                    ].astext,
-                    "0",
-                )
-                == str(repeat_index),
-                # Only update if test_result_id is NULL (idempotent)
-                models.Trace.test_result_id.is_(None),
-            ],
-            {
-                "test_result_id": test_result_uuid,
-                "updated_at": datetime.now(timezone.utc),
-            },
-            synchronize_session=False,
+    """Link every unlinked span of a test's execution (by run, test and repeat) to its test
+    result, whether the SDK sent it or the backend wrote it. Returns the spans linked."""
+    return len(
+        link_spans_to_test_result(
+            db, test_run_id, test_id, test_result_id, organization_id, repeat_index
         )
     )
 
-    # Flush to make changes visible within the current transaction
-    # The context manager (get_db_with_tenant_variables) handles the final commit
-    db.flush()
 
-    logger.debug(f"[TRACE_LINKING] Updated {result} traces with test_result_id={test_result_id}")
-
-    return result
+def link_spans_to_test_result(
+    db: Session,
+    test_run_id: str,
+    test_id: str,
+    test_result_id: str,
+    organization_id: str,
+    repeat_index: int = 0,
+) -> List[Tuple[str, bool]]:
+    """``update_traces_with_test_result_id``, returning each linked span's trace id and
+    whether it is a root, so a new result learns its trace without reading it back."""
+    rows = db.execute(
+        update(models.Trace)
+        .where(
+            models.Trace.test_run_id == uuid.UUID(test_run_id),
+            models.Trace.test_id == uuid.UUID(test_id),
+            models.Trace.organization_id == uuid.UUID(organization_id),
+            # Spans of repeat 0 may carry no repeat attribute.
+            func.coalesce(
+                models.Trace.attributes[TestExecutionContext.SpanAttributes.REPEAT_INDEX].astext,
+                "0",
+            )
+            == str(repeat_index),
+            # Idempotent: a span already linked keeps its result.
+            models.Trace.test_result_id.is_(None),
+        )
+        .values(test_result_id=uuid.UUID(test_result_id), updated_at=datetime.now(timezone.utc))
+        .returning(models.Trace.trace_id, models.Trace.parent_span_id.is_(None))
+        .execution_options(synchronize_session=False)
+    ).all()
+    logger.debug(f"[TRACE_LINKING] Linked {len(rows)} spans to test_result_id={test_result_id}")
+    return [(trace_id, is_root) for trace_id, is_root in rows]
 
 
 def update_conversation_id_for_trace(

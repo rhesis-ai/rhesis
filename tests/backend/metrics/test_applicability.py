@@ -1,6 +1,6 @@
 """Which metrics apply to a test, by their target: what replaced metric_scope."""
 
-from unittest.mock import MagicMock
+import json
 
 import pytest
 
@@ -47,9 +47,19 @@ class TestMetricTarget:
         assert metric_target({"class_name": "DeepEvalTurnRelevancy"}) == "conversation"
         assert metric_target(config("ToolCallTrajectory")) == "run"
 
-    def test_unknown_when_neither_is_known(self):
-        assert metric_target({"class_name": "my_code_metric", "backend": "sdk"}) is None
-        assert metric_target(MagicMock()) is None
+    def test_an_sdk_metric_by_what_its_function_reads(self):
+        def sdk(accepted):
+            connection = {"sdk_connection": {"accepted_params": accepted}}
+            return {
+                "class_name": "my_code_metric",
+                "backend": "sdk",
+                "evaluation_examples": json.dumps(connection),
+            }
+
+        assert metric_target(sdk(["input", "output"])) == "turn"
+        assert metric_target(sdk(["trace"])) == "run"
+        # An older SDK records no parameters: the default a judge has, each turn.
+        assert metric_target({"class_name": "my_code_metric", "backend": "sdk"}) == "turn"
 
 
 @pytest.mark.unit

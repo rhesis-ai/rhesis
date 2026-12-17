@@ -1,28 +1,18 @@
-"""Running a test: loading it, getting its output, evaluating and storing the result.
+"""Loading a test and storing its result.
 
 - data: loading tests and their files
-- metrics: metric configs and status
+- metrics: a status from metric results
 - results: storing results
-- runners: running a test and evaluating its output (shared with in-place execution)
-- output_providers: where the output comes from
 """
 
 from rhesis.backend.jobs.execution.executors.data import get_test
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
-from rhesis.backend.jobs.execution.executors.output_providers import (
-    LiveOutput,
-    TestOutput,
-)
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
     create_test_result_record,
 )
-from rhesis.backend.jobs.execution.executors.runners import TestRunner
 
 __all__ = [
-    "TestRunner",
-    "TestOutput",
-    "LiveOutput",
     "get_test",
     "determine_status_from_metrics",
     "check_existing_result",

@@ -100,23 +100,14 @@ class EvaluationInputs:
         """The trace, read from storage the first time a response's trace is asked for."""
         return self.trace.load() if isinstance(self.trace, ResponseTrace) else self.trace
 
-    def _input_output(self) -> Tuple[str, str]:
-        # A response's own input and output need no read of the stored trace.
+    def texts(self) -> Tuple[str, str]:
+        """The input and output a metric judging the whole trace reads: a response's own, or
+        a conversation's goal and transcript."""
         if isinstance(self.trace, ResponseTrace):
             return self.trace.input, self.trace.output
         if self._judged is None:
             self._judged = judged_input_output(self.trace, self.expectations)
         return self._judged
-
-    @property
-    def input_text(self) -> str:
-        """The input of what metrics judge: a turn's input, or a conversation's goal."""
-        return self._input_output()[0]
-
-    @property
-    def output_text(self) -> str:
-        """The output of what metrics judge: a turn's output, or a conversation's transcript."""
-        return self._input_output()[1]
 
     def trace_json(self) -> Dict[str, Any]:
         """``load_trace()`` as JSON, for SDK metrics. Built once however many ask."""

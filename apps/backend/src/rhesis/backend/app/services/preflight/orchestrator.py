@@ -17,7 +17,6 @@ from rhesis.backend.app.schemas.websocket import ChannelTarget, EventType, WebSo
 from rhesis.backend.app.services.invokers.auth import AuthenticationManager
 from rhesis.backend.app.services.preflight.checks import (
     _resolve_check_metrics,
-    _test_kinds,
     check_endpoint_connectivity,
     check_evaluation_model,
     check_execution_model,
@@ -202,15 +201,7 @@ async def _run_model_needs(
     except Exception as e:
         logger.warning(f"Could not resolve preflight metrics, checking both models: {e}")
         return RunModelNeeds(evaluation=True, execution=any_simulates), {}
-    conversational = any_simulates or await db.run(_any_conversation, [t for t, _, _ in test_sets])
-    needs = model_needs(
-        backends, conversational=conversational, simulates=any_simulates, replay=replay
-    )
-    return needs, by_test_set
-
-
-def _any_conversation(db: Session, test_set_ids: list[UUID]) -> bool:
-    return any(True in _test_kinds(db, test_set_id) for test_set_id in test_set_ids)
+    return model_needs(backends, simulates=any_simulates, replay=replay), by_test_set
 
 
 async def _skipped_model_check(

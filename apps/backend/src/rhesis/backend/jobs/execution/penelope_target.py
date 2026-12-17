@@ -22,12 +22,12 @@ from rhesis.backend.app.services.invokers.tracing import (
 )
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import as_response_dict, is_endpoint_failure
-from rhesis.backend.jobs.execution.batch.context import (
+from rhesis.backend.jobs.execution.engine.limits import (
     DEFAULT_INVOKE_MAX_ATTEMPTS,
     DEFAULT_INVOKE_RETRY_MAX_WAIT,
     DEFAULT_INVOKE_RETRY_MIN_WAIT,
 )
-from rhesis.backend.jobs.execution.batch.retry import invoke_with_retry
+from rhesis.backend.jobs.execution.engine.retry import invoke_with_retry
 from rhesis.penelope.conversation import extract_conversation_id
 from rhesis.penelope.targets.base import Target, TargetResponse
 from rhesis.sdk.spec import TurnSource

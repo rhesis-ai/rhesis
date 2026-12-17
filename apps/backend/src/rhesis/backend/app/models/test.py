@@ -75,13 +75,6 @@ def expect_of(test: Any) -> Dict[str, Any]:
 GIVEN_TURN_PATH = "$[*] ? (@.reply != null)"
 
 
-def runs_as_conversation(test: Any) -> bool:
-    """Whether a test's run is judged as a conversation. One sent turn alone is judged as a
-    single response, as one-turn tests always were."""
-    turns = test.turns or []
-    return bool(test.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
-
-
 class Test(
     Base,
     EmbeddableMixin,
@@ -176,7 +169,10 @@ class Test(
 
     @hybrid_property
     def is_conversation(self):
-        return runs_as_conversation(self)
+        """Anything but one sent turn alone. Only the preflight's ground-truth count
+        reads it; judging goes by each metric's target."""
+        turns = self.turns or []
+        return bool(self.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
 
     @is_conversation.expression
     def is_conversation(cls):

@@ -31,7 +31,7 @@ Rules, checked in the SDK and imported by the backend:
 The facet is derived, never stored: **Scripted** without a simulation, **Simulated** with one
 (`Facet` in `rhesis.sdk.spec`, the `simulate` column on the backend's `Test`).
 
-## How the runner executes a test
+## How a play runs a test
 
 `jobs/execution/conversation.py` `run_conversation` runs every test the same way:
 
@@ -49,7 +49,8 @@ The facet is derived, never stored: **Scripted** without a simulation, **Simulat
 A one-turn test with nothing given and no simulation keeps the endpoint's response as its output;
 anything else records a conversation summary. After the conversation, `jobs/execution/evaluation.py`
 judges the trace once with every metric that reaches the test, reading each turn's expectations by
-its stamp.
+its stamp. Each metric judges what its target names. A metric with no target that reads the input
+and output judges a turn: a one-turn test's only turn, and a conversation's last one.
 
 ### Evaluation Contract
 

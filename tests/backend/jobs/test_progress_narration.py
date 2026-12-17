@@ -234,132 +234,25 @@ class TestGarakSyncNarration:
 
 
 @pytest.mark.unit
-class TestSequentialExecutionNarration:
-    """The sequential runner calls on_progress and on_emit after each test."""
-
-    def test_reports_per_test_progress_and_narration(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        mock_session = MagicMock()
-        mock_run = MagicMock()
-        mock_run.id = "run-1"
-        mock_run.organization_id = "org-1"
-        mock_run.user_id = "user-1"
-        mock_run.endpoint_id = "ep-1"
-        mock_run.run_config = {}
-        mock_run.attributes = {"task_id": "task-1"}
-
-        tests = [MagicMock(id=f"t{i}") for i in range(3)]
-
-        progress_calls = []
-        emit_calls = []
-
-        async def _fake_execute(**kwargs):
-            return {"test_id": kwargs["test_id"], "status": "succeeded"}
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                side_effect=_fake_execute,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.update_test_run_start",
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-1"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.is_task_revoked",
-                return_value=False,
-            ),
-        ):
-            execute_tests_sequentially(
-                mock_session,
-                mock_run,
-                tests,
-                on_progress=lambda c, t: progress_calls.append((c, t)),
-                on_emit=lambda m: emit_calls.append(m),
-            )
-
-        assert progress_calls == [(1, 3), (2, 3), (3, 3)]
-        assert emit_calls == [
-            "Test 1/3 completed",
-            "Test 2/3 completed",
-            "Test 3/3 completed",
-        ]
-
-    def test_reports_failure_narration(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        mock_session = MagicMock()
-        mock_run = MagicMock()
-        mock_run.id = "run-1"
-        mock_run.organization_id = "org-1"
-        mock_run.user_id = "user-1"
-        mock_run.endpoint_id = "ep-1"
-        mock_run.run_config = {}
-        mock_run.attributes = {"task_id": "task-1"}
-
-        tests = [MagicMock(id="t1")]
-
-        emit_calls = []
-
-        async def _fail(**kwargs):
-            raise RuntimeError("boom")
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                side_effect=_fail,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.update_test_run_start",
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-1"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.is_task_revoked",
-                return_value=False,
-            ),
-        ):
-            execute_tests_sequentially(
-                mock_session,
-                mock_run,
-                tests,
-                on_emit=lambda m: emit_calls.append(m),
-            )
-
-        # The reason is included: the activity log is read to find out *why* a test
-        # failed, and the batch path has always named it while this one did not.
-        assert emit_calls == ["Test 1/1 failed: boom"]
-
-
-@pytest.mark.unit
 class TestMetricLevelNarration:
-    """evaluate_metrics no longer wires on_emit into per-metric feedback.
+    """judge does not wire on_emit into per-metric feedback.
 
     Per-metric narration was producing ~28,000 ActivityLogged events (each
-    opening its own DB session) for a single large run -- see
-    jobs/execution/batch/evaluation.py's evaluate_metrics docstring comment.
-    The batch-level "Test N/M" line in runner.py is the only narration left.
+    opening its own DB session) for a single large run. The loop's "Test N/M"
+    line is the only narration left.
     """
 
     def _evaluate(self, returns, **kwargs):
-        from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
+        from tests.backend.fixtures.engine import judge_output
 
         ctx = MagicMock()
-        ctx.get_metric_configs_for_test.return_value = ["cfg"]
+        ctx.per_test_metric_configs = {"t1": ["cfg"]}
         with patch(
-            "rhesis.backend.jobs.execution.batch.evaluation.a_evaluate_test",
+            "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             AsyncMock(return_value=returns),
         ):
             result = asyncio.run(
-                evaluate_metrics(
-                    ctx, MagicMock(), MagicMock(), "t1", {"response": "hello"}, **kwargs
-                )
+                judge_output(ctx, MagicMock(), MagicMock(), "t1", {"response": "hello"}, **kwargs)
             )
         return result
 
@@ -377,21 +270,24 @@ class TestMetricLevelNarration:
 
 
 @pytest.mark.unit
-class TestBatchExecutionNarration:
-    """The batch runner calls on_emit after each test completes.
+class TestRunNarration:
+    """The loop calls on_emit after each play completes, in either execution mode.
 
-    No on_progress here: batch progress is written inside persist_result's
-    transaction (see test_batch_progress_in_persist.py), not via a callback.
+    No on_progress here: progress is written inside persist_result's
+    transaction (see test_progress_in_persist.py), not via a callback.
     """
 
     def test_reports_per_test_narration(self):
-        from rhesis.backend.jobs.execution.batch.runner import run_batch
+        from rhesis.backend.jobs.execution.engine.loop import run_loop
+        from rhesis.backend.jobs.execution.engine.play import Play
 
         ctx = MagicMock()
         ctx.batch_concurrency = 4
         ctx.per_test_timeout = 60
         ctx.recovery_rounds = 0
         ctx.celery_task_id = None
+        ctx.deadline = None
+        ctx.has_metrics = False
 
         topic1 = MagicMock()
         topic1.name = "Harmful/Prompt Injection"
@@ -402,25 +298,23 @@ class TestBatchExecutionNarration:
         test2 = MagicMock(simulate=False)
         test2.topic = topic2
         ctx.test_data = {
-            "t1": {"test": test1},
-            "t2": {"test": test2},
+            "t1": test1,
+            "t2": test2,
         }
 
         emit_calls = []
 
-        async def _fake_single(
-            ctx, test_id, semaphore, agent, evaluator, on_emit=None, on_test_phase=None
-        ):
-            return {"test_id": test_id, "status": "succeeded", "execution_time": 10}
+        async def _fake_single(ctx, play):
+            return {"test_id": play.test_id, "status": "succeeded", "execution_time": 10}
 
         with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
+            "rhesis.backend.jobs.execution.engine.loop.run_play",
             side_effect=_fake_single,
         ):
             results = asyncio.run(
-                run_batch(
+                run_loop(
                     ctx,
-                    ["t1", "t2"],
+                    [Play("t1"), Play("t2")],
                     on_emit=lambda m: emit_calls.append(m),
                 )
             )
@@ -431,38 +325,39 @@ class TestBatchExecutionNarration:
         assert any("Prompt Injection" in m or "Data Leakage" in m for m in emit_calls)
 
     def test_reports_error_reason_on_failure(self):
-        from rhesis.backend.jobs.execution.batch.runner import run_batch
+        from rhesis.backend.jobs.execution.engine.loop import run_loop
+        from rhesis.backend.jobs.execution.engine.play import Play
 
         ctx = MagicMock()
         ctx.batch_concurrency = 4
         ctx.per_test_timeout = 60
         ctx.recovery_rounds = 0
         ctx.celery_task_id = None
+        ctx.deadline = None
+        ctx.has_metrics = False
 
         test1 = MagicMock(simulate=False)
         test1.topic = None
-        ctx.test_data = {"t1": {"test": test1}}
+        ctx.test_data = {"t1": test1}
 
         emit_calls = []
 
-        async def _fake_single(
-            ctx, test_id, semaphore, agent, evaluator, on_emit=None, on_test_phase=None
-        ):
+        async def _fake_single(ctx, play):
             return {
-                "test_id": test_id,
+                "test_id": play.test_id,
                 "status": "failed",
                 "error": "Timeout after 60s",
                 "execution_time": 60000,
             }
 
         with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
+            "rhesis.backend.jobs.execution.engine.loop.run_play",
             side_effect=_fake_single,
         ):
             asyncio.run(
-                run_batch(
+                run_loop(
                     ctx,
-                    ["t1"],
+                    [Play("t1")],
                     on_emit=lambda m: emit_calls.append(m),
                 )
             )

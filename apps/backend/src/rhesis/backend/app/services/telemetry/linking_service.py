@@ -9,13 +9,18 @@ The service uses a shared implementation to avoid code duplication.
 """
 
 import logging
-from typing import List, Optional
+from typing import List, Optional, Tuple
+from uuid import UUID
 
 from rhesis.telemetry.constants import TestExecutionContext
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.telemetry import update_traces_with_test_result_id
+from rhesis.backend.app.crud.telemetry import (
+    first_trace_id_of_test_result,
+    link_spans_to_test_result,
+    update_traces_with_test_result_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +77,25 @@ class TraceLinkingService:
             organization_id=organization_id,
             repeat_index=repeat_index,
         )
+
+    def link_new_test_result(
+        self,
+        test_run_id: str,
+        test_id: str,
+        test_result_id: str,
+        organization_id: str,
+        repeat_index: int = 0,
+    ) -> Tuple[int, Optional[str]]:
+        """Link a just-inserted result's spans; returns how many, and the trace its first
+        root belongs to. Its rows aren't written yet, so there are none to link."""
+        linked = link_spans_to_test_result(
+            self.db, test_run_id, test_id, test_result_id, organization_id, repeat_index
+        )
+        roots = {trace_id for trace_id, is_root in linked if is_root}
+        if len(roots) > 1:
+            # Which trace's root started first needs their start times.
+            return len(linked), first_trace_id_of_test_result(self.db, UUID(test_result_id))
+        return len(linked), next(iter(roots), None)
 
     def link_traces_for_incoming_batch(
         self,

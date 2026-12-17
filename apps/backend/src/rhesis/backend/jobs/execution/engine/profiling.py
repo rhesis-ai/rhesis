@@ -1,19 +1,10 @@
-"""
-Lightweight process-level profiling for batch execution.
-
-Uses ``resource.getrusage(RUSAGE_SELF)`` — zero overhead, no dependencies,
-works on Linux (production) and macOS (development).
-
-Note: ``ru_maxrss`` is a high-water mark that only grows within a process
-lifetime.  The *growth* between two snapshots still tells you how much a
-given batch contributed to peak memory.
-"""
+"""A run's CPU, peak memory (a process high-water mark) and context switches, logged once."""
 
 import logging
 import resource
 import sys
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -42,25 +33,23 @@ class ResourceSnapshot:
         )
 
 
-def log_batch_report(
+def log_run_report(
     *,
     before: ResourceSnapshot,
     after: ResourceSnapshot,
     wall_time_ms: float,
-    total_tests: int,
-    results: List[Dict[str, Any]],
+    total_plays: int,
+    counts: Mapping[str, int],
     concurrency: int,
     test_run_id: str = "",
 ) -> None:
-    """Emit a structured batch profiling report via the standard logger."""
-    failed = sum(1 for r in results if isinstance(r, dict) and r.get("status") == "failed")
-    skipped = sum(1 for r in results if isinstance(r, dict) and r.get("status") == "skipped")
-    # Broken out of the succeeded remainder: a run the endpoint rejected wholesale would
-    # otherwise be logged as 100% ok, which is exactly the wrong signal when triaging.
-    rejected = sum(
-        1 for r in results if isinstance(r, dict) and r.get("status") == "endpoint_error"
-    )
-    succeeded = total_tests - failed - skipped - rejected
+    """Emit a structured profiling report via the standard logger."""
+    failed, skipped = counts.get("failed", 0), counts.get("skipped", 0)
+    # Apart from the successes: a run the endpoint rejected wholesale would otherwise be
+    # logged as 100% ok.
+    rejected = counts.get("endpoint_error", 0)
+    cancelled = counts.get("cancelled", 0)
+    succeeded = total_plays - failed - skipped - rejected - cancelled
 
     user = round(after.user_cpu_s - before.user_cpu_s, 2)
     sys_cpu = round(after.system_cpu_s - before.system_cpu_s, 2)
@@ -74,15 +63,17 @@ def log_batch_report(
     cpu_pct = round(total_cpu / (wall_s or 1) * 100, 1)
 
     logger.info(
-        "[BATCH] run=%s tests=%d (ok=%d fail=%d skip=%d rejected=%d) concurrency=%d | "
+        "[ENGINE] run=%s plays=%d (ok=%d fail=%d skip=%d rejected=%d cancelled=%d) "
+        "concurrency=%d | "
         "wall=%ss | cpu: user=%ss sys=%ss total=%ss (%s%%) | "
         "mem: peak_rss=%sMB growth=%sMB | ctx_sw: vol=%d invol=%d",
         test_run_id,
-        total_tests,
+        total_plays,
         succeeded,
         failed,
         skipped,
         rejected,
+        cancelled,
         concurrency,
         wall_s,
         user,

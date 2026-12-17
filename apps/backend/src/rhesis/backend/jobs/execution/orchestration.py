@@ -1,9 +1,4 @@
-"""
-Main orchestration module for test execution.
-
-This module determines the execution mode and delegates to the appropriate
-execution strategy (parallel, batch, or sequential).
-"""
+"""Picking a run's tests and handing them to the engine."""
 
 import logging
 from typing import Any, Dict
@@ -21,11 +16,9 @@ from rhesis.backend.app.services.test_set import (
     tagged_test_filter,
     tagged_test_match,
 )
-from rhesis.backend.jobs.enums import ExecutionMode
-from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
-from rhesis.backend.jobs.execution.modes import get_execution_mode
+from rhesis.backend.jobs.execution.engine import run_plays
+from rhesis.backend.jobs.execution.engine.limits import execution_mode
 from rhesis.backend.jobs.execution.run import TestExecutionError
-from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 logger = logging.getLogger(__name__)
 
@@ -42,16 +35,10 @@ def execute_test_cases(
     on_emit=None,
     on_test_phase=None,
 ) -> Dict[str, Any]:
-    """Execute test cases based on the configured execution mode.
+    """Run the run's tests on the engine.
 
-    Args:
-        session: Database session
-        test_run: Test run model
-        on_progress: Optional callback(current, total) to update job progress
-        on_emit: Optional callback(message) to write activity log entries
-        on_test_phase: Optional callback(test_id, phase) for "generating" /
-            "evaluating" transitions, batch mode only (see sequential.py for
-            why the sequential path only ever reports "generating")
+    ``on_progress(current, total)`` updates the job's progress, ``on_emit(message)`` writes
+    the activity log and ``on_test_phase(test_id, phase)`` drives the live grid.
     """
 
     test_set = get_test_set(session, str(test_run.test_set_id), str(test_run.organization_id))
@@ -75,28 +62,17 @@ def execute_test_cases(
             "Cannot execute test set with 0 tests. Please add tests before executing."
         )
 
-    execution_mode = get_execution_mode(test_run)
-    logger.info(f"Executing test run {test_run.id} in {execution_mode.value} mode")
-
-    mode_label = "sequential" if execution_mode == ExecutionMode.SEQUENTIAL else "batch"
+    mode = execution_mode(test_run)
+    logger.info(f"Executing test run {test_run.id} in {mode.value} mode")
     if on_emit:
-        on_emit(f"Execution mode: {mode_label}, {len(tests)} tests")
-
-    if execution_mode == ExecutionMode.SEQUENTIAL:
-        return execute_tests_sequentially(
-            session,
-            test_run,
-            tests,
-            on_progress=on_progress,
-            on_emit=on_emit,
-            on_test_phase=on_test_phase,
-        )
-    else:
-        return execute_tests_as_batch(
-            session,
-            test_run,
-            tests,
-            on_progress=on_progress,
-            on_emit=on_emit,
-            on_test_phase=on_test_phase,
-        )
+        on_emit(f"Execution mode: {mode.value.lower()}, {len(tests)} tests")
+    return run_plays(
+        session,
+        test_run,
+        tests,
+        mode,
+        test_set,
+        on_progress=on_progress,
+        on_emit=on_emit,
+        on_test_phase=on_test_phase,
+    )

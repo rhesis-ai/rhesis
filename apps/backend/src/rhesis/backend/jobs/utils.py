@@ -138,7 +138,3 @@ def format_execution_time_from_ms(duration_ms: int) -> str:
     """
     duration_seconds = duration_ms / 1000
     return format_execution_time(duration_seconds)
-
-
-# Execution mode utilities have been moved to rhesis.backend.jobs.execution.modes
-# Import them from there for backwards compatibility if needed

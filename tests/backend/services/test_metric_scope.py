@@ -216,3 +216,62 @@ def test_a_project_default_runs_only_in_its_project(
     assert str(in_project.id) not in _scopes_by_ref(scopes, scoped["test"])
     # The organization's defaults run in every project.
     assert str(scoped["default"].id) in _scopes_by_ref(scopes, project_test)
+
+
+@pytest.mark.integration
+class TestRequirementMetricsLoadedAtOnce:
+    def test_the_same_metrics_as_one_by_one(self, test_db, test_organization, db_user, scoped):
+        from sqlalchemy import event
+
+        org_id, user_id = test_organization.id, db_user.id
+        other = models.Requirement(name="Other", organization_id=org_id, user_id=user_id)
+        empty = models.Requirement(name="Empty", organization_id=org_id, user_id=user_id)
+        test_db.add_all([other, empty])
+        test_db.flush()
+        deleted = _metric(test_db, org_id, user_id, "Deleted")
+        for metric in (scoped["requirement"], deleted):
+            test_db.execute(
+                models.requirement_metric_association.insert().values(
+                    requirement_id=other.id,
+                    metric_id=metric.id,
+                    organization_id=org_id,
+                    user_id=user_id,
+                )
+            )
+        deleted.deleted_at = deleted.created_at
+        test_db.flush()
+        tests = [
+            scoped["test"],
+            *(
+                models.Test(turns=ONE_TURN, requirement_id=r.id, organization_id=org_id)
+                for r in (other, empty)
+            ),
+        ]
+        one_by_one = MetricScopes(test_db, str(org_id))
+        expected = {
+            t.requirement_id: {m.id for m in one_by_one.requirement_metrics(t.requirement_id)}
+            for t in tests
+        }
+
+        statements = []
+        engine = test_db.get_bind()
+
+        def record(conn, cursor, statement, *args):
+            if statement.lstrip().startswith("SELECT") and "set_config" not in statement:
+                statements.append(statement)
+
+        at_once = MetricScopes(test_db, str(org_id))
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            at_once.load_requirement_metrics(tests)
+            found = {
+                t.requirement_id: {m.id for m in at_once.requirement_metrics(t.requirement_id)}
+                for t in tests
+            }
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+        assert found == expected
+        assert expected[other.id] == {scoped["requirement"].id}
+        assert expected[empty.id] == set()
+        assert len(statements) == 1, statements

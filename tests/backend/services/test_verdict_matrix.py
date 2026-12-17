@@ -363,7 +363,7 @@ class TestBuildMetricPlan:
 
         # What app/services/run_models.py reads to decide which models the run builds.
         assert plan["metric_backends"] == ["rhesis"]
-        assert plan["has_conversation"] is False
+        assert plan["has_simulated"] is False
 
     def test_restores_request_scope(self, test_db: Session, verdict_matrix_setup):
         """Resolving metric scopes calls bind_scope_to_session, and this runs inside

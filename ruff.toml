@@ -105,10 +105,6 @@ max-statements = 80
 "apps/backend/src/rhesis/backend/app/services/organization.py" = ["C901", "PLR0912", "PLR0915"]
 # bulk_create_tests: flush batching plus per-row validation and DB error mapping.
 "apps/backend/src/rhesis/backend/app/services/test.py" = ["C901", "PLR0912", "PLR0915"]
-# prefetch_execution_context: one guarded lookup per piece of shared batch state.
-"apps/backend/src/rhesis/backend/jobs/execution/batch/context.py" = ["C901", "PLR0912", "PLR0915"]
-# execute_tests_sequentially: runs, records and reports a whole test run in one pass.
-"apps/backend/src/rhesis/backend/jobs/execution/sequential.py" = ["PLR0915"]
 # _extract_model_data: aggregates optional metrics per model, per category, per file.
 "apps/polyphemus/src/rhesis/polyphemus/benchmarking/results_curator.py" = [
     "C901",

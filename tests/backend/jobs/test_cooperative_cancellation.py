@@ -6,14 +6,15 @@ cannot interrupt work already dispatched to a pool thread; it only marks the
 task id in the worker's in-process revoke set. So a job stops only if it is
 checking that set itself at a safe point.
 
-Before this, only the parallel/batch path checked (a poll inside the async
-gather loop). The sequential path had no check at all, and neither path
-updated the test run's terminal status when a cancellation actually happened
-mid-flight -- nothing else does, since task_revoked only fires for a task that
-had not started yet (see BaseJob's docstring on JobStatus.CANCELLING).
+The engine's watchdog polls it inside the async loop, in either execution mode, and the
+engine writes the run's terminal status when a cancellation happens mid-flight -- nothing
+else does, since task_revoked only fires for a task that had not started yet (see
+BaseJob's docstring on JobStatus.CANCELLING).
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.shared import is_task_revoked
@@ -39,15 +40,15 @@ class TestIsTaskRevoked:
 
 
 class TestMarkTestRunCancelled:
-    """The batch path's own write of the terminal status.
+    """The engine's own write of the terminal status.
 
-    Nothing else does this for a batch stopped mid-flight: the test-run-cancel
+    Nothing else does this for a run stopped mid-flight: the test-run-cancel
     endpoint sets Cancelled eagerly for the case it drives itself, but a job
-    cancelled while its batch is already running has no other writer.
+    cancelled while its plays are already running has no other writer.
     """
 
     def test_marks_the_test_run_cancelled(self):
-        from rhesis.backend.jobs.execution.batch import _mark_test_run_cancelled
+        from rhesis.backend.jobs.execution.engine import _mark_test_run_cancelled
 
         ctx = MagicMock(organization_id="org-1", user_id="user-1", project_id=None)
         ctx.test_run.id = "run-1"
@@ -71,7 +72,7 @@ class TestMarkTestRunCancelled:
 
     def test_missing_test_run_is_a_no_op(self):
         """The run may have been hard-deleted between dispatch and cancellation."""
-        from rhesis.backend.jobs.execution.batch import _mark_test_run_cancelled
+        from rhesis.backend.jobs.execution.engine import _mark_test_run_cancelled
 
         ctx = MagicMock(organization_id="org-1", user_id="user-1", project_id=None)
         ctx.test_run.id = "run-1"
@@ -91,7 +92,7 @@ class TestMarkTestRunCancelled:
 
     def test_failure_does_not_propagate(self):
         """Best-effort, like every other job-tracking write."""
-        from rhesis.backend.jobs.execution.batch import _mark_test_run_cancelled
+        from rhesis.backend.jobs.execution.engine import _mark_test_run_cancelled
 
         ctx = MagicMock(organization_id="org-1", user_id="user-1", project_id=None)
         ctx.test_run.id = "run-1"
@@ -103,16 +104,17 @@ class TestMarkTestRunCancelled:
             _mark_test_run_cancelled(ctx)  # must not raise
 
 
-class TestBatchSkipsCollectionOnCancellation:
-    """execute_tests_as_batch: all-cancelled results mark the run cancelled and
-    skip collect_results; an empty batch (no cancellation) does neither."""
+class TestCancelledRunIsStillCollected:
+    """run_plays: a revoked run is marked cancelled first, then collected like any other, so
+    its finished tests still get stats, usage and the schedule's outcome."""
 
-    def _run(self, results, tests=None):
-        from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
+    def _run(self, results, tests=None, cancelled=False, revoked=False):
+        from rhesis.backend.jobs.execution.engine import run_plays
 
         session = MagicMock()
         test_run = MagicMock()
         test_run.attributes = {"task_id": "task-1"}
+        test_run.run_config = {}
         tests = tests if tests is not None else [MagicMock(id="t1"), MagicMock(id="t2")]
 
         ctx = MagicMock(
@@ -122,43 +124,63 @@ class TestBatchSkipsCollectionOnCancellation:
             batch_concurrency=1,
             per_test_timeout=30,
             test_data={str(t.id): {} for t in tests},
+            deadline_exceeded=False,
+            cancelled=cancelled,
         )
         ctx.test_run = test_run
 
+        engine = "rhesis.backend.jobs.execution.engine"
         with (
-            patch(
-                "rhesis.backend.jobs.execution.batch.prefetch_execution_context",
-                return_value=ctx,
-            ),
-            patch("rhesis.backend.jobs.execution.shared.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.batch.run_batch", return_value=MagicMock()),
-            patch("rhesis.backend.jobs.execution.batch.run_on_thread_loop", return_value=results),
-            patch("rhesis.backend.jobs.execution.batch._persist_failed_results"),
-            patch("rhesis.backend.jobs.execution.batch._mark_test_run_cancelled") as mock_mark,
-            patch(
-                "rhesis.backend.jobs.execution.shared.trigger_results_collection"
-            ) as mock_trigger,
+            patch(f"{engine}.prefetch_execution_context", return_value=ctx),
+            patch(f"{engine}.update_test_run_start"),
+            patch(f"{engine}.run_loop", new=MagicMock()),
+            patch(f"{engine}.run_on_thread_loop", return_value=results),
+            patch(f"{engine}.is_task_revoked", return_value=revoked),
+            patch(f"{engine}._persist_failed_results"),
+            patch(f"{engine}._mark_test_run_cancelled") as mock_mark,
+            patch(f"{engine}.trigger_results_collection") as mock_trigger,
         ):
-            result = execute_tests_as_batch(session, test_run, tests)
+            result = run_plays(session, test_run, tests)
 
         return result, mock_mark, mock_trigger
 
-    def test_all_cancelled_marks_run_cancelled_and_skips_collection(self):
-        results = [
-            {"test_id": "t1", "status": "cancelled", "execution_time": 0},
-            {"test_id": "t2", "status": "cancelled", "execution_time": 0},
-        ]
-
-        result, mock_mark, mock_trigger = self._run(results)
-
-        mock_mark.assert_called_once()
-        mock_trigger.assert_not_called()
-        assert result["status"] == "cancelled"
-
-    def test_mixed_results_does_not_mark_cancelled(self):
+    def test_a_revoke_the_watchdog_saw_marks_the_run_cancelled(self):
         results = [
             {"test_id": "t1", "status": "succeeded", "execution_time": 10},
             {"test_id": "t2", "status": "cancelled", "execution_time": 0},
+        ]
+
+        result, mock_mark, mock_trigger = self._run(results, cancelled=True)
+
+        mock_mark.assert_called_once()
+        mock_trigger.assert_called_once()
+        assert result["status"] == "cancelled"
+
+    def test_a_revoke_after_the_last_play_leaves_a_complete_run(self):
+        results = [{"test_id": "t1", "status": "succeeded", "execution_time": 10}]
+
+        result, mock_mark, mock_trigger = self._run(results, revoked=True)
+
+        mock_mark.assert_not_called()
+        mock_trigger.assert_called_once()
+        assert result.get("status") != "cancelled"
+
+    def test_a_revoke_that_stopped_a_play_cancels_the_run(self):
+        results = [
+            {"test_id": "t1", "status": "succeeded", "execution_time": 10},
+            {"test_id": "t2", "status": "cancelled", "execution_time": 0},
+        ]
+
+        result, mock_mark, mock_trigger = self._run(results, revoked=True)
+
+        mock_mark.assert_called_once()
+        mock_trigger.assert_called_once()
+        assert result["status"] == "cancelled"
+
+    def test_no_revoke_collects_the_results(self):
+        results = [
+            {"test_id": "t1", "status": "succeeded", "execution_time": 10},
+            {"test_id": "t2", "status": "failed", "execution_time": 0},
         ]
 
         result, mock_mark, mock_trigger = self._run(results)
@@ -167,8 +189,8 @@ class TestBatchSkipsCollectionOnCancellation:
         mock_trigger.assert_called_once()
         assert "status" not in result
 
-    def test_empty_batch_skips_collection_without_marking_cancelled(self):
-        """An empty batch is not a cancellation -- there is nothing to mark."""
+    def test_empty_run_skips_collection_without_marking_cancelled(self):
+        """An empty run is not a cancellation -- there is nothing to mark."""
         result, mock_mark, mock_trigger = self._run([], tests=[])
 
         mock_mark.assert_not_called()
@@ -176,120 +198,26 @@ class TestBatchSkipsCollectionOnCancellation:
         assert "status" not in result
 
 
-class TestSequentialCancellation:
-    """execute_tests_sequentially checks the revoke set once per test -- the
-    only safe point in a loop that otherwise blocks synchronously per test."""
+@pytest.mark.unit
+class TestCollectingACancelledRun:
+    def test_counts_its_tests_and_keeps_it_cancelled(self):
+        from datetime import datetime, timezone
 
-    def _test_run(self, org_id="org-1"):
+        from rhesis.backend.jobs.execution.result_processor import TestRunProcessor
+
         test_run = MagicMock()
-        test_run.user_id = None  # takes the simpler default-model branch
-        test_run.organization_id = org_id
-        test_run.run_config = {}
-        test_run.attributes = {"task_id": "task-1"}
-        return test_run
-
-    def test_revoked_before_the_first_test_runs_none(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        session = MagicMock()
-        test_run = self._test_run()
-        tests = [MagicMock(id="t1"), MagicMock(id="t2")]
-
+        test_run.status.name = "Cancelled"
+        processor = "rhesis.backend.jobs.execution.result_processor"
         with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_default_hosted_model",
-                return_value="dummy-model",
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.is_task_revoked",
-                return_value=True,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.execute_test") as mock_execute_test,
-            patch(
-                "rhesis.backend.jobs.execution.sequential.update_test_run_status"
-            ) as mock_update_status,
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection"
-            ) as mock_trigger,
+            patch(f"{processor}.get_test_statistics", return_value=(3, 2, 1, 0, 1)),
+            patch(f"{processor}.get_test_context", return_value=("set", "ep", "ep-id", "proj")),
+            patch(f"{processor}.calculate_execution_time", return_value="1m"),
+            patch(f"{processor}.update_test_run_status") as update,
         ):
-            result = execute_tests_sequentially(session, test_run, tests)
+            summary = TestRunProcessor(MagicMock()).process_test_run_results(
+                MagicMock(), test_run, "run-1", datetime.now(timezone.utc)
+            )
 
-        mock_execute_test.assert_not_called()
-        mock_update_status.assert_called_once_with(session, test_run, RunStatus.CANCELLED.value)
-        mock_trigger.assert_not_called()
-        assert result["status"] == "cancelled"
-
-    def test_revoked_after_the_first_test_stops_before_the_second(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        session = MagicMock()
-        test_run = self._test_run()
-        tests = [MagicMock(id="t1"), MagicMock(id="t2"), MagicMock(id="t3")]
-
-        with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_default_hosted_model",
-                return_value="dummy-model",
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.is_task_revoked",
-                side_effect=[False, True],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                new_callable=AsyncMock,
-                return_value={"test_id": "t1", "status": "succeeded"},
-            ) as mock_execute_test,
-            patch(
-                "rhesis.backend.jobs.execution.sequential.update_test_run_status"
-            ) as mock_update_status,
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection"
-            ) as mock_trigger,
-        ):
-            result = execute_tests_sequentially(session, test_run, tests)
-
-        assert mock_execute_test.await_count == 1, "only the first test should have run"
-        mock_update_status.assert_called_once_with(session, test_run, RunStatus.CANCELLED.value)
-        mock_trigger.assert_not_called()
-        assert result["status"] == "cancelled"
-        assert result["total_tests"] == len(tests)
-
-    def test_no_revoke_runs_to_completion_as_before(self):
-        """Not a new behavior -- pins that the added check doesn't change it."""
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        session = MagicMock()
-        test_run = self._test_run()
-        tests = [MagicMock(id="t1"), MagicMock(id="t2")]
-
-        with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_default_hosted_model",
-                return_value="dummy-model",
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.is_task_revoked",
-                return_value=False,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                new_callable=AsyncMock,
-                return_value={"status": "succeeded"},
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.update_test_run_status"
-            ) as mock_update_status,
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-task-1"),
-            ) as mock_trigger,
-        ):
-            result = execute_tests_sequentially(session, test_run, tests)
-
-        mock_update_status.assert_not_called()
-        mock_trigger.assert_called_once()
-        assert "status" not in result
+        assert update.call_args.args[2] == "Cancelled"
+        assert (summary["tests_passed"], summary["tests_failed"]) == (2, 1)
+        assert summary["execution_status"] == "Cancelled"

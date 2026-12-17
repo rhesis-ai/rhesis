@@ -18,7 +18,6 @@ Plan shape::
       "test_order": [test_id, ...],          # every column, in grid order
       "applies": {test_id: [metric_ref, ...]},  # the metrics that judge each test
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
-      "has_conversation": bool,              # any test runs as a conversation
       "has_simulated": bool,                 # any test simulates
       "left_out": [{"id", "name", "reason"}],  # metrics some test's verdict leaves out
     }
@@ -69,7 +68,6 @@ _EMPTY_PLAN: Dict[str, Any] = {
     "test_order": [],
     "applies": {},
     "metric_backends": [],
-    "has_conversation": False,
     "has_simulated": False,
     "left_out": [],
 }
@@ -131,7 +129,7 @@ def build_metric_plan(
 
 
 def _ordered_tests(db: Session, test_run: TestRun, test_set: TestSet, organization_id) -> List:
-    """The run's ``(test_id, requirement_id, is_conversation)`` rows, in grid order."""
+    """The run's ``(test_id, requirement_id)`` rows, in grid order."""
     from rhesis.backend.app.services.run_config import only_test_ids
     from rhesis.backend.app.services.test_set import tagged_test_filter
 
@@ -217,7 +215,7 @@ def _build_metric_plan(
     user_id: Optional[str],
 ) -> Dict[str, Any]:
     ordered = _ordered_tests(db, test_run, test_set, organization_id)
-    test_order = [test_id for test_id, _, _ in ordered]
+    test_order = [test_id for test_id, _ in ordered]
     if not ordered:
         return {**_EMPTY_PLAN, "test_order": test_order}
 
@@ -229,7 +227,7 @@ def _build_metric_plan(
     }
     scopes = MetricScopes(db, organization_id, user_id, test_set, test_run)
     grid = _Grid()
-    for test_id, requirement_id, _ in ordered:
+    for test_id, requirement_id in ordered:
         grid.place(test_id, requirement_id, tests.get(test_id), scopes)
 
     requirement_ids = sorted({r for _, r in grid.groups if r is not None})
@@ -245,7 +243,6 @@ def _build_metric_plan(
         "test_order": test_order,
         "applies": grid.applies,
         "metric_backends": metric_backends(db, grid.judging.values()),
-        "has_conversation": any(conversation for _, _, conversation in ordered),
         "has_simulated": any(test.simulate for test in tests.values()),
         # Filled as results are saved: metrics a test's trace couldn't be judged by.
         "left_out": [],

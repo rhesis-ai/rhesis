@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rhesis.backend.app.config.settings import JobLimitSettings
-from rhesis.backend.jobs.execution.batch.context import (
+from rhesis.backend.jobs.execution.engine.limits import (
     DEFAULT_BATCH_CONCURRENCY,
     DEFAULT_INVOKE_MAX_ATTEMPTS,
     DEFAULT_PER_TEST_TIMEOUT,
@@ -100,11 +100,10 @@ class TestExecutionOptionsAreClamped:
 
 
 def _ctx(deadline):
-    from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+    from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 
     ctx = ExecutionContext(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -113,9 +112,10 @@ def _ctx(deadline):
     return ctx
 
 
-class TestBatchRunStopsAtItsDeadline:
-    def test_tests_still_running_at_the_deadline_fail_with_the_reason(self):
-        from rhesis.backend.jobs.execution.batch.runner import _run_gather
+class TestRunStopsAtItsDeadline:
+    def test_plays_still_running_or_waiting_at_the_deadline_fail_with_the_reason(self):
+        from rhesis.backend.jobs.execution.engine.loop import _gather
+        from rhesis.backend.jobs.execution.engine.play import Play
         from rhesis.backend.jobs.execution.shared import RUN_TIME_LIMIT_ERROR
 
         async def _hangs(*args, **kwargs):
@@ -123,11 +123,9 @@ class TestBatchRunStopsAtItsDeadline:
 
         ctx = _ctx(deadline=time.monotonic() + 0.1)
         started = time.monotonic()
-        with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
-            side_effect=_hangs,
-        ):
-            results = asyncio.run(_run_gather(ctx, ["t1", "t2"], asyncio.Semaphore(1), None, None))
+        plays = [Play("t1"), Play("t2")]
+        with patch("rhesis.backend.jobs.execution.engine.loop.run_play", side_effect=_hangs):
+            results = asyncio.run(_gather(ctx, plays, asyncio.Semaphore(1)))
 
         assert time.monotonic() - started < 10
         assert ctx.deadline_exceeded is True
@@ -135,39 +133,39 @@ class TestBatchRunStopsAtItsDeadline:
         assert all(r["error"] == RUN_TIME_LIMIT_ERROR for r in results)
 
     def test_no_recovery_pass_after_the_deadline(self):
-        from rhesis.backend.jobs.execution.batch.runner import _is_retriable_failure, run_batch
+        from rhesis.backend.jobs.execution.engine.loop import is_retriable_failure, run_loop
+        from rhesis.backend.jobs.execution.engine.play import Play
         from rhesis.backend.jobs.execution.shared import RUN_TIME_LIMIT_ERROR
 
-        assert not _is_retriable_failure({"status": "failed", "error": RUN_TIME_LIMIT_ERROR})
+        assert not is_retriable_failure({"status": "failed", "error": RUN_TIME_LIMIT_ERROR})
 
         ctx = _ctx(deadline=None)
         ctx.recovery_rounds = 3
         ctx.deadline_exceeded = True
         gather = AsyncMock(return_value=[{"test_id": "t1", "status": "failed", "error": "boom"}])
-        with patch("rhesis.backend.jobs.execution.batch.runner._run_gather", gather):
-            asyncio.run(run_batch(ctx, ["t1"]))
+        with patch("rhesis.backend.jobs.execution.engine.loop._gather", gather):
+            asyncio.run(run_loop(ctx, [Play("t1")]))
 
         assert gather.await_count == 1
 
-    def test_batch_sets_the_deadline_from_settings(self):
-        from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
+    def test_the_run_sets_the_deadline_from_settings(self):
+        from rhesis.backend.jobs.execution.engine import run_plays
 
-        test_run = MagicMock()
+        test_run = MagicMock(run_config={})
         test_run.attributes = {"task_id": "task-1"}
         ctx = _ctx(deadline=None)
         ctx.test_run = test_run
         before = time.monotonic()
 
+        engine = "rhesis.backend.jobs.execution.engine"
         with (
-            patch(
-                "rhesis.backend.jobs.execution.batch.prefetch_execution_context",
-                return_value=ctx,
-            ),
-            patch("rhesis.backend.jobs.execution.shared.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.batch.run_batch", return_value=MagicMock()),
-            patch("rhesis.backend.jobs.execution.batch.run_on_thread_loop", return_value=[]),
+            patch(f"{engine}.prefetch_execution_context", return_value=ctx),
+            patch(f"{engine}.update_test_run_start"),
+            patch(f"{engine}.run_loop", new=MagicMock()),
+            patch(f"{engine}.run_on_thread_loop", return_value=[]),
+            patch(f"{engine}.is_task_revoked", return_value=False),
         ):
-            execute_tests_as_batch(MagicMock(), MagicMock(), test_run, [])
+            run_plays(MagicMock(), test_run, [])
 
         limit = JobLimitSettings().execution_time_limit
         assert before + limit <= ctx.deadline <= time.monotonic() + limit
@@ -177,17 +175,18 @@ class TestCancelledPersistStillLands:
     def test_a_cancel_waits_for_the_row_being_written(self):
         import threading
 
-        from rhesis.backend.jobs.execution.batch.runner import _persist_to_completion
+        from rhesis.backend.jobs.execution.engine.writer import ResultWriter
 
         started, written = threading.Event(), threading.Event()
 
-        def _slow_persist():
+        def _slow_persist(*args, **kwargs):
             started.set()
             time.sleep(0.3)
             written.set()
 
         async def _main():
-            task = asyncio.create_task(_persist_to_completion(_slow_persist))
+            writer = ResultWriter(_ctx(deadline=None))
+            task = asyncio.create_task(writer.save("play"))
             while not started.is_set():
                 await asyncio.sleep(0.01)
             task.cancel()
@@ -195,127 +194,16 @@ class TestCancelledPersistStillLands:
                 await task
             # The task only ends once the write is done, so the sweep sees the row.
             assert written.is_set()
-
-        asyncio.run(_main())
-
-
-class TestSequentialRunStopsAtItsDeadline:
-    def test_no_test_starts_after_the_deadline(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        test_run = MagicMock(
-            user_id=None, organization_id="org-1", attributes={"task_id": "task-1"}, run_config={}
-        )
-        tests = [MagicMock(id="t1"), MagicMock(id="t2")]
+            await writer.close()
 
         with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.sequential.resolve_run_models"),
-            patch("rhesis.backend.jobs.execution.sequential.get_live_metric_backends"),
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables"),
             patch(
-                "rhesis.backend.jobs.execution.sequential.run_deadline",
-                return_value=time.monotonic() - 1,
+                "rhesis.backend.jobs.execution.engine.persist.persist_result",
+                side_effect=_slow_persist,
             ),
-            patch("rhesis.backend.jobs.execution.sequential.execute_test") as mock_execute,
-            patch("rhesis.backend.jobs.execution.sequential.trigger_results_collection"),
         ):
-            execute_tests_sequentially(MagicMock(), test_run, tests)
-
-        mock_execute.assert_not_called()
-
-    def test_a_test_running_past_the_deadline_is_stopped(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        async def _hangs(**kwargs):
-            await asyncio.sleep(60)
-
-        test_run = MagicMock(
-            user_id=None, organization_id="org-1", attributes={"task_id": "task-1"}, run_config={}
-        )
-        started = time.monotonic()
-
-        with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.sequential.resolve_run_models"),
-            patch("rhesis.backend.jobs.execution.sequential.get_live_metric_backends"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.run_deadline",
-                return_value=time.monotonic() + 0.2,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.execute_test", side_effect=_hangs),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection"
-            ) as mock_trigger,
-        ):
-            execute_tests_sequentially(MagicMock(), test_run, [MagicMock(id="t1")])
-
-        from rhesis.backend.jobs.execution.shared import RUN_TIME_LIMIT_ERROR
-
-        assert time.monotonic() - started < 10
-        results = mock_trigger.call_args.args[1]
-        assert results[0]["status"] == "failed"
-        assert results[0]["error"] == RUN_TIME_LIMIT_ERROR
-
-
-class TestSequentialDeadlineLeavesErrorRows:
-    """Results are counted from rows, so tests cut off or never started need one each."""
-
-    def _tests(self, test_db, test_organization, db_user, db_status, n):
-        from rhesis.backend.app.models.test import Test
-
-        tests = []
-        for _ in range(n):
-            test = Test(user_id=db_user.id, organization_id=test_organization.id)
-            test_db.add(test)
-            tests.append(test)
-        test_db.flush()
-        return tests
-
-    def test_unrun_tests_are_counted_as_errors(
-        self, test_db, test_organization, db_user, db_status, db_test_run
-    ):
-        from rhesis.backend.jobs.execution.result_processor import get_test_statistics
-        from rhesis.backend.jobs.execution.sequential import _record_time_limit_errors
-
-        tests = self._tests(test_db, test_organization, db_user, db_status, 2)
-
-        items = [(test, 0) for test in tests]
-        _record_time_limit_errors(test_db, db_test_run, items)
-        # A second pass over the same tests adds nothing.
-        _record_time_limit_errors(test_db, db_test_run, items)
-
-        total, passed, failed, errors, _ = get_test_statistics(db_test_run, test_db)
-        assert (total, passed, failed, errors) == (2, 0, 0, 2)
-
-    def test_deadline_stop_records_the_cut_off_and_unrun_tests(self):
-        from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
-
-        async def _hangs(**kwargs):
-            await asyncio.sleep(60)
-
-        test_run = MagicMock(
-            user_id=None, organization_id="org-1", attributes={"task_id": "task-1"}, run_config={}
-        )
-        tests = [MagicMock(id="t1"), MagicMock(id="t2"), MagicMock(id="t3")]
-
-        with (
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch("rhesis.backend.jobs.execution.sequential.resolve_run_models"),
-            patch("rhesis.backend.jobs.execution.sequential.get_live_metric_backends"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.run_deadline",
-                return_value=time.monotonic() + 0.2,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.execute_test", side_effect=_hangs),
-            patch("rhesis.backend.jobs.execution.sequential.trigger_results_collection"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential._record_time_limit_errors"
-            ) as mock_record,
-        ):
-            execute_tests_sequentially(MagicMock(), test_run, tests)
-
-        items = mock_record.call_args.args[2]
-        assert [(t.id, r) for t, r in items] == [("t1", 0), ("t2", 0), ("t3", 0)]
+            asyncio.run(_main())
 
 
 class TestCeleryLimitsFollowTheExecutionLimit:

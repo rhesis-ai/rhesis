@@ -1,6 +1,6 @@
 """Rhesis-side model usage tallied per test run in Redis and priced at the end."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -109,3 +109,35 @@ def test_sink_tallies_unmetered_calls_of_a_bound_run(fake_redis):
         "openai/gpt-4o-mini:in": "12",
         "openai/gpt-4o-mini:out": "3",
     }
+
+
+def test_a_model_call_does_not_wait_on_redis():
+    with patch.object(run_usage, "store_client") as client:
+        with patch.object(run_usage, "flush_run_usage"):
+            with run_usage_attribution("run-5"):
+                run_usage.record_run_usage("openai/gpt-4o", 1, 1)
+    client.assert_not_called()
+    run_usage._pending.pop("run-5", None)
+
+
+def test_the_tally_is_in_redis_when_collection_is_queued(fake_redis):
+    """Collection takes the tally and may start on another worker at once, so the tally
+    can't wait for the run's binding to end."""
+    from types import SimpleNamespace
+
+    from rhesis.backend.jobs.execution import shared
+
+    seen = {}
+
+    def _queued(statuses):
+        seen.update(fake_redis.data.get("run_usage:run-6", {}))
+        return MagicMock()
+
+    test_run = SimpleNamespace(id="run-6", organization_id=None, user_id=None, project_id=None)
+    with patch.object(shared, "collect_results") as collect:
+        collect.s.side_effect = _queued
+        with run_usage_attribution("run-6"):
+            run_usage.record_run_usage("openai/gpt-4o", 100, 10)
+            shared.trigger_results_collection(test_run, [{"status": "succeeded"}])
+
+    assert seen == {"openai/gpt-4o:in": "100", "openai/gpt-4o:out": "10"}

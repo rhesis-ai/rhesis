@@ -162,7 +162,8 @@ def current_usage_run() -> Optional[str]:
 
 @contextmanager
 def run_usage_attribution(test_run_id: Optional[Union[str, UUID]]) -> Iterator[None]:
-    """Tally usage emitted inside the block against *test_run_id*, besides the org."""
+    """Tally usage emitted inside the block against *test_run_id*, besides the org, and
+    store what is still in memory when it ends."""
     token = _usage_run.set(str(test_run_id) if test_run_id else None)
     try:
         yield
@@ -172,3 +173,8 @@ def run_usage_attribution(test_run_id: Optional[Union[str, UUID]]) -> Iterator[N
         except ValueError:
             # Token from another context: clear rather than leak into the next task.
             _usage_run.set(None)
+        if test_run_id:
+            # Imported here: run_usage reads the bound run from this module.
+            from rhesis.backend.app.services.dev_run.run_usage import flush_run_usage
+
+            flush_run_usage(test_run_id)

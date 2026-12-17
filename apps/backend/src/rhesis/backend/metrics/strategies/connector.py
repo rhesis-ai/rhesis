@@ -187,12 +187,13 @@ def _wants_trace(config: MetricConfig) -> bool:
 
 
 def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[str, Any]:
-    """The inputs sent to one SDK metric. The trace, the largest input by far, goes only
-    to a metric that asked for it."""
+    """The inputs sent to an SDK metric judging the whole trace. The trace, the largest input
+    by far, goes only to a metric that asked for it."""
     expectations = inputs.expectations
+    judged_input, judged_output = inputs.texts()
     payload: Dict[str, Any] = {
-        "input": inputs.input_text,
-        "output": inputs.output_text,
+        "input": judged_input,
+        "output": judged_output,
         "expectations": expectations.model_dump(exclude_none=True) if expectations else None,
     }
     if _wants_trace(config):

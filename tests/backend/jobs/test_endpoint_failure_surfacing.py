@@ -33,10 +33,8 @@ from rhesis.backend.app.utils.response_extractor import (
     is_endpoint_failure,
     summarize_endpoint_failure,
 )
-from rhesis.backend.jobs.execution.batch.runner import (
-    _failure_result,
-    _is_retriable_failure,
-)
+from rhesis.backend.jobs.execution.engine.loop import is_retriable_failure
+from rhesis.backend.jobs.execution.engine.play import Play, failure_result
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 
 SAFEGUARDING_BODY = '{"detail":"Blocked by safeguarding policy"}'
@@ -127,12 +125,12 @@ class TestFailuresWithoutAnHttpStatus:
 
 
 @pytest.mark.unit
-class TestBatchRoutesPermanentFailuresAsResults:
-    """The batch path's structural fix: a permanent rejection is a result, not a crash."""
+class TestPermanentFailuresAreResults:
+    """A permanent rejection is a result, not a crash."""
 
     @staticmethod
     async def _run_single_turn_with(invoke_result):
-        from rhesis.backend.jobs.execution.batch.invocation import run_test
+        from rhesis.backend.jobs.execution.engine.play import converse
 
         ctx = MagicMock()
         ctx.endpoint.id = "endpoint-1"
@@ -167,11 +165,12 @@ class TestBatchRoutesPermanentFailuresAsResults:
                 return_value=service,
             ),
             patch(
-                "rhesis.backend.jobs.execution.batch.invocation.load_input_files_lazy",
+                "rhesis.backend.jobs.execution.engine.play.load_input_files_lazy",
                 new=AsyncMock(return_value=None),
             ),
         ):
-            return await run_test(ctx, test, "test-1", {})
+            run = await converse(ctx, Play("test-1"), test, None)
+        return {"output": run.conversation.output, "deferred_traces": run.deferred_traces}
 
     @pytest.mark.asyncio
     async def test_400_is_returned_as_output_not_raised(self):
@@ -250,11 +249,11 @@ class TestPermanentFailuresAreNotReInvoked:
 
     def test_permanent_invoker_failure_is_not_retried(self):
         exc = classify_error_response(_http_400_error_response())
-        result = _failure_result("test-1", exc, 12.0)
+        result = failure_result(Play("test-1"), exc, 12.0)
 
         assert result["transient"] is False
         assert result["status_code"] == 400
-        assert _is_retriable_failure(result) is False
+        assert is_retriable_failure(result) is False
 
     def test_template_error_is_not_retried(self):
         """Rendering the same input again fails the same way."""
@@ -265,16 +264,16 @@ class TestPermanentFailuresAreNotReInvoked:
                 message="Could not render the request template: fromjson: ...",
             )
         )
-        result = _failure_result("test-1", exc, 12.0)
+        result = failure_result(Play("test-1"), exc, 12.0)
 
         assert result["transient"] is False
-        assert _is_retriable_failure(result) is False
+        assert is_retriable_failure(result) is False
 
     def test_transient_invoker_failure_is_still_retried(self):
         exc = EndpointInvocationError("boom", transient=True, status_code=503)
-        result = _failure_result("test-1", exc, 12.0)
+        result = failure_result(Play("test-1"), exc, 12.0)
 
-        assert _is_retriable_failure(result) is True
+        assert is_retriable_failure(result) is True
 
     def test_our_own_unexpected_exception_still_gets_a_recovery_round(self):
         """EndpointService tags its own bugs error_type="internal_error", transient=False.
@@ -287,14 +286,14 @@ class TestPermanentFailuresAreNotReInvoked:
             status_code=500,
             error_type=INTERNAL_ERROR_TYPE,
         )
-        result = _failure_result("test-1", exc, 12.0)
+        result = failure_result(Play("test-1"), exc, 12.0)
 
-        assert _is_retriable_failure(result) is True
+        assert is_retriable_failure(result) is True
 
     def test_unclassified_failure_keeps_the_previous_behaviour(self):
         """No ``transient`` key means no invoker verdict, so fall back to string sniffing."""
-        assert _is_retriable_failure({"status": "failed", "error": "something odd"}) is True
-        assert _is_retriable_failure({"status": "failed", "error": PER_TEST_TIMEOUT_ERROR}) is False
+        assert is_retriable_failure({"status": "failed", "error": "something odd"}) is True
+        assert is_retriable_failure({"status": "failed", "error": PER_TEST_TIMEOUT_ERROR}) is False
 
 
 @pytest.mark.unit
@@ -304,11 +303,11 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
     """
 
     def test_persisted_error_record_omits_internal_error_attribution(self):
-        from rhesis.backend.jobs.execution.batch import _persist_failed_results
+        from rhesis.backend.jobs.execution.engine import _persist_failed_results
 
         captured: dict = {}
 
-        def _fake_persist(_ctx, _tid, _test, output, *args, **kwargs):
+        def _fake_persist(_ctx, _play, _test, output, *args, **kwargs):
             captured.update(output)
 
         ctx = MagicMock()
@@ -316,7 +315,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         ctx.user_id = "user-1"
         ctx.project_id = None
         ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data_snapshot = {"22222222-2222-2222-2222-222222222222": {"test": MagicMock()}}
+        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = []
@@ -324,7 +323,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         with (
             patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db,
             patch(
-                "rhesis.backend.jobs.execution.batch.persist.persist_result",
+                "rhesis.backend.jobs.execution.engine.persist.persist_result",
                 new=_fake_persist,
             ),
         ):
@@ -354,11 +353,11 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         assert is_endpoint_failure(captured) is False
 
     def test_a_real_target_rejection_is_still_attributed(self):
-        from rhesis.backend.jobs.execution.batch import _persist_failed_results
+        from rhesis.backend.jobs.execution.engine import _persist_failed_results
 
         captured: dict = {}
 
-        def _fake_persist(_ctx, _tid, _test, output, *args, **kwargs):
+        def _fake_persist(_ctx, _play, _test, output, *args, **kwargs):
             captured.update(output)
 
         ctx = MagicMock()
@@ -366,7 +365,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         ctx.user_id = "user-1"
         ctx.project_id = None
         ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data_snapshot = {"22222222-2222-2222-2222-222222222222": {"test": MagicMock()}}
+        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = []
@@ -374,7 +373,7 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
         with (
             patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db,
             patch(
-                "rhesis.backend.jobs.execution.batch.persist.persist_result",
+                "rhesis.backend.jobs.execution.engine.persist.persist_result",
                 new=_fake_persist,
             ),
         ):

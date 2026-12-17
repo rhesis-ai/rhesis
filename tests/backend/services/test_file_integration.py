@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.jobs.execution.executors.output_providers import LiveOutput
+from rhesis.backend.app.services.test_execution import _converse
 from rhesis.backend.jobs.execution.executors.results import (
     _store_output_files,
 )
@@ -21,26 +21,22 @@ from rhesis.sdk.connector.types import FileReference
 
 
 async def _run_live(test, files, response):
-    """LiveOutput.get_output with the endpoint, its service and the test's files mocked."""
+    """An in-place run's conversation with the endpoint, its service and the test's files
+    mocked."""
     service = AsyncMock()
     service.invoke_endpoint.return_value = response
     endpoint = MagicMock(id=uuid4(), project_id=None)
     with (
-        patch("rhesis.backend.app.crud.endpoint.get_endpoint", return_value=endpoint),
         patch(
             "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
             return_value=service,
         ),
-        patch("rhesis.backend.jobs.execution.executors.data.load_test_files", return_value=files),
+        patch("rhesis.backend.app.services.test_execution.load_test_files", return_value=files),
     ):
-        output = await LiveOutput().get_output(
-            db=MagicMock(),
-            test=test,
-            endpoint_id=str(endpoint.id),
-            organization_id=str(uuid4()),
-            user_id=str(uuid4()),
+        conversation = await _converse(
+            MagicMock(), test, endpoint, str(uuid4()), str(uuid4()), None, None
         )
-    return output, service.invoke_endpoint.call_args.kwargs["input_data"]
+    return conversation, service.invoke_endpoint.call_args.kwargs["input_data"]
 
 
 class TestFileExecutionIntegration:
@@ -70,7 +66,7 @@ class TestFileExecutionIntegration:
 
         assert input_data["input"] == "describe this image"
         assert [f.filename for f in input_data["files"]] == ["input.png"]
-        assert output.response["output"] == "response with file processed"
+        assert output.output["output"] == "response with file processed"
 
     def test_output_files_stored_on_test_result(self):
         """Output files from endpoint response are stored as File records.

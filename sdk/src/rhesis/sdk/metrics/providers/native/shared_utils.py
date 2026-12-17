@@ -4,6 +4,7 @@ This module contains utility functions that are identical across both
 single-turn (JudgeBase) and conversational (ConversationalJudge) metrics.
 """
 
+import functools
 import logging
 import traceback
 from pathlib import Path
@@ -90,20 +91,15 @@ def handle_evaluation_error(
 
 
 def setup_jinja_environment(templates_dir_path: Path) -> Environment:
-    """
-    Set up Jinja environment for template rendering.
+    """The Jinja environment for a templates directory, shared by every metric that renders
+    from it, so each template is compiled once per process, not once per metric."""
+    return _environment(str(templates_dir_path))
 
-    This function initializes a Jinja2 environment with the templates directory
-    and configures it for optimal template rendering performance.
 
-    Args:
-        templates_dir_path: Path to the templates directory
-
-    Returns:
-        Environment: Configured Jinja2 environment
-    """
+@functools.lru_cache(maxsize=None)
+def _environment(templates_dir: str) -> Environment:
     return Environment(
-        loader=FileSystemLoader(templates_dir_path),
+        loader=FileSystemLoader(templates_dir),
         autoescape=select_autoescape(["html", "xml"]),
         trim_blocks=True,
         lstrip_blocks=True,

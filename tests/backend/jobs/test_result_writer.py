@@ -7,10 +7,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.writer import ResultWriter
+from rhesis.backend.jobs.execution.engine.writer import ResultWriter
 
 _SESSION = "rhesis.backend.app.database.get_db_with_tenant_variables"
-_PERSIST = "rhesis.backend.jobs.execution.batch.persist.persist_result"
+_PERSIST = "rhesis.backend.jobs.execution.engine.persist.persist_result"
 
 
 def _ctx():
@@ -189,13 +189,14 @@ class TestResultWriter:
 def test_a_failed_save_leaves_the_shared_session_usable(
     test_db, test_organization, db_user, db_test_run
 ):
-    """After one test's save fails and rolls back, the next one saves on the same session."""
+    """After one play's save fails and rolls back, the next one saves on the same session."""
     import uuid
 
     from sqlalchemy.exc import IntegrityError
 
     from rhesis.backend.app import models
-    from rhesis.backend.jobs.execution.batch.persist import persist_result
+    from rhesis.backend.jobs.execution.engine.persist import persist_result
+    from rhesis.backend.jobs.execution.engine.play import Play
 
     test = models.Test(user_id=db_user.id, organization_id=test_organization.id)
     test_db.add(test)
@@ -207,7 +208,7 @@ def test_a_failed_save_leaves_the_shared_session_usable(
     ctx.celery_task_id = None
 
     def save(test_id, db):
-        persist_result(ctx, test_id, test, {"output": "hi"}, {}, [], False, db=db)
+        persist_result(ctx, Play(test_id), test, {"output": "hi"}, {}, [], db=db)
 
     # test_db stands in for the writer's session; GUC re-application after a rollback
     # is covered in tests/backend/db/test_session_overhead.py.

@@ -136,3 +136,21 @@ def test_a_turn_metric_counts_only_the_turns_that_are_sent():
     )
 
     assert _turns(test) == 2
+
+
+def test_a_metric_with_no_target_counts_its_default_target():
+    """A response metric's default is each turn; a conversational one's, the conversation."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from rhesis.backend.app.services.judge_calls import _calls
+
+    test = SimpleNamespace(simulate=False, turns=[{"input": "a"}, {"input": "b"}, {"input": "c"}])
+    judge = "rhesis.backend.app.services.judge_calls"
+    with (
+        patch(f"{judge}.needs_model", return_value=True),
+        patch(f"{judge}.metric_class", return_value=None),
+    ):
+        assert _calls({"class_name": "NumericJudge"}, test) == 3
+        assert _calls({"class_name": "NumericJudge", "target": {"on": "run"}}, test) == 1
+        assert _calls({"class_name": "GoalAchievementJudge"}, test) == 1

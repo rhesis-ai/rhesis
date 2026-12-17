@@ -1161,11 +1161,8 @@ class TestRunPreflightChecksMulti:
         assert check_evaluation_model.call_args.kwargs["probe_interpretation"] is expected
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("kinds", "evaluation_checked"), [([True], True), ([False], False)])
-    async def test_a_scripted_conversation_set_needs_only_the_evaluation_model(
-        self, kinds, evaluation_checked
-    ):
-        """No set simulates and every metric is an SDK one: a conversation is still judged."""
+    async def test_a_set_that_does_not_simulate_with_sdk_metrics_needs_no_model(self):
+        """Its metrics decide whether it needs a judge, whatever shape its tests have."""
         from rhesis.backend.app.services.preflight.orchestrator import (
             run_preflight_checks_multi,
         )
@@ -1179,7 +1176,6 @@ class TestRunPreflightChecksMulti:
             stack.enter_context(patch(f"{orchestrator}.get_item_detail", return_value=MagicMock()))
             stack.enter_context(patch(f"{orchestrator}._resolve_check_metrics", return_value=[]))
             stack.enter_context(patch(f"{orchestrator}.metric_backends", return_value=["sdk"]))
-            stack.enter_context(patch(f"{orchestrator}._test_kinds", return_value=kinds))
             checks = {
                 name: stack.enter_context(
                     patch(f"{orchestrator}.{name}", new_callable=AsyncMock, return_value=passed)
@@ -1203,7 +1199,7 @@ class TestRunPreflightChecksMulti:
                 publish=False,
             )
 
-        assert checks["check_evaluation_model"].called is evaluation_checked
+        checks["check_evaluation_model"].assert_not_called()
         checks["check_execution_model"].assert_not_called()
 
     @pytest.mark.asyncio

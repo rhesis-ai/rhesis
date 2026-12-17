@@ -93,6 +93,25 @@ def _fix_turns(value):
     return value
 
 
+_SCORE_RANGE = re.compile(
+    r"(?:score between|SCORING SCALE \() ?(-?\d+(?:\.\d+)?) (?:and|to) (-?\d+(?:\.\d+)?)"
+)
+
+
+def _in_range(value, text: str):
+    """A numeric judge's score moved inside the range its prompt asks for, as a real judge's
+    is. A score already inside is kept, so answers that were valid stay the same."""
+    found = _SCORE_RANGE.search(text)
+    if not found or not isinstance(value, dict):
+        return value
+    score = value.get("score")
+    if isinstance(score, (int, float)) and not isinstance(score, bool):
+        lo, hi = float(found.group(1)), float(found.group(2))
+        if not lo <= score <= hi:
+            value["score"] = round(lo + random.random() * (hi - lo), 2)
+    return value
+
+
 def _content(text: str, fmt: Optional[dict]) -> str:
     fmt = fmt or {}
     if fmt.get("type") == "json_schema":
@@ -106,7 +125,8 @@ def _content(text: str, fmt: Optional[dict]) -> str:
                 Faker.seed(seed)
             except Exception:
                 pass
-            return json.dumps(_fix_turns(_no_empty(JSF(schema).generate())), default=str)
+            answer = _in_range(_fix_turns(_no_empty(JSF(schema).generate())), text)
+            return json.dumps(answer, default=str)
     if fmt.get("type") == "json_object":
         return json.dumps({"response": text[:200]})
     return text.upper()[:2000]

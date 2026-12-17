@@ -75,7 +75,7 @@ class EndpointService:
 
         Args:
             db: Database session (can be None when endpoint is pre-fetched and
-                deferred_trace=True for DB-free batch mode).
+                deferred_trace=True, as the execution engine calls it).
             endpoint_id: ID of the endpoint to invoke.
             input_data: Input data mapped to the endpoint's request template.
             organization_id: Organization ID for security filtering (CRITICAL).
@@ -373,7 +373,7 @@ class EndpointService:
             return result
 
         # Nothing is logged here: every caller records the failure once -- the
-        # router through `internal_error` or the global handler, the batch runner
+        # router through `internal_error` or the global handler, the execution engine
         # with its own traceback -- and error_type says whose fault it was.
         except EndpointInvocationError:
             raise

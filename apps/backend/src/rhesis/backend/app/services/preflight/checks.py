@@ -267,10 +267,18 @@ def _resolve_check_metrics(
 
 
 def _test_kinds(db: Session, test_set_id: UUID) -> List[bool]:
-    """Which kinds of test the set holds: False for a single response, True for a
-    conversation. An empty set counts as single-response."""
-    kinds = {conversation for _, _, conversation in get_ordered_tests_for_test_set(db, test_set_id)}
-    return sorted(kinds) or [False]
+    """Which kinds of test the set holds: False for one sent turn alone, True for anything
+    else. An empty set counts as the first. Only the ground-truth count reads it."""
+    rows = (
+        db.query(Test.is_conversation)
+        .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
+        .filter(
+            test_test_set_association.c.test_set_id == test_set_id,
+            Test.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+    return sorted({bool(kind) for (kind,) in rows}) or [False]
 
 
 def _judge_call_estimate(
@@ -1270,12 +1278,12 @@ def _unscored_tests(
     ordered = get_ordered_tests_for_test_set(db, test_set.id, organization_id)
     tests = {
         str(t.id): t
-        for t in db.query(Test).filter(Test.id.in_([UUID(test_id) for test_id, _, _ in ordered]))
+        for t in db.query(Test).filter(Test.id.in_([UUID(test_id) for test_id, _ in ordered]))
     }
     scopes = MetricScopes(db, organization_id, test_set=test_set)
     unscored: Dict[Optional[str], int] = {}
     with scope_kept(db):
-        for test_id, requirement_id, _ in ordered:
+        for test_id, requirement_id in ordered:
             test = tests.get(test_id)
             if test is not None and not scopes.applying(test):
                 unscored[requirement_id] = unscored.get(requirement_id, 0) + 1
@@ -1312,7 +1320,7 @@ def _scope_metric_coverage(
             "the requirement or the test.",
         )
 
-    ungrounded = get_ungrounded_requirement_ids(db, {r for _, r, _ in ordered if r})
+    ungrounded = get_ungrounded_requirement_ids(db, {r for _, r in ordered if r})
     if ungrounded:
         requirement_map = get_requirement_names(db, ungrounded)
         return _make_result(

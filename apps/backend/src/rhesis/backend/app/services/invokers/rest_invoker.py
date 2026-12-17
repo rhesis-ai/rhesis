@@ -35,11 +35,11 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Thread-local HTTP client
 # ---------------------------------------------------------------------------
-# In the async batch engine each Celery worker thread runs its own event loop
-# (see batch/__init__.py:_thread_local).  httpx.AsyncClient is tied to the
+# In the execution engine each Celery worker thread runs its own event loop
+# (see jobs/execution/shared.py:_thread_local).  httpx.AsyncClient is tied to the
 # event loop it is first used on, so one client per thread is both correct
 # and optimal — connections are pooled across all tests executing in the same
-# worker thread (i.e. the same batch), avoiding the TCP handshake overhead of
+# worker thread (i.e. the same run), avoiding the TCP handshake overhead of
 # creating a fresh client per invocation.
 _tls = threading.local()
 _DEFAULT_HTTP_TIMEOUT = default_call_timeout(EndpointConnectionType.REST)

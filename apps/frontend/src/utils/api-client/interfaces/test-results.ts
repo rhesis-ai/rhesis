@@ -188,7 +188,7 @@ export interface TestOutput {
 
   /**
    * Invoker failure detail, present when the target rejected or never answered the call.
-   * Written by every invoker via ErrorResponse, and by the batch path's error records.
+   * Written by every invoker via ErrorResponse, and by the engine's error records.
    * `error_type` is the discriminator: `http_error` for a 4xx/5xx, or an invoker-specific
    * category such as `sdk_timeout` / `network_error` that carries no status code.
    * Read these through getEndpointFailure() rather than individually.

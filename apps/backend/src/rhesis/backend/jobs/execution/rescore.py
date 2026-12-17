@@ -6,7 +6,8 @@ production window's judges each trace with the project trace metrics it picked, 
 phase as live scoring does, into rows of its own. The old results stay either way, and a
 reviewer's override of the same metric is carried onto the new row.
 
-A few traces are judged at once, each in its own session.
+A few traces are judged at once. A test run's results are read once up front; each new
+result is written in a session of its own.
 """
 
 import copy
@@ -30,8 +31,9 @@ from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import root_span_rows, trace_ids_of_test_results
 from rhesis.backend.app.crud.test_result import newest_result_ids
 from rhesis.backend.app.crud.test_run import get_test_run
-from rhesis.backend.app.database import get_db_with_tenant_variables
-from rhesis.backend.app.services.metric_results import carry_overrides
+from rhesis.backend.app.database import bind_scope_to_session, get_db_with_tenant_variables
+from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
+from rhesis.backend.app.services.metric_results import carry_overrides, owning_session
 from rhesis.backend.app.services.metric_scope import MetricScopes
 from rhesis.backend.app.services.rescore import Rescore
 from rhesis.backend.app.services.run_config import RunConfigKey, run_config_of
@@ -39,17 +41,13 @@ from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.usage_attribution import with_usage_attribution
-from rhesis.backend.app.utils.response_extractor import (
-    has_endpoint_failure_in_result,
-    is_unfinished_conversation,
-)
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
-from rhesis.backend.jobs.execution.evaluation import a_evaluate_test
-from rhesis.backend.jobs.execution.executors.results import (
-    check_existing_result,
-    create_test_result_record,
+from rhesis.backend.jobs.execution.engine.context import (
+    finished_plays,
+    resolve_metric_judge_models,
 )
-from rhesis.backend.jobs.execution.executors.runners import evaluator_for
+from rhesis.backend.jobs.execution.evaluation import judge_test, unscoreable
+from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 from rhesis.backend.jobs.execution.run import TestExecutionError, update_test_run_status
 from rhesis.backend.jobs.execution.shared import (
     create_execution_result,
@@ -59,6 +57,7 @@ from rhesis.backend.jobs.execution.shared import (
     trigger_results_collection,
     update_test_run_start,
 )
+from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.sdk.spec import TestSpec
 
 logger = logging.getLogger(__name__)
@@ -124,41 +123,124 @@ def as_run(db: Session, result: models.TestResult) -> Optional[models.Test]:
     )
 
 
-def _scoreable(output: Dict[str, Any]) -> bool:
-    """Whether the stored output is a response to judge, not an error the run recorded."""
-    return not (
-        has_endpoint_failure_in_result(output)
-        or is_unfinished_conversation(output)
-        or output.get("status") == "error"
-    )
-
-
-def _earlier_overrides(db: Session, result: models.TestResult, trace_id: Optional[str]):
+def _earlier_overrides(db: Session, result_id: Any, trace_id: Optional[str]):
     if trace_id:
         return overrides_on_trace(db, trace_id)
-    return overrides_on_result(db, result.id)
+    return overrides_on_result(db, result_id)
 
 
-def _metrics_of(db: Session, run: _Run, test: models.Test, output: Dict[str, Any]) -> Dict:
+def _judging_failed(output: Dict[str, Any]) -> Callable[[Exception], None]:
+    def _record(error: Exception) -> None:
+        output["error"] = f"Judging it again failed: {error}"
+        output["status"] = "error"
+
+    return _record
+
+
+@dataclass
+class _Source:
+    """One stored result to judge again, as plain values a worker thread can read."""
+
+    test_id: str
+    repeat_index: int
+    test: Optional[models.Test]
+    output: Dict[str, Any]
+    trace_id: Optional[str]
+    configs: List[Any]
+
+
+@dataclass
+class _Judging:
+    """What judging a run's results needs, read once in the run's session."""
+
+    sources: Dict[Any, _Source]
+    finished: set
+    evaluator_options: Dict[str, Any]
+    _local: threading.local = field(default_factory=threading.local)
+
+    def evaluator(self) -> MetricEvaluator:
+        """One per worker thread: each judges on its own event loop."""
+        if not hasattr(self._local, "evaluator"):
+            self._local.evaluator = MetricEvaluator(**self.evaluator_options)
+        return self._local.evaluator
+
+
+def _sources(
+    db: Session, run: _Run, test_run: models.TestRun, result_ids: List[Any]
+) -> Dict[Any, _Source]:
+    """Each result's test as it ran, output, trace and metric configs, in a few queries."""
+    results = db.query(models.TestResult).filter(models.TestResult.id.in_(result_ids)).all()
+    # Warms the session, so as_run finds each live test without a query of its own.
+    test_ids = {r.test_id for r in results if r.test_id}
+    db.query(models.Test).filter(models.Test.id.in_(test_ids)).all()
+    trace_ids = trace_ids_of_test_results(db, [r.id for r in results])
+    tests = {r.id: as_run(db, r) for r in results}
+    scopes = MetricScopes(db, run.organization_id, run.user_id, test_run.test_set, test_run)
+    try:
+        scopes.load_requirement_metrics([t for t in tests.values() if t is not None])
+        configs = {i: scopes.configs(t) if t is not None else [] for i, t in tests.items()}
+    finally:
+        # Resolving a test's metrics binds its project; the run's scope stays bound.
+        bind_scope_to_session(db, run.organization_id, run.user_id, run.project_id)
+    sources = {}
+    for result in results:
+        output = copy.deepcopy(result.test_output or {})
+        trace_id = trace_ids.get(result.id)
+        if trace_id:
+            # So the judges read the stored trace.
+            output.setdefault("trace_id", trace_id)
+        sources[result.id] = _Source(
+            str(result.test_id),
+            result.repeat_index,
+            tests[result.id],
+            output,
+            trace_id,
+            configs[result.id],
+        )
+    for test in tests.values():
+        if test is not None and owning_session(test) is db:
+            db.expunge(test)
+    return sources
+
+
+def _judging(db: Session, run: _Run, result_ids: List[Any]) -> _Judging:
+    from rhesis.backend.app.services.endpoint_report import unreported_targets
+    from rhesis.backend.app.utils.user_model_utils import text_model_for
+
+    # Loaded with its test set and endpoint, which the run's own row raises on.
     test_run = get_test_run(db, run.test_run_id, organization_id=run.organization_id)
-    configs = MetricScopes(
-        db, run.organization_id, run.user_id, test_run.test_set, test_run
-    ).configs(test)
-    if not configs:
-        return {}
-    evaluator = evaluator_for(
-        db, test_run.endpoint, run.organization_id, run.user_id, run.evaluation_model
+    sources = _sources(db, run, test_run, result_ids)
+    endpoint = test_run.endpoint
+    project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
+    configs = {str(i): s.configs for i, s in sources.items()}
+    return _Judging(
+        sources=sources,
+        finished=finished_plays(db, test_run),
+        evaluator_options=dict(
+            model=run.evaluation_model,
+            text_model=text_model_for(db, run.user_id, run.evaluation_model),
+            connector_metric_sender=connector_metric_sender(
+                project_id, endpoint.environment if endpoint else None, run.organization_id
+            ),
+            metric_models=resolve_metric_judge_models(db, run.organization_id, configs),
+            require_model=True,
+            unreported_targets=unreported_targets(endpoint) if endpoint else {},
+        ),
     )
-    # Ends the read transaction, so no connection is held through the judge calls.
-    db.commit()
+
+
+def _metrics_of(judging: _Judging, run: _Run, source: _Source) -> Dict:
+    if not source.configs:
+        return {}
     # A stored trace is held to the same rule as when it was recorded: a conversation whose
     # turns carry no stamps leaves its turn metrics not judged.
     return run_on_thread_loop(
-        a_evaluate_test(
-            evaluator,
-            configs,
-            test,
-            output,
+        judge_test(
+            judging.evaluator(),
+            source.configs,
+            source.test,
+            source.output,
+            on_error=_judging_failed(source.output),
             organization_id=run.organization_id,
             project_id=run.project_id,
             user_id=run.user_id,
@@ -168,49 +250,39 @@ def _metrics_of(db: Session, run: _Run, test: models.Test, output: Dict[str, Any
     )
 
 
-def _judge_result(run: _Run, result_id: Any) -> Outcome:
-    """Judge one stored result's trace again and store the re-score's own result for it."""
+def _judge_result(run: _Run, judging: _Judging, result_id: Any) -> Outcome:
+    """Judge one stored result's trace again and store the re-score's own result for it. No
+    session is open while it is judged."""
+    source = judging.sources.get(result_id)
+    if source is None:
+        return Outcome.FAILED
+    # A retried job keeps what it already judged.
+    if (source.test_id, source.repeat_index) in judging.finished:
+        return Outcome.JUDGED
+    if source.test is None:
+        logger.warning(f"Result {result_id}: its test is gone and it stored no copy")
+        return Outcome.FAILED
+    output = source.output
+    metrics: Dict[str, Any] = {}
+    if not unscoreable(source.test_id, output):
+        try:
+            metrics = _metrics_of(judging, run, source)
+        except Exception as e:
+            logger.error(f"Judging result {result_id} again failed: {e}", exc_info=True)
+            _judging_failed(output)(e)
     with run.session() as db:
-        result = db.get(models.TestResult, result_id)
-        # A retried job keeps what it already judged.
-        if check_existing_result(
-            db,
-            run.test_run_id,
-            str(result.test_id),
-            run.organization_id,
-            run.user_id,
-            repeat_index=result.repeat_index,
-        ):
-            return Outcome.JUDGED
-        test = as_run(db, result)
-        if test is None:
-            logger.warning(f"Result {result_id}: its test is gone and it stored no copy")
-            return Outcome.FAILED
-        output = copy.deepcopy(result.test_output or {})
-        trace_id = trace_ids_of_test_results(db, [result.id]).get(result.id)
-        if trace_id:
-            # So the judges read the stored trace.
-            output.setdefault("trace_id", trace_id)
-        metrics: Dict[str, Any] = {}
-        if _scoreable(output):
-            try:
-                metrics = _metrics_of(db, run, test, output)
-            except Exception as e:
-                logger.error(f"Judging result {result_id} again failed: {e}", exc_info=True)
-                output["error"] = f"Judging it again failed: {e}"
-                output["status"] = "error"
-        carry_overrides(metrics, _earlier_overrides(db, result, trace_id))
+        carry_overrides(metrics, _earlier_overrides(db, result_id, source.trace_id))
         create_test_result_record(
             db,
-            test,
+            source.test,
             run.test_run_id,
-            str(result.test_id),
+            source.test_id,
             run.organization_id,
             run.user_id,
             metrics,
             output,
-            trace_id,
-            repeat_index=result.repeat_index,
+            source.trace_id,
+            repeat_index=source.repeat_index,
         )
         db.commit()
     return Outcome.JUDGED
@@ -340,7 +412,7 @@ def execute_rescore(
     if rescore.source_run_id is not None:
         items = newest_result_ids(session, rescore.source_run_id)
         run = _run_context(test_run, resolve_run_models(session, test_run).evaluation)
-        judge: Callable[[Any], Outcome] = partial(_judge_result, run)
+        judge: Callable[[Any], Outcome] = partial(_judge_result, run, _judging(session, run, items))
     else:
         metric_ids = _picked_trace_metrics(session, test_run)
         items = rescore.window.traces(session, test_run.project_id)[0]
@@ -366,8 +438,7 @@ def execute_rescore(
     if is_task_revoked(run.celery_task_id):
         update_test_run_status(session, test_run, RunStatus.CANCELLED.value)
         session.commit()
-    else:
-        trigger_results_collection(test_run, [{"status": o.value} for o in counts.elements()])
+    trigger_results_collection(test_run, [{"status": o.value} for o in counts.elements()])
     return create_execution_result(
         test_run, len(items), ExecutionMode.PARALLEL, execution_time=elapsed
     )

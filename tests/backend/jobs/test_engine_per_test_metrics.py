@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 
 # ============================================================================
 # Helpers
@@ -20,10 +20,7 @@ from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 def _prefetched(session, tests, organization_id):
     """Stands in for the bulk test load: every test runnable, none with input files."""
     return (
-        {
-            str(t.id): {"test": t, "prompt_content": "prompt", "expected_response": "expected"}
-            for t in tests
-        },
+        {str(t.id): t for t in tests},
         set(),
     )
 
@@ -42,42 +39,12 @@ def _make_execution_context(**overrides) -> ExecutionContext:
     """Build a minimal ExecutionContext with sensible defaults."""
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
     )
     defaults.update(overrides)
     return ExecutionContext(**defaults)
-
-
-# ============================================================================
-# ExecutionContext.get_metric_configs_for_test
-# ============================================================================
-
-
-class TestGetMetricConfigsForTest:
-    """Tests for the per-test metric lookup method on ExecutionContext."""
-
-    def test_returns_per_test_configs(self):
-        """Returns per-test configs when available."""
-        mc_a = [_make_metric_config("MetricA", "JudgeA")]
-        mc_b = [_make_metric_config("MetricB", "JudgeB")]
-        ctx = _make_execution_context(
-            per_test_metric_configs={"test-1": mc_a, "test-2": mc_b},
-        )
-
-        assert ctx.get_metric_configs_for_test("test-1") == mc_a
-        assert ctx.get_metric_configs_for_test("test-2") == mc_b
-
-    def test_returns_empty_for_unknown_test(self):
-        """Returns empty list for a test ID not in per_test_metric_configs."""
-        mc_a = [_make_metric_config("MetricA", "JudgeA")]
-        ctx = _make_execution_context(
-            per_test_metric_configs={"test-1": mc_a},
-        )
-
-        assert ctx.get_metric_configs_for_test("unknown-id") == []
 
 
 class TestHasMetrics:
@@ -112,9 +79,9 @@ class TestPrefetchMetricResolution:
         test_1, test_2 = self._test("t1"), self._test("t2")
         configs = {"t1": [_make_metric_config("A", "JudgeA")], "t2": []}
         scopes = MagicMock()
-        scopes.configs.side_effect = lambda test: configs[test.id]
+        scopes.configs.side_effect = lambda test, scoped: configs[test.id]
 
-        test_run = MagicMock(run_config={}, project_id=None, organization_id=uuid4())
+        test_run = MagicMock(id=uuid4(), run_config={}, project_id=None, organization_id=uuid4())
         endpoint = MagicMock(project_id=None, environment=None)
 
         with (
@@ -124,18 +91,16 @@ class TestPrefetchMetricResolution:
             patch("rhesis.backend.app.services.invokers.auth.manager.AuthenticationManager"),
             patch("rhesis.backend.app.config.settings.get_model_settings"),
             patch(
-                "rhesis.backend.jobs.execution.batch.context._prefetch_tests",
+                "rhesis.backend.jobs.execution.engine.context._prefetch_tests",
                 side_effect=_prefetched,
             ),
             patch("rhesis.backend.app.services.metric_scope.MetricScopes", return_value=scopes),
         ):
-            from rhesis.backend.jobs.execution.batch.context import prefetch_execution_context
+            from rhesis.backend.jobs.execution.engine.context import prefetch_execution_context
 
             ctx = prefetch_execution_context(MagicMock(), test_run, [test_1, test_2])
 
         assert ctx.per_test_metric_configs == configs
-        assert ctx.get_metric_configs_for_test("t1")[0].class_name == "JudgeA"
-        assert ctx.get_metric_configs_for_test("t2") == []
 
 
 # ============================================================================
@@ -148,7 +113,7 @@ class TestBatchEvaluationPerTestMetrics:
 
     @pytest.mark.asyncio
     async def test_evaluate_uses_per_test_configs(self):
-        """evaluate_metrics passes the test's own configs to the evaluator."""
+        """judge passes the test's own configs to the evaluator."""
         mc_a = _make_metric_config("MetricA", "JudgeA")
         mc_b = _make_metric_config("MetricB", "JudgeB")
 
@@ -188,17 +153,9 @@ class TestBatchEvaluationPerTestMetrics:
                 return_value=[],
             ),
         ):
-            from rhesis.backend.jobs.execution.batch.evaluation import (
-                evaluate_metrics,
-            )
+            from tests.backend.fixtures.engine import judge_output
 
-            await evaluate_metrics(
-                ctx=ctx,
-                evaluator=mock_evaluator,
-                test=test,
-                test_id="test-1",
-                output={"output": "response text"},
-            )
+            await judge_output(ctx, mock_evaluator, test, "test-1", {"output": "response text"})
 
         # The evaluator should have been called with test-1's metric (MetricA),
         # not test-2's (MetricB).

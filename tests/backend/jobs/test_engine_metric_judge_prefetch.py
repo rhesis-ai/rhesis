@@ -1,9 +1,7 @@
 """Per-metric judge models are resolved during prefetch and reach the evaluator.
 
-Metric evaluation in the batch path runs after ``session.close()``, so a metric
-that names its own judge via ``parameters["model_id"]`` can only be resolved
-while prefetch still holds the session. Before this was wired, the batch
-evaluator was built with no ``db``, and every such override was dropped.
+The engine judges after ``session.close()``, so a metric that names its own judge via
+``parameters["model_id"]`` can only be resolved while prefetch still holds the session.
 """
 
 from __future__ import annotations
@@ -12,11 +10,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.context import (
+from rhesis.backend.jobs.execution.engine.context import (
     ExecutionContext,
-    _resolve_metric_judge_models,
+    resolve_metric_judge_models,
 )
-from rhesis.backend.jobs.execution.batch.runner import run_batch
+from rhesis.backend.jobs.execution.engine.loop import run_loop
+from rhesis.backend.jobs.execution.engine.play import Play
 from rhesis.sdk.metrics import MetricConfig
 
 MODEL_A = "11111111-1111-1111-1111-111111111111"
@@ -35,7 +34,6 @@ def _config(model_id, name="metric"):
 def _make_execution_context(**overrides) -> ExecutionContext:
     defaults = dict(
         test_run=MagicMock(),
-        test_set=MagicMock(),
         endpoint=MagicMock(),
         organization_id="org-1",
         user_id="user-1",
@@ -55,7 +53,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             side_effect=lambda mid, *a: f"model-for-{mid}",
         ) as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": configs})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": configs})
 
         assert resolved == {MODEL_A: f"model-for-{MODEL_A}", MODEL_B: f"model-for-{MODEL_B}"}
         assert resolve.call_count == 2
@@ -67,7 +65,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             side_effect=lambda mid, *a: f"model-for-{mid}",
         ):
-            resolved = _resolve_metric_judge_models(
+            resolved = resolve_metric_judge_models(
                 session,
                 "org-1",
                 {"test-1": [_config(MODEL_A)], "test-2": [_config(MODEL_B)]},
@@ -84,7 +82,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             return_value=None,
         ):
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(MODEL_A)]})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": [_config(MODEL_A)]})
 
         assert resolved == {MODEL_A: None}
         assert MODEL_A in resolved
@@ -93,14 +91,14 @@ class TestResolveMetricJudgeModels:
         session = MagicMock()
 
         with patch("rhesis.backend.metrics.strategies.local._resolve_metric_model") as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(None)]})
+            resolved = resolve_metric_judge_models(session, "org-1", {"t1": [_config(None)]})
 
         assert resolved == {}
         resolve.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_the_batch_evaluator_receives_the_pre_resolved_judges():
+async def test_the_run_evaluator_receives_the_pre_resolved_judges():
     """Regression: MetricEvaluator was built with neither db nor pre-resolved
     models, so LocalStrategy's `if model_id and db` check dropped every override."""
     pre_resolved = {MODEL_A: MagicMock(name="judge")}
@@ -108,17 +106,17 @@ async def test_the_batch_evaluator_receives_the_pre_resolved_judges():
         execution_model=None,
         per_test_metric_configs={"t1": [_config(MODEL_A)]},
         metric_models=pre_resolved,
-        test_data={"t1": {"test": MagicMock(simulate=False)}},
+        test_data={"t1": MagicMock(simulate=False)},
     )
 
     with (
         patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_evaluator,
         patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            "rhesis.backend.jobs.execution.engine.loop._gather",
             new=AsyncMock(return_value=[]),
         ),
     ):
-        await run_batch(ctx, ["t1"])
+        await run_loop(ctx, [Play("t1")])
 
     mock_evaluator.assert_called_once()
     assert mock_evaluator.call_args.kwargs["metric_models"] is pre_resolved

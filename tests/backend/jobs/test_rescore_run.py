@@ -199,7 +199,7 @@ def _rescore(ids, evaluator, run_id=None):
         run = db.get(models.TestRun, run_id or ids.rescore)
         with (
             patch(f"{WORKER}.resolve_run_models", return_value=SimpleNamespace(evaluation=None)),
-            patch(f"{WORKER}.evaluator_for", return_value=evaluator),
+            patch(f"{WORKER}.MetricEvaluator", return_value=evaluator),
             patch(f"{WORKER}.trigger_results_collection") as collected,
         ):
             execute_rescore(db, run, rescore_of(run))
@@ -444,7 +444,10 @@ class TestRescoreOfATestRun:
     def test_a_stored_trace_is_held_to_the_turn_stamp_rule(self, test_run_world):
         ids = test_run_world
 
-        with patch(f"{WORKER}.a_evaluate_test", new=AsyncMock(return_value={})) as evaluate:
+        with patch(
+            "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
+            new=AsyncMock(return_value={}),
+        ) as evaluate:
             _rescore(ids, _judge(ids, passed=True))
 
         assert evaluate.call_args.kwargs["in_run"] is True

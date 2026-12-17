@@ -63,21 +63,9 @@ def _emit_terminal_tick(task, test_run_id: UUID, org_id, user_id, project_id, to
 )
 @app.task(base=EmailEnabledJob, bind=True, display_name="Test Execution Summary")
 def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
-    """
-    Collect and process test execution results, then send summary email.
-
-    This is a chord callback that receives results from parallel test execution tasks.
-    The organization_id and user_id are passed via task headers and handled by the task base class.
-
-    Args:
-        results: List of results from parallel test execution tasks (auto-provided by chord)
-
-    Note:
-        test_run_id is retrieved from task headers (self.request.headers['test_run_id'])
-
-    Returns:
-        Dict containing test execution summary
-    """
+    """Finish a run from its stored rows: stats, usage, schedule outcome and the summary
+    email. Its one argument is each play's status (older messages carry whole results); the
+    tenant and the run come from the headers."""
 
     # Extract results from args (should be first argument)
     if len(args) >= 1:
@@ -136,12 +124,9 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             if exec_time:
                 summary_line += f" in {exec_time}"
             self.emit(summary_line)
-            # Progress is written per test on a best-effort basis, each on its
-            # own short-lived session -- under connection pressure some of
-            # those writes are dropped and the counter freezes below the real
-            # figure for good. This is the one place that knows the true
-            # total, so restate it rather than leave a run reading 14/20 next
-            # to 20 persisted results.
+            # Progress ticks with each result written; plays that wrote no row
+            # (skipped, cancelled) never ticked. This is the one place that knows
+            # the true total, so restate it rather than leave a run reading 14/20.
             if total > 0:
                 self.set_progress(total, total)
             self.log_with_context("info", f"Test run update completed for: {test_run_id}")

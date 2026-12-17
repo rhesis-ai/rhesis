@@ -1,7 +1,7 @@
 """The one evaluation step: a test's or a production trace's metrics, judged on its trace.
 
-Test runs (batch, sequential and in place) call ``a_evaluate_test``, which reads the test's
-trace once and holds it to the test's expectations by place. Production scoring calls
+Test runs (the engine, in-place runs and re-scores) call ``judge_test``, which reads the
+test's trace once and holds it to the test's expectations by place. Production scoring calls
 ``evaluate_trace`` with no test.
 """
 
@@ -10,17 +10,20 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
-from rhesis.backend.app.models.test import Test, runs_as_conversation
+from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.telemetry.evaluation_trace import (
     evaluation_trace_loader,
     with_conversation_summary,
 )
-from rhesis.backend.app.utils.garak_nul_escape import decode_notes
+from rhesis.backend.app.utils.garak_nul_escape import decode_notes, decode_prompt
 from rhesis.backend.app.utils.response_extractor import (
     extract_response_with_fallback,
+    get_http_error_status_code,
+    has_endpoint_failure_in_result,
+    is_unfinished_conversation,
     normalize_context_to_list,
 )
 from rhesis.backend.jobs.execution.constants import (
@@ -31,7 +34,6 @@ from rhesis.backend.jobs.execution.constants import (
     TURN_METADATA_KEY,
     TURN_TOOL_CALLS_KEY,
 )
-from rhesis.backend.jobs.execution.conversation import first_turn
 from rhesis.backend.metrics.applicability import stated_expectations, without_turn_stamps
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
@@ -39,7 +41,9 @@ from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics.expectations import Expectations
 
 if TYPE_CHECKING:
-    from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
+    from sqlalchemy.orm import Session
+
+    from rhesis.backend.jobs.execution.conversation import ContractResolution
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
 
 logger = logging.getLogger(__name__)
@@ -49,13 +53,12 @@ def _record_discard_reason(stored_output: Dict[str, Any], reason: str) -> None:
     """Attach a user-facing reason to the trace being re-scored, for a discard the UI must
     explain rather than just leave as an unexplained Error status.
 
-    ``stored_output`` is the same dict object that becomes the persisted ``test_output`` --
-    ``TestRunner.run()`` passes it straight through to ``create_test_result_record`` --
-    so mutating it here is how the reason reaches storage without widening this function's
+    ``stored_output`` is the same dict object that becomes the persisted ``test_output``, so
+    mutating it here is how the reason reaches storage without widening this function's
     return type to a tuple, which every caller (including tests) would then need to unpack.
 
     Uses the same ``error`` key as the live path's synthetic response when a contract is
-    unusable before the conversation even runs (``output_providers.resolve_contract``
+    unusable before the conversation even runs (``conversation.resolve_contract``
     callers): one field, one meaning, wherever a multi-turn result ends up Error because of the
     evaluation contract. Safe alongside ``response_extractor``'s HTTP-error detection, which
     additionally requires ``status_code >= 400`` -- an ``error`` string alone doesn't trip it.
@@ -277,6 +280,12 @@ async def a_evaluate_trace(
     return {**not_judged, **results}
 
 
+def _sent_input(test: Test) -> str:
+    """The input of the last turn sent: the one a lone reply answers."""
+    sent = [turn for turn in test.turns or [] if turn.get("reply") is None]
+    return decode_prompt((sent[-1] if sent else {}).get("input") or "", test.test_metadata)
+
+
 def test_trace(
     test: Test,
     output: Dict[str, Any],
@@ -285,14 +294,13 @@ def test_trace(
     user_id: Optional[str],
     unsaved_spans: Sequence[Any] = (),
 ) -> Optional[Union[Trace, ResponseTrace]]:
-    """The trace a test's metrics read, or None when a conversation has no turns. One
-    response's stored spans are read only if a metric asks for the trace; a conversation's
-    are read here, with each turn's full texts from its summary."""
-    if runs_as_conversation(test):
+    """The trace a test's metrics read, or None when no turn ran. A conversation's spans are
+    read here, with each turn's full texts from its summary. A lone reply is a conversation of
+    one turn, whose stored spans are read only if a metric asks for the trace."""
+    if CONVERSATION_SUMMARY_KEY in output:
         return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
-    prompt, _ = first_turn(test)
     return response_trace(
-        prompt,
+        _sent_input(test),
         output,
         normalize_context_to_list(output.get("context")),
         evaluation_trace_loader(output, organization_id, project_id, user_id, unsaved_spans),
@@ -371,3 +379,77 @@ def _with_probe_notes(metrics: List[Any], probe_notes: Optional[Dict[str, Any]])
             )
         noted.append(config)
     return noted
+
+
+def unscoreable(test_id: str, output: Dict[str, Any], scoreable: Optional[bool] = None) -> bool:
+    """Whether a test's output must be stored without metrics: the result is then an Error.
+
+    Checked before judging, which would otherwise score an error output or a partial
+    transcript. ``scoreable`` is what a live run knows. A stored output (``None``) says it by
+    carrying an error with ``status: error``, as every error row the engine or a re-score
+    writes does; a live response may carry those fields itself, so it is not read that way.
+    """
+    if has_endpoint_failure_in_result(output):
+        status_code = get_http_error_status_code(output)
+        logger.info(f"Endpoint failure for test {test_id} (status_code={status_code})")
+        return True
+    if is_unfinished_conversation(output):
+        logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
+        return True
+    if scoreable is None:
+        scoreable = not (output.get("status") == "error" and output.get("error"))
+    if not scoreable:
+        logger.info("Test %s reported as Error: %s", test_id, output.get("error"))
+        return True
+    return False
+
+
+async def judge_test(
+    evaluator: Optional[MetricEvaluator],
+    metrics: List[Any],
+    test: Test,
+    output: Dict[str, Any],
+    *,
+    scoreable: Optional[bool] = None,
+    on_error: Optional[Callable[[Exception], None]] = None,
+    **evaluate: Any,
+) -> Dict[str, Any]:
+    """The judge step of a run's play, an in-place run and a re-score: no metrics for an
+    output that can't be scored, and none when judging fails, after telling ``on_error``.
+    ``evaluate`` is what ``a_evaluate_test`` takes."""
+    if unscoreable(str(test.id), output, scoreable) or evaluator is None or not metrics:
+        return {}
+    try:
+        return await a_evaluate_test(evaluator, metrics, test, output, **evaluate)
+    except Exception as e:
+        logger.error(f"Metric evaluation failed for test {test.id}: {e}", exc_info=True)
+        if on_error is not None:
+            on_error(e)
+        return {}
+
+
+def evaluator_for(
+    db: Session,
+    endpoint: Optional[Any],
+    organization_id: str,
+    user_id: Optional[str],
+    evaluation_model: Any,
+) -> MetricEvaluator:
+    """The evaluator a test's metrics run in when a session is at hand: the run's judge, and
+    the tested endpoint's connector for SDK metrics."""
+    from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
+    from rhesis.backend.app.services.endpoint_report import unreported_targets
+    from rhesis.backend.app.utils.user_model_utils import text_model_for
+
+    project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
+    return MetricEvaluator(
+        model=evaluation_model,
+        text_model=text_model_for(db, user_id, evaluation_model),
+        db=db,
+        organization_id=organization_id,
+        connector_metric_sender=connector_metric_sender(
+            project_id, endpoint.environment if endpoint else None, organization_id
+        ),
+        require_model=True,
+        unreported_targets=unreported_targets(endpoint) if endpoint else {},
+    )

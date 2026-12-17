@@ -59,8 +59,8 @@ class VerdictMatrix(Base):
     # Execution phase offsets, in deciseconds from this run's timing origin,
     # aligned to test_ids' order (None where a phase wasn't reached or wasn't
     # recorded). They drive the Summary grid's animation; when absent the grid
-    # renders settled. Sequential execution never reports a generating->
-    # evaluating boundary, so test_generated_ds is empty for those runs.
+    # renders settled. Runs from before the one engine ran sequentially without a
+    # generating->evaluating boundary, so their test_generated_ds is empty.
     test_started_ds: Optional[List[Optional[int]]] = None
     test_generated_ds: Optional[List[Optional[int]]] = None
     test_resolved_ds: Optional[List[Optional[int]]] = None

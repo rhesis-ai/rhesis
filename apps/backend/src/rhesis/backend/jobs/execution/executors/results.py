@@ -234,6 +234,7 @@ def _no_metrics_applied(
     test_id: str,
     metrics_results: Dict,
     processed_result: Dict,
+    planned: Optional[Dict[str, Optional[bool]]] = None,
 ) -> bool:
     """True when a test got usable output but no metric was ever meant to judge it.
 
@@ -247,6 +248,8 @@ def _no_metrics_applied(
         return False
     if isinstance(processed_result, dict) and processed_result.get("status") == "error":
         return False
+    if planned is not None and test_id in planned:
+        return planned[test_id] is False
     return test_has_planned_metrics(db, test_run_id, test_id) is False
 
 
@@ -263,6 +266,20 @@ def not_judged_entries(metrics_results: Dict) -> List[Dict[str, Any]]:
     ]
 
 
+def _record_left_out(
+    db: Session, test_run_id: str, entries: List[Dict[str, Any]], known: Optional[set]
+) -> None:
+    """Add ``entries`` to the run's left-out metrics, skipping those ``known`` to be there
+    already: adding one locks the run's row."""
+    if known is not None:
+        entries = [e for e in entries if (e.get("id") or e.get("name")) not in known]
+    if not entries:
+        return
+    add_left_out_metrics(db, test_run_id, entries)
+    if known is not None:
+        known.update(e.get("id") or e.get("name") for e in entries)
+
+
 def create_test_result_record(
     db: Session,
     test: Test,
@@ -274,6 +291,8 @@ def create_test_result_record(
     processed_result: Dict,
     trace_id: Optional[str] = None,
     repeat_index: int = 0,
+    planned: Optional[Dict[str, Optional[bool]]] = None,
+    left_out_known: Optional[set] = None,
 ) -> Optional[UUID]:
     """
     Create and store test result record in database.
@@ -291,6 +310,8 @@ def create_test_result_record(
         metrics_results: Dictionary of metric evaluation results, stored as metric_result rows
         processed_result: Processed endpoint response / Penelope trace
         trace_id: The trace a re-score judged, which stays linked to the run that produced it
+        planned: Each test's ``test_has_planned_metrics``, when the run read them up front
+        left_out_known: Left-out metrics this run already recorded; updated in place
 
     Returns:
         UUID of the created test result
@@ -301,7 +322,7 @@ def create_test_result_record(
     if endpoint_error or is_unfinished_conversation(processed_result):
         metrics_results = {}
     no_metrics_applied = not endpoint_error and _no_metrics_applied(
-        db, test_run_id, test_id, metrics_results, processed_result
+        db, test_run_id, test_id, metrics_results, processed_result, planned
     )
 
     execution, verdict = classify_metrics(
@@ -380,14 +401,10 @@ def create_test_result_record(
                 TraceLinkingService,
             )
 
-            linking_service = TraceLinkingService(db)
-            updated_count = linking_service.link_traces_for_test_result(
-                test_run_id=test_run_id,
-                test_id=test_id,
-                test_result_id=str(result_id),
-                organization_id=organization_id,
-                repeat_index=repeat_index,
+            updated_count, linked_trace = TraceLinkingService(db).link_new_test_result(
+                test_run_id, test_id, str(result_id), organization_id, repeat_index
             )
+            trace_id = trace_id or linked_trace
             # The one INFO line per stored result.
             logger.info(
                 f"[TEST_RESULT] Stored test result {result_id} for test_id={test_id}, "
@@ -400,10 +417,8 @@ def create_test_result_record(
                 exc_info=True,
             )
 
-        store_test_result_rows(db, rows_subject, metrics_results, trace_id)
-        left_out = not_judged_entries(metrics_results)
-        if left_out:
-            add_left_out_metrics(db, test_run_id, left_out)
+        store_test_result_rows(db, rows_subject, metrics_results, trace_id, fresh=True)
+        _record_left_out(db, test_run_id, not_judged_entries(metrics_results), left_out_known)
 
         return result_id
 

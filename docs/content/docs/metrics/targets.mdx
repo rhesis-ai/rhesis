@@ -229,6 +229,8 @@ The target is optional. A metric created without one gets its default, which is 
 | Goal Achievement, and the DeepEval conversational metrics | `conversation` |
 | Tool Call Trajectory, and code metrics that read only `trace` | `run` |
 
+A metric with no target, such as one a test lists for itself without one or one created before targets were stored, judges its default target, from the table above. On a conversation, a metric whose default is `turn` judges every turn the endpoint answered, given turns left out, and combines them into one verdict as a stored `turn` target does. A one-turn test's result is the metric's own, as before. To judge a conversation once with such a metric, give it the `conversation` target.
+
 ## What each kind of metric takes
 
 | | Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |

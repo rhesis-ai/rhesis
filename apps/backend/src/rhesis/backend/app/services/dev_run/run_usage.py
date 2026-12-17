@@ -1,9 +1,10 @@
 """Rhesis-side model usage per test run (Penelope and the judges), tallied in Redis.
 
-The usage sink adds each call's tokens to ``run_usage:{test_run_id}`` while a run is
-bound with ``run_usage_attribution``; the run's completion step prices the tally with
-:func:`take_run_usage` and stores it on the run. A crashed worker loses at most that
-run's tally.
+The usage sink adds each call's tokens to an in-memory tally while a run is bound with
+``run_usage_attribution``, so a model call never waits on Redis. :func:`flush_run_usage`
+moves it to ``run_usage:{test_run_id}`` before the run's completion step is queued, and
+again when the binding ends; that step prices it with :func:`take_run_usage` and stores it
+on the run. A crashed worker loses at most that run's tally.
 """
 
 from __future__ import annotations
@@ -55,23 +56,41 @@ def _key(test_run_id: str) -> str:
     return f"{KEY_PREFIX}{test_run_id}"
 
 
+_pending: Dict[str, Dict[str, int]] = {}
+_pending_lock = threading.Lock()
+
+
 def record_run_usage(model_name: str, input_tokens: int, output_tokens: int) -> None:
-    """Add one call's tokens to the bound run's tally. Best effort, never raises."""
+    """Add one call's tokens to the bound run's tally, in memory. Never raises."""
     test_run_id = current_usage_run()
     if not test_run_id or not model_name:
+        return
+    with _pending_lock:
+        tally = _pending.setdefault(test_run_id, {})
+        for side, tokens in ((_INPUT, input_tokens), (_OUTPUT, output_tokens)):
+            field = f"{model_name}:{side}"
+            tally[field] = tally.get(field, 0) + int(tokens or 0)
+
+
+def flush_run_usage(test_run_id: Union[str, UUID]) -> None:
+    """Add the run's tally so far to Redis, where its completion step reads it. Best
+    effort: without Redis the tally is dropped, as a call's would have been."""
+    with _pending_lock:
+        tally = _pending.pop(str(test_run_id), None)
+    if not tally:
         return
     try:
         client = store_client()
         if client is None:
             return
-        key = _key(test_run_id)
+        key = _key(str(test_run_id))
         pipe = client.pipeline()
-        pipe.hincrby(key, f"{model_name}:{_INPUT}", int(input_tokens or 0))
-        pipe.hincrby(key, f"{model_name}:{_OUTPUT}", int(output_tokens or 0))
+        for field, tokens in tally.items():
+            pipe.hincrby(key, field, tokens)
         pipe.expire(key, TTL_SECONDS)
         pipe.execute()
     except Exception:
-        logger.debug("Could not tally run usage for %s", test_run_id, exc_info=True)
+        logger.warning("Could not tally run usage for %s", test_run_id, exc_info=True)
 
 
 def _tokens_by_model(raw: Dict[str, str]) -> Dict[str, Dict[str, int]]:

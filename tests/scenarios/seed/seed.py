@@ -188,30 +188,40 @@ def licence(state, P):
 
 def judge_model(state):
     """Judges run on the deterministic mock; generation and Penelope keep the default model."""
-    if "judge_model" in state:
-        return
-    provider = rows(
-        req(
-            "GET",
-            "/type_lookups/?$filter=type_name eq 'ProviderType'"
-            " and type_value eq 'litellm_proxy'&limit=1",
+    if "judge_model" not in state:
+        provider = rows(
+            req(
+                "GET",
+                "/type_lookups/?$filter=type_name eq 'ProviderType'"
+                " and type_value eq 'litellm_proxy'&limit=1",
+            )
+        )[0]["id"]
+        row = find("/models/", "Scenario Mock Judge") or req(
+            "POST",
+            "/models/",
+            json={
+                "name": "Scenario Mock Judge",
+                "model_name": "mock-judge",
+                "key": "sk-mock-local",
+                "endpoint": MOCK_JUDGE,
+                "model_type": "language",
+                "provider_type_id": provider,
+                "description": "Deterministic mock judge for the release scenarios.",
+            },
         )
-    )[0]["id"]
-    row = find("/models/", "Scenario Mock Judge") or req(
-        "POST",
-        "/models/",
+        state["judge_model"] = row["id"]
+    # On every seed, so a stack an earlier run left with another use on the mock is put right.
+    req(
+        "PATCH",
+        "/users/settings",
         json={
-            "name": "Scenario Mock Judge",
-            "model_name": "mock-judge",
-            "key": "sk-mock-local",
-            "endpoint": MOCK_JUDGE,
-            "model_type": "language",
-            "provider_type_id": provider,
-            "description": "Deterministic mock judge for the release scenarios.",
+            "models": {
+                "evaluation": {"model_id": state["judge_model"]},
+                "generation": {"model_id": None},
+                "execution": {"model_id": None},
+            }
         },
     )
-    state["judge_model"] = row["id"]
-    req("PATCH", "/users/settings", json={"models": {"evaluation": {"model_id": row["id"]}}})
 
 
 def endpoints(state, P):

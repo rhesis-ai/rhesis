@@ -1,8 +1,8 @@
 """
-Test current end-to-end flow (baseline regression tests).
+End-to-end flow of one play: conversation, metric resolution, judging, verdict.
 
-These tests validate the complete flow from test execution to result storage,
-ensuring all components work together correctly.
+Runs through ``execute_test_in_place``, which shares the engine's conversation and judge
+steps and resolves the test's metrics on a live session, so the whole metric chain runs.
 """
 
 from unittest.mock import MagicMock, patch
@@ -55,6 +55,22 @@ class TestE2EFlow:
         test_db.commit()
         test_db.refresh(endpoint)
         return endpoint
+
+    @pytest.fixture(autouse=True)
+    def endpoint_found(self, request):
+        """The endpoint as the request's own project scope would find it.
+
+        Resolving the test's metrics rebinds the session's scope to the test's project,
+        which these fixtures don't share with the endpoint's.
+        """
+        if "test_endpoint" not in request.fixturenames:
+            yield
+            return
+        endpoint = request.getfixturevalue("test_endpoint")
+        with patch(
+            "rhesis.backend.app.services.test_execution.get_endpoint", return_value=endpoint
+        ):
+            yield
 
     @pytest.fixture
     def test_run(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
@@ -123,12 +139,11 @@ class TestE2EFlow:
         )
         mock_create_metric.return_value = mock_metric
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -139,7 +154,7 @@ class TestE2EFlow:
         assert "test_id" in result
         assert result["test_id"] == full_test_setup["test_id"]
         assert "execution_time" in result
-        assert "metrics" in result
+        assert "test_metrics" in result
 
         # Verify endpoint was invoked (mock was called)
         assert mock_invoke.called
@@ -172,12 +187,11 @@ class TestE2EFlow:
 
         mock_create_metric.side_effect = [mock_metric1, mock_metric2]
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -185,7 +199,7 @@ class TestE2EFlow:
 
         assert result is not None
         assert "test_id" in result
-        assert "metrics" in result
+        assert "test_metrics" in result
         # Verify endpoint was invoked
         assert mock_invoke.called
 
@@ -199,14 +213,13 @@ class TestE2EFlow:
         # Endpoint fails
         mock_invoke.side_effect = Exception("Endpoint unavailable")
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
         # Should handle error gracefully
         try:
-            result = await execute_test(
+            result = await execute_test_in_place(
                 db=full_test_setup["db"],
-                test_run_id=full_test_setup["test_run_id"],
-                test_id=full_test_setup["test_id"],
+                request_data={"test_id": full_test_setup["test_id"]},
                 endpoint_id=full_test_setup["endpoint_id"],
                 organization_id=full_test_setup["organization_id"],
                 user_id=full_test_setup["user_id"],
@@ -234,13 +247,12 @@ class TestE2EFlow:
         mock_metric.evaluate.side_effect = Exception("Evaluation failed")
         mock_create_metric.return_value = mock_metric
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
         # Should handle gracefully and still store result
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -255,12 +267,11 @@ class TestE2EFlow:
         """Test that execution time is tracked and stored."""
         mock_invoke.return_value = {"output": "Response", "status_code": 200}
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -289,12 +300,11 @@ class TestE2EFlow:
         )
         mock_create_metric.return_value = mock_metric
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -302,11 +312,12 @@ class TestE2EFlow:
 
         # Verify result structure
         assert result is not None
-        assert "metrics" in result
-        assert isinstance(result["metrics"], dict)
+        assert "test_metrics" in result
+        metrics = (result["test_metrics"] or {}).get("metrics", {})
+        assert isinstance(metrics, dict)
 
         # Verify metrics structure has expected fields
-        for _metric_name, metric_data in result["metrics"].items():
+        for _metric_name, metric_data in metrics.items():
             assert isinstance(metric_data, dict)
             # Should have key metric fields (exact structure may vary)
             assert "score" in metric_data or "passed" in metric_data
@@ -327,12 +338,11 @@ class TestE2EFlow:
         mock_metric.evaluate.return_value = MetricResult(score=7.5, details={"reason": "Pass"})
         mock_create_metric.return_value = mock_metric
 
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
-        result = await execute_test(
+        result = await execute_test_in_place(
             db=full_test_setup["db"],
-            test_run_id=full_test_setup["test_run_id"],
-            test_id=full_test_setup["test_id"],
+            request_data={"test_id": full_test_setup["test_id"]},
             endpoint_id=full_test_setup["endpoint_id"],
             organization_id=full_test_setup["organization_id"],
             user_id=full_test_setup["user_id"],
@@ -342,7 +352,7 @@ class TestE2EFlow:
         assert result is not None
         assert "test_id" in result
         assert result["test_id"] == full_test_setup["test_id"]
-        assert "metrics" in result
+        assert "test_metrics" in result
         assert "execution_time" in result
 
     @pytest.mark.asyncio
@@ -358,7 +368,7 @@ class TestE2EFlow:
         test_with_turns,
     ):
         """
-        CRITICAL INTEGRATION TEST: Full execute_test() flow without mocking the adapter.
+        CRITICAL INTEGRATION TEST: Full play flow without mocking the adapter.
 
         This test exercises the COMPLETE production path:
         1. Database test with real metrics → metrics_of_test()
@@ -373,7 +383,7 @@ class TestE2EFlow:
         allowing the full dict → adapter → SDK metric chain to execute.
         """
         from rhesis.backend.app import models
-        from rhesis.backend.jobs.execution.test_execution import execute_test
+        from rhesis.backend.app.services.test_execution import execute_test_in_place
 
         # Create a requirement with real metrics (not mocked)
         requirement = models.Requirement(
@@ -418,10 +428,9 @@ class TestE2EFlow:
         # Including: metrics_of_test →
         #            evaluator → adapter → SDK metric creation
         try:
-            result = await execute_test(
+            result = await execute_test_in_place(
                 db=test_db,
-                test_run_id=str(test_run.id),
-                test_id=str(test_with_turns.id),
+                request_data={"test_id": str(test_with_turns.id)},
                 endpoint_id=str(test_endpoint.id),
                 organization_id=str(test_org_id),
                 user_id=str(authenticated_user_id),
@@ -434,7 +443,7 @@ class TestE2EFlow:
 
             # The metric evaluation might not have results due to model config,
             # but the important thing is we didn't crash with MetricConfig.from_dict() error
-            assert "metrics" in result
+            assert "test_metrics" in result
 
         except (ValueError, AttributeError) as e:
             error_msg = str(e)

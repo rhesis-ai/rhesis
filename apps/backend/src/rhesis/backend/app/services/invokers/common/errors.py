@@ -154,8 +154,8 @@ _TRANSIENT_ERROR_TYPES = frozenset(
         # These two mean the request never reached the SDK: the send failed, or
         # no connection was available. Retrying is the first real delivery, so it
         # is safe whatever the endpoint does. Left permanent, a single blip became
-        # a permanently failed test -- invoke_with_retry skipped it, and the batch
-        # recovery round skipped it too because it reports status="endpoint_error"
+        # a permanently failed test -- invoke_with_retry skipped it, and the engine's
+        # recovery pass skipped it too because it reports status="endpoint_error"
         # rather than "failed".
         #
         # ``sdk_timeout`` is deliberately NOT here. A timeout means we stopped

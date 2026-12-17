@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import Integer, String, bindparam, cast, func, literal_column, or_, select, update
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -736,20 +736,19 @@ def get_ordered_tests_for_test_set(
     test_set_id: uuid.UUID,
     organization_id: str | None = None,
     tests_tagged: Sequence[str] = (),
-) -> List[Tuple[str, Optional[str], bool]]:
-    """Return ``[(test_id, requirement_id, is_conversation)]`` for a test set, by test id.
+) -> List[Tuple[str, Optional[str]]]:
+    """Return ``[(test_id, requirement_id)]`` for a test set, by test id.
 
     With ``tests_tagged``, only the tests carrying any of them, like the run itself.
 
     Lean projection query (no ORM model hydration) used to snapshot the metric
-    plan's ``test_order`` at dispatch time, as the fallback column list for a
-    legacy test run with no stored plan, and (via ``is_conversation``) to apply
-    the same response/conversation scope filtering the execution path uses.
+    plan's ``test_order`` at dispatch time, and as the fallback column list for a
+    legacy test run with no stored plan.
     """
     from rhesis.backend.app.models.test import Test, test_test_set_association
 
     query = (
-        db.query(Test.id, Test.requirement_id, Test.is_conversation)
+        db.query(Test.id, Test.requirement_id)
         .join(test_test_set_association, test_test_set_association.c.test_id == Test.id)
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
@@ -766,12 +765,8 @@ def get_ordered_tests_for_test_set(
 
     rows = query.order_by(Test.id).all()
     return [
-        (
-            str(test_id),
-            str(requirement_id) if requirement_id else None,
-            bool(is_conversation),
-        )
-        for test_id, requirement_id, is_conversation in rows
+        (str(test_id), str(requirement_id) if requirement_id else None)
+        for test_id, requirement_id in rows
     ]
 
 
@@ -877,6 +872,34 @@ def test_has_planned_metrics(
     if not has_plan or not in_plan:
         return None
     return bool(has_metrics)
+
+
+def planned_metrics_by_test(
+    db: Session, test_run_id: uuid.UUID | str, test_ids: Sequence[str]
+) -> Dict[str, Optional[bool]]:
+    """``test_has_planned_metrics`` for many tests of one run, in one query."""
+    if not test_ids:
+        return {}
+    attributes = models.TestRun.attributes
+    plan = attributes["metric_plan"]
+    ids = (
+        func.unnest(cast(list(map(str, test_ids)), ARRAY(String)))
+        .table_valued("test_id")
+        .render_derived()
+    )
+    test_id = ids.c.test_id
+    rows = db.execute(
+        select(
+            test_id,
+            attributes.has_key("metric_plan"),
+            plan["test_order"].has_key(test_id),
+            func.coalesce(plan["applies"].has_key(test_id), plan["cell_keys"].has_key(test_id)),
+        ).where(models.TestRun.id == uuid.UUID(str(test_run_id)))
+    ).all()
+    found: Dict[str, Optional[bool]] = {str(i): None for i in test_ids}
+    for test_id, has_plan, in_plan, has_metrics in rows:
+        found[test_id] = bool(has_metrics) if has_plan and in_plan else None
+    return found
 
 
 def get_test_outcomes_for_run(

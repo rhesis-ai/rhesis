@@ -28,7 +28,7 @@ uv run python ../../tests/benchmarks/compare.py \
 | `request_overhead` | statements and pool checkouts per authenticated list request |
 | `loop_stall` | at 1, 10, 50 concurrent requests: throughput, request p95, event-loop lag p99/max, `/health` latency measured from the same loop, peak Postgres connections |
 | `list_queries` | after seeding 2000 tests plus 50 000 test rows in a second organization: latency and statement count of the paginated list endpoints, plus `EXPLAIN (ANALYZE, BUFFERS)` of the test list query |
-| `worker_batch` | a 100-test batch run with the endpoint call faked: pool checkouts, statements and wall time per executed test, including progress and activity-log bookkeeping |
+| `worker_batch` | a 100-test run on the engine with the conversation faked: pool checkouts, statements and wall time per executed test, including progress and activity-log bookkeeping |
 
 ## Knobs
 
