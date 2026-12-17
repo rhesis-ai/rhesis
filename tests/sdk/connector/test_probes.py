@@ -32,7 +32,7 @@ def client(monkeypatch):
     # The package's `probe` attribute is the decorator, which hides the module of that name.
     probe_module = importlib.import_module("rhesis.sdk.decorators.probe")
     fake = MagicMock()
-    monkeypatch.setattr(probe_module, "get_default_client", lambda: fake)
+    monkeypatch.setattr(probe_module, "require_default_client", lambda _name: fake)
     monkeypatch.setattr(probe_module, "is_client_disabled", lambda: False)
     return fake
 

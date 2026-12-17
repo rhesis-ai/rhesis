@@ -1,0 +1,109 @@
+"""@endpoint, @probe and @metric make a client from the environment when the code made none."""
+
+import importlib
+from unittest.mock import MagicMock
+
+import pytest
+
+from rhesis.sdk.decorators import _state, endpoint, metric, probe
+
+
+@pytest.fixture
+def rhesis_module():
+    # Looked up per test: other tests reload this module, which replaces RhesisClient.
+    return importlib.import_module("rhesis.sdk.clients.rhesis")
+
+
+@pytest.fixture
+def no_client(monkeypatch, rhesis_module):
+    """No default client, a client that registers locally, and a recorder of registrations."""
+    RhesisClient = rhesis_module.RhesisClient
+    monkeypatch.setattr(_state, "_default_client", None)
+    monkeypatch.setattr(rhesis_module, "CONNECTOR_DISABLED", False)
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    monkeypatch.setattr(RhesisClient, "_init_telemetry", lambda self: None)
+    monkeypatch.setattr(
+        RhesisClient, "_init_tracer", lambda self: setattr(self, "_tracer", MagicMock())
+    )
+    registered = []
+    for kind in ("endpoint", "probe", "metric"):
+        monkeypatch.setattr(
+            RhesisClient,
+            f"register_{kind}",
+            lambda self, name, func, meta, kind=kind: registered.append((self, kind, name)),
+        )
+    return registered
+
+
+def test_endpoint_makes_one_client_from_the_environment(no_client, monkeypatch, rhesis_module):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-key")
+    monkeypatch.setenv("RHESIS_BASE_URL", "http://rhesis.test")
+
+    @endpoint()
+    def ask(question: str) -> str:
+        return question
+
+    @endpoint()
+    def ask_again(question: str) -> str:
+        return question
+
+    client = _state.get_default_client()
+    assert isinstance(client, rhesis_module.RhesisClient)
+    assert (client.api_key, client._base_url) == ("rh-key", "http://rhesis.test")
+    assert no_client == [(client, "endpoint", "ask"), (client, "endpoint", "ask_again")]
+
+
+def test_probe_and_metric_make_the_client_too(no_client, monkeypatch):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-key")
+
+    @probe()
+    def refunds() -> dict:
+        return {}
+
+    @metric(score_type="binary")
+    def always(output: str) -> dict:
+        return {"score": 1.0}
+
+    assert [(kind, name) for _, kind, name in no_client] == [
+        ("probe", "refunds"),
+        ("metric", "always"),
+    ]
+
+
+def test_without_a_key_the_error_says_how_to_get_one(no_client, monkeypatch):
+    monkeypatch.delenv("RHESIS_API_KEY", raising=False)
+
+    with pytest.raises(RuntimeError, match="RHESIS_API_KEY is not set") as raised:
+
+        @endpoint()
+        def ask(question: str) -> str:
+            return question
+
+    assert "rhesis connect" in str(raised.value) and "rhesis serve" in str(raised.value)
+    assert _state.get_default_client() is None
+
+
+def test_a_disabled_connector_leaves_the_function_alone(no_client, monkeypatch, rhesis_module):
+    monkeypatch.delenv("RHESIS_API_KEY", raising=False)
+    monkeypatch.setattr(rhesis_module, "CONNECTOR_DISABLED", True)
+
+    def ask(question: str) -> str:
+        return question
+
+    assert endpoint()(ask) is ask
+    assert no_client == []
+
+
+def test_a_client_the_code_made_is_used_as_is(no_client, monkeypatch, rhesis_module):
+    explicit = MagicMock(is_disabled=False)
+    _state._register_default_client(explicit)
+    made = MagicMock()
+    monkeypatch.setattr(rhesis_module.RhesisClient, "from_environment", made)
+
+    @endpoint()
+    def ask(question: str) -> str:
+        return question
+
+    made.assert_not_called()
+    assert explicit.register_endpoint.call_args.args[0] == "ask"
+    assert _state.get_default_client() is explicit

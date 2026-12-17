@@ -3,7 +3,7 @@
 import inspect
 from collections.abc import Callable
 
-from rhesis.sdk.decorators._state import get_default_client, is_client_disabled
+from rhesis.sdk.decorators._state import is_client_disabled, require_default_client
 
 
 def _check_signature(func: Callable) -> None:
@@ -41,14 +41,9 @@ def probe(
     """
 
     def decorator(func: Callable) -> Callable:
+        client = require_default_client("probe")
         if is_client_disabled():
             return func
-        client = get_default_client()
-        if client is None:
-            raise RuntimeError(
-                "RhesisClient not initialized. Create a RhesisClient instance before using "
-                "the @probe decorator."
-            )
         _check_signature(func)
         metadata = {
             "description": description or "",

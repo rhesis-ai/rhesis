@@ -141,7 +141,7 @@ class TestMetricCalledDirectly:
         # The package exports the decorator under the module's own name.
         metric_module = importlib.import_module("rhesis.sdk.decorators.metric")
         monkeypatch.setattr(metric_module, "is_client_disabled", lambda: False)
-        monkeypatch.setattr(metric_module, "get_default_client", lambda: MagicMock())
+        monkeypatch.setattr(metric_module, "require_default_client", lambda _name: MagicMock())
         return metric_module.metric
 
     def test_a_string_becomes_the_expected_response(self, metric):
