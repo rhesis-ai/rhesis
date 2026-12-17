@@ -38,10 +38,9 @@ _OVERRIDES = {
     ("embedding", "embedding_384"): "[" + ",".join(["0"] * 384) + "]",
     ("metric_result", "source"): "trace",
     ("metric_result", "level"): "metric",
-    ("dev_work_event", "kind"): "note",
     ("dev_work_item", "role"): "created",
     ("probe_read", "phase"): "before",
-    ("run_comparison", "baseline_kind"): "merged",
+    ("run_comparison", "baseline_kind"): "previous",
     ("run_comparison", "verdict"): "better",
 }
 _TYPE_DEFAULTS = {

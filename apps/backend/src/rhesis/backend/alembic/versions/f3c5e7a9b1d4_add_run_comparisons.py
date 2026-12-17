@@ -57,7 +57,7 @@ def _create_table() -> None:
         sa.Column("method", sa.String(32), nullable=False),
         sa.Column("result", JSONB(), nullable=False),
         sa.CheckConstraint(
-            "baseline_kind IN ('merged','previous','explicit')",
+            "baseline_kind IN ('previous','explicit')",
             name="ck_run_comparison_baseline_kind",
         ),
         sa.CheckConstraint(
