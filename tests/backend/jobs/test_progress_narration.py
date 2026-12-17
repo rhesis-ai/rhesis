@@ -248,7 +248,7 @@ class TestMetricLevelNarration:
         ctx = MagicMock()
         ctx.get_metric_configs_for_test.return_value = ["cfg"]
         with patch(
-            "rhesis.backend.jobs.execution.engine.play.a_evaluate_test",
+            "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             AsyncMock(return_value=returns),
         ):
             result = asyncio.run(

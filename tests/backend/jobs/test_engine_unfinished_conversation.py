@@ -8,6 +8,7 @@ from rhesis.backend.jobs.execution.engine.play import Play, run_play
 from tests.backend.fixtures.engine import ran
 
 PLAY = "rhesis.backend.jobs.execution.engine.play"
+EVALUATION = "rhesis.backend.jobs.execution.evaluation"
 PASSING_GOAL = {"Goal Achievement": {"is_successful": True, "score": 1.0}}
 
 
@@ -29,7 +30,9 @@ async def _run(status):
     evaluator = MagicMock()
     with (
         patch(f"{PLAY}.converse", new=AsyncMock(return_value=ran(output))),
-        patch(f"{PLAY}.a_evaluate_test", new=AsyncMock(return_value=PASSING_GOAL)) as evaluate,
+        patch(
+            f"{EVALUATION}.a_evaluate_test", new=AsyncMock(return_value=PASSING_GOAL)
+        ) as evaluate,
         patch("rhesis.backend.jobs.execution.engine.persist.persist_result") as persist,
     ):
         result = await run_play(_ctx(), Play("test-1"), evaluator=evaluator)

@@ -33,17 +33,17 @@ from rhesis.backend.app.services.test_spec import (
     spec_from_payload,
 )
 from rhesis.backend.app.services.usage import dispatch_accrual
-from rhesis.backend.jobs.execution.constants import CONVERSATION_SUMMARY_KEY
 from rhesis.backend.jobs.execution.conversation import (
     Conversation,
+    converse_with_endpoint,
     penelope_agent,
     resolve_contract,
-    run_conversation,
+    signal_conversation_done,
 )
 from rhesis.backend.jobs.execution.evaluation import (
-    a_evaluate_test,
     endpoint_sdk_version,
     evaluator_for,
+    judge_test,
     unscoreable,
 )
 from rhesis.backend.jobs.execution.executors.data import get_test, load_test_files
@@ -118,7 +118,7 @@ async def execute_test_in_place(
     execution_time = (time.monotonic() - started) * 1000
     test_output = conversation.output
     metrics_results: Dict[str, Any] = {}
-    if evaluate_metrics and not unscoreable(str(test.id), test_output, conversation.scoreable):
+    if evaluate_metrics:
         metrics_results = await _judge(
             db, test, endpoint, conversation, organization_id, user_id, evaluation_model
         )
@@ -151,31 +151,29 @@ async def _converse(
 ) -> Conversation:
     """The test's conversation with the endpoint, its spans written as they come."""
     from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
-    from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
-    target = BackendEndpointTarget(
-        endpoint=endpoint,
-        organization_id=organization_id,
-        user_id=user_id,
-        project_id=str(endpoint.project_id) if endpoint.project_id else None,
-        # One attempt: the caller holds an HTTP request open, and retry waits would outlast it.
-        invoke_max_attempts=1,
-        test_parameters=test.test_parameters,
-        raise_transient=False,
-    )
+    project_id = str(endpoint.project_id) if endpoint.project_id else None
 
     async def _resolve_contract():
         return resolve_contract(db, test, user_id, evaluation_model)
 
-    conversation = await run_conversation(
+    conversation, deferred_traces = await converse_with_endpoint(
         test,
-        target,
+        endpoint,
         load_test_files(db, test.id),
         penelope_agent(execution_model) if test.simulate else None,
         _resolve_contract,
+        organization_id=organization_id,
+        user_id=user_id,
+        project_id=project_id,
+        # One attempt: the caller holds an HTTP request open, and retry waits would outlast it.
+        invoke_max_attempts=1,
+        raise_transient=False,
     )
-    for trace in target.deferred_traces:
+    for trace in deferred_traces:
         persist_deferred_trace(db, trace)
+    output = conversation.output
+    signal_conversation_done(output, output.get("trace_id"), project_id, organization_id)
     return conversation
 
 
@@ -188,43 +186,27 @@ async def _judge(
     user_id: str,
     evaluation_model: Any,
 ) -> Dict[str, Any]:
-    """The test's metrics judged on its trace; none when it has no metrics or judging fails."""
-    project_id = str(endpoint.project_id) if endpoint.project_id else None
+    """The test's metrics judged on its trace, by the step a run's play uses."""
     output = conversation.output
-    if CONVERSATION_SUMMARY_KEY in output and project_id and output.get("trace_id"):
-        _signal_conversation_complete(output["trace_id"], project_id, organization_id)
+    if unscoreable(str(test.id), output, conversation.scoreable):
+        return {}
     metrics = MetricScopes(db, organization_id, user_id).configs(test)
-    if not metrics:
-        return {}
-    evaluator = evaluator_for(db, endpoint, organization_id, user_id, evaluation_model)
-    try:
-        return await a_evaluate_test(
-            evaluator,
-            metrics,
-            test,
-            output,
-            organization_id=organization_id,
-            project_id=project_id,
-            user_id=user_id,
-            in_run=False,
-            sdk_version=endpoint_sdk_version(endpoint),
-            resolved=conversation.contract,
-        )
-    except Exception as e:
-        logger.warning(f"Error evaluating metrics for test {test.id}: {e}")
-        return {}
-
-
-def _signal_conversation_complete(trace_id: str, project_id: str, organization_id: str) -> None:
-    """Judge the conversation's trace metrics now, without the production debounce."""
-    try:
-        from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
-            signal_conversation_complete,
-        )
-
-        signal_conversation_complete(trace_id, project_id, organization_id)
-    except Exception as e:
-        logger.warning(f"Failed to signal conversation complete for trace {trace_id}: {e}")
+    evaluator = (
+        evaluator_for(db, endpoint, organization_id, user_id, evaluation_model) if metrics else None
+    )
+    return await judge_test(
+        evaluator,
+        metrics,
+        test,
+        output,
+        scoreable=conversation.scoreable,
+        organization_id=organization_id,
+        project_id=str(endpoint.project_id) if endpoint.project_id else None,
+        user_id=user_id,
+        in_run=False,
+        sdk_version=endpoint_sdk_version(endpoint),
+        resolved=conversation.contract,
+    )
 
 
 def _log_resolved_models(user_id: str, evaluation_model: Any, execution_model: Any) -> None:

@@ -39,12 +39,8 @@ from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.usage_attribution import with_usage_attribution
-from rhesis.backend.app.utils.response_extractor import (
-    has_endpoint_failure_in_result,
-    is_unfinished_conversation,
-)
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
-from rhesis.backend.jobs.execution.evaluation import a_evaluate_test, evaluator_for
+from rhesis.backend.jobs.execution.evaluation import evaluator_for, judge_test, unscoreable
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
     create_test_result_record,
@@ -123,19 +119,18 @@ def as_run(db: Session, result: models.TestResult) -> Optional[models.Test]:
     )
 
 
-def _scoreable(output: Dict[str, Any]) -> bool:
-    """Whether the stored output is a response to judge, not an error the run recorded."""
-    return not (
-        has_endpoint_failure_in_result(output)
-        or is_unfinished_conversation(output)
-        or output.get("status") == "error"
-    )
-
-
 def _earlier_overrides(db: Session, result: models.TestResult, trace_id: Optional[str]):
     if trace_id:
         return overrides_on_trace(db, trace_id)
     return overrides_on_result(db, result.id)
+
+
+def _judging_failed(output: Dict[str, Any]) -> Callable[[Exception], None]:
+    def _record(error: Exception) -> None:
+        output["error"] = f"Judging it again failed: {error}"
+        output["status"] = "error"
+
+    return _record
 
 
 def _metrics_of(db: Session, run: _Run, test: models.Test, output: Dict[str, Any]) -> Dict:
@@ -153,11 +148,12 @@ def _metrics_of(db: Session, run: _Run, test: models.Test, output: Dict[str, Any
     # A stored trace is held to the same rule as when it was recorded: a conversation whose
     # turns carry no stamps leaves its turn metrics not judged.
     return run_on_thread_loop(
-        a_evaluate_test(
+        judge_test(
             evaluator,
             configs,
             test,
             output,
+            on_error=_judging_failed(output),
             organization_id=run.organization_id,
             project_id=run.project_id,
             user_id=run.user_id,
@@ -191,13 +187,12 @@ def _judge_result(run: _Run, result_id: Any) -> Outcome:
             # So the judges read the stored trace.
             output.setdefault("trace_id", trace_id)
         metrics: Dict[str, Any] = {}
-        if _scoreable(output):
+        if not unscoreable(str(result.test_id), output):
             try:
                 metrics = _metrics_of(db, run, test, output)
             except Exception as e:
                 logger.error(f"Judging result {result_id} again failed: {e}", exc_info=True)
-                output["error"] = f"Judging it again failed: {e}"
-                output["status"] = "error"
+                _judging_failed(output)(e)
         carry_overrides(metrics, _earlier_overrides(db, result, trace_id))
         create_test_result_record(
             db,

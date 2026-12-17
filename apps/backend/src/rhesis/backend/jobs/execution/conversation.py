@@ -7,7 +7,17 @@ module at autodiscovery, and that import chain isn't fork-safe.
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, NamedTuple, Optional
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
 from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
 from rhesis.backend.app.utils.response_extractor import (
@@ -88,6 +98,46 @@ def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> Con
     if stored is not None:
         return stored
     return _resolution(test, ensure_contract(db, test, user_id=user_id, model=model))
+
+
+async def converse_with_endpoint(
+    test: Any,
+    endpoint: Any,
+    files: List[Any],
+    penelope_agent: Any,
+    resolve_contract: Callable[[], Awaitable[ContractResolution]],
+    **target: Any,
+) -> Tuple["Conversation", list]:
+    """A test's conversation with an endpoint, and the spans it hasn't written yet. ``target``
+    is what ``BackendEndpointTarget`` takes besides the endpoint and the test's parameters."""
+    from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+
+    endpoint_target = BackendEndpointTarget(
+        endpoint=endpoint, test_parameters=test.test_parameters, **target
+    )
+    conversation = await run_conversation(
+        test, endpoint_target, files, penelope_agent, resolve_contract
+    )
+    return conversation, endpoint_target.deferred_traces
+
+
+def signal_conversation_done(
+    output: Dict[str, Any],
+    trace_id: Optional[str],
+    project_id: Optional[str],
+    organization_id: str,
+) -> None:
+    """Judge a finished conversation's trace metrics now, without the production debounce."""
+    if CONVERSATION_SUMMARY_KEY not in output or not (trace_id and project_id):
+        return
+    try:
+        from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
+            signal_conversation_complete,
+        )
+
+        signal_conversation_complete(trace_id, project_id, organization_id)
+    except Exception as e:
+        logger.warning(f"Failed to signal conversation complete for trace {trace_id}: {e}")
 
 
 def penelope_agent(model: Any) -> Any:

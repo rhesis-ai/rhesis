@@ -280,7 +280,7 @@ class TestJudgedInTheRunsProject:
         ctx.per_test_metric_configs = {"t": [MagicMock()]}
         run = ConversationRun(Conversation(output={"output": "hi"}), [])
         with patch(
-            "rhesis.backend.jobs.execution.engine.play.a_evaluate_test",
+            "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
             new=AsyncMock(return_value={}),
         ) as evaluate:
             await judge(ctx, MagicMock(), _simulated_test(), "t", run)

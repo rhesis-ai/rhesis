@@ -22,13 +22,13 @@ from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 from rhesis.backend.app.services.run_config import run_config_of, run_parameters
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import summarize_endpoint_failure
-from rhesis.backend.jobs.execution.conversation import ContractResolution, Conversation
-from rhesis.backend.jobs.execution.engine.context import ExecutionContext, per_test_timeout_error
-from rhesis.backend.jobs.execution.evaluation import (
-    a_evaluate_test,
-    endpoint_sdk_version,
-    unscoreable,
+from rhesis.backend.jobs.execution.conversation import (
+    ContractResolution,
+    Conversation,
+    converse_with_endpoint,
 )
+from rhesis.backend.jobs.execution.engine.context import ExecutionContext, per_test_timeout_error
+from rhesis.backend.jobs.execution.evaluation import endpoint_sdk_version, judge_test
 from rhesis.backend.jobs.execution.shared import CALL_TIMEOUT_ERROR
 from rhesis.sdk.models.base import ModelCallRefused
 
@@ -203,11 +203,12 @@ async def converse(
     ctx: ExecutionContext, play: Play, test: Test, penelope_agent: Any = None
 ) -> ConversationRun:
     """The test's conversation with the run's endpoint: its written turns, then Penelope."""
-    from rhesis.backend.jobs.execution.conversation import run_conversation
-    from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-
-    target = BackendEndpointTarget(
-        endpoint=ctx.endpoint,
+    conversation, deferred_traces = await converse_with_endpoint(
+        test,
+        ctx.endpoint,
+        await load_input_files_lazy(ctx, play.test_id) or [],
+        penelope_agent,
+        lambda: resolve_contract_lazy(ctx, play.test_id),
         organization_id=ctx.organization_id,
         user_id=ctx.user_id,
         project_id=ctx.project_id,
@@ -216,16 +217,8 @@ async def converse(
         invoke_retry_min_wait=ctx.invoke_retry_min_wait,
         invoke_retry_max_wait=ctx.invoke_retry_max_wait,
         params=run_parameters(ctx.test_run),
-        test_parameters=test.test_parameters,
     )
-    conversation = await run_conversation(
-        test,
-        target,
-        await load_input_files_lazy(ctx, play.test_id) or [],
-        penelope_agent,
-        lambda: resolve_contract_lazy(ctx, play.test_id),
-    )
-    return ConversationRun(conversation, target.deferred_traces)
+    return ConversationRun(conversation, deferred_traces)
 
 
 async def _within_limit(
@@ -251,41 +244,34 @@ async def judge(
     run: ConversationRun,
     on_emit: Any = None,
 ) -> Dict[str, Any]:
-    """The test's metrics judged on its trace; none for an output that can't be scored.
+    """The test's metrics judged on its trace. Its spans aren't written yet, so the trace
+    includes them until they are."""
 
-    The play's spans aren't written yet, so the trace includes them until they are.
-    """
-    output, conversation = run.conversation.output, run.conversation
-    if unscoreable(test_id, output, conversation.scoreable):
-        return {}
-    configs = ctx.get_metric_configs_for_test(test_id)
-    if evaluator is None or not configs:
-        return {}
-    unsaved_spans = [
-        span
-        for deferred in run.deferred_traces
-        if isinstance(deferred, DeferredTraceData)
-        for span in deferred.spans
-    ]
-    try:
-        return await a_evaluate_test(
-            evaluator,
-            configs,
-            test,
-            output,
-            organization_id=ctx.organization_id,
-            project_id=ctx.project_id,
-            user_id=ctx.user_id,
-            in_run=True,
-            sdk_version=endpoint_sdk_version(ctx.endpoint),
-            unsaved_spans=unsaved_spans,
-            resolved=conversation.contract,
-        )
-    except Exception as e:
-        logger.error(f"Metric evaluation failed for {test_id}: {e}", exc_info=True)
+    def _tell(error: Exception) -> None:
         if on_emit:
-            on_emit(f"  Metric evaluation failed: {e}")
-        return {}
+            on_emit(f"  Metric evaluation failed: {error}")
+
+    conversation = run.conversation
+    return await judge_test(
+        evaluator,
+        ctx.get_metric_configs_for_test(test_id),
+        test,
+        conversation.output,
+        scoreable=conversation.scoreable,
+        on_error=_tell,
+        organization_id=ctx.organization_id,
+        project_id=ctx.project_id,
+        user_id=ctx.user_id,
+        in_run=True,
+        sdk_version=endpoint_sdk_version(ctx.endpoint),
+        unsaved_spans=[
+            span
+            for deferred in run.deferred_traces
+            if isinstance(deferred, DeferredTraceData)
+            for span in deferred.spans
+        ],
+        resolved=conversation.contract,
+    )
 
 
 async def _persist_to_completion(persist: Any, *args: Any) -> None:

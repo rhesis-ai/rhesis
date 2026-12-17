@@ -21,6 +21,7 @@ from rhesis.backend.jobs.execution.conversation import (
     ContractResolution,
     Conversation,
     resolve_contract,
+    signal_conversation_done,
 )
 from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
 
@@ -260,8 +261,9 @@ def _judging(returns=None, metrics=({"name": "m1"},)):
         patch.object(test_execution, "MetricScopes", return_value=scopes),
         patch.object(test_execution, "evaluator_for"),
         patch.object(test_execution, "endpoint_sdk_version", return_value=None),
-        patch.object(
-            test_execution, "a_evaluate_test", AsyncMock(return_value=returns or {})
+        patch(
+            "rhesis.backend.jobs.execution.evaluation.a_evaluate_test",
+            AsyncMock(return_value=returns or {}),
         ) as evaluate,
     ):
         yield evaluate
@@ -309,26 +311,27 @@ class TestJudge:
 
         assert metrics == {}
 
-    async def test_a_conversation_signals_its_trace_complete(self):
+
+class TestConversationDoneSignal:
+    """The engine and an in-place run tell the trace-metrics cache a conversation is done."""
+
+    def test_a_conversation_signals_its_trace_complete(self):
         output = {CONVERSATION_SUMMARY_KEY: [], "trace_id": "a" * 32}
-        project_id = uuid4()
-        with _judging(metrics=()), patch(_SIGNAL) as signal:
-            await _judge(_simulated(), Conversation(output=output), project_id=project_id)
+        with patch(_SIGNAL) as signal:
+            signal_conversation_done(output, "a" * 32, "proj", "org-1")
 
-        signal.assert_called_once_with("a" * 32, str(project_id), "org-1")
+        signal.assert_called_once_with("a" * 32, "proj", "org-1")
 
-    async def test_a_lone_reply_signals_nothing(self):
-        with _judging(metrics=()), patch(_SIGNAL) as signal:
-            await _judge(
-                _one_turn(), Conversation(output={"output": "4", "trace_id": "a" * 32}), uuid4()
-            )
+    def test_a_lone_reply_signals_nothing(self):
+        with patch(_SIGNAL) as signal:
+            signal_conversation_done({"output": "4"}, "a" * 32, "proj", "org-1")
 
         signal.assert_not_called()
 
-    async def test_a_signal_failure_does_not_propagate(self):
-        output = {CONVERSATION_SUMMARY_KEY: [], "trace_id": "a" * 32}
-        with _judging(metrics=()), patch(_SIGNAL, side_effect=RuntimeError("redis down")):
-            await _judge(_simulated(), Conversation(output=output), project_id=uuid4())
+    def test_a_signal_failure_does_not_propagate(self):
+        output = {CONVERSATION_SUMMARY_KEY: []}
+        with patch(_SIGNAL, side_effect=RuntimeError("redis down")):
+            signal_conversation_done(output, "a" * 32, "proj", "org-1")
 
 
 @pytest.mark.asyncio
@@ -343,7 +346,7 @@ class TestOnlyScoreableOutputsAreJudged:
             ),
             patch.object(test_execution, "get_endpoint", return_value=_endpoint()),
             patch.object(test_execution, "_converse", AsyncMock(return_value=conversation)),
-            patch.object(test_execution, "_judge", AsyncMock(return_value={})) as judge,
+            _judging() as judge,
             patch.object(test_execution, "dispatch_accrual"),
         ):
             result = await test_execution.execute_test_in_place(

@@ -263,7 +263,7 @@ class TestHasHttpErrorInResult:
 
 
 class TestHttpErrorsAreNotJudged:
-    """Both the engine and an in-place run ask ``unscoreable`` before judging."""
+    """The engine, an in-place run and a re-score ask ``unscoreable`` before judging."""
 
     def test_an_http_error_is_unscoreable(self):
         http_error = {
@@ -282,6 +282,11 @@ class TestHttpErrorsAreNotJudged:
 
     def test_a_plain_reply_is_scoreable(self):
         assert unscoreable("test-1", {"output": "hello"}) is False
+
+    def test_a_stored_error_row_is_unscoreable(self):
+        """A re-score reads the run's error rows, which carry no ``scoreable`` flag."""
+        assert unscoreable("test-1", {"status": "error", "error": "Judging failed"}) is True
+        assert unscoreable("test-1", {"status": "error", "output": "a reply"}) is False
 
 
 class TestEngineJudgeSkipsHttpError:

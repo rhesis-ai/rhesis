@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.jobs.execution.constants import CONVERSATION_SUMMARY_KEY
+from rhesis.backend.jobs.execution.conversation import signal_conversation_done
 from rhesis.backend.jobs.execution.engine.context import ExecutionContext
 from rhesis.backend.jobs.tracking import tick_progress
 
@@ -83,24 +83,10 @@ def _write(
 
         db.commit()
 
-        if CONVERSATION_SUMMARY_KEY in output and deferred_traces:
-            _signal_conversation_complete(ctx, deferred_traces)
+        if deferred_traces:
+            signal_conversation_done(
+                output, deferred_traces[0].trace_id, ctx.project_id, ctx.organization_id
+            )
     except Exception:
         db.rollback()
         raise
-
-
-def _signal_conversation_complete(ctx: ExecutionContext, deferred_traces: list) -> None:
-    """Notify the trace-metrics cache that a conversation is done."""
-    try:
-        trace_id = deferred_traces[0].trace_id
-        project_id = ctx.project_id
-        if trace_id and project_id:
-            from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
-                signal_conversation_complete,
-            )
-
-            signal_conversation_complete(trace_id, project_id, ctx.organization_id)
-            logger.info(f"Signaled conversation complete for trace {trace_id}")
-    except Exception as e:
-        logger.warning(f"Failed to signal conversation complete: {e}")

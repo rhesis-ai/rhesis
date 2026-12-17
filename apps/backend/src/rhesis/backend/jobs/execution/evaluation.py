@@ -1,6 +1,6 @@
 """The one evaluation step: a test's or a production trace's metrics, judged on its trace.
 
-Test runs (the engine, in-place runs and re-scores) call ``a_evaluate_test``, which reads the
+Test runs (the engine, in-place runs and re-scores) call ``judge_test``, which reads the
 test's trace once and holds it to the test's expectations by place. Production scoring calls
 ``evaluate_trace`` with no test.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.models.test import Test
@@ -385,7 +385,8 @@ def unscoreable(test_id: str, output: Dict[str, Any], scoreable: bool = True) ->
     """Whether a test's output must be stored without metrics: the result is then an Error.
 
     Checked before judging, which would otherwise score an error output or a partial
-    transcript.
+    transcript. ``scoreable`` is what the run knows; a stored output says it by carrying an
+    error with ``status: error``, as every error row the engine or a re-score writes does.
     """
     if has_endpoint_failure_in_result(output):
         status_code = get_http_error_status_code(output)
@@ -394,10 +395,34 @@ def unscoreable(test_id: str, output: Dict[str, Any], scoreable: bool = True) ->
     if is_unfinished_conversation(output):
         logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
         return True
-    if not scoreable:
+    if not scoreable or (output.get("status") == "error" and output.get("error")):
         logger.info("Test %s reported as Error: %s", test_id, output.get("error"))
         return True
     return False
+
+
+async def judge_test(
+    evaluator: Optional[MetricEvaluator],
+    metrics: List[Any],
+    test: Test,
+    output: Dict[str, Any],
+    *,
+    scoreable: bool = True,
+    on_error: Optional[Callable[[Exception], None]] = None,
+    **evaluate: Any,
+) -> Dict[str, Any]:
+    """The judge step of a run's play, an in-place run and a re-score: no metrics for an
+    output that can't be scored, and none when judging fails, after telling ``on_error``.
+    ``evaluate`` is what ``a_evaluate_test`` takes."""
+    if unscoreable(str(test.id), output, scoreable) or evaluator is None or not metrics:
+        return {}
+    try:
+        return await a_evaluate_test(evaluator, metrics, test, output, **evaluate)
+    except Exception as e:
+        logger.error(f"Metric evaluation failed for test {test.id}: {e}", exc_info=True)
+        if on_error is not None:
+            on_error(e)
+        return {}
 
 
 def connector_metric_sender(
