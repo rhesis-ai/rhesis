@@ -48,7 +48,8 @@ def log_run_report(
     # Apart from the successes: a run the endpoint rejected wholesale would otherwise be
     # logged as 100% ok.
     rejected = counts.get("endpoint_error", 0)
-    succeeded = total_plays - failed - skipped - rejected
+    cancelled = counts.get("cancelled", 0)
+    succeeded = total_plays - failed - skipped - rejected - cancelled
 
     user = round(after.user_cpu_s - before.user_cpu_s, 2)
     sys_cpu = round(after.system_cpu_s - before.system_cpu_s, 2)
@@ -62,7 +63,8 @@ def log_run_report(
     cpu_pct = round(total_cpu / (wall_s or 1) * 100, 1)
 
     logger.info(
-        "[ENGINE] run=%s plays=%d (ok=%d fail=%d skip=%d rejected=%d) concurrency=%d | "
+        "[ENGINE] run=%s plays=%d (ok=%d fail=%d skip=%d rejected=%d cancelled=%d) "
+        "concurrency=%d | "
         "wall=%ss | cpu: user=%ss sys=%ss total=%ss (%s%%) | "
         "mem: peak_rss=%sMB growth=%sMB | ctx_sw: vol=%d invol=%d",
         test_run_id,
@@ -71,6 +73,7 @@ def log_run_report(
         failed,
         skipped,
         rejected,
+        cancelled,
         concurrency,
         wall_s,
         user,
