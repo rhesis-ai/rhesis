@@ -96,7 +96,7 @@ async def create_enrollment(
             detail={
                 "code": "no_project",
                 "message": "Connecting an agent needs a project.",
-                "fix": "Run `rhesis check` from inside the agent's git repository.",
+                "fix": "Run `rhesis connect` from inside the agent's git repository.",
             },
         )
     scopes = enrollment.token_scopes(resolve_principal_from_request(current_user, request))
@@ -138,16 +138,6 @@ async def check_agent(
 ):
     """Whether the developer's agent is connected, its functions, whether traces arrive,
     the code it runs, whether models are ready, and the fix for each problem."""
-    project = await anyio.to_thread.run_sync(_load_project, db, project_id) if project_id else None
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "no_project",
-                "message": "Checking an agent needs a project.",
-                "fix": "Run `rhesis check` from inside the agent's git repository.",
-            },
-        )
     if environment is not None and not is_valid_environment(environment):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -158,6 +148,9 @@ async def check_agent(
             },
         )
     env = environment or _checkout_environment(request)
+    project = await anyio.to_thread.run_sync(_load_project, db, project_id) if project_id else None
+    if project is None:
+        return await anyio.to_thread.run_sync(check.check_without_project, db, current_user, env)
     statuses = await connection_manager.environment_statuses(str(project.id), [env])
     served, _ = await connection_manager.served_names(str(project.id), env)
     agent = await read_agent(str(project.id), env)

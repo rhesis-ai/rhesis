@@ -676,7 +676,10 @@ export default function ComparisonView({
                     </Box>
                   </Typography>
                 )}
-                <RunUsageLines usage={baselineUsage} />
+                <RunUsageLines
+                  usage={baselineUsage}
+                  pairedWith={currentUsage}
+                />
                 {baselineRun.experiment_id && baselineRun.parameter_version && (
                   <ExperimentRunLink
                     experimentId={baselineRun.experiment_id}

@@ -165,8 +165,9 @@ means nothing.
 ## 8. Report
 
 The verdict in plain words, what changed in the code, the tests that flipped, what the runs cost,
-and the comparison link. What you made stays. Only when the developer asks to discard or clean
-up, `rhesis discard` moves what you created on this branch to the recycle bin. `rhesis serve
+and the comparison link. What you made stays, and so do `@endpoint` and the rest of the
+instrumentation in the agent's code: the next run needs them. Only when the developer asks to
+discard or clean up, `rhesis discard` moves what you created on this branch to the recycle bin. `rhesis serve
 --stop` stops the agent.
 
 ## Reading a verdict

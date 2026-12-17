@@ -21,6 +21,7 @@ from tests.backend.dev_work.conftest import (
     scoped,
     sdk_endpoint,
     unique,
+    work_headers,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("project_check_uses_test_db")]
@@ -455,6 +456,19 @@ class TestCheckAgent:
         assert [p["code"] for p in body["problems"]] == [CheckProblem.NO_CONNECTION.value]
         assert "rhesis serve" in body["problems"][0]["fix"]
 
+    def test_a_repository_without_a_project_still_checks_models(self, authenticated_client):
+        repo = unique("new-agent")
+        headers = work_headers(repo, f"https://github.com/acme/{repo}.git", uuid.uuid4().hex)
+
+        response = authenticated_client.get("/connector/check", headers=headers)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert body["state"] == "not_connected" and body["project"] is None
+        assert "model_ready" in body["instance"]
+        assert body["problems"][0]["code"] == CheckProblem.NO_CONNECTION.value
+        assert "rhesis serve" in body["problems"][0]["fix"]
+
     def test_connected_reports_functions_and_code(
         self, authenticated_client, work, agent, monkeypatch
     ):
@@ -579,6 +593,21 @@ class TestSummaryWarnings:
             RunWarning.NO_CODE_VERSION.value,
             RunWarning.RHESIS_USAGE_MISSING.value,
         ]
+
+    def test_the_cost_names_the_agent_share(self, monkeypatch):
+        from rhesis.backend.app.services.dev_run import summary as summary_module
+
+        run = models.TestRun(
+            id=uuid.uuid4(),
+            organization_id=uuid.uuid4(),
+            attributes={"rhesis_usage": {"cost_usd": 0.009834}},
+        )
+        monkeypatch.setattr(
+            summary_module,
+            "get_usage_statistics_for_runs",
+            lambda db, ids, org: {str(run.id): {"total_cost_usd": 0.009766}},
+        )
+        assert summary_module._costs(None, run) == (0.0196, 0.0098)
 
 
 def test_agent_state_is_read_back(monkeypatch):

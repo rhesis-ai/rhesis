@@ -42,11 +42,15 @@ function groupByTest(results: TestResultDetail[]): Map<string, Group> {
   return groups;
 }
 
+// The verdict's rule (FAILING_SHARE in the backend's dev_run/compare.py), so these counts match
+// its "now passing": a test fails when under half its runs pass.
+const FAILING_SHARE = 0.5;
+
+const failing = ({ passed: p, total }: RunsOfTest) => p / total < FAILING_SHARE;
+
 function changeOf(current: RunsOfTest, baseline: RunsOfTest): TestChange {
-  const now = current.passed / current.total;
-  const before = baseline.passed / baseline.total;
-  if (now > before) return 'improved';
-  if (now < before) return 'regressed';
+  if (failing(baseline) && !failing(current)) return 'improved';
+  if (!failing(baseline) && failing(current)) return 'regressed';
   return 'unchanged';
 }
 

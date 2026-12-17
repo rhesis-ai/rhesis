@@ -71,12 +71,22 @@ def _started_lines(result: dict[str, Any]) -> list[str]:
     ]
 
 
+def _cost_text(run: dict[str, Any]) -> str | None:
+    """The run's cost, split into the agent's own share (what its page shows) and Rhesis's."""
+    cost, agent = run.get("cost_usd"), run.get("agent_cost_usd")
+    if cost is None:
+        return None
+    if agent is None or agent == cost:
+        return f"{cost} USD"
+    return f"{cost} USD (agent {agent}, Rhesis {round(cost - agent, 4)})"
+
+
 def _summary_lines(summary: dict[str, Any]) -> list[str]:
     run = summary.get("run") or {}
     if run.get("status") in RUNNING:
         return [f"Run {run.get('id')}: {run.get('status')}, {run.get('done')} of {run.get('of')}"]
     spent = [
-        f"{run['cost_usd']} USD" if run.get("cost_usd") is not None else None,
+        _cost_text(run),
         f"{run['minutes']} minutes" if run.get("minutes") is not None else None,
     ]
     spent_text = ", ".join(part for part in spent if part)

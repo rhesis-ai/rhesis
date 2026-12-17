@@ -105,7 +105,7 @@ def _completed_summary(
     monkeypatch.setattr(
         summary_module, "_metric_rows", lambda db, results: {r.id: rows[r.id] for r in results}
     )
-    monkeypatch.setattr(summary_module, "_cost", lambda db, test_run: 0.41)
+    monkeypatch.setattr(summary_module, "_costs", lambda db, test_run: (0.41, 0.3))
     monkeypatch.setattr(summary_module, "_code", lambda db, test_run: code)
     monkeypatch.setattr(summary_module, "_effects", lambda db, test_run: list(effects))
     monkeypatch.setattr(
