@@ -35,7 +35,7 @@ client = RhesisClient(
 The client works in its API key's [project](/docs/api-tokens#token-project): endpoints, metrics and traces land there, and you don't set a project ID. With an organization-level key the connector behind `@endpoint` and `@metric` is refused, and the SDK logs the reason.
 
 <Callout type="warning">
-  The `RhesisClient` must be initialized before using `@observe` or `@endpoint` decorators. Without it, a `RuntimeError` is raised.
+  `@observe` needs a `RhesisClient` created first; without one, a `RuntimeError` is raised. `@endpoint`, `@metric` and `@probe` create one from the environment (`RHESIS_API_KEY` and friends) when your code made none, and raise a `RuntimeError` when `RHESIS_API_KEY` is not set.
 </Callout>
 
 The WebSocket connector is lazy: it is created only when `@endpoint` or `@metric` is used.

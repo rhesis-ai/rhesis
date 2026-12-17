@@ -29,7 +29,7 @@ The choice is kept in `.rhesis/settings.local.json` at the repo root, which is k
 
 1. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does and what it will check. Then it goes on. Ask to see the plan first if you want to review it.
 2. Creates the tests. For answers that must state known facts, each test carries its expected answer and the set uses the built-in judge **Matches the expected answer**, so there is nothing else to set up. Rules for limits the code must keep and judges of its own come when the flow needs them.
-3. Adds a few lines to your code, shown as a diff: `@endpoint` on the entry function, keeping its signature, and `@probe` functions that read what a test changed.
+3. Adds a few lines to your code, shown as a diff: `@endpoint` on the entry function, keeping its signature, and `@probe` functions that read what a test changed. The code needs no client setup: the decorators read the key `rhesis serve` puts in the environment.
 4. Starts your agent with `rhesis serve`. It writes the agent's key to `.env` without the key passing through the coding agent, runs the agent in the background with its own Python, and restarts it whenever the code changes. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
 5. Runs the tests with `rhesis run`: each test three times, against the code on your disk. The output has the cost, the checks, the failures grouped by cause with the file and function they point at, and the verdict against the previous run.
 6. Changes the code and runs again. Rhesis compares the two runs.

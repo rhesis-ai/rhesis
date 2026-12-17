@@ -258,7 +258,7 @@ Functions not appearing as `Active`:
 - `"Connection rejected by server: This API key has no project"` means the key is organization-level. Create an API key with a project selected; the connector registers in that project.
 - `"project_id does not match the API key's project"` means `project_id` or `RHESIS_PROJECT_ID` names another project than the key. Remove it, or use a key from that project.
 - Confirm functions use the `@endpoint()` decorator, then restart the app to re-register.
-- `"RhesisClient not initialized"` means the `RhesisClient` instance must be created before the decorator runs.
+- `"@endpoint needs a Rhesis client, and RHESIS_API_KEY is not set"` means no client was created and the environment has no key. Run `rhesis connect` (or set `RHESIS_API_KEY`), or create a `RhesisClient` before the decorator runs.
 - `"Connector registered with no running event loop, so it is not connected"` means a web app never started the connector. Call `client.start_connector()` from a startup hook; see [Running the connector](#running-the-connector).
 - `"TLS certificate verification failed"` does not retry. Check `SSL_CERT_FILE` / `SSL_CERT_DIR` if you set either, add the root CA of any corporate proxy that re-signs TLS traffic, and check the system clock. An interpreter with no CA bundle of its own (for example a python.org macOS install) falls back to `certifi` for the connector automatically.
 
