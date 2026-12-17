@@ -293,5 +293,7 @@ async def run_loop(
             )
         return results
     finally:
+        for task in ctx.contract_tasks.values():
+            task.cancel()
         writer, ctx.result_writer = ctx.result_writer, None
         await writer.close()

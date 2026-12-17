@@ -122,11 +122,19 @@ async def load_input_files_lazy(ctx: ExecutionContext, test_id: str) -> Optional
 
 
 async def resolve_contract_lazy(ctx: ExecutionContext, test_id: str) -> ContractResolution:
-    """The evaluation contract of a simulated test, resolved in a session of its own.
+    """A simulated test's evaluation contract, interpreted at most once for all its repeats."""
+    if test_id in ctx.contracts:
+        return ctx.contracts[test_id]
+    task = ctx.contract_tasks.get(test_id)
+    if task is None:
+        task = ctx.contract_tasks[test_id] = asyncio.ensure_future(_interpret(ctx, test_id))
+    # A cancelled play must not cancel the interpretation its test's other repeats await.
+    return await asyncio.shield(task)
 
-    The prefetched test was loaded in a session that has since closed, so it can't be changed
-    and saved here; the row is read again fresh. Same rule as ``conversation.resolve_contract``.
-    """
+
+async def _interpret(ctx: ExecutionContext, test_id: str) -> ContractResolution:
+    """Interpret a stale contract in a session of its own: the prefetched test's has closed,
+    so the row is read again fresh. Same rule as ``conversation.resolve_contract``."""
     from uuid import UUID
 
     def _resolve():

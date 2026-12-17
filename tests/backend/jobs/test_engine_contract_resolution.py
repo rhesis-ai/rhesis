@@ -111,6 +111,52 @@ class TestResolveContractLazy:
         assert usable is False
 
 
+class TestContractOncePerTest:
+    """Repeats of a simulated test share one contract: a current one from prefetch, a stale
+    one interpreted once however many repeats ask at the same time."""
+
+    @pytest.mark.asyncio
+    async def test_a_prefetched_contract_needs_no_session(self):
+        resolved = ContractResolution({"required_criteria": ["Y"]}, True)
+        ctx = _ctx(contracts={"t1": resolved})
+        with patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db:
+            assert await resolve_contract_lazy(ctx, "t1") is resolved
+        get_db.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_concurrent_repeats_interpret_once(self):
+        import asyncio
+
+        ctx = _ctx()
+        calls = []
+
+        async def interpret(ctx, test_id):
+            calls.append(test_id)
+            await asyncio.sleep(0)
+            return ContractResolution({"n": len(calls)}, True)
+
+        with patch("rhesis.backend.jobs.execution.engine.play._interpret", new=interpret):
+            results = await asyncio.gather(*(resolve_contract_lazy(ctx, "t1") for _ in range(3)))
+
+        assert calls == ["t1"]
+        assert {r.contract["n"] for r in results} == {1}
+
+    def test_prefetch_keeps_only_current_contracts(self):
+        from rhesis.backend.jobs.execution.engine.context import _stored_contracts
+
+        current = ContractResolution({"x": 1}, True)
+        tests = {
+            "scripted": {"test": SimpleNamespace(simulate=False)},
+            "current": {"test": SimpleNamespace(simulate=True)},
+            "stale": {"test": SimpleNamespace(simulate=True)},
+        }
+        with patch(
+            "rhesis.backend.jobs.execution.conversation.stored_resolution",
+            side_effect=lambda test: current if test is tests["current"]["test"] else None,
+        ):
+            assert _stored_contracts(tests) == {"current": current}
+
+
 def _simulated_test() -> SimpleNamespace:
     spec = TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal="Test goal"))
     return SimpleNamespace(

@@ -230,6 +230,9 @@ class ExecutionContext:
     metric_models: Dict[str, Any] = field(default_factory=dict)
     test_data: Dict[str, Any] = field(default_factory=dict)
     input_files: Dict[str, List] = field(default_factory=dict)
+    # Simulated tests' contracts that need no interpreting, and the interpretations in flight.
+    contracts: Dict[str, Any] = field(default_factory=dict)
+    contract_tasks: Dict[str, Any] = field(default_factory=dict)
     # Tests with attached input files; None (unknown) means look up every test.
     tests_with_files: Optional[Set[str]] = None
     # Set while the loop runs (engine/writer.py); saves each play on one shared session.
@@ -359,6 +362,19 @@ def _prefetch_tests(
     return test_data, entity_ids_with_files(session, "Test", [t.id for t in loaded.values()])
 
 
+def _stored_contracts(test_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Each simulated test's contract when it is current; a stale one is interpreted later."""
+    from rhesis.backend.jobs.execution.conversation import stored_resolution
+
+    contracts = {}
+    for test_id, data in test_data.items():
+        if data["test"].simulate:
+            resolution = stored_resolution(data["test"])
+            if resolution is not None:
+                contracts[test_id] = resolution
+    return contracts
+
+
 def _existing_plays(session: Session, test_run: TestRun) -> Set[Tuple[str, int]]:
     """The plays a retried job already finished, as (test_id, repeat_index)."""
     from rhesis.backend.app.models.test_result import TestResult
@@ -460,6 +476,7 @@ def prefetch_execution_context(
     metric_models = _resolve_metric_judge_models(session, organization_id, per_test_metric_configs)
 
     existing = _existing_plays(session, test_run)
+    contracts = _stored_contracts(test_data)
 
     sender = None
     try:
@@ -503,6 +520,7 @@ def prefetch_execution_context(
         test_data=test_data,
         tests_with_files=tests_with_files,
         existing=existing,
+        contracts=contracts,
         connector_metric_sender=sender,
         unreported_targets=unreported,
         **execution_options,

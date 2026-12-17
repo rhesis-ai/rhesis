@@ -50,6 +50,27 @@ def unusable_contract_error(reason: str) -> str:
     return f"The test was not run because it could not be scored. {reason}".strip()
 
 
+def _resolution(test: Any, contract: Any) -> ContractResolution:
+    from rhesis.backend.app.services.test_interpretation import contract_usability
+
+    usable, reason = contract_usability(contract)
+    if not usable:
+        logger.warning("Test %s has no usable evaluation contract: %s", test.id, reason)
+        return ContractResolution(None, False, reason)
+    return ContractResolution(contract.model_dump(mode="json", exclude_none=True), True)
+
+
+def stored_resolution(test: Any) -> Optional[ContractResolution]:
+    """The contract a test runs with when nothing needs interpreting; None when it must be."""
+    from rhesis.backend.app.schemas.evaluation_contract import authored_fields, read_contract
+
+    config = authored_fields(test)
+    if config is None:
+        return ContractResolution(None, True)
+    existing = read_contract(getattr(test, "expect_data", None))
+    return _resolution(test, existing) if existing.is_current_for(config) else None
+
+
 def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> ContractResolution:
     """The evaluation contract a simulated test runs with, interpreted on first use.
 
@@ -61,21 +82,12 @@ def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> Con
     then reports Error, never a verdict nobody should trust. A test that doesn't simulate has
     nothing to interpret and is ``(None, True)``.
     """
-    from rhesis.backend.app.schemas.evaluation_contract import authored_fields
-    from rhesis.backend.app.services.test_interpretation import (
-        contract_usability,
-        ensure_contract,
-    )
+    from rhesis.backend.app.services.test_interpretation import ensure_contract
 
-    if authored_fields(test) is None:
-        return ContractResolution(None, True)
-
-    evaluation_contract = ensure_contract(db, test, user_id=user_id, model=model)
-    usable, reason = contract_usability(evaluation_contract)
-    if not usable:
-        logger.warning("Test %s has no usable evaluation contract: %s", test.id, reason)
-        return ContractResolution(None, False, reason)
-    return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)
+    stored = stored_resolution(test)
+    if stored is not None:
+        return stored
+    return _resolution(test, ensure_contract(db, test, user_id=user_id, model=model))
 
 
 def penelope_agent(model: Any) -> Any:
