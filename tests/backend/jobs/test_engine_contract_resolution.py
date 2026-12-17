@@ -109,6 +109,28 @@ class TestResolveContractLazy:
         assert contract is None
         assert usable is False
 
+    @pytest.mark.asyncio
+    async def test_a_failed_interpretation_is_tried_again_by_the_next_repeat(self):
+        """A failure may be passing (a model timeout), so it is not kept for later repeats."""
+        ctx = _ctx()
+        test_id = "3a51f7ae-f7b2-4ff4-8454-9e8f4826afa1"
+
+        with patch(
+            "rhesis.backend.app.database.get_db_with_tenant_variables",
+            side_effect=RuntimeError("model timed out"),
+        ):
+            assert (await resolve_contract_lazy(ctx, test_id)).usable is False
+        assert test_id not in ctx.contract_tasks
+
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables") as mock_get_db,
+            patch("rhesis.backend.app.utils.crud_utils.get_item_detail"),
+            patch(_RESOLVE_CONTRACT, return_value=ContractResolution({"x": 1}, True)),
+        ):
+            mock_get_db.return_value.__enter__.return_value = MagicMock()
+            mock_get_db.return_value.__exit__.return_value = False
+            assert (await resolve_contract_lazy(ctx, test_id)).usable is True
+
 
 class TestContractOncePerTest:
     """Repeats of a simulated test share one contract: a current one from prefetch, a stale

@@ -152,6 +152,8 @@ async def _interpret(ctx: ExecutionContext, test_id: str) -> ContractResolution:
         return await asyncio.to_thread(_resolve)
     except Exception as e:
         logger.warning(f"Failed to resolve evaluation contract for {test_id}: {e}")
+        # Not kept: a later repeat tries again, as a failure here may be passing.
+        ctx.contract_tasks.pop(test_id, None)
         return ContractResolution(None, False, f"Resolving its evaluation contract failed: {e}")
 
 
