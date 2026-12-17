@@ -4,8 +4,7 @@ description: >-
   Bring the developer's Rhesis setup up to date: the rhesis-sdk their agent
   code uses, an older Rhesis MCP setup that the plugin replaces, the plugin
   itself and the sign-in. Use when Rhesis refuses an old SDK or connector, a
-  Rhesis tool is missing, the Rhesis MCP server is not connected, or `rhesis
-  mcp` reports a leftover RHESIS_MCP_URL.
+  Rhesis tool is missing, or the Rhesis MCP server is not connected.
 ---
 
 # Update the Rhesis setup
@@ -40,8 +39,7 @@ to restart the agent, because a running agent keeps the old SDK.
 In Claude Code, run `claude mcp list`. Look for a Rhesis server other than `plugin:rhesis:rhesis`:
 
 - one that runs `uvx ... rhesis mcp`, from an older plugin or added by hand;
-- one with a Rhesis URL and an `Authorization` header holding an API key;
-- `RHESIS_MCP_URL`, set in the shell profile or the `env` block of `~/.claude/settings.json`.
+- one with a Rhesis URL and an `Authorization` header holding an API key.
 
 Ask before moving a `rhesis mcp` entry: some developers keep it on purpose, to switch between
 cloud and a local instance per repo with `rhesis init`. For each one to move, show the developer

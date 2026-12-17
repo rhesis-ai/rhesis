@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import threading
 from typing import Any, Callable, Iterable, TextIO
@@ -17,7 +16,7 @@ import requests
 
 from rhesis.sdk import credentials
 from rhesis.sdk.cli.common import LOCAL_FIRST
-from rhesis.sdk.repo_settings import CLOUD_API_URL, RepoSettings, normalize_url, resolve
+from rhesis.sdk.repo_settings import RepoSettings, resolve
 
 CONNECT_TIMEOUT_S = 10
 READ_TIMEOUT_S = 600
@@ -32,28 +31,8 @@ SIGN_IN_DESCRIPTION = (
     "yourself: it opens the developer's browser for one click. The tools appear after that. "
     f"{LOCAL_FIRST}"
 )
-#: Read by the plugin's MCP setup before `rhesis mcp`; nothing reads it now.
-OLD_MCP_URL = "RHESIS_MCP_URL"
 SERVER_ERROR = -32000
 PARSE_ERROR = -32700
-
-
-def leftover_mcp_url(settings: RepoSettings) -> str | None:
-    """The instance an old `RHESIS_MCP_URL` named, when nothing else chose one, so the
-    server would otherwise fall back to the cloud without a word."""
-    old = os.environ.get(OLD_MCP_URL)
-    if not old or settings.configured or settings.api_url != CLOUD_API_URL:
-        return None
-    base = normalize_url(old).removesuffix("/mcp")
-    return None if base == CLOUD_API_URL else base
-
-
-def leftover_fix(base_url: str) -> str:
-    return (
-        f"{OLD_MCP_URL} is set to {os.environ[OLD_MCP_URL]}, but Rhesis no longer reads it, so "
-        "nothing was sent. Run /rhesis-update to move this setup over, or run "
-        f"`rhesis init --local --url {base_url}` in this folder and remove {OLD_MCP_URL}."
-    )
 
 
 def _sign_in_tool(description: str) -> dict[str, Any]:
@@ -174,12 +153,6 @@ class McpProxy:
     def _handle(self, message: Any) -> None:
         settings = self.settings_loader()
         is_request = isinstance(message, dict) and "id" in message and "method" in message
-        old_url = leftover_mcp_url(settings)
-        if old_url:
-            # Answered, not refused at start: a client shows a tool's text, not a dead server's log.
-            fix = leftover_fix(old_url)
-            self._signed_out(message, fix, fix)
-            return
         try:
             auth = credentials.resolve_auth(settings.api_url)
         except credentials.AuthServerError as exc:

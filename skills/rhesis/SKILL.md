@@ -36,8 +36,8 @@ substitute.
   CLI in every agent, with or without MCP: `uv tool install rhesis-sdk` once, or
   `uvx --python 3.12 --from rhesis-sdk@latest rhesis ...`. See `references/dev-cycle.md`.
 - When the MCP server is not connected, a `rhesis` command these references name doesn't exist,
-  Rhesis refuses an old SDK or connector, or `rhesis mcp` reports a leftover `RHESIS_MCP_URL`,
-  run the `rhesis-update` skill (`/rhesis-update`) before anything else.
+  or Rhesis refuses an old SDK or connector, run the `rhesis-update` skill (`/rhesis-update`)
+  before anything else.
 
 **If neither the `rhesis` MCP tools nor the `rhesis` command are available, stop and say so.**
 That holds after `/rhesis-update` too. Never go around them: no calls to Rhesis's REST API or

@@ -1,6 +1,6 @@
 ---
 description: The rhesis-update agent skill brings a Rhesis setup up to date, from the SDK your agent uses to the plugin and the sign-in.
-keywords: [update, upgrade, rhesis-sdk, MCP server, RHESIS_MCP_URL, Claude Code, Cursor]
+keywords: [update, upgrade, rhesis-sdk, MCP server, Claude Code, Cursor]
 ---
 
 # Update skill
@@ -12,7 +12,7 @@ Run it when the Rhesis MCP server is not connected, or when Rhesis says your SDK
 ## What it does
 
 - Upgrades `rhesis-sdk` in your agent's code with the tool the project already uses (`uv`, Poetry or pip), to the version of the Rhesis instance you use. Then it asks you to restart the agent.
-- Moves an older Rhesis MCP setup to the plugin: `RHESIS_MCP_URL`, a Rhesis server with an API key in its headers, or the `rhesis mcp` server an earlier plugin version ran. It shows you each old entry to remove, and asks you to set the plugin's **Rhesis address** when the old setup pointed at a self-hosted instance.
+- Moves an older Rhesis MCP setup to the plugin: a Rhesis server with an API key in its headers or the `rhesis mcp` server an earlier plugin version ran. It shows you each old entry to remove, and asks you to set the plugin's **Rhesis address** when the old setup pointed at a self-hosted instance.
 - Asks you to update the plugin with `claude plugin update rhesis@rhesis-ai` and run `/reload-plugins`. Plugins from the `rhesis-ai` marketplace don't update on their own.
 - Asks you to sign in through `/mcp`, which opens your browser for one click.
 

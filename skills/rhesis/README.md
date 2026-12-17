@@ -44,8 +44,8 @@ this server.
 
 Type `/rhesis` to start the skill. The plugin also ships `/rhesis-update`. Run it when the MCP
 server is not connected or Rhesis says the SDK is too old. It upgrades the `rhesis-sdk` your agent
-code uses, moves an older MCP setup (`RHESIS_MCP_URL`, a server with an API key, or the
-`rhesis mcp` server of an earlier plugin version) to the plugin, updates the plugin and signs you
+code uses, moves an older MCP setup (a server with an API key, or the `rhesis mcp` server of
+an earlier plugin version) to the plugin, updates the plugin and signs you
 in. Claude Code also accepts `/rhesis:rhesis` and `/rhesis:rhesis-update`.
 
 ---
