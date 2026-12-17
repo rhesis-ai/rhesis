@@ -4908,3 +4908,105 @@ class TestProjectContext:
         text = agent._format_project_context()
         assert "(unnamed)" in text
         assert "About:" not in text
+
+
+@pytest.mark.unit
+class TestArchitectEncodedArguments:
+    """The model encodes a nested object as a string, as the outer payload taught it."""
+
+    @pytest.fixture
+    def mock_model(self):
+        return _mock_model()
+
+    @staticmethod
+    def _tool(received):
+        """A create_metric whose config is an object, recording what it was sent."""
+
+        class Named(BaseTool):
+            @property
+            def name(self) -> str:
+                return "create_metric"
+
+            @property
+            def description(self) -> str:
+                return "Creates a metric."
+
+            @property
+            def parameters_schema(self) -> dict:
+                return {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "config": {"type": "object"},
+                    },
+                    "required": ["name"],
+                }
+
+            async def execute(self, **kwargs) -> ToolResult:
+                received.update(kwargs)
+                return ToolResult(tool_name="create_metric", success=True, content="{}")
+
+        return Named()
+
+    async def _turn(self, agent, mock_model, *steps):
+        async def fake_stream(**kw):
+            yield "Reply"
+
+        mock_model.a_generate = AsyncMock(side_effect=[*steps, _finish_dict("Reply")])
+        mock_model.generate_stream = Mock(side_effect=fake_stream)
+        await agent.chat_async("go")
+
+    @pytest.mark.asyncio
+    async def test_an_encoded_object_reaches_the_tool_as_an_object(self, mock_model):
+        """Sent as a string it came back a 422, and the retry cost a whole step."""
+        received: dict = {}
+        agent = _make_agent(mock_model, tools=[self._tool(received)])
+        call = _tool_dict("create_metric", {"name": "Tone", "config": '{"threshold": 0.5}'})
+
+        await self._turn(agent, mock_model, call)
+
+        assert received["config"] == {"threshold": 0.5}
+
+    @pytest.mark.asyncio
+    async def test_an_object_sent_as_an_object_is_untouched(self, mock_model):
+        received: dict = {}
+        agent = _make_agent(mock_model, tools=[self._tool(received)])
+        call = _tool_dict("create_metric", {"name": "Tone", "config": {"threshold": 0.5}})
+
+        await self._turn(agent, mock_model, call)
+
+        assert received["config"] == {"threshold": 0.5}
+
+    @pytest.mark.asyncio
+    async def test_the_plan_checks_see_the_decoded_arguments(self, mock_model):
+        """Decoding after them would check the plan against a string."""
+        received: dict = {}
+        agent = _make_agent(mock_model, tools=[self._tool(received)])
+        agent._mutating_tools = frozenset({"create_metric"})
+        agent.auto_approve_all = True
+        seen = []
+        original = agent._check_plan_constraints
+        agent._check_plan_constraints = lambda tc: (
+            seen.append(tc.arguments.get("config")),
+            original(tc),
+        )[1]
+        call = _tool_dict("create_metric", {"name": "Tone", "config": '{"threshold": 0.5}'})
+
+        await self._turn(agent, mock_model, call)
+
+        assert seen == [{"threshold": 0.5}]
+
+    @pytest.mark.asyncio
+    async def test_save_plans_encoded_lists_are_decoded(self, mock_model):
+        """save_plan carries its schema as parameters, so it was skipped entirely."""
+        agent = _make_agent(mock_model, tools=[])
+        await agent.get_available_tools()
+        call = ToolCall(
+            tool_name="save_plan",
+            arguments={"requirements": '[{"name": "Tone"}]', "metrics": "[]"},
+        )
+
+        agent._decode_encoded_arguments([call])
+
+        assert call.arguments["requirements"] == [{"name": "Tone"}]
+        assert call.arguments["metrics"] == []

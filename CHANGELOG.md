@@ -84,6 +84,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Fixed
 
+- The Architect no longer loses a step to an argument it had JSON-encoded. Its whole argument list is written as JSON text, which led it to write a nested setting as text too, and the server rejected the call until it sent the same thing again unquoted.
 - Database migrations no longer fail when Postgres prints a warning on connect, such as a collation version mismatch after the Postgres image is updated. The migration took the warning for a missing app role and tried to create a role that already existed.
 - Security advisories in dependencies. `filelock` moves to 4.3.2 in the backend, SDK, Penelope, chatbot and telemetry example. The frontend and docs raise their `cross-spawn`, `minimatch`, `dompurify`, `glob` and `ws` overrides to the patched versions. The docs site returns to a `zod` without the open advisory, which needed a local patch of `nextra-theme-docs` because Nextra's own fix for its zod 4.4 incompatibility is merged upstream but unreleased.
 - Reading a source's uploaded file now confirms the stored path belongs to the organization that asked for it, and a source created or updated through the API no longer carries a storage path from the caller. The path is set by the upload itself, as it already was.

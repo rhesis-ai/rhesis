@@ -2,7 +2,11 @@
 
 import pytest
 
-from rhesis.sdk.agents.arg_validation import find_missing_arguments, find_placeholder_ids
+from rhesis.sdk.agents.arg_validation import (
+    find_missing_arguments,
+    find_placeholder_ids,
+    parse_encoded_arguments,
+)
 
 # Mirrors the real create_test_set_bulk schema closely enough to exercise
 # the nested-item path that produced most of the server 422s.
@@ -132,3 +136,93 @@ def test_placeholder_ids_are_rejected(value):
     """A placeholder sent before the metric existed came back as a raw 422."""
     error = find_placeholder_ids({"metric_id": value})
     assert error is not None and "later step" in error
+
+
+# The shape that produced the 422: config is declared an object, and the model
+# hands it back as the JSON string it was taught to write by the outer payload.
+METRIC_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "config": {"type": "object"},
+        "tags": {"type": "array"},
+        "threshold": {"type": "number"},
+        "target": {"anyOf": [{"type": "object"}, {"type": "string"}]},
+    },
+    "required": ["name"],
+}
+
+
+def test_an_encoded_object_is_decoded():
+    args = {"name": "Tone", "config": '{"threshold": 0.5}'}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == ["config"]
+    assert args["config"] == {"threshold": 0.5}
+
+
+def test_an_encoded_array_is_decoded():
+    args = {"name": "Tone", "tags": '["safety", "tone"]'}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == ["tags"]
+    assert args["tags"] == ["safety", "tone"]
+
+
+def test_an_object_sent_as_an_object_is_left_alone():
+    args = {"name": "Tone", "config": {"threshold": 0.5}}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == []
+    assert args["config"] == {"threshold": 0.5}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not json at all",
+        "{broken",
+        '"just a string"',
+        "null",
+        "[1, 2]",  # parses, but the schema says object
+    ],
+)
+def test_a_string_that_is_not_the_declared_type_is_left_alone(value):
+    """Validation reports it; guessing at the intent here would mangle it."""
+    args = {"name": "Tone", "config": value}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == []
+    assert args["config"] == value
+
+
+def test_a_field_with_alternatives_is_left_alone():
+    """``target`` accepts a string, so the string may be exactly what was meant."""
+    args = {"name": "Tone", "target": '{"kind": "span"}'}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == []
+    assert args["target"] == '{"kind": "span"}'
+
+
+def test_a_plain_string_field_is_left_alone():
+    args = {"name": "Tone", "description": "{not meant as json}"}
+
+    assert parse_encoded_arguments(args, METRIC_SCHEMA) == []
+
+
+@pytest.mark.parametrize("schema", [None, {}, {"type": "object"}, "nonsense"])
+def test_no_usable_schema_changes_nothing(schema):
+    args = {"config": '{"threshold": 0.5}'}
+
+    assert parse_encoded_arguments(args, schema) == []
+    assert args["config"] == '{"threshold": 0.5}'
+
+
+def test_no_arguments_changes_nothing():
+    assert parse_encoded_arguments({}, METRIC_SCHEMA) == []
+
+
+def test_a_type_declared_as_a_list_is_left_alone():
+    """``dict.get`` on a list key raises, which would take down the whole step."""
+    schema = {"properties": {"config": {"type": ["object", "null"]}}}
+    args = {"config": '{"threshold": 0.5}'}
+
+    assert parse_encoded_arguments(args, schema) == []
+    assert args["config"] == '{"threshold": 0.5}'
