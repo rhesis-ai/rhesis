@@ -240,6 +240,24 @@ class TestSpec(BaseModel):
         """Whether the endpoint must take the message history to run this test."""
         return any(turn.is_given for turn in self.turns)
 
+    def summary(self) -> str:
+        """The test as short text, one line per part: turns (given replies marked), the
+        simulation and the goal. For prompts that show a model existing tests."""
+        lines = []
+        for turn in self.turns:
+            lines.append(f"User: {turn.input}")
+            if turn.is_given:
+                lines.append(f"Assistant (given): {turn.reply}")
+            elif turn.expect.response:
+                lines.append(f"Expected answer: {turn.expect.response}")
+        if self.simulation is not None:
+            plays = self.simulation.scenario or self.simulation.instructions
+            simulated = f"Simulated user, up to {self.simulation.max_turns} turns"
+            lines.append(f"{simulated}: {plays}" if plays else simulated)
+        if self.expect.goal:
+            lines.append(f"Goal: {self.expect.goal}")
+        return "\n".join(lines)
+
     def expectations(self) -> Expectations:
         """What metrics compare the test's trace with, by place."""
         return Expectations.of_test(
