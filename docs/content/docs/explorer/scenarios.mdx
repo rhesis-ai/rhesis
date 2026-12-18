@@ -35,7 +35,7 @@ One test fails and you want to know why, then confirm the fix.
 1. Click the test's verdict to open its result. The conversation and each metric's reasoning show which reply failed and which metric failed it.
 2. If the metric was wrong, override the verdict in the same drawer. The grid shows your verdict.
 3. If the test needs changing, click its row and edit it in the drawer. For example, write the earlier turns as given history so the failing question is asked deep in a conversation.
-4. After you change the test or your application, select the row and use **Run** with **The selected rows**. Only that test runs, and its row updates when the run finishes.
+4. After you change the test or your application, select the row and click **Run**. Only that test runs, and its row updates when the run finishes.
 
 To judge the same reply with a different metric without calling the endpoint again, open the run with **View run** and [re-score](/docs/runs/re-scoring) it.
 
@@ -47,7 +47,7 @@ You already have a test set and want to find its weak spots, add tests where it'
 
 1. On **Testing → Test Explorer**, use **Load test set** and pick the set. Explorer creates a session with a copy of every test, conversations and simulated tests included.
 2. In **Edit settings**, choose the endpoint and a metric. They aren't taken from the source set.
-3. Use **Run** with **All tests** to get a first result for every test.
+3. With no row or topic selected, click **Run** to get a first result for every test.
 4. Read the pass rate on each topic to find the weakest ones. Open failing results to see which metric fails them.
 5. Select a weak topic and open **Suggest tests**. Explorer samples up to 10 tests under that topic as examples and writes 20 new ones like them.
 6. Accept the suggestions that show new failures.

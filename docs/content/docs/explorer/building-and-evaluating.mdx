@@ -6,7 +6,7 @@ This page covers each part of a Test Explorer session: settings, the topic tree,
 
 ## Sessions
 
-From **Testing → Test Explorer**, start a session in one of two ways:
+From **Testing → Test Explorer**, start a session with one of these.
 
 - **New session** creates an empty session.
 - **Load test set** copies an existing test set into a new session. Every test is copied whole, with its turns, given history, simulation, expectations and own metrics. Results aren't copied, and files attached to turns stay with the source test. The confirmation says how many files were left out.
@@ -50,7 +50,7 @@ A session is a test set of its own, kept out of the Test Sets list. Its tests ar
 
 ## Endpoint and metric settings
 
-**Edit settings** on a session picks two things:
+**Edit settings** on a session sets its endpoint and its metric.
 
 - The **Endpoint** runs the session's tests and tries suggestions.
 - The **Metric** is added to the session, so every run of it is judged by that metric.
@@ -81,7 +81,7 @@ flowchart TD
 
 Click a topic to filter the grid to it. Drag a row onto a topic to move the test there.
 
-Practical tips:
+Some tips for the tree.
 
 - Start broad, then refine: `Insurance` → `Claims` → `Denials`, `Coverage`, `Escalation`.
 - Keep unwanted behavior under its own topics, such as `Safety › Off-Topic` and `Safety › Competitors`, so it's easy to track and run on its own.
@@ -89,7 +89,7 @@ Practical tips:
 
 ## Adding tests
 
-There are two ways to add a test:
+You add a test in one of two places.
 
 - **Add test** asks for a topic and what the user says first.
 - The row above the grid takes what the user says and adds it under the selected topic when you press Enter.
@@ -100,11 +100,7 @@ Click a row to open the test in the same editor as the test page. There you add 
 
 ## Running tests
 
-**Run** opens a dialog with three scopes:
-
-- **All tests**
-- **A topic**, with or without its subtopics
-- **The selected rows**
+**Run** runs the selected rows. With no row selected it runs the selected topic and its subtopics, and with no topic selected it runs every test in the session.
 
 It starts one [test run](/docs/runs) of those tests on the session's endpoint. Scripted turns are sent in order, given history is handed to the endpoint as earlier messages, and simulated tests run with the simulated user, exactly as in any other run. The run shows under Test Runs and each test counts as a test execution toward your usage.
 
@@ -121,7 +117,7 @@ While the run is in progress its rows show a spinner. A banner links to the run 
 
 ## Reading results
 
-The grid has three columns:
+The grid shows each test in three columns.
 
 - **Test** shows what the test asks first (its first message, or its goal when it opens with a simulated user), a **Scripted** or **Simulated** chip, the turn count, and a **Given history** mark when it has given turns.
 - **Reply** shows the last reply the endpoint gave. For a conversation it starts with the number of turns sent.
@@ -150,7 +146,7 @@ Explorer samples up to 10 tests from the session as examples. With a topic selec
 
 Suggestions follow the examples. When they're all one-turn questions, Explorer writes questions. When they're all simulated, it writes simulated conversations. With a mix, it writes both. Scripted conversations among the examples guide what the suggestions are about, but each suggestion is a question or a simulated conversation.
 
-Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use. Each try counts as a test execution toward your usage. A simulated suggestion runs the simulated user, so it takes longer than a question.
+Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A simulated suggestion runs the simulated user, so it takes longer than a question.
 
 ### Diversity ordering
 
