@@ -159,7 +159,11 @@ def release_run(state, P):
 def release_conversation(state, P):
     """A conversation run with a reviewer's verdict on its first turn (full tier: Penelope
     needs the real model)."""
-    run = seed.execute(P, state["test_sets"]["TS2"], state["endpoints"]["E1"])
+    # Its own set: the release caches the judge's reading of each goal on the test, and R2
+    # needs TS2 read by this checkout.
+    goal = seed.conversation("Get a refund for ORD-123456", 3, tool_calls=seed.REFUND_CALLS)
+    ts = seed.new_set(P, "Release conversation", [goal])
+    run = seed.execute(P, ts, state["endpoints"]["E1"])
     print("release conversation run", seed.wait_run(P, run), flush=True)
     res = next(r for r in seed.results(P, run) if r.get("test_output"))
     statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
