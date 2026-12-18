@@ -28,6 +28,8 @@ describe('normalizeInsightsFilters', () => {
         timeRange: '1m',
         testRunIds: [],
         includeExperiments: false,
+        testSetIds: [],
+        environments: [],
         runTags: [],
       }
     );
@@ -50,6 +52,8 @@ describe('normalizeInsightsFilters', () => {
       timeRange: 'always',
       testRunIds: ['run-1'],
       includeExperiments: false,
+      testSetIds: [],
+      environments: [],
       runTags: [],
     });
   });

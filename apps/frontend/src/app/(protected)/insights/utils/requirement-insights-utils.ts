@@ -545,8 +545,12 @@ export async function fetchRequirementInsights(
   // Unfiltered by requirementIds -- used only to populate the drawer's full
   // requirement checkbox list (with counts), independent of which
   // requirements are currently checked.
+  const runFilters = {
+    test_run_ids: testRunIds,
+    ...(filters.testSetIds.length ? { test_set_ids: filters.testSetIds } : {}),
+  };
   const optionsQuery = {
-    filters: { test_run_ids: testRunIds, ...testResultFilterExtras },
+    filters: { ...runFilters, ...testResultFilterExtras },
     ...timeParams,
   };
 
@@ -561,7 +565,7 @@ export async function fetchRequirementInsights(
   // The `metric` entity's registry filters don't include status_ids
   // (see services/insights/registry.py) -- sending it would 400.
   const metricQuery = {
-    filters: { test_run_ids: testRunIds, ...requirementFilter },
+    filters: { ...runFilters, ...requirementFilter },
     ...timeParams,
   };
 

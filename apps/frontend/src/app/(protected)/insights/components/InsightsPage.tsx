@@ -14,6 +14,12 @@ import { onboardingStatusKeys } from '@/constants/query-keys';
 import { useUserScope } from '@/hooks/useIsAuthenticated';
 import { PageLayout } from '@/components/layout/PageLayout';
 import TestResultsFilters from './TestResultsFilters';
+import PassRateTrendSection from './PassRateTrendSection';
+import BreakdownInsightsSection from './BreakdownInsightsSection';
+import TestRunsInsightsSection from './TestRunsInsightsSection';
+import TracesInsightsSection, {
+  useTraceEnvironments,
+} from './TracesInsightsSection';
 import RequirementInsightsView from './RequirementInsightsView';
 import SpanInsightsView from './SpanInsightsView';
 import {
@@ -26,6 +32,10 @@ import InsightsSummarizeFab from './InsightsSummarizeFab';
 import { FabGroup } from '@/components/common/Fab';
 import {
   DEFAULT_INSIGHTS_FILTERS,
+  DEFAULT_INSIGHTS_BREAKDOWN,
+  DEFAULT_INSIGHTS_TIME_GRAIN,
+  type InsightsBreakdown,
+  type InsightsTimeGrain,
   DEFAULT_INSIGHTS_TIME_RANGE,
   normalizeInsightsFilters,
   InsightsFilters,
@@ -98,6 +108,13 @@ export default function InsightsPage({
       ? { filters, data: initialInsights }
       : undefined
   );
+  const discovery = useTraceEnvironments(!gate.loading && gate.allowed);
+  const [breakdown, setBreakdown] = useState<InsightsBreakdown>(
+    DEFAULT_INSIGHTS_BREAKDOWN
+  );
+  const [timeGrain, setTimeGrain] = useState<InsightsTimeGrain>(
+    DEFAULT_INSIGHTS_TIME_GRAIN
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
@@ -142,10 +159,11 @@ export default function InsightsPage({
   );
 
   const filteredColumns = useMemo(() => {
+    if (breakdown !== 'requirement') return columns;
     const query = searchQuery.trim().toLowerCase();
     if (!query) return columns;
     return columns.filter(column => column.name.toLowerCase().includes(query));
-  }, [columns, searchQuery]);
+  }, [columns, searchQuery, breakdown]);
 
   const columnRows = useMemo(
     () => chunkRequirementColumns(filteredColumns),
@@ -323,6 +341,8 @@ export default function InsightsPage({
   const filterBarProps = {
     filters,
     onFiltersChange: handleFiltersChange,
+    environmentOptions: discovery.environmentOptions,
+    breakdown,
     projectEndpoints,
     endpointsLoading,
     requirementOptions,
@@ -370,7 +390,7 @@ export default function InsightsPage({
       >
         {pageView === 'loading-endpoints' ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
-            <CircularProgress />
+            <CircularProgress aria-label="Loading endpoints" />
           </Box>
         ) : pageView === 'endpoints-error' ? (
           <Box sx={{ mt: 2 }}>
@@ -402,6 +422,7 @@ export default function InsightsPage({
               onSelectEndpoint={handleSelectEndpoint}
               onSwitchEndpoint={() => setFilterDrawerOpen(true)}
             />
+            <TracesInsightsSection filters={filters} discovery={discovery} />
           </>
         ) : (
           <>
@@ -442,22 +463,42 @@ export default function InsightsPage({
             />
 
             {!onSpanTab && (
-              <RequirementInsightsView
-                filters={filters}
-                insights={{
-                  summary,
-                  columns: filteredColumns,
-                  loading: skeleton || insightsLoading,
-                  error,
-                  noRuns,
-                }}
-                searchQuery={searchQuery}
-                endpointName={selectedEndpointName}
-                endpointsLoading={endpointsLoading}
-                columnRows={columnRows}
-                expandedRows={expandedRows}
-                onRowToggle={handleRowToggle}
-              />
+              <>
+                <PassRateTrendSection
+                  filters={filters}
+                  timeGrain={timeGrain}
+                  onTimeGrainChange={setTimeGrain}
+                />
+                <BreakdownInsightsSection
+                  filters={filters}
+                  breakdown={breakdown}
+                  onBreakdownChange={value => {
+                    setSearchQuery('');
+                    setBreakdown(value);
+                  }}
+                  searchQuery={searchQuery}
+                  endpointName={selectedEndpointName}
+                >
+                  <RequirementInsightsView
+                    filters={filters}
+                    insights={{
+                      summary,
+                      columns: filteredColumns,
+                      loading: skeleton || insightsLoading,
+                      error,
+                      noRuns,
+                    }}
+                    searchQuery={searchQuery}
+                    endpointName={selectedEndpointName}
+                    endpointsLoading={endpointsLoading}
+                    columnRows={columnRows}
+                    expandedRows={expandedRows}
+                    onRowToggle={handleRowToggle}
+                  />
+                </BreakdownInsightsSection>
+                <TestRunsInsightsSection filters={filters} />
+                <TracesInsightsSection filters={filters} discovery={discovery} />
+              </>
             )}
 
             {onSpanTab && (

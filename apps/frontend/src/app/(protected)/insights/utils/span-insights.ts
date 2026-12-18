@@ -44,21 +44,29 @@ export const NO_VALUE_LABEL: Record<SpanGroup, string> = {
   span_kind: 'Unknown kind',
 };
 
+type SpanFilters = Pick<InsightsFilters, 'endpointId' | 'testRunIds' | 'timeRange'> &
+  Partial<Pick<InsightsFilters, 'testSetIds' | 'environments'>>;
+
 /**
  * The filters for one source. Tests are narrowed to the page's endpoint and runs;
- * production results belong to no endpoint or run, so they are narrowed by time only,
+ * production results are narrowed by time and environment,
  * and "both" drops the endpoint too.
  */
 function sourceFilters(
   source: SpanSource,
-  filters: Pick<InsightsFilters, 'endpointId' | 'testRunIds'>
+  filters: SpanFilters
 ): Record<string, string[]> {
-  if (source === SPAN_SOURCE.PRODUCTION) {
-    return { sources: [RESULT_SOURCE.TRACE] };
+  const environment: Record<string, string[]> = {};
+  if (filters.environments?.length) {
+    environment.environments = filters.environments;
   }
-  if (source === SPAN_SOURCE.BOTH) return {};
+  if (source === SPAN_SOURCE.PRODUCTION) {
+    return { sources: [RESULT_SOURCE.TRACE], ...environment };
+  }
+  if (source === SPAN_SOURCE.BOTH) return environment;
   return {
     sources: [RESULT_SOURCE.TEST],
+    ...(filters.testSetIds?.length ? { test_set_ids: filters.testSetIds } : {}),
     ...(filters.endpointId ? { endpoint_ids: [filters.endpointId] } : {}),
     ...(filters.testRunIds.length > 0
       ? { test_run_ids: filters.testRunIds }
@@ -76,7 +84,7 @@ export function buildSpanInsightsQueries({
   groupBy,
   metric,
 }: {
-  filters: Pick<InsightsFilters, 'endpointId' | 'testRunIds' | 'timeRange'>;
+  filters: SpanFilters;
   source: SpanSource;
   groupBy: SpanGroup;
   metric: string | null;
