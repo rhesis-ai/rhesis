@@ -125,6 +125,33 @@ def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> s
         return f"release/multi-{short_hash}"
 
 
+def find_existing_branch(branch_name: str) -> Optional[str]:
+    """Return where `branch_name` already exists -- "locally", "on origin" -- or None.
+
+    Checking only local refs is not enough in CI, because `actions/checkout` leaves every other
+    branch as a remote-tracking ref. A branch that an abandoned release left on origin then stays
+    invisible until the push is rejected, minutes of version bumps and changelog work later.
+    """
+    local = subprocess.run(
+        ["git", "rev-parse", "--verify", f"refs/heads/{branch_name}"], capture_output=True
+    )
+    if local.returncode == 0:
+        return "locally"
+
+    try:
+        remote = subprocess.run(
+            ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch_name}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        warn(f"Could not reach origin to check whether {branch_name} already exists")
+        return None
+
+    return "on origin" if remote.stdout.strip() else None
+
+
 def create_release_branch(
     component_bumps: Dict[str, str],
     get_version_func,
@@ -157,22 +184,24 @@ def create_release_branch(
     # Generate branch name based on release components
     branch_name = generate_branch_name(component_bumps, get_version_func)
 
+    where = find_existing_branch(branch_name)
+
     if dry_run:
-        info(f"Would create release branch: {branch_name}")
+        if where:
+            warn(
+                f"Branch {branch_name} already exists {where}, so the real release would stop here"
+            )
+        else:
+            info(f"Would create release branch: {branch_name}")
         return True
 
-    # Check if branch already exists
-    try:
-        subprocess.run(
-            ["git", "rev-parse", "--verify", f"refs/heads/{branch_name}"],
-            capture_output=True,
-            check=True,
+    if where:
+        error(f"Branch {branch_name} already exists {where}")
+        info(
+            "An earlier release at this version left it behind. Delete that branch, or pick a "
+            "different version bump, then run the release again."
         )
-        error(f"Branch {branch_name} already exists")
         return False
-    except subprocess.CalledProcessError:
-        # Branch doesn't exist, which is what we want
-        pass
 
     # Create and checkout the branch
     try:
