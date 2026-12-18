@@ -107,6 +107,8 @@ export default function SpanInsightsView({
     endpointId: filters.endpointId,
     timeRange: filters.timeRange,
     testRunIds: filters.testRunIds,
+    testSetIds: filters.testSetIds,
+    environments: filters.environments,
     source,
   };
 

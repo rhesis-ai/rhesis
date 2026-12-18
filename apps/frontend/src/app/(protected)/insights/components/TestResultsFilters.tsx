@@ -11,6 +11,7 @@ import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { writeInsightsEndpointId } from '@/utils/insights-endpoint';
 import {
   DEFAULT_INSIGHTS_FILTERS,
+  type InsightsBreakdown,
   INSIGHTS_GROUP_BY_OPTIONS,
   InsightsFilters,
   InsightsGroupBy,
@@ -29,6 +30,8 @@ import {
 
 interface TestResultsFiltersProps {
   filters: InsightsFilters;
+  breakdown?: InsightsBreakdown;
+  environmentOptions?: string[];
   onFiltersChange: (filters: InsightsFilters) => void;
   projectEndpoints: Endpoint[];
   endpointsLoading: boolean;
@@ -61,6 +64,8 @@ interface TestResultsFiltersProps {
 
 export default function TestResultsFilters({
   filters,
+  breakdown = 'requirement',
+  environmentOptions,
   onFiltersChange,
   projectEndpoints,
   endpointsLoading,
@@ -75,11 +80,19 @@ export default function TestResultsFilters({
   pillValue,
   onPillChange,
   pillGroupLabel = 'Group by',
-  searchPlaceholder = 'Search requirements…',
+  searchPlaceholder,
   filterScope = 'requirements',
   filterDrawerOpen: controlledDrawerOpen,
   onFilterDrawerOpenChange,
 }: TestResultsFiltersProps) {
+  const placeholders: Record<InsightsBreakdown, string> = {
+    requirement: 'Search requirements…',
+    topic: 'Search topics…',
+    category: 'Search categories…',
+    test_set: 'Search test sets…',
+    endpoint: 'Search endpoints…',
+  };
+  const requirements = breakdown === 'requirement';
   const skeleton = useSkeletonMode();
   const isCompact = variant === 'compact';
   const [uncontrolledDrawerOpen, setUncontrolledDrawerOpen] = useState(false);
@@ -97,6 +110,8 @@ export default function TestResultsFilters({
       statusIds: filters.statusIds,
       timeRange: filters.timeRange,
       testRunIds: filters.testRunIds,
+      environments: filters.environments,
+      testSetIds: filters.testSetIds,
       includeExperiments: filters.includeExperiments,
       runTags: filters.runTags,
     }),
@@ -107,6 +122,8 @@ export default function TestResultsFilters({
       filters.statusIds,
       filters.timeRange,
       filters.testRunIds,
+      filters.environments,
+      filters.testSetIds,
       filters.includeExperiments,
       filters.runTags,
     ]
@@ -118,14 +135,7 @@ export default function TestResultsFilters({
     }
     onFiltersChange({
       ...filters,
-      endpointId: next.endpointId,
-      requirementIds: next.requirementIds,
-      impactIds: next.impactIds,
-      statusIds: next.statusIds,
-      timeRange: next.timeRange,
-      testRunIds: next.testRunIds,
-      includeExperiments: next.includeExperiments,
-      runTags: next.runTags,
+      ...next,
     });
   };
 
@@ -148,7 +158,7 @@ export default function TestResultsFilters({
       <GridToolbar
         searchQuery={searchQuery}
         onSearchChange={onSearchChange}
-        searchPlaceholder={searchPlaceholder}
+        searchPlaceholder={searchPlaceholder ?? placeholders[breakdown]}
         showSearch={!isCompact}
         onFilterClick={() => setFilterDrawerOpen(true)}
         hasActiveFilters={hasActiveFilters}
@@ -167,14 +177,16 @@ export default function TestResultsFilters({
               flexWrap: 'wrap',
             }}
           >
-            <Box role="group" aria-label={pillGroupLabel}>
-              <ToolbarPillTabs
-                tabs={pillTabs ?? INSIGHTS_GROUP_BY_OPTIONS}
-                activeValue={pillValue ?? filters.groupBy}
-                onChange={onPillChange ?? handleGroupByChange}
-              />
-            </Box>
-            {!isCompact && showExpandToggle && onToggleAll ? (
+            {(requirements || pillTabs) && (
+              <Box role="group" aria-label={pillGroupLabel}>
+                <ToolbarPillTabs
+                  tabs={pillTabs ?? INSIGHTS_GROUP_BY_OPTIONS}
+                  activeValue={pillValue ?? filters.groupBy}
+                  onChange={onPillChange ?? handleGroupByChange}
+                />
+              </Box>
+            )}
+            {requirements && !isCompact && showExpandToggle && onToggleAll ? (
               <Button size="small" variant="text" onClick={onToggleAll}>
                 {allExpanded ? 'Collapse all' : 'Expand all'}
               </Button>
@@ -200,6 +212,7 @@ export default function TestResultsFilters({
           open={filterDrawerOpen}
           onClose={() => setFilterDrawerOpen(false)}
           filters={drawerFilters}
+          environmentOptions={environmentOptions}
           projectEndpoints={projectEndpoints}
           endpointsLoading={endpointsLoading}
           requirementOptions={requirementOptions}

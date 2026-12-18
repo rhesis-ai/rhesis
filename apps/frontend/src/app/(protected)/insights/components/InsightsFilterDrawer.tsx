@@ -24,7 +24,7 @@ import {
 } from '@/components/common/FilterDrawer';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { EntityType } from '@/types/entity-type';
-import { useStatuses, useTags } from '@/hooks/useLookups';
+import { useRunTestSets, useStatuses, useTags } from '@/hooks/useLookups';
 import {
   cleanRunTags,
   DEFAULT_INSIGHTS_TIME_RANGE,
@@ -59,6 +59,8 @@ export type InsightsDrawerFilters = Pick<
   | 'statusIds'
   | 'timeRange'
   | 'testRunIds'
+  | 'testSetIds'
+  | 'environments'
   | 'includeExperiments'
   | 'runTags'
 >;
@@ -70,6 +72,8 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   statusIds: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
+  testSetIds: [],
+  environments: [],
   includeExperiments: false,
   runTags: [],
 };
@@ -77,7 +81,7 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
 /**
  * Which sections the drawer offers. The by-span view queries the `metric_unit`
  * entity, which `buildSpanInsightsQueries` narrows by endpoint, time range and
- * explicitly picked runs only, so the rest would be controls that change
+ * explicitly picked runs, test sets and environments, so the rest would be controls that change
  * nothing. Keep this in step with `sourceFilters` there.
  */
 export type InsightsFilterScope = 'requirements' | 'spans';
@@ -108,6 +112,8 @@ export function countActiveInsightsDrawerFilters(
   scope: InsightsFilterScope = 'requirements'
 ): number {
   let count = f.endpointId !== '' ? 1 : 0;
+  if (f.testSetIds.length) count += 1;
+  if (f.environments.length) count += 1;
   if (isRunFilterActive(f)) {
     count += 1;
   }
@@ -127,7 +133,7 @@ export function hasActiveInsightsDrawerFilters(
 const selectSx = filterDrawerSelectSx;
 
 const experimentCheckboxSx = {
-  p: '9px',
+  p: 1.125,
   mr: 0,
   '& .MuiSvgIcon-root': {
     fontSize: rem(20),
@@ -136,6 +142,7 @@ const experimentCheckboxSx = {
 
 interface InsightsFilterDrawerProps {
   open: boolean;
+  environmentOptions?: string[];
   onClose: () => void;
   filters: InsightsDrawerFilters;
   projectEndpoints: Endpoint[];
@@ -148,6 +155,7 @@ interface InsightsFilterDrawerProps {
 
 export default function InsightsFilterDrawer({
   open,
+  environmentOptions = [],
   onClose,
   filters,
   projectEndpoints,
@@ -170,6 +178,10 @@ export default function InsightsFilterDrawer({
   >([]);
   const [testRunsLoading, setTestRunsLoading] = React.useState(false);
 
+  const { data: testSets = [], isLoading: setsLoading } = useRunTestSets(open);
+  const environments = Array.from(
+    new Set(['development', 'staging', 'production', ...environmentOptions])
+  );
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
   const { data: runTagLookups, isLoading: runTagsLoading } = useTags(
@@ -384,6 +396,34 @@ export default function InsightsFilterDrawer({
             ))}
           </Select>
         </FormControl>
+      </FilterSection>
+
+      <FilterSection title="Test Set">
+        <Autocomplete
+          multiple
+          size="small"
+          loading={setsLoading}
+          options={testSets}
+          getOptionLabel={set => set.name}
+          value={testSets.filter(set => draft.testSetIds.includes(set.id))}
+          onChange={(_, sets) =>
+            setDraft(prev => ({ ...prev, testSetIds: sets.map(set => set.id) }))
+          }
+          renderInput={params => <TextField {...params} label="Test sets" />}
+        />
+      </FilterSection>
+
+      <FilterSection title="Environment">
+        <Autocomplete
+          multiple
+          size="small"
+          options={environments}
+          value={draft.environments}
+          onChange={(_, environments) =>
+            setDraft(prev => ({ ...prev, environments }))
+          }
+          renderInput={params => <TextField {...params} label="Environments" />}
+        />
       </FilterSection>
 
       <InsightsTimeRangeFilterSection

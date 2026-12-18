@@ -1,3 +1,25 @@
+import type { InsightsTimeGrain } from '@/utils/api-client/interfaces/insights';
+
+export type { InsightsTimeGrain };
+export const DEFAULT_INSIGHTS_TIME_GRAIN: InsightsTimeGrain = 'week';
+export const INSIGHTS_TIME_GRAIN_OPTIONS: InsightsTimeGrain[] = [
+  'day',
+  'week',
+  'month',
+  'quarter',
+  'year',
+];
+
+export const INSIGHTS_BREAKDOWN_LABELS = {
+  requirement: 'Requirement',
+  topic: 'Topic',
+  category: 'Category',
+  test_set: 'Test set',
+  endpoint: 'Endpoint',
+} as const;
+export type InsightsBreakdown = keyof typeof INSIGHTS_BREAKDOWN_LABELS;
+export const DEFAULT_INSIGHTS_BREAKDOWN: InsightsBreakdown = 'requirement';
+
 export type InsightsTimeRange = 'always' | '1d' | '7d' | '1m' | '3m';
 export type InsightsRunFilterMode = 'timeRange' | 'testRuns';
 /** What each column on the page stands for. */
@@ -30,6 +52,8 @@ export interface InsightsFilters {
    * test runs in that window.
    */
   testRunIds: string[];
+  testSetIds: string[];
+  environments: string[];
   /**
    * Derived from `testRunIds` (non-empty → 'testRuns') by
    * `normalizeInsightsFilters` — not independently settable. Kept for
@@ -56,6 +80,8 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
   runFilterMode: 'timeRange',
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
+  testSetIds: [],
+  environments: [],
   includeExperiments: false,
   runTags: [],
 };
@@ -136,6 +162,8 @@ export function normalizeInsightsFilters(
     impactIds: filters.impactIds ?? null,
     timeRange,
     testRunIds,
+    testSetIds: filters.testSetIds ?? [],
+    environments: filters.environments ?? [],
     runFilterMode: testRunIds.length > 0 ? 'testRuns' : 'timeRange',
     includeExperiments: filters.includeExperiments ?? false,
     runTags: cleanRunTags(filters.runTags),
