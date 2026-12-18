@@ -61,21 +61,25 @@ const ACCEPTED_EXTENSIONS = '.json,.jsonl,.csv,.xlsx,.xls';
 const TARGET_FIELDS = [
   { value: '', label: '(skip)' },
   { value: 'topic', label: 'Topic' },
+  { value: 'category', label: 'Category' },
   { value: 'requirement', label: 'Requirement' },
   { value: 'input', label: 'What the user says' },
   { value: 'expected_response', label: 'Expected Response' },
   { value: 'turns', label: 'Turns (JSON)' },
+  { value: 'expected_tool_calls', label: 'Expected Tool Calls (JSON)' },
+  { value: 'simulate', label: 'Simulate' },
   { value: 'goal', label: 'Goal' },
   { value: 'instructions', label: 'Instructions' },
   { value: 'restrictions', label: 'Restrictions' },
   { value: 'scenario', label: 'Scenario' },
   { value: 'min_turns', label: 'Min Turns' },
   { value: 'max_turns', label: 'Max Turns' },
+  { value: 'metrics', label: 'Metrics (JSON)' },
   { value: 'language_code', label: 'Language Code' },
   { value: 'metadata', label: 'Metadata' },
 ] as const;
 
-/** The parsed rows keep what the user says under this key. */
+/** An old file's nested prompt, whose content is what the user says. */
 const PARSED_INPUT_KEY = 'prompt';
 /** Preview headers that don't follow from their key. */
 const PREVIEW_HEADERS: Record<string, string> = { [PARSED_INPUT_KEY]: 'Input' };
@@ -471,7 +475,7 @@ export default function FileImportDrawer({
         </Typography>
         <Typography variant="body2">
           Each row is one test, and one file can mix the kinds below. Give every
-          row a topic and requirement.
+          row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
           • <strong>Question:</strong> what the user says (
@@ -479,10 +483,13 @@ export default function FileImportDrawer({
           language_code
           <br />• <strong>Written turns:</strong> a <strong>turns</strong>{' '}
           column holding the turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>
-          <br />• <strong>Conversation:</strong> a <strong>goal</strong>,
-          optionally with instructions (how the simulated user should act),
-          restrictions (what your application must not do) and scenario (the
-          setting). With turns, the simulated user carries on after them.
+          <br />• <strong>Simulated conversation:</strong> set{' '}
+          <strong>simulate</strong> to true, or fill instructions (how the
+          simulated user should act), scenario (the setting), min_turns or
+          max_turns. With an input or turns, the simulated user carries on
+          after them. A goal alone simulates too; next to an input or turns
+          it&apos;s what the conversation should achieve, and nothing
+          simulates.
         </Typography>
       </Alert>
 

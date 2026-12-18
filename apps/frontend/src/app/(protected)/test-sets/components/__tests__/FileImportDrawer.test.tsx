@@ -60,8 +60,15 @@ describe('FileImportDrawer', () => {
     const options = within(await screen.findByRole('listbox'))
       .getAllByRole('option')
       .map(option => option.textContent);
-    expect(options).toContain('Goal');
-    expect(options).not.toContain('Category');
+    expect(options).toEqual(
+      expect.arrayContaining([
+        'Goal',
+        'Simulate',
+        'Expected Tool Calls (JSON)',
+        'Metrics (JSON)',
+        'Category',
+      ])
+    );
     expect(options).not.toContain('Prompt Content');
   });
 });
