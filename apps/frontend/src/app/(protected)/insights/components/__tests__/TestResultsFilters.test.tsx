@@ -23,6 +23,8 @@ jest.mock('../InsightsFilterDrawer', () => ({
       statusIds: string[] | null;
       timeRange: '1m' | '7d';
       testRunIds: string[];
+      testSetIds: string[];
+      environments: string[];
       includeExperiments: boolean;
       runTags: string[];
     }) => void;
@@ -39,6 +41,8 @@ jest.mock('../InsightsFilterDrawer', () => ({
               statusIds: null,
               timeRange: '1m',
               testRunIds: ['run-1'],
+              testSetIds: ['set-1'],
+              environments: ['qa'],
               includeExperiments: false,
               runTags: [],
             })
@@ -155,6 +159,8 @@ describe('TestResultsFilters', () => {
       endpointId: 'ep-2',
       timeRange: '1m',
       testRunIds: ['run-1'],
+      testSetIds: ['set-1'],
+      environments: ['qa'],
     });
   });
 
@@ -193,4 +199,15 @@ describe('TestResultsFilters', () => {
       screen.getByRole('button', { name: /^Filters/ })
     ).toBeInTheDocument();
   });
+});
+
+it('shows dimension search without the requirement controls', () => {
+  renderFilters({
+    breakdown: 'category',
+    showExpandToggle: true,
+    onToggleAll: jest.fn(),
+  });
+  expect(screen.getByPlaceholderText('Search categories…')).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Group by' })).toBeNull();
+  expect(screen.queryByText('Expand all')).toBeNull();
 });
