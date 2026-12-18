@@ -52,7 +52,7 @@ Each row is one test, and one file can hold questions, written conversations and
 | `metrics` | No | The test's own metrics, as JSON |
 | `language_code` | No | BCP-47 language code (e.g. `en`, `de`, `fr`) |
 | `metadata` | No | Free data kept with the test. Text that isn't a JSON object is kept as notes |
-| `test_parameters` | No | The [test parameters](/docs/endpoints/request-mapping#test-parameters) the request template reads, as JSON. Not in the mapping list; a column with this name imports as it is |
+| `test_parameters` | No | The [test parameters](/docs/endpoints/request-mapping#test-parameters) the request template reads, as JSON |
 
 These fields are individual columns in CSV/Excel or top-level keys in JSON/JSONL. A JSON or JSONL
 file can also hold each test in its full shape (`turns`, `simulation`, `expect`, `metrics`), as the
@@ -81,9 +81,9 @@ For turn-count configuration, Rhesis also recognizes additional column aliases a
 
 A single number (for example `3`) sets only `max_turns`. A range such as `2-5` sets both limits.
 
-A column you set to **(skip)** isn't imported. A column with no suggested field keeps its own name,
-so it still imports when that name is a test field, such as `simulation` or `expect` in a JSON
-record. Any other column is named in the preview and not imported.
+A column shown as **(skip)** isn't imported. A column named after a test field, such as
+`simulation` or `expect` in a JSON record, maps to that field on its own. The preview names any
+other column it won't import.
 
 <Callout type="info">
   If an LLM is configured for your organization, an **AI mapping** button appears

@@ -71,6 +71,17 @@ class TestAutoMapColumns:
         # High confidence when all required fields are matched
         assert result["confidence"] >= 0.7
 
+    def test_requirement_is_not_needed_for_full_confidence(self):
+        assert auto_map_columns(["topic", "input"])["confidence"] == 1.0
+
+    def test_keys_the_sdk_reads_map_to_themselves(self):
+        headers = ["simulation", "expect", "test_parameters", "origin"]
+        assert auto_map_columns(headers)["mapping"] == {header: header for header in headers}
+
+    def test_a_key_the_sdk_reads_doesnt_take_a_target_twice(self):
+        mapping = auto_map_columns(["question", "input"])["mapping"]
+        assert mapping == {"question": "input"}
+
     def test_confidence_low_match(self):
         headers = ["foo", "bar", "baz", "topic"]
         result = auto_map_columns(headers)

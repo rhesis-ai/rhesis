@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 from jinja2 import Template
 from pydantic import BaseModel, Field
 
+from rhesis.sdk.entities.records import RECORD_KEYS
+
 logger = logging.getLogger(__name__)
 
 
@@ -211,8 +213,14 @@ def auto_map_columns(
                 mapping[header] = "language_code"
                 matched_targets.add("language_code")
 
+    # The SDK reads these keys as they are, so they import without a mapping.
+    for header, norm in normalized.items():
+        if header not in mapping and norm in RECORD_KEYS and norm not in matched_targets:
+            mapping[header] = norm
+            matched_targets.add(norm)
+
     # Confidence from the core fields matched; a row's text is an input, turns or a goal.
-    core = {"topic", "requirement"}
+    core = {"topic"}
     text_matched = bool({"input", "turns", "goal"} & matched_targets)
     confidence = (len(core & matched_targets) + text_matched) / (len(core) + 1)
 
