@@ -75,12 +75,13 @@ describe('FileImportDrawer', () => {
   it('shows record keys mapped to themselves as mapped', async () => {
     mockAnalyzeFile.mockResolvedValue({
       import_id: 'imp-2',
-      headers: ['simulation', 'expect', 'test_parameters'],
+      headers: ['simulation', 'expect', 'test_parameters', 'test_type'],
       sample_rows: [],
       suggested_mapping: {
         simulation: 'simulation',
         expect: 'expect',
         test_parameters: 'test_parameters',
+        test_type: 'test_type',
       },
       confidence: 1,
       llm_available: false,
@@ -104,5 +105,9 @@ describe('FileImportDrawer', () => {
     expect(
       screen.getByRole('combobox', { name: 'Target field for test_parameters' })
     ).toHaveTextContent('Test Parameters (JSON)');
+    // A key the list doesn't name still shows as mapped, not as (skip).
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for test_type' })
+    ).toHaveTextContent('test_type');
   });
 });

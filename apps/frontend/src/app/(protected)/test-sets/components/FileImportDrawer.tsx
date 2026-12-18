@@ -83,6 +83,16 @@ const TARGET_FIELDS = [
   { value: 'test_parameters', label: 'Test Parameters (JSON)' },
 ] as const;
 
+/** The targets, plus a record key the API mapped to itself that the list doesn't name. */
+function targetsFor(
+  current: string | undefined
+): ReadonlyArray<{ value: string; label: string }> {
+  if (!current || TARGET_FIELDS.some(tf => tf.value === current)) {
+    return TARGET_FIELDS;
+  }
+  return [...TARGET_FIELDS, { value: current, label: current }];
+}
+
 /** An old file's nested prompt, whose content is what the user says. */
 const PARSED_INPUT_KEY = 'prompt';
 /** Preview headers that don't follow from their key. */
@@ -576,7 +586,7 @@ export default function FileImportDrawer({
                       }
                       displayEmpty
                     >
-                      {TARGET_FIELDS.map(tf => (
+                      {targetsFor(mapping[header]).map(tf => (
                         <MenuItem key={tf.value} value={tf.value}>
                           {tf.label}
                         </MenuItem>
