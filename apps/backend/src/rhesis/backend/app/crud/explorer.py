@@ -6,7 +6,7 @@ Every function here flushes and never commits -- the request session owns the co
 
 import logging
 import uuid
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, contains_eager
@@ -409,46 +409,22 @@ def create_explorer_test(
     organization_id: str,
     user_id: str,
     topic_id: Optional[uuid.UUID] = None,
-    content: Optional[str] = None,
-    metadata: Optional[ExplorerTestMetadata] = None,
+    fields: Optional[Dict[str, Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
     explorer_row: bool = False,
 ) -> models.Test:
-    """Insert an Explorer test, with its input as its one turn when it has one.
+    """Insert an Explorer test from its column values (spec columns and the like).
 
-    ``content=None`` stores no turn, which is how topic markers are stored -- they are Test
-    rows with no turns and ``test_metadata["label"] == "topic_marker"``.
-    Associating the test with its test set is the caller's job, since that goes through
-    the shared ``create_test_set_associations`` service.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        Owning user
-    topic_id : uuid.UUID, optional
-        Topic to file the test under
-    content : str, optional
-        The test's input; when None the test has no turn
-    metadata : ExplorerTestMetadata, optional
-        Value for ``test_metadata``
-    explorer_row : bool, default False
-        Whether this test is Explorer-owned. Defaults false so a caller that
-        forgets can't mislabel a test copied out to a regular test set.
-
-    Returns
-    -------
-    models.Test
-        The inserted test, flushed so its id is populated.
+    No ``fields`` stores no turn, which is how topic markers are stored -- they are Test
+    rows with no turns and ``test_metadata["label"] == "topic_marker"``. Associating the
+    test with its test set is the caller's job, since that goes through the shared
+    ``create_test_set_associations`` service. ``explorer_row`` defaults false so a caller
+    that forgets can't mislabel a test copied out to a regular test set.
     """
     db_test = models.Test(
+        **(fields or {}),
         topic_id=topic_id,
-        turns=[{"input": (content or "").strip()}] if (content or "").strip() else [],
-        test_metadata=(
-            metadata.model_dump(mode="json", exclude_none=True) if metadata is not None else None
-        ),
+        test_metadata=metadata or None,
         organization_id=organization_id,
         user_id=user_id,
         explorer_row=explorer_row,

@@ -42,6 +42,7 @@ from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
     ExplorerTestMetadata,
+    topic_marker_metadata,
 )
 
 
@@ -340,30 +341,32 @@ class TestGetTestsUnderTopic:
 class TestCreateExplorerTest:
     """➕ The test insert"""
 
-    def test_creates_the_test_with_its_input(
+    def test_creates_the_test_from_its_fields(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         topic = _create_topic(
             test_db, f"Insert {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
+        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "What is the capital of France?"}]
 
         db_test = create_explorer_test(
             test_db,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic_id=topic.id,
-            content="What is the capital of France?",
-            metadata=ExplorerTestMetadata(
-                output="Paris", label="pass", labeler="user", model_score=1.0
-            ),
+            fields={"turns": turns, "language_code": "en"},
+            metadata={"source": "garak"},
+            explorer_row=True,
         )
 
         assert db_test.id is not None
-        assert db_test.turns == [{"input": "What is the capital of France?"}]
+        assert db_test.turns == turns
+        assert db_test.language_code == "en"
         assert db_test.topic_id == topic.id
-        assert db_test.test_metadata["label"] == "pass"
+        assert db_test.test_metadata == {"source": "garak"}
+        assert db_test.explorer_row is True
 
-    def test_no_content_means_no_turn(
+    def test_no_fields_means_no_turn(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         """This is how topic markers are stored -- a test with no turns."""
@@ -376,24 +379,13 @@ class TestCreateExplorerTest:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic_id=topic.id,
-            metadata=ExplorerTestMetadata.topic_marker(labeler="user"),
+            metadata=topic_marker_metadata(),
         )
 
         assert db_test.id is not None
         assert db_test.turns == []
-
-    def test_a_blank_input_stores_no_turn(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str
-    ):
-        """A turn needs text, so a blank input is stored like a marker's."""
-        db_test = create_explorer_test(
-            test_db,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            content="",
-        )
-
-        assert db_test.turns == []
+        assert db_test.test_metadata == {"label": "topic_marker"}
+        assert db_test.explorer_row is False
 
 
 @pytest.mark.unit

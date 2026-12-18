@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 
 ExplorerLabel = Literal["", "topic_marker", "pass", "fail", "error"]
 TOPIC_MARKER_LABEL: Final[str] = "topic_marker"
+#: The keys Explorer kept its own results under before results moved to test runs.
+EXPLORER_RESULT_KEYS: Final[tuple] = (
+    "output",
+    "label",
+    "labeler",
+    "model_score",
+    "metrics",
+    "evaluation",
+)
 _VALID_LABELS = set(get_args(ExplorerLabel))
 
 
@@ -170,6 +179,11 @@ class ExplorerTestSetAttributes(BaseModel):
     @property
     def default_endpoint_id(self) -> Optional[UUID]:
         return self.adaptive_settings.default_endpoint_id if self.adaptive_settings else None
+
+
+def topic_marker_metadata() -> Dict[str, Any]:
+    """``test_metadata`` of a topic marker row."""
+    return {"label": TOPIC_MARKER_LABEL}
 
 
 def parse_explorer_test_metadata(raw: Optional[Mapping[str, Any]]) -> ExplorerTestMetadata:

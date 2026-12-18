@@ -122,6 +122,8 @@ class ImportExplorerTestSetResponse(Base):
     test_set: TestSetSchema
     imported: int = 0
     skipped: int = 0
+    # Files on copied tests' turns, left behind: they belong to the source test.
+    skipped_files: int = 0
     skipped_test_ids: List[str] = Field(default_factory=list)
 
 
@@ -131,6 +133,8 @@ class ExportExplorerTestSetResponse(Base):
     test_set: TestSetSchema
     exported: int = 0
     skipped: int = 0
+    # Files on copied tests' turns, left behind: they belong to the source test.
+    skipped_files: int = 0
     skipped_test_ids: List[str] = Field(default_factory=list)
 
 

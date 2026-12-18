@@ -26,8 +26,12 @@ from rhesis.backend.app.services.explorer import (
     import_explorer_test_set_from_source,
     update_test_node,
 )
-from rhesis.backend.app.services.explorer import utils as explorer_utils
-from rhesis.backend.app.services.explorer.tests import _parse_test_for_copy
+from rhesis.backend.app.services.test_spec import spec_columns, stored_spec
+from rhesis.sdk.spec.examples import EXAMPLES
+from tests.backend.services.explorer.conftest import (
+    _associate_tests_with_test_set,
+    _create_topic,
+)
 
 # ============================================================================
 # Helpers and Fixtures for get_explorer_test_sets
@@ -1091,43 +1095,145 @@ class TestDeleteTestNode:
 
 
 # ============================================================================
-# Tests for import_explorer_test_set_from_source
+# Copies into and out of Explorer: whole tests
 # ============================================================================
 
 
+_SOURCE_METADATA = {
+    "output": "old reply",
+    "label": "pass",
+    "labeler": "accuracy",
+    "model_score": 0.9,
+    "metrics": {"accuracy": {"score": 0.9, "is_successful": True}},
+    "evaluation": [{"label": "pass"}],
+    "source": "garak",
+}
+
+
+def _whole_test(db, spec, organization_id, user_id, topic="Copies › Whole", **columns):
+    topic_row = _create_topic(db, topic, organization_id, user_id)
+    test = models.Test(
+        topic_id=topic_row.id,
+        organization_id=organization_id,
+        user_id=user_id,
+        **spec_columns(spec),
+        **columns,
+    )
+    db.add(test)
+    db.flush()
+    return test
+
+
+@pytest.fixture
+def whole_tests_set(test_db: Session, test_org_id, authenticated_user_id):
+    """A regular set holding every example spec, plus a topic marker."""
+    test_set = models.TestSet(
+        name=f"Whole tests {uuid.uuid4().hex[:8]}",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(test_set)
+    test_db.flush()
+    tests = [
+        _whole_test(
+            test_db,
+            build(),
+            test_org_id,
+            authenticated_user_id,
+            language_code="fr",
+            test_parameters={"tone": "formal"},
+            test_metadata=dict(_SOURCE_METADATA),
+        )
+        for build in EXAMPLES.values()
+    ]
+    marker = models.Test(
+        topic_id=_create_topic(test_db, "Copies", test_org_id, authenticated_user_id).id,
+        test_metadata={"label": "topic_marker"},
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(marker)
+    test_db.flush()
+    _associate_tests_with_test_set(
+        test_db, test_set, [*tests, marker], test_org_id, authenticated_user_id
+    )
+    test_db.commit()
+    return test_set
+
+
+def _set_tests(db, test_set_id):
+    items, _ = test_set_crud.get_test_set_tests(
+        db=db, test_set_id=test_set_id, skip=0, limit=100, sort_by="created_at", sort_order="asc"
+    )
+    return [t for t in items if (t.test_metadata or {}).get("label") != "topic_marker"]
+
+
+def _without_files(spec):
+    turns = [turn.model_copy(update={"files": []}) for turn in spec.turns]
+    return spec.model_copy(update={"turns": turns}).model_dump(mode="json", exclude_none=True)
+
+
+def _specs(tests):
+    return sorted(
+        (stored_spec(t).model_dump(mode="json", exclude_none=True) for t in tests), key=str
+    )
+
+
+_EXPECTED_SPECS = sorted((_without_files(build()) for build in EXAMPLES.values()), key=str)
+_FILES_ON_TURNS = sum(len(turn.files) for build in EXAMPLES.values() for turn in build().turns)
+
+
 class TestImportExplorerTestSetFromSource:
-    """Test import_explorer_test_set_from_source."""
+    """Import copies whole tests into a new session."""
 
-    def test_imports_tests_and_skips_markers_and_empty_prompts(
-        self,
-        test_db: Session,
-        test_org_id,
-        authenticated_user_id,
-        regular_test_set_for_import,
+    def _import(self, db, src, org, user):
+        return import_explorer_test_set_from_source(
+            db=db, source_test_set_identifier=str(src.id), organization_id=org, user_id=user
+        )
+
+    def test_copies_every_test_whole_and_skips_markers(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
-        src = regular_test_set_for_import
-        result = import_explorer_test_set_from_source(
-            db=test_db,
-            source_test_set_identifier=str(src.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
+        result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
 
-        assert result.imported == 2
+        assert result.imported == len(EXAMPLES)
         assert result.skipped == 1
-        new_set = result.test_set
-        assert new_set.explorer_row is True
+        assert result.test_set.explorer_row is True
+        copies = _set_tests(test_db, result.test_set.id)
+        assert _specs(copies) == _EXPECTED_SPECS
+        assert all(t.explorer_row for t in copies)
 
-        tests = get_tree_tests(
+    def test_turn_files_are_stripped_and_counted(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
+    ):
+        result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
+
+        assert _FILES_ON_TURNS > 0
+        assert result.skipped_files == _FILES_ON_TURNS
+
+    def test_keeps_columns_but_not_explorer_results(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
+    ):
+        result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
+
+        copy = _set_tests(test_db, result.test_set.id)[0]
+        assert copy.language_code == "fr"
+        assert copy.test_parameters == {"tone": "formal"}
+        assert copy.test_metadata == {"source": "garak"}
+        assert copy.topic.name == "Copies › Whole"
+
+    def test_builds_topic_markers_for_the_copies(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
+    ):
+        result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
+
+        topics = get_tree_topics(
             db=test_db,
-            test_set_id=new_set.id,
+            test_set_id=result.test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        assert len(tests) == 2
-        inputs = {t.input for t in tests}
-        assert "Prompt one" in inputs
-        assert "Prompt two" in inputs
+        assert {t.path for t in topics} == {"Copies", "Copies › Whole"}
 
     def test_import_copies_adaptive_settings_from_source_without_crashing(
         self,
@@ -1150,28 +1256,18 @@ class TestImportExplorerTestSetFromSource:
         test_db.add(src)
         test_db.flush()
 
-        result = import_explorer_test_set_from_source(
-            db=test_db,
-            source_test_set_identifier=str(src.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
+        result = self._import(test_db, src, test_org_id, authenticated_user_id)
 
         new_attrs = result.test_set.attributes or {}
         assert new_attrs.get("adaptive_settings") == {"default_endpoint_id": str(endpoint_id)}
 
     def test_skips_test_that_fails_to_write_and_keeps_the_rest(
-        self,
-        test_db: Session,
-        test_org_id,
-        authenticated_user_id,
-        regular_test_set_for_import,
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
         """A write failure for one test is recorded as skipped, not a hard failure."""
-        src = regular_test_set_for_import
 
         def flaky_create_explorer_test(db, **kwargs):
-            if kwargs.get("content") == "Prompt two":
+            if not (kwargs.get("fields") or {}).get("turns"):
                 raise IntegrityError("stmt", {}, Exception("dup key"))
             return create_explorer_test(db, **kwargs)
 
@@ -1179,26 +1275,12 @@ class TestImportExplorerTestSetFromSource:
             "rhesis.backend.app.crud.explorer.create_explorer_test",
             side_effect=flaky_create_explorer_test,
         ):
-            result = import_explorer_test_set_from_source(
-                db=test_db,
-                source_test_set_identifier=str(src.id),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-            )
+            result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
 
-        # 1 copied ("Prompt one"), 2 skipped (the topic marker, plus the failed write).
-        assert result.imported == 1
+        # simulation_only is the one example with no turns.
+        assert result.imported == len(EXAMPLES) - 1
         assert result.skipped == 2
         assert len(result.skipped_test_ids) == 2
-
-        tests = get_tree_tests(
-            db=test_db,
-            test_set_id=result.test_set.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-        assert len(tests) == 1
-        assert tests[0].input == "Prompt one"
 
     def test_raises_when_source_is_adaptive(
         self,
@@ -1215,12 +1297,7 @@ class TestImportExplorerTestSetFromSource:
         test_db.commit()
 
         with pytest.raises(ValueError, match="already configured for Explorer"):
-            import_explorer_test_set_from_source(
-                db=test_db,
-                source_test_set_identifier=str(adaptive.id),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-            )
+            self._import(test_db, adaptive, test_org_id, authenticated_user_id)
 
     def test_raises_when_source_missing(
         self,
@@ -1237,147 +1314,49 @@ class TestImportExplorerTestSetFromSource:
             )
 
 
-# ============================================================================
-# Tests for export_regular_test_set_from_explorer
-# ============================================================================
-
-
 class TestExportRegularTestSetFromExplorer:
-    """Test export_regular_test_set_from_explorer."""
+    """Export copies a session's whole tests out to a regular set."""
 
-    def test_exports_tests_skips_markers_and_preserves_topics(
-        self,
-        test_db: Session,
-        test_org_id,
-        authenticated_user_id,
+    def _round_trip(self, db, src, org, user):
+        imported = import_explorer_test_set_from_source(
+            db=db, source_test_set_identifier=str(src.id), organization_id=org, user_id=user
+        )
+        return export_regular_test_set_from_explorer(
+            db=db,
+            source_test_set_identifier=str(imported.test_set.id),
+            organization_id=org,
+            user_id=user,
+        )
+
+    def test_specs_survive_the_round_trip(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
-        adaptive = create_explorer_test_set(
-            db=test_db,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            name=f"Export source {uuid.uuid4().hex[:8]}",
-            description="adaptive source",
-        )
-        test_db.flush()
-        create_test_node(
-            db=test_db,
-            test_set_id=adaptive.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            topic="Alpha › Beta",
-            input="First prompt",
-            output="o1",
-            labeler="human",
-            label="pass",
-            model_score=1.0,
-        )
-        create_test_node(
-            db=test_db,
-            test_set_id=adaptive.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            topic="Alpha › Beta",
-            input="Second prompt",
-            output="o2",
-            labeler="model",
-            label="fail",
-            model_score=0.1,
-        )
-        test_db.commit()
+        result = self._round_trip(test_db, whole_tests_set, test_org_id, authenticated_user_id)
 
-        result = export_regular_test_set_from_explorer(
-            db=test_db,
-            source_test_set_identifier=str(adaptive.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        assert result.exported == 2
+        assert result.exported == len(EXAMPLES)
+        # The session's two topic markers stay behind.
         assert result.skipped == 2
+        assert result.skipped_files == 0
         new_set = result.test_set
         assert "(Exported)" in new_set.name
         assert new_set.explorer_row is False
         assert (new_set.attributes or {}).get("adaptive_settings") is None
+        copies = _set_tests(test_db, new_set.id)
+        assert _specs(copies) == _EXPECTED_SPECS
+        for copy in copies:
+            assert copy.explorer_row is False
+            assert copy.topic.name == "Copies › Whole"
+            assert copy.test_metadata == {"source": "garak"}
 
-        items, total = test_set_crud.get_test_set_tests(
-            db=test_db,
-            test_set_id=new_set.id,
-            skip=0,
-            limit=100,
-            sort_by="created_at",
-            sort_order="asc",
-        )
-        assert total == 2
-        for t in items:
-            assert (t.test_metadata or {}).get("label") != "topic_marker"
-            assert t.topic is not None
-            assert t.topic.name == "Alpha › Beta"
-        inputs = {explorer_utils.test_input(t) for t in items} - {""}
-        assert inputs == {"First prompt", "Second prompt"}
-
-    def test_skips_test_that_fails_to_write_and_keeps_the_rest(
-        self,
-        test_db: Session,
-        test_org_id,
-        authenticated_user_id,
+    def test_results_are_not_copied(
+        self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
-        """A write failure for one test is recorded as skipped, not a hard failure."""
-        adaptive = create_explorer_test_set(
-            db=test_db,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            name=f"Export source {uuid.uuid4().hex[:8]}",
-            description="adaptive source",
+        result = self._round_trip(test_db, whole_tests_set, test_org_id, authenticated_user_id)
+
+        ids = [t.id for t in _set_tests(test_db, result.test_set.id)]
+        assert (
+            test_db.query(models.TestResult).filter(models.TestResult.test_id.in_(ids)).count() == 0
         )
-        test_db.flush()
-        for content in ("First prompt", "Second prompt", "Third prompt"):
-            create_test_node(
-                db=test_db,
-                test_set_id=adaptive.id,
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-                topic="Alpha › Beta",
-                input=content,
-                output="o",
-                labeler="human",
-                label="pass",
-                model_score=1.0,
-            )
-        test_db.commit()
-
-        def flaky_create_explorer_test(db, **kwargs):
-            if kwargs.get("content") == "Second prompt":
-                raise IntegrityError("stmt", {}, Exception("dup key"))
-            return create_explorer_test(db, **kwargs)
-
-        with patch(
-            "rhesis.backend.app.crud.explorer.create_explorer_test",
-            side_effect=flaky_create_explorer_test,
-        ):
-            result = export_regular_test_set_from_explorer(
-                db=test_db,
-                source_test_set_identifier=str(adaptive.id),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-            )
-
-        # 2 copied (First, Third), 3 skipped (the "Alpha" and "Alpha › Beta" topic
-        # markers, plus the failed write for "Second prompt").
-        assert result.exported == 2
-        assert result.skipped == 3
-        assert len(result.skipped_test_ids) == 3
-
-        items, total = test_set_crud.get_test_set_tests(
-            db=test_db,
-            test_set_id=result.test_set.id,
-            skip=0,
-            limit=100,
-            sort_by="created_at",
-            sort_order="asc",
-        )
-        assert total == 2
-        inputs = {explorer_utils.test_input(t) for t in items} - {""}
-        assert inputs == {"First prompt", "Third prompt"}
 
     def test_raises_when_source_is_not_adaptive(
         self,
@@ -1408,93 +1387,3 @@ class TestExportRegularTestSetFromExplorer:
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
             )
-
-
-# ============================================================================
-# Tests for _parse_test_for_copy (shared by import and export)
-# ============================================================================
-
-
-def _copyable_test(metadata=None, content="Prompt", topic=None, topic_id=None):
-    """A detached models.Test standing in for a source row.
-
-    Not added to a session: _parse_test_for_copy only reads attributes.
-    """
-    return models.Test(
-        test_metadata=metadata,
-        turns=[{"input": content}] if content is not None else [],
-        topic=topic,
-        topic_id=topic_id,
-    )
-
-
-@pytest.mark.unit
-class TestParseTestForCopy:
-    """Test _parse_test_for_copy."""
-
-    def test_skips_topic_markers(self):
-        db_test = _copyable_test(metadata={"label": "topic_marker"})
-
-        assert _parse_test_for_copy(db_test, "imported") is None
-
-    def test_skips_missing_input(self):
-        assert _parse_test_for_copy(_copyable_test(content=None), "imported") is None
-
-    def test_skips_blank_input(self):
-        assert _parse_test_for_copy(_copyable_test(content="   "), "imported") is None
-
-    def test_strips_the_input(self):
-        parsed = _parse_test_for_copy(_copyable_test(content="  padded  "), "imported")
-
-        assert parsed.content == "padded"
-
-    def test_carries_both_topic_forms(self):
-        topic_id = uuid.uuid4()
-        db_test = _copyable_test(topic=models.Topic(name="Alpha › Beta"), topic_id=topic_id)
-
-        parsed = _parse_test_for_copy(db_test, "imported")
-
-        assert parsed.topic_name == "Alpha › Beta"
-        assert parsed.topic_id == topic_id
-
-    def test_defaults_when_metadata_absent(self):
-        parsed = _parse_test_for_copy(_copyable_test(metadata=None), "exported")
-
-        assert parsed.topic_name == ""
-        assert parsed.topic_id is None
-        assert parsed.output == ""
-        assert parsed.label == ""
-        assert parsed.labeler == "exported"
-        assert parsed.model_score == 0.0
-
-    @pytest.mark.parametrize("label,expected", [("pass", "pass"), ("fail", "fail"), ("", "")])
-    def test_keeps_verdict_labels(self, label, expected):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"label": label}), "imported")
-
-        assert parsed.label == expected
-
-    def test_drops_unrecognized_label(self):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"label": "error"}), "imported")
-
-        assert parsed.label == ""
-
-    def test_falls_back_to_default_labeler_when_blank(self):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"labeler": ""}), "imported")
-
-        assert parsed.labeler == "imported"
-
-    @pytest.mark.parametrize("raw", ["not a number", None, {}])
-    def test_coerces_unparseable_model_score_to_zero(self, raw):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"model_score": raw}), "imported")
-
-        assert parsed.model_score == 0.0
-
-    def test_coerces_numeric_string_model_score(self):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"model_score": "0.5"}), "imported")
-
-        assert parsed.model_score == 0.5
-
-    def test_stringifies_non_string_output(self):
-        parsed = _parse_test_for_copy(_copyable_test(metadata={"output": 42}), "imported")
-
-        assert parsed.output == "42"

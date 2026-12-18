@@ -14,8 +14,8 @@ from rhesis.backend.app.crud.explorer import (
 from rhesis.backend.app.models.topic import topic_levels, topic_name
 from rhesis.backend.app.schemas.explorer import TopicNode
 from rhesis.backend.app.schemas.explorer_metadata import (
-    ExplorerTestMetadata,
     parse_explorer_test_metadata,
+    topic_marker_metadata,
 )
 from rhesis.backend.app.services.explorer.utils import build_test_tree
 from rhesis.backend.app.services.test import create_test_set_associations
@@ -91,7 +91,7 @@ def create_topic_node(
             organization_id=organization_id,
             user_id=user_id,
             topic_id=db_topic.id,
-            metadata=ExplorerTestMetadata.topic_marker(labeler="user"),
+            metadata=topic_marker_metadata(),
             explorer_row=True,
         )
 

@@ -226,7 +226,7 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
             test_db,
             "Alpha › Beta",
             None,
-            {"label": "", "output": ""},
+            {"label": "topic_marker"},
             test_org_id,
             authenticated_user_id,
         ),
@@ -244,6 +244,12 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
     test_db.commit()
     test_db.refresh(test_set)
     return test_set
+
+
+def _first_input(create_kwargs):
+    """The first turn's input of a ``create_explorer_test`` call."""
+    turns = (create_kwargs.get("fields") or {}).get("turns") or [{}]
+    return turns[0].get("input")
 
 
 def _make_test_set_with_attrs(db, name, attributes, organization_id, user_id, explorer_row=False):
@@ -608,7 +614,7 @@ class TestImportExplorerTestSetEndpoint:
         src = regular_source_test_set_for_import
 
         def flaky_create_explorer_test(db, **kwargs):
-            if kwargs.get("content") == "Second prompt":
+            if _first_input(kwargs) == "Second prompt":
                 raise IntegrityError("stmt", {}, Exception("dup key"))
             return create_explorer_test(db, **kwargs)
 
@@ -744,7 +750,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
             assert t_resp.status_code == status.HTTP_201_CREATED
 
         def flaky_create_explorer_test(db, **kwargs):
-            if kwargs.get("content") == "Second prompt":
+            if _first_input(kwargs) == "Second prompt":
                 raise IntegrityError("stmt", {}, Exception("dup key"))
             return create_explorer_test(db, **kwargs)
 
