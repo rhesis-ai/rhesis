@@ -217,7 +217,7 @@ def _base(subject: Subject, name: str, metric_id: Optional[UUID]) -> Dict[str, A
 
 
 def _target(entry: Mapping[str, Any]) -> str:
-    # A result posted or stored without a target judged the turn.
+    # Only a posted result can arrive without a target; the evaluator stamps every other.
     return _text(entry.get(MetricEntryKey.TARGET)) or TURN_TARGET
 
 

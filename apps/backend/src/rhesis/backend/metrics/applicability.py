@@ -208,7 +208,7 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
         backend=str(getattr(backend, "value", backend) or "rhesis"),
         name=name,
         class_name=getattr(metric, "class_name", None) or "",
-        extra={"not_applicable": True},
+        extra={"not_applicable": True, MetricEntryKey.TARGET.value: metric_target(metric)},
     )
 
 

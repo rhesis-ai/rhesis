@@ -147,7 +147,8 @@ class TestNativeMetrics:
         own = metric.evaluate(input="What is 2+2?", output="4")
         assert (result.score, result.details["reason"]) == (own.score, own.details["reason"])
         assert result.details["is_successful"] is True
-        assert not {"target", "matched", "spans"} & set(result.details)
+        assert not {"matched", "spans"} & set(result.details)
+        assert result.details["target"] == "turn"
 
     def test_each_turn_of_a_conversation_is_judged_and_combined(self):
         result = evaluate_metric(ShortReply(), _conversation(), {"on": "turn"})
@@ -173,7 +174,11 @@ class TestNativeMetrics:
 
         [judged] = metric.judged
         assert judged is inputs.trace and len(judged.root_spans) == 3
-        assert result.details == {"reason": "Kept the goal", "is_successful": True}
+        assert result.details == {
+            "reason": "Kept the goal",
+            "is_successful": True,
+            "target": "conversation",
+        }
 
 
 class _Sender:
