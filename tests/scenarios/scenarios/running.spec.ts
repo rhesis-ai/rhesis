@@ -123,7 +123,7 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
       h.question('R7 what is your refund policy?', { expected: 'Refunds within 30 days of delivery.' }),
       h.conversation('R7 get a refund for ORD-123456'),
     ]);
-    const counted = sc.fact('ground_truth', await h.preflight(sc, { test_set_id: sid, endpoint_id: seed.UT8.history_endpoint,
+    const counted = sc.fact('ground_truth', await h.preflight(sc, { test_set_id: sid, endpoint_id: seed.UT10.history_endpoint,
       metric_mode: 'define_custom', selected_metrics: [{ id: judge.id, name: judge.name }] }));
     const check = counted.checks.metric_compatibility;
     expect.soft(check?.status).toBe('warning');

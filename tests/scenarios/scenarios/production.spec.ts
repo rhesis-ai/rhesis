@@ -99,7 +99,7 @@ test('P4 trace view: results on turns and spans', core, async ({ sc }) => {
       ...h.question(SENT, { topic: 'Reliability › Refunds' }),
       turns: [{ input: GIVEN, reply: 'Sorry about that. I can refund one of the charges.' }, { input: SENT, expect: {} }],
     }]);
-    const runId = await h.runSetByApi(sc, sid, seed.UT8.history_endpoint, { metrics: [h.metric('M3')] });
+    const runId = await h.runSetByApi(sc, sid, seed.UT10.history_endpoint, { metrics: [h.metric('M3')] });
     expect.soft(sc.fact('given.run_status', await sc.waitForRun(runId))).toMatch(/complet/i);
     const made = await h.createTestFromResultTurn(sc, runId, /P4 /, 2, 'Reliability › Refunds');
     expect.soft(sc.fact('given.create_buttons', made.offered), 'no create button on the given turn').toEqual([2]);

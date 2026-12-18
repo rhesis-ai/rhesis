@@ -485,7 +485,7 @@ UT8_REFUND = "I've refunded 40 EUR for ORD-123456. It reaches your card in 3-5 d
 def explorer_sources(state, P):
     """T8's source set: a question, a script whose first turn is given history, and a simulation;
     and an endpoint that sends the message history, so given turns reach the stub."""
-    if "UT8" in state:
+    if "UT10" in state:
         return
     history = ensure(
         "/endpoints/",
@@ -519,7 +519,7 @@ def explorer_sources(state, P):
             {**conversation("UT8 get a refund for ORD-123456", 2), "topic": "UT8 › Simulated"},
         ],
     )
-    state["UT8"] = {"source_set": source, "history_endpoint": history["id"]}
+    state["UT10"] = {"source_set": source, "history_endpoint": history["id"]}
 
 
 def base():

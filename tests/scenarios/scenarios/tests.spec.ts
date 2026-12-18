@@ -204,12 +204,12 @@ const specShape = (t: any) => JSON.stringify([
 
 test('T8 the Explorer edits, runs and exports whole tests', core, async ({ sc }) => {
   test.setTimeout(15 * 60_000);
-  const ut8 = seed.UT8;
+  const src = seed.UT10;
   const QUESTION = 'UT8 answer in JSON: what is the status of ORD-123456?';
   const GIVEN = 'UT8 I was charged twice for ORD-123456.';
   const SIMULATED = 'UT8 get a refund for ORD-123456';
   const { session, imported } = await sc.step('Import the source set into a session on the history endpoint', () =>
-    h.importIntoSession(sc, ut8.source_set, ut8.history_endpoint, [seed.metrics.M3]));
+    h.importIntoSession(sc, src.source_set, src.history_endpoint, [seed.metrics.M3]));
   expect(sc.fact('imported', imported)).toBe(3);
   const listed = await h.explorerTests(sc, session);
   const byAsk = (rowsNow: any[], ask: string) => rowsNow.find(t => t.ask === ask);
@@ -260,9 +260,9 @@ test('T8 the Explorer edits, runs and exports whole tests', core, async ({ sc })
 
 test('T8b Explorer suggestions follow the topic and run when accepted', full, async ({ sc }) => {
   test.setTimeout(30 * 60_000);
-  const ut8 = seed.UT8;
-  const { session } = await h.importIntoSession(sc, ut8.source_set, ut8.history_endpoint, [seed.metrics.M3]);
-  const facts = await sc.step('Suggest tests for the whole session', () => h.suggestionFacts(sc, session, ut8.history_endpoint, 'UT8'));
+  const src = seed.UT10;
+  const { session } = await h.importIntoSession(sc, src.source_set, src.history_endpoint, [seed.metrics.M3]);
+  const facts = await sc.step('Suggest tests for the whole session', () => h.suggestionFacts(sc, session, src.history_endpoint, 'UT8'));
   expect.soft(sc.fact('suggest.status', facts.status)).toBe(200);
   expect.soft(sc.fact('suggest.errors', facts.errors)).toEqual([]);
   const kinds = [...new Set(facts.suggestions.map(s => s.facet))].sort();
@@ -282,8 +282,8 @@ test('T8b Explorer suggestions follow the topic and run when accepted', full, as
 
 test('T8c Explorer runs a simulated test to a verdict', full, async ({ sc }) => {
   test.setTimeout(20 * 60_000);
-  const ut8 = seed.UT8;
-  const { session } = await h.importIntoSession(sc, ut8.source_set, ut8.history_endpoint, [seed.metrics.M3]);
+  const src = seed.UT10;
+  const { session } = await h.importIntoSession(sc, src.source_set, src.history_endpoint, [seed.metrics.M3]);
   const ran = await sc.step('Pick the "UT8 › Simulated" topic in the tree and press Run', () => h.runTopicInExplorer(sc, session, 'Simulated'));
   expect.soft(sc.fact('run.banner', ran.banner)).toMatch(/^Running 1 test\./);
   expect(ran.runId, 'the banner links the run').toBeTruthy();
