@@ -138,6 +138,22 @@ def test_a_turn_metric_counts_only_the_turns_that_are_sent():
     assert _turns(test) == 2
 
 
+def test_a_simulation_counts_its_written_history_and_its_turn_limit():
+    """Penelope's turn limit counts only what it plays after the written turns are sent."""
+    from types import SimpleNamespace
+
+    from rhesis.backend.app.services.judge_calls import _simulated, _turns
+
+    test = SimpleNamespace(
+        simulate=True,
+        max_turns=5,
+        turns=[{"input": "Hi"}, {"input": "Refund ORD-1"}, {"input": "Earlier", "reply": "Ok"}],
+    )
+
+    assert _turns(test) == 7
+    assert _simulated(test) == 5
+
+
 def test_a_metric_with_no_target_counts_its_default_target():
     """A response metric's default is each turn; a conversational one's, the conversation."""
     from types import SimpleNamespace
