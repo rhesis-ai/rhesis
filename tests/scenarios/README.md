@@ -106,8 +106,9 @@ a verdict present, the asked kind of test), never text.
 | T5 | core | CSV import of questions, goals, and both mixed. A downloaded set (a question, a script with given history and a goal, a simulation) imports back with the same turns, goal and kind. In the import drawer an unknown column is named in the preview and left out, a column set to (skip) isn't imported, and a row with an input and a goal stays scripted |
 | T6 | full | Generate questions and conversations from a prompt and from a source |
 | T7 | full | Generate an OWASP set; import a Garak probe |
-| T8 | core | Explorer edits, runs and exports whole tests: a question, given history and a simulation |
-| T8b | full | Explorer suggests questions and conversations like the session's, tries each, and an accepted one runs |
+| T8 | core | Explorer edits, runs and exports whole tests: a question, given history and a simulation. Picking a topic in the tree and pressing Run runs it with its subtopics |
+| T8b | full | Explorer suggests questions and conversations like the session's and tries each; a scripted suggestion accepted with its Accept button is saved under the topic and runs |
+| T8c | full | Explorer runs a simulated test: the result has its turns and a Goal Achievement verdict |
 | T9 | full | Playground: chat three turns, save the conversation and one turn as tests; keeping turn 1 as given saves it with its reply |
 | T10 | core | A set holds questions and conversations; the tests list assigns both |
 | T11 | core | Search tests by text (API and list) |

@@ -506,29 +506,58 @@ export async function editTurnInput(sc: Scenario, testId: string, turn: number, 
   await saveConversation(page);
 }
 
-/** Run one topic from the Explorer's Run dialog. Returns what the dialog counted and the run it linked. */
-export async function runTopicInExplorer(sc: Scenario, sessionId: string, topic: string) {
+/** Open a session's tree and pick a topic by its last level, as a person clicks it. */
+async function pickExplorerTopic(sc: Scenario, sessionId: string, leaf: string) {
   const page = sc.page;
   await page.goto(`/explorer/${sessionId}`);
-  await page.getByRole('tab', { name: 'List View' }).click().catch(() => undefined);
+  // The tree row is the one with the topic's edit button; grid chips can carry the same word.
+  const row = page.getByRole('button', { name: `Edit topic ${leaf}`, exact: true }).locator('..');
+  await row.getByText(leaf, { exact: true }).click({ timeout: 60_000 });
+}
+
+/** Pick a topic in the Explorer tree and press Run, which runs it with its subtopics.
+ *  Returns the run the banner links and how many rows show as running. */
+export async function runTopicInExplorer(sc: Scenario, sessionId: string, leaf: string) {
+  const page = sc.page;
+  await pickExplorerTopic(sc, sessionId, leaf);
   const run = page.getByRole('button', { name: 'Run', exact: true }).first();
   await expect(run).toBeEnabled({ timeout: 60_000 });
+  // Run needs the session endpoint, shown once the settings load.
+  await expect(page.getByText('Endpoint:')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('not set')).toHaveCount(0);
+  await sc.checkpoint('topic picked');
   await run.click();
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Tests to run' });
-  await expect(dialog.getByText(/^Endpoint: /)).toBeVisible({ timeout: 30_000 });
-  await dialog.getByRole('radio', { name: 'A topic' }).check();
-  await choose(dialog, 'Topic', topic);
-  await dialog.getByRole('checkbox', { name: 'Include subtopics' }).check();
-  const count = clean(await dialog.getByRole('status').innerText());
-  await sc.checkpoint('run dialog');
-  await dialog.getByRole('button', { name: 'Run', exact: true }).click();
-  await expect(dialog).toBeHidden({ timeout: 30_000 });
   const link = page.getByRole('link', { name: 'View run' });
   await expect(link).toBeVisible({ timeout: 30_000 });
   const href = (await link.getAttribute('href')) ?? '';
   const pending = await page.getByRole('row').filter({ hasText: 'Running…' }).count();
+  const banner = clean(await page.getByRole('alert').filter({ has: link }).innerText());
   await sc.checkpoint('rows running');
-  return { count, runId: href.match(/test-runs\/([^?]+)/)?.[1] ?? null, pendingRows: pending };
+  return { banner, runId: href.match(/test-runs\/([^?]+)/)?.[1] ?? null, pendingRows: pending };
+}
+
+/** Suggest tests for a topic in the Explorer and accept the first scripted one that played, through
+ *  its Accept button. Returns the run the banner links once the dialog closes. */
+export async function acceptSuggestionInExplorer(sc: Scenario, sessionId: string, leaf: string) {
+  const page = sc.page;
+  await pickExplorerTopic(sc, sessionId, leaf);
+  await page.getByRole('button', { name: 'Suggest tests', exact: true }).first().click({ timeout: 60_000 });
+  await page.getByRole('dialog', { name: 'Suggest tests' }).getByRole('button', { name: 'Generate', exact: true }).click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Suggested Tests' });
+  const played = dialog.getByRole('row')
+    .filter({ has: page.getByText('Scripted', { exact: true }) })
+    .filter({ hasNot: page.getByText('Running…') });
+  await expect(played.first()).toBeVisible({ timeout: 10 * 60_000 });
+  await sc.checkpoint('suggestions');
+  await played.first().getByRole('button', { name: 'Accept, save and run this test' }).click();
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  await expect(close).toBeEnabled({ timeout: 10 * 60_000 });
+  await close.click();
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
+  const link = page.getByRole('link', { name: 'View run' });
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  await sc.checkpoint('accepted and running');
+  return { runId: ((await link.getAttribute('href')) ?? '').match(/test-runs\/([^?]+)/)?.[1] ?? null };
 }
 
 /** What the Explorer grid's Result column shows for the row asking `ask`, after a reload. */
@@ -545,7 +574,7 @@ export async function explorerRowVerdict(sc: Scenario, sessionId: string, ask: s
 /** The Explorer's suggestions for a topic, through the API stream: each suggestion's kind and how it played. */
 export async function suggestionFacts(sc: Scenario, sessionId: string, endpointId: string, topic: string) {
   const r = await sc.api('POST', `/explorer/${sessionId}/suggestion_pipeline`, {
-    endpoint_id: endpointId, topic, num_examples: 5, num_suggestions: 4, generate_embeddings: false,
+    endpoint_id: endpointId, topic, num_examples: 5, num_suggestions: 4,
   });
   const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? '');
   const events = text.split('\n').filter(l => l.trim().startsWith('{')).map(l => JSON.parse(l));
