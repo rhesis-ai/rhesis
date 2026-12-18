@@ -9,7 +9,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from rhesis.backend.app import models
 
@@ -354,6 +354,9 @@ def get_test_in_test_set(
             test_test_set_association.c.test_set_id == test_set_id,
             models.Test.organization_id == organization_id,
         )
+        # Loaded even for a test this session just created, whose topic isn't loaded yet.
+        .options(joinedload(models.Test.topic))
+        .populate_existing()
         .first()
     )
 
@@ -434,55 +437,36 @@ def create_explorer_test(
     return db_test
 
 
-def update_explorer_test(
-    db: Session,
-    db_test: models.Test,
-    *,
-    input: Optional[str] = None,
-    metadata: Optional[ExplorerTestMetadata] = None,
-    topic_id: Optional[uuid.UUID] = None,
-) -> models.Test:
-    """Apply the given changes to a test, then flush and refresh it.
+def move_explorer_test(db: Session, db_test: models.Test, topic_id: uuid.UUID) -> models.Test:
+    """Put a test under another topic, then flush and refresh it.
 
-    Only the arguments that are not None are applied; the caller decides what changed.
-    The refresh matters: assigning ``topic_id`` does not update the already-loaded
-    ``topic`` relationship, so a caller that serializes the test straight afterwards
-    would otherwise read the old topic.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    db_test : models.Test
-        Test to update
-    input : str, optional
-        New input; ignored when the test has no turn
-    metadata : ExplorerTestMetadata, optional
-        Replacement ``test_metadata``, written only when it differs
-    topic_id : uuid.UUID, optional
-        New topic
-
-    Returns
-    -------
-    models.Test
-        The same instance, flushed and refreshed.
+    The refresh matters: assigning ``topic_id`` does not update the already-loaded ``topic``
+    relationship, so a caller that serializes the test straight afterwards would otherwise
+    read the old topic.
     """
-    stripped = (input or "").strip()
-    if stripped and db_test.turns:
-        db_test.turns = [{**db_test.turns[0], "input": stripped}]
-
-    if metadata is not None:
-        dumped = metadata.model_dump(mode="json", exclude_none=True)
-        if dumped != (db_test.test_metadata or {}):
-            db_test.test_metadata = dumped
-
-    if topic_id is not None:
-        db_test.topic_id = topic_id
-
+    db_test.topic_id = topic_id
     db.add(db_test)
     db.flush()
     db.refresh(db_test)
     return db_test
+
+
+def latest_test_results(db: Session, test_ids: List[uuid.UUID]) -> List[models.TestResult]:
+    """Each test's newest result (a run's or a re-score's), with its status, in one query."""
+    if not test_ids:
+        return []
+    return (
+        db.query(models.TestResult)
+        .filter(models.TestResult.test_id.in_(test_ids))
+        .options(joinedload(models.TestResult.status))
+        .distinct(models.TestResult.test_id)
+        .order_by(
+            models.TestResult.test_id,
+            models.TestResult.created_at.desc(),
+            models.TestResult.id.desc(),
+        )
+        .all()
+    )
 
 
 def reassign_tests_topic(

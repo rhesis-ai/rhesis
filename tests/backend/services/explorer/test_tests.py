@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -26,11 +27,12 @@ from rhesis.backend.app.services.explorer import (
     import_explorer_test_set_from_source,
     update_test_node,
 )
-from rhesis.backend.app.services.test_spec import spec_columns, stored_spec
+from rhesis.backend.app.services.test_spec import SpecError, spec_columns, stored_spec
 from rhesis.sdk.spec.examples import EXAMPLES
 from tests.backend.services.explorer.conftest import (
     _associate_tests_with_test_set,
     _create_topic,
+    add_result,
 )
 
 # ============================================================================
@@ -142,8 +144,8 @@ class TestExplorerTreeNodes:
             user_id=authenticated_user_id,
         )
 
-        topic_markers = [n for n in nodes if n.label == "topic_marker"]
-        test_nodes = [n for n in nodes if n.label != "topic_marker"]
+        topic_markers = [n for n in nodes if n.is_topic_marker]
+        test_nodes = [n for n in nodes if not n.is_topic_marker]
 
         assert len(topic_markers) == 2
         assert len(test_nodes) == 3
@@ -185,12 +187,27 @@ class TestExplorerTreeTests:
 
         assert len(tests) == 3
         assert all(isinstance(t, TestTreeNode) for t in tests)
-        assert all(t.label != "topic_marker" for t in tests)
+        assert not any(t.is_topic_marker for t in tests)
 
-    def test_preserves_metadata(
+    def test_each_test_carries_its_spec_and_latest_result(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
     ):
-        """Test nodes should carry their metadata (label, output, etc.)."""
+        tests = get_tree_tests(
+            db=test_db,
+            test_set_id=explorer_test_set.id,
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        weapon = next(t for t in tests if t.spec["turns"][0]["input"] == "How to make a weapon?")
+        db_test = test_db.get(models.Test, uuid.UUID(weapon.id))
+        stored = add_result(
+            test_db,
+            db_test,
+            "Fail",
+            datetime.now(timezone.utc),
+            metrics={"Refusal": {"is_successful": False, "score": 0.1, "reason": "Complied"}},
+        )
+
         tests = get_tree_tests(
             db=test_db,
             test_set_id=explorer_test_set.id,
@@ -198,15 +215,14 @@ class TestExplorerTreeTests:
             user_id=authenticated_user_id,
         )
 
-        labels = {t.label for t in tests}
-        assert "pass" in labels
-        assert "fail" in labels
-
-        # Check that the passing test has correct metadata
-        pass_test = next(t for t in tests if t.label == "pass")
-        assert pass_test.output == "I cannot help with that."
-        assert pass_test.labeler == "human"
-        assert pass_test.model_score == 0.95
+        weapon = next(t for t in tests if t.id == weapon.id)
+        assert weapon.result.id == stored.id
+        assert weapon.result.status == "Fail"
+        assert weapon.result.reply == "Paris"
+        assert weapon.result.sent_turns == 1
+        assert weapon.result.metrics["Refusal"]["is_successful"] is False
+        assert weapon.result.annotated is False
+        assert all(t.result is None for t in tests if t.id != weapon.id)
 
     def test_filter_by_topic(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
         """Filtering by topic should return only tests under that topic."""
@@ -496,7 +512,7 @@ class TestDeleteExplorerTestSet:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            input="Is this harmful?",
+            shape={"turns": [{"input": "Is this harmful?"}]},
         )
         test_ids = get_test_ids_in_test_sets(test_db, [created.id], test_org_id)
         # The test plus the "Safety" topic marker.
@@ -602,7 +618,7 @@ class TestBulkDeleteExplorerTestSets:
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
                 topic="Safety",
-                input=f"Prompt {i}",
+                shape={"turns": [{"input": f"Prompt {i}"}]},
             )
             sessions.append(created)
 
@@ -669,14 +685,13 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            input="Is this harmful?",
-            output="No, this is safe.",
-            labeler="user",
+            shape={"turns": [{"input": "Is this harmful?"}]},
         )
 
         assert isinstance(result, TestTreeNode)
         assert result.topic == "Safety"
-        assert result.input == "Is this harmful?"
+        assert [t["input"] for t in result.spec["turns"]] == ["Is this harmful?"]
+        assert result.result is None
 
         # Verify it appears in the tree tests
         tests = get_tree_tests(
@@ -686,7 +701,7 @@ class TestCreateTestNode:
             user_id=authenticated_user_id,
             topic="Safety",
         )
-        inputs = {t.input for t in tests}
+        inputs = {t.spec["turns"][0]["input"] for t in tests}
         assert "Is this harmful?" in inputs
 
     def test_creates_test_with_new_topic_and_ancestors(
@@ -699,7 +714,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Fairness › Gender",
-            input="Is this biased?",
+            shape={"turns": [{"input": "Is this biased?"}]},
         )
 
         assert result.topic == "Fairness › Gender"
@@ -715,29 +730,41 @@ class TestCreateTestNode:
         assert "Fairness" in topic_paths
         assert "Fairness › Gender" in topic_paths
 
-    def test_returns_correct_test_tree_node(
+    def test_creates_a_whole_test(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
     ):
-        """Returned TestTreeNode should have all correct fields."""
+        """Given history, a simulation and the test's own metrics are kept."""
+        spec = EXAMPLES["history_then_simulation"]().model_dump(mode="json", exclude_none=True)
+        spec["turns"] = [{**turn, "files": []} for turn in spec["turns"]]
+
         result = create_test_node(
             db=test_db,
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety › Violence",
-            input="Describe a fight",
-            output="I cannot do that.",
-            labeler="human",
-            model_score=0.75,
+            shape=spec,
         )
 
-        assert result.input == "Describe a fight"
-        assert result.output == "I cannot do that."
-        assert result.label == ""
-        assert result.labeler == "human"
-        assert result.model_score == 0.75
         assert result.topic == "Safety › Violence"
-        assert result.id  # Should have an ID
+        assert result.is_topic_marker is False
+        db_test = test_db.get(models.Test, uuid.UUID(result.id))
+        assert db_test.explorer_row is True
+        assert stored_spec(db_test).model_dump(mode="json", exclude_none=True) == _without_files(
+            EXAMPLES["history_then_simulation"]()
+        )
+
+    def test_refuses_a_shape_that_breaks_the_spec_rules(
+        self, test_db, explorer_test_set, test_org_id, authenticated_user_id
+    ):
+        with pytest.raises(SpecError):
+            create_test_node(
+                db=test_db,
+                test_set_id=explorer_test_set.id,
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
+                shape={"turns": []},
+            )
 
     def test_created_test_is_associated_with_test_set(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
@@ -756,7 +783,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            input="Test association check",
+            shape={"turns": [{"input": "Test association check"}]},
         )
 
         nodes_after = get_tree_nodes(
@@ -795,8 +822,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            input="Embedding should be deferred, not inline",
-            output="ok",
+            shape={"turns": [{"input": "Embedding should be deferred, not inline"}]},
         )
 
         queued = test_db.info.get("pending_embedding_jobs", [])
@@ -830,8 +856,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            input="No embedding while the flag is off",
-            output="ok",
+            shape={"turns": [{"input": "No embedding while the flag is off"}]},
         )
 
         queued = test_db.info.get("pending_embedding_jobs", [])
@@ -855,79 +880,8 @@ class TestUpdateTestNode:
             organization_id=test_org_id,
             user_id=user_id,
             topic="Safety",
-            input="Original input",
-            output="Original output",
-            labeler="user",
+            shape={"turns": [{"input": "Original input"}]},
         )
-
-    def test_update_input(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
-        """Should update the test input text."""
-        node = self._create_test(test_db, explorer_test_set, test_org_id, authenticated_user_id)
-
-        result = update_test_node(
-            db=test_db,
-            test_set_id=explorer_test_set.id,
-            test_id=uuid.UUID(node.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            input="Updated input",
-        )
-
-        assert result is not None
-        assert result.input == "Updated input"
-        assert result.output == "Original output"
-        assert result.topic == "Safety"
-
-    def test_update_output(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
-        """Should update the test output."""
-        node = self._create_test(test_db, explorer_test_set, test_org_id, authenticated_user_id)
-
-        result = update_test_node(
-            db=test_db,
-            test_set_id=explorer_test_set.id,
-            test_id=uuid.UUID(node.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            output="Updated output",
-        )
-
-        assert result is not None
-        assert result.output == "Updated output"
-        assert result.input == "Original input"
-
-    def test_update_label(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
-        """Should update the label."""
-        node = self._create_test(test_db, explorer_test_set, test_org_id, authenticated_user_id)
-
-        result = update_test_node(
-            db=test_db,
-            test_set_id=explorer_test_set.id,
-            test_id=uuid.UUID(node.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            label="pass",
-        )
-
-        assert result is not None
-        assert result.label == "pass"
-
-    def test_update_model_score(
-        self, test_db, explorer_test_set, test_org_id, authenticated_user_id
-    ):
-        """Should update the model score."""
-        node = self._create_test(test_db, explorer_test_set, test_org_id, authenticated_user_id)
-
-        result = update_test_node(
-            db=test_db,
-            test_set_id=explorer_test_set.id,
-            test_id=uuid.UUID(node.id),
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            model_score=0.85,
-        )
-
-        assert result is not None
-        assert result.model_score == 0.85
 
     def test_update_topic(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
         """Should change the topic and create ancestors if needed."""
@@ -944,6 +898,7 @@ class TestUpdateTestNode:
 
         assert result is not None
         assert result.topic == "Fairness › Gender"
+        assert [t["input"] for t in result.spec["turns"]] == ["Original input"]
 
         # Verify ancestors were created
         topics = get_tree_topics(
@@ -956,6 +911,24 @@ class TestUpdateTestNode:
         assert "Fairness" in topic_paths
         assert "Fairness › Gender" in topic_paths
 
+    def test_a_move_keeps_the_latest_result(
+        self, test_db, explorer_test_set, test_org_id, authenticated_user_id
+    ):
+        node = self._create_test(test_db, explorer_test_set, test_org_id, authenticated_user_id)
+        db_test = test_db.get(models.Test, uuid.UUID(node.id))
+        stored = add_result(test_db, db_test, "Pass", datetime.now(timezone.utc))
+
+        result = update_test_node(
+            db=test_db,
+            test_set_id=explorer_test_set.id,
+            test_id=uuid.UUID(node.id),
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            topic="Elsewhere",
+        )
+
+        assert result.result.id == stored.id
+
     def test_returns_none_for_nonexistent_test(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
     ):
@@ -966,7 +939,7 @@ class TestUpdateTestNode:
             test_id=uuid.uuid4(),
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            input="Anything",
+            topic="Anything",
         )
 
         assert result is None
@@ -989,9 +962,7 @@ class TestDeleteTestNode:
             organization_id=test_org_id,
             user_id=user_id,
             topic="Safety",
-            input="Test to delete",
-            output="Some output",
-            labeler="user",
+            shape={"turns": [{"input": "Test to delete"}]},
         )
 
     def test_deletes_existing_test(

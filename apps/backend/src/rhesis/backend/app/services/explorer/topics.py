@@ -64,7 +64,7 @@ def create_topic_node(
     topic = topic_name(topic) or ""
 
     # Build the current tree to check which markers already exist
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
 
     # Collect paths that still need a topic_marker
     topic_node = TopicNode(path=topic)
@@ -165,7 +165,7 @@ def update_topic_node(
     new_name = new_levels[0]
 
     # Build the tree to validate the topic exists
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     existing_topic = tree_data.topics.get(topic_path)
     if existing_topic is None:
         return None
@@ -240,7 +240,7 @@ def remove_topic_node(
     bool
         True if the topic existed and was removed, False if not found.
     """
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     existing = tree_data.topics.get(topic_path)
     if existing is None:
         return False

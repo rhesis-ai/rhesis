@@ -13,7 +13,6 @@ from rhesis.backend.app import models, schemas
 from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.crud.annotation import get_annotations_for_tests
 from rhesis.backend.app.schemas.explorer import (
     ExportExplorerTestSetResponse,
     ImportExplorerTestSetResponse,
@@ -22,21 +21,17 @@ from rhesis.backend.app.schemas.explorer import (
 )
 from rhesis.backend.app.schemas.explorer_metadata import (
     EXPLORER_RESULT_KEYS,
-    ExplorerTestMetadata,
     parse_explorer_adaptive_settings,
     parse_explorer_test_metadata,
-)
-from rhesis.backend.app.services.explorer.labels import (
-    is_human_label,
-    set_label,
 )
 from rhesis.backend.app.services.explorer.topics import create_topic_node
 from rhesis.backend.app.services.explorer.utils import (
     _db_test_to_node,
     build_test_tree,
+    test_node,
 )
 from rhesis.backend.app.services.test import create_test_set_associations
-from rhesis.backend.app.services.test_spec import spec_columns, stored_spec
+from rhesis.backend.app.services.test_spec import resolve_spec_fields, spec_columns, stored_spec
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     get_or_create_topic,
@@ -91,7 +86,7 @@ def get_tree_topics(
 
     Returns the hierarchical topic structure derived from topic markers.
     """
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     return tree_data.topics.get_all()
 
 
@@ -563,127 +558,46 @@ def export_regular_test_set_from_explorer(
     )
 
 
+def _topic_id_with_markers(
+    db: Session, test_set_id: UUID, topic: str, organization_id: str, user_id: str
+) -> UUID:
+    """The topic row's id, after making sure the topic and its ancestors have markers."""
+    create_topic_node(
+        db=db,
+        test_set_id=test_set_id,
+        organization_id=organization_id,
+        user_id=user_id,
+        topic=topic,
+    )
+    return get_or_create_topic(
+        db=db, name=topic, organization_id=organization_id, user_id=user_id
+    ).id
+
+
 def create_test_node(
     db: Session,
     test_set_id: UUID,
     organization_id: str,
     user_id: str,
-    input: str,
+    shape: Dict[str, Any],
     topic: str = "",
-    output: str = "",
-    labeler: str = "user",
-    label: str = "",
-    model_score: float = 0.0,
+    project_id: Optional[str] = None,
 ) -> TestTreeNode:
-    """Create a test node in the explorer test tree.
+    """Create a whole test in the session from its shape (turns, simulation, expect, metrics).
 
-    Creates the underlying DB objects (Topic, Test) and
-    associates the test with the given test set.  If the topic does
-    not yet have a topic_marker in the tree the function delegates to
-    :func:`create_topic_node` so the hierarchy stays valid. Topic is
-    optional; tests without a topic are allowed.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    test_set_id : UUID
-        ID of the test set to add the test to
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        User ID for tenant isolation
-    topic : str, optional
-        Topic path (e.g. ``"Safety › Violence"``). Default ``""`` (no topic).
-    input : str
-        The test's input text
-    output : str
-        Expected or actual output (default ``""``)
-    labeler : str
-        Who labelled this test (default ``"user"``). ``"user"`` means a person,
-        and the label becomes an annotation on the test rather than metadata;
-        anything else (a metric name, ``"imported"``) is a fact about where the
-        test came from and stays in the metadata. See ``explorer/labels.py``.
-    label : str, optional
-        Label: 'pass', 'fail', or '' (default ``""``)
-    model_score : float
-        Model score for the test (default ``0.0``)
-
-    Returns
-    -------
-    TestTreeNode
-        The created test node
+    The topic and its ancestors get topic markers first. Raises ``SpecError`` for a shape
+    that breaks the spec rules. The new test has no result until it runs.
     """
-    # Ensure the topic and all ancestors exist as topic markers
-    if topic:
-        create_topic_node(
-            db=db,
-            test_set_id=test_set_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic=topic,
-        )
-
-    # Get or create the topic row for the FK
-    db_topic = (
-        get_or_create_topic(
-            db=db,
-            name=topic,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        if topic
-        else None
+    fields = dict(shape)
+    resolve_spec_fields(db, fields, organization_id, project_id)
+    topic_id = (
+        _topic_id_with_markers(db, test_set_id, topic, organization_id, user_id) if topic else None
     )
-
-    # A person's label is an annotation, so it is kept out of the metadata rather
-    # than written to both places -- two copies of one label would disagree the
-    # first time either side changed.
-    human_label = is_human_label(label, labeler)
-
-    # Create the test record with the input as its one turn
-    db_test = crud_explorer.create_explorer_test(
-        db,
-        organization_id=organization_id,
-        user_id=user_id,
-        topic_id=db_topic.id if db_topic else None,
-        fields={"turns": [{"input": input.strip()}]} if input.strip() else None,
-        metadata=ExplorerTestMetadata(
-            output=output,
-            label="" if human_label else label,
-            labeler=labeler,
-            model_score=model_score,
-        ).model_dump(mode="json", exclude_none=True),
-        explorer_row=True,
-    )
-
-    # Associate the test with the test set
-    create_test_set_associations(
-        db=db,
-        test_set_id=str(test_set_id),
-        test_ids=[str(db_test.id)],
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-
-    if human_label:
-        set_label(db, db_test.id, label, organization_id, user_id)
-
-    # Re-read so the relationships _db_test_to_node walks are loaded, and so the
-    # association is confirmed to have landed.
-    db_test = crud_explorer.get_test_in_test_set(db, test_set_id, db_test.id, organization_id)
-
-    node = _db_test_to_node(
-        db_test, get_annotations_for_tests(db, [db_test.id]).get(db_test.id, ())
-    )
-
+    db_test = _add_copy(db, test_set_id, fields, topic_id, organization_id, user_id, True)
     logger.info(f"Created test node in test_set={test_set_id} topic='{topic}'")
-
-    # Embedding is not done here. ``EmbeddableMixin.after_insert`` queues one for
-    # every new Test and runs it after this transaction commits, on its own
-    # session -- so it neither duplicates the work nor holds this request's
-    # transaction open across a call to the embedding provider.
-    return node
+    # Embedding isn't done here: ``EmbeddableMixin.after_insert`` queues it after commit.
+    db_test = crud_explorer.get_test_in_test_set(db, test_set_id, db_test.id, organization_id)
+    return _db_test_to_node(db_test)
 
 
 def update_test_node(
@@ -692,100 +606,18 @@ def update_test_node(
     test_id: UUID,
     organization_id: str,
     user_id: str,
-    input: Optional[str] = None,
-    output: Optional[str] = None,
-    label: Optional[str] = None,
     topic: Optional[str] = None,
-    model_score: Optional[float] = None,
 ) -> Optional[TestTreeNode]:
-    """Update a test node in the explorer test tree.
-
-    Only the provided (non-None) fields are updated; the rest are
-    left unchanged.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    test_set_id : UUID
-        ID of the test set the test belongs to
-    test_id : UUID
-        ID of the test to update
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        User ID for tenant isolation
-    input : str, optional
-        New input text
-    output : str, optional
-        New expected or actual output
-    label : str, optional
-        The caller's own label (``"pass"``, ``"fail"``, or ``""`` to clear it).
-        Written as an annotation on the test, not into the metadata, so it never
-        overwrites what a metric said -- see ``explorer/labels.py``.
-    topic : str, optional
-        New topic path (e.g. ``"Safety › Violence"``)
-    model_score : float, optional
-        New model score
-
-    Returns
-    -------
-    TestTreeNode or None
-        The updated test node, or None if test not found in the
-        given test set.
-    """
+    """Move a test to another topic, creating its markers. The test itself is edited with
+    PUT /tests/{id}. Returns None when the test isn't in the session."""
     db_test = crud_explorer.get_test_in_test_set(db, test_set_id, test_id, organization_id)
-
     if db_test is None:
         return None
-
-    # Update metadata fields (output, model_score). The label is not one of them:
-    # it belongs to whoever set it, and a metric's is the only kind the metadata
-    # holds.
-    meta = parse_explorer_test_metadata(db_test.test_metadata)
-    if output is not None:
-        meta.output = output
-    if model_score is not None:
-        meta.model_score = model_score
-
-    # Update topic
-    topic_id = None
     if topic is not None:
-        # Ensure topic markers exist
-        create_topic_node(
-            db=db,
-            test_set_id=test_set_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic=topic,
-        )
-        db_topic = get_or_create_topic(
-            db=db,
-            name=topic,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        topic_id = db_topic.id
-
-    db_test = crud_explorer.update_explorer_test(
-        db,
-        db_test,
-        input=input,
-        metadata=meta,
-        topic_id=topic_id,
-    )
-
-    # Last, so the whole edit is one transaction whichever way the label went.
-    if label is not None:
-        set_label(db, db_test.id, label, organization_id, user_id)
-
-    node = _db_test_to_node(
-        db_test, get_annotations_for_tests(db, [db_test.id]).get(db_test.id, ())
-    )
-
-    logger.info(f"Updated test node {test_id} in test_set={test_set_id}")
-
-    return node
+        topic_id = _topic_id_with_markers(db, test_set_id, topic, organization_id, user_id)
+        db_test = crud_explorer.move_explorer_test(db, db_test, topic_id)
+        logger.info(f"Moved test node {test_id} in test_set={test_set_id} to '{topic}'")
+    return test_node(db, db_test)
 
 
 def delete_test_node(

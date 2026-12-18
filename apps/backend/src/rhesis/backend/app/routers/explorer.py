@@ -49,6 +49,7 @@ from rhesis.backend.app.schemas.explorer import (
     SuggestionPipelineRequest,
     TestTreeNode,
     TopicNode,
+    UpdateExplorerTestBody,
 )
 from rhesis.backend.app.services.explorer import (
     bulk_delete_explorer_test_sets,
@@ -77,6 +78,7 @@ from rhesis.backend.app.services.explorer import (
     update_test_node,
     update_topic_node,
 )
+from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, GENERATION_RATE_LIMIT
 
@@ -577,29 +579,26 @@ def create_explorer_test(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Create a new test node in the explorer test tree.
+    """Create a whole test in the session: a topic and the test's turns, simulation,
+    expect and metrics, as POST /tests takes them.
 
-    Automatically ensures the topic and all its ancestor topic markers
-    exist before creating the test. Topic is optional; tests without a
-    topic are allowed.
+    Creates the topic's markers (and its ancestors') first. The test has no result until
+    a run of the session includes it.
     """
     organization_id, user_id = tenant_context
     db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    node = create_test_node(
-        db=db,
-        test_set_id=db_test_set.id,
-        organization_id=str(organization_id),
-        user_id=str(user_id),
-        topic=body.topic or "",
-        input=body.input,
-        output=body.output,
-        labeler=body.labeler,
-        label=body.label or "",
-        model_score=body.model_score,
-    )
-
-    return node
+    try:
+        return create_test_node(
+            db=db,
+            test_set_id=db_test_set.id,
+            organization_id=str(organization_id),
+            user_id=str(user_id),
+            shape=body.model_dump(exclude={"topic"}),
+            topic=body.topic or "",
+            project_id=str(db_test_set.project_id) if db_test_set.project_id else None,
+        )
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.put(
@@ -609,19 +608,12 @@ def create_explorer_test(
 def update_explorer_test(
     test_set_identifier: str,
     test_id: UUID,
-    input: Optional[str] = Body(None, description="New input text"),
-    output: Optional[str] = Body(None, description="New output"),
-    label: Optional[str] = Body(None, description="New label: 'pass', 'fail', or ''"),
-    topic: Optional[str] = Body(None, description="New topic path"),
-    model_score: Optional[float] = Body(None, description="New model score"),
+    body: UpdateExplorerTestBody,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Update a test node in the explorer test tree.
-
-    Only provided fields are updated; omitted fields remain unchanged.
-    """
+    """Move a test to another topic. The test itself is edited with PUT /tests/{test_id}."""
     organization_id, user_id = tenant_context
     db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
 
@@ -631,11 +623,7 @@ def update_explorer_test(
         test_id=test_id,
         organization_id=str(organization_id),
         user_id=str(user_id),
-        input=input,
-        output=output,
-        label=label,
-        topic=topic,
-        model_score=model_score,
+        topic=body.topic,
     )
 
     if result is None:

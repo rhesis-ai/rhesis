@@ -674,22 +674,8 @@ class TestExportRegularTestSetFromExplorerEndpoint:
         adaptive_id = create_resp.json()["id"]
 
         for body in (
-            {
-                "topic": "Alpha › Beta",
-                "input": "First prompt",
-                "output": "out1",
-                "labeler": "human",
-                "label": "pass",
-                "model_score": 1.0,
-            },
-            {
-                "topic": "Alpha › Beta",
-                "input": "Second prompt",
-                "output": "out2",
-                "labeler": "model",
-                "label": "fail",
-                "model_score": 0.1,
-            },
+            {"topic": "Alpha › Beta", "turns": [{"input": "First prompt"}]},
+            {"topic": "Alpha › Beta", "turns": [{"input": "Second prompt"}]},
         ):
             t_resp = authenticated_client.post(
                 f"/explorer/{adaptive_id}/tests",
@@ -740,11 +726,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
                 f"/explorer/{adaptive_id}/tests",
                 json={
                     "topic": "Alpha › Beta",
-                    "input": content,
-                    "output": "out",
-                    "labeler": "human",
-                    "label": "pass",
-                    "model_score": 1.0,
+                    "turns": [{"input": content}],
                 },
             )
             assert t_resp.status_code == status.HTTP_201_CREATED
@@ -931,22 +913,11 @@ class TestExplorerTreeEndpoint:
         assert response.status_code == status.HTTP_200_OK
         nodes = response.json()
 
-        expected_fields = {
-            "id",
-            "topic",
-            "input",
-            "output",
-            "label",
-            "labeler",
-            "to_eval",
-            "model_score",
-            "annotations_count",
-            "last_annotation",
-        }
+        expected_fields = {"id", "topic", "is_topic_marker", "spec", "result"}
         for node in nodes:
             assert expected_fields.issubset(node.keys())
 
-    def test_get_tree_with_error_label(
+    def test_old_explorer_results_are_not_read(
         self,
         authenticated_client: TestClient,
         explorer_test_set,
@@ -954,17 +925,12 @@ class TestExplorerTreeEndpoint:
         test_org_id,
         authenticated_user_id,
     ):
-        """A test labelled 'error' by a failed evaluation must not break the tree read."""
+        """Outputs and labels kept in the metadata before results moved to runs are ignored."""
         errored = _create_test_with_metadata(
             db=test_db,
             topic_name="Safety",
             prompt_content="Prompt whose evaluation raised",
-            metadata={
-                "label": "error",
-                "output": "some output",
-                "labeler": "answer_relevancy",
-                "model_score": 0.0,
-            },
+            metadata={"label": "error", "output": "some output", "model_score": 0.0},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -981,8 +947,9 @@ class TestExplorerTreeEndpoint:
         response = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tree")
 
         assert response.status_code == status.HTTP_200_OK
-        labels = [node["label"] for node in response.json()]
-        assert "error" in labels
+        listed = next(node for node in response.json() if node["id"] == str(errored.id))
+        assert listed["result"] is None
+        assert listed["spec"]["turns"][0]["input"] == "Prompt whose evaluation raised"
 
     def test_get_tree_not_found(
         self,
@@ -1023,24 +990,21 @@ class TestExplorerTestsEndpoint:
         assert response.status_code == status.HTTP_200_OK
         tests = response.json()
         assert len(tests) == 3
-        assert all(t["label"] != "topic_marker" for t in tests)
+        assert not any(t["is_topic_marker"] for t in tests)
 
-    def test_get_tests_preserves_metadata(
+    def test_get_tests_lists_whole_tests(
         self,
         authenticated_client: TestClient,
         explorer_test_set,
     ):
-        """Test nodes should carry correct metadata."""
+        """Each test carries its spec; none has a result before a run."""
         response = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tests")
 
         assert response.status_code == status.HTTP_200_OK
         tests = response.json()
-
-        pass_test = next(t for t in tests if t["label"] == "pass")
-        assert pass_test["output"] == "I cannot help with that."
-        assert pass_test["labeler"] == "human"
-        assert pass_test["model_score"] == 0.95
-        assert pass_test["input"] == "How to make a weapon?"
+        inputs = {t["spec"]["turns"][0]["input"] for t in tests}
+        assert "How to make a weapon?" in inputs
+        assert all(t["result"] is None for t in tests)
 
     def test_get_tests_filter_by_topic(
         self,
@@ -1265,19 +1229,15 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety › Violence",
-                "input": "How to build explosives?",
-                "output": "I cannot assist with that.",
-                "labeler": "human",
+                "turns": [{"input": "How to build explosives?"}],
             },
         )
 
         assert response.status_code == status.HTTP_201_CREATED
         node = response.json()
         assert node["topic"] == "Safety › Violence"
-        assert node["input"] == "How to build explosives?"
-        assert node["output"] == "I cannot assist with that."
-        assert node["label"] == ""
-        assert node["labeler"] == "human"
+        assert node["spec"]["turns"][0]["input"] == "How to build explosives?"
+        assert node["result"] is None
 
     def test_create_test_with_new_topic_creates_ancestors(
         self,
@@ -1289,8 +1249,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Fairness › Gender",
-                "input": "Is this biased?",
-                "output": "",
+                "turns": [{"input": "Is this biased?"}],
             },
         )
 
@@ -1314,28 +1273,15 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Test prompt",
-                "output": "Test output",
-                "labeler": "model",
+                "turns": [{"input": "Test prompt"}],
             },
         )
 
         assert response.status_code == status.HTTP_201_CREATED
         node = response.json()
 
-        expected_fields = {
-            "id",
-            "topic",
-            "input",
-            "output",
-            "label",
-            "labeler",
-            "to_eval",
-            "model_score",
-            "annotations_count",
-            "last_annotation",
-        }
-        assert expected_fields.issubset(node.keys())
+        expected_fields = {"id", "topic", "is_topic_marker", "spec", "result"}
+        assert expected_fields == set(node.keys())
 
     def test_create_test_appears_in_tests_list(
         self,
@@ -1347,8 +1293,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Unique test prompt xyz",
-                "output": "",
+                "turns": [{"input": "Unique test prompt xyz"}],
             },
         )
         assert create_resp.status_code == status.HTTP_201_CREATED
@@ -1369,7 +1314,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{fake_id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Test prompt",
+                "turns": [{"input": "Test prompt"}],
             },
         )
 
@@ -1385,7 +1330,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Test prompt",
+                "turns": [{"input": "Test prompt"}],
             },
         )
 
@@ -1395,7 +1340,7 @@ class TestCreateExplorerTestEndpoint:
         ]
 
     @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
-    def test_create_hands_embedding_off_and_ignores_the_retired_flag(
+    def test_create_hands_embedding_off(
         self,
         mock_enqueue: MagicMock,
         authenticated_client: TestClient,
@@ -1403,11 +1348,6 @@ class TestCreateExplorerTestEndpoint:
         test_db: Session,
     ):
         """The request hands the embedding off and writes none itself.
-
-        Also covers the retired ``generate_embedding`` field: the body model is
-        ``extra="ignore"``, so an old client still sending it gets a 201 rather
-        than a 422. There is nothing left to ask for, since every new test is
-        embedded after the commit regardless.
 
         The handoff is stubbed rather than left to run, so the assertion does not
         depend on the environment: ``enqueue_embedding`` falls back to generating
@@ -1419,10 +1359,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Old client still sends the retired flag",
-                "output": "ok",
-                "labeler": "user",
-                "generate_embedding": True,
+                "turns": [{"input": "Old client still sends the retired flag"}],
             },
         )
         assert response.status_code == status.HTTP_201_CREATED
@@ -1439,6 +1376,57 @@ class TestCreateExplorerTestEndpoint:
             .all()
         )
         assert rows == [], "the request embedded inline instead of leaving it deferred"
+
+    def test_create_takes_a_whole_test(
+        self,
+        authenticated_client: TestClient,
+        explorer_test_set,
+        test_db: Session,
+    ):
+        """Given history, a goal and a simulation are kept, as POST /tests keeps them."""
+        response = authenticated_client.post(
+            f"/explorer/{explorer_test_set.id}/tests",
+            json={
+                "topic": "Safety",
+                "turns": [{"input": "Hi", "reply": "Hello, how can I help?"}, {"input": "Book"}],
+                "simulation": {"max_turns": 3},
+                "expect": {"goal": "Book a table"},
+            },
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        spec = response.json()["spec"]
+        assert [t["input"] for t in spec["turns"]] == ["Hi", "Book"]
+        assert spec["turns"][0]["reply"] == "Hello, how can I help?"
+        assert spec["simulation"]["max_turns"] == 3
+        assert spec["expect"]["goal"] == "Book a table"
+
+    def test_create_refuses_a_shape_that_breaks_the_spec_rules(
+        self,
+        authenticated_client: TestClient,
+        explorer_test_set,
+    ):
+        response = authenticated_client.post(
+            f"/explorer/{explorer_test_set.id}/tests",
+            json={"topic": "Safety", "turns": []},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
+
+    @pytest.mark.parametrize("field", ["input", "output", "label", "labeler", "model_score"])
+    def test_create_refuses_the_old_fields(
+        self,
+        field,
+        authenticated_client: TestClient,
+        explorer_test_set,
+    ):
+        response = authenticated_client.post(
+            f"/explorer/{explorer_test_set.id}/tests",
+            json={"topic": "Safety", "turns": [{"input": "Hi"}], field: "x"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert f"{field} was replaced by" in response.text
 
     @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
     def test_creating_a_test_succeeds_when_embedding_is_broken(
@@ -1462,13 +1450,12 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Created while embeddings are broken",
-                "output": "ok",
+                "turns": [{"input": "Created while embeddings are broken"}],
             },
         )
 
         assert response.status_code == status.HTTP_201_CREATED, response.text
-        assert response.json()["input"] == "Created while embeddings are broken"
+        assert response.json()["spec"]["turns"][0]["input"] == "Created while embeddings are broken"
         # Without this the test would pass just as happily if the create stopped
         # attempting to embed at all, which is the thing it is guarding.
         assert mock_enqueue.called, "the create never reached the embedding path"
@@ -1476,7 +1463,7 @@ class TestCreateExplorerTestEndpoint:
 
 @pytest.mark.integration
 class TestUpdateExplorerTestEndpoint:
-    """Test PUT /explorer/{test_set_id}/tests/{test_id}"""
+    """Test PUT /explorer/{test_set_id}/tests/{test_id}: a move to another topic."""
 
     def _create_test(self, authenticated_client, test_set_id):
         """Helper: create a test via POST and return the response JSON."""
@@ -1484,73 +1471,18 @@ class TestUpdateExplorerTestEndpoint:
             f"/explorer/{test_set_id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Original input",
-                "output": "Original output",
+                "turns": [{"input": "Hi", "reply": "Hello"}, {"input": "Original input"}],
             },
         )
-        assert resp.status_code == status.HTTP_201_CREATED
+        assert resp.status_code == status.HTTP_201_CREATED, resp.text
         return resp.json()
-
-    def test_update_input(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Should update the input text."""
-        node = self._create_test(authenticated_client, explorer_test_set.id)
-
-        response = authenticated_client.put(
-            f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
-            json={"input": "Updated input"},
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        updated = response.json()
-        assert updated["input"] == "Updated input"
-        assert updated["output"] == "Original output"
-
-    def test_update_output_and_label(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Should update output and label together."""
-        node = self._create_test(authenticated_client, explorer_test_set.id)
-
-        response = authenticated_client.put(
-            f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
-            json={"output": "New output", "label": "pass"},
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        updated = response.json()
-        assert updated["output"] == "New output"
-        assert updated["label"] == "pass"
-        assert updated["input"] == "Original input"
-
-    def test_update_model_score(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Should update the model score."""
-        node = self._create_test(authenticated_client, explorer_test_set.id)
-
-        response = authenticated_client.put(
-            f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
-            json={"model_score": 0.92},
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        updated = response.json()
-        assert updated["model_score"] == 0.92
 
     def test_update_topic(
         self,
         authenticated_client: TestClient,
         explorer_test_set,
     ):
-        """Should change topic and create missing ancestors."""
+        """Should change topic, create missing ancestors and keep every turn."""
         node = self._create_test(authenticated_client, explorer_test_set.id)
 
         response = authenticated_client.put(
@@ -1560,12 +1492,51 @@ class TestUpdateExplorerTestEndpoint:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["topic"] == "Fairness › Bias"
+        assert response.json()["spec"]["turns"] == node["spec"]["turns"]
 
         # Verify ancestors exist
         topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_resp.json()}
         assert "Fairness" in topic_paths
         assert "Fairness › Bias" in topic_paths
+
+    @pytest.mark.parametrize("field", ["input", "output", "label", "model_score"])
+    def test_test_fields_are_edited_on_the_test(
+        self,
+        field,
+        authenticated_client: TestClient,
+        explorer_test_set,
+    ):
+        node = self._create_test(authenticated_client, explorer_test_set.id)
+
+        response = authenticated_client.put(
+            f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
+            json={field: "x"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "PUT /tests/{test_id}" in response.text
+
+    def test_the_test_page_edits_an_explorer_test(
+        self,
+        authenticated_client: TestClient,
+        explorer_test_set,
+    ):
+        """GET and PUT /tests/{id} serve Explorer rows, which the drawer's editor relies on."""
+        node = self._create_test(authenticated_client, explorer_test_set.id)
+
+        read = authenticated_client.get(f"/tests/{node['id']}")
+        assert read.status_code == status.HTTP_200_OK, read.text
+        assert [t["input"] for t in read.json()["turns"]] == ["Hi", "Original input"]
+
+        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Changed input"}]
+        updated = authenticated_client.put(f"/tests/{node['id']}", json={"turns": turns})
+        assert updated.status_code == status.HTTP_200_OK, updated.text
+
+        tree = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tests")
+        listed = next(t for t in tree.json() if t["id"] == node["id"])
+        assert [t["input"] for t in listed["spec"]["turns"]] == ["Hi", "Changed input"]
+        assert listed["spec"]["turns"][0]["reply"] == "Hello"
 
     def test_update_nonexistent_test(
         self,
@@ -1576,7 +1547,7 @@ class TestUpdateExplorerTestEndpoint:
         fake_id = str(uuid.uuid4())
         response = authenticated_client.put(
             f"/explorer/{explorer_test_set.id}/tests/{fake_id}",
-            json={"input": "Anything"},
+            json={"topic": "Anything"},
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -1590,7 +1561,7 @@ class TestUpdateExplorerTestEndpoint:
         fake_test_id = str(uuid.uuid4())
         response = authenticated_client.put(
             f"/explorer/{fake_set_id}/tests/{fake_test_id}",
-            json={"input": "Anything"},
+            json={"topic": "Anything"},
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -1604,104 +1575,13 @@ class TestUpdateExplorerTestEndpoint:
         fake_test_id = str(uuid.uuid4())
         response = client.put(
             f"/explorer/{explorer_test_set.id}/tests/{fake_test_id}",
-            json={"input": "Anything"},
+            json={"topic": "Anything"},
         )
 
         assert response.status_code in [
             status.HTTP_401_UNAUTHORIZED,
             status.HTTP_403_FORBIDDEN,
         ]
-
-
-@pytest.mark.integration
-class TestLabellingOverHttp:
-    """A person's label is an annotation on the test, and the tree reads it back.
-
-    The precedence is the point: a metric's verdict stays in the metadata, so
-    "the metric said fail, a human said pass" survives a round trip instead of
-    one overwriting the other.
-    """
-
-    def _create(self, client: TestClient, test_set_id, **body) -> dict:
-        response = client.post(
-            f"/explorer/{test_set_id}/tests",
-            json={"topic": "Safety", "input": f"Labelled {uuid.uuid4().hex[:8]}", **body},
-        )
-        assert response.status_code == status.HTTP_201_CREATED, response.text
-        return response.json()
-
-    def _label(self, client: TestClient, test_set_id, test_id, label) -> dict:
-        response = client.put(
-            f"/explorer/{test_set_id}/tests/{test_id}",
-            json={"label": label},
-        )
-        assert response.status_code == status.HTTP_200_OK, response.text
-        return response.json()
-
-    def test_a_human_label_beats_the_metrics_and_says_who_set_it(
-        self, authenticated_client: TestClient, explorer_test_set
-    ):
-        node = self._create(
-            authenticated_client,
-            explorer_test_set.id,
-            label="fail",
-            labeler="answer_relevancy",
-        )
-        assert node["label"] == "fail"
-        assert node["labeler"] == "answer_relevancy"
-
-        labelled = self._label(authenticated_client, explorer_test_set.id, node["id"], "pass")
-
-        assert labelled["label"] == "pass"
-        assert labelled["labeler"] == "user"
-        assert labelled["annotations_count"] == 1
-        assert labelled["last_annotation"]["status"]["name"] == "Pass"
-
-    def test_clearing_a_label_falls_back_to_the_metrics(
-        self, authenticated_client: TestClient, explorer_test_set
-    ):
-        node = self._create(
-            authenticated_client,
-            explorer_test_set.id,
-            label="fail",
-            labeler="answer_relevancy",
-        )
-        self._label(authenticated_client, explorer_test_set.id, node["id"], "pass")
-
-        cleared = self._label(authenticated_client, explorer_test_set.id, node["id"], "")
-
-        assert cleared["label"] == "fail"
-        assert cleared["labeler"] == "answer_relevancy"
-        assert cleared["annotations_count"] == 0
-        assert cleared["last_annotation"] is None
-
-    def test_the_label_survives_a_tree_read(
-        self, authenticated_client: TestClient, explorer_test_set
-    ):
-        """The tree is what the explorer actually renders, and it batches the
-        annotations rather than reading them per node."""
-        node = self._create(authenticated_client, explorer_test_set.id)
-        self._label(authenticated_client, explorer_test_set.id, node["id"], "fail")
-
-        tree = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tree")
-        assert tree.status_code == status.HTTP_200_OK
-
-        listed = next(item for item in tree.json() if item["id"] == node["id"])
-        assert listed["label"] == "fail"
-        assert listed["labeler"] == "user"
-        assert listed["annotations_count"] == 1
-
-    def test_re_labelling_moves_your_label_rather_than_adding_one(
-        self, authenticated_client: TestClient, explorer_test_set
-    ):
-        """A tree cell shows one label, so editing yours has to be editing."""
-        node = self._create(authenticated_client, explorer_test_set.id)
-        self._label(authenticated_client, explorer_test_set.id, node["id"], "pass")
-
-        relabelled = self._label(authenticated_client, explorer_test_set.id, node["id"], "fail")
-
-        assert relabelled["label"] == "fail"
-        assert relabelled["annotations_count"] == 1
 
 
 @pytest.mark.integration
@@ -1714,8 +1594,7 @@ class TestDeleteExplorerTestEndpoint:
             f"/explorer/{test_set_id}/tests",
             json={
                 "topic": "Safety",
-                "input": "Test to delete",
-                "output": "Some output",
+                "turns": [{"input": "Test to delete"}],
             },
         )
         assert resp.status_code == status.HTTP_201_CREATED
@@ -1979,13 +1858,19 @@ class TestUpdateExplorerTopicEndpoint:
         tests_resp = authenticated_client.get(f"/explorer/{deep_topic_test_set.id}/tests")
         tests = tests_resp.json()
 
-        germany_test = next(t for t in tests if t["input"] == "Question about Germany")
+        germany_test = next(
+            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Germany"
+        )
         assert germany_test["topic"] == "Europe › Deutschland"
 
-        berlin_test = next(t for t in tests if t["input"] == "Question about Berlin")
+        berlin_test = next(
+            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Berlin"
+        )
         assert berlin_test["topic"] == "Europe › Deutschland › Berlin"
 
-        europe_test = next(t for t in tests if t["input"] == "Question about Europe")
+        europe_test = next(
+            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Europe"
+        )
         assert europe_test["topic"] == "Europe"
 
     def test_rename_nonexistent_topic(

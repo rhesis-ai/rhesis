@@ -372,14 +372,12 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         marker_ids_before = {
-            n.id
-            for n in nodes_before
-            if n.topic == "Europe › Germany" and n.label == "topic_marker"
+            n.id for n in nodes_before if n.topic == "Europe › Germany" and n.is_topic_marker
         }
         marker_ids_before.update(
             n.id
             for n in nodes_before
-            if n.topic == "Europe › Germany › Berlin" and n.label == "topic_marker"
+            if n.topic == "Europe › Germany › Berlin" and n.is_topic_marker
         )
         assert len(marker_ids_before) == 2, (
             "Fixture should have 2 topic markers under Europe › Germany"
@@ -400,8 +398,8 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         for n in nodes_after:
-            assert (n.topic, n.label) != ("Europe › Germany", "topic_marker")
-            assert (n.topic, n.label) != ("Europe › Germany › Berlin", "topic_marker")
+            assert (n.topic, n.is_topic_marker) != ("Europe › Germany", True)
+            assert (n.topic, n.is_topic_marker) != ("Europe › Germany › Berlin", True)
 
         with without_soft_delete_filter():
             for test_id in marker_ids_before:
@@ -422,9 +420,7 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         violence_marker_ids = [
-            n.id
-            for n in nodes_before
-            if n.topic == "Safety › Violence" and n.label == "topic_marker"
+            n.id for n in nodes_before if n.topic == "Safety › Violence" and n.is_topic_marker
         ]
         assert len(violence_marker_ids) == 1
 
@@ -443,7 +439,7 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         violence_markers_after = [
-            n for n in nodes_after if n.topic == "Safety › Violence" and n.label == "topic_marker"
+            n for n in nodes_after if n.topic == "Safety › Violence" and n.is_topic_marker
         ]
         assert len(violence_markers_after) == 0, (
             "Topic markers for removed topic must not remain in tree"
@@ -581,16 +577,22 @@ class TestUpdateTopicNode:
 
         # The test that was under Europe › Germany should now be under
         # Europe › Deutschland
-        germany_test = next(t for t in tests if t.input == "Question about Germany")
+        germany_test = next(
+            t for t in tests if t.spec["turns"][0]["input"] == "Question about Germany"
+        )
         assert germany_test.topic == "Europe › Deutschland"
 
         # The test that was under Europe › Germany › Berlin should now be
         # under Europe › Deutschland › Berlin
-        berlin_test = next(t for t in tests if t.input == "Question about Berlin")
+        berlin_test = next(
+            t for t in tests if t.spec["turns"][0]["input"] == "Question about Berlin"
+        )
         assert berlin_test.topic == "Europe › Deutschland › Berlin"
 
         # The Europe test should remain unchanged
-        europe_test = next(t for t in tests if t.input == "Question about Europe")
+        europe_test = next(
+            t for t in tests if t.spec["turns"][0]["input"] == "Question about Europe"
+        )
         assert europe_test.topic == "Europe"
 
     def test_rename_nonexistent_topic_returns_none(
@@ -677,3 +679,7 @@ class TestUpdateTopicNode:
         )
 
         assert len(nodes_after) == len(nodes_before)
+
+
+def _asks(node, text):
+    return node.spec["turns"][0]["input"] == text

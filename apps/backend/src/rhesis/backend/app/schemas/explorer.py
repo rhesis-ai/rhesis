@@ -2,14 +2,16 @@
 
 import uuid
 from functools import cached_property
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field
 
 from rhesis.backend.app.models.topic import TOPIC_SEPARATOR, topic_levels
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.base import BulkIds
-from rhesis.backend.app.schemas.explorer_metadata import ExplorerLabel, ExplorerMetricEvalDetail
+from rhesis.backend.app.schemas.explorer_metadata import ExplorerMetricEvalDetail
+from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
+from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
 
 # ---------------------------------------------------------------------------
@@ -17,26 +19,30 @@ from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
 # ---------------------------------------------------------------------------
 
 
+class ExplorerResult(BaseModel):
+    """A test's latest result, from whichever run or re-score judged it last."""
+
+    id: UUID4
+    test_run_id: Optional[UUID4] = None
+    # The result's status (Pass, Fail, Error), a person's override included.
+    status: str = ""
+    reply: Optional[str] = None
+    sent_turns: int = 0
+    error: Optional[str] = None
+    # Keyed by metric name, as a test result's ``test_metrics.metrics``.
+    metrics: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    annotated: bool = False
+
+
 class TestTreeNode(BaseModel):
     """A single node in an Explorer test tree — either a test or a topic marker."""
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     topic: str = ""
-    input: str = ""
-    output: str = ""
-    # The effective label: a person's annotation where there is one, otherwise the
-    # metric's own verdict from the metadata. "error" is written by the evaluation
-    # path when a metric raises. ``labeler`` says which of the two this is.
-    label: ExplorerLabel = ""
-    labeler: str = ""
-    to_eval: bool = True
-    model_score: float = 0.0
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-    # How many people have labelled this test, and the newest of those labels.
-    # Both absent for a node nobody has annotated, so the tree can show the
-    # indicator without a second request.
-    annotations_count: int = 0
-    last_annotation: Optional[Dict[str, Any]] = None
+    is_topic_marker: bool = False
+    # The test's shape (``rhesis.sdk.spec.TestSpec``); None for a topic marker.
+    spec: Optional[Dict[str, Any]] = None
+    result: Optional[ExplorerResult] = None
 
 
 class TopicNode(BaseModel):
@@ -91,24 +97,37 @@ class TopicNode(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class CreateExplorerTestBody(BaseModel):
-    """JSON body for POST /explorer/{{id}}/tests.
+#: Fields an Explorer test had before it was a whole test, and what replaced them.
+_REPLACED_EXPLORER_FIELDS = {
+    "input": 'turns: send the test as {"turns": [{"input": ...}]}',
+    "output": "test runs: run the test to get its reply",
+    "label": "result annotations: override a result's verdict in its run",
+    "labeler": "result annotations",
+    "model_score": "test runs: a run judges the test with its metrics",
+}
 
-    Single model avoids FastAPI multi-``Body()`` parsing edge cases with the
-    client JSON (fields being dropped or misread).
-    """
 
-    model_config = ConfigDict(extra="ignore")
+class CreateExplorerTestBody(RefusesReplaced, TestShape):
+    """JSON body for POST /explorer/{{id}}/tests: a topic and the test's shape."""
+
+    model_config = ConfigDict(extra="forbid")
+    replaced_fields: ClassVar[Mapping[str, str]] = _REPLACED_EXPLORER_FIELDS
 
     topic: Optional[str] = None
-    input: str = Field(..., description="Test input / prompt text")
-    output: str = Field(default="", description="Expected or actual output")
-    labeler: str = Field(default="user", description="Who labelled this test")
-    label: Optional[str] = Field(
-        default=None,
-        description="Label: 'pass', 'fail', or empty",
-    )
-    model_score: float = Field(default=0.0, description="Model score")
+
+
+class UpdateExplorerTestBody(RefusesReplaced):
+    """JSON body for PUT /explorer/{{id}}/tests/{{test_id}}: a move to another topic.
+
+    The test itself is edited with PUT /tests/{test_id}.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    replaced_fields: ClassVar[Mapping[str, str]] = {
+        field: "PUT /tests/{test_id}: edit the test there" for field in _REPLACED_EXPLORER_FIELDS
+    }
+
+    topic: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
