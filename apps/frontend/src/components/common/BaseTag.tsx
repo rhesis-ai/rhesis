@@ -34,6 +34,7 @@ import { editableTagChipSx } from '@/components/common/editableTagChipSx';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { DeleteModal } from '@/components/common/DeleteModal';
+import { isImeComposing } from '@/utils/keyboard';
 
 // Type definitions
 export interface TaggableEntity {
@@ -282,7 +283,14 @@ export default function BaseTag({
     setInputValue('');
   };
 
-  const handleInputKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleInputKeyDown = (
+    event: KeyboardEvent<HTMLDivElement> & { defaultMuiPrevented?: boolean }
+  ) => {
+    if (isImeComposing(event)) {
+      event.defaultMuiPrevented = true;
+      return;
+    }
+
     const isDelimiter = delimiters.includes(event.key);
 
     if (isDelimiter && inputValue) {

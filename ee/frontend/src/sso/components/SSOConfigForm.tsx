@@ -36,6 +36,7 @@ import {
 import { useNotifications } from '@/components/common/NotificationContext';
 import { useOrgSettings } from '@/contexts/OrgSettingsContext';
 import { getBaseUrl } from '@/utils/url-resolver';
+import { isImeComposing } from '@/utils/keyboard';
 import { DetailTabNav } from '@/components/common/DetailTabNav';
 import { SSOClient } from '../api/sso-client';
 import type {
@@ -283,7 +284,7 @@ export default function SSOConfigForm() {
   };
 
   const handleDomainKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeComposing(e)) {
       e.preventDefault();
       handleAddDomain();
     }

@@ -29,6 +29,7 @@ import {
 import JsonMonacoField from '@/app/(protected)/endpoints/[identifier]/components/JsonMonacoField';
 import { jsonFieldSx } from '@/app/(protected)/endpoints/components/endpoint-styles';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { isImeComposing } from '@/utils/keyboard';
 import { useOrgSettings } from '@/contexts/OrgSettingsContext';
 import { fetchRoles } from '../../rbac/api/role-cache';
 import { SSOClient } from '../api/sso-client';
@@ -196,7 +197,7 @@ function ClaimField({
         value={custom}
         onChange={e => setCustom(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter' && custom.trim()) {
+          if (e.key === 'Enter' && !isImeComposing(e) && custom.trim()) {
             e.preventDefault();
             onChange(custom.trim());
             setCustom('');

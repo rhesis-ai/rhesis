@@ -25,6 +25,7 @@ import {
   Groups as GroupIcon,
   Search as SearchIcon,
 } from '@mui/icons-material';
+import { isImeComposing } from '@/utils/keyboard';
 import { getRoleChipSx } from '../../rbac/role-display';
 import type { RoleRead } from '../../rbac/types';
 import type { EveryoneElse, MappingRule } from '../types';
@@ -180,7 +181,7 @@ export function GroupPicker({
         value={q}
         onChange={e => setQ(e.target.value)}
         onKeyDown={e => {
-          if (e.key !== 'Enter') return;
+          if (e.key !== 'Enter' || isImeComposing(e)) return;
           // Never let Enter submit the SSO form behind the picker.
           e.preventDefault();
           if (typed && !taken.includes(typed)) pick(typed);

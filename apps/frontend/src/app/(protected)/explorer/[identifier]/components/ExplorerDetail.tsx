@@ -49,6 +49,7 @@ import {
 import BaseDataGrid from '@/components/common/BaseDataGrid';
 import { GridToolbar as AppGridToolbar } from '@/components/common/GridToolbar';
 import BaseDrawer from '@/components/common/BaseDrawer';
+import { isImeComposing } from '@/utils/keyboard';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
@@ -623,7 +624,7 @@ function AddTopicDialog({
             setError('');
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !submitting) {
+            if (e.key === 'Enter' && !submitting && !isImeComposing(e)) {
               handleSubmit();
             }
           }}
@@ -742,7 +743,7 @@ function RenameTopicDialog({
             setError('');
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !submitting) {
+            if (e.key === 'Enter' && !submitting && !isImeComposing(e)) {
               handleSubmit();
             }
           }}
@@ -1823,7 +1824,7 @@ function TestsList({
               value={newTestInput ?? ''}
               onChange={e => onNewTestInputChange?.(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !isImeComposing(e)) {
                   const value = (newTestInput ?? '').trim();
                   if (value) {
                     onNewTestSubmit(value);
@@ -3217,7 +3218,7 @@ export default function ExplorerDetail({
                   value={newTestInput}
                   onChange={e => setNewTestInput(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Enter' && !isImeComposing(e)) {
                       const value = newTestInput.trim();
                       if (value) void handleInlineAddTest(value);
                     }
@@ -3283,7 +3284,7 @@ export default function ExplorerDetail({
                 value={newTestInput}
                 onChange={e => setNewTestInput(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     const value = newTestInput.trim();
                     if (value) void handleInlineAddTest(value);
                   }
