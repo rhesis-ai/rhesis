@@ -67,7 +67,43 @@ import {
 
 const filter = createFilterOptions<string>();
 
-const MORE_TURNS = 'More turns in the editor';
+const WRITER_COPY = {
+  MORE_TURNS: 'More turns in the editor',
+  TOPIC: 'Topic *',
+  REQUIREMENT: 'Requirement *',
+  LABEL_PLACEHOLDER: 'Select or type new...',
+  LOAD_FAILED: 'Failed to load test dimensions',
+  NO_ROWS: 'Please add at least one test case',
+  ROW_PROBLEMS: (index: number, problems: string) =>
+    `Row ${index + 1}: ${problems}`,
+  NOTHING_TO_SAVE: 'nothing to save',
+  SAVE_FAILED: 'Failed to save test cases',
+  SAVE_ONE_FAILED: 'Failed to save the test',
+  FILES_FAILED: 'Saved the test, but its files failed to upload',
+  CREATED: (created: number, withSet: boolean) =>
+    `Created ${plural(created, 'test')}${withSet ? ' and a test set' : ''}`,
+  FAILED: (failed: string[]) => `. Failed: ${failed.join(', ')}`,
+  EXPORT: 'Export test cases',
+  ADD_ROW: 'Add test case',
+  SAVE: 'Save',
+  SAVING: 'Saving...',
+  FILES: 'Files',
+  ACTIONS: 'Actions',
+  ATTACH: 'Attach files',
+  ROW: (label: string, index: number) => `${label}, row ${index + 1}`,
+  DELETE_ROW: 'Delete test case',
+  SAVE_TITLE: 'Save Test Cases',
+  SET_NAME: 'Test Set Name (Optional)',
+  SET_NAME_PLACEHOLDER: 'Leave empty to save tests without a set',
+  SET_NAME_HELP: 'If provided, tests will be grouped into a reusable test set',
+  EDITOR_TITLE: (index: number) => `Open row ${index + 1} in the editor?`,
+  EDITOR_TEXT: (index: number, others: number) =>
+    `This saves row ${index + 1} as a test and opens its page. ${plural(others, 'other row')} won't be saved.`,
+  CANCEL: 'Cancel',
+  SAVE_AND_OPEN: 'Save row and open',
+  ATTACH_TITLE: (index: number) => `Attach files to row ${index + 1}`,
+  DONE: 'Done',
+} as const;
 
 type RowText = Exclude<keyof ManualRow, 'id' | 'simulate' | 'maxTurns'>;
 
@@ -90,8 +126,8 @@ const TEXT_COLUMNS: { field: RowText; label: string }[] = [
 ];
 
 const LABEL_COLUMNS: { field: RowText; label: string }[] = [
-  { field: 'topic', label: 'Topic *' },
-  { field: 'requirement', label: 'Requirement *' },
+  { field: 'topic', label: WRITER_COPY.TOPIC },
+  { field: 'requirement', label: WRITER_COPY.REQUIREMENT },
 ];
 
 function LabelCell({
@@ -124,7 +160,7 @@ function LabelCell({
       renderInput={params => (
         <TextField
           {...params}
-          placeholder="Select or type new..."
+          placeholder={WRITER_COPY.LABEL_PLACEHOLDER}
           size="small"
           slotProps={{
             htmlInput: { ...params.inputProps, 'aria-label': label },
@@ -249,7 +285,7 @@ export default function ManualTestWriter({
         setTopics(tops);
       })
       .catch(() =>
-        notifications.show('Failed to load test dimensions', {
+        notifications.show(WRITER_COPY.LOAD_FAILED, {
           severity: 'error',
         })
       )
@@ -271,7 +307,7 @@ export default function ManualTestWriter({
 
   const handleSave = () => {
     if (!filledRows.length) {
-      notifications.show('Please add at least one test case', {
+      notifications.show(WRITER_COPY.NO_ROWS, {
         severity: 'error',
       });
       return;
@@ -281,7 +317,10 @@ export default function ManualTestWriter({
       .find(({ problems }) => problems.length);
     if (firstProblem) {
       notifications.show(
-        `Row ${firstProblem.i + 1}: ${firstProblem.problems.join('; ')}`,
+        WRITER_COPY.ROW_PROBLEMS(
+          firstProblem.i,
+          firstProblem.problems.join('; ')
+        ),
         { severity: 'error' }
       );
       return;
@@ -361,15 +400,15 @@ export default function ManualTestWriter({
         });
       }
       notifications.show(
-        `Created ${plural(created, 'test')}${name ? ' and a test set' : ''}` +
-          (failed.length ? `. Failed: ${failed.join(', ')}` : ''),
+        WRITER_COPY.CREATED(created, !!name) +
+          (failed.length ? WRITER_COPY.FAILED(failed) : ''),
         { severity: failed.length ? 'warning' : 'success' }
       );
       setShowSaveDrawer(false);
       router.push(testSetId ? `/test-sets/${testSetId}` : '/tests');
     } catch (error) {
       notifications.show(
-        error instanceof Error ? error.message : 'Failed to save test cases',
+        error instanceof Error ? error.message : WRITER_COPY.SAVE_FAILED,
         { severity: 'error' }
       );
     } finally {
@@ -389,7 +428,7 @@ export default function ManualTestWriter({
         try {
           await attachFiles(factory, row, testId);
         } catch {
-          notifications.show('Saved the test, but its files failed to upload', {
+          notifications.show(WRITER_COPY.FILES_FAILED, {
             severity: 'warning',
           });
         }
@@ -397,7 +436,7 @@ export default function ManualTestWriter({
       router.push(`/tests/${testId}`);
     } catch (error) {
       notifications.show(
-        error instanceof Error ? error.message : 'Failed to save the test',
+        error instanceof Error ? error.message : WRITER_COPY.SAVE_ONE_FAILED,
         { severity: 'error' }
       );
       setSaving(false);
@@ -408,7 +447,10 @@ export default function ManualTestWriter({
     const problems = rowProblems(row);
     if (rowIsEmpty(row) || problems.length) {
       notifications.show(
-        `Row ${index + 1}: ${problems.join('; ') || 'nothing to save'}`,
+        WRITER_COPY.ROW_PROBLEMS(
+          index,
+          problems.join('; ') || WRITER_COPY.NOTHING_TO_SAVE
+        ),
         { severity: 'error' }
       );
       return;
@@ -450,13 +492,13 @@ export default function ManualTestWriter({
           <FabGroup>
             <Fab
               icon={<DownloadIcon />}
-              tooltip="Export test cases"
+              tooltip={WRITER_COPY.EXPORT}
               onClick={handleExport}
               disabled={loading || !filledRows.length}
             />
             <Fab
               icon={<FabAddIcon />}
-              tooltip="Add test case"
+              tooltip={WRITER_COPY.ADD_ROW}
               onClick={() =>
                 setRows(prev => [...prev, emptyRow(String(Date.now()))])
               }
@@ -464,7 +506,7 @@ export default function ManualTestWriter({
             />
             <Fab
               icon={<SaveIcon />}
-              tooltip="Save"
+              tooltip={WRITER_COPY.SAVE}
               onClick={handleSave}
               disabled={loading}
             />
@@ -498,10 +540,10 @@ export default function ManualTestWriter({
                         {col.label}
                       </TableCell>
                     ))}
-                    <TableCell>Files</TableCell>
+                    <TableCell>{WRITER_COPY.FILES}</TableCell>
                     <TableCell>
                       <Box component="span" sx={visuallyHidden}>
-                        Actions
+                        {WRITER_COPY.ACTIONS}
                       </Box>
                     </TableCell>
                   </TableRow>
@@ -522,7 +564,7 @@ export default function ManualTestWriter({
                             }
                             slotProps={{
                               htmlInput: {
-                                'aria-label': `${col.label}, row ${index + 1}`,
+                                'aria-label': WRITER_COPY.ROW(col.label, index),
                               },
                             }}
                             disabled={loading}
@@ -542,7 +584,7 @@ export default function ManualTestWriter({
                           <LabelCell
                             value={row[col.field]}
                             options={labelOptions[col.field]}
-                            label={`${col.label}, row ${index + 1}`}
+                            label={WRITER_COPY.ROW(col.label, index)}
                             disabled={loading}
                             onChange={value =>
                               updateRow(row.id, { [col.field]: value })
@@ -551,10 +593,13 @@ export default function ManualTestWriter({
                         </TableCell>
                       ))}
                       <TableCell sx={{ textAlign: 'center' }}>
-                        <Tooltip title="Attach files">
+                        <Tooltip title={WRITER_COPY.ATTACH}>
                           <IconButton
                             size="small"
-                            aria-label={`Attach files, row ${index + 1}`}
+                            aria-label={WRITER_COPY.ROW(
+                              WRITER_COPY.ATTACH,
+                              index
+                            )}
                             onClick={() => setAttachRowId(row.id)}
                             disabled={loading}
                           >
@@ -569,10 +614,13 @@ export default function ManualTestWriter({
                         </Tooltip>
                       </TableCell>
                       <TableCell sx={{ px: 1, whiteSpace: 'nowrap' }}>
-                        <Tooltip title={MORE_TURNS}>
+                        <Tooltip title={WRITER_COPY.MORE_TURNS}>
                           <span>
                             <IconButton
-                              aria-label={`${MORE_TURNS}, row ${index + 1}`}
+                              aria-label={WRITER_COPY.ROW(
+                                WRITER_COPY.MORE_TURNS,
+                                index
+                              )}
                               onClick={() => handleOpenInEditor(row, index)}
                               disabled={loading || saving}
                               size="small"
@@ -582,7 +630,10 @@ export default function ManualTestWriter({
                           </span>
                         </Tooltip>
                         <IconButton
-                          aria-label={`Delete test case, row ${index + 1}`}
+                          aria-label={WRITER_COPY.ROW(
+                            WRITER_COPY.DELETE_ROW,
+                            index
+                          )}
                           onClick={() => deleteRow(row.id)}
                           disabled={rows.length === 1 || loading}
                           size="small"
@@ -602,19 +653,19 @@ export default function ManualTestWriter({
       <BaseDrawer
         open={showSaveDrawer}
         onClose={() => setShowSaveDrawer(false)}
-        title="Save Test Cases"
+        title={WRITER_COPY.SAVE_TITLE}
         onSave={handleConfirmSave}
-        saveButtonText={saving ? 'Saving...' : 'Save'}
+        saveButtonText={saving ? WRITER_COPY.SAVING : WRITER_COPY.SAVE}
         saveDisabled={saving}
         loading={saving}
       >
         <TextField
           fullWidth
-          label="Test Set Name (Optional)"
-          placeholder="Leave empty to save tests without a set"
+          label={WRITER_COPY.SET_NAME}
+          placeholder={WRITER_COPY.SET_NAME_PLACEHOLDER}
           value={testSetName}
           onChange={e => setTestSetName(e.target.value)}
-          helperText="If provided, tests will be grouped into a reusable test set"
+          helperText={WRITER_COPY.SET_NAME_HELP}
           disabled={saving}
           sx={drawerOutlinedFieldSx}
         />
@@ -629,16 +680,17 @@ export default function ManualTestWriter({
         aria-describedby="manual-editor-text"
       >
         <DialogTitle id="manual-editor-title">
-          Open row {editorIndex + 1} in the editor?
+          {WRITER_COPY.EDITOR_TITLE(editorIndex)}
         </DialogTitle>
         <DialogContent>
           <DialogContentText id="manual-editor-text">
-            This saves row {editorIndex + 1} as a test and opens its page.{' '}
-            {plural(otherFilled, 'other row')} won&apos;t be saved.
+            {WRITER_COPY.EDITOR_TEXT(editorIndex, otherFilled)}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditorRowId(null)}>Cancel</Button>
+          <Button onClick={() => setEditorRowId(null)}>
+            {WRITER_COPY.CANCEL}
+          </Button>
           <Button
             variant="contained"
             onClick={() => {
@@ -646,7 +698,7 @@ export default function ManualTestWriter({
               if (row) void saveAndOpen(row);
             }}
           >
-            Save row and open
+            {WRITER_COPY.SAVE_AND_OPEN}
           </Button>
         </DialogActions>
       </Dialog>
@@ -659,7 +711,7 @@ export default function ManualTestWriter({
         aria-labelledby="manual-attach-title"
       >
         <DialogTitle id="manual-attach-title">
-          Attach files to row {attachIndex + 1}
+          {WRITER_COPY.ATTACH_TITLE(attachIndex)}
         </DialogTitle>
         <DialogContent>
           {attachRowId && (
@@ -684,7 +736,7 @@ export default function ManualTestWriter({
         </DialogContent>
         <DialogActions>
           <Button variant="contained" onClick={() => setAttachRowId(null)}>
-            Done
+            {WRITER_COPY.DONE}
           </Button>
         </DialogActions>
       </Dialog>
