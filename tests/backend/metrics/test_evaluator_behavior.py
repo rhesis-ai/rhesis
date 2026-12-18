@@ -244,3 +244,33 @@ class TestEvaluatorBehavior:
         assert isinstance(results, dict)
         # Results should contain metric outcomes
         assert len(results) > 0
+
+
+class TestResultsNameTheirTarget:
+    """Every result names the target it judged, so its row isn't stored as a turn's."""
+
+    def _stamped(self, results, *configs):
+        from rhesis.backend.metrics.evaluator import _with_metric_ids
+
+        return _with_metric_ids(results, list(configs))
+
+    def test_a_conversation_metric_without_one_gets_its_own(self):
+        from rhesis.backend.metrics.metric_config import MetricConfig
+
+        config = MetricConfig(
+            name="Goal Achievement",
+            class_name="GoalAchievementJudge",
+            backend="rhesis",
+            target={"on": "conversation"},
+        )
+        results = self._stamped({"Goal Achievement": {"is_successful": False}}, config)
+        assert results["Goal Achievement"]["target"] == "conversation"
+
+    def test_a_target_the_result_names_stays(self):
+        from rhesis.backend.metrics.metric_config import MetricConfig
+
+        config = MetricConfig(
+            name="Each turn", class_name="NumericJudge", backend="rhesis", target={"on": "run"}
+        )
+        results = self._stamped({"Each turn": {"target": "turn"}}, config)
+        assert results["Each turn"]["target"] == "turn"
