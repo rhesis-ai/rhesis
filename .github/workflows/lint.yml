@@ -55,6 +55,8 @@ jobs:
               - 'kubernetes/**'
               - 'charts/rhesis/**'
               - 'scripts/check-k8s-secret-overlap.sh'
+              - 'scripts/check-deploy-timeouts.sh'
+              - '.github/scripts/argocd-sync.sh'
 
       - name: Resolve lint targets
         id: resolve
@@ -256,6 +258,12 @@ jobs:
       # become no-ops with no warning. See issue #2420.
       - name: Check ConfigMap/ExternalSecret key overlap
         run: scripts/check-k8s-secret-overlap.sh
+
+      # A sync waits on the backend-migrate Job as a PreSync hook, so a sync
+      # timeout shorter than that Job's cap fails a deploy the cluster is still
+      # running. See run 50284110404.
+      - name: Check the sync timeout outlasts the migrate Job
+        run: scripts/check-deploy-timeouts.sh
 
   lint:
     needs: [changes, python, migrations, frontend, styles, docs, skill, kubernetes]
