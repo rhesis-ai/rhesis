@@ -49,9 +49,33 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     return answer["result"]
 
 
+def _list_tools(api: Api) -> list[dict[str, Any]]:
+    """Fetch all tools across MCP `tools/list` pagination."""
+    tools: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
+    while True:
+        params: dict[str, Any] = {"cursor": cursor} if cursor is not None else {}
+        result = _call(api, "tools/list", params)
+        for tool in result.get("tools", []):
+            name = tool.get("name")
+            if name is not None and name in seen_names:
+                continue
+            if name is not None:
+                seen_names.add(name)
+            tools.append(tool)
+        next_cursor = result.get("nextCursor")
+        if not next_cursor or next_cursor in seen_cursors:
+            break
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+    return tools
+
+
 def _describe(api: Api, name: str) -> int:
     """The tool's description and input schema, so a shell-only agent knows what to pass."""
-    tools = {t["name"]: t for t in _call(api, "tools/list", {}).get("tools", [])}
+    tools = {t["name"]: t for t in _list_tools(api)}
     tool = tools.get(name)
     if tool is None:
         raise CliError(f"No tool named {name}.", "Run `rhesis tool` to list the tools.")
@@ -63,7 +87,7 @@ def _describe(api: Api, name: str) -> int:
 def cmd_tool(args: argparse.Namespace) -> int:
     api = Api()
     if args.name is None:
-        tools = _call(api, "tools/list", {}).get("tools", [])
+        tools = _list_tools(api)
         for tool in sorted(tools, key=lambda t: t["name"]):
             print(tool["name"])
         return 0
