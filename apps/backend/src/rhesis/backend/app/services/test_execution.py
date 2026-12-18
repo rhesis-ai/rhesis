@@ -18,6 +18,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud.endpoint import get_endpoint
+from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.metric_scope import MetricScopes
@@ -360,6 +361,9 @@ def _create_inplace_test(
             self.id = uuid4()
             self.organization_id = organization_id
             self.user_id = user_id
+            # Judging binds the session to the test's project; without one it would drop the
+            # caller's project scope and hide the endpoint.
+            self.project_id = scope_project_id(db) or None
             # Set requirement as the actual model object (with metrics relationship)
             self.requirement = requirement_obj
             self.topic = topic_name(request_data.get("topic"))
