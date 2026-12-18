@@ -186,8 +186,9 @@ def resolve_spec_fields(
 
 
 def first_exchange(turns: Any) -> Tuple[Optional[str], Optional[str]]:
-    """Stored turns' first input and the answer it expects."""
-    first = turns[0] if isinstance(turns, list) and turns else {}
+    """Stored turns' first sent input and the answer it expects. Given turns are skipped."""
+    sent = [t for t in turns if t.get("reply") is None] if isinstance(turns, list) else []
+    first = sent[0] if sent else {}
     return first.get("input"), (first.get("expect") or {}).get("response")
 
 
@@ -202,5 +203,4 @@ def result_exchange(result: Any) -> Tuple[Optional[str], Optional[str]]:
         return None, None
     if fields.get("simulation"):
         return (fields.get("expect") or {}).get("goal"), None
-    turns = [t for t in fields.get("turns") or [] if t.get("reply") is None]
-    return first_exchange(turns)
+    return first_exchange(fields.get("turns") or [])

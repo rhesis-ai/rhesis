@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from jinja2 import Template
 from pydantic import BaseModel
 from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
@@ -53,7 +53,6 @@ from rhesis.backend.app.schemas.metric_tuning_metadata import parse_metric_tunin
 from rhesis.backend.app.schemas.metric_types import check_score_fields
 from rhesis.backend.app.services.annotation_exchange import exchanges_for
 from rhesis.backend.app.services.annotation_override.common import (
-    annotation_passed,
     find_metric_key,
     normalize_metric_name,
 )
@@ -62,7 +61,7 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
-from rhesis.backend.app.services.test_spec import first_exchange, result_exchange
+from rhesis.backend.app.services.test_spec import result_exchange
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.sdk.metrics.targets import TargetKind
@@ -370,87 +369,6 @@ def run_rejections(
     return found[:RUN_REJECTION_LIMIT], len(found)
 
 
-def explorer_rejections(
-    db: Session, metric: models.Metric, organization_id: str
-) -> tuple[List[Rejection], int]:
-    """Rejections read off Explorer tests someone labelled by hand.
-
-    An Explorer label records an opinion without overriding anything, so unlike a
-    test result there is no override marker to read and the verdicts are compared
-    directly: the person's Pass/Fail against what this metric said about that
-    test in ``test_metadata.metrics``.
-
-    Attribution is per metric even though the label is on the test as a whole. If
-    the person failed a test that this metric passed, this metric was wrong about
-    it, whatever the others said.
-
-    Tuning judgements do not come through here: those are filed against the
-    metric by id with a ``metric`` target, while a label is an entity-level
-    ``test`` one.
-    """
-    labels = (
-        db.query(models.Annotation)
-        # The verdict is read off the status, so it is loaded with the row.
-        .options(joinedload(models.Annotation.status))
-        .filter(
-            models.Annotation.entity_type == EntityType.TEST.value,
-            models.Annotation.target_type == AnnotationTarget.TEST.value,
-            models.Annotation.resolved.is_(False),
-            models.Annotation.comments.isnot(None),
-        )
-        .order_by(models.Annotation.updated_at.desc())
-        .all()
-    )
-    if not labels:
-        return [], 0
-
-    tests = {
-        str(test.id): test
-        for test in db.query(models.Test)
-        .filter(models.Test.id.in_([label.entity_id for label in labels]))
-        .all()
-    }
-
-    metric_name = metric.name or ""
-    found: List[Rejection] = []
-    for label in labels:
-        test = tests.get(str(label.entity_id))
-        if test is None:
-            continue
-        metadata = test.test_metadata if isinstance(test.test_metadata, dict) else {}
-        metrics = metadata.get("metrics")
-        if not isinstance(metrics, dict):
-            continue
-        key = find_metric_key(metrics, metric_name)
-        if key is None:
-            continue
-        entry = metrics[key]
-        if not isinstance(entry, dict) or "is_successful" not in entry:
-            continue
-
-        automated_pass = bool(entry.get("is_successful"))
-        if annotation_passed(db, label) == automated_pass:
-            continue
-
-        comment = (label.comments or "").strip()
-        if not comment:
-            continue
-
-        ask, reference = first_exchange(test.turns)
-        found.append(
-            Rejection(
-                input=_clip(ask) or "",
-                output=_clip(metadata.get("output") if isinstance(metadata, dict) else None) or "",
-                reference_answer=_clip(reference),
-                verdict=_verdict_text(automated_pass),
-                reasoning=_clip(entry.get("reason")),
-                comment=_clip(comment),
-            )
-        )
-
-    return found[:RUN_REJECTION_LIMIT], len(found)
-
-
 def _verdict_text(original_value: Any) -> Optional[str]:
     """The metric's own verdict, as the prompt reads it."""
     if original_value is True:
@@ -619,13 +537,10 @@ def improve_from_annotations(
     rejections = standing_rejections(db, metric, organization_id)
     from_runs: List[Rejection] = []
     runs_found = 0
-    from_explorer: List[Rejection] = []
-    explorer_found = 0
     if include_run_annotations:
         from_runs, runs_found = run_rejections(db, metric, organization_id)
-        from_explorer, explorer_found = explorer_rejections(db, metric, organization_id)
 
-    if not rejections and not from_runs and not from_explorer:
+    if not rejections and not from_runs:
         raise NoStandingRejections(
             "This metric has no rejected cases to learn from. Reject a tuning case with a "
             "comment saying what the metric got wrong, or overrule it on a test result, "
@@ -639,8 +554,6 @@ def improve_from_annotations(
         rejections=[rejection.model_dump() for rejection in rejections],
         run_rejections=[rejection.model_dump() for rejection in from_runs],
         run_rejections_omitted=runs_found - len(from_runs),
-        explorer_rejections=[rejection.model_dump() for rejection in from_explorer],
-        explorer_rejections_omitted=explorer_found - len(from_explorer),
     )
 
     proposed = _refuse_to_blank(
@@ -668,24 +581,19 @@ def improve_from_annotations(
     MetricUpdate(**proposed)
 
     logger.info(
-        "Proposed an improvement for metric %s from %s tuning, %s run and %s explorer"
-        " rejection(s) (%s and %s found)",
+        "Proposed an improvement for metric %s from %s tuning and %s run rejection(s) (%s found)",
         metric.id,
         len(rejections),
         len(from_runs),
-        len(from_explorer),
         runs_found,
-        explorer_found,
     )
     return MetricTuningImprovement(
         # Re-validated, so the returned object is the schema rather than the dict
         # the preserved fields were patched into.
         improvement=ImprovedMetricFields.model_validate(proposed),
         changed=_changed_fields(existing, proposed),
-        rejections_used=len(rejections) + len(from_runs) + len(from_explorer),
+        rejections_used=len(rejections) + len(from_runs),
         tuning_rejections_used=len(rejections),
         run_rejections_used=len(from_runs),
         run_rejections_found=runs_found,
-        explorer_rejections_used=len(from_explorer),
-        explorer_rejections_found=explorer_found,
     )

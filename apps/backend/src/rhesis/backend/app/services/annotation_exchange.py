@@ -5,7 +5,7 @@ turn of it: the turn a turn annotation names, the first turn a metric's judge po
 or else turn 1. Any other test result reads its first sent turn and the stored output. A
 trace reads the conversation attributes on the annotated span, or on the first root span
 of its trace that carries them, falling back to the endpoint's result for the reply. A
-test reads its first sent turn and the explorer output kept in its metadata.
+test reads its first sent turn; it has no reply of its own.
 """
 
 import json
@@ -140,9 +140,7 @@ def _trace_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
 def _test_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
     exchanges = {}
     for test_id, test in get_tests_by_id(db, ids).items():
-        metadata = test.test_metadata if isinstance(test.test_metadata, dict) else {}
-        ask = first_exchange(test.turns)[0]
-        exchanges[test_id] = (_text(ask), _text(metadata.get("output")))
+        exchanges[test_id] = (_text(first_exchange(test.turns)[0]), None)
     return exchanges
 
 

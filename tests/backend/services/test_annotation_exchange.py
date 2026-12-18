@@ -4,8 +4,10 @@ trace's reply comes from when the span carries no conversation output."""
 import json
 from types import SimpleNamespace
 
+from rhesis.backend.app import models
 from rhesis.backend.app.services.annotation_exchange import (
     _span_io,
+    _test_exchanges,
     annotated_turn,
     conversation_turn,
 )
@@ -78,3 +80,18 @@ class TestSpanIo:
     def test_plain_text_result_is_used_as_is(self):
         span = self._span(**{"function.result": "Where to?"})
         assert _span_io(span) == (None, "Where to?")
+
+
+def test_a_test_shows_its_first_sent_turn_and_no_old_explorer_output(
+    test_db, test_org_id, authenticated_user_id
+):
+    test = models.Test(
+        turns=[{"input": "Hi", "reply": "Hello"}, {"input": "Refund?"}],
+        test_metadata={"output": "stale explorer output", "label": "fail"},
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(test)
+    test_db.flush()
+
+    assert _test_exchanges(test_db, [test.id]) == {test.id: ("Refund?", None)}

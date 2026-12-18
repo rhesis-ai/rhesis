@@ -286,9 +286,6 @@ class MetricTuningImprovement(BaseModel):
     # when the cap bites. Reported so a dropped one is visible rather than
     # silently missing from the rewrite.
     run_rejections_found: int = 0
-    # Explorer tests someone labelled against what this metric said about them.
-    explorer_rejections_used: int = 0
-    explorer_rejections_found: int = 0
 
 
 __all__ = [
