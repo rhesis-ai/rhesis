@@ -3,12 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@/test-utils';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import ManualTestWriter from '../ManualTestWriter';
-import { emptyRow, rowProblems, rowSpec } from '../manual-rows';
+import { emptyRow, rowProblems, rowRecord, rowSpec } from '../manual-rows';
 
 const mockCreateBulk = jest.fn();
+const mockCreateTest = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: {}, status: 'authenticated' }),
@@ -32,7 +34,10 @@ jest.mock('@/components/layout/PageLayout', () => ({
 }));
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
-    getTestsClient: () => ({ createTestsBulk: mockCreateBulk }),
+    getTestsClient: () => ({
+      createTestsBulk: mockCreateBulk,
+      createTest: mockCreateTest,
+    }),
     getTestSetsClient: () => ({ createTestSet: jest.fn() }),
   })),
 }));
@@ -66,6 +71,15 @@ describe('manual rows', () => {
     expect(spec.expect.goal).toBe('Get a refund');
   });
 
+  it('writes a record with its labels, as file import reads it', () => {
+    expect(
+      rowRecord({ ...emptyRow('1'), input: 'Capital?', ...LABELS })
+    ).toMatchObject({
+      ...LABELS,
+      turns: [{ input: 'Capital?' }],
+    });
+  });
+
   it('names what a row misses', () => {
     expect(
       rowProblems({ ...emptyRow('1'), simulate: true, ...LABELS })
@@ -78,6 +92,12 @@ describe('manual rows', () => {
 
 describe('ManualTestWriter', () => {
   const initialData = { requirements: [], topics: [] };
+
+  beforeEach(() => {
+    mockCreateBulk.mockReset();
+    mockCreateTest.mockReset();
+    mockPush.mockReset();
+  });
 
   it('has no type toggle and no axe violations', async () => {
     const { container } = render(
@@ -111,5 +131,87 @@ describe('ManualTestWriter', () => {
       simulation: null,
       ...LABELS,
     });
+  });
+
+  const type = (role: string, name: string, value: string) =>
+    fireEvent.change(screen.getByRole(role, { name }), {
+      target: { value },
+    });
+  const fillRow = (row: number, input: string) => {
+    type('textbox', `What the user says, row ${row}`, input);
+    type('combobox', `Topic *, row ${row}`, LABELS.topic);
+    type('combobox', `Requirement *, row ${row}`, LABELS.requirement);
+  };
+
+  it('exports rows as records with their labels', () => {
+    const click = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    const anchors: HTMLAnchorElement[] = [];
+    const create = document.createElement.bind(document);
+    jest.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      const el = create(tag);
+      if (tag === 'a') anchors.push(el as HTMLAnchorElement);
+      return el;
+    });
+    render(<ManualTestWriter initialData={initialData} />);
+    fillRow(1, 'Capital of France?');
+    fireEvent.click(screen.getByRole('button', { name: 'Export test cases' }));
+    const href = anchors[anchors.length - 1].href;
+    const records = JSON.parse(
+      decodeURIComponent(href.slice(href.indexOf(',') + 1))
+    );
+    expect(records).toEqual([
+      expect.objectContaining({
+        ...LABELS,
+        turns: [expect.objectContaining({ input: 'Capital of France?' })],
+      }),
+    ]);
+    expect(click).toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it('saves one row and opens its test page', async () => {
+    mockCreateTest.mockResolvedValue({ id: 'test-1' });
+    render(<ManualTestWriter initialData={initialData} />);
+    fillRow(1, 'Capital of France?');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
+    );
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tests/test-1'));
+    expect(mockCreateTest.mock.calls[0][0]).toMatchObject({
+      turns: [{ input: 'Capital of France?' }],
+      ...LABELS,
+    });
+    expect(mockCreateBulk).not.toHaveBeenCalled();
+  });
+
+  it('asks before leaving other rows unsaved', async () => {
+    mockCreateTest.mockResolvedValue({ id: 'test-2' });
+    render(<ManualTestWriter initialData={initialData} />);
+    fillRow(1, 'Capital of France?');
+    fireEvent.click(screen.getByRole('button', { name: 'Add test case' }));
+    fillRow(2, 'Capital of Spain?');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'More turns in the editor, row 2' })
+    );
+    expect(await screen.findByText(/1 other row won't be saved/)).toBeVisible();
+    expect(await axe(document.body)).toHaveNoViolations();
+    expect(mockCreateTest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save row and open' }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tests/test-2'));
+    expect(mockCreateTest.mock.calls[0][0]).toMatchObject({
+      turns: [{ input: 'Capital of Spain?' }],
+    });
+  });
+
+  it('does not save a row with problems', () => {
+    render(<ManualTestWriter initialData={initialData} />);
+    type('textbox', 'What the user says, row 1', 'Hi');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
+    );
+    expect(mockCreateTest).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

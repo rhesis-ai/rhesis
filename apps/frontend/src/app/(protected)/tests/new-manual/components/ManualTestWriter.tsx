@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   IconButton,
   Paper,
@@ -27,6 +28,7 @@ import {
   AttachFile as AttachFileIcon,
   Delete as DeleteIcon,
   Download as DownloadIcon,
+  EditNote as EditNoteIcon,
   Save as SaveIcon,
 } from '@mui/icons-material';
 import { visuallyHidden } from '@mui/utils';
@@ -52,7 +54,6 @@ import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Requirement } from '@/utils/api-client/interfaces/requirement';
 import { MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
-import type { TestBulkCreate } from '@/utils/api-client/interfaces/tests';
 import type { Topic } from '@/utils/api-client/interfaces/topic';
 import { saveTestSpec } from '@/utils/api-client/test-spec-api';
 import {
@@ -60,10 +61,13 @@ import {
   emptyRow,
   rowIsEmpty,
   rowProblems,
+  rowRecord,
   rowSpec,
 } from './manual-rows';
 
 const filter = createFilterOptions<string>();
+
+const MORE_TURNS = 'More turns in the editor';
 
 type RowText = Exclude<keyof ManualRow, 'id' | 'simulate' | 'maxTurns'>;
 
@@ -228,6 +232,7 @@ export default function ManualTestWriter({
   const [showSaveDrawer, setShowSaveDrawer] = useState(false);
   const [testSetName, setTestSetName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editorRowId, setEditorRowId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialData !== undefined || !isAuthenticated(status)) return;
@@ -284,12 +289,6 @@ export default function ManualTestWriter({
     setShowSaveDrawer(true);
   };
 
-  const payload = (row: ManualRow): TestBulkCreate => ({
-    ...rowSpec(row),
-    requirement: row.requirement.trim(),
-    topic: row.topic.trim(),
-  });
-
   /** Uploads a row's files and puts them on its first turn. */
   const attachFiles = async (
     factory: ApiClientFactory,
@@ -317,7 +316,7 @@ export default function ManualTestWriter({
     for (const row of filledRows) {
       let testId: string;
       try {
-        testId = (await factory.getTestsClient().createTest(payload(row))).id;
+        testId = (await factory.getTestsClient().createTest(rowRecord(row))).id;
       } catch {
         failedTests++;
         continue;
@@ -357,7 +356,7 @@ export default function ManualTestWriter({
         }
       } else {
         await factory.getTestsClient().createTestsBulk({
-          tests: filledRows.map(payload),
+          tests: filledRows.map(rowRecord),
           ...(testSetId ? { test_set_id: testSetId } : {}),
         });
       }
@@ -378,11 +377,54 @@ export default function ManualTestWriter({
     }
   };
 
+  /** Saves one row on its own and opens its test page, where turns are edited. */
+  const saveAndOpen = async (row: ManualRow) => {
+    setEditorRowId(null);
+    setSaving(true);
+    try {
+      const factory = new ApiClientFactory();
+      const testId = (await factory.getTestsClient().createTest(rowRecord(row)))
+        .id;
+      if (pendingFiles[row.id]?.length) {
+        try {
+          await attachFiles(factory, row, testId);
+        } catch {
+          notifications.show('Saved the test, but its files failed to upload', {
+            severity: 'warning',
+          });
+        }
+      }
+      router.push(`/tests/${testId}`);
+    } catch (error) {
+      notifications.show(
+        error instanceof Error ? error.message : 'Failed to save the test',
+        { severity: 'error' }
+      );
+      setSaving(false);
+    }
+  };
+
+  const handleOpenInEditor = (row: ManualRow, index: number) => {
+    const problems = rowProblems(row);
+    if (rowIsEmpty(row) || problems.length) {
+      notifications.show(
+        `Row ${index + 1}: ${problems.join('; ') || 'nothing to save'}`,
+        { severity: 'error' }
+      );
+      return;
+    }
+    if (filledRows.some(r => r.id !== row.id)) {
+      setEditorRowId(row.id);
+      return;
+    }
+    void saveAndOpen(row);
+  };
+
   const handleExport = () => {
     const link = document.createElement('a');
     link.href =
       'data:application/json;charset=utf-8,' +
-      encodeURIComponent(JSON.stringify(filledRows.map(rowSpec), null, 2));
+      encodeURIComponent(JSON.stringify(filledRows.map(rowRecord), null, 2));
     link.download = `test-cases-${Date.now()}.json`;
     link.click();
   };
@@ -392,6 +434,8 @@ export default function ManualTestWriter({
     requirement: requirements.map(r => r.name),
   };
   const attachIndex = rows.findIndex(r => r.id === attachRowId);
+  const editorIndex = rows.findIndex(r => r.id === editorRowId);
+  const otherFilled = filledRows.filter(r => r.id !== editorRowId).length;
 
   return (
     <>
@@ -524,7 +568,19 @@ export default function ManualTestWriter({
                           </IconButton>
                         </Tooltip>
                       </TableCell>
-                      <TableCell sx={{ px: 1 }}>
+                      <TableCell sx={{ px: 1, whiteSpace: 'nowrap' }}>
+                        <Tooltip title={MORE_TURNS}>
+                          <span>
+                            <IconButton
+                              aria-label={`${MORE_TURNS}, row ${index + 1}`}
+                              onClick={() => handleOpenInEditor(row, index)}
+                              disabled={loading || saving}
+                              size="small"
+                            >
+                              <EditNoteIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
                         <IconButton
                           aria-label={`Delete test case, row ${index + 1}`}
                           onClick={() => deleteRow(row.id)}
@@ -563,6 +619,37 @@ export default function ManualTestWriter({
           sx={drawerOutlinedFieldSx}
         />
       </BaseDrawer>
+
+      <Dialog
+        open={editorRowId !== null}
+        onClose={() => setEditorRowId(null)}
+        maxWidth="xs"
+        fullWidth
+        aria-labelledby="manual-editor-title"
+        aria-describedby="manual-editor-text"
+      >
+        <DialogTitle id="manual-editor-title">
+          Open row {editorIndex + 1} in the editor?
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText id="manual-editor-text">
+            This saves row {editorIndex + 1} as a test and opens its page.{' '}
+            {plural(otherFilled, 'other row')} won&apos;t be saved.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditorRowId(null)}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              const row = rows.find(r => r.id === editorRowId);
+              if (row) void saveAndOpen(row);
+            }}
+          >
+            Save row and open
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         open={attachRowId !== null}
