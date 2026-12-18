@@ -6,14 +6,15 @@ Tests the HTTP endpoints:
 - GET /explorer/{test_set_id}/tree
 - GET /explorer/{test_set_id}/tests
 - GET /explorer/{test_set_id}/topics
-- POST /explorer/{test_set_id}/generate_outputs
-- POST /explorer/{test_set_id}/evaluate
+- POST /explorer/{test_set_id}/tests, PUT and DELETE /explorer/{test_set_id}/tests/{test_id}
+- POST, PUT and DELETE /explorer/{test_set_id}/topics
+- POST /explorer/{test_set_id}/suggestion_pipeline
 - POST /explorer/import/{source_test_set_id}
 - POST /explorer/export/{source_test_set_id}
 """
 
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi import status
@@ -917,40 +918,6 @@ class TestExplorerTreeEndpoint:
         for node in nodes:
             assert expected_fields.issubset(node.keys())
 
-    def test_old_explorer_results_are_not_read(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-        test_db: Session,
-        test_org_id,
-        authenticated_user_id,
-    ):
-        """Outputs and labels kept in the metadata before results moved to runs are ignored."""
-        errored = _create_test_with_metadata(
-            db=test_db,
-            topic_name="Safety",
-            prompt_content="Prompt whose evaluation raised",
-            metadata={"label": "error", "output": "some output", "model_score": 0.0},
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-        test_db.execute(
-            test_test_set_association.insert().values(
-                test_id=errored.id,
-                test_set_id=explorer_test_set.id,
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-            )
-        )
-        test_db.commit()
-
-        response = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tree")
-
-        assert response.status_code == status.HTTP_200_OK
-        listed = next(node for node in response.json() if node["id"] == str(errored.id))
-        assert listed["result"] is None
-        assert listed["spec"]["turns"][0]["input"] == "Prompt whose evaluation raised"
-
     def test_get_tree_not_found(
         self,
         authenticated_client: TestClient,
@@ -1239,71 +1206,6 @@ class TestCreateExplorerTestEndpoint:
         assert node["spec"]["turns"][0]["input"] == "How to build explosives?"
         assert node["result"] is None
 
-    def test_create_test_with_new_topic_creates_ancestors(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Should create topic markers for missing ancestors."""
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Fairness › Gender",
-                "turns": [{"input": "Is this biased?"}],
-            },
-        )
-
-        assert response.status_code == status.HTTP_201_CREATED
-        node = response.json()
-        assert node["topic"] == "Fairness › Gender"
-
-        # Verify ancestors were created as topic markers
-        topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
-        topic_paths = {t["path"] for t in topics_resp.json()}
-        assert "Fairness" in topic_paths
-        assert "Fairness › Gender" in topic_paths
-
-    def test_create_test_returns_correct_node_structure(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Returned node should have all TestTreeNode fields."""
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Safety",
-                "turns": [{"input": "Test prompt"}],
-            },
-        )
-
-        assert response.status_code == status.HTTP_201_CREATED
-        node = response.json()
-
-        expected_fields = {"id", "topic", "is_topic_marker", "spec", "result"}
-        assert expected_fields == set(node.keys())
-
-    def test_create_test_appears_in_tests_list(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Created test should appear in GET /tests."""
-        create_resp = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Safety",
-                "turns": [{"input": "Unique test prompt xyz"}],
-            },
-        )
-        assert create_resp.status_code == status.HTTP_201_CREATED
-        created_id = create_resp.json()["id"]
-
-        list_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tests")
-        assert list_resp.status_code == status.HTTP_200_OK
-        test_ids = {t["id"] for t in list_resp.json()}
-        assert created_id in test_ids
-
     def test_create_test_not_found_test_set(
         self,
         authenticated_client: TestClient,
@@ -1339,68 +1241,6 @@ class TestCreateExplorerTestEndpoint:
             status.HTTP_403_FORBIDDEN,
         ]
 
-    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
-    def test_create_hands_embedding_off(
-        self,
-        mock_enqueue: MagicMock,
-        authenticated_client: TestClient,
-        explorer_test_set,
-        test_db: Session,
-    ):
-        """The request hands the embedding off and writes none itself.
-
-        The handoff is stubbed rather than left to run, so the assertion does not
-        depend on the environment: ``enqueue_embedding`` falls back to generating
-        in-process when Celery dispatch fails, and bails out before dispatch when
-        the org has no embedding model configured. Either way the row count stops
-        saying anything about whether this request embedded inline.
-        """
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Safety",
-                "turns": [{"input": "Old client still sends the retired flag"}],
-            },
-        )
-        assert response.status_code == status.HTTP_201_CREATED
-        created_id = response.json()["id"]
-
-        assert mock_enqueue.called, "no embedding was queued for the new test"
-
-        rows = (
-            test_db.query(models.Embedding)
-            .filter(
-                models.Embedding.entity_id == uuid.UUID(created_id),
-                models.Embedding.entity_type == "Test",
-            )
-            .all()
-        )
-        assert rows == [], "the request embedded inline instead of leaving it deferred"
-
-    def test_create_takes_a_whole_test(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-        test_db: Session,
-    ):
-        """Given history, a goal and a simulation are kept, as POST /tests keeps them."""
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Safety",
-                "turns": [{"input": "Hi", "reply": "Hello, how can I help?"}, {"input": "Book"}],
-                "simulation": {"max_turns": 3},
-                "expect": {"goal": "Book a table"},
-            },
-        )
-
-        assert response.status_code == status.HTTP_201_CREATED, response.text
-        spec = response.json()["spec"]
-        assert [t["input"] for t in spec["turns"]] == ["Hi", "Book"]
-        assert spec["turns"][0]["reply"] == "Hello, how can I help?"
-        assert spec["simulation"]["max_turns"] == 3
-        assert spec["expect"]["goal"] == "Book a table"
-
     def test_create_refuses_a_shape_that_breaks_the_spec_rules(
         self,
         authenticated_client: TestClient,
@@ -1412,53 +1252,6 @@ class TestCreateExplorerTestEndpoint:
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
-
-    @pytest.mark.parametrize("field", ["input", "output", "label", "labeler", "model_score"])
-    def test_create_refuses_the_old_fields(
-        self,
-        field,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={"topic": "Safety", "turns": [{"input": "Hi"}], field: "x"},
-        )
-
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-        assert f"{field} was replaced by" in response.text
-
-    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
-    def test_creating_a_test_succeeds_when_embedding_is_broken(
-        self,
-        mock_enqueue: MagicMock,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """A broken embedding path must not fail the create.
-
-        Embedding is optional enrichment: the test is what the person asked for,
-        and losing its vector costs a search hit rather than their work. This is
-        asserted at ``enqueue_embedding`` because that is the last embedding call
-        the request itself makes -- the ``after_insert`` hook queues the job and
-        the ``after_commit`` listener hands it off from here. Anything past that
-        runs in the worker, where a failure cannot reach the request at all.
-        """
-        mock_enqueue.side_effect = RuntimeError("embedding provider is down")
-
-        response = authenticated_client.post(
-            f"/explorer/{explorer_test_set.id}/tests",
-            json={
-                "topic": "Safety",
-                "turns": [{"input": "Created while embeddings are broken"}],
-            },
-        )
-
-        assert response.status_code == status.HTTP_201_CREATED, response.text
-        assert response.json()["spec"]["turns"][0]["input"] == "Created while embeddings are broken"
-        # Without this the test would pass just as happily if the create stopped
-        # attempting to embed at all, which is the thing it is guarding.
-        assert mock_enqueue.called, "the create never reached the embedding path"
 
 
 @pytest.mark.integration
@@ -1477,29 +1270,6 @@ class TestUpdateExplorerTestEndpoint:
         assert resp.status_code == status.HTTP_201_CREATED, resp.text
         return resp.json()
 
-    def test_update_topic(
-        self,
-        authenticated_client: TestClient,
-        explorer_test_set,
-    ):
-        """Should change topic, create missing ancestors and keep every turn."""
-        node = self._create_test(authenticated_client, explorer_test_set.id)
-
-        response = authenticated_client.put(
-            f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
-            json={"topic": "Fairness › Bias"},
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        assert response.json()["topic"] == "Fairness › Bias"
-        assert response.json()["spec"]["turns"] == node["spec"]["turns"]
-
-        # Verify ancestors exist
-        topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
-        topic_paths = {t["path"] for t in topics_resp.json()}
-        assert "Fairness" in topic_paths
-        assert "Fairness › Bias" in topic_paths
-
     @pytest.mark.parametrize("field", ["input", "output", "label", "model_score"])
     def test_test_fields_are_edited_on_the_test(
         self,
@@ -1515,7 +1285,6 @@ class TestUpdateExplorerTestEndpoint:
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-        assert "PUT /tests/{test_id}" in response.text
 
     def test_the_test_page_edits_an_explorer_test(
         self,

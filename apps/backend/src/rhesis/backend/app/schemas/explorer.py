@@ -2,14 +2,13 @@
 
 import uuid
 from functools import cached_property
-from typing import Any, ClassVar, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field
 
 from rhesis.backend.app.models.topic import TOPIC_SEPARATOR, topic_levels
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.base import BulkIds
-from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
 
@@ -96,35 +95,21 @@ class TopicNode(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-#: Fields an Explorer test had before it was a whole test, and what replaced them.
-_REPLACED_EXPLORER_FIELDS = {
-    "input": 'turns: send the test as {"turns": [{"input": ...}]}',
-    "output": "test runs: run the test to get its reply",
-    "label": "result annotations: override a result's verdict in its run",
-    "labeler": "result annotations",
-    "model_score": "test runs: a run judges the test with its metrics",
-}
-
-
-class CreateExplorerTestBody(RefusesReplaced, TestShape):
+class CreateExplorerTestBody(TestShape):
     """JSON body for POST /explorer/{{id}}/tests: a topic and the test's shape."""
 
     model_config = ConfigDict(extra="forbid")
-    replaced_fields: ClassVar[Mapping[str, str]] = _REPLACED_EXPLORER_FIELDS
 
     topic: Optional[str] = None
 
 
-class UpdateExplorerTestBody(RefusesReplaced):
+class UpdateExplorerTestBody(BaseModel):
     """JSON body for PUT /explorer/{{id}}/tests/{{test_id}}: a move to another topic.
 
     The test itself is edited with PUT /tests/{test_id}.
     """
 
     model_config = ConfigDict(extra="forbid")
-    replaced_fields: ClassVar[Mapping[str, str]] = {
-        field: "PUT /tests/{test_id}: edit the test there" for field in _REPLACED_EXPLORER_FIELDS
-    }
 
     topic: Optional[str] = None
 

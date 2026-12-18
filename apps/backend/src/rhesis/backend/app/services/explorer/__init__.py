@@ -1,9 +1,6 @@
 """Explorer (test tree) service package."""
 
-from rhesis.backend.app.services.explorer.embeddings import (
-    a_generate_embedding_vectors_batch,
-    resolve_embedder,
-)
+from rhesis.backend.app.services.explorer.embeddings import resolve_embedder
 from rhesis.backend.app.services.explorer.settings import (
     get_explorer_settings,
     update_explorer_settings,
@@ -30,7 +27,6 @@ from rhesis.backend.app.services.explorer.topics import (
 )
 
 __all__ = [
-    "a_generate_embedding_vectors_batch",
     "bulk_delete_explorer_test_sets",
     "create_explorer_test_set",
     "create_test_node",
