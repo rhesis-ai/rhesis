@@ -435,7 +435,7 @@ def _connector_response_to_result(
         )
 
     score = raw_result.get("score", 0.0)
-    details = raw_result.get("details", {})
+    details = raw_result.get("details") or {}
     is_successful = _connector_verdict(score, details, config, score_evaluator)
     return MetricResultBuilder.success(
         score=score,

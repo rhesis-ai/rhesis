@@ -154,3 +154,16 @@ def test_a_row_written_by_metric_sync_passes_on_the_judges_verdict():
     assert invalid == {}
 
     assert _verdict(configs[0], "polite", JUDGE_PASSED) is True
+
+
+@pytest.mark.unit
+def test_a_connector_that_sends_null_details_is_graded_without_raising():
+    async def send(metric_run_id, metric_name, inputs):
+        return {"status": "success", "score": "polite", "details": None}
+
+    strategy = ConnectorStrategy(connector_metric_sender=send)
+    config = _config(passing_categories=["polite"])
+    sync = strategy.evaluate([config], _inputs())[NAME]
+    a_sync = asyncio.run(strategy.a_evaluate([config], _inputs()))[NAME]
+    assert sync["is_successful"] is True
+    assert a_sync["is_successful"] is True
