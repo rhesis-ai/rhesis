@@ -247,9 +247,10 @@ class Test(BaseEntity):
         """Get every annotation on this test.
 
         Both kinds of judgement on a test land here, told apart by their target:
-        an explorer label someone set by hand targets the test itself, while a
-        metric tuning judgement targets ``metric`` and names the metric's id in
-        ``target_reference``.
+        a label on the test itself targets the test, while a metric tuning
+        judgement targets ``metric`` and names the metric's id in
+        ``target_reference``. Labels the Explorer once set stay here, but no
+        part of the platform reads them any more.
         """
         from rhesis.sdk.entities.annotation import AnnotatableEntity, Annotations
 
@@ -260,11 +261,12 @@ class Test(BaseEntity):
     def annotate(
         self, verdict: Union["Verdict", str], comment: Optional[str] = None
     ) -> "Annotation":
-        """Label this test, the way a person labels one in the Explorer.
+        """Record a pass or fail note on this test itself.
 
-        ``verdict`` is ``"pass"`` or ``"fail"``. This judges the test itself; a
-        metric tuning judgement targets a metric and is recorded by the tuning
-        endpoints rather than here.
+        ``verdict`` is ``"pass"`` or ``"fail"``. The note is kept for people to
+        read; runs, metrics and tuning don't use it. To judge how the endpoint
+        did, annotate a test result. A metric tuning judgement targets a metric
+        and is recorded by the tuning endpoints rather than here.
         """
         from rhesis.sdk.entities.annotation import AnnotatableEntity, Annotations
 
