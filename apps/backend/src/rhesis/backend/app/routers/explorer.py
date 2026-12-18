@@ -123,8 +123,8 @@ def import_explorer_test_set_endpoint(
 ):
     """Create a new explorer test set by importing from an existing test set.
 
-    Copies tests with an input into the explorer tree (topics and markers).
-    Skips topic markers and tests without an input.
+    Copies every test whole into the explorer tree and rebuilds its topics. Files on
+    turns stay with the source test (``skipped_files``).
     """
     organization_id, user_id = tenant_context
     try:
@@ -156,8 +156,8 @@ def export_regular_test_set_from_explorer_endpoint(
 ):
     """Create a new regular test set by exporting from an explorer test set.
 
-    Copies tests with an input; skips topic markers and tests without one. The new
-    set is not flagged as Explorer-owned and has no adaptive_settings.
+    Copies every test whole, without its results; skips topic markers. The new set
+    is not flagged as Explorer-owned and has no adaptive_settings.
     """
     organization_id, user_id = tenant_context
     try:

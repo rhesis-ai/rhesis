@@ -1,4 +1,4 @@
-"""Schemas for Explorer API (generate outputs, evaluate, etc.)."""
+"""Schemas for the Explorer API: sessions, their test tree, import, export and suggestions."""
 
 import uuid
 from functools import cached_property
