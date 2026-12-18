@@ -30,6 +30,8 @@ const LONG_RUNNING_PATH_PREFIXES = [
   '/garak/sync',
   '/explorer/import',
   '/explorer/export',
+  // Drafting a test from a conversation waits for a model call.
+  '/tests/extract-from-conversation',
 ];
 
 /**
