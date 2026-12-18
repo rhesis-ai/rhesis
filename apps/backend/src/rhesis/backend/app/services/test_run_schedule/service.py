@@ -162,8 +162,6 @@ def _run_config(
     )
 
     settings = settings or TestSetExecutionRequest()
-    if settings.test_ids:
-        raise ScheduleValidationError("A schedule runs whole test sets; test_ids is for one run.")
     metrics = run_metric_entries(db, organization_id, settings.metrics)
     if (
         settings.tests_tagged

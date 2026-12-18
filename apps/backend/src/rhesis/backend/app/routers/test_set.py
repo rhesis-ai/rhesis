@@ -615,7 +615,7 @@ def get_test_set_tests(
 def execute_test_set(
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
-    execution_request: schemas.TestSetExecutionRequest = None,
+    execution_request: schemas.TestSetRunRequest = None,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -635,7 +635,7 @@ def execute_test_set(
     """
     try:
         organization_id, _ = tenant_context
-        request = execution_request or schemas.TestSetExecutionRequest()
+        request = execution_request or schemas.TestSetRunRequest()
         return execute_test_set_on_endpoint(
             db=db,
             test_set_identifier=test_set_identifier,

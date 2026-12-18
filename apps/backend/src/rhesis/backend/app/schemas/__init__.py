@@ -232,6 +232,7 @@ from .test_set import (
     TestSetCreate,
     TestSetDetail,
     TestSetExecutionRequest,
+    TestSetRunRequest,
     TestSetTestTag,
     TestSetUpdate,
 )

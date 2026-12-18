@@ -10,10 +10,6 @@ import pytest
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
-from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
-from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
-from rhesis.backend.app.services.test_run_schedule.errors import ScheduleValidationError
-from rhesis.backend.app.services.test_run_schedule.service import _run_config
 from rhesis.backend.app.services.test_set import NothingToRun, execute_test_set_on_endpoint
 
 _START = "rhesis.backend.app.services.test_run_launch.start_run"
@@ -134,23 +130,3 @@ def test_route_passes_test_ids(authenticated_client, chosen_set, db_endpoint):
         )
     assert response.status_code == 200, response.text
     assert execute.call_args.kwargs["test_ids"] == [tests["b"].id]
-
-
-def test_a_batch_refuses_test_ids():
-    with pytest.raises(ValueError, match="test_ids is for a single run"):
-        TestRunBatchCreate(
-            test_set_ids=[uuid.uuid4()],
-            endpoint_id=uuid.uuid4(),
-            run_settings=TestSetExecutionRequest(test_ids=[uuid.uuid4()]),
-        )
-
-
-def test_a_schedule_refuses_test_ids(test_db, chosen_set):
-    test_set, tests = chosen_set
-    with pytest.raises(ScheduleValidationError, match="test_ids is for one run"):
-        _run_config(
-            test_db,
-            test_set.organization_id,
-            test_set.id,
-            TestSetExecutionRequest(test_ids=[tests["a"].id]),
-        )

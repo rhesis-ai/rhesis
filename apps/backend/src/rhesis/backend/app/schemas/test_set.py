@@ -274,10 +274,6 @@ class TestSetExecutionRequest(BaseModel):
         max_length=MAX_TESTS_TAGGED,
         description="Run only the tests carrying any of these tags. Empty runs every test.",
     )
-    test_ids: Optional[BulkIds] = Field(
-        default=None,
-        description="Run only these tests of the set. Each must be in the set.",
-    )
 
     @model_validator(mode="before")
     @classmethod
@@ -312,6 +308,16 @@ class TestSetExecutionRequest(BaseModel):
             allowed = ", ".join(f'"{mode.value}"' for mode in ExecutionMode)
             raise ValueError(f"execution_mode must be one of {allowed}") from None
         return v
+
+
+class TestSetRunRequest(TestSetExecutionRequest):
+    """Body of POST /test_sets/{id}/execute/{endpoint_id}: the run settings, and the tests to
+    run when not all of them."""
+
+    test_ids: Optional[BulkIds] = Field(
+        default=None,
+        description="Run only these tests of the set. Each must be in the set.",
+    )
 
 
 class TestRunRescoreRequest(BaseModel):

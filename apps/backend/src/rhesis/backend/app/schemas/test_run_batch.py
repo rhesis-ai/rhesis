@@ -41,8 +41,6 @@ class TestRunBatchCreate(BaseModel):
         settings = self.run_settings
         if settings.experiment_id or settings.version or settings.environment:
             raise ValueError("Pick experiments with experiments, not run_settings.")
-        if settings.test_ids:
-            raise ValueError("A batch runs whole test sets; test_ids is for a single run.")
         return self
 
 
