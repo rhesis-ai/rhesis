@@ -336,17 +336,17 @@ tools:
       test_run_ids=[<test_run_id>], measures=[count,passed,failed,pass_rate]) and
       list_test_results filtered by test_run_id. Response includes test_run_id, test_run_name and
       task_id — refer to the new run by test_run_name. To run only part
-      of the set, pass tests_tagged: only tests carrying those tags run,
-      any of them or all of them per tests_tagged_match
-      (list_test_set_test_tags shows the names and counts). Each entry of
+      of the set, pass test_ids (those tests of the set) or tests_tagged
+      (only tests carrying those tags run, any of them or all of them per
+      tests_tagged_match; list_test_set_test_tags shows the names and
+      counts). Each entry of
       metrics ({id, name}) takes an optional target, such as "retrieval",
       that the metric is judged on in this run only. To judge an earlier
       run's outputs again without calling the endpoint, use rescore.
       Tests with given turns (turns with a reply) hand the endpoint that
-      history, so they need an endpoint whose request mapping
-      has {{ messages }} (check with get_endpoint); on any other endpoint
-      they end in an error. The response's warning says when that will
-      happen.
+      history, so they need an endpoint whose capabilities.takes_history
+      is true (check with get_endpoint); on any other endpoint they end
+      in an error. The response's warning says when that will happen.
     parameters:
       test_set_identifier:
         description: "REQUIRED. Test set UUID, nano_id, or slug (path parameter)."
@@ -360,6 +360,10 @@ tools:
         description: >
           Optional. "any" (default) runs a test carrying any of
           tests_tagged; "all" runs only the tests carrying every one.
+      test_ids:
+        description: >
+          Optional. Ids of tests in the set; only those run. An id that
+          isn't in the set is refused. Omit to run every test in the set.
 
   - name: execute_test_set_batch
     label: Running test sets

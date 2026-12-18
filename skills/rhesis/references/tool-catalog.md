@@ -616,6 +616,7 @@ The response includes `test_run_id` and `task_id`. Poll `get_job_status` with `t
 - `endpoint_id` (required, path parameter) — UUID of the target endpoint
 - `tests_tagged` — tag names; only the set's tests carrying any of them run. Omit to run every
   test. `list_test_set_test_tags` shows which tags the set's tests carry.
+- `test_ids` — ids of tests in the set; only those run. An id that isn't in the set is refused.
 
 ### `execute_test_set_batch`
 Run several test sets against one endpoint at once: one run per set, and per experiment version
@@ -629,7 +630,7 @@ is left out and the rest still run. The batch is refused only when no set has an
 - `test_set_ids` — the sets; or `test_set_tag` to run every set carrying that tag
 - `endpoint_id` (required)
 - `experiments` — `[{experiment_id, version}]`; omit to run each set once
-- `run_settings` — same options as `execute_test_set`, including `tests_tagged`
+- `run_settings` — same options as `execute_test_set` except `test_ids`, including `tests_tagged`
 
 The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`, and
 `skipped` with `test_set` and `reason` for the sets left out. **Report the skipped sets**: fewer
