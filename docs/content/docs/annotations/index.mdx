@@ -1,6 +1,6 @@
 # Annotations
 
-An annotation is a person's judgement recorded against something the platform evaluated automatically: a test result, a trace, a test in the Explorer, or a metric tuning case. On a test result or a trace, a Pass or Fail annotation becomes the effective verdict, and the original automated outcome is kept alongside it so there is always a record of what the system scored before a human weighed in.
+An annotation is a person's judgement recorded against something the platform evaluated automatically: a test result, a trace, a test, or a metric tuning case. On a test result or a trace, a Pass or Fail annotation becomes the effective verdict, and the original automated outcome is kept alongside it so there is always a record of what the system scored before a human weighed in.
 
 Browse every annotation in the project from **Improve → Annotations**.
 
@@ -27,10 +27,10 @@ Use annotations to:
 |---------|---------------------|----------|
 | Test result | The result, one metric, or one conversation turn | Pass / Fail |
 | Trace | The trace, one metric, or one turn | Pass / Fail |
-| Explorer test | The test itself | Pass / Fail |
+| Test | The test itself, from the SDK or API | Pass / Fail |
 | Metric tuning case | What the metric said about that case | Accepted / Rejected |
 
-Test results and traces are the surfaces where an annotation overrides an automated verdict. An Explorer label and a tuning judgement record an opinion without overriding anything, because neither carries an automated status for the annotation to overrule.
+Test results and traces are the surfaces where an annotation overrides an automated verdict. A note on a test and a tuning judgement record an opinion without overriding anything, because neither carries an automated status for the annotation to overrule. Runs and metric tuning don't read notes on a test. In [Test Explorer](/docs/explorer), you override a verdict on the test's latest result, so it is a test result annotation.
 
 ## Targets
 

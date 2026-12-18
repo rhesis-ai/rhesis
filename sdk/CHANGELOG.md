@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BaseMetric.MODEL_CALLS_PER_UNIT` gives the model calls one judged unit costs. Native judges declare 1 and rules 0. Other metrics leave it `None`.
 - `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
 - `evaluate_unit(metric, target, unit)` in `rhesis.sdk.metrics.targets` evaluates a metric on one unit a target picked, as `evaluate_target` evaluates each unit, and refuses a target the metric can't take. `Target.hint` says how an endpoint that reports none of a target's spans can report them, for presets and span targets alike.
+- `TestSpec.summary()` gives a test as short text, one line per part: each turn's input, a given turn's reply marked as given, an expected answer, the simulation and the goal. The platform uses it to show a model existing tests.
 
 ### Changed
 
@@ -121,6 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `metric.evaluate()` without `target=` uses the metric's own target, so a pulled metric judges a trace locally the way the platform does.
 - `UnsupportedTarget`: a target this SDK can't read, such as one a newer Rhesis version wrote, raises it with the valid targets and a note to upgrade `rhesis-sdk`, instead of a validation error.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
+- `Test.annotate()` records a note on the test itself that the platform keeps for people to read; runs, metrics and metric tuning don't use it. To judge how an endpoint did, annotate a test result. Test Explorer no longer labels tests, and labels it set before stay in `Test.get_annotations()`.
 
 ### Deprecated
 
