@@ -15,6 +15,8 @@ import {
   TestSetMetric,
   TestSetMetricSource,
   LastTestRunSummary,
+  TestSetExecutionRequest,
+  TestSetExecutionResponse,
   TestSetTestTag,
   PriorityLevel,
 } from './interfaces/test-set';
@@ -276,6 +278,18 @@ export class TestSetsClient extends BaseApiClient {
       }
       throw err;
     }
+  }
+
+  /** Start one run of a test set on an endpoint; `test_ids` runs only those tests of it. */
+  async executeTestSet(
+    testSetId: string,
+    endpointId: string,
+    request: TestSetExecutionRequest = {}
+  ): Promise<TestSetExecutionResponse> {
+    return this.fetch<TestSetExecutionResponse>(
+      `${API_ENDPOINTS.testSets}/${testSetId}/execute/${endpointId}`,
+      { method: 'POST', body: JSON.stringify(request) }
+    );
   }
 
   async associateTestsWithTestSet(

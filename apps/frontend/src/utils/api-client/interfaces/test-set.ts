@@ -276,3 +276,17 @@ export interface LastTestRunSummary {
   test_count: number;
   pass_rate: number;
 }
+
+/** POST /test_sets/{id}/execute/{endpoint_id}: what to run. */
+export interface TestSetExecutionRequest {
+  /** Run only these tests of the set. Each must be in the set. */
+  test_ids?: string[];
+}
+
+/** What starting a test set's run answers. */
+export interface TestSetExecutionResponse {
+  test_run_id: string;
+  test_run_name?: string;
+  /** Set when preflight would have warned, e.g. given turns on an endpoint without history. */
+  warning?: string;
+}
