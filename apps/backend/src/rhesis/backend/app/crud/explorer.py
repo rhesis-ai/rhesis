@@ -24,6 +24,7 @@ from rhesis.backend.app.schemas.explorer_metadata import (
     parse_explorer_test_metadata,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder
+from rhesis.backend.app.utils.sql_like import escape_like_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +294,7 @@ def find_unused_test_set_name(db: Session, organization_id: str, base_name: str)
         A name not currently used by any test set in the organization.
     """
     # LIKE wildcards in base_name would widen the match, so escape them.
-    escaped = base_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    escaped = escape_like_pattern(base_name)
 
     rows = (
         db.query(models.TestSet.name)
@@ -385,6 +386,7 @@ def get_tests_under_topic(
     list of models.Test
         Tests under the topic and all of its subtopics, topic markers included.
     """
+    escaped_prefix = escape_like_pattern(topic_path)
     return (
         db.query(models.Test)
         .join(
@@ -397,7 +399,10 @@ def get_tests_under_topic(
             test_test_set_association.c.test_set_id == test_set_id,
             models.Test.organization_id == organization_id,
         )
-        .filter((models.Topic.name == topic_path) | (models.Topic.name.like(topic_path + "/%")))
+        .filter(
+            (models.Topic.name == topic_path)
+            | (models.Topic.name.like(f"{escaped_prefix}/%", escape="\\"))
+        )
         .all()
     )
 
