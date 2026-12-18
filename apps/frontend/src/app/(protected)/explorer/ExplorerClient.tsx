@@ -25,6 +25,7 @@ import ExplorerCreateDrawer from './components/ExplorerCreateDrawer';
 import { explorerList } from './components/list';
 import ImportExplorerTestSetDialog from './components/ImportExplorerTestSetDialog';
 import { rem } from '@/styles/theme-constants';
+import { EXPLORER_COPY } from './[identifier]/components/explorer-tests';
 
 interface ExplorerClientProps {
   /** Server-fetched first page — when present, skips the initial client fetch. */
@@ -64,10 +65,13 @@ export default function ExplorerClient({
 
   const handleImportedExplorerSet = React.useCallback(
     (result: ImportExplorerTestSetResponse) => {
-      const { imported, skipped, test_set: created } = result;
+      const { imported, skipped, skipped_files, test_set: created } = result;
       const parts = [`Imported ${imported} test(s)`];
       if (skipped > 0) {
         parts.push(`skipped ${skipped}`);
+      }
+      if (skipped_files > 0) {
+        parts.push(EXPLORER_COPY.FILES_LEFT_OUT(skipped_files));
       }
       notifications.show(parts.join(', '), {
         severity: 'success',

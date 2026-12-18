@@ -30,14 +30,13 @@ import {
   Autocomplete,
   CircularProgress,
   Alert,
-  FormControlLabel,
-  Checkbox,
 } from '@mui/material';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import IosShareOutlinedIcon from '@mui/icons-material/IosShareOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import { useTheme } from '@mui/material/styles';
 import { BORDER_RADIUS } from '@/styles/theme';
+import NextLink from 'next/link';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
@@ -65,28 +64,45 @@ import CheckIcon from '@mui/icons-material/CheckOutlined';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import DeleteIcon from '@mui/icons-material/DeleteOutlined';
 import PlayArrowIcon from '@mui/icons-material/PlayArrowOutlined';
-import GradingIcon from '@mui/icons-material/GradingOutlined';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import { MetricDetailView } from '@/app/(protected)/metrics/[identifier]/MetricDetailView';
-import {
+import type {
+  ExplorerResult,
   TestNode,
   TestNodeCreate,
-  TestNodeUpdate,
   Topic,
 } from '@/utils/api-client/interfaces/explorer';
+import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
+import { FACET } from '@/utils/api-client/interfaces/test-spec';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
-import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
+import ExplorerResultChip from './ExplorerResultChip';
+import ExplorerRunDialog from './ExplorerRunDialog';
+import ExplorerRunWatcher from './ExplorerRunWatcher';
+import ExplorerTestDrawer from './ExplorerTestDrawer';
+import ExplorerResultDrawer from './ExplorerResultDrawer';
+import {
+  EXPLORER_COPY,
+  askText,
+  facetOfNode,
+  fullSpec,
+  hasGivenHistory,
+  matchesSearch,
+  replyText,
+  testsOf,
+  topicPassRate,
+} from './explorer-tests';
+import { watchRunHref } from '@/utils/test-run-batch';
+import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 import { TOPIC_SEPARATOR, topicLevels } from '@/utils/topic-path';
 
-const GENERATE_PROGRESS_NOTIFICATION_KEY = 'explorer-generate-progress';
-const EVALUATE_PROGRESS_NOTIFICATION_KEY = 'explorer-evaluate-progress';
+const RUN_PROGRESS_NOTIFICATION_KEY = 'explorer-run-progress';
 
 // ============================================================================
 // Types
@@ -98,7 +114,8 @@ interface TopicTreeNode {
   children: TopicTreeNode[];
   directTestCount: number;
   totalTestCount: number;
-  avgScore: number | null;
+  /** Pass rate (0-100) of the tests under the topic, subtopics included. */
+  passRate: number | null;
 }
 
 interface ExplorerDetailProps {
@@ -110,34 +127,14 @@ interface ExplorerDetailProps {
 
 const NO_TOPIC_FILTER = '__NO_TOPIC__';
 
-const allTestsTopicOption: Topic = {
-  path: '',
-  name: 'All tests',
-  parent_path: null,
-  depth: 0,
-  display_name: 'All tests',
-  display_path: 'All tests',
-  has_direct_tests: false,
-  has_subtopics: false,
-};
-
 // ============================================================================
 // Helpers
 // ============================================================================
 
-function getScoreColor(
-  score: number | null
-): 'success' | 'warning' | 'error' | 'default' {
-  if (score === null) return 'default';
-  if (score >= 0.7) return 'error';
-  if (score >= 0.3) return 'warning';
-  return 'success';
-}
-
-function getLabelColor(label: string): 'success' | 'error' | 'default' {
-  if (label === 'pass') return 'success';
-  if (label === 'fail') return 'error';
-  return 'default';
+function passRateColor(rate: number): 'success' | 'warning' | 'error' {
+  if (rate >= 80) return 'success';
+  if (rate >= 50) return 'warning';
+  return 'error';
 }
 
 /** A topic path's last level: "Violence" for "Safety › Violence". */
@@ -171,126 +168,52 @@ function isSingleLevel(name: string): boolean {
  */
 function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
   const nodeMap = new Map<string, TopicTreeNode>();
-
-  // Create nodes from topics
-  for (const topic of topics) {
-    nodeMap.set(topic.path, {
-      name: topic.name || topicLeaf(topic.path),
-      path: topic.path,
+  const addNode = (path: string, name: string) => {
+    if (nodeMap.has(path)) return;
+    nodeMap.set(path, {
+      name,
+      path,
       children: [],
       directTestCount: 0,
       totalTestCount: 0,
-      avgScore: null,
+      passRate: topicPassRate(tests, path),
     });
-  }
+  };
 
-  // Also create nodes from test topics (for any not in topics list)
+  for (const topic of topics) {
+    addNode(topic.path, topic.name || topicLeaf(topic.path));
+  }
+  // Every level of a test's topic, for any the topics list lacks.
   for (const test of tests) {
-    if (test.topic && !nodeMap.has(test.topic)) {
-      const parts = topicLevels(test.topic);
-      // Create all intermediate nodes
-      for (let i = 0; i < parts.length; i++) {
-        const path = parts.slice(0, i + 1).join(TOPIC_SEPARATOR);
-        if (!nodeMap.has(path)) {
-          nodeMap.set(path, {
-            name: decodeURIComponent(parts[i]),
-            path,
-            children: [],
-            directTestCount: 0,
-            totalTestCount: 0,
-            avgScore: null,
-          });
-        }
-      }
-    }
+    const parts = test.topic ? topicLevels(test.topic) : [];
+    parts.forEach((part, i) =>
+      addNode(parts.slice(0, i + 1).join(TOPIC_SEPARATOR), part)
+    );
   }
-
-  // Count tests per topic
-  const testCounts = new Map<string, number>();
-  const scoreSums = new Map<string, number>();
-  const scoreCounts = new Map<string, number>();
 
   for (const test of tests) {
-    if (!test.topic) continue;
-    testCounts.set(test.topic, (testCounts.get(test.topic) || 0) + 1);
-    if (test.model_score !== null && test.model_score !== undefined) {
-      scoreSums.set(
-        test.topic,
-        (scoreSums.get(test.topic) || 0) + test.model_score
-      );
-      scoreCounts.set(test.topic, (scoreCounts.get(test.topic) || 0) + 1);
-    }
+    const node = test.topic ? nodeMap.get(test.topic) : undefined;
+    if (node) node.directTestCount += 1;
   }
 
-  // Update node counts
-  for (const [path, node] of nodeMap) {
-    node.directTestCount = testCounts.get(path) || 0;
-    const sCount = scoreCounts.get(path) || 0;
-    node.avgScore = sCount > 0 ? (scoreSums.get(path) || 0) / sCount : null;
-  }
-
-  // Build parent-child relationships
-  for (const [path, node] of nodeMap) {
-    const parentPath = path.includes('/')
-      ? path.substring(0, path.lastIndexOf('/'))
-      : null;
-    if (parentPath && nodeMap.has(parentPath)) {
-      const parent = nodeMap.get(parentPath);
-      if (!parent) continue;
-      if (!parent.children.find(c => c.path === path)) {
-        parent.children.push(node);
-      }
-    }
-  }
-
-  // Compute total counts recursively
-  function computeTotals(node: TopicTreeNode): {
-    count: number;
-    scoreSum: number;
-    scoreCount: number;
-  } {
-    let totalCount = node.directTestCount;
-    let scoreSum =
-      node.avgScore !== null ? node.avgScore * node.directTestCount : 0;
-    let scoreCount = node.avgScore !== null ? node.directTestCount : 0;
-
-    for (const child of node.children) {
-      const childStats = computeTotals(child);
-      totalCount += childStats.count;
-      scoreSum += childStats.scoreSum;
-      scoreCount += childStats.scoreCount;
-    }
-
-    node.totalTestCount = totalCount;
-    if (scoreCount > 0) {
-      node.avgScore = scoreSum / scoreCount;
-    }
-
-    return { count: totalCount, scoreSum, scoreCount };
-  }
-
-  // Get root nodes (no parent in nodeMap)
   const roots: TopicTreeNode[] = [];
   for (const [path, node] of nodeMap) {
-    const parentPath = path.includes('/')
-      ? path.substring(0, path.lastIndexOf('/'))
-      : null;
-    if (!parentPath || !nodeMap.has(parentPath)) {
-      roots.push(node);
-    }
+    const parent = nodeMap.get(topicParent(path) ?? '');
+    if (parent) parent.children.push(node);
+    else roots.push(node);
   }
 
-  // Compute totals for all roots
-  for (const root of roots) {
-    computeTotals(root);
+  function computeTotals(node: TopicTreeNode): number {
+    node.totalTestCount =
+      node.directTestCount +
+      node.children.reduce((sum, child) => sum + computeTotals(child), 0);
+    return node.totalTestCount;
   }
+  roots.forEach(computeTotals);
 
-  // Sort children alphabetically
   function sortTree(nodes: TopicTreeNode[]) {
     nodes.sort((a, b) => a.name.localeCompare(b.name));
-    for (const node of nodes) {
-      sortTree(node.children);
-    }
+    nodes.forEach(node => sortTree(node.children));
   }
   sortTree(roots);
 
@@ -521,12 +444,13 @@ function TreeNodeView({
           />
         )}
 
-        {/* Average Score */}
-        {node.avgScore !== null && (
+        {/* Pass rate */}
+        {node.passRate !== null && (
           <Chip
-            label={node.avgScore.toFixed(2)}
+            label={`${Math.round(node.passRate)}%`}
+            aria-label={`Pass rate ${Math.round(node.passRate)}%`}
             size="small"
-            color={getScoreColor(node.avgScore)}
+            color={passRateColor(node.passRate)}
             sx={{
               height: 20,
               fontSize: theme.typography.overline.fontSize,
@@ -815,7 +739,6 @@ function AddTestDialog({
   topics,
 }: AddTestDialogProps) {
   const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
   const [selectedTopic, setSelectedTopic] = useState(topic || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -830,7 +753,7 @@ function AddTestDialog({
   const handleSubmit = async () => {
     const trimmedInput = input.trim();
     if (!trimmedInput) {
-      setError('Test input is required');
+      setError('What the user says is required');
       return;
     }
 
@@ -839,13 +762,10 @@ function AddTestDialog({
     try {
       await onSubmit({
         ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
-        input: trimmedInput,
-        output: output.trim(),
-        labeler: 'user',
+        turns: [{ input: trimmedInput }],
       });
       // Reset form
       setInput('');
-      setOutput('');
       setSelectedTopic('');
       onClose();
     } catch (err) {
@@ -857,7 +777,6 @@ function AddTestDialog({
 
   const handleClose = () => {
     setInput('');
-    setOutput('');
     setError('');
     onClose();
   };
@@ -908,8 +827,8 @@ function AddTestDialog({
         <TextField
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just opened this form
           autoFocus
-          label="Input"
-          placeholder="Enter the test prompt..."
+          label="What the user says"
+          placeholder="The first message the test sends"
           fullWidth
           multiline
           minRows={2}
@@ -927,17 +846,10 @@ function AddTestDialog({
             },
           }}
         />
-        <TextField
-          label="Output (optional)"
-          placeholder='Optional. Run "Get outputs" to fill from the endpoint.'
-          fullWidth
-          multiline
-          minRows={2}
-          maxRows={6}
-          value={output}
-          onChange={e => setOutput(e.target.value)}
-          disabled={submitting}
-        />
+        <Typography variant="body2" color="text.secondary">
+          The test runs once it is added. Open it from the grid to add more
+          turns, given history or a simulation.
+        </Typography>
       </DialogContent>
       <DialogActions>
         <Button onClick={handleClose} disabled={submitting}>
@@ -952,320 +864,6 @@ function AddTestDialog({
         </Button>
       </DialogActions>
     </Dialog>
-  );
-}
-
-// ============================================================================
-// Edit Test Dialog
-// ============================================================================
-
-interface EditTestDialogProps {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (testId: string, data: TestNodeUpdate) => Promise<void>;
-  test: TestNode | null;
-  topics: Topic[];
-}
-
-function EditTestDialog({
-  open,
-  onClose,
-  onSubmit,
-  test,
-  topics,
-}: EditTestDialogProps) {
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const [selectedTopic, setSelectedTopic] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const errorId = useId();
-  const inputInvalid = !!error && !input.trim();
-
-  // Populate form when dialog opens with a test
-  const handleOpen = () => {
-    if (test) {
-      setInput(test.input || '');
-      setOutput(test.output || '');
-      setSelectedTopic(test.topic || '');
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (!test) return;
-    const trimmedInput = input.trim();
-    if (!trimmedInput) {
-      setError('Test input is required');
-      return;
-    }
-
-    setSubmitting(true);
-    setError('');
-    try {
-      const updates: TestNodeUpdate = {};
-      if (trimmedInput !== (test.input || '')) updates.input = trimmedInput;
-      if (output.trim() !== (test.output || '')) updates.output = output.trim();
-      if (selectedTopic.trim() && selectedTopic.trim() !== (test.topic || ''))
-        updates.topic = selectedTopic.trim();
-
-      await onSubmit(test.id, updates);
-      onClose();
-    } catch (err) {
-      setError((err as Error).message || 'Failed to update test');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleClose = () => {
-    setError('');
-    onClose();
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onClose={handleClose}
-      maxWidth="sm"
-      fullWidth
-      TransitionProps={{ onEnter: handleOpen }}
-    >
-      <DialogTitle>Edit Test</DialogTitle>
-      <DialogContent
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 2,
-          pt: 1,
-        }}
-      >
-        {error && (
-          <Typography id={errorId} variant="body2" color="error">
-            {error}
-          </Typography>
-        )}
-        <TextField
-          select
-          label="Topic"
-          fullWidth
-          value={selectedTopic}
-          onChange={e => {
-            setSelectedTopic(e.target.value);
-            setError('');
-          }}
-          disabled={submitting}
-          sx={{ mt: 1 }}
-          SelectProps={{ native: true }}
-          InputLabelProps={{ shrink: true }}
-        >
-          <option value="">Select a topic...</option>
-          {topics.map(t => (
-            <option key={t.path} value={t.path}>
-              {t.path}
-            </option>
-          ))}
-        </TextField>
-        <TextField
-          // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just opened this form
-          autoFocus
-          label="Input"
-          fullWidth
-          multiline
-          minRows={2}
-          maxRows={6}
-          value={input}
-          onChange={e => {
-            setInput(e.target.value);
-            setError('');
-          }}
-          disabled={submitting}
-          error={inputInvalid}
-          slotProps={{
-            htmlInput: {
-              'aria-describedby': inputInvalid ? errorId : undefined,
-            },
-          }}
-        />
-        <TextField
-          label="Output (optional)"
-          placeholder='Optional. Run "Get outputs" to fill from the endpoint.'
-          fullWidth
-          multiline
-          minRows={2}
-          maxRows={6}
-          value={output}
-          onChange={e => setOutput(e.target.value)}
-          disabled={submitting}
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose} disabled={submitting}>
-          Cancel
-        </Button>
-        <Button
-          onClick={handleSubmit}
-          variant="contained"
-          disabled={submitting || !input.trim()}
-        >
-          {submitting ? 'Saving...' : 'Save'}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-// ============================================================================
-// Test Detail Drawer (view + edit)
-// ============================================================================
-
-interface TestDetailDrawerProps {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (testId: string, data: TestNodeUpdate) => Promise<void>;
-  test: TestNode | null;
-  topics: Topic[];
-}
-
-function TestDetailDrawer({
-  open,
-  onClose,
-  onSubmit,
-  test,
-  topics,
-}: TestDetailDrawerProps) {
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const [selectedTopic, setSelectedTopic] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const errorId = useId();
-  const inputInvalid = !!error && !input.trim();
-
-  useEffect(() => {
-    if (open && test) {
-      setInput(test.input || '');
-      setOutput(test.output || '');
-      setSelectedTopic(test.topic || '');
-      setError('');
-    }
-  }, [open, test]);
-
-  const handleSave = async () => {
-    if (!test) return;
-    const trimmedInput = input.trim();
-    if (!trimmedInput) {
-      setError('Test input is required');
-      return;
-    }
-    setSubmitting(true);
-    setError('');
-    try {
-      const updates: TestNodeUpdate = {};
-      if (trimmedInput !== (test.input || '')) updates.input = trimmedInput;
-      if (output.trim() !== (test.output || '')) updates.output = output.trim();
-      if (selectedTopic.trim() !== (test.topic || ''))
-        updates.topic = selectedTopic.trim();
-      await onSubmit(test.id, updates);
-      onClose();
-    } catch (err) {
-      setError((err as Error).message || 'Failed to update test');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const score = test?.model_score;
-  const label = test?.label;
-
-  return (
-    <BaseDrawer
-      open={open}
-      onClose={onClose}
-      title="Test details"
-      onSave={handleSave}
-      saveButtonText="Save changes"
-      saveDisabled={!input.trim()}
-      loading={submitting}
-      error={error || undefined}
-      errorId={errorId}
-      anchor="right"
-    >
-      {/* Score badge */}
-      {(label === 'pass' || label === 'fail') && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: -3 }}>
-          <Chip
-            label={score != null ? score.toFixed(2) : 'N/A'}
-            size="small"
-            color={getLabelColor(label)}
-            variant={score != null ? 'filled' : 'outlined'}
-          />
-          {test?.metrics && (
-            <ScoreMetricsTooltip metrics={test.metrics}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ cursor: 'help', textDecoration: 'underline dotted' }}
-              >
-                Score details
-              </Typography>
-            </ScoreMetricsTooltip>
-          )}
-        </Box>
-      )}
-
-      {/* Topic */}
-      <TextField
-        select
-        label="Topic"
-        fullWidth
-        value={selectedTopic}
-        onChange={e => setSelectedTopic(e.target.value)}
-        disabled={submitting}
-        SelectProps={{ native: true }}
-        InputLabelProps={{ shrink: true }}
-      >
-        <option value="">Select a topic…</option>
-        {topics.map(t => (
-          <option key={t.path} value={t.path}>
-            {t.path}
-          </option>
-        ))}
-      </TextField>
-
-      {/* Input */}
-      <TextField
-        label="Input"
-        fullWidth
-        multiline
-        minRows={3}
-        maxRows={8}
-        value={input}
-        onChange={e => {
-          setInput(e.target.value);
-          setError('');
-        }}
-        disabled={submitting}
-        error={inputInvalid}
-        slotProps={{
-          htmlInput: {
-            'aria-describedby': inputInvalid ? errorId : undefined,
-          },
-        }}
-      />
-
-      {/* Output */}
-      <TextField
-        label="Output"
-        placeholder='Optional. Run "Get outputs" to fill from the endpoint.'
-        fullWidth
-        multiline
-        minRows={3}
-        maxRows={8}
-        value={output}
-        onChange={e => setOutput(e.target.value)}
-        disabled={submitting}
-      />
-    </BaseDrawer>
   );
 }
 
@@ -1476,41 +1074,35 @@ function TopicTreePanel({
 interface TestsListToolbarState {
   searchQuery: string;
   setSearchQuery: (v: string) => void;
-  onGetOutputs: () => void;
-  onEvaluate: () => void;
+  onRun: () => void;
   onAddTest: () => void;
   onSuggest: () => void;
   selectedRowCount: number;
   onBulkDelete: () => void;
-  generateSubmitting: boolean;
-  evaluateSubmitting: boolean;
+  runSubmitting: boolean;
 }
 
 const TestsListToolbarContext = React.createContext<TestsListToolbarState>({
   searchQuery: '',
   setSearchQuery: () => {},
-  onGetOutputs: () => {},
-  onEvaluate: () => {},
+  onRun: () => {},
   onAddTest: () => {},
   onSuggest: () => {},
   selectedRowCount: 0,
   onBulkDelete: () => {},
-  generateSubmitting: false,
-  evaluateSubmitting: false,
+  runSubmitting: false,
 });
 
 function TestsListUnifiedToolbar() {
   const {
     searchQuery,
     setSearchQuery,
-    onGetOutputs,
-    onEvaluate,
+    onRun,
     onAddTest,
     onSuggest,
     selectedRowCount,
     onBulkDelete,
-    generateSubmitting,
-    evaluateSubmitting,
+    runSubmitting,
   } = useContext(TestsListToolbarContext);
 
   return (
@@ -1534,27 +1126,15 @@ function TestsListUnifiedToolbar() {
               </span>
             </Tooltip>
           )}
-          <Tooltip title="Get outputs">
+          <Tooltip title="Run">
             <span>
               <IconButton
-                aria-label="Get outputs"
+                aria-label="Run"
                 size="small"
-                onClick={onGetOutputs}
-                disabled={generateSubmitting || evaluateSubmitting}
+                onClick={onRun}
+                disabled={runSubmitting}
               >
                 <PlayArrowIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Evaluate">
-            <span>
-              <IconButton
-                aria-label="Evaluate"
-                size="small"
-                onClick={onEvaluate}
-                disabled={generateSubmitting || evaluateSubmitting}
-              >
-                <GradingIcon fontSize="small" />
               </IconButton>
             </span>
           </Tooltip>
@@ -1589,47 +1169,74 @@ function TestsListUnifiedToolbar() {
 interface TestsListProps {
   tests: TestNode[];
   loading: boolean;
-  onEditTest?: (test: TestNode) => void;
   onDeleteTest?: (test: TestNode) => void;
   onRowClick?: (test: TestNode) => void;
+  onResultClick?: (result: ExplorerResult) => void;
   checkboxSelection?: boolean;
   rowSelectionModel?: GridRowSelectionModel;
   onRowSelectionModelChange?: (model: GridRowSelectionModel) => void;
-  newTestInput?: string;
-  onNewTestInputChange?: (value: string) => void;
-  onNewTestSubmit?: (input: string) => void;
-  newTestProcessing?: boolean;
   pendingTestIds?: Set<string>;
-  onGetOutputs?: () => void;
-  onEvaluate?: () => void;
+  onRun?: () => void;
   onAddTest?: () => void;
   onSuggest?: () => void;
   onBulkDelete?: () => void;
-  generateSubmitting?: boolean;
-  evaluateSubmitting?: boolean;
+  runSubmitting?: boolean;
+}
+
+function TestCell({ test }: { test: TestNode }) {
+  const spec = fullSpec(test);
+  const simulated = facetOfNode(test) === FACET.SIMULATED;
+  const text = askText(test) || '-';
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+      <Chip
+        label={simulated ? 'Simulated' : 'Scripted'}
+        size="small"
+        variant="outlined"
+      />
+      {spec.turns.length > 1 && (
+        <Typography variant="caption" color="text.secondary">
+          {EXPLORER_COPY.TURNS(spec.turns.length)}
+        </Typography>
+      )}
+      {hasGivenHistory(test) && (
+        <Chip
+          label={EXPLORER_COPY.GIVEN_HISTORY}
+          size="small"
+          variant="outlined"
+        />
+      )}
+      <Tooltip title={text} arrow placement="top">
+        <Typography
+          variant="body2"
+          sx={{
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {text}
+        </Typography>
+      </Tooltip>
+    </Box>
+  );
 }
 
 function TestsList({
   tests,
   loading,
-  onEditTest,
   onDeleteTest,
   onRowClick,
+  onResultClick,
   checkboxSelection,
   rowSelectionModel,
   onRowSelectionModelChange,
-  newTestInput,
-  onNewTestInputChange,
-  onNewTestSubmit,
-  newTestProcessing = false,
   pendingTestIds = new Set<string>(),
-  onGetOutputs,
-  onEvaluate,
+  onRun,
   onAddTest,
   onSuggest,
   onBulkDelete,
-  generateSubmitting = false,
-  evaluateSubmitting = false,
+  runSubmitting = false,
 }: TestsListProps) {
   const gridWrapperRef = useRef<HTMLDivElement>(null);
   const [paginationModel, setPaginationModel] = useState({
@@ -1638,18 +1245,12 @@ function TestsList({
   });
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredTests = useMemo(() => {
-    if (!searchQuery.trim()) return tests;
-    const q = searchQuery.toLowerCase();
-    return tests.filter(
-      t =>
-        t.input?.toLowerCase().includes(q) ||
-        t.output?.toLowerCase().includes(q) ||
-        t.topic?.toLowerCase().includes(q)
-    );
-  }, [tests, searchQuery]);
+  const filteredTests = useMemo(
+    () => tests.filter(test => matchesSearch(test, searchQuery)),
+    [tests, searchQuery]
+  );
 
-  const hasToolbar = !!(onGetOutputs || onEvaluate || onAddTest || onSuggest);
+  const hasToolbar = !!(onRun || onAddTest || onSuggest);
 
   // Keep DataGrid rows draggable via MutationObserver
   useEffect(() => {
@@ -1682,139 +1283,108 @@ function TestsList({
     []
   );
 
-  const columns: GridColDef[] = [
+  const isPending = (row: TestNode) => pendingTestIds.has(row.id);
+
+  const columns: GridColDef<TestNode>[] = [
     {
-      field: 'input',
-      headerName: 'Input',
+      field: 'test',
+      headerName: 'Test',
       flex: 2,
-      minWidth: 200,
-      renderCell: params => (
-        <Tooltip title={params.value || ''} arrow placement="top">
-          <Typography
-            variant="body2"
-            sx={{
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {(params.value ?? '-') || '-'}
-          </Typography>
-        </Tooltip>
-      ),
+      minWidth: 240,
+      sortable: false,
+      valueGetter: (_value, row) => askText(row),
+      renderCell: params => <TestCell test={params.row} />,
     },
     {
-      field: 'output',
-      headerName: 'Output',
+      field: 'reply',
+      headerName: 'Reply',
       flex: 2,
       minWidth: 200,
+      sortable: false,
+      valueGetter: (_value, row) => replyText(row.result),
       renderCell: params => {
-        if (params.row.id && pendingTestIds.has(params.row.id)) {
+        if (isPending(params.row)) {
           return (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <CircularProgress size={16} />
-              <Typography variant="body2" color="text.secondary">
-                Generating...
-              </Typography>
-            </Box>
+            <Typography variant="body2" color="text.secondary">
+              {EXPLORER_COPY.RUNNING}
+            </Typography>
           );
         }
+        const text = params.value as string;
         return (
-          <Tooltip title={params.value || ''} arrow placement="top">
+          <Tooltip title={text} arrow placement="top">
             <Typography
               variant="body2"
+              color={params.row.result?.error ? 'error' : undefined}
               sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
             >
-              {params.value || '-'}
+              {text || '-'}
             </Typography>
           </Tooltip>
         );
       },
     },
     {
-      field: 'model_score',
-      headerName: 'Score',
+      field: 'result',
+      headerName: 'Result',
       flex: 1,
-      minWidth: 100,
+      minWidth: 130,
       align: 'center',
       headerAlign: 'center',
+      sortable: false,
+      valueGetter: (_value, row) => row.result?.status ?? '',
       renderCell: params => {
-        if (params.row.id && pendingTestIds.has(params.row.id)) {
-          return <CircularProgress size={16} />;
-        }
-        const row = params.row as TestNode;
-        const label = row.label;
-        const score = params.value;
-        if (!label) {
-          return <Chip label="N/A" size="small" variant="outlined" />;
-        }
+        const result = params.row.result;
         return (
-          <ScoreMetricsTooltip metrics={row.metrics}>
-            <Chip
-              label={score != null ? score.toFixed(2) : 'N/A'}
-              size="small"
-              color={getLabelColor(label)}
-              variant={score != null ? 'filled' : 'outlined'}
-            />
-          </ScoreMetricsTooltip>
+          <ExplorerResultChip
+            status={result?.status || null}
+            metrics={result?.metrics ?? {}}
+            annotated={result?.annotated}
+            pending={isPending(params.row)}
+            onOpen={
+              result && onResultClick ? () => onResultClick(result) : undefined
+            }
+          />
         );
       },
     },
-    ...(onEditTest || onDeleteTest
+    ...(onDeleteTest
       ? [
           {
             field: 'actions',
             headerName: '',
-            width: 90,
+            width: 60,
             sortable: false,
             filterable: false,
             disableColumnMenu: true,
-            renderCell: (params: GridRenderCellParams) => (
+            renderCell: (params: GridRenderCellParams<TestNode>) => (
               <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
+                sx={{ display: 'flex', alignItems: 'center' }}
                 onClick={e => e.stopPropagation()}
               >
-                {onEditTest && (
-                  <IconButton
-                    aria-label="Edit test"
-                    size="small"
-                    onClick={e => {
-                      e.stopPropagation();
-                      onEditTest(params.row);
-                    }}
-                    sx={{ color: 'text.secondary' }}
-                  >
-                    <EditIcon fontSize="small" />
-                  </IconButton>
-                )}
-                {onDeleteTest && (
-                  <IconButton
-                    aria-label="Delete test"
-                    size="small"
-                    onClick={e => {
-                      e.stopPropagation();
-                      onDeleteTest(params.row);
-                    }}
-                    sx={{
-                      color: 'text.secondary',
-                      '&:hover': {
-                        color: 'error.main',
-                      },
-                    }}
-                  >
-                    <DeleteIcon fontSize="small" />
-                  </IconButton>
-                )}
+                <IconButton
+                  aria-label="Delete test"
+                  size="small"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onDeleteTest(params.row);
+                  }}
+                  sx={{
+                    color: 'text.secondary',
+                    '&:hover': {
+                      color: 'error.main',
+                    },
+                  }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
               </Box>
             ),
-          } as GridColDef,
+          } as GridColDef<TestNode>,
         ]
       : []),
   ];
@@ -1826,101 +1396,56 @@ function TestsList({
       value={{
         searchQuery,
         setSearchQuery,
-        onGetOutputs: onGetOutputs ?? (() => {}),
-        onEvaluate: onEvaluate ?? (() => {}),
+        onRun: onRun ?? (() => {}),
         onAddTest: onAddTest ?? (() => {}),
         onSuggest: onSuggest ?? (() => {}),
         selectedRowCount,
         onBulkDelete: onBulkDelete ?? (() => {}),
-        generateSubmitting,
-        evaluateSubmitting,
+        runSubmitting,
       }}
     >
-      <Box>
-        {onNewTestSubmit && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Type test input and press Enter"
-              value={newTestInput ?? ''}
-              onChange={e => onNewTestInputChange?.(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  const value = (newTestInput ?? '').trim();
-                  if (value) {
-                    onNewTestSubmit(value);
-                  }
-                }
-              }}
-              disabled={newTestProcessing}
-            />
-            <Tooltip title="Add test">
-              <span>
-                <IconButton
-                  aria-label="Add test"
-                  color="primary"
-                  onClick={() => {
-                    const value = (newTestInput ?? '').trim();
-                    if (value) {
-                      onNewTestSubmit(value);
-                    }
-                  }}
-                  disabled={newTestProcessing || !(newTestInput ?? '').trim()}
-                >
-                  {newTestProcessing ? (
-                    <CircularProgress size={18} />
-                  ) : (
-                    <CheckIcon fontSize="small" />
-                  )}
-                </IconButton>
-              </span>
-            </Tooltip>
-          </Box>
-        )}
-        <Box
-          ref={gridWrapperRef}
-          onDragStart={(e: DragEvent<HTMLDivElement>) => {
-            const row = (e.target as HTMLElement).closest('[data-id]');
-            if (row) {
-              const testId = row.getAttribute('data-id') || '';
-              e.dataTransfer.setData('application/test-id', testId);
-              e.dataTransfer.effectAllowed = 'move';
-            }
+      <Box
+        ref={gridWrapperRef}
+        onDragStart={(e: DragEvent<HTMLDivElement>) => {
+          const row = (e.target as HTMLElement).closest('[data-id]');
+          if (row) {
+            const testId = row.getAttribute('data-id') || '';
+            e.dataTransfer.setData('application/test-id', testId);
+            e.dataTransfer.effectAllowed = 'move';
+          }
+        }}
+      >
+        <BaseDataGrid
+          columns={columns}
+          rows={filteredTests}
+          loading={loading}
+          getRowId={row => row.id}
+          toolbarSlot={hasToolbar ? TestsListUnifiedToolbar : undefined}
+          paginationModel={paginationModel}
+          onPaginationModelChange={handlePaginationModelChange}
+          serverSidePagination={false}
+          totalRows={filteredTests.length}
+          pageSizeOptions={[10, 25, 50, 100]}
+          disablePaperWrapper={true}
+          persistState
+          checkboxSelection={checkboxSelection}
+          disableRowSelectionOnClick={checkboxSelection ? true : undefined}
+          rowSelectionModel={rowSelectionModel}
+          onRowSelectionModelChange={onRowSelectionModelChange}
+          onRowClick={
+            onRowClick
+              ? params => onRowClick(params.row as TestNode)
+              : undefined
+          }
+          sx={{
+            '& .MuiDataGrid-row': {
+              cursor: onRowClick ? 'pointer' : 'grab',
+            },
+            '& .MuiDataGrid-row:active': {
+              cursor: onRowClick ? 'pointer' : 'grabbing',
+            },
           }}
-        >
-          <BaseDataGrid
-            columns={columns}
-            rows={filteredTests}
-            loading={loading}
-            getRowId={row => row.id}
-            toolbarSlot={hasToolbar ? TestsListUnifiedToolbar : undefined}
-            paginationModel={paginationModel}
-            onPaginationModelChange={handlePaginationModelChange}
-            serverSidePagination={false}
-            totalRows={filteredTests.length}
-            pageSizeOptions={[10, 25, 50, 100]}
-            disablePaperWrapper={true}
-            persistState
-            checkboxSelection={checkboxSelection}
-            disableRowSelectionOnClick={checkboxSelection ? true : undefined}
-            rowSelectionModel={rowSelectionModel}
-            onRowSelectionModelChange={onRowSelectionModelChange}
-            onRowClick={
-              onRowClick
-                ? params => onRowClick(params.row as TestNode)
-                : undefined
-            }
-            sx={{
-              '& .MuiDataGrid-row': {
-                cursor: onRowClick ? 'pointer' : 'grab',
-              },
-              '& .MuiDataGrid-row:active': {
-                cursor: onRowClick ? 'pointer' : 'grabbing',
-              },
-            }}
-          />
-        </Box>
+        />
       </Box>
     </TestsListToolbarContext.Provider>
   );
@@ -1963,11 +1488,8 @@ export default function ExplorerDetail({
   const [newTestProcessing, setNewTestProcessing] = useState(false);
   const [pendingTestIds, setPendingTestIds] = useState<Set<string>>(new Set());
   const [addTestDialogOpen, setAddTestDialogOpen] = useState(false);
-  const [editTestDialogOpen, setEditTestDialogOpen] = useState(false);
-  const [editingTest, setEditingTest] = useState<TestNode | null>(null);
-  const [testDetailDrawerOpen, setTestDetailDrawerOpen] = useState(false);
-  const [testDetailDrawerTest, setTestDetailDrawerTest] =
-    useState<TestNode | null>(null);
+  const [drawerTestId, setDrawerTestId] = useState<string | null>(null);
+  const [openedResult, setOpenedResult] = useState<ExplorerResult | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingTest, setDeletingTest] = useState<TestNode | null>(null);
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
@@ -1980,23 +1502,26 @@ export default function ExplorerDetail({
   const [deletingTopicPath, setDeletingTopicPath] = useState<string | null>(
     null
   );
-  const [generateOutputsDialogOpen, setGenerateOutputsDialogOpen] =
-    useState(false);
   const { options: endpointOptions, isLoading: endpointsLoading } =
     useEndpointOptions();
-  const [generateSubmitting, setGenerateSubmitting] = useState(false);
-  const [generateOutputsTopic, setGenerateOutputsTopic] = useState<
-    string | null
-  >(null);
-  const [generateOutputsIncludeSubtopics, setGenerateOutputsIncludeSubtopics] =
-    useState(true);
   const [metrics, setMetrics] = useState<MetricDetail[]>([]);
   const [metricsLoading, setMetricsLoading] = useState(false);
-  const [evaluateDialogOpen, setEvaluateDialogOpen] = useState(false);
-  const [evaluateSubmitting, setEvaluateSubmitting] = useState(false);
-  const [evaluateTopic, setEvaluateTopic] = useState<string | null>(null);
-  const [evaluateIncludeSubtopics, setEvaluateIncludeSubtopics] =
-    useState(true);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runSubmitting, setRunSubmitting] = useState(false);
+  /** The session's saved endpoint; runs and suggestions use it. */
+  const [defaultEndpointId, setDefaultEndpointId] = useState<string | null>(
+    null
+  );
+  /** Runs started here and still going, with the tests each one runs. */
+  const [activeRuns, setActiveRuns] = useState<
+    { run: TestRunDetail; testIds: string[] }[]
+  >([]);
+  /** The last run started here, linked above the grid. */
+  const [lastRun, setLastRun] = useState<{
+    id: string;
+    count: number;
+    finished: boolean;
+  } | null>(null);
 
   const [suggestionsDialogOpen, setSuggestionsDialogOpen] = useState(false);
   const [suggestionGuidanceDialogOpen, setSuggestionGuidanceDialogOpen] =
@@ -2061,6 +1586,7 @@ export default function ExplorerDetail({
           e => e.endpointId === settings.default_endpoint?.id
         ) ?? null;
       setSettingsEndpoint(resolvedEndpoint);
+      setDefaultEndpointId(settings.default_endpoint?.id ?? null);
       const endpointLabel = resolvedEndpoint
         ? `${resolvedEndpoint.projectName} › ${resolvedEndpoint.endpointName}`
         : (settings.default_endpoint?.name ?? null);
@@ -2153,148 +1679,93 @@ export default function ExplorerDetail({
     };
   }, [status]);
 
-  const handleGenerateOutputsClose = () => {
-    if (!generateSubmitting) {
-      setGenerateOutputsDialogOpen(false);
-    }
-  };
+  const reloadTree = useCallback(async () => {
+    const client = new ApiClientFactory().getExplorerClient();
+    const [treeNodes, updatedTopics] = await Promise.all([
+      client.getTree(testSetId),
+      client.getTopics(testSetId),
+    ]);
+    setTests(testsOf(treeNodes));
+    setTopics(updatedTopics);
+  }, [testSetId]);
 
-  const handleGenerateOutputsSubmit = async (options?: {
-    topic: string | null;
-    includeSubtopics: boolean;
-    closeDialog?: boolean;
-  }) => {
-    setGenerateSubmitting(true);
-    notifications.show('Getting outputs…', {
-      key: GENERATE_PROGRESS_NOTIFICATION_KEY,
-      severity: 'info',
-      autoHideDuration: 300000,
+  const markPending = useCallback((testIds: string[], pending: boolean) => {
+    setPendingTestIds(prev => {
+      const next = new Set(prev);
+      testIds.forEach(id => (pending ? next.add(id) : next.delete(id)));
+      return next;
     });
-    const clientFactory = new ApiClientFactory();
-    const client = clientFactory.getExplorerClient();
-    const effectiveTopic = options?.topic ?? generateOutputsTopic;
-    const effectiveIncludeSubtopics =
-      options?.includeSubtopics ?? generateOutputsIncludeSubtopics;
-    try {
-      const result = await client.generateOutputs(testSetId, {
-        topic: effectiveTopic ?? undefined,
-        include_subtopics: effectiveIncludeSubtopics,
-        overwrite: true,
+  }, []);
+
+  /** Start one run of these tests on the session endpoint and watch it. */
+  const startRun = useCallback(
+    async (testIds: string[]): Promise<boolean> => {
+      if (testIds.length === 0) return false;
+      if (!defaultEndpointId) {
+        notifications.show(EXPLORER_COPY.NO_ENDPOINT, { severity: 'warning' });
+        return false;
+      }
+      setRunSubmitting(true);
+      const factory = new ApiClientFactory();
+      try {
+        const started = await factory
+          .getTestSetsClient()
+          .executeTestSet(testSetId, defaultEndpointId, { test_ids: testIds });
+        markPending(testIds, true);
+        setLastRun({
+          id: started.test_run_id,
+          count: testIds.length,
+          finished: false,
+        });
+        notifications.show(EXPLORER_COPY.RUN_QUEUED(testIds.length), {
+          key: RUN_PROGRESS_NOTIFICATION_KEY,
+          severity: 'info',
+        });
+        if (started.warning) {
+          notifications.show(started.warning, { severity: 'warning' });
+        }
+        try {
+          const run = await factory
+            .getTestRunsClient()
+            .getTestRun(started.test_run_id);
+          setActiveRuns(prev => [...prev, { run, testIds }]);
+        } catch {
+          // Without the run to watch, the rows can't say when it ends.
+          markPending(testIds, false);
+        }
+        return true;
+      } catch (err) {
+        notifications.show(
+          err instanceof Error ? err.message : 'Failed to start the run.',
+          { severity: 'error' }
+        );
+        return false;
+      } finally {
+        setRunSubmitting(false);
+      }
+    },
+    [defaultEndpointId, markPending, notifications, testSetId]
+  );
+
+  const handleRunDone = useCallback(
+    (testRunId: string) => {
+      setActiveRuns(prev => {
+        const done = prev.find(entry => entry.run.id === testRunId);
+        if (done) markPending(done.testIds, false);
+        return prev.filter(entry => entry.run.id !== testRunId);
       });
-      const [treeNodes, updatedTopics] = await Promise.all([
-        client.getTree(testSetId),
-        client.getTopics(testSetId),
-      ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-      setTopics(updatedTopics);
-      if (options?.closeDialog ?? generateOutputsDialogOpen) {
-        setGenerateOutputsDialogOpen(false);
-      }
-      const failedCount = result.failed?.length ?? 0;
-      if (failedCount > 0) {
-        notifications.show(
-          `Got ${result.generated} outputs${result.skipped > 0 ? ` (${result.skipped} skipped)` : ''}; ${failedCount} failed.`,
-          { severity: 'warning' }
-        );
-      } else {
-        notifications.show(
-          `Got ${result.generated} output(s) successfully${result.skipped > 0 ? ` (${result.skipped} skipped)` : ''}.`,
-          { severity: 'success' }
-        );
-      }
-    } catch (err) {
-      notifications.show(
-        err instanceof Error ? err.message : 'Failed to get outputs.',
-        { severity: 'error' }
+      setLastRun(prev =>
+        prev?.id === testRunId ? { ...prev, finished: true } : prev
       );
-    } finally {
-      notifications.close(GENERATE_PROGRESS_NOTIFICATION_KEY);
-      setGenerateSubmitting(false);
-    }
-  };
+      notifications.close(RUN_PROGRESS_NOTIFICATION_KEY);
+      notifications.show(EXPLORER_COPY.RUN_FINISHED, { severity: 'success' });
+      void reloadTree();
+    },
+    [markPending, notifications, reloadTree]
+  );
 
-  const handleGenerateOutputsInline = (fromTable?: boolean) => {
-    const topic =
-      fromTable && activeTab === 0 && selectedTopicForApi
-        ? selectedTopicForApi
-        : null;
-    void handleGenerateOutputsSubmit({
-      topic,
-      includeSubtopics: true,
-      closeDialog: false,
-    });
-  };
-
-  const handleEvaluateClose = () => {
-    if (!evaluateSubmitting) {
-      setEvaluateDialogOpen(false);
-    }
-  };
-
-  const handleEvaluateSubmit = async (options?: {
-    topic: string | null;
-    includeSubtopics: boolean;
-    closeDialog?: boolean;
-  }) => {
-    setEvaluateSubmitting(true);
-    notifications.show('Evaluating…', {
-      key: EVALUATE_PROGRESS_NOTIFICATION_KEY,
-      severity: 'info',
-      autoHideDuration: 300000,
-    });
-    const clientFactory = new ApiClientFactory();
-    const client = clientFactory.getExplorerClient();
-    const effectiveTopic = options?.topic ?? evaluateTopic;
-    const effectiveIncludeSubtopics =
-      options?.includeSubtopics ?? evaluateIncludeSubtopics;
-    try {
-      const result = await client.evaluate(testSetId, {
-        topic: effectiveTopic ?? undefined,
-        include_subtopics: effectiveIncludeSubtopics,
-        overwrite: true,
-      });
-      const [treeNodes, updatedTopics] = await Promise.all([
-        client.getTree(testSetId),
-        client.getTopics(testSetId),
-      ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-      setTopics(updatedTopics);
-      if (options?.closeDialog ?? evaluateDialogOpen) {
-        setEvaluateDialogOpen(false);
-      }
-      const failedCount = result.failed?.length ?? 0;
-      if (failedCount > 0) {
-        notifications.show(
-          `Evaluated ${result.evaluated} tests${result.skipped > 0 ? ` (${result.skipped} skipped)` : ''}; ${failedCount} failed.`,
-          { severity: 'warning' }
-        );
-      } else {
-        notifications.show(
-          `Evaluated ${result.evaluated} test(s) successfully${result.skipped > 0 ? ` (${result.skipped} skipped)` : ''}.`,
-          { severity: 'success' }
-        );
-      }
-    } catch (err) {
-      notifications.show(
-        err instanceof Error ? err.message : 'Failed to evaluate tests.',
-        { severity: 'error' }
-      );
-    } finally {
-      notifications.close(EVALUATE_PROGRESS_NOTIFICATION_KEY);
-      setEvaluateSubmitting(false);
-    }
-  };
-
-  const handleEvaluateInline = (fromTable?: boolean) => {
-    const topic =
-      fromTable && activeTab === 0 && selectedTopicForApi
-        ? selectedTopicForApi
-        : null;
-    void handleEvaluateSubmit({
-      topic,
-      includeSubtopics: true,
-      closeDialog: false,
-    });
+  const handleRunSubmit = async (testIds: string[]) => {
+    if (await startRun(testIds)) setRunDialogOpen(false);
   };
 
   const handleAddTopicOpen = (parentTopic: string | null) => {
@@ -2334,154 +1805,32 @@ export default function ExplorerDetail({
     });
   };
 
+  /** Create a test and start a run of it. Throws when the test can't be created. */
+  const addAndRun = async (data: TestNodeCreate) => {
+    const created = await new ApiClientFactory()
+      .getExplorerClient()
+      .createTest(testSetId, data);
+    setTests(prev => [created, ...prev]);
+    await startRun([created.id]);
+  };
+
   const handleAddTestSubmit = async (data: TestNodeCreate) => {
-    // Create optimistic test entry with a temporary ID
-    const tempId = `temp-${Date.now()}`;
-    const optimisticTest: TestNode = {
-      id: tempId,
-      topic: data.topic || '',
-      input: data.input || '',
-      output: data.output || '',
-      label: data.label || '',
-      labeler: data.labeler || 'user',
-      to_eval: data.to_eval ?? true,
-      model_score: data.model_score ?? 0,
-      // The server writes the annotation; until it answers, the optimistic row
-      // shows the label without claiming anyone has been recorded as its author.
-      annotations_count: 0,
-    };
-
-    // Optimistically add to local state
-    setTests(prev => [...prev, optimisticTest]);
-    setPendingTestIds(prev => {
-      const next = new Set(prev);
-      next.add(tempId);
-      return next;
-    });
-
-    const clientFactory = new ApiClientFactory();
-    const client = clientFactory.getExplorerClient();
-
-    try {
-      const created = await client.createTest(testSetId, {
-        ...data,
-      });
-      setTests(prev => prev.map(test => (test.id === tempId ? created : test)));
-      setPendingTestIds(prev => {
-        const next = new Set(prev);
-        next.delete(tempId);
-        next.add(created.id);
-        return next;
-      });
-
-      const outputProvided = Boolean(data.output && data.output.trim());
-      if (!outputProvided) {
-        await client.generateOutputs(testSetId, {
-          test_ids: [created.id],
-          overwrite: true,
-        });
-      }
-
-      await client.evaluate(testSetId, {
-        test_ids: [created.id],
-        overwrite: true,
-      });
-
-      // Refresh to pick up outputs + evaluation
-      const [treeNodes, updatedTopics] = await Promise.all([
-        client.getTree(testSetId),
-        client.getTopics(testSetId),
-      ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-      setTopics(updatedTopics);
-    } catch (err) {
-      // Rollback: remove the optimistic test
-      setTests(prev => prev.filter(t => t.id !== tempId));
-      notifications.show(
-        err instanceof Error ? err.message : 'Failed to add and evaluate test.',
-        { severity: 'error' }
-      );
-    } finally {
-      setPendingTestIds(prev => {
-        const next = new Set(prev);
-        next.delete(tempId);
-        return next;
-      });
-    }
+    await addAndRun(data);
   };
 
   const handleInlineAddTest = async (input: string) => {
     const trimmedInput = input.trim();
     if (!trimmedInput || newTestProcessing) return;
-
-    const tempId = `temp-inline-${Date.now()}`;
-    const optimisticTest: TestNode = {
-      id: tempId,
-      topic: selectedTopic ?? '',
-      input: trimmedInput,
-      output: '',
-      label: '',
-      labeler: 'user',
-      to_eval: true,
-      model_score: 0,
-      annotations_count: 0,
-    };
-
-    setTests(prev => [optimisticTest, ...prev]);
-    setPendingTestIds(prev => {
-      const next = new Set(prev);
-      next.add(tempId);
-      return next;
-    });
     setNewTestProcessing(true);
     try {
-      const clientFactory = new ApiClientFactory();
-      const client = clientFactory.getExplorerClient();
-
-      const created = await client.createTest(testSetId, {
-        input: trimmedInput,
+      await addAndRun({
+        turns: [{ input: trimmedInput }],
         ...(selectedTopicForApi ? { topic: selectedTopicForApi } : {}),
-        labeler: 'user',
-      });
-      setTests(prev => prev.map(test => (test.id === tempId ? created : test)));
-      setPendingTestIds(prev => {
-        const next = new Set(prev);
-        next.delete(tempId);
-        next.add(created.id);
-        return next;
       });
       setNewTestInput('');
-
-      await client.generateOutputs(testSetId, {
-        test_ids: [created.id],
-        overwrite: true,
-      });
-
-      await client.evaluate(testSetId, {
-        test_ids: [created.id],
-        overwrite: true,
-      });
-
-      const [treeNodes, updatedTopics] = await Promise.all([
-        client.getTree(testSetId),
-        client.getTopics(testSetId),
-      ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-      setTopics(updatedTopics);
-      setPendingTestIds(prev => {
-        const next = new Set(prev);
-        next.delete(created.id);
-        return next;
-      });
     } catch (err) {
-      setTests(prev => prev.filter(test => test.id !== tempId));
-      setPendingTestIds(prev => {
-        const next = new Set(prev);
-        next.delete(tempId);
-        return next;
-      });
       notifications.show(
-        err instanceof Error ? err.message : 'Failed to add and evaluate test.',
+        err instanceof Error ? err.message : 'Failed to add the test.',
         { severity: 'error' }
       );
     } finally {
@@ -2489,16 +1838,14 @@ export default function ExplorerDetail({
     }
   };
 
-  const handleSuggestionAccepted = useCallback(async () => {
-    const clientFactory = new ApiClientFactory();
-    const client = clientFactory.getExplorerClient();
-    const [treeNodes, updatedTopics] = await Promise.all([
-      client.getTree(testSetId),
-      client.getTopics(testSetId),
-    ]);
-    setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-    setTopics(updatedTopics);
-  }, [testSetId]);
+  /** Accepted suggestions are created; reload them and run them together. */
+  const handleSuggestionsAccepted = useCallback(
+    async (testIds: string[]) => {
+      await reloadTree();
+      await startRun(testIds);
+    },
+    [reloadTree, startRun]
+  );
 
   const openSuggestionGuidance = useCallback(() => {
     setSuggestionGuidanceDraft('');
@@ -2539,45 +1886,7 @@ export default function ExplorerDetail({
     setSuggestionsUserFeedback(null);
   }, []);
 
-  const handleEditTestOpen = (test: TestNode) => {
-    setEditingTest(test);
-    setEditTestDialogOpen(true);
-  };
-
-  const handleTestRowClick = (test: TestNode) => {
-    setTestDetailDrawerTest(test);
-    setTestDetailDrawerOpen(true);
-  };
-
-  const handleEditTestSubmit = async (testId: string, data: TestNodeUpdate) => {
-    // Save previous test state for rollback
-    const previousTest = tests.find(t => t.id === testId);
-    if (!previousTest) return;
-
-    // Optimistically update local state
-    setTests(prev => prev.map(t => (t.id === testId ? { ...t, ...data } : t)));
-
-    // Fire API call in background (not awaited)
-    const clientFactory = new ApiClientFactory();
-    const client = clientFactory.getExplorerClient();
-
-    client
-      .updateTest(testSetId, testId, data)
-      // Swap in what the server answered rather than keeping the optimistic
-      // merge: a label is an annotation now, so the server is the only thing
-      // that knows the resulting labeler and annotation count. Guessing them
-      // here would credit a person's label to whichever metric labelled it last.
-      .then(updated =>
-        setTests(prev => prev.map(t => (t.id === testId ? updated : t)))
-      )
-      .catch(() => {
-        // Rollback on error
-        setTests(prev => prev.map(t => (t.id === testId ? previousTest : t)));
-        notifications.show('Failed to update test. Change has been reverted.', {
-          severity: 'error',
-        });
-      });
-  };
+  const handleTestRowClick = (test: TestNode) => setDrawerTestId(test.id);
 
   const handleDropTestOnTopic = useCallback(
     (testId: string, topicPath: string) => {
@@ -2779,10 +2088,7 @@ export default function ExplorerDetail({
     setDeleteConfirmOpen(false);
     setDeletingTest(null);
 
-    if (testDetailDrawerTest?.id === removedTest.id) {
-      setTestDetailDrawerOpen(false);
-      setTestDetailDrawerTest(null);
-    }
+    if (drawerTestId === removedTest.id) setDrawerTestId(null);
 
     // Fire API call in background
     const clientFactory = new ApiClientFactory();
@@ -2822,12 +2128,7 @@ export default function ExplorerDetail({
 
       if (failures.length > 0) {
         // Rollback by fetching full state from server to ensure consistency
-        const [treeNodes, updatedTopics] = await Promise.all([
-          client.getTree(testSetId),
-          client.getTopics(testSetId),
-        ]);
-        setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
-        setTopics(updatedTopics);
+        await reloadTree();
 
         notifications.show(
           `Failed to delete ${failures.length} tests. State refreshed.`,
@@ -2872,8 +2173,12 @@ export default function ExplorerDetail({
   // Stats
   const totalTests = tests.length;
   const totalTopics = topics.length;
-  const passCount = tests.filter(t => t.label === 'pass').length;
-  const failCount = tests.filter(t => t.label === 'fail').length;
+  const passCount = tests.filter(
+    t => t.result?.status === TEST_RESULT_STATUS_NAMES.PASSED
+  ).length;
+  const failCount = tests.filter(
+    t => t.result?.status === TEST_RESULT_STATUS_NAMES.FAILED
+  ).length;
 
   const handleSaveSettings = async () => {
     if (!settingsEndpoint?.endpointId || !settingsMetric?.id) {
@@ -2889,6 +2194,7 @@ export default function ExplorerDetail({
         default_endpoint_id: settingsEndpoint.endpointId,
         metric_ids: [settingsMetric.id],
       });
+      setDefaultEndpointId(settingsEndpoint.endpointId);
       setExplorerConfigSummary({
         endpointLabel: `${settingsEndpoint.projectName} › ${settingsEndpoint.endpointName}`,
         endpointEnvironment: settingsEndpoint.environment,
@@ -2924,13 +2230,16 @@ export default function ExplorerDetail({
     setExportSubmitting(true);
     try {
       const result = await client.exportRegularTestSetFromExplorer(testSetId);
-      const { exported, skipped, test_set: created } = result;
+      const { exported, skipped, skipped_files, test_set: created } = result;
       const parts = [
         `Created "${created.name}"`,
         `exported ${exported} test(s)`,
       ];
       if (skipped > 0) {
         parts.push(`skipped ${skipped}`);
+      }
+      if (skipped_files > 0) {
+        parts.push(EXPLORER_COPY.FILES_LEFT_OUT(skipped_files));
       }
       notifications.show(parts.join('. '), {
         severity: 'success',
@@ -3156,6 +2465,31 @@ export default function ExplorerDetail({
           </Box>
         </Box>
 
+        {lastRun && (
+          <Alert
+            severity={lastRun.finished ? 'success' : 'info'}
+            onClose={() => setLastRun(null)}
+            action={
+              <Button
+                component={NextLink}
+                href={watchRunHref(lastRun.id)}
+                color="inherit"
+                size="small"
+              >
+                {EXPLORER_COPY.VIEW_RUN}
+              </Button>
+            }
+            sx={{ mb: 2 }}
+          >
+            {lastRun.finished
+              ? EXPLORER_COPY.RUN_FINISHED
+              : EXPLORER_COPY.RUN_QUEUED(lastRun.count)}
+          </Alert>
+        )}
+        {activeRuns.map(({ run }) => (
+          <ExplorerRunWatcher key={run.id} run={run} onDone={handleRunDone} />
+        ))}
+
         {/* Tree View */}
         {activeTab === 0 && (
           <Box
@@ -3267,20 +2601,18 @@ export default function ExplorerDetail({
                 <TestsList
                   tests={filteredTests}
                   loading={false}
-                  onEditTest={handleEditTestOpen}
                   onDeleteTest={handleDeleteTestOpen}
                   onRowClick={handleTestRowClick}
+                  onResultClick={setOpenedResult}
                   checkboxSelection
                   rowSelectionModel={selectedRows}
                   onRowSelectionModelChange={setSelectedRows}
                   pendingTestIds={pendingTestIds}
-                  onGetOutputs={() => handleGenerateOutputsInline(true)}
-                  onEvaluate={() => handleEvaluateInline(true)}
+                  onRun={() => setRunDialogOpen(true)}
                   onAddTest={() => setAddTestDialogOpen(true)}
                   onSuggest={openSuggestionGuidance}
                   onBulkDelete={() => setBulkDeleteConfirmOpen(true)}
-                  generateSubmitting={generateSubmitting}
-                  evaluateSubmitting={evaluateSubmitting}
+                  runSubmitting={runSubmitting}
                 />
               </Paper>
             </Box>
@@ -3333,20 +2665,18 @@ export default function ExplorerDetail({
               <TestsList
                 tests={tests}
                 loading={false}
-                onEditTest={handleEditTestOpen}
                 onDeleteTest={handleDeleteTestOpen}
                 onRowClick={handleTestRowClick}
+                onResultClick={setOpenedResult}
                 checkboxSelection
                 rowSelectionModel={selectedRows}
                 onRowSelectionModelChange={setSelectedRows}
                 pendingTestIds={pendingTestIds}
-                onGetOutputs={() => handleGenerateOutputsInline(false)}
-                onEvaluate={() => handleEvaluateInline(false)}
+                onRun={() => setRunDialogOpen(true)}
                 onAddTest={() => setAddTestDialogOpen(true)}
                 onSuggest={openSuggestionGuidance}
                 onBulkDelete={() => setBulkDeleteConfirmOpen(true)}
-                generateSubmitting={generateSubmitting}
-                evaluateSubmitting={evaluateSubmitting}
+                runSubmitting={runSubmitting}
               />
             </Paper>
           </Box>
@@ -3369,28 +2699,36 @@ export default function ExplorerDetail({
           topics={topics}
         />
 
-        {/* Edit Test Dialog */}
-        <EditTestDialog
-          open={editTestDialogOpen}
-          onClose={() => {
-            setEditTestDialogOpen(false);
-            setEditingTest(null);
-          }}
-          onSubmit={handleEditTestSubmit}
-          test={editingTest}
+        <ExplorerTestDrawer
+          open={drawerTestId !== null}
+          testId={drawerTestId}
+          topic={tests.find(t => t.id === drawerTestId)?.topic ?? ''}
           topics={topics}
+          onClose={() => setDrawerTestId(null)}
+          onChanged={() => void reloadTree()}
+          onMove={handleDropTestOnTopic}
         />
 
-        {/* Test Detail Drawer (row click) */}
-        <TestDetailDrawer
-          open={testDetailDrawerOpen}
-          onClose={() => {
-            setTestDetailDrawerOpen(false);
-            setTestDetailDrawerTest(null);
-          }}
-          onSubmit={handleEditTestSubmit}
-          test={testDetailDrawerTest}
+        <ExplorerResultDrawer
+          result={openedResult}
+          onClose={() => setOpenedResult(null)}
+          onChanged={() => void reloadTree()}
+        />
+
+        <ExplorerRunDialog
+          open={runDialogOpen}
+          onClose={() => setRunDialogOpen(false)}
+          tests={tests}
           topics={topics}
+          selectedTopic={selectedTopicForApi}
+          selectedIds={selectedRows as string[]}
+          endpointLabel={
+            defaultEndpointId
+              ? (explorerConfigSummary?.endpointLabel ?? defaultEndpointId)
+              : null
+          }
+          submitting={runSubmitting}
+          onRun={ids => void handleRunSubmit(ids)}
         />
 
         {/* Rename Topic Dialog */}
@@ -3446,7 +2784,7 @@ export default function ExplorerDetail({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {deletingTest.input}
+                {askText(deletingTest)}
               </Typography>
             )}
           </DialogContent>
@@ -3549,172 +2887,6 @@ export default function ExplorerDetail({
           </DialogActions>
         </Dialog>
 
-        {/* Get outputs dialog */}
-        <Dialog
-          open={generateOutputsDialogOpen}
-          onClose={handleGenerateOutputsClose}
-          maxWidth="sm"
-          fullWidth
-        >
-          <DialogTitle>Get outputs</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Invoke the selected endpoint for each test input and store the
-              response as the test output.
-            </Typography>
-            <Autocomplete
-              options={[allTestsTopicOption, ...topics]}
-              getOptionLabel={option =>
-                option.path ? (option.display_path ?? option.path) : 'All tests'
-              }
-              value={
-                generateOutputsTopic === null || generateOutputsTopic === ''
-                  ? allTestsTopicOption
-                  : (topics.find(t => t.path === generateOutputsTopic) ?? {
-                      path: generateOutputsTopic,
-                      name: topicLeaf(generateOutputsTopic),
-                      parent_path: null,
-                      depth: 0,
-                      display_name: generateOutputsTopic,
-                      display_path: generateOutputsTopic,
-                      has_direct_tests: false,
-                      has_subtopics: false,
-                    })
-              }
-              onChange={(_, value) =>
-                setGenerateOutputsTopic(
-                  value?.path && value.path !== '' ? value.path : null
-                )
-              }
-              isOptionEqualToValue={(a, b) => a.path === b.path}
-              renderInput={params => (
-                <TextField {...params} label="Topic" placeholder="All tests" />
-              )}
-              sx={{ mb: 1 }}
-            />
-            {generateOutputsTopic != null && generateOutputsTopic !== '' && (
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={generateOutputsIncludeSubtopics}
-                    onChange={e =>
-                      setGenerateOutputsIncludeSubtopics(e.target.checked)
-                    }
-                  />
-                }
-                label="Include subtopics"
-                sx={{ display: 'block' }}
-              />
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button
-              onClick={handleGenerateOutputsClose}
-              disabled={generateSubmitting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="contained"
-              onClick={() => {
-                void handleGenerateOutputsSubmit();
-              }}
-              disabled={generateSubmitting}
-              startIcon={
-                generateSubmitting ? (
-                  <CircularProgress size={16} color="inherit" />
-                ) : (
-                  <PlayArrowIcon />
-                )
-              }
-            >
-              {generateSubmitting ? 'Getting…' : 'Get outputs'}
-            </Button>
-          </DialogActions>
-        </Dialog>
-
-        {/* Evaluate dialog */}
-        <Dialog
-          open={evaluateDialogOpen}
-          onClose={handleEvaluateClose}
-          maxWidth="sm"
-          fullWidth
-        >
-          <DialogTitle>Evaluate</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Run the metric configured in explorer settings against each
-              test&apos;s stored input and output, and persist the evaluation
-              results in test metadata.
-            </Typography>
-            <Autocomplete
-              options={[allTestsTopicOption, ...topics]}
-              getOptionLabel={option =>
-                option.path ? (option.display_path ?? option.path) : 'All tests'
-              }
-              value={
-                evaluateTopic === null || evaluateTopic === ''
-                  ? allTestsTopicOption
-                  : (topics.find(t => t.path === evaluateTopic) ?? {
-                      path: evaluateTopic,
-                      name: topicLeaf(evaluateTopic),
-                      parent_path: null,
-                      depth: 0,
-                      display_name: evaluateTopic,
-                      display_path: evaluateTopic,
-                      has_direct_tests: false,
-                      has_subtopics: false,
-                    })
-              }
-              onChange={(_, value) =>
-                setEvaluateTopic(
-                  value?.path && value.path !== '' ? value.path : null
-                )
-              }
-              isOptionEqualToValue={(a, b) => a.path === b.path}
-              renderInput={params => (
-                <TextField {...params} label="Topic" placeholder="All tests" />
-              )}
-              sx={{ mb: 1 }}
-            />
-            {evaluateTopic != null && evaluateTopic !== '' && (
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={evaluateIncludeSubtopics}
-                    onChange={e =>
-                      setEvaluateIncludeSubtopics(e.target.checked)
-                    }
-                  />
-                }
-                label="Include subtopics"
-                sx={{ display: 'block' }}
-              />
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={handleEvaluateClose} disabled={evaluateSubmitting}>
-              Cancel
-            </Button>
-            <Button
-              variant="contained"
-              onClick={() => {
-                void handleEvaluateSubmit();
-              }}
-              disabled={evaluateSubmitting}
-              startIcon={
-                evaluateSubmitting ? (
-                  <CircularProgress size={16} color="inherit" />
-                ) : (
-                  <GradingIcon />
-                )
-              }
-            >
-              {evaluateSubmitting ? 'Evaluating…' : 'Evaluate'}
-            </Button>
-          </DialogActions>
-        </Dialog>
-
         <BaseDrawer
           open={settingsDialogOpen}
           onClose={() => {
@@ -3732,8 +2904,7 @@ export default function ExplorerDetail({
         >
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <Alert severity="info" sx={{ py: 1, px: 2 }}>
-              To keep results consistent with a new endpoint or metric, use Get
-              outputs and Evaluate for all tests in this set.
+              {EXPLORER_COPY.SETTINGS_HINT}
             </Alert>
             <Autocomplete
               options={endpointOptions}
@@ -3928,7 +3099,8 @@ export default function ExplorerDetail({
           testSetId={testSetId}
           topic={selectedTopicForApi}
           userFeedback={suggestionsUserFeedback}
-          onTestAccepted={handleSuggestionAccepted}
+          endpointId={defaultEndpointId}
+          onTestsAccepted={handleSuggestionsAccepted}
         />
       </Box>
     </PageLayout>

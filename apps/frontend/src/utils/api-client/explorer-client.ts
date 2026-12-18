@@ -6,15 +6,11 @@ import type {
   PaginationParams,
 } from './interfaces/pagination';
 import {
-  EvaluateRequest,
-  EvaluateResponse,
   ExplorerSettings,
   ExplorerSettingsUpdateRequest,
   ExplorerTestSet,
   ExplorerTestSetDetail,
   ExportExplorerTestSetResponse,
-  GenerateOutputsRequest,
-  GenerateOutputsResponse,
   ImportExplorerTestSetResponse,
   SuggestionPipelineEvent,
   SuggestionPipelineRequest,
@@ -299,21 +295,9 @@ export class ExplorerClient extends BaseApiClient {
   }
 
   /**
-   * Get a specific test by ID.
+   * Create a test under a topic.
    * @param testSetId The test set identifier
-   * @param testId The test node ID
-   */
-  async getTest(testSetId: string, testId: string): Promise<TestNode> {
-    const basePath = this.getBasePath(testSetId);
-    return this.fetch<TestNode>(`${basePath}/tests/${testId}`, {
-      cache: 'no-store',
-    });
-  }
-
-  /**
-   * Create a new test node.
-   * @param testSetId The test set identifier
-   * @param test Test data to create
+   * @param test The test's shape and topic
    */
   async createTest(testSetId: string, test: TestNodeCreate): Promise<TestNode> {
     const basePath = this.getBasePath(testSetId);
@@ -324,10 +308,10 @@ export class ExplorerClient extends BaseApiClient {
   }
 
   /**
-   * Update a test node.
+   * Move a test to another topic. The test itself is edited on the tests API.
    * @param testSetId The test set identifier
    * @param testId The test node ID
-   * @param test Update data
+   * @param test The new topic
    */
   async updateTest(
     testSetId: string,
@@ -354,55 +338,12 @@ export class ExplorerClient extends BaseApiClient {
   }
 
   // ===========================================================================
-  // Outputs and evaluation
-  // ===========================================================================
-
-  /**
-   * Generate outputs for tests by invoking the given endpoint.
-   * @param testSetId The test set identifier
-   * @param body Endpoint ID and optional test IDs to limit scope
-   */
-  async generateOutputs(
-    testSetId: string,
-    body: GenerateOutputsRequest
-  ): Promise<GenerateOutputsResponse> {
-    const basePath = this.getBasePath(testSetId);
-    return this.fetch<GenerateOutputsResponse>(`${basePath}/generate_outputs`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-  }
-
-  /**
-   * Evaluate tests using the specified metrics.
-   * @param testSetId The test set identifier
-   * @param body Metric names and optional filters
-   */
-  async evaluate(
-    testSetId: string,
-    body: EvaluateRequest
-  ): Promise<EvaluateResponse> {
-    const basePath = this.getBasePath(testSetId);
-    return this.fetch<EvaluateResponse>(`${basePath}/evaluate`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-  }
-
-  // ===========================================================================
   // Suggestions (non-persisted)
   // ===========================================================================
 
   /**
-   * Unified suggestion pipeline: generate, invoke endpoint, and evaluate
-   * in a single NDJSON stream. Events arrive as they complete — output
-   * events stream immediately, and evaluation events interleave as they finish.
+   * Generate tests like the session's and play each once on the endpoint, judged with the
+   * session's metrics, in one NDJSON stream. Each play counts as a test execution.
    */
   async suggestionPipeline(
     testSetId: string,

@@ -72,6 +72,6 @@ describe('resolveTimeoutMs', () => {
 
   it('still recognises the paths that were already long-running', () => {
     expect(resolveTimeoutMs('/services/generate/tests')).toBe(LONG_MS);
-    expect(resolveTimeoutMs('/test_sets/abc/generate_outputs')).toBe(LONG_MS);
+    expect(resolveTimeoutMs('/explorer/abc/suggestion_pipeline')).toBe(LONG_MS);
   });
 });
