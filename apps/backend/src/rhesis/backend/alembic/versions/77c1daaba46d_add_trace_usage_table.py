@@ -26,7 +26,6 @@ depends_on: Union[str, Sequence[str], None] = None
 logger = logging.getLogger("alembic.runtime.migration")
 
 _TABLE = "trace_usage"
-_BACKFILL_CHUNK = 500
 
 # Bodies from f4a91c3e7b52 (tenant_isolation) and b8d2f3e4a5c6 (project_isolation).
 _TENANT_ISOLATION = f"""
@@ -45,10 +44,176 @@ _PROJECT_ISOLATION = f"""
         )
 """
 
-_PROJECT_TRACE_IDS = sa.text(
-    "SELECT DISTINCT trace_id FROM trace WHERE organization_id = CAST(:org_id AS uuid) "
-    "AND project_id = CAST(:project_id AS uuid) AND deleted_at IS NULL"
+
+def _num(expr: str) -> str:
+    """*expr* as a float, or NULL when the JSONB value is not a number.
+
+    A span whose token count arrived as a string would fail a bare cast, and with it
+    every other trace in the same statement.
+    """
+    return f"(CASE WHEN jsonb_typeof({expr}) = 'number' THEN CAST({expr} AS double precision) END)"
+
+
+_SPAN = "attributes"
+_IS_LLM_INVOKE = f"{_SPAN}->>'ai.operation.type' = 'llm.invoke'"
+
+
+def _span_key(name: str) -> str:
+    """A span attribute, as a JSONB value."""
+    return f"{_SPAN}->'{name}'"
+
+
+# Each side is coalesced on its own, because NULL + 100 is NULL in SQL and would drop a
+# span that reported only one of the two.
+_SPAN_INPUT = f"COALESCE({_num(_span_key('ai.llm.tokens.input'))}, 0)"
+_SPAN_OUTPUT = f"COALESCE({_num(_span_key('ai.llm.tokens.output'))}, 0)"
+
+# A span's own total, falling back to input + output. A reported zero counts as missing,
+# matching span_total_tokens_expr in crud/usage_sql.py.
+_SPAN_TOKENS = (
+    f"COALESCE(NULLIF({_num(_span_key('ai.llm.tokens.total'))}, 0), "
+    f"{_SPAN_INPUT} + {_SPAN_OUTPUT}, 0)"
 )
+
+
+def _raw_sum(value_expr: str) -> str:
+    """Sum *value_expr* over this trace's llm.invoke spans, zero when it has none."""
+    return f"COALESCE(SUM(CASE WHEN {_IS_LLM_INVOKE} THEN {value_expr} ELSE 0 END), 0)"
+
+
+# costs.breakdown, or an empty array for a blob that has none. jsonb_array_elements
+# raises on anything that is not an array, including the common missing-key NULL.
+_BREAKDOWN = (
+    "CASE WHEN jsonb_typeof(p.enriched_data->'costs'->'breakdown') = 'array' "
+    "THEN p.enriched_data->'costs'->'breakdown' ELSE '[]'::jsonb END"
+)
+
+
+def _entry_key(name: str) -> str:
+    """A cost-breakdown entry's field, as a JSONB value."""
+    return f"e.value->'{name}'"
+
+
+_ENTRY_TOKENS = (
+    f"COALESCE(NULLIF({_num(_entry_key('total_tokens'))}, 0), "
+    f"COALESCE({_num(_entry_key('input_tokens'))}, 0) "
+    f"+ COALESCE({_num(_entry_key('output_tokens'))}, 0), 0)"
+)
+
+
+def _costs_key(name: str) -> str:
+    """A trace-level figure from the rolled-up enrichment."""
+    return f"r.enriched_data->'costs'->'{name}'"
+
+
+# One INSERT per tenant scope, in place of a chunked loop through app code.
+#
+# The rollup is the one in crud/usage_sql.py, rewritten against this revision's schema:
+# enrichment still lives on ``trace.enriched_data`` here, and only moves onto
+# ``trace_usage.enriched_data`` seven revisions later, in b4e8d2f6a9c1. Calling the app's
+# rollup instead would read a column this revision has not created yet.
+_BACKFILL_SCOPE = sa.text(f"""
+INSERT INTO trace_usage (
+    organization_id, project_id, trace_id, test_run_id,
+    input_tokens, output_tokens, total_tokens,
+    input_cost_usd, output_cost_usd, total_cost_usd, models
+)
+WITH scoped AS (
+    SELECT * FROM trace
+    WHERE organization_id = CAST(:org_id AS uuid)
+      AND project_id = CAST(:project_id AS uuid)
+      AND deleted_at IS NULL
+),
+per_trace AS (
+    SELECT
+        trace_id,
+        CAST(MAX(CAST(project_id AS text)) AS uuid) AS project_id,
+        -- test_run_id sits on whichever spans carried the test context, so take the one
+        -- non-null value; Postgres has no max() for uuid.
+        CAST(MAX(CAST(test_run_id AS text)) AS uuid) AS test_run_id,
+        -- every span row of a trace carries the same blob, so any one of them will do
+        (array_agg(enriched_data) FILTER (
+            WHERE jsonb_typeof(enriched_data) = 'object' AND enriched_data <> '{{}}'::jsonb
+        ))[1] AS enriched_data,
+        {_raw_sum(_SPAN_TOKENS)} AS raw_tokens,
+        {_raw_sum(_SPAN_INPUT)} AS raw_input_tokens,
+        {_raw_sum(_SPAN_OUTPUT)} AS raw_output_tokens
+    FROM scoped
+    GROUP BY trace_id
+),
+rolled AS (
+    SELECT p.*,
+           b.b_total_tokens, b.b_input_tokens, b.b_output_tokens,
+           b.b_total_cost, b.b_input_cost, b.b_output_cost
+    FROM per_trace p
+    LEFT JOIN LATERAL (
+        SELECT SUM({_ENTRY_TOKENS}) AS b_total_tokens,
+               SUM({_num(_entry_key("input_tokens"))}) AS b_input_tokens,
+               SUM({_num(_entry_key("output_tokens"))}) AS b_output_tokens,
+               SUM({_num(_entry_key("total_cost_usd"))}) AS b_total_cost,
+               SUM({_num(_entry_key("input_cost_usd"))}) AS b_input_cost,
+               SUM({_num(_entry_key("output_cost_usd"))}) AS b_output_cost
+        FROM jsonb_array_elements({_BREAKDOWN}) AS e(value)
+    ) b ON TRUE
+),
+pairs AS (
+    SELECT DISTINCT p.trace_id,
+           e.value->>'model_name' AS model_name,
+           e.value->>'provider' AS provider
+    FROM per_trace p,
+         LATERAL jsonb_array_elements({_BREAKDOWN}) AS e(value)
+    WHERE e.value->>'model_name' IS NOT NULL
+    UNION
+    SELECT DISTINCT s.trace_id,
+           s.attributes->>'ai.model.name',
+           s.attributes->>'ai.model.provider'
+    FROM scoped s
+    WHERE s.attributes->>'ai.operation.type' = 'llm.invoke'
+      AND s.attributes->>'ai.model.name' IS NOT NULL
+),
+models_used AS (
+    SELECT trace_id,
+           jsonb_agg(jsonb_build_array(model_name, provider)
+                     ORDER BY model_name, COALESCE(provider, '')) AS models
+    FROM pairs
+    GROUP BY trace_id
+)
+SELECT CAST(:org_id AS uuid),
+       r.project_id,
+       r.trace_id,
+       r.test_run_id,
+       CAST(COALESCE(COALESCE({_num(_costs_key("total_input_tokens"))},
+                              r.b_input_tokens), r.raw_input_tokens, 0) AS bigint),
+       CAST(COALESCE(COALESCE({_num(_costs_key("total_output_tokens"))},
+                              r.b_output_tokens), r.raw_output_tokens, 0) AS bigint),
+       CAST(COALESCE(COALESCE({_num(_costs_key("total_tokens"))},
+                              r.b_total_tokens), r.raw_tokens, 0) AS bigint),
+       COALESCE({_num(_costs_key("total_input_cost_usd"))},
+                r.b_input_cost, 0),
+       COALESCE({_num(_costs_key("total_output_cost_usd"))},
+                r.b_output_cost, 0),
+       -- NULL, not zero: it is the only way to tell a trace priced at nothing from one
+       -- nothing could price.
+       COALESCE({_num(_costs_key("total_cost_usd"))}, r.b_total_cost),
+       COALESCE(m.models, '[]'::jsonb)
+FROM rolled r
+LEFT JOIN models_used m ON m.trace_id = r.trace_id
+WHERE r.project_id IS NOT NULL
+-- Nothing stops one trace's spans from landing in two projects of the same org, and the
+-- unique constraint is on (organization_id, trace_id). The upsert the app writes with
+-- tolerates that; a plain INSERT would fail the whole migration on it.
+ON CONFLICT ON CONSTRAINT uq_trace_usage_org_trace DO UPDATE SET
+    project_id = EXCLUDED.project_id,
+    test_run_id = EXCLUDED.test_run_id,
+    input_tokens = EXCLUDED.input_tokens,
+    output_tokens = EXCLUDED.output_tokens,
+    total_tokens = EXCLUDED.total_tokens,
+    input_cost_usd = EXCLUDED.input_cost_usd,
+    output_cost_usd = EXCLUDED.output_cost_usd,
+    total_cost_usd = EXCLUDED.total_cost_usd,
+    models = EXCLUDED.models,
+    updated_at = now()
+""")
 
 
 def upgrade() -> None:
@@ -107,60 +272,28 @@ def upgrade() -> None:
 
 
 def _backfill() -> None:
-    """Write a row for every stored trace, one project at a time, then check coverage.
+    """Write a usage row for every stored trace, one tenant scope at a time.
 
-    A trace whose spans break the rollup is skipped rather than failing the upgrade
-    (``refresh_trace_usage_isolated``). Each project is then checked for traces still
-    without a row; those are retried one by one, and any that fail again are logged.
-    Their usage reads as zero until their next span is written.
+    One statement per scope. The rollup it runs is the one in ``crud/usage_sql.py``,
+    rewritten here against this revision's schema rather than imported: app code follows
+    the current models, and a data migration that calls it reads columns that later
+    revisions add.
 
-    Skipped when there are no spans, so a fresh install replaying this revision never
-    runs app code against a schema that later revisions may have moved on from.
+    Skipped when there are no spans, so a fresh install replaying this revision does no
+    work.
     """
     conn = op.get_bind()
     if not conn.execute(sa.text("SELECT EXISTS (SELECT 1 FROM trace)")).scalar():
         return
 
-    from sqlalchemy.orm import Session
-
-    from rhesis.backend.app.crud.trace_usage import (
-        refresh_trace_usage_isolated,
-        traces_without_usage,
-    )
-
-    session = Session(bind=conn)
     written = 0
-    unrefreshed: list[str] = []
     for org_id, project_id in iter_tenant_scopes(conn):
         if project_id is None:
             continue  # trace.project_id is NOT NULL
-        trace_ids = [
-            row[0]
-            for row in conn.execute(
-                _PROJECT_TRACE_IDS, {"org_id": org_id, "project_id": project_id}
-            )
-        ]
-        for start in range(0, len(trace_ids), _BACKFILL_CHUNK):
-            refresh_trace_usage_isolated(
-                session, org_id, trace_ids[start : start + _BACKFILL_CHUNK]
-            )
-        session.flush()
+        result = conn.execute(_BACKFILL_SCOPE, {"org_id": org_id, "project_id": project_id})
+        written += result.rowcount or 0
 
-        missing = traces_without_usage(session, org_id, project_id)
-        if missing:
-            for trace_id in missing:
-                refresh_trace_usage_isolated(session, org_id, [trace_id])
-            session.flush()
-            unrefreshed += traces_without_usage(session, org_id, project_id)
-        written += len(trace_ids)
-
-    logger.info("trace_usage backfill: %d trace(s), %d without a row", written, len(unrefreshed))
-    if unrefreshed:
-        logger.warning(
-            "trace_usage backfill could not roll up %d trace(s): %s",
-            len(unrefreshed),
-            ", ".join(unrefreshed[:50]),
-        )
+    logger.info("trace_usage backfill: %d trace(s)", written)
 
 
 def downgrade() -> None:
