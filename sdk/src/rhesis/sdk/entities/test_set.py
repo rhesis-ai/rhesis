@@ -382,6 +382,7 @@ class TestSet(BaseEntity):
         environment: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
+        test_ids: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Execute the test set against the given endpoint.
 
@@ -417,6 +418,8 @@ class TestSet(BaseEntity):
                 ``tests_tagged``; ``"all"`` runs only the tests carrying every one.
             tests_tagged: Optional tag names. Only the tests carrying any of
                 them run; omit to run every test in the set.
+            test_ids: Optional ids of tests in the set. Only those run; an id
+                that isn't in the set is refused.
 
         Returns:
             Dict containing the execution submission response.
@@ -440,6 +443,8 @@ class TestSet(BaseEntity):
             >>> result = test_set.execute(endpoint, experiment_id="<uuid>")
             >>> # Only the tests tagged "smoke"
             >>> result = test_set.execute(endpoint, tests_tagged=["smoke"])
+            >>> # Only two chosen tests
+            >>> result = test_set.execute(endpoint, test_ids=[first.id, second.id])
         """
         if not self.id:
             raise ValueError("Test set ID must be set before executing")
@@ -472,6 +477,8 @@ class TestSet(BaseEntity):
             tests_tagged=tests_tagged,
             tests_tagged_match=tests_tagged_match,
         )
+        if test_ids:
+            body["test_ids"] = [str(test_id) for test_id in test_ids]
         client = APIClient()
         return client.send_request(
             endpoint=self.endpoint,

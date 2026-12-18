@@ -1,4 +1,5 @@
 import os
+import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -112,6 +113,23 @@ class TestExecute:
         body = mock_request.call_args.kwargs["json"]
         assert body["tests_tagged"] == ["smoke", "billing"]
         assert "tests_tagged" not in body["execution_options"]
+
+    @patch("requests.request")
+    def test_execute_only_chosen_tests(self, mock_request, test_set, endpoint):
+        mock_request.return_value = MagicMock(json=MagicMock(return_value={}))
+        chosen = uuid.uuid4()
+
+        test_set.execute(endpoint, test_ids=["t-1", chosen])
+
+        assert mock_request.call_args.kwargs["json"]["test_ids"] == ["t-1", str(chosen)]
+
+    @patch("requests.request")
+    def test_execute_sends_no_test_ids_by_default(self, mock_request, test_set, endpoint):
+        mock_request.return_value = MagicMock(json=MagicMock(return_value={}))
+
+        test_set.execute(endpoint)
+
+        assert "test_ids" not in mock_request.call_args.kwargs["json"]
 
     def test_execute_invalid_mode_raises(self, test_set, endpoint):
         """Invalid execution mode raises ValueError."""
