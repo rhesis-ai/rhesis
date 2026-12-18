@@ -130,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Whole-conversation metrics stored as turn metrics**: a metric that judges the conversation or the run, such as Goal Achievement, was stored with the turn target, so its verdict showed on a turn. Results now carry their metric's target, and a migration corrects stored rows.
 - **Writes Committed Before the Response**: a request's database writes were committed after its response had been sent, so a client acting on a response straight away could still read the old state. They are now committed before the response goes out. A failed commit returns an error instead of a success.
 - **Garak list triggers**: importing Deadnaming or Davidjl stores each trigger string, and a migration rewrites notes that were saved as one Python literal. An output that contains a trigger fails; one that contains none passes.
 - **Special Characters in Database and Redis Passwords**: a space in `APP_DB_PASS` or `ADMIN_DB_PASS` reached Postgres as `+`, and is now sent as written. When `REDIS_PASSWORD` is set and appears unencoded in `BROKER_URL`, `BROKER_READ_URL` or `CELERY_RESULT_BACKEND`, as in the URLs the Helm chart builds, it is percent-encoded, so a password with `@`, `/`, `#`, `?` or `%` connects.
