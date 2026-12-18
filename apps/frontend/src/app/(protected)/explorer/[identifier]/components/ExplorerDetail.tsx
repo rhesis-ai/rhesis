@@ -344,9 +344,9 @@ function TreeNodeView({
           variant="body2"
           sx={{
             flex: 1,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            minWidth: 0,
+            // A long name wraps rather than hiding behind its count and pass rate.
+            overflowWrap: 'anywhere',
             fontWeight: isSelected ? 600 : 400,
           }}
         >
