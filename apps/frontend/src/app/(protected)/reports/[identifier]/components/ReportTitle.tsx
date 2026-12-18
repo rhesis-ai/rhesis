@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Box, IconButton, TextField, Tooltip, Typography } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import BaseDrawer from '@/components/common/BaseDrawer';
+import { isImeComposing } from '@/utils/keyboard';
 
 /** The page title with the rename button test runs have; renaming opens a drawer. */
 export default function ReportTitle({
@@ -85,7 +86,7 @@ export default function ReportTitle({
           onChange={e => setValue(e.target.value)}
           inputProps={{ maxLength: 200 }}
           onKeyDown={e => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault();
               void submit();
             }

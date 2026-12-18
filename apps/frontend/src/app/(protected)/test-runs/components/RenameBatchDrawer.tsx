@@ -8,6 +8,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { testRunBatchKeys, testRunKeys } from '@/constants/query-keys';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
+import { isImeComposing } from '@/utils/keyboard';
 
 /** Renames a batch, from its page or from its row in the runs list. */
 export default function RenameBatchDrawer({
@@ -75,7 +76,7 @@ export default function RenameBatchDrawer({
         value={value}
         onChange={event => setValue(event.target.value)}
         onKeyDown={event => {
-          if (event.key === 'Enter') {
+          if (event.key === 'Enter' && !isImeComposing(event)) {
             event.preventDefault();
             save();
           }
