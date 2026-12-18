@@ -32,6 +32,8 @@ import ToolCallsField from './ToolCallsField';
 import { SPEC_COPY } from './strings';
 
 interface TurnEditorProps {
+  /** Scopes element ids to one editor, since a page can hold two. */
+  idPrefix: string;
   draft: TurnDraft;
   index: number;
   count: number;
@@ -144,13 +146,14 @@ function TurnFiles({
   );
 }
 
-export function turnHeadingId(key: string): string {
-  return `${key}-heading`;
+export function turnHeadingId(idPrefix: string, key: string): string {
+  return `${idPrefix}-${key}-heading`;
 }
 
 /** One written turn: what the user says, its files, and what it expects or was given. */
 export default function TurnEditor(props: TurnEditorProps) {
   const {
+    idPrefix,
     draft,
     index,
     isEditing,
@@ -161,7 +164,7 @@ export default function TurnEditor(props: TurnEditorProps) {
     onMetricsChange,
     onGivenChange,
   } = props;
-  const headingId = turnHeadingId(draft.key);
+  const headingId = turnHeadingId(idPrefix, draft.key);
   const { turn } = draft;
   const given = isGiven(turn);
   const setTurn = (changes: Partial<TurnDraft['turn']>) =>
