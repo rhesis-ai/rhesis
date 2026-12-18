@@ -1,6 +1,6 @@
 """What should have happened, which a metric compares the trace with."""
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Collection, Dict, List, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -68,17 +68,20 @@ class Expectations(BaseModel):
         turns: List[TurnExpectations],
         scripted: bool,
         tool_calls: Optional[List[ExpectedToolCall]] = None,
+        given: Collection[int] = (),
         **whole: Any,
     ) -> "Expectations":
-        """A test's expectations from its written turns' and its own (``whole``). A scripted
-        test's run is held to its one turn's reply, and to its turns' calls joined when every
-        turn lists them."""
-        if tool_calls is None and scripted and turns:
-            if all(turn.tool_calls is not None for turn in turns):
-                tool_calls = [call for turn in turns for call in turn.tool_calls]
+        """A test's expectations from its written turns' and its own (``whole``). ``given``
+        holds the places of turns that are history, not sent. A scripted test's run is held to
+        its one sent turn's reply, and to its sent turns' calls joined when every one lists
+        them."""
+        sent = [turn for place, turn in enumerate(turns) if place not in given]
+        if tool_calls is None and scripted and sent:
+            if all(turn.tool_calls is not None for turn in sent):
+                tool_calls = [call for turn in sent for call in turn.tool_calls]
         said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
         return cls(
-            response=turns[0].response if scripted and len(turns) == 1 else None,
+            response=sent[0].response if scripted and len(sent) == 1 else None,
             tool_calls=tool_calls,
             turns=turns if said else None,
             **whole,

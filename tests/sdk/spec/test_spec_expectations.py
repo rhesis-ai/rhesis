@@ -43,6 +43,27 @@ def test_a_scripted_run_is_held_to_its_turns_calls_joined():
     ]
 
 
+def test_given_history_holds_the_run_to_its_one_sent_turn():
+    expectations = EXAMPLES["given_history"]().expectations()
+
+    assert expectations.response == "To 12 Rue de Rivoli, Paris."
+    assert expectations.turn(2).response == "To 12 Rue de Rivoli, Paris."
+
+
+def test_given_history_joins_only_the_sent_turns_calls():
+    spec = TestSpec(
+        turns=[
+            Turn(input="Hi", reply="Hello, how can I help?"),
+            Turn(input="Find flights", expect=Expect(tool_calls=[SEARCH])),
+            Turn(input="Book it", expect=Expect(tool_calls=[BOOK])),
+        ]
+    )
+    expectations = spec.expectations()
+
+    assert [call.name for call in expectations.tool_calls] == ["search_flights", "book_flight"]
+    assert expectations.response is None
+
+
 def test_a_simulated_test_has_only_the_whole_conversations_calls():
     spec = TestSpec(
         turns=[Turn(input="Find flights", expect=Expect(tool_calls=[SEARCH]))],

@@ -42,6 +42,9 @@ def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) ->
         turns,
         scripted=not getattr(test, "simulate", False),
         tool_calls=(test.expect_data or {}).get("tool_calls"),
+        given={
+            place for place, turn in enumerate(test.turns or []) if turn.get("reply") is not None
+        },
         goal=test.goal or None,
         instructions=getattr(test, "instructions", None) or None,
         restrictions=test.restrictions or None,
