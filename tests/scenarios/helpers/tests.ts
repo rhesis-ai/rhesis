@@ -519,8 +519,8 @@ export async function editTurnInput(sc: Scenario, testId: string, turn: number, 
 async function pickExplorerTopic(sc: Scenario, sessionId: string, leaf: string) {
   const page = sc.page;
   await page.goto(`/explorer/${sessionId}`);
-  // The tree row is the one with the topic's edit button; grid chips can carry the same word.
-  const row = page.getByRole('button', { name: `Edit topic ${leaf}`, exact: true }).locator('..');
+  // The tree row holds the topic's edit button (inside its action overlay); grid chips can carry the same word.
+  const row = page.getByRole('button', { name: `Edit topic ${leaf}`, exact: true }).locator('xpath=../..');
   await row.getByText(leaf, { exact: true }).click({ timeout: 60_000 });
 }
 

@@ -292,8 +292,10 @@ function TreeNodeView({
                 ? 'action.selected'
                 : 'action.hover',
           },
-          '&:hover .topic-edit-btn': {
+          position: 'relative',
+          '&:hover .topic-actions, &:focus-within .topic-actions': {
             opacity: 1,
+            pointerEvents: 'auto',
           },
         }}
       >
@@ -353,55 +355,64 @@ function TreeNodeView({
           {decodeURIComponent(node.name)}
         </Typography>
 
-        {/* Edit Topic Button */}
-        {onEditTopic && (
-          <IconButton
-            aria-label={`Edit topic ${decodeURIComponent(node.name)}`}
-            size="small"
-            onClick={e => {
-              e.stopPropagation();
-              onEditTopic(node.path);
-            }}
+        {/* Edit and remove sit over the row's end on hover or focus, so they take no room from the name */}
+        {(onEditTopic || onDeleteTopic) && (
+          <Box
+            className="topic-actions"
             sx={{
-              p: 0.25,
-              color: 'text.secondary',
+              position: 'absolute',
+              right: theme.spacing(1),
+              top: '50%',
+              transform: 'translateY(-50%)',
+              display: 'flex',
+              bgcolor: 'background.paper',
+              borderRadius: theme.shape.borderRadius / 4,
               opacity: 0,
+              pointerEvents: 'none',
               transition: 'opacity 0.15s ease',
-              '.MuiBox-root:hover > &': {
-                opacity: 1,
-              },
             }}
-            className="topic-edit-btn"
           >
-            <EditIcon sx={{ fontSize: theme.typography.subtitle2.fontSize }} />
-          </IconButton>
-        )}
+            {/* Edit Topic Button */}
+            {onEditTopic && (
+              <IconButton
+                aria-label={`Edit topic ${decodeURIComponent(node.name)}`}
+                size="small"
+                onClick={e => {
+                  e.stopPropagation();
+                  onEditTopic(node.path);
+                }}
+                sx={{
+                  p: 0.25,
+                  color: 'text.secondary',
+                }}
+              >
+                <EditIcon
+                  sx={{ fontSize: theme.typography.subtitle2.fontSize }}
+                />
+              </IconButton>
+            )}
 
-        {/* Delete Topic Button */}
-        {onDeleteTopic && (
-          <Tooltip title="Remove topic">
-            <IconButton
-              size="small"
-              onClick={e => {
-                e.stopPropagation();
-                onDeleteTopic(node.path);
-              }}
-              sx={{
-                p: 0.25,
-                color: 'text.secondary',
-                opacity: 0,
-                transition: 'opacity 0.15s ease',
-                '.MuiBox-root:hover > &': {
-                  opacity: 1,
-                },
-              }}
-              className="topic-edit-btn"
-            >
-              <DeleteIcon
-                sx={{ fontSize: theme.typography.subtitle2.fontSize }}
-              />
-            </IconButton>
-          </Tooltip>
+            {/* Delete Topic Button */}
+            {onDeleteTopic && (
+              <Tooltip title="Remove topic">
+                <IconButton
+                  size="small"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onDeleteTopic(node.path);
+                  }}
+                  sx={{
+                    p: 0.25,
+                    color: 'text.secondary',
+                  }}
+                >
+                  <DeleteIcon
+                    sx={{ fontSize: theme.typography.subtitle2.fontSize }}
+                  />
+                </IconButton>
+              </Tooltip>
+            )}
+          </Box>
         )}
 
         {/* Tests under the topic, subtopics included, like its pass rate */}
