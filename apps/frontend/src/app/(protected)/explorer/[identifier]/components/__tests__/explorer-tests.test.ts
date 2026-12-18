@@ -3,10 +3,10 @@ import type {
   TestNode,
 } from '@/utils/api-client/interfaces/explorer';
 import {
-  RUN_SCOPE,
   askText,
   hasGivenHistory,
-  idsInScope,
+  idsToRun,
+  isUnder,
   matchesSearch,
   replyText,
   testsOf,
@@ -86,30 +86,22 @@ describe('explorer-tests', () => {
     expect(topicPassRate(tests, 'Other')).toBeNull();
   });
 
-  it('picks the ids a run scope starts', () => {
+  it('runs the selected rows, else a topic with its subtopics, else everything', () => {
     const tests = [
       node('a', 'Billing'),
       node('b', 'Billing › Refunds'),
       node('c', 'Other'),
     ];
-    expect(
-      idsInScope(tests, {
-        kind: RUN_SCOPE.TOPIC,
-        topic: 'Billing',
-        includeSubtopics: true,
-      })
-    ).toEqual(['a', 'b']);
-    expect(
-      idsInScope(tests, {
-        kind: RUN_SCOPE.TOPIC,
-        topic: 'Billing',
-        includeSubtopics: false,
-      })
-    ).toEqual(['a']);
-    expect(
-      idsInScope(tests, { kind: RUN_SCOPE.SELECTED, ids: ['c', 'gone'] })
-    ).toEqual(['c']);
-    expect(idsInScope(tests, { kind: RUN_SCOPE.ALL })).toHaveLength(3);
+    expect(idsToRun(tests, ['c', 'gone'], 'Billing')).toEqual(['c']);
+    expect(idsToRun(tests, [], 'Billing')).toEqual(['a', 'b']);
+    expect(idsToRun(tests, [], null)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reads a topic as under itself and its ancestors only', () => {
+    expect(isUnder('Billing', 'Billing')).toBe(true);
+    expect(isUnder('Billing › Refunds', 'Billing')).toBe(true);
+    expect(isUnder('Billingual', 'Billing')).toBe(false);
+    expect(isUnder(null, 'Billing')).toBe(false);
   });
 
   it('searches the ask, the reply and the topic', () => {

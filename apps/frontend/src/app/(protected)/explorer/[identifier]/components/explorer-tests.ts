@@ -12,18 +12,6 @@ import { passRate } from '@/constants/outcomes';
 import { askOf, facetOf, isGiven } from '@/utils/test-spec';
 import { TOPIC_SEPARATOR } from '@/utils/topic-path';
 
-export const RUN_SCOPE = {
-  ALL: 'all',
-  TOPIC: 'topic',
-  SELECTED: 'selected',
-} as const;
-export type RunScopeKind = (typeof RUN_SCOPE)[keyof typeof RUN_SCOPE];
-
-export type RunScope =
-  | { kind: typeof RUN_SCOPE.ALL }
-  | { kind: typeof RUN_SCOPE.TOPIC; topic: string; includeSubtopics: boolean }
-  | { kind: typeof RUN_SCOPE.SELECTED; ids: string[] };
-
 export const EXPLORER_COPY = {
   REPLY_TURNS: (turns: number, reply: string) => `${turns} turns · ${reply}`,
   TURNS: (turns: number) => `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
@@ -37,7 +25,7 @@ export const EXPLORER_COPY = {
     `Running ${count} ${count === 1 ? 'test' : 'tests'}.`,
   RUN_FINISHED: 'The run finished. Results are updated.',
   VIEW_RUN: 'View run',
-  NOTHING_TO_RUN: 'No tests in this scope.',
+  NOTHING_TO_RUN: 'No tests to run.',
   NO_ENDPOINT: 'Choose an endpoint in Explorer settings first.',
   FILES_LEFT_OUT: (count: number) =>
     `left out ${count} attached ${count === 1 ? 'file' : 'files'}`,
@@ -83,8 +71,12 @@ export function replyText(result: ExplorerResult | null): string {
     : reply;
 }
 
-function isUnder(topic: string, ancestor: string): boolean {
-  return topic === ancestor || topic.startsWith(ancestor + TOPIC_SEPARATOR);
+/** The topic is `ancestor` or one of its subtopics. */
+export function isUnder(
+  topic: string | null | undefined,
+  ancestor: string
+): boolean {
+  return topic === ancestor || !!topic?.startsWith(ancestor + TOPIC_SEPARATOR);
 }
 
 /** The pass rate (0-100) of the tests under a topic, or null when none has a verdict. */
@@ -100,20 +92,18 @@ export function topicPassRate(tests: TestNode[], topic: string): number | null {
   return passRate(passed, failed);
 }
 
-/** The ids a run of `scope` starts, read from the tree already loaded. */
-export function idsInScope(tests: TestNode[], scope: RunScope): string[] {
-  if (scope.kind === RUN_SCOPE.SELECTED) {
-    const chosen = new Set(scope.ids);
-    return tests.filter(test => chosen.has(test.id)).map(test => test.id);
-  }
-  if (scope.kind === RUN_SCOPE.ALL) return tests.map(test => test.id);
-  return tests
-    .filter(test =>
-      scope.includeSubtopics
-        ? isUnder(test.topic, scope.topic)
-        : test.topic === scope.topic
-    )
-    .map(test => test.id);
+/** What Run starts: the selected rows, else the tests under `topic`, else all of them. */
+export function idsToRun(
+  tests: TestNode[],
+  selectedIds: string[],
+  topic: string | null
+): string[] {
+  const chosen = new Set(selectedIds);
+  const picked =
+    chosen.size > 0
+      ? tests.filter(test => chosen.has(test.id))
+      : tests.filter(test => topic === null || isUnder(test.topic, topic));
+  return picked.map(test => test.id);
 }
 
 /** Search over what the grid shows: the ask, the reply and the topic. */

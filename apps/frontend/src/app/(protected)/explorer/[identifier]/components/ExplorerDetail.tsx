@@ -81,7 +81,6 @@ import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
 import ExplorerResultChip from './ExplorerResultChip';
-import ExplorerRunDialog from './ExplorerRunDialog';
 import ExplorerRunWatcher from './ExplorerRunWatcher';
 import ExplorerTestDrawer from './ExplorerTestDrawer';
 import ExplorerResultDrawer from './ExplorerResultDrawer';
@@ -91,6 +90,8 @@ import {
   facetOfNode,
   fullSpec,
   hasGivenHistory,
+  idsToRun,
+  isUnder,
   matchesSearch,
   replyText,
   testsOf,
@@ -101,8 +102,6 @@ import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 import { TOPIC_SEPARATOR, topicLevels } from '@/utils/topic-path';
-
-const RUN_PROGRESS_NOTIFICATION_KEY = 'explorer-run-progress';
 
 // ============================================================================
 // Types
@@ -151,10 +150,6 @@ function topicParent(path: string): string | null {
 
 function joinTopic(parent: string | null, name: string): string {
   return parent ? `${parent}${TOPIC_SEPARATOR}${name}` : name;
-}
-
-function isUnderTopic(path: string | null | undefined, ancestor: string) {
-  return !!path?.startsWith(ancestor + TOPIC_SEPARATOR);
 }
 
 /** A typed name holds no level break ("›" or " > "). */
@@ -1506,7 +1501,6 @@ export default function ExplorerDetail({
     useEndpointOptions();
   const [metrics, setMetrics] = useState<MetricDetail[]>([]);
   const [metricsLoading, setMetricsLoading] = useState(false);
-  const [runDialogOpen, setRunDialogOpen] = useState(false);
   const [runSubmitting, setRunSubmitting] = useState(false);
   /** The session's saved endpoint; runs and suggestions use it. */
   const [defaultEndpointId, setDefaultEndpointId] = useState<string | null>(
@@ -1700,7 +1694,10 @@ export default function ExplorerDetail({
   /** Start one run of these tests on the session endpoint and watch it. */
   const startRun = useCallback(
     async (testIds: string[]): Promise<boolean> => {
-      if (testIds.length === 0) return false;
+      if (testIds.length === 0) {
+        notifications.show(EXPLORER_COPY.NOTHING_TO_RUN, { severity: 'info' });
+        return false;
+      }
       if (!defaultEndpointId) {
         notifications.show(EXPLORER_COPY.NO_ENDPOINT, { severity: 'warning' });
         return false;
@@ -1716,10 +1713,6 @@ export default function ExplorerDetail({
           id: started.test_run_id,
           count: testIds.length,
           finished: false,
-        });
-        notifications.show(EXPLORER_COPY.RUN_QUEUED(testIds.length), {
-          key: RUN_PROGRESS_NOTIFICATION_KEY,
-          severity: 'info',
         });
         if (started.warning) {
           notifications.show(started.warning, { severity: 'warning' });
@@ -1757,15 +1750,24 @@ export default function ExplorerDetail({
       setLastRun(prev =>
         prev?.id === testRunId ? { ...prev, finished: true } : prev
       );
-      notifications.close(RUN_PROGRESS_NOTIFICATION_KEY);
-      notifications.show(EXPLORER_COPY.RUN_FINISHED, { severity: 'success' });
       void reloadTree();
     },
-    [markPending, notifications, reloadTree]
+    [markPending, reloadTree]
   );
 
-  const handleRunSubmit = async (testIds: string[]) => {
-    if (await startRun(testIds)) setRunDialogOpen(false);
+  /** Run starts the selected rows, else the tree's topic with its subtopics, else every test. */
+  const handleRun = () => {
+    const topic = activeTab === 0 ? selectedTopic : null;
+    const selectedIds = selectedRows as string[];
+    void startRun(
+      topic === NO_TOPIC_FILTER
+        ? idsToRun(
+            tests.filter(test => !test.topic),
+            selectedIds,
+            null
+          )
+        : idsToRun(tests, selectedIds, topic)
+    );
   };
 
   const handleAddTopicOpen = (parentTopic: string | null) => {
@@ -1943,26 +1945,12 @@ export default function ExplorerDetail({
     const previousSelectedTopic = selectedTopic;
 
     // Optimistically remove topic and children from local state
-    setTopics(prev =>
-      prev.filter(
-        t =>
-          t.path !== removedTopicPath && !isUnderTopic(t.path, removedTopicPath)
-      )
-    );
+    setTopics(prev => prev.filter(t => !isUnder(t.path, removedTopicPath)));
 
     // Remove tests under the deleted topic
-    setTests(prev =>
-      prev.filter(
-        t =>
-          t.topic !== removedTopicPath &&
-          !isUnderTopic(t.topic, removedTopicPath)
-      )
-    );
+    setTests(prev => prev.filter(t => !isUnder(t.topic, removedTopicPath)));
 
-    if (
-      selectedTopic === removedTopicPath ||
-      isUnderTopic(selectedTopic, removedTopicPath)
-    ) {
+    if (isUnder(selectedTopic, removedTopicPath)) {
       setSelectedTopic(null);
     }
 
@@ -2010,17 +1998,15 @@ export default function ExplorerDetail({
             display_path: newPath,
           };
         }
-        if (isUnderTopic(t.path, topicPath)) {
+        if (isUnder(t.path, topicPath)) {
           const newChildPath = newPath + t.path.substring(topicPath.length);
           return {
             ...t,
             path: newChildPath,
             parent_path:
-              t.parent_path === topicPath
-                ? newPath
-                : t.parent_path && isUnderTopic(t.parent_path, topicPath)
-                  ? newPath + t.parent_path.substring(topicPath.length)
-                  : t.parent_path,
+              t.parent_path && isUnder(t.parent_path, topicPath)
+                ? newPath + t.parent_path.substring(topicPath.length)
+                : t.parent_path,
             display_path: newChildPath,
           };
         }
@@ -2031,10 +2017,7 @@ export default function ExplorerDetail({
     // Update test topics that reference the old path
     setTests(prev =>
       prev.map(t => {
-        if (t.topic === topicPath) {
-          return { ...t, topic: newPath };
-        }
-        if (isUnderTopic(t.topic, topicPath)) {
+        if (isUnder(t.topic, topicPath)) {
           return {
             ...t,
             topic: newPath + t.topic.substring(topicPath.length),
@@ -2045,12 +2028,8 @@ export default function ExplorerDetail({
     );
 
     // Update selected topic
-    if (selectedTopic) {
-      if (selectedTopic === topicPath) {
-        setSelectedTopic(newPath);
-      } else if (isUnderTopic(selectedTopic, topicPath)) {
-        setSelectedTopic(newPath + selectedTopic.substring(topicPath.length));
-      }
+    if (selectedTopic && isUnder(selectedTopic, topicPath)) {
+      setSelectedTopic(newPath + selectedTopic.substring(topicPath.length));
     }
 
     // Fire API call in background (not awaited)
@@ -2608,7 +2587,7 @@ export default function ExplorerDetail({
                   rowSelectionModel={selectedRows}
                   onRowSelectionModelChange={setSelectedRows}
                   pendingTestIds={pendingTestIds}
-                  onRun={() => setRunDialogOpen(true)}
+                  onRun={handleRun}
                   onAddTest={() => setAddTestDialogOpen(true)}
                   onSuggest={openSuggestionGuidance}
                   onBulkDelete={() => setBulkDeleteConfirmOpen(true)}
@@ -2672,7 +2651,7 @@ export default function ExplorerDetail({
                 rowSelectionModel={selectedRows}
                 onRowSelectionModelChange={setSelectedRows}
                 pendingTestIds={pendingTestIds}
-                onRun={() => setRunDialogOpen(true)}
+                onRun={handleRun}
                 onAddTest={() => setAddTestDialogOpen(true)}
                 onSuggest={openSuggestionGuidance}
                 onBulkDelete={() => setBulkDeleteConfirmOpen(true)}
@@ -2713,22 +2692,6 @@ export default function ExplorerDetail({
           result={openedResult}
           onClose={() => setOpenedResult(null)}
           onChanged={() => void reloadTree()}
-        />
-
-        <ExplorerRunDialog
-          open={runDialogOpen}
-          onClose={() => setRunDialogOpen(false)}
-          tests={tests}
-          topics={topics}
-          selectedTopic={selectedTopicForApi}
-          selectedIds={selectedRows as string[]}
-          endpointLabel={
-            defaultEndpointId
-              ? (explorerConfigSummary?.endpointLabel ?? defaultEndpointId)
-              : null
-          }
-          submitting={runSubmitting}
-          onRun={ids => void handleRunSubmit(ids)}
         />
 
         {/* Rename Topic Dialog */}

@@ -281,16 +281,11 @@ describe('ExplorerDetail', () => {
     expect(screen.getByLabelText('Pass rate 50%')).toBeInTheDocument();
   });
 
-  it('runs the tests of a topic and links the run', async () => {
+  it('runs the topic picked in the tree with its subtopics and links the run', async () => {
     renderDetail();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
-    );
+    fireEvent.click(screen.getByText('Billing'));
+    await screen.findByText('Support › REST');
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText('Endpoint: Support › REST');
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'A topic' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Run' }));
 
     await waitFor(() =>
       expect(mockExecuteTestSet).toHaveBeenCalledWith('set-1', 'endpoint-1', {
@@ -298,14 +293,24 @@ describe('ExplorerDetail', () => {
       })
     );
     expect(await screen.findByTestId('watching')).toHaveTextContent('run-1');
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    );
+    expect(screen.getByText('Running 2 tests.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View run' })).toHaveAttribute(
       'href',
       '/test-runs/run-1?density=detail'
     );
-    expect(screen.getAllByText('Running…')).toHaveLength(2);
+    expect(screen.getAllByText('Running…')).toHaveLength(1);
+    expect(mockShow).not.toHaveBeenCalled();
+  });
+
+  it('runs every test when nothing is picked', async () => {
+    renderDetail();
+    await screen.findByText('Support › REST');
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() =>
+      expect(mockExecuteTestSet).toHaveBeenCalledWith('set-1', 'endpoint-1', {
+        test_ids: ['question', 'conversation', 'simulated'],
+      })
+    );
   });
 
   it('opens a test in the drawer from its row', () => {
