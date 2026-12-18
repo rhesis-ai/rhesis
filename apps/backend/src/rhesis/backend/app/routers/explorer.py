@@ -17,15 +17,19 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.auth.quota_gates import require_quota
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.explorer import only_explorer_test_sets
 from rhesis.backend.app.dependencies import (
+    get_project_context,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
 )
+from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.explorer import (
     CreateExplorerTestBody,
@@ -60,6 +64,7 @@ from rhesis.backend.app.services.explorer import (
     update_test_node,
     update_topic_node,
 )
+from rhesis.backend.app.services.test_set import enforce_test_execution_quota
 from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT
@@ -636,20 +641,25 @@ def suggestion_pipeline_endpoint(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
+    project_id: Optional[str] = Depends(get_project_context),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
 ):
     """Generate whole tests like the session's and play each once on the endpoint, judged
     with the session's metrics, as one NDJSON stream. Nothing is stored.
 
     Each play counts as a test execution, as Try on the test page does.
     """
-    organization_id, _ = tenant_context
-    _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    organization_id, user_id = tenant_context
+    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    enforce_test_execution_quota(db, str(organization_id), str(user_id), body.num_suggestions)
+    project_id = project_id or (str(db_test_set.project_id) if db_test_set.project_id else "")
 
     async def _stream():
         async for chunk in suggestion_pipeline_stream(
             db=db,
             user=current_user,
-            test_set_identifier=test_set_identifier,
+            test_set_id=str(db_test_set.id),
+            project_id=project_id,
             endpoint_id=str(body.endpoint_id),
             topic=body.topic,
             num_examples=body.num_examples,

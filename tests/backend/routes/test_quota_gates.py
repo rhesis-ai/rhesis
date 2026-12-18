@@ -834,6 +834,26 @@ class TestRunSizeQuotaGate:
         assert body["requested"] == 3
         assert body["remaining"] == 2
 
+    def test_suggestions_beyond_what_is_left_return_402(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_org_id,
+        clean_registry,
+        three_test_target,
+    ):
+        """Explorer plays each suggestion once, so the request counts every suggestion."""
+        test_set, endpoint = three_test_target
+        self._install_hard_10_with_used(test_db, test_org_id, 8)
+
+        response = authenticated_client.post(
+            f"/explorer/{test_set.id}/suggestion_pipeline",
+            json={"endpoint_id": str(endpoint.id), "num_suggestions": 3},
+        )
+
+        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
+        assert response.json()["requested"] == 3
+
     def test_rescore_a_run_bigger_than_what_is_left_returns_402(
         self,
         authenticated_client: TestClient,

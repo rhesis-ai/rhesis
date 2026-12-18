@@ -358,3 +358,27 @@ class TestPlayInOwnSession:
         assert result == {"ok": 1}
         assert play.call_args.args[0] is db
         assert play.call_args.kwargs["test_set"] is test_set
+
+    async def test_a_failed_play_rolls_its_session_back(self):
+        exits = []
+
+        @contextmanager
+        def _session(*scope):
+            try:
+                yield MagicMock()
+            except RuntimeError as e:
+                exits.append(e)
+                raise
+
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables", _session),
+            patch.object(
+                test_execution,
+                "execute_test_in_place",
+                AsyncMock(side_effect=RuntimeError("endpoint down")),
+            ),
+            pytest.raises(RuntimeError, match="endpoint down"),
+        ):
+            await test_execution.play_in_own_session({}, "endpoint-1", "org-1", "user-1")
+
+        assert [str(e) for e in exits] == ["endpoint down"]

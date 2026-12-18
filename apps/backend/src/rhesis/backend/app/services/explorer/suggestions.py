@@ -16,11 +16,10 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.config.settings import get_application_settings
-from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.topic import TOPIC_SEPARATOR
 from rhesis.backend.app.quota.enforcement import stream_error_message
-from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
-from rhesis.backend.app.services.explorer.utils import _get_test_set_tests_from_db
+from rhesis.backend.app.schemas.explorer_metadata import is_topic_marker
+from rhesis.backend.app.services.explorer.utils import _get_test_set_tests_from_db, topic_path
 from rhesis.backend.app.services.streaming_utils import EventFanout
 from rhesis.backend.app.services.streaming_utils import ndjson as _ndjson
 from rhesis.backend.app.services.test_spec import SPEC_FIELDS, stored_spec
@@ -50,14 +49,30 @@ class SuggestionContext:
 
 @dataclass
 class _Counts:
-    played: int = 0
-    judged: int = 0
-    specs: List[Dict[str, Any]] = field(default_factory=list)
+    specs: int = 0
     embeddings: Dict[int, Optional[List[float]]] = field(default_factory=dict)
 
 
 def _under(topic_path: str, topic: Optional[str]) -> bool:
     return not topic or topic_path == topic or topic_path.startswith(topic + TOPIC_SEPARATOR)
+
+
+def _summary(spec: TestSpec) -> str:
+    """The test as short text, one line per part, for prompts that show a model existing tests."""
+    lines = []
+    for turn in spec.turns:
+        lines.append(f"User: {turn.input}")
+        if turn.is_given:
+            lines.append(f"Assistant (given): {turn.reply}")
+        elif turn.expect.response:
+            lines.append(f"Expected answer: {turn.expect.response}")
+    if spec.simulation is not None:
+        plays = spec.simulation.scenario or spec.simulation.instructions
+        simulated = f"Simulated user, up to {spec.simulation.max_turns} turns"
+        lines.append(f"{simulated}: {plays}" if plays else simulated)
+    if spec.expect.goal:
+        lines.append(f"Goal: {spec.expect.goal}")
+    return "\n".join(lines)
 
 
 def content_of(specs: List[TestSpec]) -> Content:
@@ -72,7 +87,8 @@ def content_of(specs: List[TestSpec]) -> Content:
 
 def prepare_suggestion_context(
     db: Session,
-    test_set_identifier: str,
+    test_set_id: str,
+    project_id: str,
     organization_id: str,
     user_id: str,
     topic: Optional[str],
@@ -82,26 +98,19 @@ def prepare_suggestion_context(
 
     Runs in a worker thread: every ORM object stays inside, only plain data comes out.
     """
-    db_test_set = test_set_crud.resolve_test_set(
-        test_set_identifier, db, organization_id=organization_id
-    )
-    if db_test_set is None:
-        raise ValueError(f"Test set not found: {test_set_identifier}")
-
     tests = [
         test
-        for test in _get_test_set_tests_from_db(db, db_test_set.id, organization_id, user_id)
-        if not parse_explorer_test_metadata(test.test_metadata).is_topic_marker
-        and _under(getattr(test.topic, "name", "") or "", topic)
+        for test in _get_test_set_tests_from_db(db, test_set_id, organization_id, user_id)
+        if not is_topic_marker(test.test_metadata) and _under(topic_path(test), topic)
     ]
     if not tests:
         return None
     specs = [stored_spec(test) for test in random.sample(tests, min(num_examples, len(tests)))]
     return SuggestionContext(
-        test_set_id=str(db_test_set.id),
-        project_id=str(db_test_set.project_id) if db_test_set.project_id else "",
+        test_set_id=test_set_id,
+        project_id=project_id,
         topic=topic or "",
-        examples=[spec.summary() for spec in specs],
+        examples=[_summary(spec) for spec in specs],
         content=content_of(specs),
     )
 
@@ -148,8 +157,7 @@ def _diversity(counts: _Counts) -> Dict[str, Any]:
     from rhesis.backend.app.services.explorer.embeddings import sort_by_diversity
 
     items = [
-        {"embedding": counts.embeddings.get(i), "_original_idx": i}
-        for i in range(len(counts.specs))
+        {"embedding": counts.embeddings.get(i), "_original_idx": i} for i in range(counts.specs)
     ]
     ordered = sort_by_diversity(items)
     return {
@@ -174,7 +182,8 @@ def _resolve_embedder(db: Session, user_id: str, wanted: bool):
 async def _start(
     db: Session,
     user: models.User,
-    test_set_identifier: str,
+    test_set_id: str,
+    project_id: str,
     topic: Optional[str],
     num_examples: int,
     num_suggestions: int,
@@ -186,7 +195,8 @@ async def _start(
     ctx = await anyio.to_thread.run_sync(
         prepare_suggestion_context,
         db,
-        test_set_identifier,
+        test_set_id,
+        project_id,
         str(user.organization_id),
         str(user.id),
         topic,
@@ -208,7 +218,8 @@ async def _start(
 async def suggestion_pipeline_stream(
     db: Session,
     user: models.User,
-    test_set_identifier: str,
+    test_set_id: str,
+    project_id: str,
     endpoint_id: str,
     topic: Optional[str] = None,
     num_examples: int = 10,
@@ -220,19 +231,24 @@ async def suggestion_pipeline_stream(
 
     Events (one JSON object per line), interleaved as work completes:
       - ``{"type": "suggestion", "index", "topic", "spec"}``
-      - ``{"type": "embedding", "index"}``
       - ``{"type": "play", "index", "output", "status", "metrics", "error"}``: the
         play's ``TestOutput``, its status and its metric entries, judged with the
         session's metrics as a run would
-      - ``{"type": "suggestions_done", "total", "num_examples_used", "diversity_order",
-        "diversity_scores"}``
-      - ``{"type": "summary", "played", "judged", "total"}``
+      - ``{"type": "suggestions_done", "total", "diversity_order", "diversity_scores"}``
+      - ``{"type": "summary", "total"}``, once every play has finished
       - ``{"type": "error", "message"}``, a failure before any suggestion
       - ``{"type": "done"}``
     """
     try:
         ctx, generated = await _start(
-            db, user, test_set_identifier, topic, num_examples, num_suggestions, user_feedback
+            db,
+            user,
+            test_set_id,
+            project_id,
+            topic,
+            num_examples,
+            num_suggestions,
+            user_feedback,
         )
         embedder = _resolve_embedder(db, str(user.id), generate_embeddings) if ctx else None
     except Exception as e:
@@ -251,20 +267,12 @@ async def suggestion_pipeline_stream(
     yield _ndjson(
         {
             "type": "suggestions_done",
-            "total": len(counts.specs),
-            "num_examples_used": len(ctx.examples) if ctx else 0,
+            "total": counts.specs,
             "diversity_order": diversity.get("diversity_order"),
             "diversity_scores": diversity.get("diversity_scores"),
         }
     )
-    yield _ndjson(
-        {
-            "type": "summary",
-            "played": counts.played,
-            "judged": counts.judged,
-            "total": len(counts.specs),
-        }
-    )
+    yield _ndjson({"type": "summary", "total": counts.specs})
     yield _ndjson({"type": "done"})
 
 
@@ -297,8 +305,8 @@ class _Pipeline:
 
     def _suggest(self, item: Dict[str, Any]) -> List[bytes]:
         suggestion = suggestion_of(item, self.ctx.topic)
-        index = len(self.counts.specs)
-        self.counts.specs.append(suggestion["spec"])
+        index = self.counts.specs
+        self.counts.specs += 1
         if self.embedder is not None:
             self.fanout.spawn(self._embed(index, suggestion["spec"]))
         self.fanout.spawn(self._play(index, suggestion))
@@ -309,14 +317,13 @@ class _Pipeline:
         from rhesis.backend.app.services.explorer.embeddings import a_generate_embedding_vector
 
         try:
-            text = TestSpec.model_validate(spec).summary()
+            text = _summary(TestSpec.model_validate(spec))
             self.counts.embeddings[index] = await a_generate_embedding_vector(
                 text, self.db, str(self.user.id), embedder=self.embedder
             )
         except Exception as e:  # noqa: BLE001
             logger.warning("Embedding failed for suggestion %s: %s", index, e)
             self.counts.embeddings[index] = None
-        await self.fanout.emit({"type": "embedding", "index": index})
 
     async def _play(self, index: int, suggestion: Dict[str, Any]) -> None:
         from rhesis.backend.app.services.test_execution import play_in_own_session
@@ -334,7 +341,4 @@ class _Pipeline:
             except Exception as e:  # noqa: BLE001
                 logger.warning("Suggestion %s failed to play: %s", index, e)
                 played = {"error": str(e) or type(e).__name__}
-        event = play_event(index, played)
-        self.counts.played += event["error"] is None
-        self.counts.judged += bool(event["metrics"])
-        await self.fanout.emit(event)
+        await self.fanout.emit(play_event(index, played))

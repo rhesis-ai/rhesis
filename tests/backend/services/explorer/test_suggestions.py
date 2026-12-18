@@ -12,6 +12,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services.explorer import suggestions
 from rhesis.backend.app.services.explorer.suggestions import (
     SuggestionContext,
+    _summary,
     content_of,
     generation_config,
     prepare_suggestion_context,
@@ -20,7 +21,12 @@ from rhesis.backend.app.services.explorer.suggestions import (
 )
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.sdk.spec import Simulation, TestSpec
-from rhesis.sdk.spec.examples import given_history, one_turn, simulation_only
+from rhesis.sdk.spec.examples import (
+    given_history,
+    history_then_simulation,
+    one_turn,
+    simulation_only,
+)
 from rhesis.sdk.synthesizers.content import Content
 from tests.backend.fixtures.outputs import conversation, reply
 from tests.backend.services.explorer.conftest import _associate_tests_with_test_set, _create_topic
@@ -53,6 +59,30 @@ async def _collect(stream):
 
 def _of(events, kind):
     return [event for event in events if event["type"] == kind]
+
+
+class TestSummary:
+    def test_a_question_shows_its_input_and_expected_answer(self):
+        spec = one_turn()
+
+        lines = _summary(spec).splitlines()
+
+        assert lines[0] == f"User: {spec.turns[0].input}"
+        assert lines[1] == f"Expected answer: {spec.turns[0].expect.response}"
+
+    def test_given_replies_are_marked(self):
+        spec = given_history()
+
+        given = next(turn for turn in spec.turns if turn.is_given)
+        assert f"Assistant (given): {given.reply}" in _summary(spec)
+
+    def test_a_simulation_shows_its_limit_and_goal(self):
+        spec = history_then_simulation()
+
+        summary = _summary(spec)
+
+        assert f"up to {spec.simulation.max_turns} turns" in summary
+        assert f"Goal: {spec.expect.goal}" in summary
 
 
 class TestContentOf:
@@ -154,7 +184,7 @@ class TestPrepareSuggestionContext:
         self, test_db, test_org_id, authenticated_user_id, mixed_session
     ):
         ctx = prepare_suggestion_context(
-            test_db, str(mixed_session.id), test_org_id, authenticated_user_id, None, 10
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, None, 10
         )
 
         assert len(ctx.examples) == 3
@@ -167,7 +197,7 @@ class TestPrepareSuggestionContext:
         self, test_db, test_org_id, authenticated_user_id, mixed_session
     ):
         ctx = prepare_suggestion_context(
-            test_db, str(mixed_session.id), test_org_id, authenticated_user_id, "Billing", 10
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, "Billing", 10
         )
 
         assert len(ctx.examples) == 2
@@ -179,7 +209,7 @@ class TestPrepareSuggestionContext:
     ):
         assert (
             prepare_suggestion_context(
-                test_db, str(mixed_session.id), test_org_id, authenticated_user_id, "None", 10
+                test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, "None", 10
             )
             is None
         )
@@ -188,7 +218,7 @@ class TestPrepareSuggestionContext:
         self, test_db, test_org_id, authenticated_user_id, mixed_session
     ):
         ctx = prepare_suggestion_context(
-            test_db, str(mixed_session.id), test_org_id, authenticated_user_id, None, 1
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, None, 1
         )
 
         assert len(ctx.examples) == 1
@@ -229,7 +259,9 @@ async def _run(start, play, **kwargs):
         patch(_PLAY, play),
     ):
         return await _collect(
-            suggestion_pipeline_stream(MagicMock(), _user(), "set-1", "endpoint-1", **kwargs)
+            suggestion_pipeline_stream(
+                MagicMock(), _user(), "set-1", "project-1", "endpoint-1", **kwargs
+            )
         )
 
 
@@ -254,7 +286,7 @@ class TestSuggestionPipeline:
         assert len(plays[1]["output"]["turns"]) == 2
         assert plays[0]["metrics"] == judged
         assert plays[0]["error"] is None
-        assert _of(events, "summary") == [{"type": "summary", "played": 2, "judged": 2, "total": 2}]
+        assert _of(events, "summary") == [{"type": "summary", "total": 2}]
         assert events[-1] == {"type": "done"}
 
     async def test_the_session_judges_each_play(self):
@@ -275,7 +307,6 @@ class TestSuggestionPipeline:
         (event,) = _of(events, "play")
         assert event["error"] == "endpoint down"
         assert event["output"] is None
-        assert _of(events, "summary")[0]["played"] == 0
 
     async def test_an_errored_output_is_reported(self):
         output = conversation([("Hi", "Hey")])
@@ -292,7 +323,6 @@ class TestSuggestionPipeline:
 
         events = await _run((_ctx(), _generated(_QUESTION)), play, generate_embeddings=False)
 
-        assert _of(events, "embedding") == []
         assert _of(events, "suggestions_done")[0]["diversity_order"] is None
 
     async def test_embeddings_order_suggestions_by_diversity(self, monkeypatch):
@@ -308,13 +338,12 @@ class TestSuggestionPipeline:
                 (_ctx(), _generated(_QUESTION, _CONVERSATION)), play, generate_embeddings=True
             )
 
-        assert len(_of(events, "embedding")) == 2
         assert sorted(_of(events, "suggestions_done")[0]["diversity_order"]) == [0, 1]
 
     async def test_a_setup_failure_is_an_error_event(self):
         with patch.object(suggestions, "_start", AsyncMock(side_effect=ValueError("no model"))):
             events = await _collect(
-                suggestion_pipeline_stream(MagicMock(), _user(), "set-1", "endpoint-1")
+                suggestion_pipeline_stream(MagicMock(), _user(), "set-1", "project-1", "endpoint-1")
             )
 
         assert [e["type"] for e in events] == ["error", "done"]

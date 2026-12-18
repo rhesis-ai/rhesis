@@ -7,6 +7,7 @@ on the trace, with no result stored. The same steps as a run's play (``jobs/exec
 
 import logging
 import time
+from contextlib import ExitStack
 from typing import Any, Dict, Optional, Tuple
 from uuid import UUID, uuid4
 
@@ -156,11 +157,29 @@ async def play_in_own_session(
     """
     from rhesis.backend.app.database import get_db_with_tenant_variables
 
-    with get_db_with_tenant_variables(organization_id, user_id, project_id) as db:
-        test_set = db.get(models.TestSet, UUID(str(test_set_id))) if test_set_id else None
+    def _open():
+        with ExitStack() as stack:
+            db = stack.enter_context(
+                get_db_with_tenant_variables(organization_id, user_id, project_id)
+            )
+            test_set = db.get(models.TestSet, UUID(str(test_set_id))) if test_set_id else None
+            return stack.pop_all(), db, test_set
+
+    # Opening and closing the session touch the database, so both run off the loop.
+    session, db, test_set = await anyio.to_thread.run_sync(_open)
+    error = None
+    try:
         return await execute_test_in_place(
             db, request_data, endpoint_id, organization_id, user_id, test_set=test_set
         )
+    except BaseException as e:
+        error = e
+        raise
+    finally:
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(
+                session.__exit__, type(error) if error else None, error, None
+            )
 
 
 async def _converse(
