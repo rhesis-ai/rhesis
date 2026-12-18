@@ -130,6 +130,8 @@ jobs:
       # from a migration therefore goes untested until it meets real rows.
       - name: Check migrations stay off application code
         run: scripts/check-migration-imports.py
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
 
   frontend:
     needs: changes
