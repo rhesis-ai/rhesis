@@ -169,8 +169,7 @@ class Test(
 
     @hybrid_property
     def is_conversation(self):
-        """Anything but one sent turn alone. Only the preflight's ground-truth count
-        reads it; judging goes by each metric's target."""
+        """Anything but one sent turn alone. Judging goes by each metric's target."""
         turns = self.turns or []
         return bool(self.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
 

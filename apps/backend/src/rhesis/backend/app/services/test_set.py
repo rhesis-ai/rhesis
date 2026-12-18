@@ -824,14 +824,14 @@ def given_turns_warning(
 ) -> Optional[str]:
     """Preflight's given-turns warning, for a run started without preflight."""
     from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
-    from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
+    from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
     from rhesis.backend.app.services.preflight.checks import given_turns_result
 
     counts = test_set_crud.given_turn_counts(db, [test_set.id])
     if not counts:
         return None
     result = given_turns_result(
-        ConversationTracker.detect_stateless_mode(endpoint), counts, {test_set.id: test_set.name}
+        endpoint_capabilities(endpoint).takes_history, counts, {test_set.id: test_set.name}
     )
     if result.status != PreflightCheckStatus.WARNING:
         return None

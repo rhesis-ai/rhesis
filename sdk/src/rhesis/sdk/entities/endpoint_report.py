@@ -54,6 +54,7 @@ class EndpointCapabilities(BaseModel):
     connection_type: Optional[str] = None
     mapped: List[MappedField] = []
     multi_turn: bool = False
+    takes_history: bool = False
 
 
 class NameCount(BaseModel):

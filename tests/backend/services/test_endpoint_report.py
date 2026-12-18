@@ -114,6 +114,11 @@ class TestEndpointCapabilities:
     def test_history_in_the_request_holds_a_conversation(self):
         caps = endpoint_capabilities(_endpoint(request_mapping={"messages": "{{ messages }}"}))
         assert caps.multi_turn is True
+        assert caps.takes_history is True
+
+    def test_no_messages_in_the_request_takes_no_history(self):
+        caps = endpoint_capabilities(_endpoint(request_mapping={"query": "{{ input }}"}))
+        assert caps.takes_history is False
 
     def test_sdk_gets_traced_spans_without_trace_context(self):
         caps = endpoint_capabilities(
@@ -155,6 +160,7 @@ def _caps(*mapped, connection_type="REST", tracing=True, trace_context=True, mul
         connection_type=connection_type,
         mapped=list(mapped),
         multi_turn=multi_turn,
+        takes_history=False,
     )
 
 
