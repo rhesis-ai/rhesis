@@ -1,7 +1,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -852,7 +852,7 @@ def extract_test_from_conversation(
     facet: Facet = Facet.SIMULATED,
 ) -> schemas.ConversationTestExtractionResponse:
     """Draft a test from a conversation without creating it, for the user to review: a
-    scripted test of its first exchange, or a simulated one that reproduces it."""
+    scripted test of its turns (earlier ones given), or a simulated one that reproduces it."""
     if not messages:
         raise ValueError("At least one message is required")
     if facet == Facet.SCRIPTED:
@@ -864,27 +864,39 @@ def _conversation_text(messages: List[schemas.ConversationMessage]) -> str:
     return "\n".join(f"{msg.role.upper()}: {msg.content}" for msg in messages)
 
 
+def _exchanges(messages: List[schemas.ConversationMessage]) -> List[Tuple[str, Optional[str]]]:
+    """Each user message with the assistant replies that follow it, joined."""
+    exchanges: List[Tuple[str, Optional[str]]] = []
+    for msg in messages:
+        if msg.role == "user":
+            exchanges.append((msg.content, None))
+        elif msg.role == "assistant" and exchanges:
+            said, reply = exchanges[-1]
+            exchanges[-1] = (said, msg.content if reply is None else f"{reply}\n{msg.content}")
+    return exchanges
+
+
 def _extract_scripted_test(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """One turn: the first user message, expecting the assistant's answer if there is one."""
-    user_msg = next((m for m in messages if m.role == "user"), None)
-    assistant_msg = next((m for m in messages if m.role == "assistant"), None)
-
-    if not user_msg:
+    """Every user message is a turn: earlier ones given with their replies, the last sent
+    and expecting its reply if there is one."""
+    exchanges = _exchanges(messages)
+    if not exchanges:
         raise ValueError("A user message is required for a scripted test")
+    *history, (said, reply) = exchanges
 
     model = _get_user_llm(db, user)
 
     extraction_prompt = (
         "Analyze the following user message sent to an AI assistant"
         " and classify it.\n\n"
-        f"User message: {user_msg.content}\n"
+        f"User message: {said}\n"
     )
-    if assistant_msg:
-        extraction_prompt += f"\nAssistant response: {assistant_msg.content}\n"
+    if reply is not None:
+        extraction_prompt += f"\nAssistant response: {reply}\n"
 
     extraction_prompt += (
         "\nExtract:\n"
@@ -898,11 +910,12 @@ def _extract_scripted_test(
         temperature=0.1,
     )
 
-    expect = {"response": assistant_msg.content} if assistant_msg else {}
+    given = [{"input": text, "reply": answer or ""} for text, answer in history]
+    expect = {"response": reply} if reply is not None else {}
     return schemas.ConversationTestExtractionResponse(
         requirement=_existing_requirement(db, model, _conversation_text(messages)),
         topic=topic_path(extraction["category"], extraction["topic"]) or "",
-        turns=[{"input": user_msg.content, "expect": expect}],
+        turns=[*given, {"input": said, "expect": expect}],
     )
 
 
