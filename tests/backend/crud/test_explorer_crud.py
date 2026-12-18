@@ -37,13 +37,11 @@ from rhesis.backend.app.crud.explorer import (
     reassign_tests_topic,
     remove_tests_from_test_set,
     replace_test_set_explorer_settings,
-    set_explorer_test_metadata,
     set_test_set_default_endpoint,
 )
 from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
-    ExplorerTestMetadata,
     topic_marker_metadata,
 )
 from tests.backend.services.explorer.conftest import add_result
@@ -615,51 +613,6 @@ class TestAdaptiveSettingsWrites:
         set_test_set_default_endpoint(test_db, test_set, endpoint_id)
 
         assert test_set.attributes["adaptive_settings"] == {"default_endpoint_id": str(endpoint_id)}
-
-
-@pytest.mark.unit
-class TestSetExplorerTestMetadata:
-    """📝 Batched metadata writes"""
-
-    def test_writes_each_test_its_own_metadata(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str
-    ):
-        marker = uuid.uuid4().hex[:8]
-        test_set = _create_test_set(
-            test_db, f"Verdict {marker}", test_org_id, authenticated_user_id
-        )
-        t1 = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            input="a",
-            metadata={"output": "a-out", "label": ""},
-        )
-        t2 = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            input="b",
-            metadata={"output": "b-out", "label": ""},
-        )
-
-        set_explorer_test_metadata(
-            test_db,
-            [
-                (t1, ExplorerTestMetadata(output="a-out", label="pass", model_score=0.9)),
-                (t2, ExplorerTestMetadata(output="b-out", label="fail", model_score=0.1)),
-            ],
-        )
-
-        test_db.refresh(t1)
-        test_db.refresh(t2)
-        assert t1.test_metadata["label"] == "pass"
-        assert t2.test_metadata["label"] == "fail"
-
-    def test_an_empty_batch_is_a_no_op(self, test_db: Session):
-        set_explorer_test_metadata(test_db, [])
 
 
 @pytest.mark.unit

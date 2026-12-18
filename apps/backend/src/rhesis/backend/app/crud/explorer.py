@@ -20,9 +20,7 @@ from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.models.topic import topic_levels
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
-    ExplorerTestMetadata,
     parse_explorer_adaptive_settings,
-    parse_explorer_test_metadata,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder
 
@@ -524,66 +522,6 @@ def remove_tests_from_test_set(
             test_test_set_association.c.test_set_id == test_set_id,
         )
     )
-
-
-def set_explorer_test_metadata(
-    db: Session, updates: Sequence[Tuple[models.Test, ExplorerTestMetadata]]
-) -> None:
-    """Write new ``test_metadata`` onto already-loaded tests, flushing once.
-
-    Used by evaluation, which computes a verdict per test concurrently and then applies
-    them all together -- keeping the ORM mutation off the concurrent path, since the
-    tests share one request session.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    updates : sequence of (models.Test, ExplorerTestMetadata)
-        Tests paired with their replacement metadata
-    """
-    if not updates:
-        return
-
-    for db_test, metadata in updates:
-        db_test.test_metadata = metadata.model_dump(mode="json", exclude_none=True)
-
-    db.flush()
-
-
-def set_explorer_test_outputs(db: Session, outputs: Dict[str, str]) -> List[str]:
-    """Store generated endpoint outputs on the given tests' ``test_metadata``.
-
-    Loads all target tests in one query rather than one lookup per test, then writes
-    ``test_metadata["output"]`` on each. Ids with no matching test are skipped silently.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    outputs : dict of str to str
-        Test id (as a string) mapped to the output to store
-
-    Returns
-    -------
-    list of str
-        The test ids that were written, in the order the tests came back.
-    """
-    if not outputs:
-        return []
-
-    db_tests = db.query(models.Test).filter(models.Test.id.in_(list(outputs.keys()))).all()
-
-    written: List[str] = []
-    for db_test in db_tests:
-        test_id_str = str(db_test.id)
-        meta = parse_explorer_test_metadata(db_test.test_metadata)
-        meta.output = outputs[test_id_str]
-        db_test.test_metadata = meta.model_dump(mode="json", exclude_none=True)
-        written.append(test_id_str)
-
-    db.flush()
-    return written
 
 
 # --- Metrics ------------------------------------------------------------------------

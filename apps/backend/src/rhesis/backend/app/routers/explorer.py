@@ -11,7 +11,6 @@ import logging
 from typing import List, Optional
 from uuid import UUID
 
-import anyio
 import pydantic
 from fastapi import Body, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
@@ -22,8 +21,6 @@ from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.explorer import only_explorer_test_sets
 from rhesis.backend.app.dependencies import (
-    OffLoopSession,
-    get_off_loop_tenant_session,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
@@ -32,15 +29,11 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.explorer import (
     CreateExplorerTestBody,
-    EvaluateRequest,
-    EvaluateResponse,
     ExplorerSettingsResponse,
     ExplorerSettingsUpdate,
     ExplorerTestSetBulkDeleteRequest,
     ExplorerTestSetBulkDeleteResponse,
     ExportExplorerTestSetResponse,
-    GenerateOutputsRequest,
-    GenerateOutputsResponse,
     ImportExplorerTestSetResponse,
     SuggestionPipelineRequest,
     TestTreeNode,
@@ -54,9 +47,7 @@ from rhesis.backend.app.services.explorer import (
     create_topic_node,
     delete_explorer_test_set,
     delete_test_node,
-    evaluate_tests_for_explorer_set,
     export_regular_test_set_from_explorer,
-    generate_outputs_for_tests,
     get_explorer_settings,
     get_explorer_test_sets,
     get_tree_nodes,
@@ -64,8 +55,6 @@ from rhesis.backend.app.services.explorer import (
     get_tree_topics,
     import_explorer_test_set_from_source,
     remove_topic_node,
-    resolve_endpoint_id,
-    resolve_metric_names,
     suggestion_pipeline_stream,
     update_explorer_settings,
     update_test_node,
@@ -73,7 +62,7 @@ from rhesis.backend.app.services.explorer import (
 )
 from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.decorators import with_count_header
-from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, GENERATION_RATE_LIMIT
+from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -94,37 +83,6 @@ def _resolve_test_set_or_raise(identifier: str, db: Session, organization_id: st
             detail="Test set not found with provided identifier",
         )
     return db_test_set
-
-
-def _resolve_endpoint_for_test_set(
-    db: Session,
-    identifier: str,
-    organization_id: str,
-    request_endpoint_id,
-) -> str:
-    """Resolve the test set and the endpoint to invoke against it.
-
-    Runs in a worker thread: both steps are psycopg work, and the test set is an
-    ORM object that must not escape onto the event loop.
-    """
-    db_test_set = _resolve_test_set_or_raise(identifier, db, organization_id)
-    return resolve_endpoint_id(test_set=db_test_set, request_endpoint_id=request_endpoint_id)
-
-
-def _resolve_metric_names_for_test_set(
-    db: Session,
-    identifier: str,
-    organization_id: str,
-    request_metric_names,
-) -> List[str]:
-    """Resolve the test set and the metric names to evaluate with. Runs in a worker thread."""
-    db_test_set = _resolve_test_set_or_raise(identifier, db, organization_id)
-    return resolve_metric_names(
-        test_set=db_test_set,
-        db=db,
-        organization_id=organization_id,
-        request_metric_names=request_metric_names,
-    )
 
 
 @router.post(
@@ -661,102 +619,6 @@ def delete_explorer_test(
         )
 
     return {"deleted": True, "test_id": str(test_id)}
-
-
-@router.post(
-    "/{test_set_identifier}/generate_outputs",
-    response_model=GenerateOutputsResponse,
-    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
-)
-async def generate_outputs(
-    test_set_identifier: str,
-    body: GenerateOutputsRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate outputs for tests by invoking the given endpoint.
-
-    For each test in the set with an input, invokes the endpoint with the
-    test input and stores the extracted response in the test's metadata
-    (test_metadata.output).
-    """
-    organization_id, user_id = tenant_context
-    try:
-        endpoint_id = await anyio.to_thread.run_sync(
-            _resolve_endpoint_for_test_set,
-            db,
-            test_set_identifier,
-            str(organization_id),
-            body.endpoint_id,
-        )
-        return await generate_outputs_for_tests(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            endpoint_id=endpoint_id,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            test_ids=list(body.test_ids) if body.test_ids else None,
-            topic=body.topic,
-            include_subtopics=body.include_subtopics,
-            overwrite=body.overwrite,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no endpoint specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.post(
-    "/{test_set_identifier}/evaluate",
-    response_model=EvaluateResponse,
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-async def evaluate_tests(
-    test_set_identifier: str,
-    body: EvaluateRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Evaluate tests using the specified metrics.
-
-    Runs each requested metric against stored (input, output) pairs
-    and persists the results (label, labeler, model_score) in each
-    test's metadata.
-    """
-    organization_id, user_id = tenant_context
-    try:
-        metric_names = await anyio.to_thread.run_sync(
-            _resolve_metric_names_for_test_set,
-            db,
-            test_set_identifier,
-            str(organization_id),
-            body.metric_names,
-        )
-        return await evaluate_tests_for_explorer_set(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            metric_names=metric_names,
-            test_ids=list(body.test_ids) if body.test_ids else None,
-            topic=body.topic,
-            include_subtopics=body.include_subtopics,
-            overwrite=body.overwrite,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
 
 
 # ---------------------------------------------------------------------------

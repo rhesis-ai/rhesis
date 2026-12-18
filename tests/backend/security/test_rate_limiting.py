@@ -68,8 +68,6 @@ COSTLY_ROUTES = [
     ("POST", "/metrics/{metric_id}/improve"),
     ("POST", "/metrics/{metric_id}/tuning/run"),
     ("POST", "/metrics/{metric_id}/tuning/improve"),
-    ("POST", "/explorer/{test_set_identifier}/generate_outputs"),
-    ("POST", "/explorer/{test_set_identifier}/evaluate"),
     ("POST", "/explorer/{test_set_identifier}/suggestion_pipeline"),
     ("POST", "/tests/{test_id}/interpretation"),
     ("POST", "/tests/extract-from-conversation"),

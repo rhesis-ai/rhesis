@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -9,20 +9,14 @@ from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.annotation import get_annotations_for_entities
-from rhesis.backend.app.models.topic import TOPIC_SEPARATOR
 from rhesis.backend.app.schemas.explorer import ExplorerResult, TestTreeNode
 from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
 from rhesis.backend.app.services.explorer.tree import TestTreeData
 from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.test_output import stored_output
-from rhesis.backend.app.services.test_spec import first_exchange, stored_spec
+from rhesis.backend.app.services.test_spec import stored_spec
 
 logger = logging.getLogger(__name__)
-
-
-def test_input(test: models.Test) -> str:
-    """An Explorer test's input: its one turn's, or "" for a topic marker."""
-    return (first_exchange(test.turns)[0] or "").strip()
 
 
 def _db_test_to_node(db_test: models.Test, result: Optional[ExplorerResult] = None) -> TestTreeNode:
@@ -121,35 +115,3 @@ def build_test_tree(
     logger.info(f"Built explorer test tree for test_set={test_set_id} with {len(nodes)} nodes")
 
     return TestTreeData(nodes=nodes)
-
-
-def _build_eligible_tests(
-    tests: List[models.Test],
-    test_ids: Optional[List[UUID]] = None,
-    topic: Optional[str] = None,
-    include_subtopics: bool = True,
-) -> List[models.Test]:
-    """Filter tests to those eligible for evaluation.
-
-    Excludes topic markers, tests without an input, and applies optional
-    test_ids / topic filters (same logic as generate_outputs_for_tests).
-    """
-    eligible: List[models.Test] = []
-    for t in tests:
-        meta = parse_explorer_test_metadata(t.test_metadata)
-        if meta.is_topic_marker:
-            continue
-        if not test_input(t):
-            continue
-        if test_ids is not None and t.id not in test_ids:
-            continue
-        if topic is not None and topic != "":
-            t_topic = (t.topic.name if t.topic and hasattr(t.topic, "name") else "") or ""
-            if include_subtopics:
-                if t_topic != topic and not t_topic.startswith(topic + TOPIC_SEPARATOR):
-                    continue
-            else:
-                if t_topic != topic:
-                    continue
-        eligible.append(t)
-    return eligible

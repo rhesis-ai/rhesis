@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -22,38 +22,6 @@ from rhesis.backend.app.schemas.explorer import (
 )
 from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_set_attributes
 from rhesis.backend.app.services.explorer.tests import is_explorer_test_set
-
-
-def resolve_endpoint_id(
-    test_set: models.TestSet,
-    request_endpoint_id: Optional[UUID],
-) -> str:
-    if request_endpoint_id is not None:
-        return str(request_endpoint_id)
-
-    endpoint_id = parse_explorer_test_set_attributes(test_set.attributes).default_endpoint_id
-    if endpoint_id is None:
-        raise ValueError("No endpoint specified and no default endpoint configured in settings")
-
-    return str(endpoint_id)
-
-
-def resolve_metric_names(
-    test_set: models.TestSet,
-    db: Session,
-    organization_id: str,
-    request_metric_names: Optional[List[str]],
-) -> List[str]:
-    _ = organization_id
-    if request_metric_names:
-        return request_metric_names
-
-    metrics = get_test_set_metrics(db, test_set.id)
-    metric_names = [metric.name for metric in metrics if metric.name]
-    if not metric_names:
-        raise ValueError("No metrics specified and no metrics configured in settings")
-
-    return metric_names
 
 
 def get_explorer_settings(

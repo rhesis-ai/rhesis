@@ -11,7 +11,7 @@ at the call site, so a ``None`` field comes back as an absent key, not ``null``.
 """
 
 import logging
-from typing import Any, Dict, Final, List, Literal, Mapping, Optional, get_args
+from typing import Any, Dict, Final, Mapping, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -20,7 +20,6 @@ from rhesis.backend.app.utils.uuid_utils import sanitize_uuid_field
 
 logger = logging.getLogger(__name__)
 
-ExplorerLabel = Literal["", "topic_marker", "pass", "fail", "error"]
 TOPIC_MARKER_LABEL: Final[str] = "topic_marker"
 #: The keys Explorer kept its own results under before results moved to test runs.
 EXPLORER_RESULT_KEYS: Final[tuple] = (
@@ -31,126 +30,26 @@ EXPLORER_RESULT_KEYS: Final[tuple] = (
     "metrics",
     "evaluation",
 )
-_VALID_LABELS = set(get_args(ExplorerLabel))
-
-
-def _coerce_label(value: Any) -> str:
-    return value if isinstance(value, str) and value in _VALID_LABELS else ""
-
-
-def _coerce_optional_str(value: Any) -> Optional[str]:
-    return None if value is None else str(value)
-
-
-def _coerce_model_score(value: Any) -> float:
-    if value is None:
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-class ExplorerMetricEvalDetail(BaseModel):
-    """Per-metric evaluation row (keyed by metric name on the parent model)."""
-
-    model_config = ConfigDict(extra="allow")
-
-    score: float
-    is_successful: bool
-    reason: Optional[str] = None
-    details: Optional[Dict[str, Any]] = None
-
-
-class ExplorerEvaluationEntry(BaseModel):
-    """One row of ``test_metadata["evaluation"]`` -- a per-metric verdict breakdown."""
-
-    model_config = ConfigDict(extra="allow")
-
-    label: ExplorerLabel = ""
-    labeler: str = ""
-    model_score: float = 0.0
-
-    @field_validator("label", mode="before")
-    @classmethod
-    def _validate_label(cls, v: Any) -> str:
-        return _coerce_label(v)
-
-    @field_validator("labeler", mode="before")
-    @classmethod
-    def _validate_labeler(cls, v: Any) -> str:
-        return "" if v is None else str(v)
-
-    @field_validator("model_score", mode="before")
-    @classmethod
-    def _validate_model_score(cls, v: Any) -> float:
-        return _coerce_model_score(v)
 
 
 class ExplorerTestMetadata(BaseModel):
-    """``Test.test_metadata`` for explorer-owned rows.
+    """``Test.test_metadata`` as Explorer reads it: only whether the row is a topic marker.
 
-    ``output``/``labeler`` are ``Optional[str]`` so "key absent" (``None``) stays
-    distinguishable from "key present but empty" (``""``).
+    Results live on test runs; the old result keys are no longer read.
     """
 
-    model_config = ConfigDict(extra="allow", validate_assignment=True)
+    model_config = ConfigDict(extra="allow")
 
-    output: Optional[str] = None
-    label: ExplorerLabel = ""
-    labeler: Optional[str] = None
-    model_score: float = 0.0
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-    evaluation: Optional[List[ExplorerEvaluationEntry]] = None
+    label: str = ""
 
     @field_validator("label", mode="before")
     @classmethod
     def _validate_label(cls, v: Any) -> str:
-        return _coerce_label(v)
-
-    @field_validator("output", "labeler", mode="before")
-    @classmethod
-    def _validate_optional_str(cls, v: Any) -> Optional[str]:
-        return _coerce_optional_str(v)
-
-    @field_validator("model_score", mode="before")
-    @classmethod
-    def _validate_model_score(cls, v: Any) -> float:
-        return _coerce_model_score(v)
-
-    @field_validator("metrics", mode="before")
-    @classmethod
-    def _validate_metrics(cls, v: Any) -> Optional[Dict[str, Any]]:
-        if not isinstance(v, dict):
-            return None
-        cleaned: Dict[str, Any] = {}
-        for name, entry in v.items():
-            if not isinstance(entry, dict):
-                logger.warning("Dropping non-dict explorer metric entry %r", name)
-                continue
-            try:
-                ExplorerMetricEvalDetail.model_validate(entry)
-            except ValidationError:
-                logger.warning("Dropping invalid explorer metric entry %r", name)
-                continue
-            cleaned[name] = entry
-        return cleaned or None
-
-    @field_validator("evaluation", mode="before")
-    @classmethod
-    def _validate_evaluation(cls, v: Any) -> Optional[List[Any]]:
-        if not isinstance(v, list):
-            return None
-        cleaned = [entry for entry in v if isinstance(entry, dict)]
-        return cleaned or None
+        return v if isinstance(v, str) else ""
 
     @property
     def is_topic_marker(self) -> bool:
         return self.label == TOPIC_MARKER_LABEL
-
-    @classmethod
-    def topic_marker(cls, labeler: str = "user") -> "ExplorerTestMetadata":
-        return cls(label=TOPIC_MARKER_LABEL, labeler=labeler, output="")
 
 
 class ExplorerAdaptiveSettings(BaseModel):

@@ -4,16 +4,8 @@ from rhesis.backend.app.services.explorer.embeddings import (
     a_generate_embedding_vectors_batch,
     resolve_embedder,
 )
-from rhesis.backend.app.services.explorer.evaluation import (
-    evaluate_tests_for_explorer_set,
-)
-from rhesis.backend.app.services.explorer.responses import (
-    generate_outputs_for_tests,
-)
 from rhesis.backend.app.services.explorer.settings import (
     get_explorer_settings,
-    resolve_endpoint_id,
-    resolve_metric_names,
     update_explorer_settings,
 )
 from rhesis.backend.app.services.explorer.suggestions import suggestion_pipeline_stream
@@ -46,8 +38,6 @@ __all__ = [
     "delete_explorer_test_set",
     "delete_test_node",
     "export_regular_test_set_from_explorer",
-    "evaluate_tests_for_explorer_set",
-    "generate_outputs_for_tests",
     "resolve_embedder",
     "get_explorer_settings",
     "get_explorer_test_sets",
@@ -57,8 +47,6 @@ __all__ = [
     "import_explorer_test_set_from_source",
     "suggestion_pipeline_stream",
     "remove_topic_node",
-    "resolve_endpoint_id",
-    "resolve_metric_names",
     "update_explorer_settings",
     "update_test_node",
     "update_topic_node",

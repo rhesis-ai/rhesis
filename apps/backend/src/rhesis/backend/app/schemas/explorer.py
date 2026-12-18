@@ -9,7 +9,6 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field
 from rhesis.backend.app.models.topic import TOPIC_SEPARATOR, topic_levels
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.base import BulkIds
-from rhesis.backend.app.schemas.explorer_metadata import ExplorerMetricEvalDetail
 from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
@@ -176,86 +175,7 @@ class ExplorerTestSetBulkDeleteResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Generate outputs
-# ---------------------------------------------------------------------------
-
-
-class GenerateOutputsRequest(Base):
-    """Request body for generating test outputs via endpoint invocation."""
-
-    endpoint_id: Optional[UUID4] = None
-    test_ids: Optional[BulkIds] = None
-    topic: Optional[str] = None
-    include_subtopics: bool = True
-    overwrite: bool = False
-
-
-class GenerateOutputsUpdatedItem(BaseModel):
-    """One test whose output was updated (stored in test_metadata)."""
-
-    test_id: str
-    output: str
-
-
-class GenerateOutputsFailedItem(BaseModel):
-    """One test that failed during output generation."""
-
-    test_id: str
-    error: str
-
-
-class GenerateOutputsResponse(Base):
-    """Response for generate outputs. Results are stored in test metadata."""
-
-    generated: int
-    skipped: int = 0
-    failed: List[GenerateOutputsFailedItem]
-    updated: List[GenerateOutputsUpdatedItem]
-
-
-# ---------------------------------------------------------------------------
-# Evaluate
-# ---------------------------------------------------------------------------
-
-
-class EvaluateRequest(Base):
-    """Request body for evaluating explorer tests with specified metrics."""
-
-    metric_names: Optional[List[str]] = None
-    test_ids: Optional[BulkIds] = None
-    topic: Optional[str] = None
-    include_subtopics: bool = True
-    overwrite: bool = False
-
-
-class EvaluateResultItem(BaseModel):
-    """One test that was evaluated successfully."""
-
-    test_id: str
-    label: str
-    labeler: str
-    model_score: float
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-
-
-class EvaluateFailedItem(BaseModel):
-    """One test that failed during evaluation."""
-
-    test_id: str
-    error: str
-
-
-class EvaluateResponse(Base):
-    """Response for evaluate. Results are persisted in test metadata."""
-
-    evaluated: int
-    skipped: int = 0
-    results: List[EvaluateResultItem]
-    failed: List[EvaluateFailedItem]
-
-
-# ---------------------------------------------------------------------------
-# Unified suggestion pipeline (generate + outputs + evaluate in one stream)
+# Suggestion pipeline (generate, then play each suggestion once)
 # ---------------------------------------------------------------------------
 
 
