@@ -283,3 +283,161 @@ def test_a_trace_split_across_two_projects_does_not_fail_the_migration(test_db):
 
     rows = conn.execute(sa.text("SELECT count(*) FROM trace_usage")).scalar()
     assert rows == 1
+
+
+# A self-hosted instance holds whatever its SDK, its OTLP exporters and its own
+# instrumentation wrote. None of the shapes below appear in our data, and each one would
+# have failed the whole statement -- and so the upgrade -- before it was guarded.
+
+
+def test_a_token_count_wider_than_bigint_does_not_fail_the_backfill(backfill):
+    """Summed in numeric and clamped at the cast, rather than raising 'bigint out of range'."""
+    rows = backfill([("t1", llm_span(total=10**30), None), ("t2", llm_span(total=3), None)])
+
+    assert rows["t1"]["total_tokens"] == 9223372036854775807
+    assert rows["t2"]["total_tokens"] == 3
+
+
+def test_a_cost_wider_than_float8_does_not_fail_the_backfill(backfill):
+    """1e400 is a valid JSON number and a valid jsonb, but not a valid float8."""
+    enriched = {"costs": {"total_cost_usd": float("1e308") * 10 if False else 1e308}}
+    rows = backfill([("t1", llm_span(total=1), enriched)])
+
+    assert rows["t1"]["total_cost_usd"] == pytest.approx(1e308)
+
+
+def test_a_json_number_too_wide_for_float8_is_clamped(backfill, test_db):
+    """Written as raw JSON, because Python cannot hold 1e400 as a float."""
+    conn = test_db.connection()
+    backfill([("t1", llm_span(total=1), None)])
+    conn.execute(
+        sa.text(
+            'UPDATE trace SET enriched_data = CAST(\'{"costs": {"total_cost_usd": 1e400}}\''
+            " AS jsonb)"
+        )
+    )
+    conn.execute(sa.text("DELETE FROM trace_usage"))
+    conn.execute(migration._BACKFILL_SCOPE, {"org_id": ORG, "project_id": PROJECT})
+
+    cost = conn.execute(sa.text("SELECT total_cost_usd FROM trace_usage")).scalar()
+    assert cost == pytest.approx(1e308)
+
+
+def test_an_unknown_cost_stays_unknown_rather_than_hitting_the_ceiling(backfill):
+    """LEAST and GREATEST ignore NULL, so clamping an unknown would invent 1e308."""
+    rows = backfill([("t1", llm_span(total=5), None)])
+
+    assert rows["t1"]["total_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    ["a bare string", 42, ["a", "list"], {"ai.operation.type": {"nested": "object"}}],
+    ids=["string", "number", "list", "nested-operation-type"],
+)
+def test_span_attributes_that_are_not_the_expected_shape(backfill, attributes):
+    rows = backfill([("t1", attributes, None)])
+
+    assert rows["t1"]["total_tokens"] == 0
+
+
+@pytest.mark.parametrize(
+    "enriched",
+    [
+        "a bare string",
+        42,
+        ["a", "list"],
+        {"costs": "not an object"},
+        {"costs": {"breakdown": "not an array"}},
+        {"costs": {"breakdown": 7}},
+        {"costs": {"breakdown": {"not": "an array"}}},
+        {"costs": {"total_tokens": "a string"}},
+        {"costs": {"total_cost_usd": []}},
+    ],
+    ids=[
+        "string",
+        "number",
+        "list",
+        "costs-scalar",
+        "breakdown-string",
+        "breakdown-number",
+        "breakdown-object",
+        "total-tokens-string",
+        "cost-list",
+    ],
+)
+def test_enrichment_that_is_not_the_expected_shape(backfill, enriched):
+    """Each of these falls back to the raw span sum instead of raising."""
+    rows = backfill([("t1", llm_span(total=9), enriched)])
+
+    assert rows["t1"]["total_tokens"] == 9
+
+
+def test_a_negative_token_count_is_stored_rather_than_rejected(backfill):
+    rows = backfill([("t1", llm_span(total=-5), None)])
+
+    assert rows["t1"]["total_tokens"] == -5
+
+
+def test_a_fractional_token_count_is_rounded_not_rejected(backfill):
+    rows = backfill([("t1", llm_span(total=2.6), None)])
+
+    assert rows["t1"]["total_tokens"] == 3
+
+
+def test_a_trace_with_no_enrichment_and_no_llm_spans_still_gets_a_row(backfill):
+    rows = backfill([("t1", llm_span(operation="tool.invoke"), None)])
+
+    assert rows["t1"]["total_tokens"] == 0
+    assert rows["t1"]["models"] == []
+
+
+@pytest.mark.parametrize(
+    "breakdown",
+    [[1, 2, 3], ["a string"], [{"no": "token fields"}]],
+    ids=["numbers", "strings", "objects-without-token-fields"],
+)
+def test_a_breakdown_whose_entries_carry_no_tokens_reads_as_zero(backfill, breakdown):
+    """Zero, not the raw span sum, because that is what the app's rollup reports.
+
+    ``_breakdown_entry_total_tokens`` coalesces each missing field to 0, so a breakdown
+    that has entries sums to 0 and never reaches the raw fallback. Storing anything else
+    would put this row out of step with the figure ``refresh_trace_usage`` recomputes the
+    next time one of the trace's spans is written.
+    """
+    rows = backfill([("t1", llm_span(total=9), {"costs": {"breakdown": breakdown}})])
+
+    assert rows["t1"]["total_tokens"] == 0
+
+
+def test_json_null_attributes_and_enrichment(test_db):
+    """``attributes`` is NOT NULL, but nothing stops it holding the JSON value null."""
+    conn = test_db.connection()
+    conn.execute(sa.text(_TRACE_AS_OF_REVISION))
+    conn.execute(sa.text(_TRACE_USAGE_AS_OF_REVISION))
+    conn.execute(
+        sa.text(
+            "INSERT INTO trace (organization_id, project_id, trace_id, span_id, attributes,"
+            " enriched_data) VALUES (CAST(:org AS uuid), CAST(:project AS uuid), 't1', '0',"
+            " 'null'::jsonb, 'null'::jsonb)"
+        ),
+        {"org": ORG, "project": PROJECT},
+    )
+    conn.execute(migration._BACKFILL_SCOPE, {"org_id": ORG, "project_id": PROJECT})
+
+    row = conn.execute(
+        sa.text("SELECT total_tokens, total_cost_usd, models FROM trace_usage")
+    ).one()
+    assert row.total_tokens == 0
+    assert row.total_cost_usd is None
+    assert row.models == []
+
+
+def test_an_empty_scope_writes_nothing_and_does_not_fail(test_db):
+    conn = test_db.connection()
+    conn.execute(sa.text(_TRACE_AS_OF_REVISION))
+    conn.execute(sa.text(_TRACE_USAGE_AS_OF_REVISION))
+
+    conn.execute(migration._BACKFILL_SCOPE, {"org_id": ORG, "project_id": str(uuid.uuid4())})
+
+    assert conn.execute(sa.text("SELECT count(*) FROM trace_usage")).scalar() == 0
