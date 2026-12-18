@@ -48,6 +48,7 @@ jobs:
               - 'ruff.toml'
             migrations:
               - 'apps/backend/src/rhesis/backend/alembic/versions/**'
+              - 'scripts/check-migration-imports.py'
             skill:
               - 'skills/**'
               - 'scripts/skill/**'
@@ -121,6 +122,12 @@ jobs:
         run: scripts/check-alembic-head.sh
         env:
           BASE_REF: origin/${{ github.base_ref }}
+
+      # Replaying the chain runs every revision against an empty database, where a
+      # backfill that loops over organizations finds none. Live app code called
+      # from a migration therefore goes untested until it meets real rows.
+      - name: Check migrations stay off application code
+        run: scripts/check-migration-imports.py
 
   frontend:
     needs: changes
