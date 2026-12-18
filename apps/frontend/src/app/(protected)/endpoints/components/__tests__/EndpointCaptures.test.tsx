@@ -20,6 +20,7 @@ describe('EndpointCaptures', () => {
           connection_type: 'REST',
           mapped: ['output', 'tool_calls', 'context'],
           multi_turn: true,
+          takes_history: false,
         })}
       />
     );
@@ -38,6 +39,7 @@ describe('EndpointCaptures', () => {
           connection_type: 'REST',
           mapped: ['output'],
           multi_turn: false,
+          takes_history: false,
         })}
       />
     );

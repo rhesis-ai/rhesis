@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
@@ -28,7 +28,14 @@ jest.mock('@/contexts/ActiveProjectContext', () => ({
 }));
 // One stable list, as react-query returns, so the drawer's effects settle.
 const mockEndpoints = {
-  data: [{ id: 'e-1', name: 'Support bot' }],
+  data: [
+    { id: 'e-1', name: 'Support bot', capabilities: { takes_history: true } },
+    {
+      id: 'e-2',
+      name: 'Stateless bot',
+      capabilities: { takes_history: false },
+    },
+  ],
   isLoading: false,
   isError: false,
 };
@@ -53,14 +60,22 @@ jest.mock('@/components/common/BaseDrawer', () => ({
     children,
     onSave,
     saveButtonText,
+    saveDisabledReason,
   }: {
     children: React.ReactNode;
     onSave: () => void;
     saveButtonText: string;
+    saveDisabledReason?: string;
   }) => (
     <div>
       {children}
-      <button onClick={onSave}>{saveButtonText}</button>
+      <button
+        onClick={onSave}
+        disabled={!!saveDisabledReason}
+        title={saveDisabledReason}
+      >
+        {saveButtonText}
+      </button>
     </div>
   ),
 }));
@@ -77,6 +92,29 @@ jest.mock('@/components/common/ConversationHistory', () => ({
     </span>
   ),
 }));
+
+const GIVEN_HISTORY: TestSpec = {
+  turns: [
+    { input: 'Change my address.', reply: 'Sure.' },
+    { input: '12 Rue de Rivoli.', reply: 'Done.' },
+    { input: 'Where will my parcel go?' },
+  ],
+  expect: {},
+  metrics: [],
+};
+
+async function pickEndpoint(spec: TestSpec, name: RegExp) {
+  mockGetTest.mockResolvedValue({ id: 't-1', ...spec });
+  const user = userEvent.setup();
+  render(
+    <ThemeProvider theme={lightTheme}>
+      <TrialDrawer open onClose={jest.fn()} testIds={['t-1']} />
+    </ThemeProvider>
+  );
+  await user.click(await screen.findByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name }));
+  return screen.getByRole('button', { name: 'Run Test' });
+}
 
 async function runTrial(spec: TestSpec, output: TestOutput) {
   mockGetTest.mockResolvedValue({ id: 't-1', ...spec });
@@ -109,18 +147,7 @@ describe('TrialDrawer', () => {
   });
 
   it('marks given history and counts only the sent turns', async () => {
-    await runTrial(
-      {
-        turns: [
-          { input: 'Change my address.', reply: 'Sure.' },
-          { input: '12 Rue de Rivoli.', reply: 'Done.' },
-          { input: 'Where will my parcel go?' },
-        ],
-        expect: {},
-        metrics: [],
-      },
-      OUTPUTS.given_history_output
-    );
+    await runTrial(GIVEN_HISTORY, OUTPUTS.given_history_output);
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:given 2:given 3:script'
     );
@@ -141,5 +168,27 @@ describe('TrialDrawer', () => {
       '1:script 2:simulated 3:simulated'
     );
     expect(screen.getByText(/3 turns completed/)).toBeInTheDocument();
+  });
+
+  it("won't run given history on an endpoint that can't take it, and says why", async () => {
+    const run = await pickEndpoint(GIVEN_HISTORY, /Stateless bot/);
+    await waitFor(() => expect(run).toBeDisabled());
+    expect(run).toHaveAttribute(
+      'title',
+      expect.stringMatching(/can't take message history/)
+    );
+  });
+
+  it('runs a test with no given turns on that endpoint', async () => {
+    const run = await pickEndpoint(
+      { turns: [{ input: 'Hi' }], expect: {}, metrics: [] },
+      /Stateless bot/
+    );
+    expect(run).toBeEnabled();
+  });
+
+  it('runs given history on an endpoint that takes it', async () => {
+    const run = await pickEndpoint(GIVEN_HISTORY, /Support bot/);
+    expect(run).toBeEnabled();
   });
 });

@@ -101,6 +101,21 @@ describe('TestSpecEditor', () => {
     expect(screen.getByText('To 12 Rue de Rivoli, Paris.')).toBeInTheDocument();
   });
 
+  it('greys given turns the endpoint cannot take and says why, with no axe violations', async () => {
+    const { container } = render(
+      <TestSpecEditor
+        test={testOf(SHAPES.given_history)}
+        editable={false}
+        historyRefused
+      />
+    );
+    // Two given turns, each with the caption; the sent turn has none.
+    expect(
+      screen.getAllByText(/This endpoint can't take message history/)
+    ).toHaveLength(2);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('lists a turn metric under its turn', () => {
     renderEditor(SHAPES.metric_on_turn);
     const turn2 = screen.getByRole('region', { name: 'Turn 2' });

@@ -40,6 +40,8 @@ interface TestSpecEditorProps {
   /** The caller may update the test. */
   editable: boolean;
   onUpdate?: () => void;
+  /** The endpoint picked to run it can't take message history; given turns grey out. */
+  historyRefused?: boolean;
 }
 
 function Attachments({
@@ -108,6 +110,7 @@ export default function TestSpecEditor({
   test,
   editable,
   onUpdate,
+  historyRefused = false,
 }: TestSpecEditorProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -213,6 +216,7 @@ export default function TestSpecEditor({
                 count={draft.turns.length}
                 isEditing={isEditing}
                 showErrors={showErrors}
+                historyRefused={historyRefused}
                 files={files}
                 takenFiles={takenBy(index)}
                 metrics={draft.metrics}

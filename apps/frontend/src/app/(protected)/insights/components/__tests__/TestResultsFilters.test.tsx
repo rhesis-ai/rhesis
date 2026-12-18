@@ -66,6 +66,7 @@ function makeEndpoint(id: string, name: string) {
       connection_type: 'REST',
       mapped: [],
       multi_turn: false,
+      takes_history: false,
     },
     environment: 'development' as const,
     config_source: 'manual' as const,

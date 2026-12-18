@@ -16,6 +16,8 @@ export const SPEC_COPY = {
   GIVEN_HISTORY: 'Given history',
   GIVEN_HISTORY_HINT:
     'Not sent: the endpoint is handed this turn and its reply as history. Runs only on endpoints that take the message history (a {{ messages }} mapping); other endpoints block the test before it runs.',
+  HISTORY_REFUSED:
+    "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
   ASSISTANT_REPLIED: 'Assistant replied',
   FILES: 'Files sent with this turn',
   NO_FILES: 'Attach files to the test below to send them with a turn.',

@@ -49,6 +49,8 @@ export interface EndpointCapabilities {
   connection_type: string;
   mapped: MappedField[];
   multi_turn: boolean;
+  /** The request mapping sends `{{ messages }}`, so given turns reach the endpoint. */
+  takes_history: boolean;
 }
 
 export interface EndpointReportKind {

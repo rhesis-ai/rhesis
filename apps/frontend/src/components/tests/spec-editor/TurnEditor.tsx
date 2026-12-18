@@ -37,6 +37,8 @@ interface TurnEditorProps {
   count: number;
   isEditing: boolean;
   showErrors: boolean;
+  /** The endpoint can't take message history, so a given turn can't reach it. */
+  historyRefused?: boolean;
   /** The test's files, which any turn can send. */
   files: FileResponse[];
   /** Files already on another turn. */
@@ -153,6 +155,7 @@ export default function TurnEditor(props: TurnEditorProps) {
     index,
     isEditing,
     showErrors,
+    historyRefused = false,
     metrics,
     onChange,
     onMetricsChange,
@@ -168,6 +171,7 @@ export default function TurnEditor(props: TurnEditorProps) {
   const calls = listCalls(draft.calls);
   const hasExpected = !!turn.expect?.response?.trim() || calls !== null;
   const turnLabel = SPEC_COPY.TURN(index);
+  const refused = given && historyRefused;
 
   return (
     <Paper
@@ -177,6 +181,7 @@ export default function TurnEditor(props: TurnEditorProps) {
       sx={{
         p: 2,
         borderRadius: BORDER_RADIUS.md,
+        bgcolor: refused ? 'action.hover' : undefined,
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
@@ -244,10 +249,16 @@ export default function TurnEditor(props: TurnEditorProps) {
             isEditing={isEditing}
             alwaysShow
           />
-          {isEditing && (
+          {refused ? (
             <Typography variant="caption" color="text.secondary">
-              {SPEC_COPY.GIVEN_HISTORY_HINT}
+              {SPEC_COPY.HISTORY_REFUSED}
             </Typography>
+          ) : (
+            isEditing && (
+              <Typography variant="caption" color="text.secondary">
+                {SPEC_COPY.GIVEN_HISTORY_HINT}
+              </Typography>
+            )
           )}
         </>
       ) : (
