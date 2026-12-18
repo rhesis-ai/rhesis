@@ -98,7 +98,6 @@ export interface Topic {
 
 export interface TopicCreate {
   path: string;
-  labeler?: string;
 }
 
 export interface TopicUpdate {

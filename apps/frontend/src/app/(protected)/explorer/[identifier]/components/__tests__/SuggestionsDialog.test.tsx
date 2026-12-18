@@ -216,6 +216,43 @@ describe('SuggestionsDialog', () => {
     );
   });
 
+  it('keeps a suggestion accepted mid-stream out of the list', async () => {
+    let finish: () => void = () => {};
+    mockSuggestionPipeline.mockImplementation(
+      async (
+        _id: string,
+        _body: SuggestionPipelineRequest,
+        { onEvent }: { onEvent: (event: SuggestionPipelineEvent) => void }
+      ) => {
+        EVENTS.slice(0, 2).forEach(onEvent);
+        await new Promise<void>(resolve => (finish = resolve));
+        EVENTS.slice(2).forEach(onEvent);
+      }
+    );
+    mockCreateTest.mockResolvedValue({ id: 'new-1' });
+    const { onTestsAccepted } = renderDialog();
+
+    await screen.findByText('How do I get a refund?');
+    fireEvent.click(
+      screen.getAllByRole('button', {
+        name: 'Accept, save and run this test',
+      })[0]
+    );
+    await waitFor(() =>
+      expect(onTestsAccepted).toHaveBeenCalledWith(['new-1'])
+    );
+    expect(
+      screen.queryByText('How do I get a refund?')
+    ).not.toBeInTheDocument();
+
+    finish();
+    expect(await screen.findByText('Endpoint timed out')).toBeInTheDocument();
+    expect(
+      screen.queryByText('How do I get a refund?')
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Open Billing.')).not.toBeInTheDocument();
+  });
+
   it('accepts every suggestion into one run', async () => {
     mockCreateTest
       .mockResolvedValueOnce({ id: 'new-1' })

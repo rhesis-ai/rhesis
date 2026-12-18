@@ -114,6 +114,24 @@ describe('ExplorerTestDrawer', () => {
     await screen.findByText('11111111-1111-4111-8111-111111111111');
   });
 
+  it('keeps the test it shows when an earlier load answers late', async () => {
+    let answerFirst: (test: TestDetail) => void = () => {};
+    mockGetTest.mockImplementation(
+      (id: string) =>
+        new Promise<TestDetail>(resolve => {
+          if (id === 'first') answerFirst = resolve;
+          else resolve({ id } as TestDetail);
+        })
+    );
+    const { rerender, props } = renderDrawer({ testId: 'first' });
+    rerender(<ExplorerTestDrawer {...props} testId="second" />);
+    expect(await screen.findByText('second')).toBeInTheDocument();
+
+    answerFirst({ id: 'first' } as TestDetail);
+    await waitFor(() => expect(screen.getByText('second')).toBeInTheDocument());
+    expect(screen.queryByText('first')).not.toBeInTheDocument();
+  });
+
   it('shows the test read only without the right to edit tests', async () => {
     mockUseCan.mockReturnValue(false);
     renderDrawer();

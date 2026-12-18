@@ -82,6 +82,8 @@ const SUGGEST_COPY = {
 
 interface SuggestionRow {
   _id: string;
+  /** The suggestion's place in the stream, which its play event names. */
+  index: number;
   topic: string;
   spec: TestSpec;
   diversity_score?: number | null;
@@ -218,6 +220,8 @@ export default function SuggestionsDialog({
   const [acceptAllInProgress, setAcceptAllInProgress] = useState(false);
   const [openedRowId, setOpenedRowId] = useState<string | null>(null);
   const hasStarted = useRef(false);
+  /** Rows accepted while the stream still runs, so its next update leaves them out. */
+  const acceptedIds = useRef<Set<string>>(new Set());
   const [genStatus, setGenStatus] = useState<PhaseStatus>('idle');
   const [playStatus, setPlayStatus] = useState<PhaseStatus>('idle');
   const [generated, setGenerated] = useState(0);
@@ -256,12 +260,17 @@ export default function SuggestionsDialog({
     setGenerated(0);
     setGenTotal(NUM_SUGGESTIONS);
     setPlayed(0);
+    acceptedIds.current = new Set();
 
     let rows: SuggestionRow[] = [];
     let failedPlays = 0;
+    const show = () =>
+      setSuggestions(rows.filter(row => !acceptedIds.current.has(row._id)));
     const update = (index: number, change: Partial<SuggestionRow>) => {
-      rows = rows.map((row, i) => (i === index ? { ...row, ...change } : row));
-      setSuggestions(rows);
+      rows = rows.map(row =>
+        row.index === index ? { ...row, ...change } : row
+      );
+      show();
     };
 
     const onEvent = (event: SuggestionPipelineEvent) => {
@@ -271,6 +280,7 @@ export default function SuggestionsDialog({
             ...rows,
             {
               _id: `suggestion-${event.index}-${Date.now()}`,
+              index: event.index,
               topic: event.topic,
               spec: specOf(event.spec),
               output: null,
@@ -280,7 +290,7 @@ export default function SuggestionsDialog({
               play_pending: true,
             },
           ];
-          setSuggestions(rows);
+          show();
           setGenerated(rows.length);
           setPlayStatus('running');
           break;
@@ -307,7 +317,7 @@ export default function SuggestionsDialog({
               ...rows[index],
               diversity_score: scores?.[position] ?? null,
             }));
-            setSuggestions(rows);
+            show();
           }
           if (rows.length === 0) setError(SUGGEST_COPY.EMPTY);
           break;
@@ -393,6 +403,7 @@ export default function SuggestionsDialog({
         firstRejection = result.reason;
       }
     });
+    acceptedRows.forEach(id => acceptedIds.current.add(id));
     setSuggestions(prev => prev.filter(row => !acceptedRows.has(row._id)));
     setAcceptingIds(prev => {
       const next = new Set(prev);

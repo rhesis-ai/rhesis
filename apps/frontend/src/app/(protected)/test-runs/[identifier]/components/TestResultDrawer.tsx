@@ -11,6 +11,7 @@ import {
 import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
+  Alert,
   Box,
   Typography,
   Skeleton,
@@ -69,6 +70,8 @@ interface TestResultDrawerProps {
   onClose: () => void;
   test: TestResultDetail | null;
   loading?: boolean;
+  /** Why the result could not be loaded; shown in place of it. */
+  error?: string | null;
   testRunId: string;
   onTestResultUpdate: (updatedTest: TestResultDetail) => void;
   currentUserId: string;
@@ -155,6 +158,7 @@ export default function TestResultDrawer({
   onClose,
   test,
   loading = false,
+  error = null,
   testRunId,
   onTestResultUpdate,
   currentUserId,
@@ -395,6 +399,14 @@ export default function TestResultDrawer({
   const drawerContent = () => {
     if (loading) {
       return <LoadingSkeleton />;
+    }
+
+    if (error) {
+      return (
+        <Box sx={{ p: 2 }}>
+          <Alert severity="error">{error}</Alert>
+        </Box>
+      );
     }
 
     if (!test) {

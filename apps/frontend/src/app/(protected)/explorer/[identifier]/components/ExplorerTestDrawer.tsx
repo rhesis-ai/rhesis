@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Skeleton, TextField } from '@mui/material';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import { useCan } from '@/components/common/Can';
@@ -42,17 +42,21 @@ export default function ExplorerTestDrawer({
   const canEdit = useCan(Capability.Test.UPDATE);
   const [test, setTest] = useState<TestDetail | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The test the drawer shows now; a slower load of another one is dropped. */
+  const shownId = useRef<string | null>(null);
 
   const load = useCallback(async (id: string) => {
     setFailed(false);
     try {
-      setTest(await new ApiClientFactory().getTestsClient().getTest(id));
+      const loaded = await new ApiClientFactory().getTestsClient().getTest(id);
+      if (shownId.current === id) setTest(loaded);
     } catch {
-      setFailed(true);
+      if (shownId.current === id) setFailed(true);
     }
   }, []);
 
   useEffect(() => {
+    shownId.current = open ? testId : null;
     setTest(null);
     if (open && testId) void load(testId);
   }, [open, testId, load]);

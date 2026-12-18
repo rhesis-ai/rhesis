@@ -7,6 +7,8 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { ExplorerResult } from '@/utils/api-client/interfaces/explorer';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 
+const LOAD_FAILED = 'The result could not be loaded.';
+
 interface ExplorerResultDrawerProps {
   result: ExplorerResult | null;
   onClose: () => void;
@@ -22,10 +24,12 @@ export default function ExplorerResultDrawer({
 }: ExplorerResultDrawerProps) {
   const { data: session } = useSession();
   const [detail, setDetail] = useState<TestResultDetail | null>(null);
+  const [failed, setFailed] = useState(false);
   const resultId = result?.id ?? null;
 
   useEffect(() => {
     setDetail(null);
+    setFailed(false);
     if (!resultId) return;
     let cancelled = false;
     new ApiClientFactory()
@@ -35,7 +39,7 @@ export default function ExplorerResultDrawer({
         if (!cancelled) setDetail(found);
       })
       .catch(() => {
-        // The drawer shows its empty state.
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
@@ -47,7 +51,8 @@ export default function ExplorerResultDrawer({
       open={resultId !== null}
       onClose={onClose}
       test={detail}
-      loading={resultId !== null && detail === null}
+      loading={resultId !== null && detail === null && !failed}
+      error={failed ? LOAD_FAILED : null}
       testRunId={result?.test_run_id ?? ''}
       onTestResultUpdate={updated => {
         setDetail(updated);
