@@ -220,8 +220,8 @@ expandable to that set's checks.
 | Test Set Has Tests | All runs | Each selected test set contains tests |
 | Requirement-Metric Coverage | All runs | Tests have requirement and metric coverage for scoring |
 | Metric Functionality | All runs | Selected metrics can run before the full execution starts |
-| Metric-Endpoint Compatibility | All runs | Metrics that require `context`, `tool_calls`, or expected responses have the data they need from the endpoint mapping and tests |
-| Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes |
+| Metric-Endpoint Compatibility | All runs | Metrics that require `context`, `tool_calls`, or expected responses have the data they need from the endpoint mapping and tests. Expected responses are counted per sent turn of each scripted test; given turns and simulated tests are left out |
+| Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes. A simulated test counts the written turns it sends before the simulation, plus its turn limit |
 
 <Callout type="info">
   Endpoint connectivity is skipped for **Reuse Outputs** runs because the endpoint

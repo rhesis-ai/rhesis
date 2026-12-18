@@ -95,11 +95,15 @@ One row is one test. Every column is optional, and an empty row is skipped:
 - `turns`: Several written turns, as JSON (`[{"input": "...", "reply": "...", "expect": {...}}]`). A turn with a `reply` is given history
 - `goal` and `restrictions`: What the whole conversation should achieve, and what the endpoint must not do
 - `expected_tool_calls`: The whole conversation's expected tool calls, as JSON
-- `simulate`: `true` to have a simulated user continue after the written turns, toward the goal. A row with a goal and no input or turns simulates too
+- `simulate`: `true` to have a simulated user continue after the written turns, toward the goal
 - `instructions`, `scenario`, `min_turns`, `max_turns`: How the simulated user behaves, and its turn limits (`max_turns` defaults to 10)
 - `metrics`: The test's own metrics, as JSON
+- `language_code`: The test's language
+- `metadata` and `test_parameters`: Free data kept with the test, and the [test parameters](/docs/endpoints/request-mapping#test-parameters) the request template reads, both as JSON
 
-Files exported by older SDKs (`prompt_content`, `category`, `test_type`) still import. `to_json()` and `from_json()` (and the JSONL pair) write and read each test in its full shape.
+A row without a `simulate` column simulates when it sets `instructions`, `scenario`, `min_turns` or `max_turns`, or when it has a goal and no input or turns. A goal next to an input or turns is what the conversation should achieve, and nothing simulates. A row with both an input and turns raises an error.
+
+Files exported by older SDKs (`prompt_content`, `category`, `test_type`, `test_configuration`) still import. `to_json()` and `from_json()` (and the JSONL pair) write and read each test in its full shape.
 
 Export test sets to CSV:
 

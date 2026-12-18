@@ -57,7 +57,8 @@ them as part of the conversation.
 Given history needs an endpoint that takes the message history, which means its
 [request mapping](/docs/endpoints/request-mapping#multi-turn-conversations) uses `{{ messages }}`.
 A stateful endpoint keeps its own history and would never see the given turns. On such an endpoint the
-preflight checks warn, and the run doesn't send the test, so its result is an Error.
+preflight checks warn, the test's **Run test** drawer won't run it, and a run doesn't send the test,
+so its result is an Error.
 
 ## Where expectations sit
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **History the Endpoint Can't Take**: the **Run Test** drawer marks a test's given turns when the chosen endpoint's request mapping has no `{{ messages }}`, says the test would end in an error, and keeps **Run Test** disabled with that reason.
+- **More Turns in the Editor**: each row of the manual writer has a **More turns in the editor** action that saves that row as a test and opens its page, where turns, given history and metrics are edited. When other rows are filled in, it asks first, since they aren't saved.
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
 
 ### Changed
@@ -51,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Test From a Turn Keeps the Turns Before It**: in the trace view, **Create a test from this turn** drafts the turns up to that one, not that exchange alone. When the result's earlier turns were given history, the save drawer starts with them kept as given history, so the new test reproduces the one that ran. Given turns no longer show the button.
+- **Manual Writer Export Imports Back**: **Export test cases** writes each row with its topic and requirement, the record shape file import reads, where it wrote the turns alone.
 - **Given Turns In Results**: a result's conversation marks given turns with **Given history** and shows each written turn's expected response, also for results whose conversation was stored with them.
 - **Test Metrics Under This Test**: a test's own metrics show under **This test** on a result's Evaluation tab, not under its requirement.
 - **Current Wording**: the run drawer's metric source captions name every scope, and the run summary's built-in goal hint says it belongs to runs from before Goal Achievement became a metric.
@@ -88,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Project Default Switch**: a metric's page has a **Project default** switch, gated like the other metric edits, to make a metric run on every test of its project (or every project) or stop it.
 - **Judge For Re-scored Traces**: **Re-score traces** has an **Evaluation Model** picker for the judge.
 - **Re-scores Are Marked**: a re-score is marked as one: "Re-score of <run>" (linked) or "Re-score of production traces, from … to …" in the runs list, above the run's tabs and on its Configuration tab.
-- **File Import Columns**: the file import drawer maps columns to `input`, `turns` (JSON), `goal`, `instructions`, `restrictions`, `scenario`, `min_turns` and `max_turns`; Prompt Content and Category are gone. The drawer has an accessible name.
+- **File Import Columns**: the file import drawer maps columns to topic, category, requirement, `input`, expected response, `turns` (JSON), expected tool calls (JSON), `simulate`, `goal`, `instructions`, `restrictions`, `scenario`, `min_turns`, `max_turns`, metrics (JSON), language code and metadata; Prompt Content is gone. Its help says only a topic is required, and that a goal next to an input or turns doesn't simulate unless `simulate` or a simulation field is set. The drawer has an accessible name.
 - **Insights by Run Tag**: the Insights filter has a Run Tag picker at the bottom. Picking one or more tags, such as a release, counts only the test runs carrying any of them, and the Test Runs list shows only those runs. Include experiment runs moves below the Test Runs list. The tags carry over to the failed tests a column links to.
 - **Signed-In Apps**: the Tokens page lists the apps signed in with your account, such as the `rhesis` command line, with their access and last use. Signing one out stops it at once.
 - **Browser Sign-In for Coding Agents**: `/oauth/authorize` is the consent page a coding agent or the `rhesis` CLI opens to sign in, naming the app and where it will send you back. A new user finishing onboarding returns to it, and so does someone signing in again after their session expired, so a CLI or MCP sign-in started then no longer hangs.
