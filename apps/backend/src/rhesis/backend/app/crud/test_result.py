@@ -21,14 +21,13 @@ nothing. Listing exactly what's used avoids both problems.
 """
 
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.models.entity_counts import batch_counts
-from rhesis.backend.app.services.test_output import stored_output
 from rhesis.backend.app.utils.crud_utils import (
     _prepare_item_data,
     create_item,
@@ -37,7 +36,10 @@ from rhesis.backend.app.utils.crud_utils import (
     update_item,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
-from rhesis.sdk.spec import OutputTurn
+
+if TYPE_CHECKING:
+    # Old migrations import this module, and run without the SDK installed.
+    from rhesis.sdk.spec import OutputTurn
 
 _TEST_RESULT_RELATED_FIELDS = (
     include(
@@ -281,7 +283,7 @@ def get_test_results_with_tests(
     return {row.id: row for row in rows}
 
 
-def get_trace_turns(db: Session, trace_id: str) -> Optional[List[OutputTurn]]:
+def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
     """The turns of the test result a trace's first root span points at, or None when that
     root points at no conversation's test result in the session's scope.
 
@@ -299,6 +301,8 @@ def get_trace_turns(db: Session, trace_id: str) -> Optional[List[OutputTurn]]:
     output = (
         db.query(models.TestResult.test_output).filter(models.TestResult.id == result_id).scalar()
     )
+    from rhesis.backend.app.services.test_output import stored_output
+
     stored = stored_output(output)
     if stored is None or not stored.is_conversation:
         return None

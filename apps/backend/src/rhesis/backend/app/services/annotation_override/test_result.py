@@ -35,7 +35,6 @@ from rhesis.backend.app.services.metric_results import (
     save_override,
     subject_entries,
 )
-from rhesis.backend.app.services.test_output import stored_output
 
 # Kept as module-level names because the override writers and their tests read
 # them from here. The implementations moved to common.py when metric improvement
@@ -88,6 +87,9 @@ def _has_evaluable_content(db_test_result: models.TestResult) -> bool:
     # No metric judged it, but the endpoint answered: a reviewer can.
     if _stored_metrics(db_test_result) or _no_metrics_applied(db_test_result):
         return True
+    # Imported here: old migrations import this module and run without the SDK.
+    from rhesis.backend.app.services.test_output import stored_output
+
     output = stored_output(db_test_result.test_output)
     return output is not None and any(turn.reply is not None for turn in output.turns)
 
@@ -222,6 +224,8 @@ def recalculate_overall_status(
 ) -> None:
     metrics = _stored_metrics(db_test_result)
     turns_passed = _turns_all_passed(db_test_result, ignore)
+
+    from rhesis.backend.app.services.test_output import stored_output
 
     # A run that stopped on an error stays Error when a turn or metric annotation changes;
     # an annotation on the whole result is how a reviewer sets its verdict.
