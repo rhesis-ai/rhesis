@@ -168,21 +168,6 @@ class Test(
         return expect_of(self)
 
     @hybrid_property
-    def is_conversation(self):
-        """Anything but one sent turn alone. Judging goes by each metric's target."""
-        turns = self.turns or []
-        return bool(self.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
-
-    @is_conversation.expression
-    def is_conversation(cls):
-        return or_(
-            cls.simulate,
-            func.jsonb_array_length(cls.turns) != 1,
-            # ->> reads a JSON null as SQL NULL, as ``reply is not None`` does.
-            cls.turns[0]["reply"].astext.isnot(None),
-        )
-
-    @hybrid_property
     def has_given_turns(self):
         return any(turn.get("reply") is not None for turn in self.turns or [])
 
