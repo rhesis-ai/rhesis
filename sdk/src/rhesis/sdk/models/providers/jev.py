@@ -7,6 +7,7 @@ import requests
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseDecisionModel
 from rhesis.sdk.models.defaults import DEFAULT_DECISION_MODELS, model_name_from_id
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.request_timeout import resolve_request_timeout
 
 DEFAULT_MODEL = DEFAULT_DECISION_MODELS["jev"]
@@ -41,9 +42,7 @@ class JevDecisionModel(BaseDecisionModel):
         Raises:
             ValueError: If no API key is set.
         """
-        self.api_key = api_key or os.getenv("TYPESAFE_API_KEY")
-        if not self.api_key:
-            raise ValueError("TYPESAFE_API_KEY is not set")
+        self.api_key = resolve_api_key(api_key, "TYPESAFE_API_KEY")
         base = (api_base or os.getenv("TYPESAFE_API_BASE") or DEFAULT_API_BASE).rstrip("/")
         self.api_base = base.removesuffix(DECISIONS_PATH)
         self.headers = {
