@@ -46,12 +46,39 @@ _PROJECT_ISOLATION = f"""
 
 
 def _num(expr: str) -> str:
-    """*expr* as a float, or NULL when the JSONB value is not a number.
+    """*expr* as a numeric, or NULL when the JSONB value is not a number.
 
-    A span whose token count arrived as a string would fail a bare cast, and with it
-    every other trace in the same statement.
+    Two things a self-hosted instance can hold that a bare cast would choke on, taking
+    every other trace in the statement with it: a token count recorded as a string, and
+    a number wider than float8. numeric covers any JSON number, so the sums below cannot
+    overflow either; the range is dealt with once, at the final cast.
     """
-    return f"(CASE WHEN jsonb_typeof({expr}) = 'number' THEN CAST({expr} AS double precision) END)"
+    return f"(CASE WHEN jsonb_typeof({expr}) = 'number' THEN CAST({expr} AS numeric) END)"
+
+
+# bigint and double precision both raise on a value outside their range, and a JSON
+# number has neither's bounds. Clamping keeps an absurd figure absurd instead of failing
+# an upgrade. LEAST and GREATEST ignore NULL, so an unknown cost needs the CASE to stay
+# unknown rather than become the ceiling.
+_BIGINT_MAX = "9223372036854775807"
+_BIGINT_MIN = "-9223372036854775808"
+_FLOAT_MAX = "CAST(1e308 AS numeric)"
+
+
+def _clamped(expr: str, low: str, high: str, sql_type: str) -> str:
+    """*expr* cast to *sql_type*, held inside its range, with NULL preserved."""
+    return (
+        f"CASE WHEN {expr} IS NULL THEN NULL "
+        f"ELSE CAST(GREATEST(LEAST({expr}, {high}), {low}) AS {sql_type}) END"
+    )
+
+
+def _as_tokens(expr: str) -> str:
+    return _clamped(expr, _BIGINT_MIN, _BIGINT_MAX, "bigint")
+
+
+def _as_cost(expr: str) -> str:
+    return _clamped(expr, f"-{_FLOAT_MAX}", _FLOAT_MAX, "double precision")
 
 
 _SPAN = "attributes"
@@ -177,28 +204,38 @@ models_used AS (
                      ORDER BY model_name, COALESCE(provider, '')) AS models
     FROM pairs
     GROUP BY trace_id
+),
+final AS (
+    SELECT r.project_id, r.trace_id, r.test_run_id,
+           COALESCE(COALESCE({_num(_costs_key("total_input_tokens"))},
+                             r.b_input_tokens), r.raw_input_tokens, 0) AS tok_input,
+           COALESCE(COALESCE({_num(_costs_key("total_output_tokens"))},
+                             r.b_output_tokens), r.raw_output_tokens, 0) AS tok_output,
+           COALESCE(COALESCE({_num(_costs_key("total_tokens"))},
+                             r.b_total_tokens), r.raw_tokens, 0) AS tok_total,
+           COALESCE({_num(_costs_key("total_input_cost_usd"))}, r.b_input_cost, 0)
+               AS cost_input,
+           COALESCE({_num(_costs_key("total_output_cost_usd"))}, r.b_output_cost, 0)
+               AS cost_output,
+           -- NULL, not zero: it is the only way to tell a trace priced at nothing from
+           -- one nothing could price.
+           COALESCE({_num(_costs_key("total_cost_usd"))}, r.b_total_cost) AS cost_total
+    FROM rolled r
 )
 SELECT CAST(:org_id AS uuid),
-       r.project_id,
-       r.trace_id,
-       r.test_run_id,
-       CAST(COALESCE(COALESCE({_num(_costs_key("total_input_tokens"))},
-                              r.b_input_tokens), r.raw_input_tokens, 0) AS bigint),
-       CAST(COALESCE(COALESCE({_num(_costs_key("total_output_tokens"))},
-                              r.b_output_tokens), r.raw_output_tokens, 0) AS bigint),
-       CAST(COALESCE(COALESCE({_num(_costs_key("total_tokens"))},
-                              r.b_total_tokens), r.raw_tokens, 0) AS bigint),
-       COALESCE({_num(_costs_key("total_input_cost_usd"))},
-                r.b_input_cost, 0),
-       COALESCE({_num(_costs_key("total_output_cost_usd"))},
-                r.b_output_cost, 0),
-       -- NULL, not zero: it is the only way to tell a trace priced at nothing from one
-       -- nothing could price.
-       COALESCE({_num(_costs_key("total_cost_usd"))}, r.b_total_cost),
+       f.project_id,
+       f.trace_id,
+       f.test_run_id,
+       {_as_tokens("f.tok_input")},
+       {_as_tokens("f.tok_output")},
+       {_as_tokens("f.tok_total")},
+       {_as_cost("f.cost_input")},
+       {_as_cost("f.cost_output")},
+       {_as_cost("f.cost_total")},
        COALESCE(m.models, '[]'::jsonb)
-FROM rolled r
-LEFT JOIN models_used m ON m.trace_id = r.trace_id
-WHERE r.project_id IS NOT NULL
+FROM final f
+LEFT JOIN models_used m ON m.trace_id = f.trace_id
+WHERE f.project_id IS NOT NULL
 -- Nothing stops one trace's spans from landing in two projects of the same org, and the
 -- unique constraint is on (organization_id, trace_id). The upsert the app writes with
 -- tolerates that; a plain INSERT would fail the whole migration on it.
