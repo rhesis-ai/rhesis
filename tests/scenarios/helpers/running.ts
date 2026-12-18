@@ -113,7 +113,7 @@ export async function batchPageFacts(sc: Scenario, batchId: string) {
 export async function preflight(sc: Scenario, body: Record<string, any>) {
   const r = await sc.api('POST', '/preflight-checks', { mode: 'sync', ...body });
   const checks: Record<string, any> = {};
-  for (const c of r.body?.checks ?? []) checks[c.composite_key ?? c.check_id] = { status: c.status, message: clean(c.message) };
+  for (const c of r.body?.checks ?? []) checks[c.composite_key ?? c.check_id] = { status: c.status, message: clean(c.message), ...(c.detail ? { detail: clean(c.detail) } : {}) };
   return { http: r.status, summary: r.body?.summary ?? null, checks };
 }
 

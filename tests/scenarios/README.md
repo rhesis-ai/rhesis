@@ -99,16 +99,16 @@ a verdict present, the asked kind of test), never text.
 
 | Id | Tier | What it checks |
 |---|---|---|
-| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page |
+| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page. Export writes records with topic and requirement; "More turns in the editor" saves the row and opens its test page |
 | T2 | core | Manual Test Writer: a conversation with goal, instructions, minimum and maximum turns |
-| T3 | core | Edit expected response and tool calls in the Conversation editor; nothing dropped |
+| T3 | core | Edit expected response and tool calls in the Conversation editor; nothing dropped. The Run Test drawer greys a given turn and disables Run on an endpoint without `{{ messages }}`, and allows it on one with |
 | T4 | core | Bulk-create questions and conversations through the API and the SDK |
-| T5 | core | CSV import of questions, goals, and both mixed |
+| T5 | core | CSV import of questions, goals, and both mixed. A downloaded set (a question, a script with given history and a goal, a simulation) imports back with the same turns, goal and kind. In the import drawer an unknown column is named in the preview and left out, a column set to (skip) isn't imported, and a row with an input and a goal stays scripted |
 | T6 | full | Generate questions and conversations from a prompt and from a source |
 | T7 | full | Generate an OWASP set; import a Garak probe |
 | T8 | core | Explorer edits, runs and exports whole tests: a question, given history and a simulation |
 | T8b | full | Explorer suggests questions and conversations like the session's, tries each, and an accepted one runs |
-| T9 | full | Playground: chat three turns, save the conversation and one turn as tests |
+| T9 | full | Playground: chat three turns, save the conversation and one turn as tests; keeping turn 1 as given saves it with its reply |
 | T10 | core | A set holds questions and conversations; the tests list assigns both |
 | T11 | core | Search tests by text (API and list) |
 | T12 | core | Delete a test that has results; the results stay |
@@ -118,7 +118,7 @@ a verdict present, the asked kind of test), never text.
 | R4 | core | Run a batch of two sets |
 | R5 | core | Run with two metrics picked in the drawer; only those run |
 | R6 | core | A set's own metric and its requirement's metric both run |
-| R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer |
+| R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer; the ground-truth warning counts the sent turns of a scripted conversation |
 | R8 | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire |
 | R9 | core | Cancel a run in flight |
 | R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
@@ -139,7 +139,7 @@ a verdict present, the asked kind of test), never text.
 | P1 | core | Stub and OTLP traces arrive and are scored by project trace metrics |
 | P2 | core | Trace list filters |
 | P3 | core | Re-score production traces: a new run, the old rows kept |
-| P4 | core | Trace view: results on the turn and the spans |
+| P4 | core | Trace view: results on the turn and the spans. On a given-history result, "Create a test from this turn" on the last turn drafts every turn with the first kept given; a given turn has no create button |
 | G1 | full | The Architect builds and runs a suite from a short PRD |
 | G2 | full | The Architect adds conversations to an existing set |
 | G3 | core | MCP: create sets, run, read results and insights |

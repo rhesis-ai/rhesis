@@ -2,10 +2,12 @@
  * the playground's "Save as test", the Explorer and the tests list. */
 import { expect, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { Scenario, rows, clean, sleep, BACKEND, ADMIN_TOKEN, REPO } from '../fixture';
 import { SEP, findSet, splitTopic, testsInSet } from './common';
 import { choose } from './ui';
+import { openResultRow } from './results';
 
 export type QuestionSpec = { input: string; category: string; topic: string; requirement: string; expected?: string };
 export type ConversationSpec = {
@@ -31,10 +33,9 @@ async function freeSolo(page: Page, box: ReturnType<Page['getByRole']>, text: st
   await page.keyboard.press('Tab').catch(() => undefined);
 }
 
-/** Write one test in the Manual Test Writer and save it into a new set. A question is a row with
- *  what the user says; a conversation is a row with a goal and the Simulation switch on. The
- *  writer has no minimum turns, so that is set on the test page afterwards. */
-export async function writeTestInManualWriter(sc: Scenario, kind: 'question' | 'conversation', spec: QuestionSpec | ConversationSpec, setName: string) {
+/** Fill row 1 of a fresh Manual Test Writer. A question is a row with what the user says; a
+ *  conversation is a row with a goal and the Simulation switch on. */
+async function fillWriterRow(sc: Scenario, kind: 'question' | 'conversation', spec: QuestionSpec | ConversationSpec) {
   const page = sc.page;
   await page.goto('/tests/new-manual');
   await expect(page.getByRole('heading', { name: 'Manual Test Writer' })).toBeVisible({ timeout: 60_000 });
@@ -55,6 +56,13 @@ export async function writeTestInManualWriter(sc: Scenario, kind: 'question' | '
   }
   await freeSolo(page, page.getByRole('combobox', { name: `Topic *, ${r}` }), `${spec.category}${SEP}${spec.topic}`);
   await freeSolo(page, page.getByRole('combobox', { name: `Requirement *, ${r}` }), spec.requirement);
+}
+
+/** Write one test in the Manual Test Writer and save it into a new set. The writer has no
+ *  minimum turns, so that is set on the test page afterwards. */
+export async function writeTestInManualWriter(sc: Scenario, kind: 'question' | 'conversation', spec: QuestionSpec | ConversationSpec, setName: string) {
+  const page = sc.page;
+  await fillWriterRow(sc, kind, spec);
   await sc.checkpoint(`writer ${kind} filled`);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const nameBox = page.getByRole('textbox', { name: 'Test Set Name (Optional)' });
@@ -76,6 +84,23 @@ export async function writeTestInManualWriter(sc: Scenario, kind: 'question' | '
     const tests = await testsInSet(sc, setId);
     if (tests[0]) await setMinTurns(sc, tests[0].id, m.minTurns);
   }
+}
+
+/** Fill a question in the writer, export it, then send the row to the editor with "More turns in
+ *  the editor". Returns the exported records and the test page the row landed on. */
+export async function writerExportThenEditor(sc: Scenario, spec: QuestionSpec) {
+  const page = sc.page;
+  await fillWriterRow(sc, 'question', spec);
+  const [dl] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30_000 }),
+    page.getByRole('button', { name: 'Export test cases' }).click(),
+  ]);
+  const exported = JSON.parse(fs.readFileSync((await dl.path())!, 'utf8'));
+  await page.getByRole('button', { name: 'More turns in the editor, row 1' }).click();
+  await page.waitForURL(/\/tests\/[0-9a-f-]{36}(?:[?#]|$)/, { timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Conversation', level: 2 })).toBeVisible({ timeout: 60_000 });
+  await sc.checkpoint('writer row in the editor');
+  return { exported, testId: page.url().match(/tests\/([0-9a-f-]{36})/)![1] };
 }
 
 // ------------------------------------------------------------------ test page (UI)
@@ -157,6 +182,47 @@ export async function testPageFacts(sc: Scenario, id: string) {
   return { runs_as: main.match(/Runs as (Scripted|Simulated)/)?.[1] ?? null, tool_calls_shown: tools.map(t => clean(t).replace(/any arguments$/, '')) };
 }
 
+/** The editor's caption on a given turn when the picked endpoint can't take message history. */
+export const HISTORY_REFUSED =
+  "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.";
+
+/** Open the test page's Run Test drawer and pick each endpoint in turn: per endpoint, whether
+ *  Run Test is enabled, the turns that show the no-history caption, and the button's tooltip. */
+export async function runTestDrawerFacts(sc: Scenario, testId: string, endpoints: string[]) {
+  const page = sc.page;
+  await openTest(page, testId);
+  await page.getByRole('button', { name: 'Run test' }).click();
+  const drawer = page.getByRole('dialog').filter({ has: page.getByRole('combobox', { name: /^Endpoint/ }) });
+  const run = drawer.getByRole('button', { name: 'Run Test', exact: true });
+  await expect(run).toBeVisible({ timeout: 30_000 });
+  const out: Record<string, { run_enabled: boolean; captioned_turns: string[]; tooltip: string | null }> = {};
+  for (const endpoint of endpoints) {
+    await choose(drawer, /^Endpoint/, new RegExp(`^${endpoint.replace(/[()]/g, '\\$&')}`));
+    await expect(drawer.getByRole('combobox', { name: /^Endpoint/ })).toHaveValue(endpoint);
+    await expect(drawer.getByRole('region', { name: /^Turn 1/ })).toBeVisible({ timeout: 30_000 });
+    const captioned: string[] = [];
+    const turns = await drawer.getByRole('region', { name: /^Turn \d+/ }).all();
+    for (const [i, region] of turns.entries()) {
+      if (await region.getByText(HISTORY_REFUSED, { exact: true }).count()) captioned.push(`Turn ${i + 1}`);
+    }
+    const enabled = await run.isEnabled();
+    let tooltip: string | null = null;
+    if (!enabled) {
+      // A disabled button takes no hover; the span around it carries the tooltip.
+      await run.locator('..').hover();
+      const tip = page.getByRole('tooltip').last();
+      await expect(tip).toBeVisible({ timeout: 10_000 });
+      tooltip = clean(await tip.innerText());
+      await page.mouse.move(0, 0);
+      await expect(tip).toBeHidden({ timeout: 10_000 });
+    }
+    await sc.checkpoint(`run drawer ${endpoint}`);
+    out[endpoint] = { run_enabled: enabled, captioned_turns: captioned, tooltip };
+  }
+  await drawer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  return out;
+}
+
 // ------------------------------------------------------------------ SDK (T4, G6)
 
 /** Run a script in tests/scenarios/sdk on this checkout's SDK. Returns the last stdout line as JSON. */
@@ -173,7 +239,9 @@ export function sdkScript(script: string, args: string[], env: Record<string, st
 
 // ------------------------------------------------------------------ import (T5), the API path the drawer uses
 
-export async function importCsv(sc: Scenario, filename: string, csv: string, setName: string) {
+/** Import a CSV through analyze, parse and confirm. `mapping` overrides the suggested mapping; an
+ *  empty target is a column set to "(skip)". Returns each row's warnings from the preview. */
+export async function importCsv(sc: Scenario, filename: string, csv: string, setName: string, mapping: Record<string, string> = {}) {
   const form = new FormData();
   form.append('file', new Blob([csv], { type: 'text/csv' }), filename);
   const r = await fetch(`${BACKEND}/import/analyze`, {
@@ -184,17 +252,62 @@ export async function importCsv(sc: Scenario, filename: string, csv: string, set
   const analyzed: any = await r.json().catch(() => ({}));
   if (r.status >= 400) return { analyze_status: r.status, error: clean(JSON.stringify(analyzed)).slice(0, 200) };
   const id = analyzed.import_id;
-  const parsed = await sc.api('POST', `/import/${id}/parse`, { mapping: analyzed.suggested_mapping });
+  const parsed = await sc.api('POST', `/import/${id}/parse`, { mapping: { ...analyzed.suggested_mapping, ...mapping } });
   const summary = parsed.body?.validation_summary ?? parsed.body?.summary ?? null;
+  const previewRows: any[] = parsed.body?.preview?.rows ?? [];
   const confirmed = await sc.api('POST', `/import/${id}/confirm`, { name: setName });
   return {
     suggested_mapping: analyzed.suggested_mapping,
     parse_status: parsed.status,
     validation: summary ? { total: summary.total_rows, valid: summary.valid_rows, errors: summary.error_count } : null,
+    row_errors: previewRows.map(row => (row.errors ?? []).map((e: any) => e.message)),
+    row_warnings: previewRows.map(row => (row.warnings ?? []).map((w: any) => w.message)),
     confirm_status: confirmed.status,
     confirm_error: confirmed.status >= 400 ? clean(JSON.stringify(confirmed.body?.detail ?? confirmed.body)).slice(0, 200) : null,
     set_id: confirmed.body?.id as string | undefined,
   };
+}
+
+/** Download a set from its page's "Download test set (CSV)" button. Returns the file's text. */
+export async function downloadSetCsv(sc: Scenario, setId: string) {
+  const page = sc.page;
+  await page.goto(`/test-sets/${setId}`);
+  const button = page.getByRole('button', { name: 'Download test set (CSV)' });
+  await expect(button).toBeEnabled({ timeout: 60_000 });
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), button.click()]);
+  return fs.readFileSync((await dl.path())!, 'utf8');
+}
+
+/** Import a CSV in the "Import from File" drawer: set the `skip` columns to "(skip)", read the
+ *  preview's row warnings, then import into a set with this name. */
+export async function importInDrawer(sc: Scenario, filename: string, csv: string, setName: string, skip: string[] = []) {
+  const page = sc.page;
+  await page.goto('/test-sets');
+  await page.getByRole('button', { name: 'Import from File' }).click();
+  const drawer = page.locator('.MuiDrawer-paper').filter({ hasText: 'Import Test Set from File' });
+  await drawer.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(drawer.getByText('Column Mapping')).toBeVisible({ timeout: 60_000 });
+  for (const column of skip) await choose(drawer, `Target field for ${column}`, '(skip)');
+  await sc.checkpoint('import mapping');
+  await drawer.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(drawer.getByText(/^\d+ total rows$/)).toBeVisible({ timeout: 60_000 });
+  const warnings: string[] = [];
+  // The summary chip has the same icon; only the grid's are per row.
+  for (const icon of await drawer.getByRole('grid').getByTestId('WarningAmberIcon').all()) {
+    await icon.hover();
+    const tip = page.getByRole('tooltip').last();
+    await expect(tip).toBeVisible({ timeout: 10_000 });
+    warnings.push(clean(await tip.innerText()));
+    await page.mouse.move(0, 0);
+    await expect(tip).toBeHidden({ timeout: 10_000 });
+  }
+  await sc.checkpoint('import preview');
+  await drawer.getByRole('button', { name: 'Next', exact: true }).click();
+  await drawer.getByRole('textbox', { name: /^Test Set Name/ }).fill(setName);
+  await drawer.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(drawer.getByText('Import Complete!')).toBeVisible({ timeout: 60_000 });
+  await sc.checkpoint('import done');
+  return { preview_warnings: warnings, set: await findSet(sc, setName) };
 }
 
 // ------------------------------------------------------------------ generation (T6, T7)
@@ -294,22 +407,61 @@ export async function playgroundSaveConversation(sc: Scenario, goal: string) {
   await expect(dlg).toBeHidden({ timeout: 30_000 });
 }
 
-/** "Save as test, up to this turn" on user message n, every turn sent again: a scripted test whose
- *  last reply is the expected response. Returns that test. */
-export async function playgroundSaveUpToTurn(sc: Scenario, n: number) {
+const KEEP_AS = { written: /^Send every turn again/, given: /^Given history, then check the last reply/ };
+
+/** "Save as test, up to this turn" on user message n: a scripted test whose last reply is the
+ *  expected response. `written` sends every turn again; `given` keeps the earlier turns as given
+ *  history. Returns that test. */
+export async function playgroundSaveUpToTurn(sc: Scenario, n: number, keep: keyof typeof KEEP_AS = 'written') {
   const page = sc.page;
   const before = new Date(Date.now() - 5_000).toISOString();
   await page.getByRole('button', { name: 'Save as test, up to this turn' }).nth(n).click();
   const dlg = saveDrawer(page);
   await waitExtracted(sc);
-  await dlg.getByRole('radio', { name: /^Send every turn again/ }).check();
+  await dlg.getByRole('radio', { name: KEEP_AS[keep] }).check();
   const sim = simulationSwitch(page);
   if (await sim.isChecked().catch(() => false)) await sim.uncheck();
-  await sc.checkpoint('save up to this turn');
+  await sc.checkpoint(`save up to this turn, ${keep}`);
   await dlg.getByRole('button', { name: 'Create Test' }).click();
   await expect(dlg).toBeHidden({ timeout: 30_000 });
+  const given = (t: any) => t.turns?.[0]?.reply != null;
   return rows((await sc.api('GET', '/tests/?limit=20&sort_by=created_at&sort_order=desc')).body)
-    .find((t: any) => (t.turns ?? []).length === n + 1 && !t.simulation && String(t.created_at) >= before);
+    .find((t: any) => (t.turns ?? []).length === n + 1 && !t.simulation && String(t.created_at) >= before && given(t) === (keep === 'given'));
+}
+
+/** In a run's result drawer, open the Traces tab's conversation view and "Create a test from
+ *  turn N". Returns the turns offered a create button, what the save drawer shows, and the test
+ *  it saved (topic filled when no model suggested one). */
+export async function createTestFromResultTurn(sc: Scenario, runId: string, row: RegExp, turn: number, topic: string) {
+  const page = sc.page;
+  await openResultRow(sc, runId, row);
+  const result = page.getByRole('dialog').filter({ has: page.getByRole('tablist', { name: 'test detail tabs' }) });
+  await result.getByRole('tab', { name: 'Traces' }).click();
+  const view = result.getByRole('group', { name: 'Trace view' });
+  await expect(view).toBeVisible({ timeout: 60_000 });
+  await view.getByRole('button', { name: 'Conversation', exact: true }).click();
+  const create = result.getByRole('button', { name: /^Create a test from turn \d+$/ });
+  await expect(create.first()).toBeVisible({ timeout: 30_000 });
+  const offered = (await create.evaluateAll(es => es.map(e => e.getAttribute('aria-label') ?? ''))).map(l => Number(l.match(/\d+$/)?.[0]));
+  await sc.checkpoint('result conversation');
+  const before = new Date(Date.now() - 5_000).toISOString();
+  await result.getByRole('button', { name: `Create a test from turn ${turn}`, exact: true }).click();
+  const dlg = saveDrawer(page);
+  // The button shows once the suggestions are in, or have failed (core has no model).
+  const save = dlg.getByRole('button', { name: 'Create Test' });
+  await expect(save).toBeEnabled({ timeout: 120_000 });
+  const drawer = {
+    turns: (await dlg.getByRole('list', { name: 'The chosen turns' }).getByRole('listitem').allInnerTexts()).map(t => clean(t).slice(0, 80)),
+    kept_as_given: await dlg.getByRole('radio', { name: KEEP_AS.given }).isChecked(),
+  };
+  const topicBox = dlg.getByRole('combobox', { name: 'Topic' });
+  if (!(await topicBox.inputValue())) await freeSolo(page, topicBox, topic);
+  await sc.checkpoint('save from trace turn');
+  await save.click();
+  await expect(dlg).toBeHidden({ timeout: 30_000 });
+  const saved = rows((await sc.api('GET', '/tests/?limit=20&sort_by=created_at&sort_order=desc')).body)
+    .find((t: any) => (t.turns ?? []).length === turn && String(t.created_at) >= before);
+  return { offered, drawer, saved };
 }
 
 // ------------------------------------------------------------------ explorer (T8, T8b)

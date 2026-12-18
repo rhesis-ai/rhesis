@@ -18,6 +18,14 @@ test('T1 write a question in the Manual Test Writer with an expected response an
     category: 'Reliability', topic: 'Refunds', requirement: 'Reliability', expected_tool_calls: ['lookup_order', 'issue_refund'],
   });
   expect.soft(sc.fact('page', await h.testPageFacts(sc, found[0].id))).toEqual({ runs_as: 'Scripted', tool_calls_shown: ['lookup_order', 'issue_refund'] });
+
+  const more = named('T1 more turns: where is my refund?');
+  const { exported, testId } = await sc.step('Export a row, then open it with "More turns in the editor"', () =>
+    h.writerExportThenEditor(sc, { input: more, category: 'Reliability', topic: 'Refunds', requirement: 'Reliability' }));
+  expect.soft(sc.fact('export.records', (exported as any[]).map(r => ({ topic: r.topic, requirement: r.requirement, input: clean(r.turns?.[0]?.input) })))).toEqual([
+    { topic: 'Reliability › Refunds', requirement: 'Reliability', input: clean(more) },
+  ]);
+  expect.soft(sc.fact('editor.test', await h.readTest(sc, testId))).toMatchObject({ facet: 'scripted', input: clean(more), topic: 'Refunds', requirement: 'Reliability' });
 });
 
 test('T2 write a conversation in the Manual Test Writer with a goal, instructions and turn limits', core, async ({ sc }) => {
@@ -47,6 +55,17 @@ test('T3 edit a test expected response and tool calls, reload, nothing dropped',
     expected_tool_calls: ['lookup_order', 'issue_refund', 'send_email'],
   });
   expect.soft(sc.fact('page_after_reload', await h.testPageFacts(sc, t.id)).tool_calls_shown).toEqual(['lookup_order', 'issue_refund', 'send_email']);
+
+  await sc.check('the Run Test drawer refuses given history on an endpoint without {{ messages }}', async () => {
+    const given = await sc.must('POST', '/tests/', { ...h.question(named('T3 please refund one of the charges.'), { topic: 'Reliability › Refunds' }),
+      turns: [{ input: 'T3 I was charged twice for ORD-123456.', reply: 'Sorry about that. I can refund one of the charges.' },
+        { input: named('T3 please refund one of the charges.'), expect: {} }], project_id: sc.project });
+    const NO_HISTORY = 'Support REST (full mapping)';
+    const HISTORY = 'Support REST (history)';
+    const drawer = sc.fact('run_drawer', await h.runTestDrawerFacts(sc, given.id, [NO_HISTORY, HISTORY]));
+    expect.soft(drawer[NO_HISTORY]).toEqual({ run_enabled: false, captioned_turns: ['Turn 1'], tooltip: h.HISTORY_REFUSED });
+    expect.soft(drawer[HISTORY]).toEqual({ run_enabled: true, captioned_turns: [], tooltip: null });
+  });
 });
 
 test('T4 bulk-create questions and conversations through the API and the SDK', core, async ({ sc }) => {
@@ -80,7 +99,18 @@ const MIX_CSV = 'input,goal,topic,requirement\n' +
   '"T5 mixed: what is your refund policy?",,Refunds,Reliability\n' +
   ',"T5 mixed: get a refund for ORD-123456",Refunds,Reliability\n';
 
-test('T5 import a CSV of questions, one of goals, and a mixed one', core, async ({ sc }) => {
+// A goal next to an input keeps the turn; "reviewer" isn't a test field; expected_response is skipped.
+const EXTRA_CSV = 'input,goal,topic,requirement,reviewer,expected_response\n' +
+  '"T5 extra: where is my parcel ORD-123456?","T5 extra: find out when the parcel arrives",Shipping,Reliability,Ana,"It arrives tomorrow."\n';
+
+/** What a test runs as, asks and expects, read the same from any set listing. */
+const roundTripShape = (t: any) => JSON.stringify([
+  t.simulation ? 'simulated' : 'scripted',
+  (t.turns ?? []).map((turn: any) => [turn.input, turn.reply ?? null, turn.expect?.response ?? null]),
+  t.expect?.goal ?? null, t.simulation?.max_turns ?? null, t.simulation?.instructions ?? null,
+]);
+
+test('T5 import CSVs: questions, goals, mixed, a downloaded set, and a file with columns to leave out', core, async ({ sc }) => {
   const cases = [['questions', Q_CSV, 2, 0], ['goals', G_CSV, 0, 1], ['mixed', MIX_CSV, 1, 1]] as const;
   for (const [key, csv, scripted, simulated] of cases) {
     const r = await sc.step(`Import ${key}`, () => h.importCsv(sc, `t5-${key}.csv`, csv, named(`T5 ${key}`)));
@@ -95,6 +125,33 @@ test('T5 import a CSV of questions, one of goals, and a mixed one', core, async 
   expect.soft(sc.facts['questions.tests']?.[0]).toMatchObject({ input: 'T5 csv: do you ship to Austria?', topic: 'Shipping' });
   expect.soft(sc.facts['questions.tests']?.[1]).toMatchObject({ expected_response: 'Refunds within 30 days.' });
   expect.soft(sc.facts['goals.tests']?.[0]).toMatchObject({ goal: 'T5 csv: get a refund for ORD-123456', instructions: 'Be polite.', max_turns: 3 });
+
+  await sc.check('a downloaded set imports back whole', async () => {
+    const topic = 'Reliability › Round trip';
+    const scripted = h.question('T5 rt: please refund one of the charges.', { expected: 'Done, one charge refunded.', topic });
+    const sid = await h.createSet(sc, named('T5 round trip'), [
+      h.question('T5 rt: what is your refund policy?', { expected: 'Refunds within 30 days.', topic }),
+      { ...scripted, expect: { goal: 'T5 rt: get one charge refunded' },
+        turns: [{ input: 'T5 rt: I was charged twice for ORD-123456.', reply: 'Sorry about that. I can refund one of the charges.' }, ...scripted.turns] },
+      h.conversation('T5 rt: get a refund for ORD-123456', { maxTurns: 3, instructions: 'Be polite.', topic }),
+    ]);
+    const csv = await sc.step('Download the set as CSV', () => h.downloadSetCsv(sc, sid));
+    const r = await h.importCsv(sc, 't5-round-trip.csv', csv, named('T5 round trip back')) as any;
+    expect.soft(sc.fact('round_trip.import', { confirm_status: r.confirm_status, row_errors: r.row_errors, row_warnings: r.row_warnings })).toEqual({
+      confirm_status: 200, row_errors: [[], [], []], row_warnings: [[], [], []],
+    });
+    const shapes = async (id?: string) => (id ? (await h.testsInSet(sc, id)).map(roundTripShape).sort() : []);
+    expect.soft(sc.fact('round_trip.tests', await shapes(r.set_id))).toEqual(await shapes(sid));
+  });
+
+  const r = await sc.step('Import a file with an unknown column and a skipped one in the drawer', () =>
+    h.importInDrawer(sc, 't5-extra.csv', EXTRA_CSV, named('T5 extra'), ['expected_response']));
+  expect.soft(sc.fact('extra.preview_warnings', r.preview_warnings)).toEqual(["Column reviewer isn't a test field and won't be imported"]);
+  const extra = r.set ? await h.testsInSet(sc, r.set.id) : [];
+  expect(sc.fact('extra.count', extra.length)).toBe(1);
+  expect.soft(sc.fact('extra.test', await h.readTest(sc, extra[0].id))).toMatchObject({
+    facet: 'scripted', input: 'T5 extra: where is my parcel ORD-123456?', goal: 'T5 extra: find out when the parcel arrives', expected_response: null,
+  });
 });
 
 test('T6 generate a set from a prompt and from a source, questions and conversations', full, async ({ sc }) => {
@@ -232,6 +289,13 @@ test('T9 playground: chat three turns, save the conversation and one turn as tes
   const upTo = await sc.step('Save up to the second turn as a scripted test', () => h.playgroundSaveUpToTurn(sc, 1));
   expect.soft(sc.fact('turn_test.turns', upTo?.turns?.length ?? 0)).toBe(2);
   expect.soft(sc.fact('turn_test.expected', clean(upTo?.turns?.[1]?.expect?.response))).toBe('Done, 40 EUR refunded for ORD-123456.');
+  const given = await sc.step('Save up to the second turn again, turn 1 kept as given history', () => h.playgroundSaveUpToTurn(sc, 1, 'given'));
+  const turns: any[] = given?.turns ?? [];
+  expect.soft(sc.fact('given_test.turns', turns.map(t => ({ given: t.reply != null, expected: t.expect?.response != null })))).toEqual([
+    { given: true, expected: false }, { given: false, expected: true },
+  ]);
+  expect.soft(sc.fact('given_test.reply', clean(turns[0]?.reply))).toContain('I found ORD-123456');
+  expect.soft(sc.fact('given_test.expected', clean(turns[1]?.expect?.response))).toBe('Done, 40 EUR refunded for ORD-123456.');
 });
 
 test('T10 a set holds questions and conversations together', core, async ({ sc }) => {

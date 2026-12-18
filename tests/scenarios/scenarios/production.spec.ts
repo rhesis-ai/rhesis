@@ -1,6 +1,6 @@
 /* Production: P1-P4. The run sends its own traffic once (helpers/production.ts) and only reads the
  * traces it made. Project trace metrics are "Confident answers" and "Turns under 3 s" (seed links). */
-import { test, core, expect, seed } from '../fixture';
+import { test, core, expect, seed, named, clean } from '../fixture';
 import * as h from '../helpers';
 
 const P = () => seed.projects.P;
@@ -91,5 +91,23 @@ test('P4 trace view: results on turns and spans', core, async ({ sc }) => {
   });
   await sc.check('tool span evaluation', async () => {
     expect.soft(sc.fact('tool', await h.spanEvaluationFacts(sc, /issue_refund/)).evaluation_tab).toBe(true);
+  });
+  await sc.check('a test drafted from the last turn of a given-history result keeps every turn', async () => {
+    const GIVEN = 'P4 I was charged twice for ORD-123456.';
+    const SENT = 'P4 please refund my order ORD-123456.';
+    const sid = await h.createSet(sc, named('P4 given history'), [{
+      ...h.question(SENT, { topic: 'Reliability › Refunds' }),
+      turns: [{ input: GIVEN, reply: 'Sorry about that. I can refund one of the charges.' }, { input: SENT, expect: {} }],
+    }]);
+    const runId = await h.runSetByApi(sc, sid, seed.UT8.history_endpoint, { metrics: [h.metric('M3')] });
+    expect.soft(sc.fact('given.run_status', await sc.waitForRun(runId))).toMatch(/complet/i);
+    const made = await h.createTestFromResultTurn(sc, runId, /P4 /, 2, 'Reliability › Refunds');
+    expect.soft(sc.fact('given.create_buttons', made.offered), 'no create button on the given turn').toEqual([2]);
+    expect.soft(sc.fact('given.drawer', made.drawer)).toMatchObject({ kept_as_given: true });
+    expect.soft(made.drawer.turns.length, 'the drawer holds both turns').toBe(2);
+    const turns: any[] = made.saved?.turns ?? [];
+    expect.soft(sc.fact('given.saved', turns.map(t => ({ input: clean(t.input), given: t.reply != null, expected: !!t.expect?.response })))).toEqual([
+      { input: GIVEN, given: true, expected: false }, { input: SENT, given: false, expected: true },
+    ]);
   });
 });
