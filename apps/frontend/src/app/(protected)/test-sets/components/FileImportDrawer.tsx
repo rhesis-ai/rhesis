@@ -649,7 +649,7 @@ export default function FileImportDrawer({
             {summary.error_count > 0 && (
               <Chip
                 icon={<ErrorOutlineIcon />}
-                label={`${summary.error_count} errors`}
+                label={`${summary.error_count} ${summary.error_count === 1 ? 'error' : 'errors'}`}
                 color="error"
                 variant="outlined"
                 size="small"
@@ -658,7 +658,7 @@ export default function FileImportDrawer({
             {summary.warning_count > 0 && (
               <Chip
                 icon={<WarningAmberIcon />}
-                label={`${summary.warning_count} warnings`}
+                label={`${summary.warning_count} ${summary.warning_count === 1 ? 'warning' : 'warnings'}`}
                 color="warning"
                 variant="outlined"
                 size="small"
