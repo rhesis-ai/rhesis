@@ -29,9 +29,10 @@ logger = logging.getLogger(__name__)
 
 
 def store_spans(
-    db: Session, spans: List[OTELSpanCreate], organization_id: str
+    db: Session, spans: List[OTELSpanCreate], organization_id: str, commit: bool = True
 ) -> List[models.Trace]:
-    """Insert the new spans of *spans*, enriched, and commit. Returns the new rows.
+    """Insert the new spans of *spans*, enriched, and commit unless ``commit`` is False.
+    Returns the new rows.
 
     Holds the traces' ingest lock until the commit, so batches of one trace (from
     ingest workers or the endpoint invoker) are stored and enriched one at a time,
@@ -44,7 +45,9 @@ def store_spans(
     def enrich(new_rows: List[models.Trace]) -> None:
         enrich_traces(db, existing, new_rows)
 
-    return create_trace_spans(db, spans, organization_id, existing=existing, before_commit=enrich)
+    return create_trace_spans(
+        db, spans, organization_id, existing=existing, before_commit=enrich, commit=commit
+    )
 
 
 def enrich_traces(db: Session, existing: List[models.Trace], new_rows: List[models.Trace]) -> None:

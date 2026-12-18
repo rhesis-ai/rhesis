@@ -16,7 +16,12 @@ describe('traceOfResult', () => {
     const scored = result({
       trace_id: 't-2',
       project_id: 'p-run',
-      test_output: { trace_id: 't-2', trace_project_id: 'p-prod' },
+      test_output: {
+        turns: [],
+        stop_reason: 'script_ended',
+        trace_id: 't-2',
+        trace_project_id: 'p-prod',
+      },
     });
 
     expect(traceOfResult(scored)).toEqual({
@@ -28,7 +33,12 @@ describe('traceOfResult', () => {
   it('falls back to the trace it was scored from', () => {
     const scored = result({
       project_id: 'p-run',
-      test_output: { trace_id: 't-3', trace_project_id: 'p-prod' },
+      test_output: {
+        turns: [],
+        stop_reason: 'script_ended',
+        trace_id: 't-3',
+        trace_project_id: 'p-prod',
+      },
     });
 
     expect(traceOfResult(scored)).toEqual({

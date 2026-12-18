@@ -29,13 +29,13 @@ from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
 from rhesis.backend.app.utils.response_extractor import (
     NARRATION_MESSAGE_LIMIT,
     as_response_dict,
-    has_endpoint_failure_in_result,
     is_endpoint_failure,
     summarize_endpoint_failure,
 )
 from rhesis.backend.jobs.execution.engine.loop import is_retriable_failure
 from rhesis.backend.jobs.execution.engine.play import Play, failure_result
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
+from rhesis.sdk.spec import ErrorKind, StopReason
 
 SAFEGUARDING_BODY = '{"detail":"Blocked by safeguarding policy"}'
 
@@ -103,13 +103,10 @@ class TestFailuresWithoutAnHttpStatus:
         processed = process_endpoint_result(response)
 
         assert is_endpoint_failure(processed) is True
-        assert has_endpoint_failure_in_result(processed) is True
 
     def test_failure_forces_error_never_a_verdict(self):
         """The whole point: an unscoreable call must not become Pass."""
-        execution, verdict = classify_metrics(
-            {"Accuracy": {"is_successful": True}}, endpoint_error=True
-        )
+        execution, verdict = classify_metrics({"Accuracy": {"is_successful": True}}, run_error=True)
 
         assert execution == Execution.ERROR
         assert verdict is None
@@ -179,33 +176,24 @@ class TestPermanentFailuresAreResults:
         """
         result = await self._run_single_turn_with(_http_400_error_response())
 
-        output = result["output"]
-        assert output["status_code"] == 400
-        assert output["error_type"] == "http_error"
-        assert SAFEGUARDING_BODY in output["output"]
+        failure = result["output"].endpoint_failure()
+        assert failure.status_code == 400
+        assert failure.error_type == "http_error"
+        assert failure.response_content == SAFEGUARDING_BODY
+        assert SAFEGUARDING_BODY in failure.message
 
     @pytest.mark.asyncio
     async def test_returned_output_is_recognised_as_a_failure(self):
-        """So create_test_result_record classifies it Error by the endpoint-failure rule
-        rather than falling through to the "no metrics" rule, and a later re-score of the
-        row does not try to grade the error text.
+        """So create_test_result_record classifies it Error rather than falling through to
+        the "no metrics" rule, and a later re-score of the row does not grade the error text.
         """
         result = await self._run_single_turn_with(_http_400_error_response())
 
-        assert has_endpoint_failure_in_result(result["output"]) is True
-
-    @pytest.mark.asyncio
-    async def test_error_field_is_a_flag_on_both_persist_paths(self):
-        """``test_output.error`` must mean one thing regardless of which path wrote the row.
-
-        The primary path stores the invoker dict verbatim, so ``error`` is the boolean
-        ``True`` with the text in ``output``. ``_persist_failed_results`` used to store the
-        message there instead, leaving readers to guess the type from the row's provenance.
-        """
-        result = await self._run_single_turn_with(_http_400_error_response())
-
-        assert result["output"]["error"] is True
-        assert isinstance(result["output"]["output"], str)
+        output = result["output"]
+        assert output.scoreable is False
+        assert (output.stop_reason, output.error.kind) == (StopReason.ERROR, ErrorKind.ENDPOINT)
+        assert output.error.turn_index == 0
+        assert output.turns[0].input == "a prompt"
 
     @pytest.mark.asyncio
     async def test_error_trace_reaches_persist_as_the_dataclass(self):
@@ -224,7 +212,7 @@ class TestPermanentFailuresAreResults:
 
         assert result["deferred_traces"] == [trace]
         assert result["deferred_traces"][0] is trace
-        assert "deferred_trace" not in result["output"]
+        assert "deferred_trace" not in str(result["output"].dumped())
 
     @pytest.mark.asyncio
     async def test_transient_failure_still_propagates(self):
@@ -296,6 +284,45 @@ class TestPermanentFailuresAreNotReInvoked:
         assert is_retriable_failure({"status": "failed", "error": PER_TEST_TIMEOUT_ERROR}) is False
 
 
+def _persisted_error(failure: dict):
+    """The output ``_persist_failed_results`` writes for one failed play."""
+    from rhesis.backend.jobs.execution.engine import _persist_failed_results
+
+    captured = []
+
+    def _fake_persist(_ctx, _play, _test, output, *args, **kwargs):
+        captured.append(output)
+
+    ctx = MagicMock()
+    ctx.organization_id = "org-1"
+    ctx.user_id = "user-1"
+    ctx.project_id = None
+    ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
+    ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+
+    with (
+        patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db,
+        patch("rhesis.backend.jobs.execution.engine.persist.persist_result", new=_fake_persist),
+    ):
+        get_db.return_value.__enter__.return_value = db
+        _persist_failed_results(
+            ctx,
+            [
+                {
+                    "test_id": "22222222-2222-2222-2222-222222222222",
+                    "status": "failed",
+                    "execution_time": 5,
+                    **failure,
+                }
+            ],
+        )
+    (output,) = captured
+    return output
+
+
 @pytest.mark.unit
 class TestOurOwnFailuresAreNotBlamedOnTheTarget:
     """`internal_error` means we broke, not the endpoint. Attributing it would send a
@@ -303,97 +330,29 @@ class TestOurOwnFailuresAreNotBlamedOnTheTarget:
     """
 
     def test_persisted_error_record_omits_internal_error_attribution(self):
-        from rhesis.backend.jobs.execution.engine import _persist_failed_results
 
-        captured: dict = {}
-
-        def _fake_persist(_ctx, _play, _test, output, *args, **kwargs):
-            captured.update(output)
-
-        ctx = MagicMock()
-        ctx.organization_id = "org-1"
-        ctx.user_id = "user-1"
-        ctx.project_id = None
-        ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
-
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = []
-
-        with (
-            patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db,
-            patch(
-                "rhesis.backend.jobs.execution.engine.persist.persist_result",
-                new=_fake_persist,
-            ),
-        ):
-            get_db.return_value.__enter__.return_value = db
-            _persist_failed_results(
-                ctx,
-                [
-                    {
-                        "test_id": "22222222-2222-2222-2222-222222222222",
-                        "status": "failed",
-                        "error": "internal boom",
-                        "error_type": INTERNAL_ERROR_TYPE,
-                        "status_code": 500,
-                        "execution_time": 5,
-                    }
-                ],
-            )
+        output = _persisted_error(
+            {"error": "internal boom", "error_type": INTERNAL_ERROR_TYPE, "status_code": 500}
+        )
 
         # The message is kept so the row still explains itself...
-        assert captured["output"] == "internal boom"
-        # ...as a flag, matching what the primary path stores (see the shape test below).
-        assert captured["error"] is True
+        assert output.error.message == "internal boom"
         # ...but nothing marks it as the target's failure, so the UI won't claim the
         # endpoint returned HTTP 500.
-        assert "status_code" not in captured
-        assert "error_type" not in captured
-        assert is_endpoint_failure(captured) is False
+        assert output.error.kind == ErrorKind.RUN
+        assert output.endpoint_failure() is None
 
     def test_a_real_target_rejection_is_still_attributed(self):
-        from rhesis.backend.jobs.execution.engine import _persist_failed_results
+        output = _persisted_error(
+            {
+                "error": "HTTP 400 error from endpoint",
+                "error_type": "http_error",
+                "status_code": 400,
+            }
+        )
 
-        captured: dict = {}
-
-        def _fake_persist(_ctx, _play, _test, output, *args, **kwargs):
-            captured.update(output)
-
-        ctx = MagicMock()
-        ctx.organization_id = "org-1"
-        ctx.user_id = "user-1"
-        ctx.project_id = None
-        ctx.test_run.id = "11111111-1111-1111-1111-111111111111"
-        ctx.test_data = {"22222222-2222-2222-2222-222222222222": MagicMock()}
-
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = []
-
-        with (
-            patch("rhesis.backend.app.database.get_db_with_tenant_variables") as get_db,
-            patch(
-                "rhesis.backend.jobs.execution.engine.persist.persist_result",
-                new=_fake_persist,
-            ),
-        ):
-            get_db.return_value.__enter__.return_value = db
-            _persist_failed_results(
-                ctx,
-                [
-                    {
-                        "test_id": "22222222-2222-2222-2222-222222222222",
-                        "status": "failed",
-                        "error": "HTTP 400 error from endpoint",
-                        "error_type": "http_error",
-                        "status_code": 400,
-                        "execution_time": 5,
-                    }
-                ],
-            )
-
-        assert captured["status_code"] == 400
-        assert is_endpoint_failure(captured) is True
+        assert output.error.kind == ErrorKind.ENDPOINT
+        assert output.endpoint_failure().status_code == 400
 
 
 @pytest.mark.unit

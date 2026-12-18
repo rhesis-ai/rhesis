@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rhesis.backend.jobs.execution.engine.play import Play, run_play
+from rhesis.sdk.spec import ErrorKind, RunError, StopReason
 from tests.backend.fixtures.engine import SavedPlays, ran
+from tests.backend.fixtures.outputs import conversation
 
 PLAY = "rhesis.backend.jobs.execution.engine.play"
 EVALUATION = "rhesis.backend.jobs.execution.evaluation"
@@ -24,8 +26,11 @@ def _ctx():
     return ctx
 
 
-async def _run(status):
-    output = {"status": status, "conversation_summary": [{"turn": 1, "success": True}]}
+async def _run(stop_reason):
+    error = None
+    if stop_reason == StopReason.ERROR:
+        error = RunError(kind=ErrorKind.SIMULATION, message="Penelope stopped early.")
+    output = conversation([("Hi", "Hello"), ("And?", "So")], stop_reason, error=error)
     ctx = _ctx()
     with (
         patch(f"{PLAY}.converse", new=AsyncMock(return_value=ran(output))),
@@ -40,7 +45,7 @@ async def _run(status):
 
 @pytest.mark.asyncio
 async def test_stopped_early_is_persisted_without_metrics():
-    result, evaluate, persisted_metrics = await _run("error")
+    result, evaluate, persisted_metrics = await _run(StopReason.ERROR)
 
     evaluate.assert_not_called()
     assert persisted_metrics == {}
@@ -49,7 +54,7 @@ async def test_stopped_early_is_persisted_without_metrics():
 
 @pytest.mark.asyncio
 async def test_finished_conversation_is_still_scored():
-    _, evaluate, persisted_metrics = await _run("max_turns")
+    _, evaluate, persisted_metrics = await _run(StopReason.MAX_TURNS)
 
     evaluate.assert_called_once()
     assert persisted_metrics == PASSING_GOAL

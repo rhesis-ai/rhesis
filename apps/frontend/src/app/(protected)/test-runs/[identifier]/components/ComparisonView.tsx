@@ -59,6 +59,8 @@ import {
   resultAnswer,
   resultAsk,
 } from '@/utils/result-summary';
+import { turnsOfResult } from '@/utils/test-output';
+import { annotationsByTurn } from '@/components/annotations/annotation-summary';
 import RunUsageLines from './RunUsageLines';
 import ComparisonVerdict from './ComparisonVerdict';
 import {
@@ -1262,17 +1264,16 @@ export default function ComparisonView({
                           experimentName={baselineRun?.experiment_name}
                         />
                       </Box>
-                      {selectedTest.baseline?.test_output
-                        ?.conversation_summary ? (
+                      {selectedTest.baseline?.test_output?.turns?.length ? (
                         <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
                           <ConversationHistory
-                            conversationSummary={
-                              selectedTest.baseline.test_output
-                                .conversation_summary
-                            }
-                            goalEvaluation={
-                              selectedTest.baseline.test_output.goal_evaluation
-                            }
+                            conversationSummary={turnsOfResult(
+                              selectedTest.baseline
+                            )}
+                            metricResults={selectedTest.baseline.metric_results}
+                            turnAnnotationMap={annotationsByTurn(
+                              selectedTest.baseline.annotation_summary
+                            )}
                             metrics={
                               selectedTest.baseline.test_metrics?.metrics
                             }
@@ -1368,17 +1369,16 @@ export default function ComparisonView({
                           experimentName={currentTestRun.experiment_name}
                         />
                       </Box>
-                      {selectedTest.current.test_output
-                        ?.conversation_summary ? (
+                      {selectedTest.current.test_output?.turns?.length ? (
                         <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
                           <ConversationHistory
-                            conversationSummary={
-                              selectedTest.current.test_output
-                                .conversation_summary
-                            }
-                            goalEvaluation={
-                              selectedTest.current.test_output.goal_evaluation
-                            }
+                            conversationSummary={turnsOfResult(
+                              selectedTest.current
+                            )}
+                            metricResults={selectedTest.current.metric_results}
+                            turnAnnotationMap={annotationsByTurn(
+                              selectedTest.current.annotation_summary
+                            )}
                             metrics={selectedTest.current.test_metrics?.metrics}
                             project={project}
                             projectName={projectName}

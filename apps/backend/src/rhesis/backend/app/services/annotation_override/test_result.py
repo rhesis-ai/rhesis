@@ -1,18 +1,18 @@
 """Override writer for annotations on a TestResult.
 
-Entity-level annotations set the row's status directly; metric and turn
-annotations rewrite the matching metric_result row / ``test_output`` entry and
-the overall status is recalculated from all of them.
+Entity-level annotations set the row's status directly; metric annotations
+rewrite the matching metric_result row. A turn annotation is itself the
+reviewer's verdict on that turn, as on a production trace: the overall status
+is recalculated from the metric rows and the latest turn annotations.
 """
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Collection, Dict, Optional
 
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.crud.test_run import test_has_planned_metrics
 from rhesis.backend.app.outcomes import (
@@ -28,7 +28,6 @@ from rhesis.backend.app.services.annotation_override.common import (
     is_passed_status,
     normalize_metric_name,
     override_entry,
-    parse_turn_number,
     revert_entry,
 )
 from rhesis.backend.app.services.metric_results import (
@@ -36,7 +35,6 @@ from rhesis.backend.app.services.metric_results import (
     save_override,
     subject_entries,
 )
-from rhesis.backend.app.utils.response_extractor import is_unfinished_conversation
 
 # Kept as module-level names because the override writers and their tests read
 # them from here. The implementations moved to common.py when metric improvement
@@ -86,11 +84,14 @@ def _no_metrics_applied(db_test_result: models.TestResult) -> bool:
 
 
 def _has_evaluable_content(db_test_result: models.TestResult) -> bool:
-    has_metrics = bool(_stored_metrics(db_test_result))
-    test_output = db_test_result.test_output
-    has_goal_eval = isinstance(test_output, dict) and bool(test_output.get("goal_evaluation"))
     # No metric judged it, but the endpoint answered: a reviewer can.
-    return has_metrics or has_goal_eval or _no_metrics_applied(db_test_result)
+    if _stored_metrics(db_test_result) or _no_metrics_applied(db_test_result):
+        return True
+    # Imported here: old migrations import this module and run without the SDK.
+    from rhesis.backend.app.services.test_output import stored_output
+
+    output = stored_output(db_test_result.test_output)
+    return output is not None and any(turn.reply is not None for turn in output.turns)
 
 
 def apply_override(
@@ -112,7 +113,6 @@ def apply_override(
         )
         recalculate_overall_status(db_test_result)
     elif target_type == AnnotationTarget.TURN and target_reference:
-        _apply_turn_override(db_test_result, target_reference, passed, annotation_id, user_id, now)
         recalculate_overall_status(db_test_result)
     elif target_type == AnnotationTarget.TEST_RESULT:
         if _has_evaluable_content(db_test_result):
@@ -145,46 +145,6 @@ def _save(db_test_result: models.TestResult, metric_key: str, metric: Dict[str, 
         save_override(db, _key(db_test_result), metric_key, metric)
 
 
-def _apply_turn_override(
-    db_test_result: models.TestResult,
-    reference: str,
-    passed: bool,
-    annotation_id: str,
-    user_id: str,
-    now: str,
-) -> None:
-    turn_num = parse_turn_number(reference)
-    if turn_num is None:
-        return
-    test_output = db_test_result.test_output
-    if not test_output or not isinstance(test_output, dict):
-        return
-    summary = test_output.get("conversation_summary")
-    if not summary or not isinstance(summary, list):
-        return
-
-    for turn in summary:
-        if turn.get("turn") == turn_num:
-            current_val = turn.get("success", False)
-            existing_override = turn.get("override")
-            original_val = existing_override["original_value"] if existing_override else current_val
-
-            if passed == original_val:
-                turn["success"] = original_val
-                turn.pop("override", None)
-            else:
-                turn["success"] = passed
-                turn["override"] = {
-                    "original_value": original_val,
-                    "annotation_id": annotation_id,
-                    "overridden_by": user_id,
-                    "overridden_at": now,
-                }
-            break
-
-    flag_modified(db_test_result, "test_output")
-
-
 def revert_override(
     db: Session,
     db_test_result: models.TestResult,
@@ -203,13 +163,12 @@ def revert_override(
     if not target_reference:
         return
 
-    args = (db, db_test_result, target_reference, deleted_annotation_id, replacement)
     if target_type == AnnotationTarget.METRIC:
-        _revert_metric_override(*args)
-    elif target_type == AnnotationTarget.TURN:
-        _revert_turn_override(*args)
+        _revert_metric_override(
+            db, db_test_result, target_reference, deleted_annotation_id, replacement
+        )
 
-    recalculate_overall_status(db_test_result)
+    recalculate_overall_status(db_test_result, ignore={deleted_annotation_id})
 
 
 def _revert_metric_override(
@@ -233,70 +192,45 @@ def _revert_metric_override(
     _save(db_test_result, metric_key, metric)
 
 
-def _revert_turn_override(
-    db: Session,
-    db_test_result: models.TestResult,
-    reference: str,
-    deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
+def turn_verdicts(
+    db: Session, db_test_result: models.TestResult, ignore: Collection[str] = ()
+) -> Dict[str, bool]:
+    """Each turn's newest reviewer verdict, passed or not, by its reference ("Turn 2"),
+    leaving out ``ignore`` (an annotation being deleted)."""
+    from rhesis.backend.app.crud.annotation import get_annotations_for_entities
+
+    rows = get_annotations_for_entities(db, EntityType.TEST_RESULT.value, [db_test_result.id])
+    latest: Dict[str, models.Annotation] = {}
+    for annotation in rows.get(db_test_result.id, []):
+        if (
+            annotation.target_type == AnnotationTarget.TURN
+            and annotation.target_reference
+            and annotation.status_id is not None
+            and str(annotation.id) not in ignore
+        ):
+            latest.setdefault(annotation.target_reference, annotation)
+    return {reference: annotation_passed(db, a) for reference, a in latest.items()}
+
+
+def _turns_all_passed(db_test_result: models.TestResult, ignore: Collection[str]) -> Optional[bool]:
+    """Whether every turn a reviewer judged passed; None when no turn is judged."""
+    db = owning_session(db_test_result)
+    verdicts = turn_verdicts(db, db_test_result, ignore) if db is not None else {}
+    return all(verdicts.values()) if verdicts else None
+
+
+def recalculate_overall_status(
+    db_test_result: models.TestResult, ignore: Collection[str] = ()
 ) -> None:
-    turn_num = parse_turn_number(reference)
-    if turn_num is None:
-        return
-    test_output = db_test_result.test_output
-    if not test_output or not isinstance(test_output, dict):
-        return
-    summary = test_output.get("conversation_summary")
-    if not summary or not isinstance(summary, list):
-        return
-
-    for turn in summary:
-        if turn.get("turn") != turn_num:
-            continue
-        override = turn.get("override")
-        if not override or override.get("annotation_id") != deleted_annotation_id:
-            break
-
-        original_val = override["original_value"]
-
-        if replacement:
-            passed = annotation_passed(db, replacement)
-            if passed == original_val:
-                turn["success"] = original_val
-                turn.pop("override", None)
-            else:
-                now = datetime.now(timezone.utc).isoformat()
-                turn["success"] = passed
-                turn["override"] = {
-                    "original_value": original_val,
-                    "annotation_id": str(replacement.id),
-                    "overridden_by": str(replacement.user_id),
-                    "overridden_at": now,
-                }
-        else:
-            turn["success"] = original_val
-            turn.pop("override", None)
-        break
-
-    flag_modified(db_test_result, "test_output")
-
-
-def _turns_all_passed(test_output) -> Optional[bool]:
-    if not isinstance(test_output, dict):
-        return None
-    summary = test_output.get("conversation_summary")
-    if not isinstance(summary, list) or not summary:
-        return None
-    return all(turn.get("success", True) for turn in summary if isinstance(turn, dict))
-
-
-def recalculate_overall_status(db_test_result: models.TestResult) -> None:
     metrics = _stored_metrics(db_test_result)
-    turns_passed = _turns_all_passed(db_test_result.test_output)
+    turns_passed = _turns_all_passed(db_test_result, ignore)
 
-    # A conversation Penelope stopped early stays Error when a turn or metric annotation
-    # changes; an annotation on the whole result is how a reviewer sets its verdict.
-    if not metrics and is_unfinished_conversation(db_test_result.test_output):
+    from rhesis.backend.app.services.test_output import stored_output
+
+    # A run that stopped on an error stays Error when a turn or metric annotation changes;
+    # an annotation on the whole result is how a reviewer sets its verdict.
+    output = stored_output(db_test_result.test_output)
+    if not metrics and output is not None and not output.scoreable:
         _apply_outcome(db_test_result, Execution.ERROR, None)
         return
 

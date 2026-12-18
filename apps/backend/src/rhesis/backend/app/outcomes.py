@@ -85,7 +85,7 @@ def outcome_of(execution: Execution, verdict: Optional[Verdict] = None) -> Outco
 def classify_metrics(
     metrics: Optional[Dict[str, Any]],
     *,
-    endpoint_error: bool = False,
+    run_error: bool = False,
     no_metrics_applied: bool = False,
 ) -> Tuple[Execution, Optional[Verdict]]:
     """Classify a test result's outcome from its metrics dict.
@@ -99,11 +99,10 @@ def classify_metrics(
 
     Precedence, most-informative first:
 
-    1. A failed invocation means the endpoint never produced evaluable
-       output. Metrics are meaningless even if some happen to be present
-       (a stale evaluation from a retry, for instance) -- ``ERROR``. Note
-       this covers any invoker failure, not only ones carrying an HTTP
-       status: see ``utils/response_extractor.is_endpoint_failure``.
+    1. A run error (a failed endpoint call, a refused or crashed run, or
+       judging that failed) leaves nothing to judge. Metrics are meaningless
+       even if some are present (a stale evaluation from a retry, for
+       instance) -- ``ERROR``.
     2. No metrics at all, or nothing metrics-shaped -- nothing was
        evaluated -- ``ERROR``. Unless ``no_metrics_applied``: then no metric
        was ever meant to judge this test (its requirement has none, or none
@@ -124,7 +123,7 @@ def classify_metrics(
     A metric marked ``not_applicable`` (its target matched nothing in the trace) is left
     out of all of these; when every metric is, the outcome is ``INCONCLUSIVE``.
     """
-    if endpoint_error:
+    if run_error:
         return Execution.ERROR, None
 
     valid = {k: v for k, v in (metrics or {}).items() if isinstance(v, dict)}

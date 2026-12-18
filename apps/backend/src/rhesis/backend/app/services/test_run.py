@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
-from rhesis.backend.app.crud.metric import get_requirement_metrics
-from rhesis.backend.app.crud.test_run import get_test_run, get_test_run_requirements
+from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.outcomes import (
     GRID_RESULT,
     INCONCLUSIVE_RESULT,
@@ -20,7 +19,8 @@ from rhesis.backend.app.outcomes import (
     Outcome,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
-from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
+from rhesis.backend.app.services.test_output import stored_output
+from rhesis.backend.app.services.test_spec import result_exchange
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
 
@@ -57,6 +57,20 @@ def _export_status(metric_result: Dict[str, Any]) -> str:
     if is_successful is None:
         return "Inconclusive"
     return "Pass" if is_successful else "Fail"
+
+
+def _metric_cell(entry: Dict[str, Any]) -> str:
+    """A metric's combined result as the export writes it."""
+    status = _export_status(entry)
+    score = entry.get("score", "N/A")
+    if entry.get("reference_score") is not None:
+        value = f"{status} ({score} vs {entry['reference_score']})"
+    elif entry.get("threshold") is not None:
+        value = f"{status} ({score}/{entry['threshold']})"
+    else:
+        value = f"{status} ({score})"
+    reason = entry.get("reason")
+    return f"{value} - {reason}" if reason else value
 
 
 def get_test_results_for_test_run(
@@ -99,72 +113,19 @@ def get_test_results_for_test_run(
     if not all_test_results:
         raise ValueError("No test results found for this test run")
 
-    # Get requirements and metrics for this test run with organization filtering (SECURITY CRITICAL)
-    requirements = get_test_run_requirements(
-        db, test_run_id, organization_id=str(test_run.organization_id)
-    )
-
-    # Create a mapping of requirement_id to requirement with metrics
-    requirement_map = {}
-    for requirement in requirements:
-        # Get metrics for this requirement (use default limit to stay within bounds)
-        # SECURITY: Pass organization_id from test_run to prevent cross-tenant access
-        metrics = get_requirement_metrics(
-            db, requirement.id, organization_id=str(test_run.organization_id)
-        )
-        requirement_map[requirement.id] = {"requirement": requirement, "metrics": metrics}
-
     metrics_by_result = entries_by_test_result(db, [result.id for result in all_test_results])
 
-    # Process test results into CSV format
     csv_data = []
-
     for result in all_test_results:
         row = {
             "test_id": str(result.test_id) if result.test_id else "N/A",
-            "input": first_exchange(turns_as_run(result))[0] or "N/A",
-            "response": result.test_output.get("output", "N/A") if result.test_output else "N/A",
+            "input": result_exchange(result)[0] or "N/A",
+            "response": _response_text(result.test_output),
             "created_at": result.created_at.isoformat() if result.created_at else "N/A",
         }
-
-        # Add requirement metrics columns
-        test_metrics = metrics_by_result.get(result.id, {})
-
-        for _requirement_id, requirement_data in requirement_map.items():
-            requirement = requirement_data["requirement"]
-            metrics = requirement_data["metrics"]
-
-            for metric in metrics:
-                metric_name = metric.name
-                column_name = f"{requirement.name}_{metric_name}"
-
-                # Get metric result
-                metric_result = test_metrics.get(metric_name)
-                if metric_result:
-                    status = _export_status(metric_result)
-                    score = metric_result.get("score", "N/A")
-                    threshold = metric_result.get("threshold")
-                    reference_score = metric_result.get("reference_score")
-                    reason = metric_result.get("reason", "")
-
-                    # Format based on metric type
-                    if reference_score is not None:
-                        # Binary/categorical metric
-                        value = f"{status} ({score} vs {reference_score})"
-                    elif threshold is not None:
-                        # Numeric metric
-                        value = f"{status} ({score}/{threshold})"
-                    else:
-                        # Generic metric
-                        value = f"{status} ({score})"
-
-                    if reason:
-                        value += f" - {reason}"
-
-                    row[column_name] = value
-                else:
-                    row[column_name] = "N/A"
-
+        # Every metric the result was judged on, whatever scope it came from.
+        for name, entry in metrics_by_result.get(result.id, {}).items():
+            row[name] = _metric_cell(entry)
         csv_data.append(row)
 
     return csv_data
@@ -188,7 +149,7 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
     for row in test_results_data:
         all_columns.update(row.keys())
 
-    # Order columns: base columns first, then requirement metrics
+    # Base columns first, then the metrics
     base_columns = ["test_id", "input", "response", "created_at"]
     metric_columns = sorted([col for col in all_columns if col not in base_columns])
     ordered_columns = base_columns + metric_columns
@@ -197,7 +158,7 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
     output = StringIO()
     writer = csv.DictWriter(output, fieldnames=ordered_columns, extrasaction="ignore")
 
-    # Metric columns are named after requirements, which users name.
+    # Metric columns are named after metrics, which users name.
     writer.writerow({column: neutralize_formula(column) for column in ordered_columns})
     for row in test_results_data:
         # Test inputs and model output are untrusted text.
@@ -583,3 +544,15 @@ def get_verdict_matrix(
         cache.set_matrix(str(test_run.id), columns, matrix)
 
     return matrix
+
+
+def _response_text(test_output: Any) -> str:
+    """A result's reply for the CSV: its one reply, or the conversation as text, with the
+    error that stopped it."""
+    output = stored_output(test_output)
+    if output is None:
+        return "N/A"
+    parts = [output.text()]
+    if output.error is not None:
+        parts.append(f"Error: {output.error.message}")
+    return "\n".join(part for part in parts if part) or "N/A"

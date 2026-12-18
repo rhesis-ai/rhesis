@@ -222,7 +222,8 @@ class TestFailureGroups:
         [group] = response.json()
         assert (group["count"], group["tests"]) == (12, 6)
         assert group["metric"] == METRIC and group["on"] == "effect refunds"
-        assert group["what"] == f"orders/{world.tests[0].id}.refunds: (none) -> 2"
+        # Every test fails the same way, so any of them can be the group's first.
+        assert group["what"] in {f"orders/{t.id}.refunds: (none) -> 2" for t in world.tests}
         assert group["where"] == "agent.py:42 handle"
         assert len(group["samples"]) == 3
         assert len({s["test"] for s in group["samples"]}) == 3

@@ -25,7 +25,7 @@ def _turn(span_id, project="p1", **extra):
 
 
 def _write(deferred, stored_span_ids):
-    def _store(spans, organization_id, project_id):
+    def _store(spans, organization_id, project_id, commit=True):
         rows = [
             SimpleNamespace(span_id=span.span_id, id=f"row-{span.span_id}")
             for span in spans

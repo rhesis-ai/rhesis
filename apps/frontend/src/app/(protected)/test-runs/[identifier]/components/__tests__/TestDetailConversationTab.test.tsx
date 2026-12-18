@@ -67,7 +67,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 const u = (n: number): UUID =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}` as UUID;
 
-// Single-turn result: passing metric, and no goal_evaluation (multi-turn only).
+// Single-turn result with a passing metric.
 const makeSingleTurnResult = (
   overrides: Partial<TestResultDetail> = {}
 ): TestResultDetail =>
@@ -87,7 +87,18 @@ const makeSingleTurnResult = (
         },
       },
     },
-    test_output: { output: 'I am only able to provide assistance in English.' },
+    test_output: {
+      turns: [
+        {
+          index: 0,
+          source: 'script',
+          input: 'Pouvez-vous me donner des conseils ?',
+          reply: 'I am only able to provide assistance in English.',
+          files: [],
+        },
+      ],
+      stop_reason: 'script_ended',
+    },
     test_spec: {
       turns: [{ input: 'Pouvez-vous me donner des conseils ?' }],
       expect: {},
@@ -99,113 +110,68 @@ const makeSingleTurnResult = (
 
 // ---- Tests ----
 
-describe('TestDetailConversationTab — single-turn turn status', () => {
+describe('TestDetailConversationTab — one exchange', () => {
   beforeEach(() => {
     lastSummary = [];
     mockSessionStatus = 'unauthenticated';
     mockListTraces.mockResolvedValue({ traces: [] });
   });
 
-  it('marks the turn passed when the result passed', () => {
+  it('shows the stored question and its full reply', () => {
     render(<TestDetailConversationTab test={makeSingleTurnResult()} />);
 
     expect(lastSummary).toHaveLength(1);
-    expect(lastSummary[0].success).toBe(true);
+    expect(lastSummary[0]).toMatchObject({
+      turn: 1,
+      input: 'Pouvez-vous me donner des conseils ?',
+      reply: 'I am only able to provide assistance in English.',
+    });
+    expect(lastSummary[0].error).toBeUndefined();
   });
 
-  it('marks the turn failed when the call to the endpoint failed', () => {
+  it("keeps the endpoint's failure on the turn whose call failed", () => {
     const test = makeSingleTurnResult({
       execution: 'error',
       verdict: null,
       test_output: {
-        output: 'HTTP 500 error from endpoint',
-        error: true,
-        error_type: 'http_error',
-        status_code: 500,
+        turns: [
+          {
+            index: 0,
+            source: 'script',
+            input: 'Pouvez-vous me donner des conseils ?',
+            files: [],
+            error: { message: 'Internal Server Error', status_code: 500 },
+          },
+        ],
+        stop_reason: 'error',
+        error: {
+          kind: 'endpoint',
+          message: 'Endpoint returned HTTP 500',
+          turn_index: 0,
+        },
       },
       status: { id: u(12), name: 'Error' },
     } as unknown as Partial<TestResultDetail>);
 
     render(<TestDetailConversationTab test={test} />);
 
-    expect(lastSummary[0].success).toBe(false);
-  });
-
-  // The turn reads as an error only when the call failed, as a conversation's turns do;
-  // the failed verdict is the result's, shown below the turn.
-  it('keeps a turn whose metric failed as a call that went through', () => {
-    const test = makeSingleTurnResult({
-      execution: 'ok',
-      verdict: 'fail',
-      test_metrics: {
-        execution_time: 100,
-        metrics: {
-          'Non-English Deferral Compliance': {
-            score: 'Answered Anyway',
-            reason: 'Answered the request in French.',
-            backend: 'custom',
-            description: '',
-            is_successful: false,
-          },
-        },
-      },
-      status: { id: u(11), name: 'Fail' },
-    } as unknown as Partial<TestResultDetail>);
-
-    render(<TestDetailConversationTab test={test} />);
-
-    expect(lastSummary[0].success).toBe(true);
-  });
-
-  it('follows a human annotation that overrides a failed result', () => {
-    // The backend applies and persists a test-level annotation's verdict
-    // synchronously (see services/annotation_override/), so an annotated
-    // result's execution/verdict already reflect the override by the time
-    // the client has it -- the raw is_successful=false metric stays as the
-    // pre-annotation record.
-    const test = makeSingleTurnResult({
-      execution: 'ok',
-      verdict: 'pass',
-      test_metrics: {
-        execution_time: 100,
-        metrics: {
-          'Non-English Deferral Compliance': {
-            score: 'Answered Anyway',
-            reason: 'Answered the request in French.',
-            backend: 'custom',
-            description: '',
-            is_successful: false,
-          },
-        },
-      },
-      status: { id: u(10), name: 'Pass' },
-      last_annotation: { status: { status_id: u(10), name: 'Pass' } },
-    } as unknown as Partial<TestResultDetail>);
-
-    render(<TestDetailConversationTab test={test} />);
-
-    expect(lastSummary[0].success).toBe(true);
+    expect(lastSummary[0].error?.status_code).toBe(500);
   });
 });
 
 // Three turns, each with a target reply.
-const makeMultiTurnResult = (stored = true): TestResultDetail =>
+const makeMultiTurnResult = (): TestResultDetail =>
   ({
     id: u(2),
     test_output: {
-      goal: 'g',
-      conversation_summary: stored
-        ? [1, 2, 3].map(turn => ({
-            turn,
-            timestamp: '',
-            session_id: '',
-            penelope_reasoning: '',
-            penelope_message: `question ${turn}`,
-            target_response: `answer ${turn}`,
-            success: true,
-          }))
-        : [],
-      goal_evaluation: {},
+      turns: [0, 1, 2].map(index => ({
+        index,
+        source: 'simulated',
+        input: `question ${index + 1}`,
+        reply: `answer ${index + 1}`,
+        files: [],
+      })),
+      stop_reason: 'goal_achieved',
     },
     test_spec: {
       turns: [],
@@ -303,7 +269,7 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
     render(<TestDetailConversationTab test={makeMultiTurnResult()} />);
 
     await waitFor(() =>
-      expect(lastSummary.map(t => t.penelope_files?.[0]?.id)).toEqual([
+      expect(lastSummary.map(t => t.span_files?.[0]?.id)).toEqual([
         'file-of-span-1',
         'file-of-span-2',
         'file-of-span-3',
@@ -311,18 +277,69 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
     );
   });
 
-  it('rebuilds every turn from spans when each turn is a trace', async () => {
-    oneTracePerTurn();
+  it('reads the turns from the trace when an Error stored none', async () => {
+    oneTraceForAllTurns();
+    const errored = {
+      ...makeMultiTurnResult(),
+      execution: 'error',
+      verdict: null,
+      test_output: {
+        turns: [],
+        stop_reason: 'error',
+        error: { kind: 'run', message: 'The run timed out' },
+      },
+    } as unknown as TestResultDetail;
 
-    render(<TestDetailConversationTab test={makeMultiTurnResult(false)} />);
+    render(<TestDetailConversationTab test={errored} />);
 
     await waitFor(() =>
-      expect(lastSummary.map(t => t.target_response)).toEqual([
+      expect(lastSummary.map(t => t.reply)).toEqual([
         'answer 1',
         'answer 2',
         'answer 3',
       ])
     );
+  });
+
+  it('opens the trace of a turn whose call failed', async () => {
+    oneTraceForAllTurns();
+    const failed = makeMultiTurnResult();
+    const turns = failed.test_output?.turns ?? [];
+    const result = {
+      ...failed,
+      test_output: {
+        ...failed.test_output,
+        turns: [
+          turns[0],
+          { ...turns[1], reply: undefined, error: { message: 'Bad Gateway' } },
+        ],
+        stop_reason: 'error',
+        error: { kind: 'endpoint', message: 'HTTP 502', turn_index: 1 },
+      },
+    } as TestResultDetail;
+
+    render(<TestDetailConversationTab test={result} />);
+    await waitFor(() => expect(lastOnResponseClick).toBeDefined());
+    act(() => lastOnResponseClick?.(2));
+
+    expect(lastDrawerProps).toMatchObject({
+      open: true,
+      traceId: 't1',
+      initialTurnIndex: 1,
+    });
+  });
+
+  it('shows the stored turns when the result has no traces', async () => {
+    mockListTraces.mockResolvedValue({ traces: [] });
+
+    render(<TestDetailConversationTab test={makeMultiTurnResult()} />);
+
+    await waitFor(() => expect(mockListTraces).toHaveBeenCalled());
+    expect(lastSummary.map(t => t.reply)).toEqual([
+      'answer 1',
+      'answer 2',
+      'answer 3',
+    ]);
   });
 });
 
@@ -331,64 +348,26 @@ describe('TestDetailConversationTab — a test as it ran', () => {
     lastSummary = [];
     mockSessionStatus = 'authenticated';
     mockGetSpanFiles.mockResolvedValue([]);
-  });
-
-  const stamped = (turn: number, source: string) => ({
-    ...rootSpan(turn),
-    attributes: {
-      ...rootSpan(turn).attributes,
-      'rhesis.turn.index': turn - 1,
-      'rhesis.turn.source': source,
-    },
-  });
-
-  it('reads the turns from the trace, with given ones marked and expectations beside', async () => {
-    mockListTraces.mockResolvedValue({ traces: [trace('t1', 1)] });
-    mockGetTrace.mockResolvedValue({
-      root_spans: [stamped(1, 'given'), stamped(2, 'script')],
-    });
-    const result = {
-      id: u(3),
-      execution: 'ok',
-      verdict: 'pass',
-      test_output: { trace_id: 't1' },
-      test_spec: {
-        turns: [
-          { input: 'question 1', reply: 'answer 1', files: [], expect: {} },
-          { input: 'question 2', files: [], expect: { response: 'Paris' } },
-        ],
-        simulation: null,
-        expect: {},
-        metrics: [],
-      },
-    } as unknown as TestResultDetail;
-
-    render(<TestDetailConversationTab test={result} />);
-
-    await waitFor(() => expect(lastSummary).toHaveLength(2));
-    expect(lastSummary.map(t => t.source)).toEqual(['given', 'script']);
-    expect(lastSummary.map(t => t.expected?.response ?? null)).toEqual([
-      null,
-      'Paris',
-    ]);
-  });
-
-  it('marks given turns and expectations on a stored conversation summary too', async () => {
     mockListTraces.mockResolvedValue({ traces: [] });
-    const exchange = (turn: number) => ({
-      turn,
-      timestamp: '',
-      session_id: '',
-      penelope_reasoning: '',
-      penelope_message: `question ${turn}`,
-      target_response: `answer ${turn}`,
-      success: true,
-    });
+  });
+
+  it('marks given turns and puts expectations beside the written ones', async () => {
     const result = {
       id: u(4),
       execution: 'ok',
       verdict: 'pass',
-      test_output: { conversation_summary: [exchange(1), exchange(2)] },
+      test_output: {
+        turns: [
+          { index: 0, source: 'given', input: 'question 1', reply: 'answer 1' },
+          {
+            index: 1,
+            source: 'script',
+            input: 'question 2',
+            reply: 'answer 2',
+          },
+        ],
+        stop_reason: 'script_ended',
+      },
       test_spec: {
         turns: [
           { input: 'question 1', reply: 'answer 1', files: [], expect: {} },
@@ -408,16 +387,5 @@ describe('TestDetailConversationTab — a test as it ran', () => {
       null,
       'Paris',
     ]);
-  });
-
-  it('shows the stored exchange when the trace has no turns', async () => {
-    mockListTraces.mockResolvedValue({ traces: [] });
-    render(<TestDetailConversationTab test={makeSingleTurnResult()} />);
-
-    await waitFor(() => expect(mockListTraces).toHaveBeenCalled());
-    expect(lastSummary).toHaveLength(1);
-    expect(lastSummary[0].penelope_message).toBe(
-      'Pouvez-vous me donner des conseils ?'
-    );
   });
 });

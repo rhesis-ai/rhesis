@@ -12,28 +12,26 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { SectionField, FormattedText } from '@/components/common/TestText';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
-import type {
-  ConversationTurn,
-  TestResultDetail,
-} from '@/utils/api-client/interfaces/test-results';
+import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import type { FileResponse } from '@/utils/api-client/interfaces/file';
-import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useSession } from 'next-auth/react';
 import ConversationHistory from '@/components/common/ConversationHistory';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import {
   isTurnRoot,
-  mergeSpanFilesIntoConversation,
-  resolveConversationSummary,
-  withExpectations,
+  reconstructConversationFromSpans,
   type TurnTraceTarget,
 } from '@/utils/conversation-from-spans';
+import {
+  mergeSpanFilesIntoConversation,
+  turnsOfResult,
+} from '@/utils/test-output';
+import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { loadConversationTurns } from '@/utils/conversation-traces';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
 import { isConversationResult } from '@/utils/result-summary';
 import { ownMetricNamesOf } from '@/utils/result-checks';
@@ -99,32 +97,6 @@ function SimulationSetup({ spec }: { spec: TestSpec }) {
       </Collapse>
     </Box>
   );
-}
-
-/**
- * The one exchange as the result stored it, for results with no turns in their trace.
- * A rejected call shows what the endpoint sent back, not an empty reply.
- */
-function storedExchange(test: TestResultDetail): ConversationTurn[] {
-  const endpointFailure = getEndpointFailure(test.test_output);
-  return [
-    {
-      turn: 1,
-      timestamp: '',
-      session_id: '',
-      penelope_reasoning: '',
-      penelope_message: specOfResult(test).turns[0]?.input || '',
-      // `||`, not `??`: an empty-string output is what a rejected call leaves behind.
-      target_response:
-        test.test_output?.output ||
-        endpointFailure?.responseBody ||
-        endpointFailure?.summary ||
-        '',
-      // Whether the call went through; the result's own verdict shows in the header.
-      success:
-        !endpointFailure && getEffectiveTestResultStatus(test) !== 'Error',
-    },
-  ];
 }
 
 export default function TestDetailConversationTab({
@@ -193,7 +165,7 @@ export default function TestDetailConversationTab({
         setTurnTargets(targets);
         setSpanFiles(files);
       } catch {
-        // Traces are optional; the stored exchange still shows
+        // Traces are optional; the stored turns still show
       } finally {
         setTracesLoading(false);
       }
@@ -202,29 +174,28 @@ export default function TestDetailConversationTab({
     void load();
   }, [test.id, status]);
 
-  const conversationSummary = useMemo(() => {
-    // The stored exchange keeps the full reply and an endpoint's error body, which the span cuts.
-    const output = test.test_output;
-    if (singleExchange && (output?.output || getEndpointFailure(output))) {
-      return withExpectations(
-        mergeSpanFilesIntoConversation(storedExchange(test), spanFiles),
-        spec
-      );
-    }
-    return resolveConversationSummary(test, rootSpans, spanFiles, spec);
-  }, [test, rootSpans, spanFiles, spec, singleExchange]);
+  // An Error stored before any turn ran may still have its turns in the trace.
+  const conversationSummary = useMemo(
+    () =>
+      test.test_output?.turns?.length
+        ? turnsOfResult(test, spanFiles)
+        : mergeSpanFilesIntoConversation(
+            reconstructConversationFromSpans(rootSpans),
+            spanFiles
+          ),
+    [test, rootSpans, spanFiles]
+  );
 
   const hasConversation = conversationSummary.length > 0;
   const shownAsExchange = singleExchange && conversationSummary.length === 1;
 
   const turnTraceMap = useMemo(() => {
     const map = new Map<number, TurnTraceTarget>();
-    conversationSummary
-      .filter(t => t.target_response)
-      .forEach(turn => {
-        const target = turnTargets[turn.turn - 1];
-        if (target) map.set(turn.turn, target);
-      });
+    // A failed turn has a trace too, often the best place to see why.
+    conversationSummary.forEach(turn => {
+      const target = turnTargets[turn.turn - 1];
+      if (target) map.set(turn.turn, target);
+    });
     return map;
   }, [turnTargets, conversationSummary]);
 
@@ -287,7 +258,6 @@ export default function TestDetailConversationTab({
         disableGutters
         singleExchange={shownAsExchange}
         conversationSummary={conversationSummary}
-        goalEvaluation={test.test_output?.goal_evaluation}
         metrics={test.test_metrics?.metrics}
         metricResults={test.metric_results}
         ownMetricNames={ownNames}

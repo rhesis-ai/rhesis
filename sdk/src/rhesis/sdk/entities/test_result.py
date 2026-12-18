@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, NoReturn, Optional, Union
 
 from pydantic import Field
@@ -10,12 +11,33 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
     from rhesis.sdk.entities.file import File
     from rhesis.sdk.entities.trace import Trace
+
+    # Resolved in entities/test.py: the spec imports metrics, which import this module.
+    from rhesis.sdk.spec import TestOutput, TestSpec
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
 from rhesis.sdk.entities.metric_result import StoredMetricResults, StoredMetricResultsField
 from rhesis.sdk.entities.status import Status
 
 ENDPOINT = Endpoints.TEST_RESULTS
+
+
+class Execution(StrEnum):
+    """Whether a result's test ran to a verdict."""
+
+    NOT_RUN = "not_run"
+    RUNNING = "running"
+    OK = "ok"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+class ResultVerdict(StrEnum):
+    """A result's verdict, set only when its execution is ``ok``."""
+
+    PASS = "pass"
+    FAIL = "fail"
+    INCONCLUSIVE = "inconclusive"
 
 
 class TestResult(BaseEntity):
@@ -30,7 +52,13 @@ class TestResult(BaseEntity):
     test_id: Optional[str] = None
     status_id: Optional[str] = None
     status: Optional[Status] = None
-    test_output: Optional[Dict[str, Any]] = None
+    execution: Optional[Execution] = None
+    verdict: Optional[ResultVerdict] = None
+    # Which repeat of the test within its run, from 0.
+    repeat_index: int = 0
+    # The test as it ran; later edits to the test don't change it.
+    test_spec: Optional[TestSpec] = None
+    test_output: Optional[TestOutput] = None
     test_metrics: Optional[Dict[str, Any]] = None
     # Read-only projections of the annotations on this result, embedded by the
     # backend so a grid can render a verdict without a second request.

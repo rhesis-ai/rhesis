@@ -4,18 +4,19 @@ from typing import Any, Dict, Optional, Sequence
 
 from rhesis.backend.jobs.execution.conversation import ContractResolution, Conversation
 from rhesis.backend.jobs.execution.engine.play import ConversationRun, Play, judge
+from tests.backend.fixtures.outputs import as_output
 
 
 def ran(
-    output: Dict[str, Any],
+    output: Any,
     *,
-    scoreable: bool = True,
     contract: Optional[ContractResolution] = None,
     deferred_traces: Sequence[Any] = (),
 ) -> ConversationRun:
-    """What ``converse`` returns for a conversation that produced ``output``."""
+    """What ``converse`` returns for a conversation that produced ``output`` (see
+    ``as_output``)."""
     return ConversationRun(
-        Conversation(output=output, scoreable=scoreable, contract=contract),
+        Conversation(output=as_output(output), contract=contract),
         list(deferred_traces),
     )
 
@@ -25,7 +26,7 @@ async def judge_output(
     evaluator: Any,
     test: Any,
     test_id: str,
-    output: Dict[str, Any],
+    output: Any,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """``judge`` on a conversation that produced ``output``, with ``evaluator`` on ``ctx``."""

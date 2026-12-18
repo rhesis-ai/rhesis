@@ -93,7 +93,7 @@ test.annotate("fail", "Not a fair question.")`}
 
 Metric tuning judgements (accepting or rejecting how a metric scored a test) are made in the platform's tuning flow, which records the verdict each judgement was made against. The SDK refuses to create one, since without that record tuning would treat it as out of date straight away.
 
-A turn is given as its number, from `test_output.conversation_summary`, and stored as the label the platform groups judgements by:
+A turn is given as its number, a turn's `index + 1` in `test_output.turns` (given history can't be annotated), and stored as the label the platform groups judgements by:
 
 <CodeBlock filename="turn_targets.py" language="python">
 {`test_result.annotate("fail", "...", turn=2)          # stored as "Turn 2"

@@ -16,7 +16,6 @@ from rhesis.telemetry.constants import ConversationContext
 from rhesis.telemetry.schemas import SpanEvent, SpanKind, StatusCode
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import ConversationSummaryKey
 from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
@@ -30,7 +29,9 @@ from rhesis.backend.jobs.execution.evaluation import conversation_trace
 from rhesis.backend.metrics.applicability import stated_expectations
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE
 from rhesis.sdk.metrics import ToolCallTrajectory
+from rhesis.sdk.spec import StopReason, TestOutput, TurnSource
 from rhesis.sdk.telemetry.reported_spans import reported_spans
+from tests.backend.fixtures.outputs import conversation
 from tests.backend.fixtures.rls import as_project
 
 CONVERSATION_INPUT = ConversationContext.SpanAttributes.CONVERSATION_INPUT
@@ -145,23 +146,19 @@ def _conversation(db, org_id, project_id, *turns: Turn, result_id: Optional[UUID
     return trace_id
 
 
-def _summary(answered: int) -> list:
-    return [
-        {
-            ConversationSummaryKey.MESSAGE.value: f"message {i + 1}",
-            ConversationSummaryKey.RESPONSE.value: f"reply {i + 1}",
-        }
-        for i in range(answered)
-    ]
+def _summary(answered: int) -> TestOutput:
+    """A simulated conversation's output with ``answered`` turns."""
+    turns = [(f"message {i + 1}", f"reply {i + 1}") for i in range(answered)]
+    return conversation(turns, StopReason.MAX_TURNS, source=TurnSource.SIMULATED)
 
 
-def _test_result(db, org_id, user_id, project, summary) -> UUID:
-    """A multi-turn test result holding its conversation's summary."""
+def _test_result(db, org_id, user_id, project, output: TestOutput) -> UUID:
+    """A conversation's test result holding its turns."""
     result = models.TestResult(
         organization_id=UUID(org_id),
         user_id=UUID(user_id),
         project_id=project.id,
-        test_output={ConversationSummaryKey.SUMMARY.value: summary},
+        test_output=output.dumped(),
     )
     db.add(result)
     db.flush()
@@ -313,16 +310,12 @@ def _strict(target):
     return ToolCallTrajectory(match="exact", arguments="exact", target=target)
 
 
-def _judged_conversation(db, trace_id, org_id, project, summary):
+def _judged_conversation(db, trace_id, org_id, project, output: TestOutput):
     """The trace a multi-turn test's evaluation judges: ``conversation_trace`` over the
-    stored spans and the conversation summary."""
+    stored spans and the result's turns."""
     stored = stored_evaluation_trace(db, trace_id, org_id, project)
     with patch.object(evaluation_trace, "load_evaluation_trace", lambda *args: stored):
-        return conversation_trace(
-            {ConversationSummaryKey.SUMMARY.value: summary, "trace_id": trace_id},
-            org_id,
-            project,
-        )
+        return conversation_trace(output.model_copy(update={"trace_id": trace_id}), org_id, project)
 
 
 @pytest.mark.integration

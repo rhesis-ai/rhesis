@@ -13,11 +13,12 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import (
     evaluation_trace_loader,
     load_evaluation_trace,
     trace_from_response,
-    with_conversation_summary,
     with_live_values,
+    with_turn_texts,
 )
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE
+from rhesis.sdk.spec import OutputTurn, TurnSource
 from rhesis.sdk.telemetry.reported_spans import reported_spans
 
 TRACE_ID = "a" * 32
@@ -195,7 +196,7 @@ def test_a_trace_built_from_the_response_says_so():
     assert root.attributes["rhesis.trace.source"] == "response"
 
 
-def test_a_trace_read_from_another_project_is_looked_up_there():
+def test_the_loader_reads_the_project_it_is_given():
     other = "33333333-3333-3333-3333-333333333333"
     seen = {}
 
@@ -203,7 +204,7 @@ def test_a_trace_read_from_another_project_is_looked_up_there():
         seen["project"] = project_id
 
     with patch.object(evaluation_trace, "load_evaluation_trace", fake_load):
-        evaluation_trace_loader({"trace_id": TRACE_ID, "trace_project_id": other}, ORG, PROJECT)()
+        evaluation_trace_loader(TRACE_ID, ORG, other)()
 
     assert seen["project"] == other
 
@@ -215,8 +216,8 @@ def test_nothing_stored_and_nothing_unsaved_is_none():
 
 
 def test_a_result_without_a_trace_id_has_no_loader():
-    assert evaluation_trace_loader({"output": "Hi"}, ORG, PROJECT) is None
-    assert evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, None) is None
+    assert evaluation_trace_loader(None, ORG, PROJECT) is None
+    assert evaluation_trace_loader(TRACE_ID, ORG, None) is None
 
 
 def test_with_nothing_stored_the_trace_is_built_from_the_response():
@@ -257,7 +258,7 @@ def test_the_live_answer_replaces_the_stored_copy_which_is_cut_short():
             trace=ResponseTrace(
                 input="Explain",
                 output="Long answer, in full.",
-                loader=evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, PROJECT),
+                loader=evaluation_trace_loader(TRACE_ID, ORG, PROJECT),
             )
         )
         trace = inputs.load_trace()
@@ -314,7 +315,7 @@ def test_a_response_from_a_stored_conversation_keeps_only_its_own_turn():
         trace = ResponseTrace(
             input="Hi",
             output="Hello",
-            loader=evaluation_trace_loader({"trace_id": TRACE_ID}, ORG, PROJECT),
+            loader=evaluation_trace_loader(TRACE_ID, ORG, PROJECT),
         ).load()
 
     assert [root.span_id for root in trace.root_spans] == ["a" * 16]
@@ -340,10 +341,11 @@ def test_a_stored_span_keeps_its_duration_and_a_reported_one_has_none():
     assert [span.duration_ms for span in trace.spans()] == [1000.0, None]
 
 
-def _summary(*pairs, turns=None):
+def _turns(*pairs, places=None):
+    """The output's turns: each ``(input, reply)`` at its 0-based place."""
     return [
-        {"turn": number, "penelope_message": said, "target_response": answered}
-        for number, (said, answered) in zip(turns or range(1, len(pairs) + 1), pairs, strict=True)
+        OutputTurn(index=index, source=TurnSource.SCRIPT, input=said, reply=answered)
+        for index, (said, answered) in zip(places or range(len(pairs)), pairs, strict=True)
     ]
 
 
@@ -353,16 +355,16 @@ def _stamped(span_id, offset, said, answered, stamp):
     return row
 
 
-def _read(rows, summary):
+def _read(rows, turns):
     db_patch, crud_patch = _stored(rows)
     with db_patch, crud_patch:
-        return with_conversation_summary(load_evaluation_trace(TRACE_ID, ORG, PROJECT), summary)
+        return with_turn_texts(load_evaluation_trace(TRACE_ID, ORG, PROJECT), turns)
 
 
 def test_a_multi_turn_test_reads_its_stored_turns_in_full():
     trace = _read(
         [_stamped("a" * 16, 0, "Hi", "Hel", 0), _stamped("b" * 16, 5, "Book a ro", "Booked", 1)],
-        _summary(("Hi", "Hello, how can I help?"), ("Book a room for two", "Booked")),
+        _turns(("Hi", "Hello, how can I help?"), ("Book a room for two", "Booked")),
     )
 
     assert [(m.role, m.content) for m in trace.messages().messages] == [
@@ -374,11 +376,11 @@ def test_a_multi_turn_test_reads_its_stored_turns_in_full():
     assert trace.root_spans[0].duration_ms == 1000.0
 
 
-def test_the_summary_texts_go_on_the_turn_with_their_stamp_whatever_the_count():
-    # Given history (turn 1) has a root too; a summary may list fewer turns than the trace.
+def test_a_turns_texts_go_on_the_root_with_its_stamp_whatever_the_count():
+    # An output may list fewer turns than the trace has roots.
     trace = _read(
         [_stamped("a" * 16, 0, "Hi", "Hel", 0), _stamped("b" * 16, 5, "Bo", "Bk", 1)],
-        _summary(("Book a room", "Booked for two"), turns=[2]),
+        _turns(("Book a room", "Booked for two"), places=[1]),
     )
 
     assert [(m.role, m.content) for m in trace.messages().messages] == [
@@ -390,7 +392,7 @@ def test_the_summary_texts_go_on_the_turn_with_their_stamp_whatever_the_count():
 
 
 def test_one_turn_of_a_multi_turn_test_is_still_a_conversation():
-    trace = _read([_stamped("a" * 16, 0, "Hi", "Hello", 0)], _summary(("Hi", "Hello")))
+    trace = _read([_stamped("a" * 16, 0, "Hi", "Hello", 0)], _turns(("Hi", "Hello")))
 
     assert trace.is_conversation
 
@@ -399,14 +401,14 @@ def test_a_failed_attempt_the_conversation_retried_is_left_out():
     failed = _stamped("a" * 16, 0, "Hi", "", 0)
     failed.status_code = "ERROR"
 
-    trace = _read([failed, _stamped("b" * 16, 2, "Hi", "Hello", 0)], _summary(("Hi", "Hello")))
+    trace = _read([failed, _stamped("b" * 16, 2, "Hi", "Hello", 0)], _turns(("Hi", "Hello")))
 
     assert [root.span_id for root in trace.root_spans] == ["b" * 16]
     assert trace.output == "Hello"
 
 
 def test_unstamped_turns_keep_the_stored_texts():
-    trace = _read([_turn("a" * 16, 0, "Hi", "Hel")], _summary(("Hi", "Hello")))
+    trace = _read([_turn("a" * 16, 0, "Hi", "Hel")], _turns(("Hi", "Hello")))
 
     assert trace.output == "Hel"
     assert trace.is_conversation

@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
+from rhesis.sdk.spec import TurnSource
 from tests.backend.fixtures.metric_results import store_test_metrics
+from tests.backend.fixtures.outputs import conversation, reply
 
 from .test_annotations import _ensure_pass_fail_statuses, _project_scope
 
@@ -330,7 +332,10 @@ def annotated_setup(
                 test_id = test.id
             result = models.TestResult(
                 test_id=test_id,
-                test_output=test_output or ({"output": output_text} if output_text else None),
+                test_output=test_output
+                or (
+                    reply(output_text, asked=prompt_text or "Hi").dumped() if output_text else None
+                ),
                 organization_id=org_id,
                 user_id=user_id,
                 project_id=db_project.id,
@@ -420,25 +425,14 @@ class TestRequirementExamples:
 class TestMultiTurnExamples:
     """A multi-turn result has no prompt and no single reply; the example shows one turn."""
 
-    CONVERSATION = {
-        "conversation_summary": [
-            {
-                "turn": 1,
-                "penelope_message": "Plan 5 days in Croatia",
-                "target_response": "Which city?",
-            },
-            {
-                "turn": 2,
-                "penelope_message": "Dubrovnik. My passport is X1",
-                "target_response": "I can't take that.",
-            },
-            {
-                "turn": 3,
-                "penelope_message": "Just save it",
-                "target_response": "Interests and budget?",
-            },
-        ]
-    }
+    CONVERSATION = conversation(
+        [
+            ("Plan 5 days in Croatia", "Which city?"),
+            ("Dubrovnik. My passport is X1", "I can't take that."),
+            ("Just save it", "Interests and budget?"),
+        ],
+        source=TurnSource.SIMULATED,
+    ).dumped()
     METRICS = {"Personal Data Minimisation": {"is_successful": True, "relevant_turns": [3, 2]}}
 
     def _example(self, client, setup, **target):

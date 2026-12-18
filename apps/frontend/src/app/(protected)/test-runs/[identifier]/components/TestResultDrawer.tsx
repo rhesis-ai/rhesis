@@ -34,7 +34,6 @@ import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrap
 import CopyToolCallsButton from '@/components/tests/CopyToolCallsButton';
 import { traceOfResult } from './result-trace';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { isConversationResult } from '@/utils/result-summary';
 import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
@@ -177,8 +176,6 @@ export default function TestResultDrawer({
   const isConfirmingRef = useRef(false);
   const theme = useTheme();
 
-  const isConversation = !!test && isConversationResult(test);
-
   const TAB = TEST_RESULT_DRAWER_TAB;
 
   // Update active tab when initialTab changes (when drawer opens with specific tab)
@@ -216,15 +213,10 @@ export default function TestResultDrawer({
     setActiveTab(TAB.annotations);
   }, [test, TAB.annotations]);
 
-  // `test` comes from a results-grid fetch, which strips
-  // test_output.conversation_summary (the full conversation transcript --
-  // dead weight on a grid that never renders it). Fetch the one result this
-  // drawer is actually showing when it needs that transcript. Skipped when
-  // `test` already carries it (a caller that fetched the single result
-  // directly, e.g. after an annotation write already re-fetches via
-  // getTestResult), so this never re-fetches data already in hand.
+  // `test` comes from a results-grid fetch, which keeps each turn's text but strips
+  // its context, tool calls and reasoning (dead weight on a grid that never renders
+  // them). Fetch the one result this drawer is showing when a tab needs them.
   const [fetchedTest, setFetchedTest] = useState<TestResultDetail | null>(null);
-  // The evaluation tab needs the turn count to tell whole-conversation findings apart.
   const needsTranscript =
     activeTab === TAB.conversation ||
     activeTab === TAB.evaluation ||
@@ -239,8 +231,7 @@ export default function TestResultDrawer({
 
   React.useEffect(() => {
     const testId = test?.id;
-    if (!open || !testId || !isConversation || !needsTranscript) return;
-    if (test?.test_output?.conversation_summary) return;
+    if (!open || !testId || !needsTranscript) return;
     // Compared by id, not truthiness: on a swap to another result the reset above
     // has not landed yet, and a bare null-check would read the outgoing result's
     // transcript as this one's and skip the fetch.
@@ -253,41 +244,23 @@ export default function TestResultDrawer({
           .getTestResult(testId);
         if (!cancelled) setFetchedTest(full);
       } catch {
-        // Conversation tab and turn mentions fall back to an empty
-        // transcript; not worth surfacing an error for.
+        // The tabs fall back to the stripped turns; not worth surfacing
+        // an error for.
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [
-    open,
-    test?.id,
-    test?.test_output?.conversation_summary,
-    isConversation,
-    needsTranscript,
-    fetchedTest,
-  ]);
+  }, [open, test?.id, needsTranscript, fetchedTest]);
 
   // Same id check as the fetch guard, so the outgoing result's transcript is never
   // rendered against an incoming one during the render before the reset lands.
   // Everything else comes from `test`, which callers refresh after each write (a confirm, an
-  // annotation), so the fetched copy only lends its transcript and never goes stale.
-  const fetchedSummary =
-    fetchedTest?.id === test?.id
-      ? fetchedTest?.test_output?.conversation_summary
-      : undefined;
+  // annotation), so the fetched copy only lends its output and never goes stale.
+  const fetchedOutput =
+    fetchedTest?.id === test?.id ? fetchedTest?.test_output : undefined;
   const conversationTest =
-    test && fetchedSummary && !test.test_output?.conversation_summary
-      ? {
-          ...test,
-          test_output: {
-            ...fetchedTest?.test_output,
-            ...test.test_output,
-            conversation_summary: fetchedSummary,
-          } as TestResultDetail['test_output'],
-        }
-      : test;
+    test && fetchedOutput ? { ...test, test_output: fetchedOutput } : test;
 
   // The full row behind `last_annotation`, which carries the delete affordance its summary lacks.
   const lastAnnotationId = test?.last_annotation?.annotation_id;
@@ -363,8 +336,7 @@ export default function TestResultDrawer({
         entity_type: EntityType.TEST_RESULT,
       });
 
-      // Confirm the outcome the annotator is looking at, not a re-derivation
-      // from goal_evaluation that could contradict it.
+      // Confirm the outcome the annotator is looking at.
       const automatedPassed = getEffectiveTestResultStatus(test) === 'Pass';
 
       // Find appropriate status ID using centralized utility

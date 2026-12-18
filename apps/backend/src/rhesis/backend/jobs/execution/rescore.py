@@ -10,7 +10,6 @@ A few traces are judged at once. A test run's results are read once up front; ea
 result is written in a session of its own.
 """
 
-import copy
 import logging
 import threading
 import time
@@ -39,6 +38,7 @@ from rhesis.backend.app.services.rescore import Rescore
 from rhesis.backend.app.services.run_config import RunConfigKey, run_config_of
 from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
+from rhesis.backend.app.services.test_output import stored_output
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
@@ -46,7 +46,7 @@ from rhesis.backend.jobs.execution.engine.context import (
     finished_plays,
     resolve_metric_judge_models,
 )
-from rhesis.backend.jobs.execution.evaluation import judge_test, unscoreable
+from rhesis.backend.jobs.execution.evaluation import NotJudged, judge_test
 from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 from rhesis.backend.jobs.execution.run import TestExecutionError, update_test_run_status
 from rhesis.backend.jobs.execution.shared import (
@@ -58,7 +58,7 @@ from rhesis.backend.jobs.execution.shared import (
     update_test_run_start,
 )
 from rhesis.backend.metrics.evaluator import MetricEvaluator
-from rhesis.sdk.spec import TestSpec
+from rhesis.sdk.spec import ErrorKind, RunError, TestOutput, TestSpec
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +129,14 @@ def _earlier_overrides(db: Session, result_id: Any, trace_id: Optional[str]):
     return overrides_on_result(db, result_id)
 
 
-def _judging_failed(output: Dict[str, Any]) -> Callable[[Exception], None]:
+def _judging_failed(source: "_Source") -> Callable[[Exception], None]:
     def _record(error: Exception) -> None:
-        output["error"] = f"Judging it again failed: {error}"
-        output["status"] = "error"
+        # A stale or unusable contract says why itself.
+        message = (
+            str(error) if isinstance(error, NotJudged) else f"Judging it again failed: {error}"
+        )
+        error = RunError(kind=ErrorKind.JUDGING, message=message)
+        source.output = source.output.model_copy(update={"error": error})
 
     return _record
 
@@ -144,7 +148,7 @@ class _Source:
     test_id: str
     repeat_index: int
     test: Optional[models.Test]
-    output: Dict[str, Any]
+    output: Optional[TestOutput]
     trace_id: Optional[str]
     configs: List[Any]
 
@@ -184,11 +188,11 @@ def _sources(
         bind_scope_to_session(db, run.organization_id, run.user_id, run.project_id)
     sources = {}
     for result in results:
-        output = copy.deepcopy(result.test_output or {})
+        output = _judged_again(stored_output(result.test_output))
         trace_id = trace_ids.get(result.id)
-        if trace_id:
+        if output is not None and trace_id and not output.trace_id:
             # So the judges read the stored trace.
-            output.setdefault("trace_id", trace_id)
+            output = output.model_copy(update={"trace_id": trace_id})
         sources[result.id] = _Source(
             str(result.test_id),
             result.repeat_index,
@@ -201,6 +205,13 @@ def _sources(
         if test is not None and owning_session(test) is db:
             db.expunge(test)
     return sources
+
+
+def _judged_again(output: Optional[TestOutput]) -> Optional[TestOutput]:
+    """An output whose judging failed is judged again; any other error stays."""
+    if output is None or output.error is None or output.error.kind != ErrorKind.JUDGING:
+        return output
+    return output.model_copy(update={"error": None})
 
 
 def _judging(db: Session, run: _Run, result_ids: List[Any]) -> _Judging:
@@ -240,7 +251,7 @@ def _metrics_of(judging: _Judging, run: _Run, source: _Source) -> Dict:
             source.configs,
             source.test,
             source.output,
-            on_error=_judging_failed(source.output),
+            on_error=_judging_failed(source),
             organization_id=run.organization_id,
             project_id=run.project_id,
             user_id=run.user_id,
@@ -262,14 +273,15 @@ def _judge_result(run: _Run, judging: _Judging, result_id: Any) -> Outcome:
     if source.test is None:
         logger.warning(f"Result {result_id}: its test is gone and it stored no copy")
         return Outcome.FAILED
-    output = source.output
+    if source.output is None:
+        logger.warning(f"Result {result_id}: its stored output doesn't read")
+        return Outcome.FAILED
     metrics: Dict[str, Any] = {}
-    if not unscoreable(source.test_id, output):
-        try:
-            metrics = _metrics_of(judging, run, source)
-        except Exception as e:
-            logger.error(f"Judging result {result_id} again failed: {e}", exc_info=True)
-            _judging_failed(output)(e)
+    try:
+        metrics = _metrics_of(judging, run, source)
+    except Exception as e:
+        logger.error(f"Judging result {result_id} again failed: {e}", exc_info=True)
+        _judging_failed(source)(e)
     with run.session() as db:
         carry_overrides(metrics, _earlier_overrides(db, result_id, source.trace_id))
         create_test_result_record(
@@ -280,7 +292,7 @@ def _judge_result(run: _Run, judging: _Judging, result_id: Any) -> Outcome:
             run.organization_id,
             run.user_id,
             metrics,
-            output,
+            source.output,
             source.trace_id,
             repeat_index=source.repeat_index,
         )

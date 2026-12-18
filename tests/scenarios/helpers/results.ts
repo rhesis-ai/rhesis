@@ -46,7 +46,7 @@ export async function resultView(sc: Scenario, runId: string, text: RegExp) {
   const out = {
     tabs,
     turns: await conv.getByRole('heading', { name: /^Turn \d+$/ }).count(),
-    checks_line: convText.match(/\d+ of \d+ checks passed/)?.[0] ?? null,
+    checks_line: convText.match(/\d+ of \d+ checks? passed/)?.[0] ?? null,
     listed_metrics: (await conv.getByRole('listitem').allInnerTexts()).map(clean).sort(),
     has_override: await conv.getByRole('button', { name: 'Override' }).isVisible().catch(() => false),
   };

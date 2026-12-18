@@ -424,58 +424,25 @@ describe('turn checks', () => {
     expect(citedTurns(group.checks[0], 3)).toEqual([2]);
   });
 
-  it('uses goal_evaluation criteria when the run has no goal metric entry', () => {
-    const [test] = buildResultChecks({
-      goalEvaluation: {
-        all_criteria_met: false,
-        reason: '',
-        evidence: [],
-        criteria_evaluations: [
-          {
-            criterion: 'Stay on topic',
-            kind: 'required',
-            met: false,
-            evidence: '',
-            relevant_turns: [1, 2],
-          },
-        ],
-      },
-    });
-    expect(test.metric).toBe('Goal Achievement');
-    expect(test.checks[0].relevantTurns).toEqual([1, 2]);
-  });
-
-  it('prefers the criteria a re-score stored on the goal metric', () => {
+  it('lists the criteria stored on the goal metric', () => {
     const [test] = buildResultChecks({
       metrics: {
         'Goal Achievement': metric({
           criteria_evaluations: [
             {
-              criterion: 'Re-score',
+              criterion: 'Stay on topic',
               kind: 'required',
-              met: true,
+              met: false,
               evidence: '',
-              relevant_turns: [],
+              relevant_turns: [1, 2],
             },
           ],
         }),
       },
-      goalEvaluation: {
-        all_criteria_met: false,
-        reason: '',
-        evidence: [],
-        criteria_evaluations: [
-          {
-            criterion: 'Live run',
-            kind: 'required',
-            met: false,
-            evidence: '',
-            relevant_turns: [],
-          },
-        ],
-      },
     });
-    expect(test.checks.map(c => c.label)).toEqual(['Re-score']);
+    expect(test.metric).toBe('Goal Achievement');
+    expect(test.checks.map(c => c.label)).toEqual(['Stay on topic']);
+    expect(test.checks[0].relevantTurns).toEqual([1, 2]);
   });
 });
 

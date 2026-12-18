@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.database import without_soft_delete_filter
 from rhesis.backend.app.services import recycle as recycle_service
+from tests.backend.fixtures.outputs import reply
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def db_soft_deleted_test_run_with_results(
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
-            test_output={"result": f"output_{i}"},
+            test_output=reply(f"output_{i}").dumped(),
         )
         test_db.add(test_result)
         test_db.flush()
@@ -172,7 +173,7 @@ class TestRecycleService:
                     user_id=db_user.id,
                     organization_id=test_organization.id,
                     status_id=db_status.id,
-                    test_output={"result": f"output_{j}"},
+                    test_output=reply(f"output_{j}").dumped(),
                 )
                 test_db.add(test_result)
 

@@ -6,6 +6,7 @@ mock judge go through host.docker.internal. Never prints a key.
 """
 
 import json
+import os
 import sys
 
 import seed
@@ -155,6 +156,41 @@ def release_run(state, P):
     }
 
 
+def release_conversation(state, P):
+    """A conversation run with a reviewer's verdict on its first turn (full tier: Penelope
+    needs the real model)."""
+    # Its own set: the release caches the judge's reading of each goal on the test, and R2
+    # needs TS2 read by this checkout.
+    goal = seed.conversation("Get a refund for ORD-123456", 3, tool_calls=seed.REFUND_CALLS)
+    ts = seed.new_set(P, "Release conversation", [goal])
+    run = seed.execute(P, ts, state["endpoints"]["E1"])
+    print("release conversation run", seed.wait_run(P, run), flush=True)
+    res = next(r for r in seed.results(P, run) if r.get("test_output"))
+    statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
+    fail = statuses.get("Fail") or statuses["Failed"]
+    note = req(
+        "POST",
+        "/annotations/",
+        project=P,
+        json={
+            "project_id": P,
+            "entity_type": "TestResult",
+            "entity_id": res["id"],
+            "status_id": fail,
+            "target": {"type": "turn", "reference": "Turn 1"},
+            "comments": "Release annotation: the first reply ignores the order number.",
+        },
+    )
+    # The Fail turn annotation sets the result's status.
+    annotated = req("GET", f"/test_results/{res['id']}", project=P)
+    state["release"]["conversation"] = {
+        "run": run,
+        "result": res["id"],
+        "status": annotated.get("status_id"),
+        "annotation": note["id"],
+    }
+
+
 def seed_release():
     state = load()
     P = seed.project(state, "P", "Scenario Main", "Release scenarios")
@@ -171,6 +207,8 @@ def seed_release():
     variants(state, P)
     save(state)
     release_run(state, P)
+    if os.environ.get("SCENARIO_TIER", "core") != "core":
+        release_conversation(state, P)
     state["release"]["sets"] = SENT
     save(state)
     print("release seeded", flush=True)
@@ -185,6 +223,40 @@ def localize():
         local = url.replace("host.docker.internal", "localhost")
         req("PUT", f"/endpoints/{state['endpoints'][key]}", project=P, json={"url": local})
     req("PUT", f"/models/{state['judge_model']}", json={"endpoint": MOCK_JUDGE})
+
+
+def one_shape(output):
+    return isinstance(output.get("turns"), list) and bool(output.get("stop_reason"))
+
+
+def output_problems(P, results):
+    """Every result's output in the one shape: its turns and why it stopped."""
+    return [
+        f"result {r['id']}: test_output has no turns and stop reason"
+        for r in results
+        if r.get("test_output") is not None and not one_shape(r["test_output"])
+    ]
+
+
+def conversation_problems(P, conversation):
+    """The conversation's turns, its status and the turn annotation, read back."""
+    if not conversation:
+        return []
+    result = req("GET", f"/test_results/{conversation['result']}", project=P)
+    output = result.get("test_output") or {}
+    problems = output_problems(P, [result])
+    if not output.get("turns"):
+        problems.append(f"conversation {result['id']} lost its turns")
+    if result.get("status_id") != conversation["status"]:
+        problems.append(f"conversation {result['id']} changed status")
+    status = (result.get("status") or {}).get("name")
+    if status not in ("Fail", "Failed") and result.get("verdict") != "fail":
+        problems.append(f"conversation {result['id']} lost its Fail turn verdict")
+    note = req("GET", f"/annotations/{conversation['annotation']}", project=P)
+    target = (note.get("target_type"), note.get("target_reference"))
+    if target != ("turn", "Turn 1"):
+        problems.append(f"annotation {note['id']} lost its turn: {target}")
+    return problems
 
 
 def check():
@@ -203,6 +275,8 @@ def check():
     for rid, verdict in rel["verdicts"].items():
         if not verdict[0] or not verdict[1] or results.get(rid) != verdict:
             problems.append(f"result {rid}: {results.get(rid)}, the release said {verdict}")
+    problems += output_problems(P, seed.results(P, rel["run"]))
+    problems += conversation_problems(P, rel.get("conversation"))
     file_test = req("GET", f"/tests/{state['UT1']['file_test']}", project=P)
     if not file_test["turns"][0].get("files"):
         problems.append(f"UT1: test {file_test['id']} lost its file")

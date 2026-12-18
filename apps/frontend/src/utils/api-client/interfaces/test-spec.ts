@@ -1,6 +1,6 @@
 /**
  * The shape of a test, mirroring `rhesis.sdk.spec` (`TestSpec`, `Turn`, `Expect`,
- * `Simulation`, `TestMetric`, `TestOutput`, `MetricResultKey`). The SDK's JSON Schema,
+ * `Simulation`, `TestMetric`). The SDK's JSON Schema,
  * `tests/fixtures/test_spec.schema.json`, is the source; `__tests__/test-spec.test.ts`
  * checks these types' keys against it and the rules below against its fixtures.
  */
@@ -100,27 +100,6 @@ export interface TestSpec {
   simulation?: Simulation | null;
   expect: Expect;
   metrics: TestMetric[];
-}
-
-/** What a result stores about its run (`test_result.test_output`). */
-export interface TestRunOutput {
-  trace_id?: string | null;
-  /** Why the conversation ended: the script ran out, or Penelope's reason. */
-  stop_reason?: string | null;
-  /** Penelope's findings and model info, when the test simulates. */
-  simulation?: Record<string, unknown> | null;
-  version_info?: Record<string, unknown> | null;
-}
-
-/** What makes a stored metric result unique. */
-export interface MetricResultKey {
-  metric_id: string;
-  /** Null for live production scoring. */
-  test_run_id?: string | null;
-  trace_id: string;
-  subject_span_id?: string | null;
-  /** The judged unit's place in order (a turn's index); null on the combined row. */
-  unit_index?: number | null;
 }
 
 /** Expect fields that sit only on the test, never on a turn. */

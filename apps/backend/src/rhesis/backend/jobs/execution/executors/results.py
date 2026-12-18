@@ -30,11 +30,8 @@ from rhesis.backend.app.services.metric_results import (
 )
 from rhesis.backend.app.services.test_result_status import test_result_status_id
 from rhesis.backend.app.services.test_spec import SpecError, spec_of
-from rhesis.backend.app.utils.response_extractor import (
-    has_endpoint_failure_in_result,
-    is_unfinished_conversation,
-)
 from rhesis.backend.metrics.applicability import NOT_JUDGED
+from rhesis.sdk.spec import TestOutput
 
 logger = logging.getLogger(__name__)
 
@@ -114,44 +111,9 @@ def check_existing_result(
     }
 
 
-def _dedupe_target_interaction(processed_result: Dict) -> int:
-    """Collapse ``target_interaction`` into a marker when it equals
-    ``executions[-1]``.
-
-    Multi-turn test runs emit a history where each turn carries both an
-    ``executions`` list and a ``target_interaction`` object that is, in
-    practice, a deep copy of the final execution. Storing both doubles
-    every turn's payload (~330 KB per turn in chatbot tests with image
-    attachments). Replace the duplicate with a one-key reference so the
-    field is still present but cheap.
-
-    Returns the number of entries that were collapsed.
-    """
-    history = processed_result.get("history") if isinstance(processed_result, dict) else None
-    if not isinstance(history, list):
-        return 0
-
-    collapsed = 0
-    for entry in history:
-        if not isinstance(entry, dict):
-            continue
-        executions = entry.get("executions")
-        target = entry.get("target_interaction")
-        if (
-            isinstance(executions, list)
-            and executions
-            and isinstance(target, dict)
-            and not target.get("__same_as_last_execution__")
-            and executions[-1] == target
-        ):
-            entry["target_interaction"] = {"__same_as_last_execution__": True}
-            collapsed += 1
-    return collapsed
-
-
-def _extract_oversize_tool_call_arguments(processed_result: Dict, file_position_start: int) -> int:
+def _extract_oversize_tool_call_arguments(stored: Dict, output_files: List[Dict[str, Any]]) -> int:
     """Move oversize ``tool_calls[*].function.arguments`` payloads out of the
-    JSONB into ``processed_result['output_files']`` so they get stored via
+    stored output's turns into ``output_files`` so they get stored via
     object storage rather than inflating the test_output row.
 
     The inline ``arguments`` field is replaced with a JSON-envelope string
@@ -160,15 +122,8 @@ def _extract_oversize_tool_call_arguments(processed_result: Dict, file_position_
 
     Returns the number of payloads extracted.
     """
-    if not isinstance(processed_result, dict):
-        return 0
-
-    output_files = processed_result.setdefault("output_files", [])
-    if not isinstance(output_files, list):
-        return 0
-
     extracted = 0
-    next_position = file_position_start
+    next_position = len(output_files)
     # When two tool_call argument blobs hash to the same value within a
     # single test_result, point both inline markers at the same File row
     # rather than creating two storage objects for identical content. This
@@ -221,10 +176,8 @@ def _extract_oversize_tool_call_arguments(processed_result: Dict, file_position_
                 if isinstance(v, (dict, list)):
                     _walk(v)
 
-    _walk(processed_result)
-    if not output_files:
-        # Don't leave an empty key around — let the existing pop() return None.
-        processed_result.pop("output_files", None)
+    for turn in stored.get("turns") or []:
+        _walk(turn.get("tool_calls") or [])
     return extracted
 
 
@@ -233,20 +186,14 @@ def _no_metrics_applied(
     test_run_id: str,
     test_id: str,
     metrics_results: Dict,
-    processed_result: Dict,
     planned: Optional[Dict[str, Optional[bool]]] = None,
 ) -> bool:
     """True when a test got usable output but no metric was ever meant to judge it.
 
     Asks the dispatch-time metric plan rather than trusting an empty dict: a
-    metric that should have run and didn't is a real Error. An output the
-    pipeline itself marked as an error (e.g. an unusable multi-turn contract,
-    which carries no ``error_type`` and so isn't an endpoint failure) stays
-    Error too.
+    metric that should have run and didn't is a real Error.
     """
     if any(isinstance(v, dict) for v in (metrics_results or {}).values()):
-        return False
-    if isinstance(processed_result, dict) and processed_result.get("status") == "error":
         return False
     if planned is not None and test_id in planned:
         return planned[test_id] is False
@@ -288,11 +235,12 @@ def create_test_result_record(
     organization_id: Optional[str],
     user_id: Optional[str],
     metrics_results: Dict,
-    processed_result: Dict,
+    output: TestOutput,
     trace_id: Optional[str] = None,
     repeat_index: int = 0,
     planned: Optional[Dict[str, Optional[bool]]] = None,
     left_out_known: Optional[set] = None,
+    output_files: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[UUID]:
     """
     Create and store test result record in database.
@@ -308,26 +256,26 @@ def create_test_result_record(
         organization_id: UUID string of the organization (optional)
         user_id: UUID string of the user (optional)
         metrics_results: Dictionary of metric evaluation results, stored as metric_result rows
-        processed_result: Processed endpoint response / Penelope trace
+        output: What the run recorded; any error makes the result an Error
         trace_id: The trace a re-score judged, which stays linked to the run that produced it
         planned: Each test's ``test_has_planned_metrics``, when the run read them up front
         left_out_known: Left-out metrics this run already recorded; updated in place
+        output_files: Files the endpoint sent back, stored on the result
 
     Returns:
         UUID of the created test result
     """
-    # A failed invocation, or a conversation Penelope stopped early, must never become
-    # Pass/Fail from metric scores.
-    endpoint_error = has_endpoint_failure_in_result(processed_result)
-    if endpoint_error or is_unfinished_conversation(processed_result):
+    # An output with an error must never become Pass/Fail from metric scores.
+    unscoreable = not output.scoreable
+    if unscoreable:
         metrics_results = {}
-    no_metrics_applied = not endpoint_error and _no_metrics_applied(
-        db, test_run_id, test_id, metrics_results, processed_result, planned
+    no_metrics_applied = not unscoreable and _no_metrics_applied(
+        db, test_run_id, test_id, metrics_results, planned
     )
 
     execution, verdict = classify_metrics(
         metrics_results,
-        endpoint_error=endpoint_error,
+        run_error=unscoreable,
         no_metrics_applied=no_metrics_applied,
     )
     outcome = outcome_of(execution, verdict)
@@ -335,26 +283,14 @@ def create_test_result_record(
 
     status_id = test_result_status_id(db, organization_id, status_value)
 
-    collapsed = _dedupe_target_interaction(processed_result)
-    if collapsed:
-        logger.info(
-            f"[TEST_RESULT] Collapsed {collapsed} duplicate target_interaction "
-            f"entries for test_id={test_id}"
-        )
-
-    existing_output_files = (
-        processed_result.get("output_files") if isinstance(processed_result, dict) else None
-    )
-    start_position = len(existing_output_files) if isinstance(existing_output_files, list) else 0
-    extracted = _extract_oversize_tool_call_arguments(processed_result, start_position)
+    stored = output.dumped()
+    output_files_data = list(output_files or [])
+    extracted = _extract_oversize_tool_call_arguments(stored, output_files_data)
     if extracted:
         logger.info(
             f"[TEST_RESULT] Extracted {extracted} oversize tool_call arguments "
             f"to output files for test_id={test_id}"
         )
-
-    # Extract output files before storing in JSONB (avoid base64 blobs in JSONB)
-    output_files_data = processed_result.pop("output_files", None)
 
     test_result_data = {
         "test_run_id": UUID(test_run_id),
@@ -365,7 +301,7 @@ def create_test_result_record(
         "verdict": verdict.value if verdict else None,
         "user_id": UUID(user_id) if user_id else None,
         "organization_id": UUID(organization_id) if organization_id else None,
-        "test_output": processed_result,
+        "test_output": stored,
         "test_spec": result_spec_of(test),
     }
 
@@ -402,7 +338,7 @@ def create_test_result_record(
             )
 
             updated_count, linked_trace = TraceLinkingService(db).link_new_test_result(
-                test_run_id, test_id, str(result_id), organization_id, repeat_index
+                test_run_id, test_id, str(result_id), organization_id, repeat_index, output.trace_id
             )
             trace_id = trace_id or linked_trace
             # The one INFO line per stored result.

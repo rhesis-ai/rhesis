@@ -59,12 +59,13 @@ list_test_results
   $select=id,status,test_spec,requirement,metric_scores
 ```
 
-Keep `$select` minimal. Add `response` only if you need the full endpoint response — it is a large field that causes truncation.
+Keep `$select` minimal.
 
 **Status values:** `Passed` | `Failed`
 
 To understand a specific failure in depth, call `get_test_result` with the result ID. Key fields:
-- `test_output.output` — the endpoint's actual response
+- `test_output.turns` holds each turn that ran, with its `input`, `reply`, `source` (`script`, `given` or `simulated`), and `error` when that call failed.
+- `test_output.error` says why the result is an Error, when it is one.
 - `test_metrics.metrics` — dict of metric name → `{is_successful, score, reason, threshold}`
 - `reason` — the evaluator's explanation; most useful for failure analysis
 
@@ -250,7 +251,7 @@ This covers the run's test results and the traces it produced. Add `resolved=fal
 
 Two things this changes in an analysis:
 
-- **On a multi-turn result, a judgement may be about one turn.** `annotation_summary` keys entries as `target_type:reference`, so `turn:Turn 2` is a verdict on that turn alone rather than the whole conversation. Read `test_output.conversation_summary` to see which turn that was before explaining it.
+- **On a multi-turn result, a judgement may be about one turn.** `annotation_summary` keys entries as `target_type:reference`, so `turn:Turn 2` is a verdict on that turn alone rather than the whole conversation. Read `test_output.turns` (Turn N is the turn with `index` N - 1) to see which turn that was before explaining it.
 - **A "failure" may be a known false positive.** If an annotation on a result says Pass while the metrics said Fail, the metric is the problem, not the endpoint. Say so rather than reporting the raw failure.
 - **A clean-looking run may not be clean.** A human can fail a result everything passed. Never conclude "no problems found" from metric scores alone without checking.
 

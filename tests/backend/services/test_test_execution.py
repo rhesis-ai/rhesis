@@ -17,6 +17,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services import test_execution
 from rhesis.backend.jobs.enums import ResultStatus
 from rhesis.backend.jobs.execution.conversation import Conversation
+from tests.backend.fixtures.outputs import as_output, conversation, reply
 from tests.backend.routes.fixtures.data_factories import (
     RequirementDataFactory,
     TopicDataFactory,
@@ -26,6 +27,8 @@ from tests.backend.routes.fixtures.data_factories import (
 _RESOLVE_MODEL = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 
 fake = Faker()
+
+_TWO_TURNS = conversation([("Hi", "Hello"), ("Bye", "Goodbye")])
 
 # Test shapes for model needs.
 ONE_TURN, SCRIPTED, SIMULATED = "one_turn", "scripted", "simulated"
@@ -37,7 +40,9 @@ def _ran(output, metrics):
     with (
         patch.object(test_execution, "get_endpoint", return_value=MagicMock()),
         patch.object(
-            test_execution, "_converse", AsyncMock(return_value=Conversation(output=output))
+            test_execution,
+            "_converse",
+            AsyncMock(return_value=Conversation(output=as_output(output))),
         ),
         patch.object(test_execution, "_judge", AsyncMock(return_value=metrics or {})),
     ):
@@ -147,9 +152,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            _ran(
-                {"response": "Test response"}, {"accuracy": {"score": 0.95, "is_successful": True}}
-            ),
+            _ran("Test response", {"accuracy": {"score": 0.95, "is_successful": True}}),
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -171,7 +174,7 @@ class TestExecuteTestInPlace:
         assert "execution_time" in result
         assert result["execution_time"] >= 0
         assert "test_output" in result
-        assert result["test_output"] == {"response": "Test response"}
+        assert result["test_output"] == reply("Test response").dumped()
         assert "test_metrics" in result
         assert result["test_metrics"]["metrics"]["accuracy"]["is_successful"] is True
         assert "status" in result
@@ -206,7 +209,7 @@ class TestExecuteTestInPlace:
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             _ran(
-                {"response": "Inline test response"},
+                "Inline test response",
                 {"accuracy": {"score": 0.88, "is_successful": True}},
             ),
         ):
@@ -229,7 +232,7 @@ class TestExecuteTestInPlace:
         assert "execution_time" in result
         assert result["execution_time"] >= 0
         assert "test_output" in result
-        assert result["test_output"] == {"response": "Inline test response"}
+        assert result["test_output"] == reply("Inline test response").dumped()
         assert "test_metrics" in result
         assert result["test_metrics"]["metrics"]["accuracy"]["is_successful"] is True
         assert "status" in result
@@ -264,7 +267,7 @@ class TestExecuteTestInPlace:
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             _ran(
-                {"trace": "Multi-turn conversation trace"},
+                _TWO_TURNS,
                 {"goal_achievement": {"score": 0.92, "is_successful": True}},
             ),
         ):
@@ -287,7 +290,7 @@ class TestExecuteTestInPlace:
         assert "execution_time" in result
         assert result["execution_time"] >= 0
         assert "test_output" in result
-        assert result["test_output"] == {"trace": "Multi-turn conversation trace"}
+        assert result["test_output"] == _TWO_TURNS.dumped()
         assert "test_metrics" in result
         assert result["test_metrics"]["metrics"]["goal_achievement"]["is_successful"] is True
         assert "status" in result
@@ -321,7 +324,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            _ran({"response": "Test response"}, None),
+            _ran("Test response", None),
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -395,7 +398,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            _ran({"response": "Test response"}, {}),
+            _ran("Test response", {}),
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -442,9 +445,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            _ran(
-                {"response": "Test response"}, {"accuracy": {"score": 0.3, "is_successful": False}}
-            ),
+            _ran("Test response", {"accuracy": {"score": 0.3, "is_successful": False}}),
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -678,7 +679,7 @@ class TestEdgeCases:
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             _ran(
-                {"response": "Special char response"},
+                "Special char response",
                 {"accuracy": {"score": 0.85, "is_successful": True}},
             ),
         ):
@@ -726,7 +727,7 @@ class TestEdgeCases:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            _ran({"response": "Empty input response"}, {}),
+            _ran("Empty input response", {}),
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -782,7 +783,7 @@ class TestEdgeCases:
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             _ran(
-                {"trace": "Complex multi-turn trace"},
+                _TWO_TURNS,
                 {"goal_achievement": {"score": 0.88, "passed": True}},
             ),
         ):
@@ -835,7 +836,7 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
         with (
             patch(_RESOLVE_MODEL, _resolve),
             patch.object(test_execution, "_load_test_for_execution", _load),
-            _ran({"out": 1}, {}),
+            _ran("1", {}),
         ):
             result = await test_execution.execute_test_in_place(
                 db=MagicMock(),
@@ -936,7 +937,7 @@ class TestInPlaceExecutionAccruesUsage:
                 "_load_test_for_execution",
                 return_value=inline_test,
             ),
-            _ran({"out": 1}, {}),
+            _ran("1", {}),
         ):
             await test_execution.execute_test_in_place(
                 db=MagicMock(),

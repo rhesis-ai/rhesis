@@ -21,13 +21,12 @@ nothing. Listing exactly what's used avoids both problems.
 """
 
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import ConversationSummaryKey
 from rhesis.backend.app.models.entity_counts import batch_counts
 from rhesis.backend.app.utils.crud_utils import (
     _prepare_item_data,
@@ -37,6 +36,10 @@ from rhesis.backend.app.utils.crud_utils import (
     update_item,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
+
+if TYPE_CHECKING:
+    # Old migrations import this module, and run without the SDK installed.
+    from rhesis.sdk.spec import OutputTurn
 
 _TEST_RESULT_RELATED_FIELDS = (
     include(
@@ -95,12 +98,10 @@ def get_test_results(
 ) -> List[models.TestResult]:
     """Get test_results with relationships (tags, test, test_run) eagerly loaded.
 
-    ``strip_conversation=True`` drops ``test_output.conversation_summary`` from each row
-    in memory before it's returned -- that's the full multi-turn transcript (every turn's
-    reasoning, message, response, tool calls), useful to a caller rendering a conversation
-    view but dead weight on a results grid that only reads ``goal_evaluation``/``status``.
-    Expunges the rows from the session before mutating so the change can never be flushed
-    back to the database.
+    ``strip_conversation=True`` keeps only each turn's texts in ``test_output`` (see
+    ``strip_turns``), in memory, before the rows are returned: a results grid reads the
+    texts, never the context, tool calls or reasoning. Expunges the rows from the session
+    before mutating so the change can never be flushed back to the database.
     """
     results = (
         QueryBuilder(db, models.TestResult)
@@ -115,14 +116,23 @@ def get_test_results(
     if strip_conversation:
         for result in results:
             db.expunge(result)
-            if (
-                isinstance(result.test_output, dict)
-                and "conversation_summary" in result.test_output
-            ):
-                result.test_output = {
-                    k: v for k, v in result.test_output.items() if k != "conversation_summary"
-                }
+            result.test_output = strip_turns(result.test_output)
     return results
+
+
+# What a grid reads of a turn; the rest can be large.
+_TURN_TEXTS = ("index", "source", "input", "reply", "files", "span_id", "error")
+
+
+def strip_turns(output: Any) -> Any:
+    """A stored ``test_output`` with each turn cut down to its texts and failure."""
+    if not isinstance(output, dict) or not isinstance(output.get("turns"), list):
+        return output
+    turns = [
+        {k: v for k, v in turn.items() if k in _TURN_TEXTS} if isinstance(turn, dict) else turn
+        for turn in output["turns"]
+    ]
+    return {**output, "turns": turns}
 
 
 def create_test_result(
@@ -273,9 +283,9 @@ def get_test_results_with_tests(
     return {row.id: row for row in rows}
 
 
-def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[Any]]:
-    """The ``conversation_summary`` of the test result a trace's first root span points at,
-    or None when that root points at no multi-turn test result in the session's scope.
+def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
+    """The turns of the test result a trace's first root span points at, or None when that
+    root points at no conversation's test result in the session's scope.
 
     The first root is the earliest by start time, then id, as everywhere else a trace's
     first root is picked; a later root's link is not used."""
@@ -291,5 +301,9 @@ def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[
     output = (
         db.query(models.TestResult.test_output).filter(models.TestResult.id == result_id).scalar()
     )
-    summary = output.get(ConversationSummaryKey.SUMMARY) if isinstance(output, dict) else None
-    return summary if isinstance(summary, list) and summary else None
+    from rhesis.backend.app.services.test_output import stored_output
+
+    stored = stored_output(output)
+    if stored is None or not stored.is_conversation:
+        return None
+    return stored.turns

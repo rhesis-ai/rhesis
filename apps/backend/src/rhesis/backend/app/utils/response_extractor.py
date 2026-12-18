@@ -95,56 +95,10 @@ def is_endpoint_failure(result: Union[Dict, Any]) -> bool:
     return bool(data.get("error")) and bool(data.get("error_type"))
 
 
-def has_endpoint_failure_in_result(result: Union[Dict, Any]) -> bool:
-    """Return True for a flat invoker failure or a multi-turn first-message failure.
-
-    The :func:`is_endpoint_failure` counterpart of :func:`has_http_error_in_result`; see
-    that function for why only the first ``send_message_to_target`` turn is inspected.
-    """
-    if is_endpoint_failure(result):
-        return True
-
-    data = as_response_dict(result)
-    target_interaction = _first_send_message_interaction(data.get("history"))
-    if target_interaction is None:
-        return False
-
-    return is_endpoint_failure(_error_details_from_tool_execution(target_interaction))
-
-
-def is_unfinished_conversation(result: Union[Dict, Any]) -> bool:
-    """Return True when Penelope stopped a multi-turn run early with an error.
-
-    Penelope reports ``status: "error"`` when it could not finish the conversation (model
-    failure, or its loop guard ending the run). The transcript is partial, so a verdict on
-    it would not be about the test that was asked for. ``conversation_summary`` marks a
-    Penelope trace: a single-turn output is the endpoint's own response and may carry any
-    ``status`` field.
-    """
-    data = as_response_dict(result)
-    return data.get("status") == "error" and isinstance(data.get("conversation_summary"), list)
-
-
 def get_endpoint_error_details(result: Union[Dict, Any]) -> Dict[str, Any]:
-    """Return the invoker error dict for a failed call, flat or multi-turn nested.
-
-    Gives callers one place to reach the status code, reason and response body without
-    each needing to know that multi-turn buries them under the first turn's tool message.
-    Returns ``{}`` when the result is not a failure.
-    """
+    """The invoker error dict of a failed call, or ``{}`` when the call didn't fail."""
     data = as_response_dict(result)
-    if not data:
-        return {}
-
-    if is_endpoint_failure(data):
-        return data
-
-    target_interaction = _first_send_message_interaction(data.get("history"))
-    if target_interaction is None:
-        return {}
-
-    error_details = _error_details_from_tool_execution(target_interaction)
-    return error_details if is_endpoint_failure(error_details) else {}
+    return data if data and is_endpoint_failure(data) else {}
 
 
 # A failure summary becomes a log line and one ActivityLog row per reported test, and a
@@ -209,92 +163,9 @@ def summarize_endpoint_failure(result: Union[Dict, Any]) -> Optional[Dict[str, A
 
 
 def get_http_error_status_code(result: Union[Dict, Any]) -> Optional[int]:
-    """Return HTTP status from a flat response or multi-turn first-turn error_details."""
+    """The HTTP status of an endpoint response, if it carries one."""
     data = as_response_dict(result)
-    if not data:
-        return None
-
-    status_code = _coerce_http_status_code(data.get("status_code"))
-    if status_code is not None:
-        return status_code
-
-    target_interaction = _first_send_message_interaction(data.get("history"))
-    if target_interaction is None:
-        return None
-
-    error_details = _error_details_from_tool_execution(target_interaction)
-    return _coerce_http_status_code(error_details.get("status_code"))
-
-
-def _error_details_from_tool_execution(target_interaction: Dict[str, Any]) -> Dict[str, Any]:
-    """Extract invoker ``error_details`` from a Penelope target_interaction dict."""
-    tool_message = target_interaction.get("tool_message")
-    if not isinstance(tool_message, dict):
-        return {}
-
-    content = tool_message.get("content")
-    if isinstance(content, str):
-        try:
-            parsed = json.loads(content)
-        except json.JSONDecodeError:
-            return {}
-    elif isinstance(content, dict):
-        parsed = content
-    else:
-        return {}
-
-    if not isinstance(parsed, dict):
-        return {}
-
-    metadata = parsed.get("metadata")
-    if not isinstance(metadata, dict):
-        return {}
-
-    error_details = metadata.get("error_details")
-    return error_details if isinstance(error_details, dict) else {}
-
-
-def _first_send_message_interaction(history: Any) -> Optional[Dict[str, Any]]:
-    """Return the first ``send_message_to_target`` interaction in a Penelope history.
-
-    Penelope turns always carry ``target_interaction``, but history entries may
-    include other target tools. Scan rather than assuming ``history[0]``.
-    """
-    if not isinstance(history, list):
-        return None
-
-    for turn in history:
-        if not isinstance(turn, dict):
-            continue
-        target_interaction = turn.get("target_interaction")
-        if not isinstance(target_interaction, dict):
-            continue
-        if target_interaction.get("tool_name") == "send_message_to_target":
-            return target_interaction
-
-    return None
-
-
-def has_http_error_in_result(result: Union[Dict, Any]) -> bool:
-    """Return True for single-turn HTTP errors or multi-turn first-message HTTP errors.
-
-    Multi-turn: only the first ``send_message_to_target`` interaction is checked.
-    Later turns with HTTP failures are left to normal Pass/Fail scoring.
-
-    Deciding whether to skip metric evaluation? Use
-    :func:`has_endpoint_failure_in_result` instead. This one matches only failures that
-    carry an HTTP status, so an SDK/connector or WebSocket failure slips past it and gets
-    scored into a Pass/Fail verdict. Kept for callers that specifically mean "HTTP".
-    """
-    if is_http_error_response(result):
-        return True
-
-    data = as_response_dict(result)
-    target_interaction = _first_send_message_interaction(data.get("history"))
-    if target_interaction is None:
-        return False
-
-    return is_http_error_response(_error_details_from_tool_execution(target_interaction))
+    return _coerce_http_status_code(data.get("status_code")) if data else None
 
 
 def extract_response_with_fallback(result: Union[Dict, Any]) -> str:

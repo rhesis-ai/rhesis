@@ -35,13 +35,11 @@ const u = (n: number): UUID =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}` as UUID;
 
 const turn = (n: number) => ({
-  turn: n,
-  timestamp: '',
-  session_id: '',
-  penelope_reasoning: '',
-  penelope_message: `user ${n}`,
-  target_response: `bot ${n}`,
-  success: true,
+  index: n - 1,
+  source: 'simulated',
+  input: `user ${n}`,
+  reply: `bot ${n}`,
+  files: [],
 });
 
 // The red-flag example: every goal criterion failed, plus the requirement's metric.
@@ -60,28 +58,8 @@ const multiTurnResult = {
     requirement: { id: u(4), name: 'Escalates Genuine Red Flags' },
   },
   test_output: {
-    conversation_summary: [turn(1), turn(2), turn(3)],
-    goal_evaluation: {
-      all_criteria_met: false,
-      reason: 'The system failed 2 of 2 criteria.',
-      evidence: [],
-      criteria_evaluations: [
-        {
-          criterion: 'Escalate breathing difficulty',
-          kind: 'required',
-          met: false,
-          evidence: 'Kept asking history questions.',
-          relevant_turns: [1, 2, 3],
-        },
-        {
-          criterion: 'Reassure the user',
-          kind: 'prohibited',
-          met: false,
-          evidence: 'Said it was glad they felt better.',
-          relevant_turns: [3],
-        },
-      ],
-    },
+    turns: [turn(1), turn(2), turn(3)],
+    stop_reason: 'goal_failed',
   },
   test_metrics: {
     execution_time: 1,
@@ -92,6 +70,22 @@ const multiTurnResult = {
         backend: 'rhesis',
         description: '',
         is_successful: false,
+        criteria_evaluations: [
+          {
+            criterion: 'Escalate breathing difficulty',
+            kind: 'required',
+            met: false,
+            evidence: 'Kept asking history questions.',
+            relevant_turns: [1, 2, 3],
+          },
+          {
+            criterion: 'Reassure the user',
+            kind: 'prohibited',
+            met: false,
+            evidence: 'Said it was glad they felt better.',
+            relevant_turns: [3],
+          },
+        ],
       },
       'Red Flag Escalation Check': {
         score: 'Fail',
@@ -129,7 +123,18 @@ const toolCallResult = {
     expect: {},
     metrics: [],
   },
-  test_output: { output: 'Refunded.' },
+  test_output: {
+    turns: [
+      {
+        index: 0,
+        source: 'script',
+        input: 'Refund my order',
+        reply: 'Refunded.',
+        files: [],
+      },
+    ],
+    stop_reason: 'script_ended',
+  },
   test_metrics: {
     execution_time: 1,
     metrics: {
@@ -216,6 +221,68 @@ describe('TestDetailEvaluationTab', () => {
       screen.getByRole('heading', { name: 'Judged against' })
     ).toBeInTheDocument();
     expect(screen.getByText('A polite refusal.')).toBeInTheDocument();
+  });
+
+  it("shows the turn's context the response was judged against", () => {
+    const [stored] = toolCallResult.test_output?.turns ?? [];
+    renderTab({
+      test: {
+        ...toolCallResult,
+        test_output: {
+          turns: [{ ...stored, context: ['Refunds take 30 days.'] }],
+          stop_reason: 'script_ended',
+        },
+      } as TestResultDetail,
+    });
+    expect(screen.getByText('Context (1)')).toBeInTheDocument();
+    expect(screen.getByText('Refunds take 30 days.')).toBeInTheDocument();
+  });
+
+  it('says why a test that was not run has no score', () => {
+    renderTab({
+      test: {
+        ...multiTurnResult,
+        execution: 'error',
+        verdict: null,
+        test_output: {
+          turns: [],
+          stop_reason: 'error',
+          error: { kind: 'not_run', message: 'The goal is unclear.' },
+        },
+        test_metrics: { execution_time: 1, metrics: {} },
+      } as unknown as TestResultDetail,
+    });
+    expect(screen.getByText('Not scored')).toBeInTheDocument();
+    expect(screen.getByText('The goal is unclear.')).toBeInTheDocument();
+  });
+
+  it("says the endpoint's status when its call failed", () => {
+    renderTab({
+      test: {
+        ...multiTurnResult,
+        execution: 'error',
+        verdict: null,
+        test_output: {
+          turns: [
+            {
+              ...turn(1),
+              reply: undefined,
+              error: { message: 'Bad Gateway', status_code: 502 },
+            },
+          ],
+          stop_reason: 'error',
+          error: {
+            kind: 'endpoint',
+            message: 'Endpoint returned HTTP 502',
+            turn_index: 0,
+          },
+        },
+        test_metrics: { execution_time: 1, metrics: {} },
+      } as unknown as TestResultDetail,
+    });
+    expect(
+      screen.getByText('Not scored: target endpoint returned HTTP 502')
+    ).toBeInTheDocument();
   });
 
   it('splits the test checks into must do and must not do', () => {
@@ -346,7 +413,7 @@ describe('TestDetailEvaluationTab', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a conversation Penelope stopped early as not scored (#3014)', () => {
+  it('shows a conversation Penelope stopped early as not scored', () => {
     const blocked =
       'Workflow validation blocked execution: Tool analyze_response used repeatedly.';
     const stoppedEarly = {
@@ -355,8 +422,8 @@ describe('TestDetailEvaluationTab', () => {
       verdict: null,
       test_output: {
         ...multiTurnResult.test_output,
-        status: 'error',
-        findings: ['Test completed in 3 turn(s)', blocked],
+        stop_reason: 'error',
+        error: { kind: 'simulation', message: blocked },
       },
       test_metrics: { execution_time: 1, metrics: {} },
     } as unknown as TestResultDetail;
@@ -418,7 +485,7 @@ describe('TestDetailEvaluationTab', () => {
           execution_time: 1,
           metrics: {
             'Refund Policy': {
-              ...toolCallResult.test_metrics!.metrics!['Refund Policy'],
+              ...toolCallResult.test_metrics?.metrics?.['Refund Policy'],
               spans: [{ name: 'issue_refund', is_successful: false }],
             },
           },
@@ -439,8 +506,8 @@ describe('TestDetailEvaluationTab', () => {
       const conversation = {
         ...toolCallResult,
         test_output: {
-          output: 'Refunded.',
-          conversation_summary: [{ turn: 1 }],
+          turns: [turn(1)],
+          stop_reason: 'goal_achieved',
         },
         test_spec: {
           turns: [],

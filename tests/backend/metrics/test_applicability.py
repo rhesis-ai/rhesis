@@ -9,6 +9,7 @@ from rhesis.backend.metrics.applicability import applicable, applies, metric_tar
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
+from tests.backend.fixtures.outputs import conversation as sent_turns
 
 CALLS = [{"name": "lookup_order"}]
 
@@ -25,14 +26,7 @@ def config(class_name="NumericJudge", target=None, **fields):
 
 
 def conversation(turns=2):
-    return conversation_trace(
-        {
-            "conversation_summary": [
-                {"penelope_message": f"Question {i}", "target_response": f"Answer {i}"}
-                for i in range(turns)
-            ]
-        }
-    )
+    return conversation_trace(sent_turns([(f"Question {i}", f"Answer {i}") for i in range(turns)]))
 
 
 @pytest.mark.unit

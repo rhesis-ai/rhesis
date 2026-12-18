@@ -62,10 +62,12 @@ def link_file_to_entity(
     file_id: uuid.UUID,
     entity_id: uuid.UUID,
     entity_type: str,
+    commit: bool = True,
 ) -> Optional[models.File]:
     """Update a File row to link it to a new entity (e.g. a Trace after span storage).
 
-    Pure metadata update — no bytes, no storage writes.
+    Pure metadata update, with no bytes and no storage writes. ``commit`` False only flushes,
+    leaving the commit to the caller's transaction.
     Returns the updated File, or None if not found.
     """
     db_file = db.query(models.File).filter(models.File.id == file_id).first()
@@ -73,6 +75,9 @@ def link_file_to_entity(
         return None
     db_file.entity_id = entity_id
     db_file.entity_type = entity_type
+    if not commit:
+        db.flush()
+        return db_file
     db.commit()
     db.refresh(db_file)
     return db_file

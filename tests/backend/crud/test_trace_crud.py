@@ -137,6 +137,40 @@ class TestUpdateTracesWithTestResultId:
         test_db.refresh(stored_spans[0])
         assert stored_spans[0].test_result_id == test_result.id
 
+    def test_turns_on_separate_traces_all_link(
+        self, test_db, test_org_id, test_project, test_run, test_entity, test_result
+    ):
+        """An SDK endpoint with no conversation id starts a trace per turn."""
+        spans = [
+            OTELSpanCreate(
+                trace_id=f"{turn}" * 32,
+                span_id=f"{turn}" * 16,
+                project_id=str(test_project.id),
+                environment="test",
+                span_name="function.test",
+                span_kind=SpanKind.INTERNAL,
+                start_time=datetime.now(timezone.utc),
+                end_time=datetime.now(timezone.utc),
+                status_code=StatusCode.OK,
+                attributes={
+                    "rhesis.test.run_id": str(test_run.id),
+                    "rhesis.test.id": str(test_entity.id),
+                },
+            )
+            for turn in (1, 2, 3)
+        ]
+        create_trace_spans(test_db, spans, str(test_org_id))
+
+        updated_count = update_traces_with_test_result_id(
+            test_db,
+            test_run_id=str(test_run.id),
+            test_id=str(test_entity.id),
+            test_result_id=str(test_result.id),
+            organization_id=str(test_org_id),
+        )
+
+        assert updated_count == 3
+
     def test_update_traces_idempotent(
         self,
         test_db,

@@ -81,10 +81,13 @@ def persist_deferred_trace(
 
 
 def persist_deferred_traces(
-    db: Session, deferred: Iterable[DeferredTraceData | DeferredConversationLink]
+    db: Session,
+    deferred: Iterable[DeferredTraceData | DeferredConversationLink],
+    commit: bool = True,
 ) -> None:
     """Write a conversation's deferred traces: every turn's spans in one store per project,
-    then each turn's files on its own invocation span, then the first-turn links."""
+    then each turn's files on its own invocation span, then the first-turn links. ``commit``
+    False leaves the spans to the caller's transaction."""
     from rhesis.backend.app.services.endpoint.service import EndpointService
     from rhesis.backend.app.services.telemetry.enrichment import EnrichmentService
 
@@ -107,6 +110,7 @@ def persist_deferred_traces(
             spans=[span for turn in group for span in turn.spans],
             organization_id=organization_id,
             project_id=project_id,
+            commit=commit,
         )
         row_ids = {row.span_id: row.id for row in stored}
         for turn in group:
@@ -115,7 +119,11 @@ def persist_deferred_traces(
                 continue
             if turn.file_data:
                 _store_trace_files(
-                    db=db, trace_id=row_id, files=turn.file_data, organization_id=organization_id
+                    db=db,
+                    trace_id=row_id,
+                    files=turn.file_data,
+                    organization_id=organization_id,
+                    commit=commit,
                 )
             if turn.first_turn_link:
                 EndpointService._link_first_turn_trace(
@@ -543,6 +551,7 @@ def _store_trace_files(
     trace_id: UUID,
     files,
     organization_id: str,
+    commit: bool = True,
 ) -> None:
     """Link or create File records for input files attached to a Trace.
 
@@ -571,6 +580,7 @@ def _store_trace_files(
                     file_id=_uuid.UUID(file_id),
                     entity_id=trace_id,
                     entity_type="Trace",
+                    commit=commit,
                 )
             except Exception as exc:
                 logger.warning(f"Failed to link file_id={file_id} to trace {trace_id}: {exc}")

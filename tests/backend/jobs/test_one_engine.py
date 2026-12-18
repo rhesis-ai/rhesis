@@ -29,8 +29,8 @@ class _Writer:
     def __init__(self, ctx):
         pass
 
-    async def save(self, play, test, output, metrics, deferred_traces):
-        _Writer.saved.append((play.key, output, metrics))
+    async def save(self, play, test, output, metrics, deferred_traces, output_files=()):
+        _Writer.saved.append((play.key, output.dumped(), metrics))
 
     async def close(self):
         pass
@@ -78,7 +78,7 @@ class _Endpoint:
 
 
 async def _judge(ctx, play, test, run):
-    return {"m": {"is_successful": True, "reason": run.conversation.output["output"]}}
+    return {"m": {"is_successful": True, "reason": run.conversation.output.last_reply}}
 
 
 async def _run(ctx, plays, endpoint=None):
@@ -142,7 +142,7 @@ class TestRepeats:
             ("t1", 2),
         ]
         assert [key for key, _, _ in rows] == sorted((t, r) for t in ("t0", "t1") for r in range(3))
-        assert {output["output"] for _, output, _ in rows} == {
+        assert {output["turns"][0]["reply"] for _, output, _ in rows} == {
             f"reply {t}/{r}" for t in ("t0", "t1") for r in range(3)
         }
 

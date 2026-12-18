@@ -230,11 +230,10 @@ class EffectReads:
             )
         )
 
-    async def finish(self, output: Any) -> None:
+    async def finish(self, trace_id: Optional[str]) -> None:
         """Read after, then store the reads and the effect spans. Never raises."""
         try:
             after = await self.read(ProbePhase.AFTER)
-            trace_id = output.get("trace_id") if isinstance(output, dict) else None
             await asyncio.to_thread(store_effects, self, after, trace_id)
         except Exception:
             logger.warning("Could not store the effects of %s", self.context, exc_info=True)
@@ -254,9 +253,9 @@ async def start_effects(
     return effects
 
 
-async def finish_effects(effects: Optional[EffectReads], output: Any) -> None:
+async def finish_effects(effects: Optional[EffectReads], trace_id: Optional[str]) -> None:
     if effects is not None:
-        await effects.finish(output)
+        await effects.finish(trace_id)
 
 
 # --- Spans ----------------------------------------------------------------------------------

@@ -191,6 +191,16 @@ def first_exchange(turns: Any) -> Tuple[Optional[str], Optional[str]]:
     return first.get("input"), (first.get("expect") or {}).get("response")
 
 
-def turns_as_run(result: Any) -> List[Dict[str, Any]]:
-    """A result's turns as its test ran, else its live test's."""
-    return (result.test_spec or {}).get("turns") or (result.test.turns if result.test else [])
+def result_exchange(result: Any) -> Tuple[Optional[str], Optional[str]]:
+    """What a result's test asked and the answer it expects: a simulated test's goal, else
+    its first sent turn. Read from the spec it ran with, else its live test's."""
+    if result.test_spec:
+        fields = result.test_spec
+    elif result.test is not None:
+        fields = {field: getattr(result.test, field, None) for field in SPEC_FIELDS}
+    else:
+        return None, None
+    if fields.get("simulation"):
+        return (fields.get("expect") or {}).get("goal"), None
+    turns = [t for t in fields.get("turns") or [] if t.get("reply") is None]
+    return first_exchange(turns)

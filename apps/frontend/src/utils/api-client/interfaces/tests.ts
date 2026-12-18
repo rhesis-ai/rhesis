@@ -5,6 +5,7 @@ import type {
   TestSpec,
   Turn,
 } from '@/utils/api-client/interfaces/test-spec';
+import type { TestOutput } from '@/utils/api-client/interfaces/test-results';
 import { UUID } from 'crypto';
 import { Tag } from './tag';
 
@@ -116,7 +117,7 @@ export interface TestExecuteRequest extends Partial<TestSpec> {
 
 export interface TestExecuteResponse {
   execution_time: number; // Milliseconds
-  test_output?: string | Record<string, unknown>; // Always returned
+  test_output?: TestOutput;
   status: 'Pass' | 'Fail' | 'Error' | 'Pending'; // Status
 }
 

@@ -19,17 +19,21 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import RateReviewIcon from '@mui/icons-material/RateReview';
-import type {
-  MetricResult,
-  TestResultDetail,
+import {
+  ERROR_KIND,
+  type MetricResult,
+  type RunError,
+  type TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
 import CarriedReviewIndicator from '@/components/annotations/CarriedReviewIndicator';
 import { STATUS_LABEL } from '@/constants/outcomes';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
-import { getConversationStopReason } from '@/utils/conversation-stopped-early';
+import {
+  endpointFailureOf,
+  type EndpointFailureSummary,
+} from '@/utils/endpoint-failure';
 import {
   getEffectiveTestResultStatus,
   hasConflictingAnnotation,
@@ -59,8 +63,7 @@ import {
   resultExpectedResponse,
   resultGoal,
 } from '@/utils/result-summary';
-import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { sentTurnCount } from '@/utils/conversation-from-spans';
+import { isSingleReply, sentTurnCount } from '@/utils/test-output';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -141,13 +144,7 @@ function MetricActions({
 }
 
 /** The judge's overall reasoning, which mostly restates the criteria, so it starts closed. */
-function Reasoning({
-  reason,
-  evidence,
-}: {
-  reason: string;
-  evidence: string[];
-}) {
+function Reasoning({ reason }: { reason: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Box sx={{ px: 2.25, py: 1, borderTop: 1, borderColor: 'divider' }}>
@@ -180,17 +177,6 @@ function Reasoning({
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {reason}
         </Typography>
-        {evidence.map((item, index) => (
-          <Typography
-            // eslint-disable-next-line react/no-array-index-key -- display-only, never reorders
-            key={index}
-            variant="body2"
-            color="text.secondary"
-            sx={{ mt: 0.5 }}
-          >
-            {`• ${item}`}
-          </Typography>
-        ))}
       </Collapse>
     </Box>
   );
@@ -248,9 +234,13 @@ function JudgedAgainst({
   test: TestResultDetail;
   expectedResponse?: string;
 }) {
-  const contextItems =
-    test.test_output?.context?.filter(item => item.trim()) ?? [];
-  const metadata = test.test_output?.metadata;
+  const turn = isSingleReply(test.test_output)
+    ? test.test_output?.turns[0]
+    : undefined;
+  const contextItems = (turn?.context ?? [])
+    .map(item => (typeof item === 'string' ? item : JSON.stringify(item)))
+    .filter(item => item.trim());
+  const metadata = turn?.metadata;
   const hasMetadata = !!metadata && Object.keys(metadata).length > 0;
   if (!expectedResponse && contextItems.length === 0 && !hasMetadata) {
     return null;
@@ -342,14 +332,64 @@ function CheckGroupCard({
       }
       footer={
         showReasoning &&
-        groupMetric && (
-          <Reasoning
-            reason={groupMetric.reason}
-            evidence={test.test_output?.goal_evaluation?.evidence ?? []}
-          />
-        )
+        groupMetric && <Reasoning reason={groupMetric.reason} />
       }
     />
+  );
+}
+
+/** Why an Error result has no score, or null when its checks should show. */
+function notScoredText(
+  runError: RunError | null | undefined,
+  endpointFailure: EndpointFailureSummary | null,
+  groups: ResultCheckGroup[]
+): { title: string; body: string; detail?: string } | null {
+  // Penelope stopped before the conversation finished, so the backend left it unscored.
+  if (runError?.kind === ERROR_KIND.SIMULATION) {
+    return {
+      title: 'Not scored: the conversation was stopped before it finished',
+      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Conversation tab for the turns that did run.',
+      detail: runError.message,
+    };
+  }
+  // A "0 of 0 checks passed" line would read as a real score, not the absence of one.
+  if (groups.length > 0) return null;
+  if (endpointFailure) {
+    return {
+      title:
+        endpointFailure.statusCode !== undefined
+          ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
+          : 'Not scored: target endpoint did not return a response',
+      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Conversation tab for what the endpoint returned.',
+    };
+  }
+  // Not run, or the run or its judging failed.
+  return runError ? { title: 'Not scored', body: runError.message } : null;
+}
+
+function NotScored({
+  title,
+  body,
+  detail,
+}: {
+  title: string;
+  body: string;
+  detail?: string;
+}) {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Alert severity="warning" icon={<ErrorOutlineIcon />}>
+        <AlertTitle>{title}</AlertTitle>
+        <Typography variant="body2" sx={detail ? { mb: 1 } : undefined}>
+          {body}
+        </Typography>
+        {detail && (
+          <Typography variant="body2" color="text.secondary">
+            {detail}
+          </Typography>
+        )}
+      </Alert>
+    </Box>
   );
 }
 
@@ -378,7 +418,6 @@ export default function TestDetailEvaluationTab({
       withCitationTrace(
         buildResultChecks({
           metrics: test.test_metrics?.metrics,
-          goalEvaluation: test.test_output?.goal_evaluation,
           requirementName: test.test?.requirement?.name,
           metricsSource,
           ownMetricNames: ownMetricNamesOf(test),
@@ -390,11 +429,7 @@ export default function TestDetailEvaluationTab({
 
   // The sent turns shown in the conversation view, so "All turns" means those.
   const turnCount = useMemo(
-    () =>
-      sentTurnCount(
-        test.test_output?.conversation_summary ?? [],
-        specOfResult(test)
-      ) || undefined,
+    () => sentTurnCount(test.test_output) || undefined,
     [test]
   );
 
@@ -414,51 +449,12 @@ export default function TestDetailEvaluationTab({
   }, [test.annotation_summary]);
 
   const status = getEffectiveTestResultStatus(test);
-  const endpointFailure = getEndpointFailure(test.test_output);
-  const stopReason = getConversationStopReason(test.test_output);
+  const runError = test.test_output?.error;
+  const endpointFailure = endpointFailureOf(test.test_output);
 
-  // Penelope stopped before the conversation finished, so the backend left it unscored.
-  // Its last in-run judgement still sits in goal_evaluation; showing those checks would
-  // put a partial verdict under an Error status.
-  if (stopReason && status === 'Error') {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
-          <AlertTitle>
-            Not scored: the conversation was stopped before it finished
-          </AlertTitle>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            Only part of the planned conversation took place, so no verdict was
-            recorded. See the Conversation tab for the turns that did run.
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {stopReason}
-          </Typography>
-        </Alert>
-      </Box>
-    );
-  }
-
-  // Nothing was evaluated because the endpoint never answered. A "0 of 0 checks passed"
-  // line would read as a real score rather than as an absence of one.
-  if (endpointFailure && status === 'Error' && groups.length === 0) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="warning" icon={<ErrorOutlineIcon />}>
-          <AlertTitle>
-            {endpointFailure.statusCode !== undefined
-              ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
-              : 'Not scored: target endpoint did not return a response'}
-          </AlertTitle>
-          <Typography variant="body2">
-            No metrics were evaluated, because there was no response to evaluate
-            them against. See the Conversation tab for what the endpoint
-            returned.
-          </Typography>
-        </Alert>
-      </Box>
-    );
-  }
+  const notScored =
+    status === 'Error' && notScoredText(runError, endpointFailure, groups);
+  if (notScored) return <NotScored {...notScored} />;
 
   return (
     <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>

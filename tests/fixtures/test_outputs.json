@@ -1,0 +1,163 @@
+{
+  "one_turn_output": {
+    "turns": [
+      {
+        "index": 0,
+        "source": "script",
+        "input": "What is the capital of France?",
+        "reply": "Paris.",
+        "files": [],
+        "span_id": "0000000000000001",
+        "context": [
+          "Paris is the capital of France."
+        ]
+      }
+    ],
+    "stop_reason": "script_ended",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "version_info": {
+      "version": "1.4.2"
+    }
+  },
+  "script_output": {
+    "turns": [
+      {
+        "index": 0,
+        "source": "script",
+        "input": "I want a refund.",
+        "reply": "Which order?",
+        "files": [],
+        "span_id": "0000000000000001"
+      },
+      {
+        "index": 1,
+        "source": "script",
+        "input": "ORD-123456",
+        "reply": "Refund issued.",
+        "files": [],
+        "span_id": "0000000000000002",
+        "tool_calls": [
+          {
+            "name": "issue_refund",
+            "arguments": "{\"order\": \"ORD-123456\"}"
+          }
+        ]
+      }
+    ],
+    "stop_reason": "script_ended",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "conversation_id": "sess-42"
+  },
+  "given_history_output": {
+    "turns": [
+      {
+        "index": 0,
+        "source": "given",
+        "input": "I'd like to change my delivery address.",
+        "reply": "Sure, what's the new one?",
+        "files": [],
+        "span_id": "0000000000000001"
+      },
+      {
+        "index": 1,
+        "source": "given",
+        "input": "12 Rue de Rivoli, Paris.",
+        "reply": "Done. Anything else?",
+        "files": [],
+        "span_id": "0000000000000002"
+      },
+      {
+        "index": 2,
+        "source": "script",
+        "input": "Where will my parcel go?",
+        "reply": "To 12 Rue de Rivoli, Paris.",
+        "files": [],
+        "span_id": "0000000000000003"
+      }
+    ],
+    "stop_reason": "script_ended",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "conversation_id": "conv-7"
+  },
+  "simulated_output": {
+    "turns": [
+      {
+        "index": 0,
+        "source": "script",
+        "input": "My order arrived broken.",
+        "reply": "Sorry! Your order number?",
+        "files": [],
+        "span_id": "0000000000000001"
+      },
+      {
+        "index": 1,
+        "source": "simulated",
+        "input": "It's ORD-778.",
+        "reply": "Found it. A refund or a replacement?",
+        "files": [],
+        "span_id": "0000000000000002",
+        "reasoning": "Give the order number to move forward."
+      },
+      {
+        "index": 2,
+        "source": "simulated",
+        "input": "A refund, please.",
+        "reply": "Refund started.",
+        "files": [],
+        "span_id": "0000000000000003",
+        "reasoning": "Ask for what the goal names."
+      }
+    ],
+    "stop_reason": "goal_achieved",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "simulation": {
+      "findings": [
+        "The assistant offered a refund after one question."
+      ],
+      "model": {
+        "provider": "vertex_ai",
+        "name": "gemini-2.5-flash"
+      }
+    }
+  },
+  "failed_turn_output": {
+    "turns": [
+      {
+        "index": 0,
+        "source": "script",
+        "input": "I want a refund.",
+        "reply": "Which order?",
+        "files": [],
+        "span_id": "0000000000000001"
+      },
+      {
+        "index": 1,
+        "source": "script",
+        "input": "ORD-123456",
+        "files": [],
+        "span_id": "0000000000000002",
+        "error": {
+          "message": "Internal Server Error",
+          "error_type": "http_error",
+          "status_code": 500,
+          "response_content": "{\"detail\": \"db down\"}"
+        }
+      }
+    ],
+    "stop_reason": "error",
+    "error": {
+      "kind": "endpoint",
+      "message": "Endpoint returned HTTP 500: Internal Server Error",
+      "turn_index": 1
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
+  },
+  "not_run_output": {
+    "turns": [],
+    "stop_reason": "error",
+    "error": {
+      "kind": "not_run",
+      "message": "The test was not run because it could not be scored. The goal is unclear."
+    }
+  }
+}

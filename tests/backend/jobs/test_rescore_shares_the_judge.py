@@ -8,8 +8,10 @@ import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution import rescore
-from rhesis.sdk.spec import Expect, TestSpec, Turn
+from rhesis.sdk.spec import ErrorKind, Expect, RunError, TestSpec, Turn
 from tests.backend.fixtures.engine import judge_output
+from tests.backend.fixtures.outputs import failed as failed_output
+from tests.backend.fixtures.outputs import reply
 
 _JUDGE_TRACE = "rhesis.backend.jobs.execution.evaluation.a_evaluate_trace"
 
@@ -57,8 +59,8 @@ def _rescored(test, output):
 def test_a_one_turn_result_is_judged_alike_live_and_rescored(output):
     test = _one_turn_test()
 
-    live_metrics, live = asyncio.run(_live(test, dict(output)))
-    rescored_metrics, again = _rescored(test, dict(output))
+    live_metrics, live = asyncio.run(_live(test, reply(output, asked="What is 2+2?")))
+    rescored_metrics, again = _rescored(test, reply(output, asked="What is 2+2?"))
 
     assert live_metrics == rescored_metrics
     live_trace, again_trace = live.args[2], again.args[2]
@@ -67,3 +69,20 @@ def test_a_one_turn_result_is_judged_alike_live_and_rescored(output):
     assert again_trace.context == live_trace.context
     assert live.args[3] == again.args[3]  # the same expectations
     assert again.kwargs["rescore"] is True and live.kwargs["rescore"] is False
+
+
+def test_a_result_whose_judging_failed_is_judged_again():
+    stored = reply("4", asked="What is 2+2?")
+    failed = stored.model_copy(
+        update={"error": RunError(kind=ErrorKind.JUDGING, message="Judging it again failed")}
+    )
+
+    metrics, call = _rescored(_one_turn_test(), rescore._judged_again(failed))
+
+    assert metrics == {"m": {"is_successful": True}}
+    assert call is not None
+
+
+def test_any_other_error_stays():
+    refused = failed_output("No execution model")
+    assert rescore._judged_again(refused) == refused

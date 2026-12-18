@@ -36,6 +36,9 @@ run_release_container() {
             -e BROKER_URL="redis://:rhesis-redis-pass@host.docker.internal:$DEV_REDIS_PORT/0" \
             -e CELERY_RESULT_BACKEND="redis://:rhesis-redis-pass@host.docker.internal:$DEV_REDIS_PORT/1" \
             -e FRONTEND_URL -e RHESIS_CONNECTOR_DISABLED=true \
+            -e DEFAULT_GENERATION_MODEL -e DEFAULT_EVALUATION_MODEL -e DEFAULT_EMBEDDING_MODEL \
+            -e DEFAULT_EXECUTION_MODEL -e GOOGLE_APPLICATION_CREDENTIALS -e VERTEX_AI_LOCATION \
+            -e VERTEX_AI_EMBEDDING_LOCATION -e GEMINI_API_KEY -e GOOGLE_API_KEY -e OPENAI_API_KEY \
             "$@" "ghcr.io/rhesis-ai/$role:$version" >/dev/null
     ) || die "Could not start the $version $role image"
 }

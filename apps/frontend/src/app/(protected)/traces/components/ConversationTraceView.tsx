@@ -15,12 +15,7 @@ import {
   TraceDetailResponse,
   SpanNode,
 } from '@/utils/api-client/interfaces/telemetry';
-import {
-  TestResultDetail,
-  ConversationTurn,
-  GoalEvaluation,
-  OverrideMarker,
-} from '@/utils/api-client/interfaces/test-results';
+import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import {
   conversationToMessages,
   reconstructConversationFromSpans,
@@ -28,6 +23,10 @@ import {
   turnChecksFromSpans,
   turnToMessages,
 } from '@/utils/conversation-from-spans';
+import {
+  mergeSpanFilesIntoConversation,
+  turnsOfResult,
+} from '@/utils/test-output';
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { useNotifications } from '@/components/common/NotificationContext';
@@ -56,45 +55,6 @@ interface ConversationTraceViewProps {
   selectedTurn?: number | null;
   /** Where the view's actions go, e.g. the parent's toolbar; inline above the turns when absent. */
   actionsContainer?: HTMLElement | null;
-}
-
-interface TurnOverrideEntry {
-  success: boolean;
-  override: OverrideMarker;
-}
-
-/**
- * Read per-turn overrides from trace_metrics.turn_overrides.
- * Returns a map of turn number -> { success, override }.
- */
-function getPerTurnOverrides(
-  rootSpans: SpanNode[]
-): Record<number, TurnOverrideEntry> {
-  const traceMetrics = rootSpans.find(s => s.trace_metrics)?.trace_metrics as
-    | Record<string, unknown>
-    | undefined;
-  if (!traceMetrics) return {};
-
-  const turnOverrides = traceMetrics.turn_overrides as
-    | Record<string, { success?: boolean; override?: OverrideMarker }>
-    | undefined;
-  if (!turnOverrides) return {};
-
-  const result: Record<number, TurnOverrideEntry> = {};
-  for (const [key, data] of Object.entries(turnOverrides)) {
-    const turnNum = parseInt(key, 10);
-    if (
-      !isNaN(turnNum) &&
-      data?.override &&
-      typeof data.success === 'boolean'
-    ) {
-      result[turnNum] = {
-        success: data.success,
-        override: data.override,
-      };
-    }
-  }
-  return result;
 }
 
 function deletedTestResultFallback(testResultId: string): DeletedEntityData {
@@ -190,12 +150,16 @@ export default function ConversationTraceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trace.trace_id, trace.test_result?.id, rootSpanIds]);
 
+  // A result's turn reviews, then the trace's own, which win on the same turn.
   const turnAnnotationMap = useMemo(
     () =>
-      annotationsByTurn(
-        rootSpans?.find(s => s.annotation_summary)?.annotation_summary
-      ),
-    [rootSpans]
+      new Map([
+        ...annotationsByTurn(testResult?.annotation_summary),
+        ...annotationsByTurn(
+          rootSpans?.find(s => s.annotation_summary)?.annotation_summary
+        ),
+      ]),
+    [testResult?.annotation_summary, rootSpans]
   );
 
   // A production conversation's turns are coloured by each turn root's own metrics.
@@ -232,42 +196,17 @@ export default function ConversationTraceView({
     </Box>
   ) : null;
 
-  // Path A: test-result-based conversation (with goal evaluation)
-  const conversationSummary: ConversationTurn[] =
-    testResult?.test_output?.conversation_summary || [];
-  const goalEvaluation: GoalEvaluation | undefined =
-    testResult?.test_output?.goal_evaluation;
-
-  // Path B: span-based reconstruction (no test result)
-  const spanConversation =
-    conversationSummary.length === 0 && rootSpans
-      ? reconstructConversationFromSpans(rootSpans)
-      : [];
-
-  const baseTurns =
-    conversationSummary.length > 0 ? conversationSummary : spanConversation;
-
-  const perTurnOverrides = rootSpans ? getPerTurnOverrides(rootSpans) : {};
-
-  const overriddenTurns = baseTurns.map(turn => {
-    const turnOverride = perTurnOverrides[turn.turn];
-    if (turnOverride) {
-      return {
-        ...turn,
-        success: turnOverride.success,
-        override: turnOverride.override,
-      };
-    }
-    return turn;
-  });
-
+  // A test result's stored turns when it has them, else the trace's own.
+  const conversationSummary = testResult
+    ? turnsOfResult(testResult, spanFiles)
+    : [];
   const turns =
-    spanFiles.length > 0
-      ? overriddenTurns.map((turn, i) => ({
-          ...turn,
-          penelope_files: spanFiles[i] ?? [],
-        }))
-      : overriddenTurns;
+    conversationSummary.length > 0
+      ? conversationSummary
+      : mergeSpanFilesIntoConversation(
+          reconstructConversationFromSpans(rootSpans ?? []),
+          spanFiles
+        );
 
   const handleResponseClick = (turnNumber: number) => {
     if (onTurnClick) {
@@ -336,9 +275,6 @@ export default function ConversationTraceView({
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <ConversationHistory
           conversationSummary={turns}
-          goalEvaluation={
-            conversationSummary.length > 0 ? goalEvaluation : undefined
-          }
           metrics={
             conversationSummary.length > 0
               ? testResult?.test_metrics?.metrics

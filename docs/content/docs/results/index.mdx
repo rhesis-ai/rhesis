@@ -78,9 +78,12 @@ never left not judged, since its one turn can't be misplaced.
 
 ## Errors
 
-A result reads **Error** when the test could not be judged, for example when the endpoint never
-answered (the drawer says which HTTP status came back) or when a simulated test has no goal: such a
-test ends with "a simulation needs a goal". Add a goal, or turn the simulation off.
+A result reads **Error** when the test could not be judged, and the drawer says why. The endpoint may
+have failed on a turn: the turns before it still show, the failed turn shows the call's error, and
+the drawer says which HTTP status came back. A simulated test with no goal ends with "a simulation
+needs a goal"; add a goal, or turn the simulation off. When the simulation stops before it finishes,
+the drawer shows the reason it gave. A failed turn of a simulation after the first is part of the
+conversation, and is judged with it.
 
 ## Reviewers' verdicts
 

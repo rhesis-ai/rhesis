@@ -72,12 +72,26 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | `test_id` | `str` | Executed test |
 | `status_id` | `str` | Result status |
 | `status` | `Status` | Status object with name/description |
-| `test_output` | `dict` | Endpoint response data |
+| `test_output` | `TestOutput` | The turns that ran and why the conversation stopped (below) |
+| `test_spec` | `TestSpec` | The test as it ran; later edits to the test don't change it |
+| `execution` | `str` | `ok`, `error`, `not_run`, `running` or `cancelled` |
+| `verdict` | `str` | `pass`, `fail` or `inconclusive`, set only when `execution` is `ok` |
+| `repeat_index` | `int` | Which repeat of the test within its run, from 0 |
 | `test_metrics` | `dict` | Evaluation metric scores |
 | `trace_id` | `str` | The trace of the result's first root span, for links to it |
 | `metric_results` | `StoredMetricResults` | One row per metric, and one per span or turn a per-span or per-turn metric judged. Filled by `TestResults.pull()`; a listing leaves it empty. See [Metric results](/sdk/entities/traces#metric-results) |
 | `last_annotation` | `dict` | The newest human verdict on the result, if any |
 | `annotation_summary` | `dict` | One entry per annotated target. Full rows come from [`get_annotations()`](/sdk/entities/annotations) |
+
+### The output
+
+`test_output` holds every turn that ran, each with its `index` (its place in the conversation, as
+stamped on its trace), its `source` (`script`, `given` or `simulated`), the `input`, the `reply`,
+the files sent with it, and the `context`, `metadata` and `tool_calls` the endpoint returned. A
+turn whose call failed has an `error` instead of a reply. The output also holds `stop_reason`
+(`script_ended`, `goal_achieved`, `goal_failed`, `max_turns`, `timeout` or `error`), `error` when
+the result is an Error and was not judged, `trace_id`, and for a simulated test Penelope's
+`simulation.findings`. Verdicts are in `metric_results`, not in the output.
 
 ### Fetching Test Results
 
@@ -104,10 +118,13 @@ failed_results = TestResults.all(filter="status_id eq 'failed'")`}
 
 result = TestResults.pull(id="result-123")
 
-# Access output
+# Each turn that ran, in order. A given turn was written history, never sent.
 if result.test_output:
-    print(f"Response: {result.test_output.get('output')}")
-    print(f"Session: {result.test_output.get('session_id')}")
+    for turn in result.test_output.turns:
+        print(f"Turn {turn.index + 1} ({turn.source}): {turn.input} -> {turn.reply}")
+    print(f"Stopped: {result.test_output.stop_reason}")
+    if result.test_output.error:
+        print(f"Error: {result.test_output.error.message}")
 
 # Access metrics
 if result.test_metrics:

@@ -19,6 +19,7 @@ from rhesis.backend.app.services.metric_results import (
 )
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
 from tests.backend.crud.test_metric_result_crud import make_test_result
+from tests.backend.fixtures.outputs import reply
 
 ORG, PROJECT = uuid4(), uuid4()
 NOW = datetime.now(timezone.utc)
@@ -237,7 +238,7 @@ class TestTestRunRows:
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
             metrics_results={"Refunds": PER_SPAN},
-            processed_result={"output": "hi", "status_code": 200},
+            output=reply("hi"),
         )
 
         rows = _stored_rows(test_db, test_result_id=result_id)
@@ -270,7 +271,7 @@ class TestTestRunRows:
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
             metrics_results={"Refunds": PER_SPAN},
-            processed_result={"error": "boom", "status_code": 500},
+            output=reply({"error": "boom", "status_code": 500}),
         )
 
         assert _stored_rows(test_db, test_result_id=result_id) == []
@@ -381,7 +382,7 @@ class TestMetricsSharingAName:
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
             metrics_results={name: {"is_successful": True, "metric_id": str(ran.id)}},
-            processed_result={"output": "hi", "status_code": 200},
+            output=reply("hi"),
         )
 
         [row] = _stored_rows(test_db, test_result_id=result_id)

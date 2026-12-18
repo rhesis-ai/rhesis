@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `rhesis.sdk.spec.TestOutput`, what a test result stores about its run: its `turns` (`OutputTurn`, each with `source`, `input`, `reply`, `files`, `context`, `metadata`, `tool_calls`, `fields`, `reasoning` and `error`), `stop_reason` (`StopReason`), `error` (`RunError`, with an `ErrorKind`), `trace_id`, `conversation_id`, `simulation` (`SimulationSummary`) and `version_info`. `EndpointFailure` and `SentFile` come with it. See [test runs](https://docs.rhesis.ai/sdk/entities/test-runs).
 - The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
 - With `RHESIS_ENVIRONMENT` unset, an agent started inside a checkout that `rhesis init` or `rhesis connect` set up registers in `local-<checkout id>`, read from `.rhesis/settings.local.json`, so a process that skipped the env file still answers this checkout's runs. The variable still wins, and a copy of the repo without that (never committed) file stays on `development`.
 - `rhesis serve <module:function>` starts the agent for Rhesis: it runs `rhesis connect` first when the env file has no key, starts a supervisor in the background that runs the agent with the project's own Python (`uv run` when there is a `pyproject.toml`) and the env file loaded, restarts it when a source file changes, and returns once the function is registered. Output goes to `.rhesis/serve.log`; `rhesis serve --stop` ends it.
@@ -60,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Trace.conversation()` reads a test result's turns from `test_result.test_output.turns`: each turn's number is its `index + 1`, its user message its `input` and its reply its `reply`.
+- `TestResult` has `execution`, `verdict`, `repeat_index`, `test_spec` (a `TestSpec`) and `test_output` (a `TestOutput`), typed instead of plain dicts.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
@@ -123,6 +126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `MetricResultKey` from `rhesis.sdk.spec`. Nothing read it.
 - `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
 - `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
 

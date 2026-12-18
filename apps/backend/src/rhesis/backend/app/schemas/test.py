@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS, Base, BulkIds, ServerIdentity
@@ -11,9 +11,9 @@ from rhesis.backend.app.schemas.topic import TopicPath
 from rhesis.backend.app.schemas.user import UserReference
 
 try:
-    from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, Turn
+    from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, TestOutput, Turn
 except ImportError:  # the migrate image and Polyphemus load schemas without the SDK
-    Expect = Simulation = TestMetric = Turn = Dict[str, Any]
+    Expect = Simulation = TestMetric = TestOutput = Turn = Dict[str, Any]
     Facet = str
 
 
@@ -156,11 +156,16 @@ class TestExecuteResponse(BaseModel):
 
     test_id: str
     execution_time: float  # Milliseconds
-    test_output: Optional[Union[str, Dict[str, Any]]] = None  # Always returned
+    test_output: Optional[TestOutput] = None
     test_metrics: Optional[Dict[str, Any]] = None  # Only if evaluate_metrics=True
     status: str  # "Pass", "Fail", "Error", or "Pending"
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("test_output")
+    def _stored_shape(self, output: Any) -> Any:
+        # The same JSON a stored result's test_output holds.
+        return output.dumped() if hasattr(output, "dumped") else output
 
 
 # Conversation-to-test schemas

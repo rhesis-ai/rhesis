@@ -42,7 +42,8 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import { firstRootOf, sentTurnCount } from '@/utils/conversation-from-spans';
+import { firstRootOf } from '@/utils/conversation-from-spans';
+import { sentTurnCount } from '@/utils/test-output';
 import { FACET_LABELS } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
@@ -187,7 +188,7 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
 function testMeta(test: TestResultDetail): string {
   const spec = specOfResult(test);
   const parts = [FACET_LABELS[resultFacet(test)]];
-  const used = test.test_output?.turns_used;
+  const used = sentTurnCount(test.test_output);
   const max = spec.simulation?.max_turns;
   if (used) {
     parts.push(
@@ -244,7 +245,6 @@ export default function EvaluationTab({
       testResult
         ? buildResultChecks({
             metrics: testResult.test_metrics?.metrics,
-            goalEvaluation: testResult.test_output?.goal_evaluation,
             requirementName: testResult.test?.requirement?.name,
             ownMetricNames: ownMetricNamesOf(testResult),
           })
@@ -256,10 +256,7 @@ export default function EvaluationTab({
   const turnCount = useMemo(
     () =>
       testResult
-        ? sentTurnCount(
-            testResult.test_output?.conversation_summary ?? [],
-            specOfResult(testResult)
-          ) || undefined
+        ? sentTurnCount(testResult.test_output) || undefined
         : undefined,
     [testResult]
   );

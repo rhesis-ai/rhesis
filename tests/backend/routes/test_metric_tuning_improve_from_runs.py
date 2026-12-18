@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.services.metric_tuning.improve import RUN_REJECTION_LIMIT
 from tests.backend.fixtures.metric_results import store_test_metrics
+from tests.backend.fixtures.outputs import reply
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses
 from tests.backend.routes.test_metric_tuning_improve import (  # noqa: F401
     _make_metric,
@@ -73,7 +74,7 @@ def _result_scored_by(
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,
-        test_output={"response": output},
+        test_output=reply(output, asked=RUN_INPUT).dumped(),
     )
     test_db.add(result)
     entry = {

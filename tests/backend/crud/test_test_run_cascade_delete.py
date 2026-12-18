@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import delete_test_run
 from rhesis.backend.app.database import without_soft_delete_filter
+from tests.backend.fixtures.outputs import reply
 
 
 @pytest.fixture
@@ -31,7 +32,7 @@ def db_test_run_with_results(test_db: Session, db_test_run, db_user, test_organi
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
-            test_output={"result": f"output_{i}"},
+            test_output=reply(f"output_{i}").dumped(),
         )
         test_db.add(test_result)
         test_db.flush()
@@ -52,7 +53,7 @@ def db_test_run_large_batch(test_db: Session, db_test_run, db_user, test_organiz
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
-            test_output={"result": f"output_{i}"},
+            test_output=reply(f"output_{i}").dumped(),
         )
         test_db.add(test_result)
 

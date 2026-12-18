@@ -116,9 +116,8 @@ def read_test_results(
     strip_conversation: bool = Query(
         False,
         description=(
-            "Drop test_output.conversation_summary from each result -- the full multi-turn "
-            "transcript, useful for a caller rendering a conversation view but unneeded on a "
-            "results grid."
+            "Keep only each turn's texts and failure in test_output.turns, dropping the "
+            "context, metadata, tool calls and reasoning a results grid doesn't read."
         ),
     ),
     include_metric_results: bool = Query(

@@ -22,6 +22,7 @@ from rhesis.backend.jobs.execution.rescore import execute_rescore
 from rhesis.backend.jobs.telemetry.evaluate import CONVERSATION_INPUT_KEY, CONVERSATION_OUTPUT_KEY
 from rhesis.sdk.spec import Expect, TestSpec, Turn
 from tests.backend.fixtures.database import AdminSessionLocal
+from tests.backend.fixtures.outputs import reply
 
 pytestmark = pytest.mark.integration
 
@@ -142,7 +143,7 @@ def test_run_world(real_commit_test_db):
             user_id=ids.user,
             test_run_id=source.id,
             test_id=test.id,
-            test_output={"output": "4", "trace_id": trace_id},
+            test_output=reply("4", asked="What is 2+2?", trace_id=trace_id).dumped(),
             test_spec=AS_RUN.model_dump(mode="json", exclude_none=True),
         )
         admin.add(result)
@@ -429,7 +430,7 @@ class TestRescoreOfATestRun:
                 test_run_id=ids.source,
                 test_id=ids.test,
                 repeat_index=1,
-                test_output={"output": "4", "trace_id": uuid.uuid4().hex},
+                test_output=reply("4", asked="What is 2+2?", trace_id=uuid.uuid4().hex).dumped(),
                 test_spec=AS_RUN.model_dump(mode="json", exclude_none=True),
             )
         )

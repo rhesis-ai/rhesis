@@ -12,10 +12,11 @@ from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
 from rhesis.sdk.entities.endpoint import Endpoint
+from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
-from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, TestSpec, Turn
+from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, TestOutput, TestSpec, Turn
 
 ENDPOINT = Endpoints.TESTS
 
@@ -365,4 +366,5 @@ class Tests(BaseCollection):
 
 
 # Trace has a ``test`` field but can't import Test: the spec Test is built on imports Trace.
+TestResult.model_rebuild(_types_namespace={"TestOutput": TestOutput, "TestSpec": TestSpec})
 Trace.model_rebuild(_types_namespace={"Test": Test})

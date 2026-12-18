@@ -169,6 +169,16 @@ export async function runPageStatus(sc: Scenario, runId: string) {
   return body.match(/\b(Completed|Cancelled|Canceled|Failed|Partial|In Progress|Queued|Running)\b/)?.[1] ?? null;
 }
 
+/** The turns a result sent to the endpoint: every stored turn but given history. */
+export function sentTurns(out: any): any[] {
+  return (Array.isArray(out?.turns) ? out.turns : []).filter((t: any) => t.source !== 'given');
+}
+
+/** What the endpoint last said: the last sent turn's reply. */
+export function lastReply(out: any): string {
+  return sentTurns(out).filter((t: any) => t.reply).at(-1)?.reply ?? '';
+}
+
 /** Shape of a simulated (Penelope) run, keyed by each test's goal: the real model's text never
  *  enters the facts, only whether each conversation ran within its limits and got a verdict. */
 export async function simulatedRunShape(sc: Scenario, runId: string) {
@@ -178,14 +188,14 @@ export async function simulatedRunShape(sc: Scenario, runId: string) {
   for (const r of results) {
     const spec = r.test_spec ?? (await sc.api('GET', `/tests/${r.test_id}`)).body;
     const out = r.test_output ?? {};
-    const turns = Array.isArray(out.history) ? out.history.length : Array.isArray(out.conversation) ? out.conversation.length : null;
+    const turns = Array.isArray(out.turns) ? sentTurns(out).length : null;
     const max = spec?.simulation?.max_turns ?? null;
     tests[testKey(spec)] = {
       execution: String(r.execution ?? 'none'),
       has_verdict: r.verdict != null,
       turns_within_limit: turns !== null && (max === null || (turns >= 1 && turns <= max)),
       goal_scored: !!r.test_metrics?.metrics?.['Goal Achievement'],
-      error: out.error ? clean(out.error).slice(0, 160) : null,
+      error: out.error ? clean(out.error.message ?? '').slice(0, 160) : null,
     };
   }
   return { status: run?.status?.name ?? null, results: results.length, tests };

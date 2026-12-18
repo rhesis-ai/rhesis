@@ -56,8 +56,7 @@ import {
 } from './mappingUtils';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { validateVersionInfoDraft } from '@/utils/version-info';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
-import type { TestOutput } from '@/utils/api-client/interfaces/test-results';
+import { endpointFailureOfResponse } from '@/utils/endpoint-failure';
 import {
   ENDPOINT_AUTH_TYPES,
   type EndpointAuthType,
@@ -436,7 +435,7 @@ const EndpointForm = forwardRef<EndpointFormHandle, EndpointFormProps>(
 
         const r = result as Record<string, unknown>;
         // A failed call to the target comes back as a 200 with the failure in the body.
-        const failure = getEndpointFailure(r as unknown as TestOutput);
+        const failure = endpointFailureOfResponse(r);
         const success = !failure && r.success !== false && !r.error;
         return {
           success,

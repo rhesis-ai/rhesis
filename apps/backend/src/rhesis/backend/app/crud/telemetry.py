@@ -612,6 +612,7 @@ def create_trace_spans(
     organization_id: str,
     existing: Optional[List[models.Trace]] = None,
     before_commit: Optional[Callable[[List[models.Trace]], None]] = None,
+    commit: bool = True,
 ) -> List[models.Trace]:
     """
     Create multiple trace spans in the database.
@@ -624,6 +625,8 @@ def create_trace_spans(
             already; used for the duplicate check instead of another query.
         before_commit: Called with the new rows after they are added and before the
             commit, so the caller can fill derived columns into the same INSERT.
+        commit: False leaves the rows, and any failure, to the caller's transaction, so
+            a test run's spans and its result are stored together or not at all.
 
     Returns:
         The created rows, attached to the session and still readable after the commit.
@@ -720,11 +723,13 @@ def create_trace_spans(
             refresh_trace_usage_isolated(
                 db, organization_id, {row.trace_id for row in trace_models}
             )
-        db.expire_on_commit = False
-        db.commit()
+        if commit:
+            db.expire_on_commit = False
+            db.commit()
         return trace_models
     except Exception as e:
-        db.rollback()
+        if commit:
+            db.rollback()
         logger.error(f"Failed to create trace spans: {e}")
         raise
     finally:
@@ -1889,7 +1894,9 @@ def link_spans_to_test_result(
     repeat_index: int = 0,
 ) -> List[Tuple[str, bool]]:
     """``update_traces_with_test_result_id``, returning each linked span's trace id and
-    whether it is a root, so a new result learns its trace without reading it back."""
+    whether it is a root, so a new result learns its trace without reading it back. An SDK
+    endpoint with no conversation id puts each turn on its own trace, so a result links
+    every trace of its run, test and repeat."""
     rows = db.execute(
         update(models.Trace)
         .where(

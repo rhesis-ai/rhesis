@@ -2,7 +2,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Execution Trace
 
-Penelope captures a structured, machine-readable execution trace for every conversation it runs, for analysis, debugging, and integration with metrics systems.
+Penelope captures a structured, machine-readable execution trace for every conversation it runs, for analysis, debugging, and integration with metrics systems. This page describes Penelope's own `TestResult`, when you run her from Python. A test run on the platform stores the turns instead, in the result's `test_output` (see [test runs](/sdk/entities/test-runs)), with her findings and model under `simulation` and her reasoning on each turn she wrote.
 
 ## Overview
 

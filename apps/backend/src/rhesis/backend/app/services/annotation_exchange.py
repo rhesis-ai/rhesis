@@ -24,7 +24,8 @@ from rhesis.backend.app.services.annotation_override.common import (
     parse_turn_number,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
-from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
+from rhesis.backend.app.services.test_output import stored_output
+from rhesis.backend.app.services.test_spec import first_exchange, result_exchange
 
 CONVERSATION_INPUT = "rhesis.conversation.input"
 CONVERSATION_OUTPUT = "rhesis.conversation.output"
@@ -41,14 +42,9 @@ def _text(value: Any) -> Optional[str]:
 
 
 def output_text(test_output: Any) -> Optional[str]:
-    """What the system under test answered, out of a stored output blob."""
-    if isinstance(test_output, dict):
-        for key in ("response", "output"):
-            text = _text(test_output.get(key))
-            if text:
-                return text
-        return None
-    return _text(test_output)
+    """What the system under test last answered, out of a stored output."""
+    output = stored_output(test_output)
+    return _text(output.last_reply) if output is not None else None
 
 
 def _ids_of(annotations: Sequence[models.Annotation], entity_type: EntityType) -> list:
@@ -75,16 +71,15 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
 
 
 def conversation_turn(test_output: Any, turn: Optional[int]) -> Optional[Exchange]:
-    """One turn of a conversation's result as (user message, reply); turn 1 when unnamed."""
-    summary = test_output.get("conversation_summary") if isinstance(test_output, dict) else None
-    if not isinstance(summary, list) or not summary:
+    """One turn of a conversation's result as (user message, reply), by its 1-based number;
+    the first sent turn when unnamed. None for a lone reply, which isn't a conversation."""
+    output = stored_output(test_output)
+    if output is None or not output.is_conversation:
         return None
-    entries = [e for e in summary if isinstance(e, dict)]
-    chosen = next((e for e in entries if str(e.get("turn")) == str(turn)), None)
-    chosen = chosen or (entries[0] if entries else None)
-    if chosen is None:
-        return None
-    return _text(chosen.get("penelope_message")), _text(chosen.get("target_response"))
+    by_number = {t.index + 1: t for t in output.turns}
+    chosen = by_number.get(turn) if turn is not None else None
+    chosen = chosen or (output.sent_turns or output.turns)[0]
+    return _text(chosen.input), _text(chosen.reply)
 
 
 def _test_result_exchanges(
@@ -103,7 +98,7 @@ def _test_result_exchanges(
         if turn:
             exchanges[annotation.id] = turn
             continue
-        ask = first_exchange(turns_as_run(result))[0]
+        ask = result_exchange(result)[0]
         exchanges[annotation.id] = (_text(ask), output_text(result.test_output))
     return exchanges
 
@@ -115,7 +110,9 @@ def _function_result(value: Any) -> Optional[str]:
             value = json.loads(value)
         except ValueError:
             return _text(value)
-    return output_text(value)
+    if isinstance(value, dict):
+        return next((_text(value[k]) for k in ("response", "output") if _text(value.get(k))), None)
+    return _text(value)
 
 
 def _span_io(span: models.Trace) -> Exchange:

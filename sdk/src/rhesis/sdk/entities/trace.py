@@ -935,22 +935,21 @@ class Trace(BaseEntity):
         """The conversation this trace recorded, one entry per turn.
 
         Read the way the platform's Conversation tab reads it: from the linked
-        test result's conversation summary when the trace came from a test run,
+        test result's turns when the trace came from a test run,
         otherwise one turn per root span from its conversation input and output.
         Empty for a trace that recorded no conversation. Fetches the detail once
         if the trace came from a listing.
         """
         self._ensure_detail()
         output = self.test_result.test_output if self.test_result else None
-        summary = output.get("conversation_summary") if isinstance(output, dict) else None
-        if summary:
+        if output is not None and output.turns:
             return [
                 ConversationTurn(
-                    turn=entry.get("turn") or index,
-                    user_message=entry.get("penelope_message") or "",
-                    assistant_response=entry.get("target_response") or "",
+                    turn=turn.index + 1,
+                    user_message=turn.input,
+                    assistant_response=turn.reply or "",
                 )
-                for index, entry in enumerate(summary, start=1)
+                for turn in output.turns
             ]
         spoken = [
             span

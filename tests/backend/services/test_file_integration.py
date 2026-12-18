@@ -66,7 +66,8 @@ class TestFileExecutionIntegration:
 
         assert input_data["input"] == "describe this image"
         assert [f.filename for f in input_data["files"]] == ["input.png"]
-        assert output.output["output"] == "response with file processed"
+        assert output.output.last_reply == "response with file processed"
+        assert [f.filename for f in output.output.turns[0].files] == ["input.png"]
 
     def test_output_files_stored_on_test_result(self):
         """Output files from endpoint response are stored as File records.
@@ -114,24 +115,19 @@ class TestFileExecutionIntegration:
             assert file_create.storage_path == "attachments/org/TestResult/rid/fid/original.png"
             assert file_create.content_hash == "deadbeef"
 
-    def test_output_files_popped_from_processed_result(self):
-        """output_files key is removed from processed_result before JSONB storage."""
-        processed_result = {
-            "output": "text response",
-            "output_files": [
-                {
-                    "filename": "result.png",
-                    "data": base64.b64encode(b"data").decode("ascii"),
-                }
-            ],
-        }
+    def test_output_files_are_kept_out_of_the_stored_turn(self):
+        """Returned files become File rows; the turn keeps only the reply."""
+        from rhesis.backend.app.services.test_output import turn_of
+        from rhesis.sdk.spec import TurnSource
 
-        # Simulate what create_test_result_record does
-        output_files_data = processed_result.pop("output_files", None)
+        returned = {"filename": "result.png", "data": base64.b64encode(b"data").decode("ascii")}
+        turn, files = turn_of(
+            0, TurnSource.SCRIPT, "draw", {"output": "text response", "output_files": [returned]}
+        )
 
-        assert "output_files" not in processed_result
-        assert output_files_data is not None
-        assert len(output_files_data) == 1
+        assert files == [returned]
+        assert turn.reply == "text response"
+        assert "output_files" not in turn.model_dump(exclude_none=True)
 
     @pytest.mark.asyncio
     async def test_no_files_backward_compatible(self):

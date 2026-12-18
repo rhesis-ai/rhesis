@@ -976,11 +976,13 @@ tools:
       individual failures and understand why a test failed.
 
       Key fields in the response:
-      - test_output.output: the endpoint's actual response text
-      - test_output.conversation_summary: the transcript, on a multi-turn
-        result. A list of turns, each carrying its own turn number. This is
-        where the N in a "Turn N" annotation reference comes from, so read it
-        before annotating one turn of a conversation.
+      - test_output.turns: every turn that ran, in order. Each has index
+        (0-based), source (script, given or simulated), input, reply, and
+        error when that call failed. Turn N in a "Turn N" annotation
+        reference is index + 1; given turns can't be annotated.
+      - test_output.stop_reason and test_output.error: why the run ended,
+        and, when set, why the result is an Error (error.kind is not_run,
+        endpoint, simulation, run or judging).
       - test_metrics.metrics: dict of metric name → evaluation result.
         Each evaluation result contains:
         - is_successful (bool): whether this metric passed
@@ -2567,8 +2569,8 @@ tools:
           write is ignored.
 
           A turn target only makes sense on a multi-turn result or trace.
-          Take N from test_output.conversation_summary on get_test_result and
-          write it exactly as "Turn 2": the platform groups judgements by this
+          Take N from test_output.turns on get_test_result (a turn's index + 1)
+          and write it exactly as "Turn 2": the platform groups judgements by this
           reference, so "2" reads as a different target and would sit beside
           the turn's other annotations instead of superseding them.
       requirement_id:

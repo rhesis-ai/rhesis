@@ -17,9 +17,9 @@ from rhesis.backend.app.services.invokers.tracing import (
     generate_span_id,
     generate_trace_id,
 )
-from rhesis.backend.jobs.execution.constants import CONVERSATION_SUMMARY_KEY
 from rhesis.backend.jobs.execution.engine.persist import persist_result
 from rhesis.backend.jobs.execution.engine.play import Play
+from tests.backend.fixtures.outputs import conversation
 
 _METRICS = {
     name: {"is_successful": True, "score": 1.0, "reason": "ok"}
@@ -100,9 +100,7 @@ def _play(play_setup, turns):
     context = {"test_run_id": str(ctx.test_run.id), "test_id": str(test.id), "repeat_index": 0}
     trace_id = generate_trace_id()
     traces = [_turn(endpoint, ctx.organization_id, context, trace_id, n) for n in range(turns)]
-    output = {"output": "hi", "trace_id": trace_id}
-    if turns > 1:
-        output[CONVERSATION_SUMMARY_KEY] = [{"turn": n + 1} for n in range(turns)]
+    output = conversation([(f"ask {n}", "hi") for n in range(turns)], trace_id=trace_id)
     with (
         patch("rhesis.backend.jobs.execution.engine.persist.signal_conversation_done"),
         patch(
@@ -127,7 +125,7 @@ def _play(play_setup, turns):
 
 
 _STATEMENTS = [
-    # Every turn's spans, under the trace's ingest lock, enriched, then committed.
+    # Every turn's spans, under the trace's ingest lock, enriched, not committed alone.
     "SELECT pg_advisory_xact_lock",
     "SELECT trace.trace_id AS",
     "INSERT INTO trace_usage",
@@ -137,7 +135,7 @@ _STATEMENTS = [
     "SELECT anon_1.trace_id AS",
     "SELECT DISTINCT trace_blobs.trace_id,",
     "INSERT INTO trace_usage",
-    # The result, its spans linked, and its metric rows, in one commit.
+    # The result, its spans linked, and its metric rows, committed with the spans.
     "INSERT INTO test_result",
     "UPDATE trace SET",
     "INSERT INTO metric_result",
@@ -150,10 +148,37 @@ class TestPlayWriteCost:
         statements, commits = _play(play_setup, 1)
 
         assert statements == _STATEMENTS
-        assert commits == 3
+        assert commits == 2
 
     def test_three_turns_cost_the_same(self, play_setup):
         statements, commits = _play(play_setup, 3)
 
         assert statements == _STATEMENTS
-        assert commits == 3
+        assert commits == 2
+
+
+@pytest.mark.unit
+def test_a_result_that_fails_to_save_leaves_no_spans(play_setup):
+    """Spans and their result are stored together: a retried play's failed attempt must not
+    leave its spans behind for the attempt that finishes."""
+    db, ctx, test, endpoint = play_setup
+    context = {"test_run_id": str(ctx.test_run.id), "test_id": str(test.id), "repeat_index": 0}
+    trace_id = generate_trace_id()
+    traces = [_turn(endpoint, ctx.organization_id, context, trace_id, 0)]
+    output = conversation([("ask", "hi")], trace_id=trace_id)
+
+    with (
+        patch(
+            "rhesis.backend.jobs.execution.executors.results.create_test_result_record",
+            side_effect=RuntimeError("insert failed"),
+        ),
+        patch(
+            "rhesis.backend.app.services.telemetry.enrichment.service.EnrichmentService"
+            ".dispatch_for_spans",
+            return_value=(0, 0),
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        persist_result(ctx, Play(str(test.id)), test, output, {}, traces, db=db)
+
+    assert db.query(models.Trace).filter(models.Trace.trace_id == trace_id).count() == 0

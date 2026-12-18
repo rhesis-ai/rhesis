@@ -7,23 +7,28 @@ from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.app.services.test_output import turn_of
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.utils.garak_nul_escape import NUL_ESCAPED_KEY
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    NO_EXECUTION_MODEL_ERROR,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
-)
+from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 from rhesis.backend.jobs.execution.conversation import (
     GIVEN_TURNS_NEED_HISTORY,
-    SCRIPT_ENDED,
+    PENELOPE_STOPPED_EARLY,
     ContractResolution,
     resolve_contract,
     run_conversation,
 )
 from rhesis.penelope import HistoryTurn
-from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+from rhesis.sdk.spec import (
+    ErrorKind,
+    Expect,
+    OutputTurn,
+    Simulation,
+    StopReason,
+    TestSpec,
+    Turn,
+    TurnSource,
+)
 
 
 def _test(spec: TestSpec) -> SimpleNamespace:
@@ -32,7 +37,7 @@ def _test(spec: TestSpec) -> SimpleNamespace:
 
 
 class FakeTarget:
-    """Records what run_conversation sends and writes; replies with a numbered answer."""
+    """Records each turn as the real target does; replies with a numbered answer."""
 
     def __init__(self, takes_history: bool = True, responses: Optional[List[Dict]] = None):
         self.takes_history = takes_history
@@ -41,33 +46,64 @@ class FakeTarget:
         self.reported_version_info: Optional[Dict[str, Any]] = None
         self.sent: List[tuple] = []
         self.given: List[tuple] = []
+        self.turns: list = []
+        self.output_files: list = []
         self._responses = list(responses or [])
 
-    async def send_turn(self, message: str, files=None) -> Dict[str, Any]:
+    def _send(self, message: str, files, source: TurnSource) -> Dict[str, Any]:
         self.sent.append((message, list(files or []), self.conversation_id))
         self.conversation_id = self.conversation_id or "conv-1"
         self.trace_id = self.trace_id or "t" * 32
-        if self._responses:
-            return self._responses.pop(0)
-        return {"output": f"reply {len(self.sent)}"}
+        result = (
+            self._responses.pop(0) if self._responses else {"output": f"reply {len(self.sent)}"}
+        )
+        turn, returned = turn_of(len(self.turns), source, message, result, files or [])
+        self.turns.append(turn)
+        self.output_files.extend(returned)
+        return result
+
+    async def send_turn(self, message: str, files=None) -> Dict[str, Any]:
+        return self._send(message, files, TurnSource.SCRIPT)
+
+    def send_message(self, message: str) -> Dict[str, Any]:
+        """What Penelope's turns go through."""
+        return self._send(message, [], TurnSource.SIMULATED)
 
     def write_given(self, message: str, reply: str) -> None:
         self.given.append((message, reply))
         self.conversation_id = self.conversation_id or "conv-1"
+        index = len(self.turns)
+        self.turns.append(
+            OutputTurn(index=index, source=TurnSource.GIVEN, input=message, reply=reply)
+        )
 
 
 async def _usable() -> ContractResolution:
     return ContractResolution(None, True)
 
 
-def _penelope(summary: List[Dict[str, Any]], metrics=None) -> MagicMock:
-    result = MagicMock()
-    result.model_dump.return_value = {
-        CONVERSATION_SUMMARY_KEY: summary,
-        "metrics": metrics or {},
-    }
+def _penelope(says: List[str] = (), status: str = "success", findings: List[str] = ()) -> MagicMock:
+    """Penelope sending ``says`` through the target, then stopping with ``status``."""
+
+    async def execute(target, **_):
+        summary = [
+            SimpleNamespace(penelope_message=m, penelope_reasoning=r)
+            for m, r in [(t.input, "") for t in target.turns]
+        ]
+        for message in says:
+            target.send_message(message)
+            summary.append(
+                SimpleNamespace(penelope_message=message, penelope_reasoning=f"why {message}")
+            )
+        return SimpleNamespace(
+            status=status,
+            findings=list(findings),
+            conversation_summary=summary,
+            model_info={"name": "judge"},
+        )
+
     agent = MagicMock()
-    agent.a_execute_test = AsyncMock(return_value=result)
+    agent.a_execute_test = AsyncMock(side_effect=execute)
     return agent
 
 
@@ -83,8 +119,12 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], None, _usable)
 
-        assert conversation.output == {"output": "Paris", "context": ["doc"]}
-        assert conversation.scoreable is True
+        output = conversation.output
+        assert output.single_reply
+        assert output.stop_reason == StopReason.SCRIPT_ENDED
+        assert (output.turns[0].input, output.turns[0].reply) == ("Capital?", "Paris")
+        assert output.turns[0].context == ["doc"]
+        assert conversation.output.scoreable is True
         assert [m for m, _, _ in target.sent] == ["Capital?"]
 
     async def test_three_turns_go_in_order_on_one_conversation(self):
@@ -105,13 +145,12 @@ class TestScript:
         # Every turn after the first carries the conversation id the first one opened.
         assert [c for _, _, c in target.sent] == [None, "conv-1", "conv-1"]
         output = conversation.output
-        assert output["status"] == SCRIPT_ENDED
-        assert output["trace_id"] == "t" * 32
-        summary = output[CONVERSATION_SUMMARY_KEY]
-        assert [e["turn"] for e in summary] == [1, 2, 3]
-        assert [e[PENELOPE_MESSAGE_KEY] for e in summary] == ["one", "two", "three"]
-        assert [e[TARGET_RESPONSE_KEY] for e in summary] == ["reply 1", "reply 2", "reply 3"]
-        assert all(e["conversation_id"] == "conv-1" for e in summary)
+        assert output.stop_reason == StopReason.SCRIPT_ENDED
+        assert output.trace_id == "t" * 32
+        assert output.conversation_id == "conv-1"
+        assert [t.index for t in output.turns] == [0, 1, 2]
+        assert [t.input for t in output.turns] == ["one", "two", "three"]
+        assert [t.reply for t in output.turns] == ["reply 1", "reply 2", "reply 3"]
 
     async def test_file_goes_with_its_own_turn_only(self):
         file_id = uuid4()
@@ -124,8 +163,9 @@ class TestScript:
 
         assert target.sent[0][1] == []
         assert [f.id for f in target.sent[1][1]] == [str(file_id)]
-        assert conversation.output[CONVERSATION_SUMMARY_KEY][1]["sent_files"] == [
-            {"filename": "policy.pdf", "content_type": "application/pdf"}
+        sent = conversation.output.turns[1].files
+        assert [(str(f.id), f.filename, f.content_type) for f in sent] == [
+            (str(file_id), "policy.pdf", "application/pdf")
         ]
 
     async def test_garak_escaped_input_is_decoded_before_sending(self):
@@ -137,8 +177,8 @@ class TestScript:
 
         assert target.given == [("a\x00b", "ok")]
         assert [m for m, _, _ in target.sent] == ["c\x00d"]
-        summary = conversation.output[CONVERSATION_SUMMARY_KEY]
-        assert [e[PENELOPE_MESSAGE_KEY] for e in summary] == ["a\x00b", "c\x00d"]
+        # JSONB can't hold NUL, so the stored turn keeps its escape.
+        assert conversation.output.turns[1].input == "c\\0d"
 
     async def test_unflagged_input_is_sent_as_stored(self):
         target = FakeTarget()
@@ -171,13 +211,17 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], None, _usable)
 
-        assert conversation.scoreable is False
+        assert conversation.output.scoreable is False
         assert [m for m, _, _ in target.sent] == ["a", "b"]
-        # The failure, plus the turns before it and the trace they're on.
+        # The turns up to the failed one, on their trace.
         output = conversation.output
-        assert {k: output[k] for k in failure} == failure
-        assert [e[PENELOPE_MESSAGE_KEY] for e in output[CONVERSATION_SUMMARY_KEY]] == ["a"]
-        assert output["trace_id"] == "t" * 32
+        assert output.stop_reason == StopReason.ERROR
+        assert (output.error.kind, output.error.turn_index) == (ErrorKind.ENDPOINT, 1)
+        assert output.error.message == "Endpoint returned HTTP 503: Service Unavailable"
+        assert [t.input for t in output.turns] == ["a", "b"]
+        assert output.turns[1].reply is None
+        assert output.endpoint_failure().status_code == 503
+        assert output.trace_id == "t" * 32
 
     async def test_failure_on_the_first_turn_is_the_failure_alone(self):
         failure = {"error": True, "error_type": "sdk_timeout", "output": "timed out"}
@@ -186,8 +230,11 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], None, _usable)
 
-        assert conversation.scoreable is False
-        assert conversation.output == failure
+        assert conversation.output.scoreable is False
+        output = conversation.output
+        assert [t.input for t in output.turns] == ["a"]
+        assert output.endpoint_failure().error_type == "sdk_timeout"
+        assert output.endpoint_failure().message == "timed out"
 
     async def test_a_test_that_breaks_a_rule_is_not_run(self):
         target = FakeTarget()
@@ -209,8 +256,9 @@ class TestScript:
 
         conversation = await run_conversation(test, target, [], MagicMock(), _usable)
 
-        assert conversation.scoreable is False
-        assert "breaks a rule" in conversation.output["error"]
+        assert conversation.output.scoreable is False
+        assert conversation.output.error.kind == ErrorKind.NOT_RUN
+        assert "breaks a rule" in conversation.output.error.message
         assert target.sent == []
 
 
@@ -235,13 +283,11 @@ class TestGivenTurns:
             ("12 Rue de Rivoli.", "Done."),
         ]
         assert [m for m, _, _ in target.sent] == ["Where will it go?"]
-        summary = conversation.output[CONVERSATION_SUMMARY_KEY]
-        assert [e[TARGET_RESPONSE_KEY] for e in summary] == [
-            "Sure, what is it?",
-            "Done.",
-            "reply 1",
-        ]
-        assert conversation.scoreable is True
+        turns = conversation.output.turns
+        assert [t.reply for t in turns] == ["Sure, what is it?", "Done.", "reply 1"]
+        assert [t.source for t in turns] == [TurnSource.GIVEN, TurnSource.GIVEN, TurnSource.SCRIPT]
+        assert not conversation.output.single_reply
+        assert conversation.output.scoreable is True
 
     async def test_stateful_target_fails_without_sending(self):
         target = FakeTarget(takes_history=False)
@@ -250,8 +296,8 @@ class TestGivenTurns:
             _test(TestSpec(turns=GIVEN)), target, [], None, _usable
         )
 
-        assert conversation.scoreable is False
-        assert conversation.output["error"] == GIVEN_TURNS_NEED_HISTORY
+        assert conversation.output.scoreable is False
+        assert conversation.output.error.message == GIVEN_TURNS_NEED_HISTORY
         assert target.sent == []
         assert target.given == []
 
@@ -267,17 +313,7 @@ SIMULATED = TestSpec(
 class TestSimulation:
     async def test_written_opening_then_penelope_continues(self):
         target = FakeTarget(responses=[{"output": "Sorry to hear that."}])
-        agent = _penelope(
-            [
-                {
-                    "turn": 1,
-                    PENELOPE_MESSAGE_KEY: "My order arrived broken.",
-                    TARGET_RESPONSE_KEY: "",
-                },
-                {"turn": 2, PENELOPE_MESSAGE_KEY: "Refund?", TARGET_RESPONSE_KEY: "Yes."},
-            ],
-            metrics={"Goal Achievement": {"is_successful": True}},
-        )
+        agent = _penelope(["Refund?"], findings=["Offered a refund."])
         contract = {"required_criteria": ["refund"]}
 
         async def resolve():
@@ -297,13 +333,70 @@ class TestSimulation:
         ]
         assert kwargs["conversation_id"] == "conv-1"
 
-        summary = conversation.output[CONVERSATION_SUMMARY_KEY]
-        # The written exchange replaces her copy of it; her own turns follow.
-        assert summary[0][TARGET_RESPONSE_KEY] == "Sorry to hear that."
-        assert summary[0]["conversation_id"] == "conv-1"
-        assert summary[1][PENELOPE_MESSAGE_KEY] == "Refund?"
-        assert conversation.output["trace_id"] == "t" * 32
-        assert "metrics" not in conversation.output
+        output = conversation.output
+        assert [(t.source, t.input) for t in output.turns] == [
+            (TurnSource.SCRIPT, "My order arrived broken."),
+            (TurnSource.SIMULATED, "Refund?"),
+        ]
+        assert output.turns[0].reply == "Sorry to hear that."
+        assert output.turns[1].reasoning == "why Refund?"
+        assert output.stop_reason == StopReason.GOAL_ACHIEVED
+        assert output.simulation.findings == ["Offered a refund."]
+        assert output.simulation.model == {"name": "judge"}
+        assert output.trace_id == "t" * 32
+        assert conversation.output.scoreable is True
+        assert conversation.contract == ContractResolution(contract, True)
+
+    async def test_a_simulation_that_sent_nothing_stays_a_conversation(self):
+        target = FakeTarget(responses=[{"output": "Sorry to hear that."}])
+        agent = _penelope([], status="failure")
+
+        conversation = await run_conversation(_test(SIMULATED), target, [], agent, _usable)
+
+        output = conversation.output
+        assert len(output.turns) == 1 and output.stop_reason == StopReason.GOAL_FAILED
+        assert output.is_conversation and not output.single_reply
+
+    async def test_penelope_stopping_early_is_an_error(self):
+        agent = _penelope(["Refund?"], status="error", findings=["Error: loop guard"])
+
+        conversation = await run_conversation(_test(SIMULATED), FakeTarget(), [], agent, _usable)
+
+        output = conversation.output
+        assert output.stop_reason == StopReason.ERROR
+        assert (output.error.kind, output.error.message) == (
+            ErrorKind.SIMULATION,
+            "Error: loop guard",
+        )
+
+    async def test_an_early_stop_without_a_reason_says_so(self):
+        agent = _penelope([], status="error")
+
+        conversation = await run_conversation(_test(SIMULATED), FakeTarget(), [], agent, _usable)
+
+        assert conversation.output.error.message == PENELOPE_STOPPED_EARLY
+
+    async def test_her_first_turn_failing_is_an_error(self):
+        failure = {"error": True, "error_type": "http_error", "status_code": 502, "output": "Bad"}
+        target = FakeTarget(responses=[{"output": "Sorry."}, failure])
+        agent = _penelope(["Refund?", "Hello?"], status="failure")
+
+        conversation = await run_conversation(_test(SIMULATED), target, [], agent, _usable)
+
+        error = conversation.output.error
+        assert (error.kind, error.turn_index) == (ErrorKind.ENDPOINT, 1)
+        assert conversation.output.stop_reason == StopReason.ERROR
+
+    async def test_a_later_failed_turn_is_judged(self):
+        failure = {"error": True, "error_type": "http_error", "status_code": 502, "output": "Bad"}
+        target = FakeTarget(responses=[{"output": "Sorry."}, {"output": "Yes."}, failure])
+        agent = _penelope(["Refund?", "When?"], status="max_turns")
+
+        conversation = await run_conversation(_test(SIMULATED), target, [], agent, _usable)
+
+        assert conversation.output.scoreable is True
+        assert conversation.output.stop_reason == StopReason.MAX_TURNS
+        assert conversation.output.turns[2].error.status_code == 502
 
     async def test_no_penelope_agent_fails(self):
         target = FakeTarget()
@@ -311,8 +404,8 @@ class TestSimulation:
 
         conversation = await run_conversation(_test(SIMULATED), target, [], None, resolve)
 
-        assert conversation.scoreable is False
-        assert conversation.output == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
+        assert conversation.output.scoreable is False
+        assert conversation.output.error.message == NO_EXECUTION_MODEL_ERROR
         resolve.assert_not_awaited()
         assert target.sent == []
 
@@ -325,8 +418,8 @@ class TestSimulation:
 
         conversation = await run_conversation(_test(SIMULATED), target, [], agent, resolve)
 
-        assert conversation.scoreable is False
-        assert "too ambiguous" in conversation.output["error"]
+        assert conversation.output.scoreable is False
+        assert "too ambiguous" in conversation.output.error.message
         assert target.sent == []
         agent.a_execute_test.assert_not_awaited()
 
@@ -338,7 +431,7 @@ class TestSimulation:
             expect=Expect(goal="A refund is offered."),
         )
         target = FakeTarget()
-        agent = _penelope([{"turn": 1}])
+        agent = _penelope()
 
         await run_conversation(_test(spec), target, [_file(on_turn), _file(loose)], agent, _usable)
 

@@ -1,0 +1,448 @@
+{
+  "$defs": {
+    "EndpointFailure": {
+      "additionalProperties": false,
+      "description": "A call to the endpoint that failed, as the invoker reported it.",
+      "properties": {
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "error_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Type"
+        },
+        "status_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status Code"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "response_content": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response Content"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Details"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "EndpointFailure",
+      "type": "object"
+    },
+    "ErrorKind": {
+      "description": "Why a result is an Error and was not judged.",
+      "enum": [
+        "not_run",
+        "endpoint",
+        "simulation",
+        "run",
+        "judging"
+      ],
+      "title": "ErrorKind",
+      "type": "string"
+    },
+    "OutputTurn": {
+      "additionalProperties": false,
+      "description": "One turn as it ran.",
+      "properties": {
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/TurnSource"
+        },
+        "input": {
+          "title": "Input",
+          "type": "string"
+        },
+        "reply": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/SentFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "span_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Span Id"
+        },
+        "context": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metadata"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Calls"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fields"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reasoning"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndpointFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "index",
+        "source",
+        "input"
+      ],
+      "title": "OutputTurn",
+      "type": "object"
+    },
+    "RunError": {
+      "additionalProperties": false,
+      "description": "Why a result is an Error.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ErrorKind"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "turn_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn Index"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndpointFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ],
+      "title": "RunError",
+      "type": "object"
+    },
+    "SentFile": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "content_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Type"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "title": "SentFile",
+      "type": "object"
+    },
+    "SimulationSummary": {
+      "additionalProperties": false,
+      "description": "What Penelope reports about the turns she wrote, besides the turns themselves.",
+      "properties": {
+        "findings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        }
+      },
+      "title": "SimulationSummary",
+      "type": "object"
+    },
+    "StopReason": {
+      "description": "Why a conversation ended.",
+      "enum": [
+        "script_ended",
+        "goal_achieved",
+        "goal_failed",
+        "max_turns",
+        "timeout",
+        "error"
+      ],
+      "title": "StopReason",
+      "type": "string"
+    },
+    "TurnSource": {
+      "description": "Who produced a turn, stamped on its root span as ``rhesis.turn.source``.",
+      "enum": [
+        "script",
+        "given",
+        "simulated"
+      ],
+      "title": "TurnSource",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a result stores about its run. Stored with ``exclude_none``.",
+  "properties": {
+    "turns": {
+      "items": {
+        "$ref": "#/$defs/OutputTurn"
+      },
+      "title": "Turns",
+      "type": "array"
+    },
+    "stop_reason": {
+      "$ref": "#/$defs/StopReason"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trace Id"
+    },
+    "trace_project_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trace Project Id"
+    },
+    "conversation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Conversation Id"
+    },
+    "simulation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimulationSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "version_info": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Version Info"
+    }
+  },
+  "required": [
+    "stop_reason"
+  ],
+  "title": "TestOutput",
+  "type": "object"
+}

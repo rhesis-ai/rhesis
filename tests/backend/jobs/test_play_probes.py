@@ -6,6 +6,7 @@ import pytest
 
 from rhesis.backend.jobs.execution.conversation import Conversation
 from rhesis.backend.jobs.execution.engine.play import Play, converse
+from tests.backend.fixtures.outputs import reply
 
 PLAY = "rhesis.backend.jobs.execution.engine.play"
 
@@ -21,7 +22,7 @@ def _ctx():
 async def test_probes_are_read_around_the_conversation():
     calls = []
     effects = object()
-    output = {"output": "done"}
+    output = reply("done", trace_id="a" * 32)
 
     async def _start(target, context):
         calls.append(("start", context))
@@ -31,8 +32,8 @@ async def test_probes_are_read_around_the_conversation():
         calls.append(("converse",))
         return Conversation(output=output), []
 
-    async def _finish(reads, result):
-        calls.append(("finish", reads, result))
+    async def _finish(reads, trace_id):
+        calls.append(("finish", reads, trace_id))
 
     with (
         patch(f"{PLAY}._effects_target", return_value=MagicMock()),
@@ -45,5 +46,5 @@ async def test_probes_are_read_around_the_conversation():
     assert calls == [
         ("start", {"test_run_id": "run-1", "test_id": "t1", "repeat_index": 2}),
         ("converse",),
-        ("finish", effects, output),
+        ("finish", effects, "a" * 32),
     ]

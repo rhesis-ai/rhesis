@@ -85,12 +85,16 @@ class TraceLinkingService:
         test_result_id: str,
         organization_id: str,
         repeat_index: int = 0,
+        trace_id: Optional[str] = None,
     ) -> Tuple[int, Optional[str]]:
-        """Link a just-inserted result's spans; returns how many, and the trace its first
-        root belongs to. Its rows aren't written yet, so there are none to link."""
+        """Link a just-inserted result's spans; returns how many, and its trace: ``trace_id``
+        (from its output) when its spans are on it, else the trace its first root belongs to.
+        Its rows aren't written yet, so there are none to link."""
         linked = link_spans_to_test_result(
             self.db, test_run_id, test_id, test_result_id, organization_id, repeat_index
         )
+        if trace_id and any(linked_trace == trace_id for linked_trace, _ in linked):
+            return len(linked), trace_id
         roots = {trace_id for trace_id, is_root in linked if is_root}
         if len(roots) > 1:
             # Which trace's root started first needs their start times.
@@ -117,44 +121,32 @@ class TraceLinkingService:
         """
         if not spans:
             return 0
-
-        # Extract test execution context from first span
-        # All spans in a batch should have the same test context
-        first_span = spans[0]
-
-        # Check if this is a test trace
-        test_run_id = first_span.test_run_id
-        test_id = first_span.test_id
-
-        if not test_run_id or not test_id:
-            # Not a test trace, skip linking
-            logger.debug("[LINKING] Skipping non-test traces")
-            return 0
-
-        logger.debug(
-            f"[LINKING] Found test trace batch: "
-            f"test_run_id={test_run_id}, test_id={test_id}, spans={len(spans)}"
+        contexts = {
+            (span.test_run_id, span.test_id, _repeat_of(span))
+            for span in spans
+            if span.test_run_id and span.test_id
+        }
+        return sum(
+            self._link_late(str(run_id), str(test_id), repeat, organization_id)
+            for run_id, test_id, repeat in contexts
         )
 
-        repeat_index = _repeat_of(first_span)
+    def _link_late(
+        self, test_run_id: str, test_id: str, repeat_index: int, organization_id: str
+    ) -> int:
+        """Link one test execution's spans, if its result is stored yet."""
         test_result = self._find_test_result(
-            test_run_id=str(test_run_id),
-            test_id=str(test_id),
+            test_run_id=test_run_id,
+            test_id=test_id,
             organization_id=organization_id,
             repeat_index=repeat_index,
         )
-
         if not test_result:
-            logger.debug(
-                f"[LINKING] Test result not found yet for incoming batch: "
-                f"test_run_id={test_run_id}, test_id={test_id}"
-            )
+            logger.debug(f"[LINKING] No result yet for run={test_run_id}, test={test_id}")
             return 0
-
-        # Link the traces
         return self._find_and_link(
-            test_run_id=str(test_run_id),
-            test_id=str(test_id),
+            test_run_id=test_run_id,
+            test_id=test_id,
             test_result_id=str(test_result.id),
             organization_id=organization_id,
             repeat_index=repeat_index,

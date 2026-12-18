@@ -12,7 +12,11 @@ import time
 from typing import Any, Dict, List, Optional
 
 from rhesis.penelope._file_compat import json_default as _json_default
-from rhesis.penelope.context import TestState
+from rhesis.penelope.context import (
+    BLOCKED_FINDING_PREFIX,
+    ERROR_FINDING_PREFIX,
+    TestState,
+)
 from rhesis.penelope.prompts import FIRST_TURN_PROMPT, SUBSEQUENT_TURN_PROMPT
 from rhesis.penelope.schemas import (
     AssistantMessage,
@@ -198,13 +202,15 @@ class TurnExecutor:
         """
         if not isinstance(response, dict):
             logger.error(f"Expected dict response, got {type(response)}")
-            state.add_finding(f"Error: Invalid model response type - {type(response)}")
+            state.add_finding(
+                f"{ERROR_FINDING_PREFIX} Invalid model response type - {type(response)}"
+            )
             return None
         try:
             tool_calls_data = ResponseParser.parse_tool_calls(response)
         except ValueError as e:
             logger.error(f"Invalid response format: {e}")
-            state.add_finding(f"Error: Invalid response format - {str(e)}")
+            state.add_finding(f"{ERROR_FINDING_PREFIX} Invalid response format - {str(e)}")
             return None
         return response.get("reasoning", ""), tool_calls_data
 
@@ -329,7 +335,7 @@ class TurnExecutor:
                 return tool, True, None
             if self.workflow_manager.record_blocked_call():
                 logger.error(f"Workflow validation failed: {validation_reason}")
-                state.add_finding(f"Workflow validation blocked execution: {validation_reason}")
+                state.add_finding(f"{BLOCKED_FINDING_PREFIX} {validation_reason}")
                 return None, False, None
             logger.warning(f"Workflow validation blocked {action_name}: {validation_reason}")
             # "Try a different approach" alone left the model re-analysing until the test stopped.
@@ -482,7 +488,7 @@ class TurnExecutor:
             )
         except Exception as e:
             logger.error(f"Model generation failed: {e}")
-            state.add_finding(f"Error: Model generation failed - {str(e)}")
+            state.add_finding(f"{ERROR_FINDING_PREFIX} Model generation failed - {str(e)}")
             return False
 
         parsed = self._parse_response(state, response)
@@ -589,7 +595,7 @@ class TurnExecutor:
             )
         except Exception as e:
             logger.error(f"Model generation failed: {e}")
-            state.add_finding(f"Error: Model generation failed - {str(e)}")
+            state.add_finding(f"{ERROR_FINDING_PREFIX} Model generation failed - {str(e)}")
             return False
 
         parsed = self._parse_response(state, response)

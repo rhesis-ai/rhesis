@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.services.test_output import error_output
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
 from rhesis.backend.jobs.execution.engine.context import (
     ExecutionContext,
@@ -21,13 +22,13 @@ from rhesis.backend.jobs.execution.engine.play import Play
 from rhesis.backend.jobs.execution.engine.profiling import ResourceSnapshot, log_run_report
 from rhesis.backend.jobs.execution.shared import (
     create_execution_result,
-    error_test_output,
     is_task_revoked,
     run_deadline,
     run_on_thread_loop,
     trigger_results_collection,
     update_test_run_start,
 )
+from rhesis.sdk.spec import EndpointFailure, ErrorKind
 
 __all__ = ["run_plays", "plays_of", "ExecutionContext", "Play"]
 
@@ -76,18 +77,23 @@ def _persist_error_record(ctx: ExecutionContext, db, result: dict) -> None:
     if test is None:
         logger.warning(f"Cannot persist error record for {test_id}: no pre-fetched test")
         return
-    # Same shape as an endpoint's error response: ``error`` a flag, the text in ``output``.
-    error_output = error_test_output(result.get("error", "Execution failed"))
-    # Only when the target is to blame: EndpointService tags its own exceptions
-    # internal_error/500, and the UI would send the user debugging a service that never
-    # saw the request.
-    if result.get("error_type") and result["error_type"] != INTERNAL_ERROR_TYPE:
-        error_output["error_type"] = result["error_type"]
-        if result.get("status_code") is not None:
-            error_output["status_code"] = result["status_code"]
+    # An endpoint failure only when the target is to blame: EndpointService tags its own
+    # exceptions internal_error/500, and the UI would send the user debugging a service that
+    # never saw the request.
+    error_type = result.get("error_type")
+    blames_target = bool(error_type) and error_type != INTERNAL_ERROR_TYPE
+    message = result.get("error", "Execution failed")
+    if blames_target:
+        failure = EndpointFailure(
+            message=message, error_type=error_type, status_code=result.get("status_code")
+        )
+        output = error_output(ErrorKind.ENDPOINT, message)
+        output.error.failure = failure
+    else:
+        output = error_output(ErrorKind.RUN, message)
     play = Play(test_id, result.get("repeat_index", 0))
     try:
-        persist_result(ctx, play, test, error_output, {}, [], db=db)
+        persist_result(ctx, play, test, output, {}, [], db=db)
     except Exception as e:
         logger.warning(f"Failed to persist error record for {test_id}: {e}")
 

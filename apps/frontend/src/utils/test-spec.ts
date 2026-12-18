@@ -137,11 +137,13 @@ export function askOf(
   return (spec.simulation ? goal || first : first || goal) || '';
 }
 
-/** One written exchange and nothing more: the result reads as a single question and reply. */
+/** One written turn that is sent, and nothing more: the result reads as a single question and reply. */
 export function isSingleExchange(
   spec: Pick<TestSpec, 'turns' | 'simulation'>
 ): boolean {
-  return !spec.simulation && spec.turns.length <= 1;
+  return (
+    !spec.simulation && spec.turns.length <= 1 && !spec.turns.some(isGiven)
+  );
 }
 
 /** Every rule `spec` breaks, worded as the SDK words them. */

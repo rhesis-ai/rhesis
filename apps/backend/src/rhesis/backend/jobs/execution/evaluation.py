@@ -16,29 +16,15 @@ from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.telemetry.evaluation_trace import (
     evaluation_trace_loader,
-    with_conversation_summary,
+    with_turn_texts,
 )
-from rhesis.backend.app.utils.garak_nul_escape import decode_notes, decode_prompt
-from rhesis.backend.app.utils.response_extractor import (
-    extract_response_with_fallback,
-    get_http_error_status_code,
-    has_endpoint_failure_in_result,
-    is_unfinished_conversation,
-    normalize_context_to_list,
-)
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
-    TURN_CONTEXT_KEY,
-    TURN_METADATA_KEY,
-    TURN_TOOL_CALLS_KEY,
-)
+from rhesis.backend.app.utils.garak_nul_escape import decode_notes
 from rhesis.backend.metrics.applicability import stated_expectations, without_turn_stamps
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics.expectations import Expectations
+from rhesis.sdk.spec import OutputTurn, TestOutput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -49,54 +35,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _record_discard_reason(stored_output: Dict[str, Any], reason: str) -> None:
-    """Attach a user-facing reason to the trace being re-scored, for a discard the UI must
-    explain rather than just leave as an unexplained Error status.
-
-    ``stored_output`` is the same dict object that becomes the persisted ``test_output``, so
-    mutating it here is how the reason reaches storage without widening this function's
-    return type to a tuple, which every caller (including tests) would then need to unpack.
-
-    Uses the same ``error`` key as the live path's synthetic response when a contract is
-    unusable before the conversation even runs (``conversation.resolve_contract``
-    callers): one field, one meaning, wherever a multi-turn result ends up Error because of the
-    evaluation contract. Safe alongside ``response_extractor``'s HTTP-error detection, which
-    additionally requires ``status_code >= 400`` -- an ``error`` string alone doesn't trip it.
-    """
-    stored_output["error"] = reason
+class NotJudged(Exception):
+    """A stored conversation that can't be judged again; the message says why, for the user."""
 
 
-def _build_conversation_history(
-    conversation_summary: List[Dict[str, Any]],
-) -> Optional[ConversationHistory]:
-    """
-    Build a ConversationHistory from a Penelope conversation_summary list.
-
-    Each entry in conversation_summary maps to one user+assistant exchange:
-    - ``penelope_message``  → user role
-    - ``target_response``   → assistant role
-    - ``context``           → per-turn retrieval context (optional)
-    - ``metadata``          → per-turn structured metadata (optional)
-    - ``tool_calls``        → per-turn tool calls by the endpoint (optional)
-    """
+def _build_conversation_history(turns: Sequence[OutputTurn]) -> Optional[ConversationHistory]:
+    """A ConversationHistory from a run's turns: each input as the user, each reply as the
+    assistant with the context, metadata and tool calls it came with."""
     messages: List[Dict[str, Any]] = []
-    for turn in conversation_summary:
-        penelope_msg = turn.get(PENELOPE_MESSAGE_KEY, "")
-        target_resp = turn.get(TARGET_RESPONSE_KEY, "")
-        assistant_context = turn.get(TURN_CONTEXT_KEY)
-        assistant_metadata = turn.get(TURN_METADATA_KEY)
-        assistant_tool_calls = turn.get(TURN_TOOL_CALLS_KEY)
-        if penelope_msg:
-            messages.append({"role": "user", "content": penelope_msg})
-        if target_resp:
-            asst_msg: Dict[str, Any] = {"role": "assistant", "content": target_resp}
-            if assistant_context is not None:
-                asst_msg["context"] = assistant_context
-            if assistant_metadata is not None:
-                asst_msg["metadata"] = assistant_metadata
-            if assistant_tool_calls is not None:
-                asst_msg["tool_calls"] = assistant_tool_calls
-            messages.append(asst_msg)
+    for turn in turns:
+        if turn.input:
+            messages.append({"role": "user", "content": turn.input})
+        if turn.reply:
+            reply: Dict[str, Any] = {"role": "assistant", "content": turn.reply}
+            for key in ("context", "metadata", "tool_calls"):
+                value = getattr(turn, key)
+                if value is not None:
+                    reply[key] = value
+            messages.append(reply)
     if not messages:
         return None
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
@@ -105,7 +61,7 @@ def _build_conversation_history(
 
 
 def conversation_trace(
-    stored_output: Dict[str, Any],
+    output: TestOutput,
     organization_id: Optional[str] = None,
     project_id: Optional[str] = None,
     user_id: Optional[str] = None,
@@ -113,15 +69,12 @@ def conversation_trace(
 ) -> Optional[Trace]:
     """The trace of a test's conversation, or None when it has no turns.
 
-    The spans the endpoint left, read once, with each turn's full input and output from the
-    conversation summary. Only when there are none (tracing off, a result stored before the
-    output kept its trace id) is the trace built from the summary, and then it has no timing;
-    its turns are stamped in the summary's order.
+    The spans the endpoint left, read once, with each turn's full input and reply from the
+    output. Only when there are none (tracing off, a result stored before the output kept its
+    trace id) is the trace built from the turns, and then it has no timing; its turns are
+    stamped in order.
     """
-    summary = stored_output.get(CONVERSATION_SUMMARY_KEY) or []
-    loader = evaluation_trace_loader(
-        stored_output, organization_id, project_id, user_id, unsaved_spans
-    )
+    loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
     stored = None
     if loader is not None:
         try:
@@ -129,9 +82,9 @@ def conversation_trace(
         except Exception:
             logger.warning("Could not read the conversation's trace", exc_info=True)
     if stored is not None and stored.root_spans:
-        return with_conversation_summary(stored, summary)
+        return with_turn_texts(stored, output.turns)
 
-    history = _build_conversation_history(summary)
+    history = _build_conversation_history(output.turns)
     if history is None:
         return None
     built = Trace.from_conversation(history)
@@ -140,32 +93,37 @@ def conversation_trace(
     return built
 
 
-def response_trace(
-    prompt_content: str,
-    result: Any,
-    context: List[str],
-    trace_loader: Optional[TraceLoader] = None,
-) -> ResponseTrace:
-    """The trace of one endpoint response, from its mapped output, tool calls and metadata."""
-    mapped = result if isinstance(result, dict) else {}
+def _loader(
+    output: TestOutput,
+    organization_id: Optional[str],
+    project_id: Optional[str],
+    user_id: Optional[str],
+    unsaved_spans: Sequence[Any],
+) -> Optional[TraceLoader]:
+    """Reads the output's trace, in its own project when it names one."""
+    project_id = output.trace_project_id or project_id
+    return evaluation_trace_loader(
+        output.trace_id, organization_id, project_id, user_id, unsaved_spans
+    )
+
+
+def turn_trace(turn: OutputTurn, trace_loader: Optional[TraceLoader] = None) -> ResponseTrace:
+    """The trace of one sent turn and its reply."""
     return ResponseTrace(
-        input=prompt_content,
-        output=extract_response_with_fallback(result),
-        context=context,
-        tool_calls=mapped.get("tool_calls"),
-        metadata=mapped.get("metadata"),
+        input=turn.input,
+        output=turn.reply or "",
+        context=turn.context or [],
+        tool_calls=turn.tool_calls,
+        metadata=turn.metadata,
         loader=trace_loader,
     )
 
 
-def stored_contract_for_rescore(
-    test: Test, stored_output: Dict[str, Any]
-) -> Tuple[bool, Optional[Dict[str, Any]]]:
-    """The test's stored evaluation contract for scoring a stored conversation.
+def stored_contract_for_rescore(test: Test) -> Optional[Dict[str, Any]]:
+    """The test's stored evaluation contract for scoring a stored conversation; None when the
+    test has none, which falls back to goal-based scoring.
 
-    ``(False, None)`` when it is stale or unusable -- the reason is recorded on
-    ``stored_output`` and nothing should be scored. ``(True, None)`` when the test
-    has no contract, which falls back to legacy goal-based scoring.
+    Raises ``NotJudged`` when it is stale or unusable: nothing should be scored then.
     """
     from rhesis.backend.app.schemas.evaluation_contract import authored_fields, read_contract
     from rhesis.backend.app.services.test_interpretation import contract_usability
@@ -187,8 +145,7 @@ def stored_contract_for_rescore(
                 "test no longer states.",
                 test.id,
             )
-            _record_discard_reason(stored_output, reason)
-            return False, None
+            raise NotJudged(reason)
         usable, reason = contract_usability(stored_contract)
         if not usable:
             logger.warning(
@@ -197,10 +154,9 @@ def stored_contract_for_rescore(
                 test.id,
                 reason,
             )
-            _record_discard_reason(stored_output, reason)
-            return False, None
+            raise NotJudged(reason)
         contract_dict = stored_contract.model_dump(mode="json", exclude_none=True)
-    return True, contract_dict
+    return contract_dict
 
 
 def endpoint_sdk_version(endpoint: Any) -> Optional[str]:
@@ -280,38 +236,27 @@ async def a_evaluate_trace(
     return {**not_judged, **results}
 
 
-def _sent_input(test: Test) -> str:
-    """The input of the last turn sent: the one a lone reply answers."""
-    sent = [turn for turn in test.turns or [] if turn.get("reply") is None]
-    return decode_prompt((sent[-1] if sent else {}).get("input") or "", test.test_metadata)
-
-
 def test_trace(
-    test: Test,
-    output: Dict[str, Any],
+    output: TestOutput,
     organization_id: Optional[str],
     project_id: Optional[str],
     user_id: Optional[str],
     unsaved_spans: Sequence[Any] = (),
 ) -> Optional[Union[Trace, ResponseTrace]]:
     """The trace a test's metrics read, or None when no turn ran. A conversation's spans are
-    read here, with each turn's full texts from its summary. A lone reply is a conversation of
-    one turn, whose stored spans are read only if a metric asks for the trace."""
-    if CONVERSATION_SUMMARY_KEY in output:
-        return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
-    return response_trace(
-        _sent_input(test),
-        output,
-        normalize_context_to_list(output.get("context")),
-        evaluation_trace_loader(output, organization_id, project_id, user_id, unsaved_spans),
-    )
+    read here, with each turn's full texts. A lone reply is a conversation of one turn, whose
+    stored spans are read only if a metric asks for the trace."""
+    if output.single_reply:
+        loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
+        return turn_trace(output.turns[0], loader)
+    return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
 
 
 async def a_evaluate_test(
     evaluator: MetricEvaluator,
     metrics: List[Any],
     test: Test,
-    output: Dict[str, Any],
+    output: TestOutput,
     *,
     organization_id: Optional[str],
     project_id: Optional[str],
@@ -327,7 +272,8 @@ async def a_evaluate_test(
     ``resolved`` is the contract the run resolved, if any; otherwise a simulated test's
     stored one is read, and a stale or unusable one leaves the test unscored. A scripted test
     has none. ``unsaved_spans`` are spans the run
-    hasn't written yet, which the trace includes until it has.
+    hasn't written yet, which the trace includes until it has. Raises ``NotJudged`` for a
+    stale or unusable stored contract.
     """
     metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata))
     if not metrics:
@@ -337,12 +283,10 @@ async def a_evaluate_test(
         contract = resolved.contract
     elif test.simulate:
         # Only a simulation resolves a contract, so only its stored one can be current.
-        usable, contract = stored_contract_for_rescore(test, output)
-        if not usable:
-            return {}
+        contract = stored_contract_for_rescore(test)
     # The read blocks, so it runs off the event loop.
     trace = await asyncio.to_thread(
-        test_trace, test, output, organization_id, project_id, user_id, unsaved_spans
+        test_trace, output, organization_id, project_id, user_id, unsaved_spans
     )
     if trace is None:
         return {}
@@ -381,48 +325,37 @@ def _with_probe_notes(metrics: List[Any], probe_notes: Optional[Dict[str, Any]])
     return noted
 
 
-def unscoreable(test_id: str, output: Dict[str, Any], scoreable: Optional[bool] = None) -> bool:
+def unscoreable(test_id: str, output: TestOutput) -> bool:
     """Whether a test's output must be stored without metrics: the result is then an Error.
-
-    Checked before judging, which would otherwise score an error output or a partial
-    transcript. ``scoreable`` is what a live run knows. A stored output (``None``) says it by
-    carrying an error with ``status: error``, as every error row the engine or a re-score
-    writes does; a live response may carry those fields itself, so it is not read that way.
-    """
-    if has_endpoint_failure_in_result(output):
-        status_code = get_http_error_status_code(output)
-        logger.info(f"Endpoint failure for test {test_id} (status_code={status_code})")
-        return True
-    if is_unfinished_conversation(output):
-        logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
-        return True
-    if scoreable is None:
-        scoreable = not (output.get("status") == "error" and output.get("error"))
-    if not scoreable:
-        logger.info("Test %s reported as Error: %s", test_id, output.get("error"))
-        return True
-    return False
+    Checked before judging, which would otherwise score an error or a partial transcript."""
+    if output.error is None:
+        return False
+    error = output.error
+    logger.info("Test %s reported as Error (%s): %s", test_id, error.kind, error.message)
+    return True
 
 
 async def judge_test(
     evaluator: Optional[MetricEvaluator],
     metrics: List[Any],
     test: Test,
-    output: Dict[str, Any],
+    output: TestOutput,
     *,
-    scoreable: Optional[bool] = None,
     on_error: Optional[Callable[[Exception], None]] = None,
     **evaluate: Any,
 ) -> Dict[str, Any]:
     """The judge step of a run's play, an in-place run and a re-score: no metrics for an
     output that can't be scored, and none when judging fails, after telling ``on_error``.
     ``evaluate`` is what ``a_evaluate_test`` takes."""
-    if unscoreable(str(test.id), output, scoreable) or evaluator is None or not metrics:
+    if unscoreable(str(test.id), output) or evaluator is None or not metrics:
         return {}
     try:
         return await a_evaluate_test(evaluator, metrics, test, output, **evaluate)
     except Exception as e:
-        logger.error(f"Metric evaluation failed for test {test.id}: {e}", exc_info=True)
+        if isinstance(e, NotJudged):
+            logger.warning(f"Test {test.id} not judged again: {e}")
+        else:
+            logger.error(f"Metric evaluation failed for test {test.id}: {e}", exc_info=True)
         if on_error is not None:
             on_error(e)
         return {}

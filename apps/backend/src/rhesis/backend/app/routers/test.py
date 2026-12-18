@@ -501,7 +501,7 @@ async def execute_test_endpoint(
     **Returns:**
     - `test_id`: Test identifier
     - `execution_time`: Execution time in milliseconds
-    - `test_output`: Raw endpoint output (always returned)
+    - `test_output`: The turns that ran and why the conversation stopped (always returned)
     - `test_metrics`: Evaluated metrics (only if evaluate_metrics=True)
     - `status`: Pass/Fail/Error/Pending status
 

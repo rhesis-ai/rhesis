@@ -1,7 +1,4 @@
-import {
-  TestResultDetail,
-  MetricResult,
-} from '@/utils/api-client/interfaces/test-results';
+import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import {
   getTestEvaluationSummary,
   getEffectiveTestResultStatus,
@@ -9,7 +6,7 @@ import {
   isPassedStatusName,
 } from '@/utils/test-result-status';
 import { applicableMetrics } from '@/constants/outcomes';
-import { getEndpointFailure } from '@/utils/endpoint-failure';
+import { endpointFailureOf } from '@/utils/endpoint-failure';
 import { getLatestPartAnnotationForResult } from './result-annotations';
 
 export const NOT_APPLICABLE_LABEL = 'Not applicable';
@@ -52,102 +49,6 @@ export function getFailedMetricNames(test: TestResultDetail): string[] {
 export function getTestResultDisplayStatus(
   test: TestResultDetail
 ): TestResultDisplayStatus {
-  if (test.test_output?.goal_evaluation) {
-    const allMetrics = applicableMetrics(test.test_metrics?.metrics);
-    const allMetricValues = Object.values(allMetrics);
-    const hasTestMetrics = allMetricValues.length > 0;
-
-    const allCriteriaMet = hasTestMetrics
-      ? allMetricValues.every((m: MetricResult) => m.is_successful)
-      : test.test_output.goal_evaluation.all_criteria_met;
-
-    const totalCriteria = hasTestMetrics
-      ? allMetricValues.length
-      : test.test_output.goal_evaluation.criteria_evaluations?.length || 0;
-    const metCriteria = hasTestMetrics
-      ? allMetricValues.filter((m: MetricResult) => m.is_successful).length
-      : test.test_output.goal_evaluation.criteria_evaluations?.filter(
-          c => c.met
-        )?.length || 0;
-
-    const originalPassed = allCriteriaMet === true;
-    const lastAnnotation = test.last_annotation;
-
-    if (lastAnnotation && lastAnnotation.status?.name) {
-      const annotationPassed = isPassedStatusName(lastAnnotation.status.name);
-      const hasConflict = annotationPassed !== originalPassed;
-
-      return {
-        passed: getEffectiveTestResultStatus(test) === 'Pass',
-        label: getTestResultLabel(test),
-        count: `${metCriteria}/${totalCriteria}`,
-        isOverruled: true,
-        hasConflict,
-        automatedPassed: originalPassed,
-        hasExecutionError: false,
-        annotationData: {
-          annotator: lastAnnotation.user?.name || 'Unknown',
-          comments: lastAnnotation.comments ?? '',
-          updated_at: lastAnnotation.updated_at,
-          newStatus: annotationPassed ? 'passed' : 'failed',
-        },
-      };
-    }
-
-    // test_output.status is a legacy per-run marker; it decides only whether
-    // to show the execution-error affordance and its reason. The outcome
-    // itself always comes from the backend, so this can no longer contradict
-    // the chip shown elsewhere.
-    const status = getEffectiveTestResultStatus(test);
-    if (status === 'Error' || test.test_output.status === 'error') {
-      return {
-        passed: false,
-        label: getTestResultLabel(test),
-        count: `${metCriteria}/${totalCriteria}`,
-        isOverruled: false,
-        hasConflict: false,
-        hasExecutionError: true,
-        errorReason:
-          test.test_output.goal_evaluation?.reason ||
-          'Test execution encountered an error',
-      };
-    }
-
-    // No entity-level annotation, but a metric or turn one may still exist.
-    const latestPartAnnotation = getLatestPartAnnotationForResult(test);
-    if (latestPartAnnotation?.status?.name) {
-      const annotationPassed = isPassedStatusName(
-        latestPartAnnotation.status.name
-      );
-
-      return {
-        passed: getEffectiveTestResultStatus(test) === 'Pass',
-        label: getTestResultLabel(test),
-        count: `${metCriteria}/${totalCriteria}`,
-        isOverruled: true,
-        hasConflict: false,
-        automatedPassed: originalPassed,
-        hasExecutionError: false,
-        annotationData: {
-          annotator: latestPartAnnotation.user?.name || 'Unknown',
-          comments: latestPartAnnotation.comments ?? '',
-          updated_at: latestPartAnnotation.updated_at,
-          newStatus: annotationPassed ? 'passed' : 'failed',
-        },
-      };
-    }
-
-    return {
-      passed: getEffectiveTestResultStatus(test) === 'Pass',
-      label: getTestResultLabel(test),
-      count: `${metCriteria}/${totalCriteria}`,
-      isOverruled: false,
-      hasConflict: false,
-      automatedPassed: originalPassed,
-      hasExecutionError: false,
-    };
-  }
-
   const allMetrics = test.test_metrics?.metrics || {};
   const metricValues = Object.values(applicableMetrics(allMetrics));
   const totalMetrics = metricValues.length;
@@ -169,6 +70,7 @@ export function getTestResultDisplayStatus(
       hasConflict: false,
       hasExecutionError: true,
       errorReason:
+        test.test_output?.error?.message ||
         'No metrics to evaluate. Ensure the requirement has metrics configured.',
     };
   }
@@ -261,7 +163,7 @@ export function getExecutionErrorTooltip(
   // Was a local reimplementation that only matched failures carrying an HTTP status and
   // only read the flat shape, so SDK/connector errors and every multi-turn failure fell
   // through to the generic message.
-  const failure = getEndpointFailure(test.test_output);
+  const failure = endpointFailureOf(test.test_output);
   if (failure) return failure.summary;
 
   const requirement = test.test?.requirement;

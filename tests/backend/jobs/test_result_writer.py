@@ -197,6 +197,7 @@ def test_a_failed_save_leaves_the_shared_session_usable(
     from rhesis.backend.app import models
     from rhesis.backend.jobs.execution.engine.persist import persist_result
     from rhesis.backend.jobs.execution.engine.play import Play
+    from tests.backend.fixtures.outputs import reply
 
     test = models.Test(user_id=db_user.id, organization_id=test_organization.id)
     test_db.add(test)
@@ -208,7 +209,7 @@ def test_a_failed_save_leaves_the_shared_session_usable(
     ctx.celery_task_id = None
 
     def save(test_id, db):
-        persist_result(ctx, Play(test_id), test, {"output": "hi"}, {}, [], db=db)
+        persist_result(ctx, Play(test_id), test, reply("hi"), {}, [], db=db)
 
     # test_db stands in for the writer's session; GUC re-application after a rollback
     # is covered in tests/backend/db/test_session_overhead.py.

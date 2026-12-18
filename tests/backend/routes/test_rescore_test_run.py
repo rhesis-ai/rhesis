@@ -9,6 +9,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.services.rescore import InvalidRescore, rescore_test_run
 from rhesis.backend.app.services.test_set import get_last_completed_test_run
+from tests.backend.fixtures.outputs import reply
 from tests.backend.fixtures.rls import scope_to_project
 
 _DISPATCH = "rhesis.backend.app.services.test_run_launch.dispatch_run"
@@ -149,7 +150,7 @@ def db_test_results(test_db, test_org_id, authenticated_user_id, db_test_run):
             status_id=passed_status.id if i < 2 else failed_status.id,
             execution="ok",
             verdict="pass" if i < 2 else "fail",
-            test_output={"output": f"response {i}"},
+            test_output=reply(f"response {i}").dumped(),
         )
         test_db.add(result)
         results.append(result)
@@ -170,7 +171,7 @@ def db_source_result(test_db, test_org_id, authenticated_user_id, db_test_set, d
         test_id=test_id,
         organization_id=test_org_id,
         user_id=authenticated_user_id,
-        test_output={"output": "stored"},
+        test_output=reply("stored").dumped(),
     )
     test_db.add(result)
     test_db.flush()
