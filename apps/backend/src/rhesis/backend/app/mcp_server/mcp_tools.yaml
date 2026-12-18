@@ -2325,8 +2325,8 @@ tools:
       wrote it, and a resolved flag. This is ground truth from a human, so
       it outranks automated metric scores when the two disagree.
 
-      The verdict is Pass/Fail on a test result, a trace, or an explorer
-      test someone labelled by hand; it is Accepted/Rejected on a metric's
+      The verdict is Pass/Fail on a test result, a trace, or a test
+      someone noted by hand (a note on a test overrides nothing); it is Accepted/Rejected on a metric's
       own tuning case, where the human is judging what the metric said
       rather than what the system under test said.
 
@@ -2395,7 +2395,7 @@ tools:
         description: >
           The parent entity class: "TestResult", "Trace" or "Test".
           Restricts results to annotations on that entity type only.
-          "Test" covers explorer labels and metric tuning judgements.
+          "Test" covers notes on a test and metric tuning judgements.
       test_run_id:
         description: >
           UUID of a test run. Scopes to all annotations whose parent
