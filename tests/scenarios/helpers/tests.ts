@@ -286,11 +286,20 @@ export async function importInDrawer(sc: Scenario, filename: string, csv: string
   await page.getByRole('button', { name: 'Import from File' }).click();
   const drawer = page.locator('.MuiDrawer-paper').filter({ hasText: 'Import Test Set from File' });
   await drawer.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(drawer.getByText('Column Mapping')).toBeVisible({ timeout: 60_000 });
-  for (const column of skip) await choose(drawer, `Target field for ${column}`, '(skip)');
-  await sc.checkpoint('import mapping');
-  await drawer.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(drawer.getByText(/^\d+ total rows$/)).toBeVisible({ timeout: 60_000 });
+  const mapping = drawer.getByText('Column Mapping');
+  const total = drawer.getByText(/^\d+ total rows$/);
+  await expect(mapping.or(total)).toBeVisible({ timeout: 60_000 });
+  // A fully matched file skips to the preview; go back to set the columns to skip.
+  if (skip.length && await total.isVisible()) {
+    await drawer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(mapping).toBeVisible({ timeout: 30_000 });
+  }
+  if (await mapping.isVisible()) {
+    for (const column of skip) await choose(drawer, `Target field for ${column}`, '(skip)');
+    await sc.checkpoint('import mapping');
+    await drawer.getByRole('button', { name: 'Next', exact: true }).click();
+  }
+  await expect(total).toBeVisible({ timeout: 60_000 });
   const warnings: string[] = [];
   // The summary chip has the same icon; only the grid's are per row.
   for (const icon of await drawer.getByRole('grid').getByTestId('WarningAmberIcon').all()) {
