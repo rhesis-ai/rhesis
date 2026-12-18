@@ -6,10 +6,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from rhesis.sdk.entities.records import from_record, unread_keys
 from rhesis.sdk.entities.test import Test
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, Turn
+from rhesis.sdk.spec.examples import EXAMPLES
 
 METRIC_ID = "6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10"
 LOOKUP = {"name": "lookup_order", "arguments": {"order_id": "ORD-1"}}
@@ -62,6 +64,10 @@ def shapes(tests):
     return [(t.turns, t.simulation, t.expect, t.metrics) for t in tests]
 
 
+def labels(tests):
+    return [(t.topic, t.requirement, t.language_code, t.metadata, t.test_parameters) for t in tests]
+
+
 @pytest.mark.parametrize("fmt", ["json", "jsonl", "csv"])
 def test_a_set_survives_export_and_import_whole(tmp_path, fmt):
     original = every_kind()
@@ -71,10 +77,36 @@ def test_a_set_survives_export_and_import_whole(tmp_path, fmt):
     loaded = getattr(TestSet, f"from_{fmt}")(path, name="Copy")
 
     assert shapes(loaded.tests) == shapes(original.tests)
-    assert [t.topic for t in loaded.tests] == [t.topic for t in original.tests]
+    assert labels(loaded.tests) == labels(original.tests)
     assert [t.facet for t in loaded.tests] == [Facet.SCRIPTED, Facet.SCRIPTED, Facet.SIMULATED]
     assert {t.origin for t in loaded.tests} == {TestOrigin.IMPORT}
     assert loaded.test_count == 3
+
+
+@pytest.mark.parametrize("fmt", ["json", "jsonl", "csv"])
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_every_example_survives_export_and_import(tmp_path, fmt, name):
+    spec = EXAMPLES[name]()
+    original = Test(
+        topic="Examples › Shapes",
+        requirement="Round trips",
+        language_code="fr",
+        metadata={"source": name},
+        turns=spec.turns,
+        simulation=spec.simulation,
+        expect=spec.expect,
+        metrics=spec.metrics,
+    )
+    path = tmp_path / f"tests.{fmt}"
+
+    getattr(TestSet(name="Examples", tests=[original]), f"to_{fmt}")(path)
+    (loaded,) = getattr(TestSet, f"from_{fmt}")(path).tests
+
+    if fmt == "csv":
+        # A row leaves out the contract: it's derived from the goal again on the first run.
+        spec.expect = spec.expect.model_copy(update={"contract": None})
+    assert loaded.spec == spec
+    assert labels([loaded]) == labels([original])
 
 
 def test_a_csv_keeps_a_question_readable(tmp_path):
@@ -317,6 +349,40 @@ def test_an_entry_a_saved_test_couldn_t_be_is_named_on_import(tmp_path):
 
     with pytest.raises(ValueError, match="(?s)Test 2 in the file.*at least one turn"):
         TestSet.from_json(path)
+
+
+def test_an_old_test_configuration_cell_holding_json_text_is_read():
+    test = from_record(
+        {"topic": "T", "test_configuration": json.dumps({"goal": "g", "max_turns": 4})}
+    )
+
+    assert test.simulation == Simulation(max_turns=4)
+    assert test.expect.goal == "g"
+
+
+def test_a_simulation_field_next_to_an_input_simulates_after_it():
+    test = from_record({"topic": "T", "input": "My lamp broke", "goal": "g", "max_turns": "5"})
+
+    assert [turn.input for turn in test.turns] == ["My lamp broke"]
+    assert test.simulation == Simulation(max_turns=5)
+
+
+def test_a_goal_next_to_an_input_keeps_the_turn_and_doesnt_simulate():
+    test = from_record({"topic": "T", "input": "My lamp broke", "goal": "g"})
+
+    assert test.facet is Facet.SCRIPTED
+    assert test.expect.goal == "g"
+
+
+def test_a_cell_that_isnt_json_is_named():
+    with pytest.raises(ValueError, match="metrics isn't valid JSON"):
+        from_record({"topic": "T", "input": "Hi", "metrics": "[oops"})
+
+
+def test_unread_keys_names_columns_the_reader_leaves_out():
+    entry = {"topic": "T", "input": "Hi", "category": "C", "owner": "qa", "blank": " ", "id": "x"}
+
+    assert unread_keys(entry) == ["owner", "id"]
 
 
 def test_an_old_type_is_read_in_any_case(tmp_path):

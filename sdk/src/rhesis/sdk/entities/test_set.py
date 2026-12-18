@@ -1167,9 +1167,11 @@ class TestSet(BaseEntity):
         ``expected_response`` for a one-turn question, ``turns`` (JSON) for more, ``goal``,
         ``restrictions`` and ``expected_tool_calls`` (JSON) for the test's expectations,
         ``simulate`` with ``instructions``, ``scenario``, ``min_turns`` and ``max_turns``
-        for a simulation, and ``metrics`` (JSON). A row with a goal and no input or turns
-        simulates. Files exported before tests had turns (``prompt_content``,
-        ``test_type``, ``category``) still load. Empty rows are skipped.
+        for a simulation, ``metrics`` (JSON), ``language_code``, and ``metadata`` and
+        ``test_parameters`` (JSON). A row without ``simulate`` simulates when it sets a
+        simulation field, or has a goal and no input or turns. Files exported before tests had
+        turns (``prompt_content``, ``test_type``, ``test_configuration``, ``category``) still
+        load. Empty rows are skipped.
 
         Example:
             >>> ts = TestSet.from_csv("tests.csv", name="Imported")
