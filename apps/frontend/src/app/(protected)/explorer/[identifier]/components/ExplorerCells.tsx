@@ -11,6 +11,9 @@ import {
   hasGivenHistory,
 } from './explorer-tests';
 
+// Labels keep their size; only the test's text gives way.
+const KEEP = { flexShrink: 0 } as const;
+
 const ELLIPSIS = {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -30,9 +33,18 @@ export function TestCell({
   const text = askText(test) || '-';
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <Chip label={facetLabel(spec)} size="small" variant="outlined" />
+      <Chip
+        label={facetLabel(spec)}
+        size="small"
+        variant="outlined"
+        sx={KEEP}
+      />
       {spec.turns.length > 1 && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ ...KEEP, whiteSpace: 'nowrap' }}
+        >
           {EXPLORER_COPY.TURNS(spec.turns.length)}
         </Typography>
       )}
@@ -41,6 +53,7 @@ export function TestCell({
           label={EXPLORER_COPY.GIVEN_HISTORY}
           size="small"
           variant="outlined"
+          sx={KEEP}
         />
       )}
       <Tooltip title={tooltip ?? text} arrow placement="top">

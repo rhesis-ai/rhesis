@@ -404,9 +404,10 @@ function TreeNodeView({
           </Tooltip>
         )}
 
-        {/* Direct Test Count */}
+        {/* Tests under the topic, subtopics included, like its pass rate */}
         <Chip
-          label={node.directTestCount}
+          label={node.totalTestCount}
+          aria-label={`${node.totalTestCount} tests`}
           size="small"
           variant="outlined"
           sx={{
@@ -415,22 +416,6 @@ function TreeNodeView({
             ml: 1,
           }}
         />
-
-        {/* Children count */}
-        {node.totalTestCount > node.directTestCount && (
-          <Chip
-            label={`+${node.totalTestCount - node.directTestCount}`}
-            size="small"
-            variant="outlined"
-            sx={{
-              height: 18,
-              fontSize: theme.typography.chartTick.fontSize,
-              ml: 0.5,
-              color: 'text.secondary',
-              borderColor: 'divider',
-            }}
-          />
-        )}
 
         {/* Pass rate */}
         {node.passRate !== null && (
