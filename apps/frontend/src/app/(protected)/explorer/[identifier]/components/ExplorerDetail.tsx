@@ -2439,9 +2439,10 @@ export default function ExplorerDetail({
             <Paper
               variant="outlined"
               sx={{
-                width: 320,
-                minWidth: 260,
-                maxWidth: 380,
+                // Room for nested topic names next to their count and pass rate.
+                width: t => t.spacing(45),
+                minWidth: t => t.spacing(37.5),
+                maxWidth: t => t.spacing(52.5),
                 overflow: 'auto',
                 flexShrink: 0,
                 borderRadius: BORDER_RADIUS.md,
