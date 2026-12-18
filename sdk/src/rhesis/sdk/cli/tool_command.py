@@ -52,12 +52,19 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
 def _list_tools(api: Api) -> list[dict[str, Any]]:
     """Fetch all tools across MCP `tools/list` pagination."""
     tools: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
     cursor: str | None = None
     seen_cursors: set[str] = set()
     while True:
         params: dict[str, Any] = {"cursor": cursor} if cursor is not None else {}
         result = _call(api, "tools/list", params)
-        tools.extend(result.get("tools", []))
+        for tool in result.get("tools", []):
+            name = tool.get("name")
+            if name is not None and name in seen_names:
+                continue
+            if name is not None:
+                seen_names.add(name)
+            tools.append(tool)
         next_cursor = result.get("nextCursor")
         if not next_cursor or next_cursor in seen_cursors:
             break

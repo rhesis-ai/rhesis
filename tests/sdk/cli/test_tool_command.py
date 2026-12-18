@@ -119,5 +119,5 @@ def test_lists_tools_stops_on_repeated_cursor(api, api_key, repo, capsys):
     api.route("POST", "/mcp/", _answer({"tools": [{"name": "only_tool"}], "nextCursor": "loop"}))
 
     assert main(["tool"]) == 0
-    assert capsys.readouterr().out.split() == ["only_tool", "only_tool"]
+    assert capsys.readouterr().out.split() == ["only_tool"]
     assert len(api.calls("POST", "/mcp/")) == 2
