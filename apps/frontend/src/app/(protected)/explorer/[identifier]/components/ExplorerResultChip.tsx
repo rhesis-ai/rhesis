@@ -9,19 +9,12 @@ import {
   Typography,
 } from '@mui/material';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import StatusChip from '@/components/common/StatusChip';
+import type { TestResultStatus } from '@/constants/outcomes';
 import type { MetricTargetOn } from '@/utils/api-client/interfaces/metric';
 import type { MetricResult } from '@/utils/api-client/interfaces/test-results';
-import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { formatMetricTarget } from '@/utils/metric-targets';
 import { EXPLORER_COPY } from './explorer-tests';
-
-type ChipColor = 'success' | 'error' | 'warning' | 'default';
-
-const STATUS_COLOR: Record<string, ChipColor> = {
-  [TEST_RESULT_STATUS_NAMES.PASSED]: 'success',
-  [TEST_RESULT_STATUS_NAMES.FAILED]: 'error',
-  [TEST_RESULT_STATUS_NAMES.ERROR]: 'warning',
-};
 
 function verdictOf(metric: MetricResult): string {
   if (metric.not_applicable) return 'not applicable';
@@ -31,11 +24,7 @@ function verdictOf(metric: MetricResult): string {
 }
 
 /** Each metric's verdict, with the target it judged and its reason. */
-export function MetricList({
-  metrics,
-}: {
-  metrics: Record<string, MetricResult>;
-}) {
+function MetricList({ metrics }: { metrics: Record<string, MetricResult> }) {
   const entries = Object.entries(metrics);
   if (entries.length === 0) {
     return (
@@ -92,10 +81,9 @@ export default function ExplorerResultChip({
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
       <Tooltip title={<MetricList metrics={metrics} />} arrow placement="top">
-        <Chip
+        <StatusChip
+          status={status as TestResultStatus}
           label={status}
-          size="small"
-          color={STATUS_COLOR[status] ?? 'default'}
           onClick={
             onOpen
               ? event => {

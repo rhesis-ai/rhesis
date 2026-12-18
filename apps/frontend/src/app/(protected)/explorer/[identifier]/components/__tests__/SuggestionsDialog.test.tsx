@@ -127,11 +127,10 @@ const EVENTS: SuggestionPipelineEvent[] = [
   {
     type: 'suggestions_done',
     total: 2,
-    num_examples_used: 3,
     diversity_order: null,
     diversity_scores: null,
   },
-  { type: 'summary', played: 2, judged: 1, total: 2 },
+  { type: 'summary', total: 2 },
   { type: 'done' },
 ];
 

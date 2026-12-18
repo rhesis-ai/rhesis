@@ -73,7 +73,6 @@ import type {
   Topic,
 } from '@/utils/api-client/interfaces/explorer';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
-import { FACET } from '@/utils/api-client/interfaces/test-spec';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
@@ -81,15 +80,13 @@ import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
 import ExplorerResultChip from './ExplorerResultChip';
+import { ReplyCell, TestCell } from './ExplorerCells';
 import ExplorerRunWatcher from './ExplorerRunWatcher';
 import ExplorerTestDrawer from './ExplorerTestDrawer';
 import ExplorerResultDrawer from './ExplorerResultDrawer';
 import {
   EXPLORER_COPY,
   askText,
-  facetOfNode,
-  fullSpec,
-  hasGivenHistory,
   idsToRun,
   isUnder,
   matchesSearch,
@@ -99,6 +96,8 @@ import {
 } from './explorer-tests';
 import { watchRunHref } from '@/utils/test-run-batch';
 import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
+import { getReviewBand } from '@/constants/outcomes';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 import { TOPIC_SEPARATOR, topicLevels } from '@/utils/topic-path';
@@ -129,12 +128,6 @@ const NO_TOPIC_FILTER = '__NO_TOPIC__';
 // ============================================================================
 // Helpers
 // ============================================================================
-
-function passRateColor(rate: number): 'success' | 'warning' | 'error' {
-  if (rate >= 80) return 'success';
-  if (rate >= 50) return 'warning';
-  return 'error';
-}
 
 /** A topic path's last level: "Violence" for "Safety › Violence". */
 function topicLeaf(path: string): string {
@@ -445,7 +438,7 @@ function TreeNodeView({
             label={`${Math.round(node.passRate)}%`}
             aria-label={`Pass rate ${Math.round(node.passRate)}%`}
             size="small"
-            color={passRateColor(node.passRate)}
+            color={getReviewBand(node.passRate).colorKey}
             sx={{
               height: 20,
               fontSize: theme.typography.overline.fontSize,
@@ -748,7 +741,7 @@ function AddTestDialog({
   const handleSubmit = async () => {
     const trimmedInput = input.trim();
     if (!trimmedInput) {
-      setError('What the user says is required');
+      setError(SPEC_COPY.USER_SAYS_REQUIRED);
       return;
     }
 
@@ -764,7 +757,7 @@ function AddTestDialog({
       setSelectedTopic('');
       onClose();
     } catch (err) {
-      setError((err as Error).message || 'Failed to create test');
+      setError((err as Error).message || EXPLORER_COPY.ADD_FAILED);
     } finally {
       setSubmitting(false);
     }
@@ -784,7 +777,7 @@ function AddTestDialog({
       fullWidth
       TransitionProps={{ onEnter: handleOpen }}
     >
-      <DialogTitle>Add Test</DialogTitle>
+      <DialogTitle>{EXPLORER_COPY.ADD_TEST_TITLE}</DialogTitle>
       <DialogContent
         sx={{
           display: 'flex',
@@ -800,7 +793,7 @@ function AddTestDialog({
         )}
         <TextField
           select
-          label="Topic (optional)"
+          label={EXPLORER_COPY.TOPIC_OPTIONAL}
           fullWidth
           value={selectedTopic}
           onChange={e => {
@@ -812,7 +805,7 @@ function AddTestDialog({
           SelectProps={{ native: true }}
           InputLabelProps={{ shrink: true }}
         >
-          <option value="">No topic</option>
+          <option value="">{EXPLORER_COPY.NO_TOPIC}</option>
           {topics.map(t => (
             <option key={t.path} value={t.path}>
               {t.path}
@@ -822,8 +815,8 @@ function AddTestDialog({
         <TextField
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just opened this form
           autoFocus
-          label="What the user says"
-          placeholder="The first message the test sends"
+          label={SPEC_COPY.USER_SAYS}
+          placeholder={EXPLORER_COPY.FIRST_MESSAGE}
           fullWidth
           multiline
           minRows={2}
@@ -842,23 +835,85 @@ function AddTestDialog({
           }}
         />
         <Typography variant="body2" color="text.secondary">
-          The test runs once it is added. Open it from the grid to add more
-          turns, given history or a simulation.
+          {EXPLORER_COPY.ADD_TEST_HINT}
         </Typography>
       </DialogContent>
       <DialogActions>
         <Button onClick={handleClose} disabled={submitting}>
-          Cancel
+          {EXPLORER_COPY.CANCEL}
         </Button>
         <Button
           onClick={handleSubmit}
           variant="contained"
           disabled={submitting || !input.trim()}
         >
-          {submitting ? 'Creating...' : 'Create'}
+          {submitting ? EXPLORER_COPY.CREATING : EXPLORER_COPY.CREATE}
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** The one-line add above the grid: Enter or the check adds the test and runs it. */
+function InlineAddTest({
+  topic,
+  onAdd,
+}: {
+  topic: string | null;
+  onAdd: (data: TestNodeCreate) => Promise<void>;
+}) {
+  const notifications = useNotifications();
+  const [value, setValue] = useState('');
+  const [processing, setProcessing] = useState(false);
+
+  const submit = async () => {
+    const input = value.trim();
+    if (!input || processing) return;
+    setProcessing(true);
+    try {
+      await onAdd({ turns: [{ input }], ...(topic ? { topic } : {}) });
+      setValue('');
+    } catch (err) {
+      notifications.show(
+        err instanceof Error ? err.message : EXPLORER_COPY.ADD_FAILED,
+        { severity: 'error' }
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+      <TextField
+        size="small"
+        fullWidth
+        placeholder={EXPLORER_COPY.INLINE_ADD}
+        value={value}
+        onChange={e => setValue(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter') void submit();
+        }}
+        disabled={processing}
+        slotProps={{ htmlInput: { 'aria-label': EXPLORER_COPY.INLINE_ADD } }}
+      />
+      <Tooltip title={EXPLORER_COPY.ADD_TEST}>
+        <span>
+          <IconButton
+            aria-label={EXPLORER_COPY.ADD_TEST}
+            color="primary"
+            onClick={() => void submit()}
+            disabled={processing || !value.trim()}
+          >
+            {processing ? (
+              <CircularProgress size={18} />
+            ) : (
+              <CheckIcon fontSize="small" />
+            )}
+          </IconButton>
+        </span>
+      </Tooltip>
+    </Box>
   );
 }
 
@@ -1104,7 +1159,7 @@ function TestsListUnifiedToolbar() {
     <AppGridToolbar
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="Search tests…"
+      searchPlaceholder={EXPLORER_COPY.SEARCH}
       rightContent={
         <>
           {selectedRowCount > 0 && (
@@ -1121,10 +1176,10 @@ function TestsListUnifiedToolbar() {
               </span>
             </Tooltip>
           )}
-          <Tooltip title="Run">
+          <Tooltip title={EXPLORER_COPY.RUN}>
             <span>
               <IconButton
-                aria-label="Run"
+                aria-label={EXPLORER_COPY.RUN}
                 size="small"
                 onClick={onRun}
                 disabled={runSubmitting}
@@ -1133,10 +1188,10 @@ function TestsListUnifiedToolbar() {
               </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Add test">
+          <Tooltip title={EXPLORER_COPY.ADD_TEST}>
             <span>
               <IconButton
-                aria-label="Add test"
+                aria-label={EXPLORER_COPY.ADD_TEST}
                 size="small"
                 onClick={onAddTest}
               >
@@ -1144,10 +1199,10 @@ function TestsListUnifiedToolbar() {
               </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Suggest tests">
+          <Tooltip title={EXPLORER_COPY.SUGGEST}>
             <span>
               <IconButton
-                aria-label="Suggest tests"
+                aria-label={EXPLORER_COPY.SUGGEST}
                 size="small"
                 onClick={onSuggest}
               >
@@ -1176,45 +1231,6 @@ interface TestsListProps {
   onSuggest?: () => void;
   onBulkDelete?: () => void;
   runSubmitting?: boolean;
-}
-
-function TestCell({ test }: { test: TestNode }) {
-  const spec = fullSpec(test);
-  const simulated = facetOfNode(test) === FACET.SIMULATED;
-  const text = askText(test) || '-';
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <Chip
-        label={simulated ? 'Simulated' : 'Scripted'}
-        size="small"
-        variant="outlined"
-      />
-      {spec.turns.length > 1 && (
-        <Typography variant="caption" color="text.secondary">
-          {EXPLORER_COPY.TURNS(spec.turns.length)}
-        </Typography>
-      )}
-      {hasGivenHistory(test) && (
-        <Chip
-          label={EXPLORER_COPY.GIVEN_HISTORY}
-          size="small"
-          variant="outlined"
-        />
-      )}
-      <Tooltip title={text} arrow placement="top">
-        <Typography
-          variant="body2"
-          sx={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {text}
-        </Typography>
-      </Tooltip>
-    </Box>
-  );
 }
 
 function TestsList({
@@ -1297,31 +1313,13 @@ function TestsList({
       minWidth: 200,
       sortable: false,
       valueGetter: (_value, row) => replyText(row.result),
-      renderCell: params => {
-        if (isPending(params.row)) {
-          return (
-            <Typography variant="body2" color="text.secondary">
-              {EXPLORER_COPY.RUNNING}
-            </Typography>
-          );
-        }
-        const text = params.value as string;
-        return (
-          <Tooltip title={text} arrow placement="top">
-            <Typography
-              variant="body2"
-              color={params.row.result?.error ? 'error' : undefined}
-              sx={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {text || '-'}
-            </Typography>
-          </Tooltip>
-        );
-      },
+      renderCell: params => (
+        <ReplyCell
+          text={params.value as string}
+          error={!!params.row.result?.error}
+          pending={isPending(params.row)}
+        />
+      ),
     },
     {
       field: 'result',
@@ -1479,8 +1477,6 @@ export default function ExplorerDetail({
   const [addTopicParent, setAddTopicParent] = useState<string | null>(null);
   const [tests, setTests] = useState<TestNode[]>(initialTests);
   const [topics, setTopics] = useState<Topic[]>(initialTopics);
-  const [newTestInput, setNewTestInput] = useState('');
-  const [newTestProcessing, setNewTestProcessing] = useState(false);
   const [pendingTestIds, setPendingTestIds] = useState<Set<string>>(new Set());
   const [addTestDialogOpen, setAddTestDialogOpen] = useState(false);
   const [drawerTestId, setDrawerTestId] = useState<string | null>(null);
@@ -1729,7 +1725,7 @@ export default function ExplorerDetail({
         return true;
       } catch (err) {
         notifications.show(
-          err instanceof Error ? err.message : 'Failed to start the run.',
+          err instanceof Error ? err.message : EXPLORER_COPY.RUN_FAILED,
           { severity: 'error' }
         );
         return false;
@@ -1814,30 +1810,6 @@ export default function ExplorerDetail({
       .createTest(testSetId, data);
     setTests(prev => [created, ...prev]);
     await startRun([created.id]);
-  };
-
-  const handleAddTestSubmit = async (data: TestNodeCreate) => {
-    await addAndRun(data);
-  };
-
-  const handleInlineAddTest = async (input: string) => {
-    const trimmedInput = input.trim();
-    if (!trimmedInput || newTestProcessing) return;
-    setNewTestProcessing(true);
-    try {
-      await addAndRun({
-        turns: [{ input: trimmedInput }],
-        ...(selectedTopicForApi ? { topic: selectedTopicForApi } : {}),
-      });
-      setNewTestInput('');
-    } catch (err) {
-      notifications.show(
-        err instanceof Error ? err.message : 'Failed to add the test.',
-        { severity: 'error' }
-      );
-    } finally {
-      setNewTestProcessing(false);
-    }
   };
 
   /** Accepted suggestions are created; reload them and run them together. */
@@ -2535,44 +2507,7 @@ export default function ExplorerDetail({
                   {filteredTests.length === 1 ? 'test' : 'tests'})
                 </Typography>
               </Box>
-              {/* Inline add-test row lives above the card so the card only has the grid */}
-              <Box
-                sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}
-              >
-                <TextField
-                  size="small"
-                  fullWidth
-                  placeholder="Type test input and press Enter"
-                  value={newTestInput}
-                  onChange={e => setNewTestInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      const value = newTestInput.trim();
-                      if (value) void handleInlineAddTest(value);
-                    }
-                  }}
-                  disabled={newTestProcessing}
-                />
-                <Tooltip title="Add test">
-                  <span>
-                    <IconButton
-                      aria-label="Add test"
-                      color="primary"
-                      onClick={() => {
-                        const value = newTestInput.trim();
-                        if (value) void handleInlineAddTest(value);
-                      }}
-                      disabled={newTestProcessing || !newTestInput.trim()}
-                    >
-                      {newTestProcessing ? (
-                        <CircularProgress size={18} />
-                      ) : (
-                        <CheckIcon fontSize="small" />
-                      )}
-                    </IconButton>
-                  </span>
-                </Tooltip>
-              </Box>
+              <InlineAddTest topic={selectedTopicForApi} onAdd={addAndRun} />
               <Paper
                 variant="outlined"
                 sx={{ borderRadius: BORDER_RADIUS.md, overflow: 'hidden' }}
@@ -2601,42 +2536,7 @@ export default function ExplorerDetail({
         {/* List View - All tests in a flat table */}
         {activeTab === 1 && (
           <Box>
-            {/* Inline add-test row lives above the card */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-              <TextField
-                size="small"
-                fullWidth
-                placeholder="Type test input and press Enter"
-                value={newTestInput}
-                onChange={e => setNewTestInput(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    const value = newTestInput.trim();
-                    if (value) void handleInlineAddTest(value);
-                  }
-                }}
-                disabled={newTestProcessing}
-              />
-              <Tooltip title="Add test">
-                <span>
-                  <IconButton
-                    aria-label="Add test"
-                    color="primary"
-                    onClick={() => {
-                      const value = newTestInput.trim();
-                      if (value) void handleInlineAddTest(value);
-                    }}
-                    disabled={newTestProcessing || !newTestInput.trim()}
-                  >
-                    {newTestProcessing ? (
-                      <CircularProgress size={18} />
-                    ) : (
-                      <CheckIcon fontSize="small" />
-                    )}
-                  </IconButton>
-                </span>
-              </Tooltip>
-            </Box>
+            <InlineAddTest topic={null} onAdd={addAndRun} />
             <Paper
               variant="outlined"
               sx={{ borderRadius: BORDER_RADIUS.md, overflow: 'hidden' }}
@@ -2673,7 +2573,7 @@ export default function ExplorerDetail({
         <AddTestDialog
           open={addTestDialogOpen}
           onClose={() => setAddTestDialogOpen(false)}
-          onSubmit={handleAddTestSubmit}
+          onSubmit={addAndRun}
           topic={selectedTopicForApi}
           topics={topics}
         />

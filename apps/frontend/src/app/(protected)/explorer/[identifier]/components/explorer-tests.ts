@@ -9,7 +9,7 @@ import type {
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { passRate } from '@/constants/outcomes';
-import { askOf, facetOf, isGiven } from '@/utils/test-spec';
+import { askOf, isGiven } from '@/utils/test-spec';
 import { TOPIC_SEPARATOR } from '@/utils/topic-path';
 
 export const EXPLORER_COPY = {
@@ -31,11 +31,27 @@ export const EXPLORER_COPY = {
     `left out ${count} attached ${count === 1 ? 'file' : 'files'}`,
   SETTINGS_HINT:
     'Run the tests again to see results with a new endpoint or metric.',
+  RUN: 'Run',
+  RUN_FAILED: 'Failed to start the run.',
+  ADD_TEST: 'Add test',
+  ADD_TEST_TITLE: 'Add Test',
+  ADD_FAILED: 'Failed to add the test.',
+  SUGGEST: 'Suggest tests',
+  SEARCH: 'Search tests…',
+  INLINE_ADD: 'Type test input and press Enter',
+  TOPIC_OPTIONAL: 'Topic (optional)',
+  NO_TOPIC: 'No topic',
+  FIRST_MESSAGE: 'The first message the test sends',
+  ADD_TEST_HINT:
+    'The test runs once it is added. Open it from the grid to add more turns, given history or a simulation.',
+  CANCEL: 'Cancel',
+  CREATE: 'Create',
+  CREATING: 'Creating…',
 } as const;
 
 /** The tests of a tree, without its topic markers. */
 export function testsOf(nodes: TestNode[]): TestNode[] {
-  return nodes.filter(node => !node.is_topic_marker && node.spec);
+  return nodes.filter(node => !node.is_topic_marker);
 }
 
 /** A node's spec with every field present, so the spec helpers can read it. */
@@ -57,12 +73,10 @@ export function hasGivenHistory(node: Pick<TestNode, 'spec'>): boolean {
   return fullSpec(node).turns.some(isGiven);
 }
 
-export function facetOfNode(node: Pick<TestNode, 'spec'>) {
-  return facetOf(fullSpec(node));
-}
-
-/** The reply a result ended on, with the turn count for a conversation; its error otherwise. */
-export function replyText(result: ExplorerResult | null): string {
+/** The reply a result or a play ended on, with the turn count for a conversation; its error otherwise. */
+export function replyText(
+  result: Pick<ExplorerResult, 'reply' | 'sent_turns' | 'error'> | null
+): string {
   if (!result) return '';
   if (result.error) return result.error;
   const reply = result.reply ?? '';

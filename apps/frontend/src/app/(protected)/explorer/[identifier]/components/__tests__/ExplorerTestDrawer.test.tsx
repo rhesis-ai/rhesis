@@ -115,21 +115,25 @@ describe('ExplorerTestDrawer', () => {
   });
 
   it('keeps the test it shows when an earlier load answers late', async () => {
-    let answerFirst: (test: TestDetail) => void = () => {};
+    const first = '11111111-1111-4111-8111-111111111111';
+    const second = '22222222-2222-4222-8222-222222222222';
+    const testOf = (id: typeof first) =>
+      ({ id, created_at: '', updated_at: '' }) as TestDetail;
+    let answerFirst: () => void = () => {};
     mockGetTest.mockImplementation(
-      (id: string) =>
+      (id: typeof first) =>
         new Promise<TestDetail>(resolve => {
-          if (id === 'first') answerFirst = resolve;
-          else resolve({ id } as TestDetail);
+          if (id === first) answerFirst = () => resolve(testOf(first));
+          else resolve(testOf(id));
         })
     );
-    const { rerender, props } = renderDrawer({ testId: 'first' });
-    rerender(<ExplorerTestDrawer {...props} testId="second" />);
-    expect(await screen.findByText('second')).toBeInTheDocument();
+    const { rerender, props } = renderDrawer({ testId: first });
+    rerender(<ExplorerTestDrawer {...props} testId={second} />);
+    expect(await screen.findByText(second)).toBeInTheDocument();
 
-    answerFirst({ id: 'first' } as TestDetail);
-    await waitFor(() => expect(screen.getByText('second')).toBeInTheDocument());
-    expect(screen.queryByText('first')).not.toBeInTheDocument();
+    answerFirst();
+    await waitFor(() => expect(screen.getByText(second)).toBeInTheDocument());
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
   });
 
   it('shows the test read only without the right to edit tests', async () => {

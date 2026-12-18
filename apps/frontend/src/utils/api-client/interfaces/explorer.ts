@@ -112,7 +112,6 @@ export interface TopicUpdate {
 export interface SuggestionPipelineRequest {
   endpoint_id: string;
   topic?: string | null;
-  generate_embeddings?: boolean;
   num_examples?: number;
   num_suggestions?: number;
   user_feedback?: string | null;
@@ -126,12 +125,6 @@ export interface PipelineSuggestionEvent {
   spec: Partial<TestSpec>;
 }
 
-/** Streamed: embedding completed for a single suggestion (index only, no vector). */
-export interface PipelineEmbeddingEvent {
-  type: 'embedding';
-  index: number;
-}
-
 /** Streamed: the suggestion played once on the endpoint and judged. Nothing is stored. */
 export interface PipelinePlayEvent {
   type: 'play';
@@ -142,11 +135,10 @@ export interface PipelinePlayEvent {
   error: string | null;
 }
 
-/** Streamed: all suggestions (and embeddings) are done. */
+/** Streamed: all suggestions are done. */
 export interface PipelineSuggestionsDoneEvent {
   type: 'suggestions_done';
   total: number;
-  num_examples_used: number;
   diversity_order: number[] | null;
   /** Diversity metric per row in sorted display order (same length as diversity_order). */
   diversity_scores?: (number | null)[] | null;
@@ -154,8 +146,6 @@ export interface PipelineSuggestionsDoneEvent {
 
 export interface PipelineSummaryEvent {
   type: 'summary';
-  played: number;
-  judged: number;
   total: number;
 }
 
@@ -171,7 +161,6 @@ export interface PipelineErrorEvent {
 
 export type SuggestionPipelineEvent =
   | PipelineSuggestionEvent
-  | PipelineEmbeddingEvent
   | PipelinePlayEvent
   | PipelineSuggestionsDoneEvent
   | PipelineSummaryEvent

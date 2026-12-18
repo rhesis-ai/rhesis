@@ -38,17 +38,13 @@ import type {
   MetricResult,
   TestOutput,
 } from '@/utils/api-client/interfaces/test-results';
-import { FACET, type TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
 import ExplorerResultChip from './ExplorerResultChip';
-import {
-  EXPLORER_COPY,
-  askText,
-  facetOfNode,
-  fullSpec,
-} from './explorer-tests';
+import { ReplyCell, TestCell } from './ExplorerCells';
+import { askText, fullSpec, replyText } from './explorer-tests';
 
 const NUM_SUGGESTIONS = 20;
 
@@ -70,6 +66,8 @@ const SUGGEST_COPY = {
   PLAY_FAILED: (count: number) =>
     `${count} ${count === 1 ? 'suggestion' : 'suggestions'} could not be tried.`,
   CONVERSATION: 'Conversation',
+  DIVERSITY: (score: number, ask: string) =>
+    `Diversity: ${score.toFixed(3)}\n\n${ask}`,
   GUIDE_HINT:
     'Optional text sent to the model with your examples. Used for the next generate / regenerate run.',
   GUIDE: 'Generation guide',
@@ -77,6 +75,9 @@ const SUGGEST_COPY = {
   GUIDE_HELP: 'Up to 1000 characters.',
   HIDE_GUIDE: 'Hide guide',
   REGENERATE: 'Regenerate',
+  GENERATE_FAILED: 'Failed to generate suggestions.',
+  ACCEPT_FAILED: 'Failed to accept tests.',
+  PROGRESS: 'Explorer generation progress',
   CLOSE: 'Close',
 } as const;
 
@@ -122,7 +123,7 @@ function SegmentedProgressBar({
           height: theme.spacing(1),
           width: '100%',
         }}
-        aria-label="Explorer generation progress"
+        aria-label={SUGGEST_COPY.PROGRESS}
       >
         {segments.map(seg => (
           <Box
@@ -174,21 +175,17 @@ function SegmentedProgressBar({
   );
 }
 
-/** A generated spec with every field present. */
-function specOf(partial: Partial<TestSpec>): TestSpec {
-  return fullSpec({ spec: partial as TestSpec });
-}
-
 function createBody(row: SuggestionRow): TestNodeCreate {
   return { ...row.spec, ...(row.topic ? { topic: row.topic } : {}) };
 }
 
-/** The play's last reply, with its turn count for a conversation; its error otherwise. */
+/** The play's reply, read as a stored result's. */
 function playText(row: SuggestionRow): string {
-  if (row.error) return row.error;
-  const reply = lastReply(row.output) ?? '';
-  const turns = sentTurnCount(row.output);
-  return turns > 1 ? EXPLORER_COPY.REPLY_TURNS(turns, reply) : reply;
+  return replyText({
+    reply: lastReply(row.output) ?? null,
+    sent_turns: sentTurnCount(row.output),
+    error: row.error,
+  });
 }
 
 interface SuggestionsDialogProps {
@@ -282,7 +279,7 @@ export default function SuggestionsDialog({
               _id: `suggestion-${event.index}-${Date.now()}`,
               index: event.index,
               topic: event.topic,
-              spec: specOf(event.spec),
+              spec: fullSpec({ spec: event.spec as TestSpec }),
               output: null,
               status: null,
               metrics: {},
@@ -349,14 +346,13 @@ export default function SuggestionsDialog({
           topic: topic ?? undefined,
           num_examples: 10,
           num_suggestions: NUM_SUGGESTIONS,
-          generate_embeddings: true,
           ...(trimmedFeedback ? { user_feedback: trimmedFeedback } : {}),
         },
         { onEvent }
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to generate suggestions.'
+        err instanceof Error ? err.message : SUGGEST_COPY.GENERATE_FAILED
       );
     } finally {
       setGenStatus(prev => (prev === 'running' ? 'idle' : prev));
@@ -426,7 +422,7 @@ export default function SuggestionsDialog({
       notifications.show(
         firstRejection instanceof Error
           ? firstRejection.message
-          : 'Failed to accept tests.',
+          : SUGGEST_COPY.ACCEPT_FAILED,
         { severity: 'error' }
       );
     }
@@ -458,43 +454,21 @@ export default function SuggestionsDialog({
       valueGetter: (_value, row) => askText(row),
       renderCell: params => {
         const row = params.row;
-        const text = askText(row) || '-';
-        const simulated = facetOfNode(row) === FACET.SIMULATED;
-        const tooltip =
-          row.diversity_score != null
-            ? `Diversity: ${row.diversity_score.toFixed(3)}\n\n${text}`
-            : text;
+        const score = row.diversity_score;
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Chip
-              label={simulated ? 'Simulated' : 'Scripted'}
-              size="small"
-              variant="outlined"
-            />
-            <Tooltip
-              title={
+          <TestCell
+            test={row}
+            tooltip={
+              score != null ? (
                 <Box
                   component="span"
                   sx={{ whiteSpace: 'pre-line', display: 'block' }}
                 >
-                  {tooltip}
+                  {SUGGEST_COPY.DIVERSITY(score, askText(row))}
                 </Box>
-              }
-              arrow
-              placement="top"
-            >
-              <Typography
-                variant="body2"
-                sx={{
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {text}
-              </Typography>
-            </Tooltip>
-          </Box>
+              ) : undefined
+            }
+          />
         );
       },
     },
@@ -505,31 +479,13 @@ export default function SuggestionsDialog({
       minWidth: 200,
       sortable: false,
       valueGetter: (_value, row) => playText(row),
-      renderCell: params => {
-        if (params.row.play_pending) {
-          return (
-            <Typography variant="body2" color="text.secondary">
-              {EXPLORER_COPY.RUNNING}
-            </Typography>
-          );
-        }
-        const text = params.value as string;
-        return (
-          <Tooltip title={text} arrow placement="top">
-            <Typography
-              variant="body2"
-              color={params.row.error ? 'error' : undefined}
-              sx={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {text || '-'}
-            </Typography>
-          </Tooltip>
-        );
-      },
+      renderCell: params => (
+        <ReplyCell
+          text={params.value as string}
+          error={!!params.row.error}
+          pending={params.row.play_pending}
+        />
+      ),
     },
     {
       field: 'result',
