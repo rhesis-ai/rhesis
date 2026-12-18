@@ -3,10 +3,3 @@ kind: Kustomization
 
 resources:
   - ../../../base/alloy
-
-patches:
-  - path: file-based-pod-logs.yaml
-    target:
-      group: argoproj.io
-      kind: Application
-      name: alloy

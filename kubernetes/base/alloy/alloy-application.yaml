@@ -20,39 +20,71 @@ spec:
           tolerations:
             - operator: Exists
         alloy:
+          mounts:
+            varlog: true
           configMap:
             content: |
+              // Only this node's pods. The chart sets HOSTNAME from spec.nodeName, and the field
+              // selector filters server-side, so each instance watches a third of the targets rather
+              // than all of them. Without it every instance tails every pod in the cluster and each
+              // line is stored once per node: measured at 3 copies on dev, which has 3 nodes.
               discovery.kubernetes "pods" {
-                role = "pod"
+              	role = "pod"
+
+              	selectors {
+              		role  = "pod"
+              		field = "spec.nodeName=" + sys.env("HOSTNAME")
+              	}
               }
 
               discovery.relabel "pod_logs" {
-                targets = discovery.kubernetes.pods.targets
+              	targets = discovery.kubernetes.pods.targets
 
-                rule {
-                  source_labels = ["__meta_kubernetes_namespace"]
-                  target_label  = "namespace"
-                }
-                rule {
-                  source_labels = ["__meta_kubernetes_pod_name"]
-                  target_label  = "pod"
-                }
-                rule {
-                  source_labels = ["__meta_kubernetes_pod_container_name"]
-                  target_label  = "container"
-                }
+              	rule {
+              		source_labels = ["__meta_kubernetes_namespace"]
+              		target_label  = "namespace"
+              	}
+
+              	rule {
+              		source_labels = ["__meta_kubernetes_pod_name"]
+              		target_label  = "pod"
+              	}
+
+              	rule {
+              		source_labels = ["__meta_kubernetes_pod_container_name"]
+              		target_label  = "container"
+              	}
+
+              	// /var/log/pods/<namespace>_<pod>_<uid>/<container>/*.log on this node.
+              	rule {
+              		source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+              		separator     = "/"
+              		action        = "replace"
+              		replacement   = "/var/log/pods/*$1/*.log"
+              		target_label  = "__path__"
+              	}
               }
 
-              loki.source.kubernetes "pods" {
-                targets    = discovery.relabel.pod_logs.output
-                forward_to = [loki.write.default.receiver]
+              local.file_match "pod_logs" {
+              	path_targets = discovery.relabel.pod_logs.output
+              }
+
+              loki.source.file "pods" {
+              	targets    = local.file_match.pod_logs.targets
+              	forward_to = [loki.process.cri.receiver]
+              }
+
+              // The container runtime writes a timestamp, stream and flag before each line.
+              loki.process "cri" {
+              	stage.cri { }
+              	forward_to = [loki.write.default.receiver]
               }
 
               loki.write "default" {
-                endpoint {
-                  url       = "http://loki-gateway.monitoring.svc:80/loki/api/v1/push"
-                  tenant_id = "rhesis"
-                }
+              	endpoint {
+              		url       = "http://loki-gateway.monitoring.svc:80/loki/api/v1/push"
+              		tenant_id = "rhesis"
+              	}
               }
   destination:
     server: https://kubernetes.default.svc
