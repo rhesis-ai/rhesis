@@ -349,10 +349,10 @@ def get_annotations_for_tests(
 ) -> dict[uuid.UUID, List[models.Annotation]]:
     """Annotations on many tests, newest first, keyed by test id.
 
-    One query for a whole grid or tree, so that a page of forty rows does not
-    become forty reads. Both kinds of judgement on a test come back together --
-    an explorer label targets the test, a metric tuning judgement targets the
-    metric -- and the caller picks out the ones it means by target.
+    One query for a whole grid, so that a page of forty rows does not become
+    forty reads. Every annotation on a test comes back, a person's label on the
+    test and a metric tuning judgement on a metric alike, and the caller picks
+    out the ones it means by target.
     """
     return get_annotations_for_entities(db, EntityType.TEST.value, test_ids)
 

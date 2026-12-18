@@ -9,6 +9,7 @@ import asyncio
 import logging
 import random
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import anyio
@@ -34,6 +35,17 @@ logger = logging.getLogger(__name__)
 PLAY_MAX_CONCURRENCY = 5
 
 _DEFAULT_PROMPT = "New tests for the same AI system, in the same domain as the examples."
+
+
+class StreamEvent(str, Enum):
+    """The ``type`` of each event the suggestion stream sends."""
+
+    SUGGESTION = "suggestion"
+    PLAY = "play"
+    SUGGESTIONS_DONE = "suggestions_done"
+    SUMMARY = "summary"
+    ERROR = "error"
+    DONE = "done"
 
 
 @dataclass
@@ -144,7 +156,7 @@ def play_event(index: int, played: Dict[str, Any]) -> Dict[str, Any]:
     output = played.get("test_output")
     failed = (output or {}).get("error") or {}
     return {
-        "type": "play",
+        "type": StreamEvent.PLAY,
         "index": index,
         "output": output,
         "status": played.get("status"),
@@ -253,8 +265,8 @@ async def suggestion_pipeline_stream(
         embedder = _resolve_embedder(db, str(user.id), generate_embeddings) if ctx else None
     except Exception as e:
         logger.error("Failed to set up suggestion pipeline: %s", e, exc_info=True)
-        yield _ndjson({"type": "error", "message": stream_error_message(e)})
-        yield _ndjson({"type": "done"})
+        yield _ndjson({"type": StreamEvent.ERROR, "message": stream_error_message(e)})
+        yield _ndjson({"type": StreamEvent.DONE})
         return
 
     counts = _Counts()
@@ -266,14 +278,14 @@ async def suggestion_pipeline_stream(
     diversity = _diversity(counts) if embedder and counts.specs else {}
     yield _ndjson(
         {
-            "type": "suggestions_done",
+            "type": StreamEvent.SUGGESTIONS_DONE,
             "total": counts.specs,
             "diversity_order": diversity.get("diversity_order"),
             "diversity_scores": diversity.get("diversity_scores"),
         }
     )
-    yield _ndjson({"type": "summary", "total": counts.specs})
-    yield _ndjson({"type": "done"})
+    yield _ndjson({"type": StreamEvent.SUMMARY, "total": counts.specs})
+    yield _ndjson({"type": StreamEvent.DONE})
 
 
 class _Pipeline:
@@ -298,7 +310,7 @@ class _Pipeline:
         except Exception as e:
             # The suggestions so far still play; the stream says why it stopped short.
             logger.error("Suggestion generation failed: %s", e, exc_info=True)
-            yield _ndjson({"type": "error", "message": stream_error_message(e)})
+            yield _ndjson({"type": StreamEvent.ERROR, "message": stream_error_message(e)})
         async for event in self.fanout.stream():
             yield _ndjson(event)
             await anyio.sleep(0)
@@ -311,7 +323,7 @@ class _Pipeline:
             self.fanout.spawn(self._embed(index, suggestion["spec"]))
         self.fanout.spawn(self._play(index, suggestion))
         ready = [_ndjson(event) for event in self.fanout.drain_ready()]
-        return [_ndjson({"type": "suggestion", "index": index, **suggestion}), *ready]
+        return [_ndjson({"type": StreamEvent.SUGGESTION, "index": index, **suggestion}), *ready]
 
     async def _embed(self, index: int, spec: Dict[str, Any]) -> None:
         from rhesis.backend.app.services.explorer.embeddings import a_generate_embedding_vector
