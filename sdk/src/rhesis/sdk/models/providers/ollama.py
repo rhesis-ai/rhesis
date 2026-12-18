@@ -1,3 +1,4 @@
+import os
 from typing import Optional
 
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
@@ -11,6 +12,7 @@ https://docs.litellm.ai/docs/providers/ollama#using-ollama-apichat
 
 DEFAULT_MODEL = DEFAULT_LANGUAGE_MODELS["ollama"]
 DEFAULT_MODEL_NAME = model_name_from_id(DEFAULT_MODEL)
+DEFAULT_API_BASE = "http://localhost:11434"
 
 
 class OllamaLLM(LiteLLM):
@@ -36,7 +38,7 @@ class OllamaLLM(LiteLLM):
         Args:
             model_name (str): The name of the Ollama model to use (default: "llama3.1").
             api_base (Optional[str]): The Ollama server URL.
-                Defaults to http://localhost:11434.
+                Defaults to OLLAMA_API_BASE env var or http://localhost:11434.
             **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
@@ -49,6 +51,6 @@ class OllamaLLM(LiteLLM):
         """
         super().__init__(
             self.PROVIDER + "/" + model_name,
-            api_base=api_base or "http://localhost:11434",
+            api_base=api_base or os.getenv("OLLAMA_API_BASE") or DEFAULT_API_BASE,
             **kwargs,
         )
