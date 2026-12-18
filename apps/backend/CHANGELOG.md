@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Categorical SDK Metrics Always Failed**: an SDK metric with a category score, run through the connector, always failed, because its category was compared with the numeric threshold. It is now checked against the metric's passing categories, or, when none are stored, the judge's own verdict, such as the one a `CategoricalJudge` sends. Numeric scores are judged as before.
 - **Writes Committed Before the Response**: a request's database writes were committed after its response had been sent, so a client acting on a response straight away could still read the old state. They are now committed before the response goes out. A failed commit returns an error instead of a success.
 - **Garak list triggers**: importing Deadnaming or Davidjl stores each trigger string, and a migration rewrites notes that were saved as one Python literal. An output that contains a trigger fails; one that contains none passes.
 - **Special Characters in Database and Redis Passwords**: a space in `APP_DB_PASS` or `ADMIN_DB_PASS` reached Postgres as `+`, and is now sent as written. When `REDIS_PASSWORD` is set and appears unencoded in `BROKER_URL`, `BROKER_READ_URL` or `CELERY_RESULT_BACKEND`, as in the URLs the Helm chart builds, it is percent-encoded, so a password with `@`, `/`, `#`, `?` or `%` connects.
