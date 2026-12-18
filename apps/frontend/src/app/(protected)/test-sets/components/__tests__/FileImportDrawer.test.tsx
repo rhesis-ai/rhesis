@@ -71,4 +71,38 @@ describe('FileImportDrawer', () => {
     );
     expect(options).not.toContain('Prompt Content');
   });
+
+  it('shows record keys mapped to themselves as mapped', async () => {
+    mockAnalyzeFile.mockResolvedValue({
+      import_id: 'imp-2',
+      headers: ['simulation', 'expect', 'test_parameters'],
+      sample_rows: [],
+      suggested_mapping: {
+        simulation: 'simulation',
+        expect: 'expect',
+        test_parameters: 'test_parameters',
+      },
+      confidence: 1,
+      llm_available: false,
+    });
+    const { container } = render(<FileImportDrawer open onClose={jest.fn()} />);
+    const input = container.ownerDocument.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(['{}'], 'tests.json')] },
+    });
+
+    expect(
+      await screen.findByRole('combobox', {
+        name: 'Target field for simulation',
+      })
+    ).toHaveTextContent('Simulation (JSON)');
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for expect' })
+    ).toHaveTextContent('Expect (JSON)');
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for test_parameters' })
+    ).toHaveTextContent('Test Parameters (JSON)');
+  });
 });

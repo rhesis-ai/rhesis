@@ -46,6 +46,7 @@ import type {
 } from '@/utils/api-client/interfaces/import';
 import { BACKDROP_COLORS, BORDER_RADIUS } from '@/styles/theme';
 import { rem } from '@/styles/theme-constants';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 interface FileImportDrawerProps {
   open: boolean;
@@ -57,15 +58,17 @@ const STEPS = ['Upload & Map', 'Inspect Data', 'Import'];
 
 const ACCEPTED_EXTENSIONS = '.json,.jsonl,.csv,.xlsx,.xls';
 
-/** The fields a column can map to, by the import API's names. */
+/** The fields a column can map to, by the import API's names. A record key the API maps to itself is one too. */
 const TARGET_FIELDS = [
   { value: '', label: '(skip)' },
   { value: 'topic', label: 'Topic' },
   { value: 'category', label: 'Category' },
   { value: 'requirement', label: 'Requirement' },
-  { value: 'input', label: 'What the user says' },
+  { value: 'input', label: SPEC_COPY.USER_SAYS },
   { value: 'expected_response', label: 'Expected Response' },
   { value: 'turns', label: 'Turns (JSON)' },
+  { value: 'simulation', label: 'Simulation (JSON)' },
+  { value: 'expect', label: 'Expect (JSON)' },
   { value: 'expected_tool_calls', label: 'Expected Tool Calls (JSON)' },
   { value: 'simulate', label: 'Simulate' },
   { value: 'goal', label: 'Goal' },
@@ -77,6 +80,7 @@ const TARGET_FIELDS = [
   { value: 'metrics', label: 'Metrics (JSON)' },
   { value: 'language_code', label: 'Language Code' },
   { value: 'metadata', label: 'Metadata' },
+  { value: 'test_parameters', label: 'Test Parameters (JSON)' },
 ] as const;
 
 /** An old file's nested prompt, whose content is what the user says. */
