@@ -346,7 +346,7 @@ function TreeNodeView({
             flex: 1,
             minWidth: 0,
             // A long name wraps rather than hiding behind its count and pass rate.
-            overflowWrap: 'anywhere',
+            overflowWrap: 'break-word',
             fontWeight: isSelected ? 600 : 400,
           }}
         >
