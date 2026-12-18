@@ -255,154 +255,18 @@ class EvaluateResponse(Base):
 
 
 # ---------------------------------------------------------------------------
-# Generate suggestions
-# ---------------------------------------------------------------------------
-
-
-class GenerateSuggestionsRequest(Base):
-    """Request body for generating test suggestions via LLM."""
-
-    topic: Optional[str] = None
-    generate_embeddings: bool = Field(
-        default=False,
-        description="If true, include embedding vectors for each suggestion input (not persisted)",
-    )
-    num_examples: int = Field(
-        default=10,
-        ge=1,
-        le=50,
-        description="Number of existing tests to sample as examples",
-    )
-    num_suggestions: int = Field(
-        default=20,
-        ge=1,
-        le=100,
-        description="Number of new test suggestions to generate",
-    )
-    user_feedback: Optional[str] = Field(
-        default=None,
-        max_length=1000,
-        description="Optional user guidance to steer suggestion generation",
-    )
-
-
-class SuggestedTest(BaseModel):
-    """One LLM-generated test suggestion (not yet persisted)."""
-
-    topic: str = ""
-    input: str = ""
-    output: str = ""
-    label: str = ""
-    labeler: str = ""
-    model_score: float = 0.0
-    embedding: Optional[List[float]] = Field(
-        default=None,
-        description="Input embedding when generate_embeddings was requested (not stored)",
-    )
-    diversity_score: Optional[float] = Field(
-        default=None,
-        description=(
-            "Centroid-based embedding diversity score when embeddings were generated; "
-            "default metric is 1 minus cosine similarity to the batch mean direction "
-            "(higher = more diverse)"
-        ),
-    )
-
-
-class GenerateSuggestionsResponse(Base):
-    """Response containing LLM-generated test suggestions."""
-
-    suggestions: List[SuggestedTest]
-    num_examples_used: int
-
-
-# ---------------------------------------------------------------------------
-# Generate suggestion outputs (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-class SuggestionInput(BaseModel):
-    """A single suggestion input for output generation."""
-
-    input: str
-    topic: str = ""
-
-
-class GenerateSuggestionOutputsRequest(Base):
-    """Request body for generating outputs for non-persisted suggestions."""
-
-    endpoint_id: Optional[UUID4] = None
-    suggestions: List[SuggestionInput]
-
-
-class SuggestionOutputItem(BaseModel):
-    """Result of generating output for one suggestion."""
-
-    input: str
-    output: str = ""
-    error: Optional[str] = None
-
-
-class GenerateSuggestionOutputsResponse(Base):
-    """Response for suggestion output generation (nothing persisted)."""
-
-    generated: int
-    results: List[SuggestionOutputItem]
-
-
-# ---------------------------------------------------------------------------
-# Evaluate suggestions (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-class SuggestionForEval(BaseModel):
-    """A single suggestion to evaluate."""
-
-    input: str
-    output: str
-
-
-class EvaluateSuggestionsRequest(Base):
-    """Request body for evaluating non-persisted suggestions."""
-
-    metric_names: Optional[List[str]] = None
-    suggestions: List[SuggestionForEval]
-
-
-class SuggestionEvalItem(BaseModel):
-    """Evaluation result for one suggestion."""
-
-    input: str
-    label: str = ""
-    labeler: str = ""
-    model_score: float = 0.0
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-    error: Optional[str] = None
-
-
-class EvaluateSuggestionsResponse(Base):
-    """Response for suggestion evaluation (nothing persisted)."""
-
-    evaluated: int
-    results: List[SuggestionEvalItem]
-
-
-# ---------------------------------------------------------------------------
 # Unified suggestion pipeline (generate + outputs + evaluate in one stream)
 # ---------------------------------------------------------------------------
 
 
 class SuggestionPipelineRequest(Base):
-    """Request body for the unified suggestion pipeline.
-
-    Combines parameters from suggestion generation, output invocation, and
-    evaluation into a single streaming endpoint.
-    """
+    """Request body for the suggestion pipeline: what to generate and the endpoint to play
+    each suggestion on."""
 
     topic: Optional[str] = None
     generate_embeddings: bool = Field(
         default=False,
-        description="If true, include embedding vectors for each suggestion input (not persisted)",
+        description="If true, order suggestions by diversity (vectors aren't stored)",
     )
     num_examples: int = Field(
         default=10,
@@ -421,8 +285,7 @@ class SuggestionPipelineRequest(Base):
         max_length=1000,
         description="Optional user guidance to steer suggestion generation",
     )
-    endpoint_id: Optional[UUID4] = None
-    metric_names: Optional[List[str]] = None
+    endpoint_id: UUID4
 
 
 # ---------------------------------------------------------------------------

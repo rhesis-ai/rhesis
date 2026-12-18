@@ -34,7 +34,6 @@ from rhesis.backend.app.schemas.explorer import (
     CreateExplorerTestBody,
     EvaluateRequest,
     EvaluateResponse,
-    EvaluateSuggestionsRequest,
     ExplorerSettingsResponse,
     ExplorerSettingsUpdate,
     ExplorerTestSetBulkDeleteRequest,
@@ -42,9 +41,6 @@ from rhesis.backend.app.schemas.explorer import (
     ExportExplorerTestSetResponse,
     GenerateOutputsRequest,
     GenerateOutputsResponse,
-    GenerateSuggestionOutputsRequest,
-    GenerateSuggestionsRequest,
-    GenerateSuggestionsResponse,
     ImportExplorerTestSetResponse,
     SuggestionPipelineRequest,
     TestTreeNode,
@@ -58,18 +54,15 @@ from rhesis.backend.app.services.explorer import (
     create_topic_node,
     delete_explorer_test_set,
     delete_test_node,
-    evaluate_suggestions_stream,
     evaluate_tests_for_explorer_set,
     export_regular_test_set_from_explorer,
     generate_outputs_for_tests,
-    generate_suggestions,
     get_explorer_settings,
     get_explorer_test_sets,
     get_tree_nodes,
     get_tree_tests,
     get_tree_topics,
     import_explorer_test_set_from_source,
-    invoke_endpoint_for_suggestions_stream,
     remove_topic_node,
     resolve_endpoint_id,
     resolve_metric_names,
@@ -767,93 +760,7 @@ async def evaluate_tests(
 
 
 # ---------------------------------------------------------------------------
-# Suggestions (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-@router.post(
-    "/{test_set_identifier}/generate_suggestions",
-    response_model=GenerateSuggestionsResponse,
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-async def generate_suggestions_endpoint(
-    test_set_identifier: str,
-    body: GenerateSuggestionsRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate test suggestions using an LLM.
-
-    Randomly samples existing tests as examples, builds a prompt,
-    and asks the LLM to generate new test inputs.
-    Nothing is persisted; the caller decides which to accept.
-    """
-    organization_id, user_id = tenant_context
-    try:
-        return await generate_suggestions(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            topic=body.topic,
-            num_examples=body.num_examples,
-            num_suggestions=body.num_suggestions,
-            user_feedback=body.user_feedback,
-            generate_embeddings=body.generate_embeddings,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.post(
-    "/{test_set_identifier}/generate_suggestion_outputs",
-    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
-)
-def generate_suggestion_outputs_endpoint(
-    test_set_identifier: str,
-    body: GenerateSuggestionOutputsRequest,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate outputs for non-persisted suggestions by invoking an endpoint.
-
-    Invokes the endpoint for each suggestion input and returns
-    the outputs. Nothing is persisted to the database.
-    """
-    organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        endpoint_id = resolve_endpoint_id(
-            test_set=db_test_set,
-            request_endpoint_id=body.endpoint_id,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no endpoint specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=400, detail=str(e))
-
-    async def _stream():
-        # NDJSON stream: one JSON object per line.
-        async for chunk in invoke_endpoint_for_suggestions_stream(
-            db=db,
-            endpoint_id=str(endpoint_id),
-            suggestions=body.suggestions,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-        ):
-            yield chunk
-
-    return StreamingResponse(_stream(), media_type="application/x-ndjson")
-
-
-# ---------------------------------------------------------------------------
-# Unified suggestion pipeline (single stream)
+# Suggestions: generated like the session's tests and played once, in one stream
 # ---------------------------------------------------------------------------
 
 
@@ -868,99 +775,25 @@ def suggestion_pipeline_endpoint(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Unified pipeline: generate suggestions, invoke endpoint, evaluate — all in one NDJSON stream.
+    """Generate whole tests like the session's and play each once on the endpoint, judged
+    with the session's metrics, as one NDJSON stream. Nothing is stored.
 
-    Streams events as they complete so the frontend receives outputs
-    immediately and evaluations overlap with remaining output calls.
+    Each play counts as a test execution, as Try on the test page does.
     """
-    organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        endpoint_id = resolve_endpoint_id(
-            test_set=db_test_set,
-            request_endpoint_id=body.endpoint_id,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    try:
-        metric_names = resolve_metric_names(
-            test_set=db_test_set,
-            db=db,
-            organization_id=str(organization_id),
-            request_metric_names=body.metric_names,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
+    organization_id, _ = tenant_context
+    _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
 
     async def _stream():
         async for chunk in suggestion_pipeline_stream(
             db=db,
+            user=current_user,
             test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            endpoint_id=str(endpoint_id),
-            metric_names=metric_names,
+            endpoint_id=str(body.endpoint_id),
             topic=body.topic,
             num_examples=body.num_examples,
             num_suggestions=body.num_suggestions,
             user_feedback=body.user_feedback,
             generate_embeddings=body.generate_embeddings,
-        ):
-            yield chunk
-
-    return StreamingResponse(_stream(), media_type="application/x-ndjson")
-
-
-@router.post(
-    "/{test_set_identifier}/evaluate_suggestions",
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-def evaluate_suggestions_endpoint(
-    test_set_identifier: str,
-    body: EvaluateSuggestionsRequest,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Evaluate non-persisted suggestions with the specified metrics.
-
-    Runs each metric against the suggestion input/output pairs and
-    returns results. Nothing is persisted to the database.
-    """
-    organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        metric_names = resolve_metric_names(
-            test_set=db_test_set,
-            db=db,
-            organization_id=str(organization_id),
-            request_metric_names=body.metric_names,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
-
-    items = [{"input": s.input, "output": s.output} for s in body.suggestions]
-
-    async def _stream():
-        async for chunk in evaluate_suggestions_stream(
-            db=db,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            metric_names=metric_names,
-            suggestions=items,
         ):
             yield chunk
 
