@@ -377,11 +377,24 @@ class TestExecutor:
                 details = {}
 
             duration_ms = (time.time() - start_time) * 1000
+            details = details if isinstance(details, dict) else {}
+
+            # A judge that can't reach its model or read its reply returns a default score
+            # with "error" set. That score is not a verdict, and those details can hold the
+            # model object, which can't be sent as JSON.
+            if details.get("error"):
+                return {
+                    "status": TestStatus.ERROR,
+                    "score": None,
+                    "details": {},
+                    "error": str(details["error"]),
+                    "duration_ms": duration_ms,
+                }
 
             return {
                 "status": TestStatus.SUCCESS,
                 "score": score,
-                "details": details if isinstance(details, dict) else {},
+                "details": details,
                 "error": None,
                 "duration_ms": duration_ms,
             }
