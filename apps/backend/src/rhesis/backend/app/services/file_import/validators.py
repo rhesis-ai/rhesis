@@ -10,9 +10,6 @@ from typing import Any, Dict, List, Tuple
 from rhesis.backend.app.services.file_import.builder import read_row, turns_with_files
 from rhesis.sdk.entities.records import unread_keys
 
-# Fields that must have a non-empty value; a category column alone files a test too.
-REQUIRED_FIELDS = ["topic"]
-
 
 class RowIssue(str, Enum):
     """What a row's error or warning is about."""
@@ -78,11 +75,10 @@ def validate_rows(
 
 
 def _missing(row: Dict[str, Any]) -> List[Dict[str, str]]:
-    return [
-        _issue(RowIssue.MISSING_REQUIRED, field, f"Missing required field: {field}")
-        for field in REQUIRED_FIELDS
-        if not str(row.get(field) or "").strip() and not str(row.get("category") or "").strip()
-    ]
+    # A category column alone files a test too.
+    if str(row.get("topic") or "").strip() or str(row.get("category") or "").strip():
+        return []
+    return [_issue(RowIssue.MISSING_REQUIRED, "topic", "Missing required field: topic")]
 
 
 def _validate_single_row(

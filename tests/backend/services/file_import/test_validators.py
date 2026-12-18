@@ -54,6 +54,13 @@ class TestValidateRows:
         errors, _ = issues({"topic": "T", "turns": [{"input": "Hi"}], "input": "Also"})
         assert [e["message"] for e in errors] == ["Pass input or turns, not both"]
 
+    def test_an_old_test_configuration_that_isnt_an_object_is_an_error(self):
+        errors, _ = issues({"topic": "T", "input": "Hi", "test_configuration": "[]"})
+        assert errors[0]["message"] == "test_configuration must be a JSON object"
+
+    def test_an_old_null_test_configuration_is_empty(self):
+        assert issues({"topic": "T", "input": "Hi", "test_configuration": "null"}) == ([], [])
+
     def test_turns_that_arent_json_are_an_error(self):
         errors, _ = issues({"topic": "T", "turns": "[not json"})
         assert errors[0]["message"].startswith("turns isn't valid JSON")

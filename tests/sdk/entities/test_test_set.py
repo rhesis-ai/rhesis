@@ -360,6 +360,19 @@ def test_an_old_test_configuration_cell_holding_json_text_is_read():
     assert test.expect.goal == "g"
 
 
+@pytest.mark.parametrize("config", ["null", None])
+def test_an_old_null_test_configuration_is_empty(config):
+    test = from_record({"topic": "T", "input": "Hi", "test_configuration": config})
+
+    assert [turn.input for turn in test.turns] == ["Hi"]
+
+
+@pytest.mark.parametrize("config", ["[]", "3", [1]])
+def test_an_old_test_configuration_that_isnt_an_object_is_named(config):
+    with pytest.raises(ValueError, match="test_configuration must be a JSON object"):
+        from_record({"topic": "T", "input": "Hi", "test_configuration": config})
+
+
 def test_a_simulation_field_next_to_an_input_simulates_after_it():
     test = from_record({"topic": "T", "input": "My lamp broke", "goal": "g", "max_turns": "5"})
 

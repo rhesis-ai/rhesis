@@ -153,9 +153,15 @@ def _parsed(column: str, text: str) -> Any:
 
 
 def _old_config(entry: Dict[str, Any]) -> Dict[str, Any]:
-    config = entry.pop("test_configuration", None) or {}
+    config = entry.pop("test_configuration", None)
     # CSV and Excel cells hold it as JSON text.
-    return _parsed("test_configuration", config) if isinstance(config, str) else config
+    if isinstance(config, str):
+        config = _parsed("test_configuration", config)
+    if config is None:
+        return {}
+    if not isinstance(config, dict):
+        raise ValueError("test_configuration must be a JSON object")
+    return config
 
 
 def _old_simulates(
