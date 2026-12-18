@@ -38,7 +38,7 @@ interface EndpointOption {
   project_id?: string;
   project_name?: string;
   /** False when the request mapping has no `{{ messages }}`. */
-  takesHistory?: boolean;
+  takesHistory: boolean;
 }
 
 interface TrialDrawerProps {
@@ -75,7 +75,7 @@ export default function TrialDrawer({
           environment: e.environment,
           project_id: e.project_id,
           project_name: e.project?.name,
-          takesHistory: e.capabilities?.takes_history,
+          takesHistory: e.capabilities.takes_history,
         })),
     [rawEndpoints]
   );
@@ -190,11 +190,11 @@ export default function TrialDrawer({
     setSelectedEndpoint(value.id);
   };
 
-  // An older backend leaves takes_history out; only a definite no refuses.
+  const chosenEndpoint = filteredEndpoints.find(e => e.id === selectedEndpoint);
   const historyRefused =
     !!testData &&
-    filteredEndpoints.find(e => e.id === selectedEndpoint)?.takesHistory ===
-      false &&
+    !!chosenEndpoint &&
+    !chosenEndpoint.takesHistory &&
     specOfTest(testData).turns.some(isGiven);
 
   const handleSave = async () => {
