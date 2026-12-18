@@ -62,7 +62,9 @@ seeds it through its own API with `seed/previous.py`, in the test shape that rel
 runs this checkout's migrations and stops if one fails (output in `out/logs/upgrade-migrate.log`).
 It starts this checkout's backend and worker itself and checks that the release's tests (what each
 asks and expects), run verdicts, file, annotation and report read back whole, and that every
-result's output has its turns and stop reason. A tier other than core also runs a conversation set
+result's output has its turns and stop reason. Its Explorer session, with outputs, a metric's labels
+and a person's label stored the old way, must read back as whole tests with no result, keep its
+topics and the person's label, and get a result for every test when run. A tier other than core also runs a conversation set
 on the release and annotates its first turn, then checks its turns, status and turn annotation. If they don't, the
 scenarios still run and the run fails at the end. `seed.py` adds the rest of the seed, then the
 tier runs. Stop your own backend and worker first and leave the frontend running. It needs Docker
@@ -104,7 +106,8 @@ a verdict present, the asked kind of test), never text.
 | T5 | core | CSV import of questions, goals, and both mixed |
 | T6 | full | Generate questions and conversations from a prompt and from a source |
 | T7 | full | Generate an OWASP set; import a Garak probe |
-| T8 | core | Explorer lists a set holding a question and a conversation |
+| T8 | core | Explorer edits, runs and exports whole tests: a question, given history and a simulation |
+| T8b | full | Explorer suggests questions and conversations like the session's, tries each, and an accepted one runs |
 | T9 | full | Playground: chat three turns, save the conversation and one turn as tests |
 | T10 | core | A set holds questions and conversations; the tests list assigns both |
 | T11 | core | Search tests by text (API and list) |

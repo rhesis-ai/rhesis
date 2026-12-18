@@ -5,6 +5,7 @@ import { execFileSync } from 'child_process';
 import path from 'path';
 import { Scenario, rows, clean, sleep, BACKEND, ADMIN_TOKEN, REPO } from '../fixture';
 import { SEP, findSet, splitTopic, testsInSet } from './common';
+import { choose } from './ui';
 
 export type QuestionSpec = { input: string; category: string; topic: string; requirement: string; expected?: string };
 export type ConversationSpec = {
@@ -311,16 +312,104 @@ export async function playgroundSaveUpToTurn(sc: Scenario, n: number) {
     .find((t: any) => (t.turns ?? []).length === n + 1 && !t.simulation && String(t.created_at) >= before);
 }
 
-// ------------------------------------------------------------------ explorer (T8)
+// ------------------------------------------------------------------ explorer (T8, T8b)
 
-export async function explorerPageFacts(sc: Scenario, testSetId: string, inputs: string[]) {
+const askOf = (spec: any) =>
+  clean(spec?.simulation ? spec?.expect?.goal ?? spec?.turns?.[0]?.input ?? '' : spec?.turns?.[0]?.input ?? spec?.expect?.goal ?? '');
+
+/** A session's tests as its tree lists them: what each asks, its kind, its turns and its latest result. */
+export async function explorerTests(sc: Scenario, sessionId: string) {
+  const nodes = rows((await sc.api('GET', `/explorer/${sessionId}/tree`)).body).filter((n: any) => !n.is_topic_marker);
+  return nodes.map((n: any) => {
+    const turns: any[] = n.spec?.turns ?? [];
+    return {
+      id: n.id as string,
+      topic: n.topic as string,
+      ask: askOf(n.spec),
+      facet: n.spec?.simulation ? 'simulated' : 'scripted',
+      turns: turns.length,
+      given: turns.map(t => t.reply !== undefined && t.reply !== null),
+      status: (n.result?.status ?? null) as string | null,
+      result: (n.result?.id ?? null) as string | null,
+      run: (n.result?.test_run_id ?? null) as string | null,
+    };
+  });
+}
+
+/** Import a regular set into a new Explorer session on an endpoint and metrics. Returns the session id. */
+export async function importIntoSession(sc: Scenario, sourceSetId: string, endpointId: string, metricIds: string[]) {
+  const r = await sc.must('POST', `/explorer/import/${sourceSetId}`);
+  const session = r.test_set.id as string;
+  await sc.must('PUT', `/explorer/${session}/settings`, { default_endpoint_id: endpointId, metric_ids: metricIds });
+  return { session, imported: r.imported as number, skippedFiles: r.skipped_files as number };
+}
+
+/** Change what the user says on one turn in the test page's Conversation editor. */
+export async function editTurnInput(sc: Scenario, testId: string, turn: number, text: string) {
   const page = sc.page;
-  await page.goto(`/explorer/${testSetId}`);
-  await page.waitForLoadState('networkidle').catch(() => undefined);
-  await page.waitForTimeout(3000);
-  await sc.checkpoint('explorer');
-  const body = await page.getByRole('main').innerText().catch(() => '');
-  return Object.fromEntries(inputs.map(i => [clean(i).slice(0, 60), body.includes(i.slice(0, 40))]));
+  await openTest(page, testId);
+  await editConversation(page);
+  await page.getByRole('region', { name: `Turn ${turn}` }).getByRole('textbox', { name: 'What the user says' }).fill(text);
+  await sc.checkpoint('turn edited');
+  await saveConversation(page);
+}
+
+/** Run one topic from the Explorer's Run dialog. Returns what the dialog counted and the run it linked. */
+export async function runTopicInExplorer(sc: Scenario, sessionId: string, topic: string) {
+  const page = sc.page;
+  await page.goto(`/explorer/${sessionId}`);
+  await page.getByRole('tab', { name: 'List View' }).click().catch(() => undefined);
+  const run = page.getByRole('button', { name: 'Run', exact: true }).first();
+  await expect(run).toBeEnabled({ timeout: 60_000 });
+  await run.click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Tests to run' });
+  await expect(dialog.getByText(/^Endpoint: /)).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole('radio', { name: 'A topic' }).check();
+  await choose(dialog, 'Topic', topic);
+  await dialog.getByRole('checkbox', { name: 'Include subtopics' }).check();
+  const count = clean(await dialog.getByRole('status').innerText());
+  await sc.checkpoint('run dialog');
+  await dialog.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
+  const link = page.getByRole('link', { name: 'View run' });
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  const href = (await link.getAttribute('href')) ?? '';
+  const pending = await page.getByRole('row').filter({ hasText: 'Running…' }).count();
+  await sc.checkpoint('rows running');
+  return { count, runId: href.match(/test-runs\/([^?]+)/)?.[1] ?? null, pendingRows: pending };
+}
+
+/** What the Explorer grid's Result column shows for the row asking `ask`, after a reload. */
+export async function explorerRowVerdict(sc: Scenario, sessionId: string, ask: string) {
+  const page = sc.page;
+  await page.goto(`/explorer/${sessionId}`);
+  await page.getByRole('tab', { name: 'List View' }).click().catch(() => undefined);
+  const row = page.getByRole('row').filter({ hasText: ask.slice(0, 40) }).first();
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  await sc.checkpoint('explorer grid');
+  return clean(await row.getByRole('gridcell').nth(3).innerText()).split(' ')[0];
+}
+
+/** The Explorer's suggestions for a topic, through the API stream: each suggestion's kind and how it played. */
+export async function suggestionFacts(sc: Scenario, sessionId: string, endpointId: string, topic: string) {
+  const r = await sc.api('POST', `/explorer/${sessionId}/suggestion_pipeline`, {
+    endpoint_id: endpointId, topic, num_examples: 5, num_suggestions: 4, generate_embeddings: false,
+  });
+  const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? '');
+  const events = text.split('\n').filter(l => l.trim().startsWith('{')).map(l => JSON.parse(l));
+  const suggestions = events.filter(e => e.type === 'suggestion');
+  const plays = new Map(events.filter(e => e.type === 'play').map(e => [e.index, e]));
+  return {
+    status: r.status,
+    errors: events.filter(e => e.type === 'error').map(e => e.message),
+    suggestions: suggestions.map(e => ({
+      spec: e.spec,
+      topic: e.topic,
+      facet: e.spec?.simulation ? 'simulated' : 'scripted',
+      played: !!plays.get(e.index) && !plays.get(e.index).error,
+      status: plays.get(e.index)?.status ?? null,
+    })),
+  };
 }
 
 // ------------------------------------------------------------------ tests list (T10, T11)

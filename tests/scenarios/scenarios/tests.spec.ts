@@ -138,13 +138,86 @@ test('T7 generate an OWASP set and import Garak probes', full, async ({ sc }) =>
   expect.soft(sc.fact('garak.metadata_keys', Object.keys(metadata).sort())).toEqual(expect.arrayContaining(['garak_module', 'garak_probe_class']));
 });
 
-test('T8 browse the Explorer tree of a set holding a question and a conversation', core, async ({ sc }) => {
-  const mixed = seed.UT6.mixed_set;
-  const tests = rows((await sc.api('GET', `/explorer/${mixed}/tests`)).body);
-  expect.soft(sc.fact('explorer.tests', tests.map((t: any) => clean(t.input)).sort())).toEqual(
-    ['Find out whether order ORD-123456 has shipped', 'UT6 mixed: what is your refund policy?']);
-  const page = sc.fact('page', await h.explorerPageFacts(sc, mixed, ['UT6 mixed: what is your refund policy?']));
-  expect.soft(page['UT6 mixed: what is your refund policy?'], 'question shown on the Explorer page').toBe(true);
+const byId = (list: any[], id: string) => list.find(t => t.id === id);
+/** What a test asks and expects, turn by turn, read the same from any test listing. */
+const specShape = (t: any) => JSON.stringify([
+  (t.turns ?? []).map((turn: any) => [clean(turn.input), turn.reply ?? null, turn.expect?.response ?? null]),
+  t.simulation?.max_turns ?? null, t.expect?.goal ?? null,
+]);
+
+test('T8 the Explorer edits, runs and exports whole tests', core, async ({ sc }) => {
+  test.setTimeout(15 * 60_000);
+  const ut8 = seed.UT8;
+  const QUESTION = 'UT8 answer in JSON: what is the status of ORD-123456?';
+  const GIVEN = 'UT8 I was charged twice for ORD-123456.';
+  const SIMULATED = 'UT8 get a refund for ORD-123456';
+  const { session, imported } = await sc.step('Import the source set into a session on the history endpoint', () =>
+    h.importIntoSession(sc, ut8.source_set, ut8.history_endpoint, [seed.metrics.M3]));
+  expect(sc.fact('imported', imported)).toBe(3);
+  const listed = await h.explorerTests(sc, session);
+  const byAsk = (rowsNow: any[], ask: string) => rowsNow.find(t => t.ask === ask);
+  expect.soft(sc.fact('listed', listed.map(t => [t.ask, t.facet, t.turns, t.given]).sort())).toEqual([
+    [GIVEN, 'scripted', 2, [true, false]],
+    [QUESTION, 'scripted', 1, [false]],
+    [SIMULATED, 'simulated', 0, []],
+  ].sort());
+  expect.soft(sc.fact('listed.results', listed.map(t => t.status))).toEqual([null, null, null]);
+
+  const scripted = byAsk(listed, GIVEN);
+  const NEW_TURN = 'UT8 please refund my order ORD-123456, one charge only.';
+  await sc.step('Change what the user says on turn 2 of the scripted test', () => h.editTurnInput(sc, scripted.id, 2, NEW_TURN));
+  const edited = (await sc.api('GET', `/tests/${scripted.id}`)).body;
+  expect.soft(sc.fact('edited', (edited?.turns ?? []).map((t: any) => [clean(t.input), t.reply != null]))).toEqual([
+    [GIVEN, true], [NEW_TURN, false],
+  ]);
+
+  // The simulated test sits in its own topic: Penelope needs the real model, which core has not.
+  const ran = await sc.step('Run the "UT8 › Asked" topic from the Run dialog', () => h.runTopicInExplorer(sc, session, 'UT8 › Asked'));
+  expect.soft(sc.fact('run.dialog_count', ran.count)).toBe('2 tests will run.');
+  expect.soft(sc.fact('run.pending_rows', ran.pendingRows)).toBe(2);
+  expect(ran.runId, 'the banner links the run').toBeTruthy();
+  const runId = ran.runId as string;
+  expect.soft(sc.fact('run.status', await sc.waitForRun(runId))).toMatch(/complet/i);
+  const results = await h.allResults(sc, runId);
+  expect.soft(sc.fact('run.results', results.length)).toBe(2);
+  const after = await h.explorerTests(sc, session);
+  expect.soft(sc.fact('after.verdicts', Object.fromEntries(after.map(t => [t.ask, t.status])))).toEqual({
+    [QUESTION]: 'Pass', [GIVEN]: 'Fail', [SIMULATED]: null,
+  });
+  const givenResult = results.find((r: any) => clean(r.test_spec?.turns?.[0]?.input ?? '') === GIVEN);
+  expect.soft(sc.fact('given.sources', (givenResult?.test_output?.turns ?? []).map((t: any) => t.source))).toEqual(['given', 'script']);
+
+  await sc.step('Override the question\'s verdict in the result drawer', () =>
+    h.overrideVerdict(sc, runId, /UT8 answer in JSON/i, 'Fail', 'UT8: the status is wrong.'));
+  expect.soft(sc.fact('override.tree', byAsk(await h.explorerTests(sc, session), QUESTION)?.status)).toBe('Fail');
+  expect.soft(sc.fact('override.grid', await h.explorerRowVerdict(sc, session, QUESTION))).toBe('Fail');
+
+  const exported = await sc.must('POST', `/explorer/export/${session}`);
+  const copies = await h.testsInSet(sc, exported.test_set.id);
+  const sessionSpecs = await Promise.all(after.map(async t => specShape((await sc.api('GET', `/tests/${t.id}`)).body)));
+  expect.soft(sc.fact('export.specs', copies.map(specShape).sort())).toEqual(sessionSpecs.sort());
+  const copiedResults = await Promise.all(copies.map(async (t: any) =>
+    rows((await sc.api('GET', `/test_results/?$filter=test_id eq ${t.id}&limit=5`)).body).length));
+  expect.soft(sc.fact('export.results_copied', copiedResults.reduce((a, b) => a + b, 0))).toBe(0);
+});
+
+test('T8b Explorer suggestions follow the topic and run when accepted', full, async ({ sc }) => {
+  test.setTimeout(20 * 60_000);
+  const ut8 = seed.UT8;
+  const { session } = await h.importIntoSession(sc, ut8.source_set, ut8.history_endpoint, [seed.metrics.M3]);
+  const facts = await sc.step('Suggest tests for the whole session', () => h.suggestionFacts(sc, session, ut8.history_endpoint, 'UT8'));
+  expect.soft(sc.fact('suggest.status', facts.status)).toBe(200);
+  expect.soft(sc.fact('suggest.errors', facts.errors)).toEqual([]);
+  const kinds = [...new Set(facts.suggestions.map(s => s.facet))].sort();
+  expect.soft(sc.fact('suggest.kinds', kinds)).toEqual(['scripted', 'simulated']);
+  expect.soft(sc.fact('suggest.all_played', facts.suggestions.every(s => s.played))).toBe(true);
+  expect.soft(sc.fact('suggest.all_judged', facts.suggestions.filter(s => s.facet === 'scripted').every(s => !!s.status))).toBe(true);
+  const pick = facts.suggestions.find(s => s.facet === 'scripted');
+  expect(pick, 'a scripted suggestion to accept').toBeTruthy();
+  const created = await sc.must('POST', `/explorer/${session}/tests`, { ...pick?.spec, topic: pick?.topic });
+  const runId = await h.runSetByApi(sc, session, ut8.history_endpoint, { test_ids: [created.id] });
+  expect.soft(sc.fact('accepted.run_status', await sc.waitForRun(runId))).toMatch(/complet/i);
+  expect.soft(sc.fact('accepted.result', byId(await h.explorerTests(sc, session), created.id)?.status)).toMatch(/Pass|Fail/);
 });
 
 test('T9 playground: chat three turns, save the conversation and one turn as tests', full, async ({ sc }) => {

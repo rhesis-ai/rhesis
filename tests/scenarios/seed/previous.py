@@ -191,6 +191,37 @@ def release_conversation(state, P):
     }
 
 
+# What the release stored on an Explorer test besides its input; the upgrade clears them.
+EXPLORER_RESULT_KEYS = {"output", "label", "labeler", "model_score", "metrics", "evaluation"}
+
+
+def release_explorer(state, P):
+    """An Explorer session as the release keeps it: outputs from the endpoint, a metric's labels,
+    a person's label (an annotation) and topic markers."""
+    session = req("POST", "/explorer/", project=P, json={"name": "Release explorer session"})["id"]
+    metric = "Answer Relevancy" if "Answer Relevancy" in state.get("seeded_metrics", {}) else None
+    settings = {"default_endpoint_id": state["endpoints"]["E1"]}
+    if metric:
+        settings["metric_ids"] = [state["seeded_metrics"][metric]]
+    req("PUT", f"/explorer/{session}/settings", project=P, json=settings)
+    asks = {
+        "Release explorer: what is your refund policy?": "Release › Refunds",
+        "Release explorer: not sure about my parcel, is it late?": "Release › Shipping",
+    }
+    tests = {
+        text: req(
+            "POST", f"/explorer/{session}/tests", project=P, json={"topic": topic, "input": text}
+        )["id"]
+        for text, topic in asks.items()
+    }
+    req("POST", f"/explorer/{session}/generate_outputs", project=P, json={})
+    if metric:
+        req("POST", f"/explorer/{session}/evaluate", project=P, json={"metric_names": [metric]})
+    labelled = next(iter(tests.values()))
+    req("PUT", f"/explorer/{session}/tests/{labelled}", project=P, json={"label": "fail"})
+    state["release"]["explorer"] = {"session": session, "tests": tests, "labelled": labelled}
+
+
 def seed_release():
     state = load()
     P = seed.project(state, "P", "Scenario Main", "Release scenarios")
@@ -207,6 +238,7 @@ def seed_release():
     variants(state, P)
     save(state)
     release_run(state, P)
+    release_explorer(state, P)
     if os.environ.get("SCENARIO_TIER", "core") != "core":
         release_conversation(state, P)
     state["release"]["sets"] = SENT
@@ -259,6 +291,42 @@ def conversation_problems(P, conversation):
     return problems
 
 
+def explorer_tree(P, session):
+    nodes = req("GET", f"/explorer/{session}/tree", project=P)
+    markers = [n for n in nodes if n["is_topic_marker"]]
+    return [n for n in nodes if not n["is_topic_marker"]], markers
+
+
+def explorer_problems(state, P, explorer):
+    """The release's session reads back as whole tests with no stored result; Run fills them."""
+    if not explorer:
+        return []
+    session, problems = explorer["session"], []
+    tests, markers = explorer_tree(P, session)
+    asks = sorted(((n.get("spec") or {}).get("turns") or [{}])[0].get("input") for n in tests)
+    if asks != sorted(explorer["tests"]):
+        problems.append(f"explorer session {session} reads {asks}")
+    if any(n.get("result") for n in tests):
+        problems.append(f"explorer session {session} shows a result before any run")
+    if not markers:
+        problems.append(f"explorer session {session} lost its topic markers")
+    for test_id in explorer["tests"].values():
+        kept = EXPLORER_RESULT_KEYS & set(
+            req("GET", f"/tests/{test_id}", project=P).get("test_metadata") or {}
+        )
+        if kept:
+            problems.append(f"explorer test {test_id} kept {sorted(kept)}")
+    labels = req("GET", f"/annotations/entity/Test/{explorer['labelled']}", project=P)
+    if not labels:
+        problems.append(f"explorer test {explorer['labelled']} lost the person's label")
+    run = seed.execute(P, session, state["endpoints"]["E1"])
+    print("explorer run", seed.wait_run(P, run), flush=True)
+    unfilled = [n["id"] for n in explorer_tree(P, session)[0] if not n.get("result")]
+    if unfilled:
+        problems.append(f"explorer run left {unfilled} without a result")
+    return problems
+
+
 def check():
     state = load()
     P, rel = state["projects"]["P"], state["release"]
@@ -277,6 +345,7 @@ def check():
             problems.append(f"result {rid}: {results.get(rid)}, the release said {verdict}")
     problems += output_problems(P, seed.results(P, rel["run"]))
     problems += conversation_problems(P, rel.get("conversation"))
+    problems += explorer_problems(state, P, rel.get("explorer"))
     file_test = req("GET", f"/tests/{state['UT1']['file_test']}", project=P)
     if not file_test["turns"][0].get("files"):
         problems.append(f"UT1: test {file_test['id']} lost its file")
