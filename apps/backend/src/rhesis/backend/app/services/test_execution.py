@@ -59,6 +59,7 @@ async def execute_test_in_place(
     user_id: str,
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
+    test_set: Any = None,
 ) -> Dict[str, Any]:
     """
     Execute a test in-place without worker infrastructure or database persistence.
@@ -72,6 +73,7 @@ async def execute_test_in_place(
         evaluate_metrics: Whether to evaluate and return test_metrics
         current_user: The caller. When given, a model the test uses that cannot
             be built is refused instead of falling back to the default.
+        test_set: The set the test is played for; its metrics judge too, as in a run.
 
     Returns:
         Dictionary matching TestExecuteResponse structure:
@@ -104,6 +106,7 @@ async def execute_test_in_place(
         user_id,
         evaluate_metrics,
         current_user,
+        test_set,
     )
     logger.info(f"[InPlaceExecution] Executing test {test.id}")
 
@@ -119,7 +122,7 @@ async def execute_test_in_place(
     metrics_results: Dict[str, Any] = {}
     if evaluate_metrics:
         metrics_results = await _judge(
-            db, test, endpoint, conversation, organization_id, user_id, evaluation_model
+            db, test, endpoint, conversation, organization_id, user_id, evaluation_model, test_set
         )
 
     test_metrics = None
@@ -137,6 +140,27 @@ async def execute_test_in_place(
         "test_metrics": test_metrics,
         "status": status,
     }
+
+
+async def play_in_own_session(
+    request_data: Dict[str, Any],
+    endpoint_id: str,
+    organization_id: str,
+    user_id: str,
+    test_set_id: Optional[str] = None,
+    project_id: str = "",
+) -> Dict[str, Any]:
+    """``execute_test_in_place`` on a tenant session of its own, judged with the set's metrics.
+
+    Concurrent plays can't share one session, so each opens its own.
+    """
+    from rhesis.backend.app.database import get_db_with_tenant_variables
+
+    with get_db_with_tenant_variables(organization_id, user_id, project_id) as db:
+        test_set = db.get(models.TestSet, UUID(str(test_set_id))) if test_set_id else None
+        return await execute_test_in_place(
+            db, request_data, endpoint_id, organization_id, user_id, test_set=test_set
+        )
 
 
 async def _converse(
@@ -183,10 +207,11 @@ async def _judge(
     organization_id: str,
     user_id: str,
     evaluation_model: Any,
+    test_set: Any = None,
 ) -> Dict[str, Any]:
     """The test's metrics judged on its trace, by the step a run's play uses."""
     output = conversation.output
-    metrics = MetricScopes(db, organization_id, user_id).configs(test)
+    metrics = MetricScopes(db, organization_id, user_id, test_set=test_set).configs(test)
     evaluator = (
         evaluator_for(db, endpoint, organization_id, user_id, evaluation_model) if metrics else None
     )
@@ -229,12 +254,17 @@ def _load_test_for_execution(
 
 
 def _model_needs(
-    db: Session, test: Any, organization_id: str, user_id: str, evaluate_metrics: bool
+    db: Session,
+    test: Any,
+    organization_id: str,
+    user_id: str,
+    evaluate_metrics: bool,
+    test_set: Any = None,
 ) -> RunModelNeeds:
     """Which models this one test uses. Same rule as a full run."""
     backends = []
     if evaluate_metrics and not test.simulate:
-        scopes = MetricScopes(db, organization_id, user_id)
+        scopes = MetricScopes(db, organization_id, user_id, test_set=test_set)
         applying = scopes.applying(test)
         backends = metric_backends(db, (s.subject for s in applying))
     return model_needs(backends, bool(test.simulate))
@@ -247,6 +277,7 @@ def _prepare_execution(
     user_id: str,
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
+    test_set: Any = None,
 ) -> Tuple[Any, Any, Any]:
     """Load the test and build the models it uses. Runs in a worker thread.
 
@@ -255,7 +286,7 @@ def _prepare_execution(
     must not run on the event loop.
     """
     test = _load_test_for_execution(db, request_data, organization_id, user_id)
-    needs = _model_needs(db, test, organization_id, user_id, evaluate_metrics)
+    needs = _model_needs(db, test, organization_id, user_id, evaluate_metrics, test_set)
     # With the User, the org's own broken model is an error. With only an id it
     # falls back to the deployment default (see resolve_model).
     run_models = build_models(db, current_user or user_id, needs)
