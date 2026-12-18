@@ -34,6 +34,19 @@ def _unique_ordered_model_ids(models: List[str]) -> List[str]:
     return list(dict.fromkeys(models))
 
 
+def _extract_message_content(message: object, *, has_schema: bool = False) -> Optional[str]:
+    """Return message text, falling back to ``refusal`` when content is empty."""
+    content = getattr(message, "content", None)
+    if content:
+        return content
+    refusal = getattr(message, "refusal", None)
+    if isinstance(refusal, str) and refusal:
+        if has_schema:
+            raise ValueError(f"Model refused structured output request: {refusal}")
+        return refusal
+    return content
+
+
 class LiteLLM(BaseLLM):
     PROVIDER: str
 
@@ -176,7 +189,9 @@ class LiteLLM(BaseLLM):
         # ``_emit_usage`` no-ops when no callback is wired.
         self._emit_usage(getattr(response, "usage", None))
 
-        response_content = response.choices[0].message.content  # type: ignore
+        response_content = _extract_message_content(
+            response.choices[0].message, has_schema=bool(schema)
+        )  # type: ignore
         if schema:
             response_content = json.loads(response_content)
             validate_llm_response(response_content, schema)
@@ -331,7 +346,7 @@ class LiteLLM(BaseLLM):
         results: List[Union[str, dict]] = []
         for response in responses:
             for choice in response.choices:
-                content = choice.message.content
+                content = _extract_message_content(choice.message, has_schema=bool(schema))
                 if schema:
                     content = json.loads(content)
                     validate_llm_response(content, schema)
