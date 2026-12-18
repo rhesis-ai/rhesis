@@ -647,5 +647,18 @@ describe('ConversationHistory', () => {
       );
       expect(onCreateTestFromTurn).toHaveBeenCalledWith(2);
     });
+
+    it('offers no test from given history, whose reply someone wrote', () => {
+      renderConversation({
+        conversationSummary: [{ ...makeTurn(1), source: 'given' }, makeTurn(2)],
+        onCreateTestFromTurn: jest.fn(),
+      });
+      expect(
+        screen.queryByRole('button', { name: 'Create a test from turn 1' })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Create a test from turn 2' })
+      ).toBeInTheDocument();
+    });
   });
 });

@@ -54,6 +54,8 @@ interface CreateTestFromConversationDrawerProps {
   messages: ConversationMessage[];
   /** The endpoint the conversation ran on. */
   endpointId?: string;
+  /** How earlier turns are kept at first; written unless the source kept them given. */
+  initialKeepAs?: KeepAs;
   /** Called after the test is successfully created */
   onSuccess?: () => void;
 }
@@ -84,6 +86,7 @@ export default function CreateTestFromConversationDrawer({
   onClose,
   messages,
   endpointId,
+  initialKeepAs = KEEP_AS.WRITTEN,
   onSuccess,
 }: CreateTestFromConversationDrawerProps) {
   const turns = useMemo(() => turnsOf(messages), [messages]);
@@ -95,7 +98,7 @@ export default function CreateTestFromConversationDrawer({
     topic: '',
   });
   // Given history needs an endpoint that takes it, so sending every turn is the safe default.
-  const [keepAs, setKeepAs] = useState<KeepAs>(KEEP_AS.WRITTEN);
+  const [keepAs, setKeepAs] = useState<KeepAs>(initialKeepAs);
   const [goal, setGoal] = useState('');
   const [simulate, setSimulate] = useState(false);
   const [options, setOptions] = useState<

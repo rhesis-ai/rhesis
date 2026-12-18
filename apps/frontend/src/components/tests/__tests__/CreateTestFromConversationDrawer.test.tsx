@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@/test-utils';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import CreateTestFromConversationDrawer from '../CreateTestFromConversationDrawer';
+import { KEEP_AS } from '@/utils/spec-from-conversation';
 
 const mockCreateBulk = jest.fn();
 const EXTRACTED = {
@@ -94,5 +95,21 @@ describe('CreateTestFromConversationDrawer', () => {
     const [test] = mockCreateBulk.mock.calls[0][0].tests;
     expect(test.requirement).toBeUndefined();
     expect(test.topic).toBe('Support/Address');
+  });
+
+  it('starts with the earlier turns given when the source kept them so', async () => {
+    render(
+      <CreateTestFromConversationDrawer
+        open
+        onClose={jest.fn()}
+        messages={MESSAGES}
+        initialKeepAs={KEEP_AS.GIVEN}
+      />
+    );
+    expect(
+      await screen.findByRole('radio', {
+        name: /given history, then check the last reply/i,
+      })
+    ).toBeChecked();
   });
 });
