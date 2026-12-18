@@ -114,14 +114,12 @@ function draftFor(
  * Where the rejections came from, and what was left out.
  *
  * A rewrite is read differently depending on its evidence: tuning cases were
- * curated for judging this metric, run annotations are people overruling it on
- * real results, and an Explorer label says the metric was wrong about a test
- * without saying which criterion. The counts say which, rather than presenting
- * one total as if all three were the same thing.
+ * curated for judging this metric, and run annotations are people overruling it
+ * on real results. The counts say which, rather than presenting one total as if
+ * both were the same thing.
  *
- * `omitted` exists because the run and Explorer sources are capped. A cap that
- * is not stated is a rejection dropped silently, which is the one thing this
- * loop must not do.
+ * `omitted` exists because the run source is capped. A cap that is not stated is
+ * a rejection dropped silently, which is the one thing this loop must not do.
  */
 function describeProvenance(improvement: MetricTuningImprovement | null): {
   sources: string;
@@ -135,13 +133,9 @@ function describeProvenance(improvement: MetricTuningImprovement | null): {
   };
   add(improvement.tuning_rejections_used, 'tuning');
   add(improvement.run_rejections_used, 'from test runs');
-  add(improvement.explorer_rejections_used, 'from the Explorer');
 
   const dropped =
-    improvement.run_rejections_found -
-    improvement.run_rejections_used +
-    (improvement.explorer_rejections_found -
-      improvement.explorer_rejections_used);
+    improvement.run_rejections_found - improvement.run_rejections_used;
 
   return {
     sources: parts.length > 1 ? parts.join(', ') : '',

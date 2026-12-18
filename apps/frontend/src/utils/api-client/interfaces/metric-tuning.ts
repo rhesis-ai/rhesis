@@ -171,9 +171,6 @@ export interface MetricTuningImprovement {
    * bit, so the difference is shown rather than silently dropped.
    */
   run_rejections_found: number;
-  /** Explorer tests labelled against what this metric said about them. */
-  explorer_rejections_used: number;
-  explorer_rejections_found: number;
 }
 
 export interface MetricTuningCaseCreate {

@@ -929,8 +929,6 @@ describe('MetricTuningTab — improving from reviews', () => {
     tuning_rejections_used: 3,
     run_rejections_used: 0,
     run_rejections_found: 0,
-    explorer_rejections_used: 0,
-    explorer_rejections_found: 0,
   };
 
   const RUNNING: MetricTuningRun = {
