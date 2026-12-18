@@ -274,6 +274,10 @@ class TestSetExecutionRequest(BaseModel):
         max_length=MAX_TESTS_TAGGED,
         description="Run only the tests carrying any of these tags. Empty runs every test.",
     )
+    test_ids: Optional[BulkIds] = Field(
+        default=None,
+        description="Run only these tests of the set. Each must be in the set.",
+    )
 
     @model_validator(mode="before")
     @classmethod

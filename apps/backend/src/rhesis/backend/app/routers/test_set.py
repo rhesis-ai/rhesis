@@ -631,6 +631,7 @@ def execute_test_set(
                that replaces the metric's saved target for this run.
     - tests_tagged: Optional tag names; only the tests carrying them run.
     - tests_tagged_match: "any" (default) or "all" of those tags.
+    - test_ids: Optional ids of tests in the set; only those run.
     """
     try:
         organization_id, _ = tenant_context
@@ -649,6 +650,7 @@ def execute_test_set(
             experiment_environment=request.environment,
             tests_tagged=request.tests_tagged,
             tests_tagged_match=request.tests_tagged_match,
+            test_ids=request.test_ids or (),
         )
 
     except HTTPException:

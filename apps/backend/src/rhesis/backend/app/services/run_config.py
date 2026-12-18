@@ -76,6 +76,7 @@ def build_run_config(
     execution_model_id: Any = None,
     evaluation_model_id: Any = None,
     parameters_ref: Optional[Dict[str, str]] = None,
+    only_test_ids: Sequence[Any] = (),
 ) -> Dict[str, Any]:
     """One run's settings. Keys whose value is empty are left out."""
     config: Dict[str, Any] = {
@@ -97,6 +98,8 @@ def build_run_config(
         config[RunConfigKey.EVALUATION_MODEL_ID.value] = str(evaluation_model_id)
     if parameters_ref:
         config[RunConfigKey.PARAMETERS_REF.value] = parameters_ref
+    if only_test_ids:
+        config[RunConfigKey.ONLY_TEST_IDS.value] = sorted({str(i) for i in only_test_ids})
     return config
 
 
@@ -112,7 +115,7 @@ def run_config_of(test_run) -> Dict[str, Any]:
 
 
 def only_test_ids(test_run) -> Optional[set[uuid.UUID]]:
-    """The tests a "run again, failures only" run is limited to, ``None`` for every test."""
+    """The tests a run is limited to (chosen, or its failures), ``None`` for every test."""
     ids = run_config_of(test_run).get(RunConfigKey.ONLY_TEST_IDS.value)
     return {uuid.UUID(str(i)) for i in ids} if ids else None
 
