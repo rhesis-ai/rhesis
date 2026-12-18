@@ -41,9 +41,11 @@ load_dotenv()
 config = context.config
 
 # Interpret the config file for Python logging.
-# This line sets up loggers basically.
-
-fileConfig(config.config_file_name)
+#
+# disable_existing_loggers defaults to True, which would silence every logger already
+# created by the imports above: a warning raised by app code during a data migration
+# would then go nowhere, with nothing to say it had been dropped.
+fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import your models here to ensure they are known to Alembic
 target_metadata = Base.metadata

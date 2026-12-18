@@ -42,6 +42,7 @@ import ChipGroup from './shared/ChipGroup';
 import TestSampleCard from './shared/TestSampleCard';
 import ActionBar from '@/components/common/ActionBar';
 import BaseDrawer from '@/components/common/BaseDrawer';
+import { isImeComposing } from '@/utils/keyboard';
 import EndpointSelector from './shared/EndpointSelector';
 import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -419,9 +420,9 @@ export default function TestGenerationInterface({
     }
   }, [inputMessage, onSendMessage]);
 
-  const handleKeyPress = useCallback(
+  const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
         e.preventDefault();
         handleSendMessage();
       }
@@ -885,7 +886,7 @@ export default function TestGenerationInterface({
                     placeholder="Further refine test generation..."
                     value={inputMessage}
                     onChange={e => setInputMessage(e.target.value)}
-                    onKeyPress={handleKeyPress}
+                    onKeyDown={handleKeyDown}
                     variant="standard"
                     size="small"
                     InputProps={{

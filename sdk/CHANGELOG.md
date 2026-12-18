@@ -13,6 +13,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
+- Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
+
+### Changed
+
+- A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
+- The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
+- Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
+- `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
+- A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.
+- The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
+- **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
+
+### Added
+
+- The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
+- With `RHESIS_ENVIRONMENT` unset, an agent started inside a checkout that `rhesis init` or `rhesis connect` set up registers in `local-<checkout id>`, read from `.rhesis/settings.local.json`, so a process that skipped the env file still answers this checkout's runs. The variable still wins, and a copy of the repo without that (never committed) file stays on `development`.
+- `rhesis serve <module:function>` starts the agent for Rhesis: it runs `rhesis connect` first when the env file has no key, starts a supervisor in the background that runs the agent with the project's own Python (`uv run` when there is a `pyproject.toml`) and the env file loaded, restarts it when a source file changes, and returns once the function is registered. Output goes to `.rhesis/serve.log`; `rhesis serve --stop` ends it.
+- `rhesis run` needs no ids: it takes this branch's test set and the only function the checkout serves, runs each test 3 times, waits, and prints the summary with what the run cost and the verdict against the branch's previous run (the first run is the baseline). `--no-wait` returns at once, and `--fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for CI.
+- `rhesis connect --otlp` writes the bridge file Rhesis calls for an agent not written in Python (`rhesis_bridge.py`, left alone when it exists) and prints how to start it.
+- `rhesis connect` shows a `.env` linked from elsewhere by its path in the repo, and checks that path against the repo's ignore rules.
+- `rhesis connect --code` sends the code only to a confirmed instance and refuses a key for another address. It never writes an env file git tracks, and creates a new one readable only by you.
+- Credentials from `rhesis login` go to Rhesis cloud, to an instance the developer confirmed with `rhesis init`, and to a Rhesis on this machine, meaning an API URL whose host is literally `localhost`, in `127.0.0.0/8` or `::1`. The host is parsed, so `localhost.evil.com`, `http://localhost@evil.com` and names that only resolve to loopback still need `rhesis init`. An API key in `RHESIS_API_KEY` goes only to `RHESIS_BASE_URL`, or to Rhesis cloud when that is unset.
+- Each checkout gets a `checkout_id` in `.rhesis/settings.local.json`. `rhesis connect` writes `RHESIS_ENVIRONMENT=local-<checkout id>`, and every `rhesis` command sends the checkout id, git branch, remote and repository name as headers, so Rhesis groups the work by checkout and branch and runs it against this checkout's agent only. `rhesis init` and `rhesis login` print the branch and the environment this checkout's agent registers in, without calling Rhesis. The connector accepts `local-<id>` environments.
+- When `rhesis mcp` is not signed in, it tells the coding agent to run `rhesis login` itself, which opens the developer's browser for one click, and to run `rhesis init --local --url <address>` first for a local or self-hosted Rhesis. `rhesis login` against an instance without browser sign-in says the same.
+- The connector sends the code an agent runs on (git commit, branch, changed files with their hashes, never their contents) when it registers and with every test result. Untracked log, pid, temp and swap files the agent writes while it runs are left out.
+- `current_test()` returns the test in progress (`test_run_id`, `test_id`, `repeat_index`, `tag`), or None outside a test. Spans of a repeated test carry `rhesis.test.repeat`.
+- `@probe(name, partitioned, description)` registers a function that reads the state a test may change; Rhesis calls it before and after each test with a `ProbeContext`. Targets take `on="effect"` for the changes it finds. A probe request with a bad phase or repeat index gets an error answer.
+- `@endpoint` and `@observe` spans carry `code.function.name`, `code.file.path` (relative to the git root) and `code.line.number`.
+- `render_trace(trace, max_chars, marks=None)` marks failing spans and shows code locations and effects when given `marks`; without them the judges' text is unchanged.
+- `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
+- The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
+- `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.
+- `end_conversation()` marks the conversation of the call in progress as over. Called while the endpoint answers the last turn, it sets `rhesis.conversation.ended` on the turn's root span, and the platform judges the conversation's metrics as soon as that turn is stored instead of after the quiet period.
+- `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
+- `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.
+- `TestRuns.list_batches()` lists batches of runs, newest first, narrowed by `test_set_tag` or `schedule_id`. Reading one batch was already possible with `TestRuns.get_batch()`; finding the batches to read was not.
+- `TestSet.test_tags()` gives the tags on a set's tests, each with how many tests carry it, which is where the names for `tests_tagged` come from.
+- `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_batch()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added
