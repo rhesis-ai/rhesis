@@ -88,13 +88,3 @@ def test_explorer_results_are_cleared_and_markers_kept(make_test):
         "garak": {"source": "garak"},
     }
     assert _migration.migrate(db.connection()) == 0
-
-
-def test_the_frozen_keys_match_the_app():
-    from rhesis.backend.app.schemas.explorer_metadata import (
-        EXPLORER_RESULT_KEYS,
-        TOPIC_MARKER_LABEL,
-    )
-
-    assert tuple(_migration.RESULT_KEYS) == EXPLORER_RESULT_KEYS
-    assert _migration.TOPIC_MARKER == TOPIC_MARKER_LABEL

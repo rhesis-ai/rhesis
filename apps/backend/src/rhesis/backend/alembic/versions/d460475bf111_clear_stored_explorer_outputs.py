@@ -34,7 +34,7 @@ _PAGE_SIZE = 500
 _LOCK_TIMEOUT = "120s"
 _ZERO_ID = "00000000-0000-0000-0000-000000000000"
 
-# Frozen copy of ``schemas/explorer_metadata.EXPLORER_RESULT_KEYS`` and the marker label.
+# The keys Explorer kept its own results under, and the topic marker label, as of this revision.
 RESULT_KEYS = ["output", "label", "labeler", "model_score", "metrics", "evaluation"]
 MARKER_KEYS = [key for key in RESULT_KEYS if key != "label"]
 TOPIC_MARKER = "topic_marker"

@@ -1,5 +1,5 @@
-"""Pydantic validation for the JSONB dicts Explorer reads and writes directly:
-``Test.test_metadata`` and ``TestSet.attributes["adaptive_settings"]``.
+"""Explorer's reads of shared JSONB columns: the topic-marker label on ``Test.test_metadata``
+and the ``TestSet.attributes["adaptive_settings"]`` models.
 
 Both columns are shared with non-explorer writers (garak, general test-set attribute
 generation), so models here use ``extra="allow"`` to round-trip unrecognized keys
@@ -21,35 +21,6 @@ from rhesis.backend.app.utils.uuid_utils import sanitize_uuid_field
 logger = logging.getLogger(__name__)
 
 TOPIC_MARKER_LABEL: Final[str] = "topic_marker"
-#: The keys Explorer kept its own results under before results moved to test runs.
-EXPLORER_RESULT_KEYS: Final[tuple] = (
-    "output",
-    "label",
-    "labeler",
-    "model_score",
-    "metrics",
-    "evaluation",
-)
-
-
-class ExplorerTestMetadata(BaseModel):
-    """``Test.test_metadata`` as Explorer reads it: only whether the row is a topic marker.
-
-    Results live on test runs; the old result keys are no longer read.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    label: str = ""
-
-    @field_validator("label", mode="before")
-    @classmethod
-    def _validate_label(cls, v: Any) -> str:
-        return v if isinstance(v, str) else ""
-
-    @property
-    def is_topic_marker(self) -> bool:
-        return self.label == TOPIC_MARKER_LABEL
 
 
 class ExplorerAdaptiveSettings(BaseModel):
@@ -85,13 +56,9 @@ def topic_marker_metadata() -> Dict[str, Any]:
     return {"label": TOPIC_MARKER_LABEL}
 
 
-def parse_explorer_test_metadata(raw: Optional[Mapping[str, Any]]) -> ExplorerTestMetadata:
-    """Parse ``Test.test_metadata``. Never raises -- see module docstring."""
-    try:
-        return ExplorerTestMetadata.model_validate(raw or {})
-    except ValidationError:
-        logger.warning("Failed to parse explorer test metadata %r; using defaults", raw)
-        return ExplorerTestMetadata()
+def is_topic_marker(metadata: Any) -> bool:
+    """Whether ``Test.test_metadata`` marks the row as a topic marker."""
+    return isinstance(metadata, dict) and metadata.get("label") == TOPIC_MARKER_LABEL
 
 
 def parse_explorer_adaptive_settings(

@@ -1070,15 +1070,7 @@ class TestDeleteTestNode:
 # ============================================================================
 
 
-_SOURCE_METADATA = {
-    "output": "old reply",
-    "label": "pass",
-    "labeler": "accuracy",
-    "model_score": 0.9,
-    "metrics": {"accuracy": {"score": 0.9, "is_successful": True}},
-    "evaluation": [{"label": "pass"}],
-    "source": "garak",
-}
+_SOURCE_METADATA = {"source": "garak"}
 
 
 def _whole_test(db, spec, organization_id, user_id, topic="Copies › Whole", **columns):
@@ -1182,7 +1174,7 @@ class TestImportExplorerTestSetFromSource:
         assert _FILES_ON_TURNS > 0
         assert result.skipped_files == _FILES_ON_TURNS
 
-    def test_keeps_columns_but_not_explorer_results(
+    def test_keeps_the_test_columns(
         self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
         result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)

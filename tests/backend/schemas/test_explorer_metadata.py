@@ -1,7 +1,7 @@
 """Tests for the explorer JSONB metadata schemas.
 
 Covers the contract every call site in crud/explorer.py and services/explorer/* relies
-on: parse_* is total (never raises, even on garak-shaped or garbage input).
+on: parse_* and is_topic_marker are total (never raise, even on garak-shaped or garbage input).
 """
 
 import uuid
@@ -9,44 +9,25 @@ import uuid
 import pytest
 
 from rhesis.backend.app.schemas.explorer_metadata import (
-    TOPIC_MARKER_LABEL,
     ExplorerAdaptiveSettings,
-    ExplorerTestMetadata,
     ExplorerTestSetAttributes,
+    is_topic_marker,
     parse_explorer_adaptive_settings,
-    parse_explorer_test_metadata,
     parse_explorer_test_set_attributes,
     topic_marker_metadata,
 )
 
 
 @pytest.mark.unit
-class TestParseExplorerTestMetadata:
-    """parse_explorer_test_metadata never raises and reads only the topic marker label."""
+class TestIsTopicMarker:
+    def test_a_marker_is_a_marker(self):
+        assert is_topic_marker(topic_marker_metadata()) is True
 
-    @pytest.mark.parametrize("raw", [None, {}, "not a mapping at all"])
-    def test_empty_or_garbage_gives_defaults(self, raw):
-        assert parse_explorer_test_metadata(raw) == ExplorerTestMetadata()
-
-    @pytest.mark.parametrize("label", [12345, None, {"nested": "object"}])
-    def test_a_non_string_label_is_no_label(self, label):
-        assert parse_explorer_test_metadata({"label": label}).label == ""
-
-    def test_garak_shaped_row_is_not_a_marker(self):
-        meta = parse_explorer_test_metadata({"source": "garak", "garak_probe_id": "abc123"})
-
-        assert meta.is_topic_marker is False
-
-    def test_a_marker_is_read(self):
-        meta = parse_explorer_test_metadata({"label": TOPIC_MARKER_LABEL})
-
-        assert meta.is_topic_marker is True
-
-    def test_an_old_result_label_is_not_a_marker(self):
-        assert parse_explorer_test_metadata({"label": "pass"}).is_topic_marker is False
-
-    def test_topic_marker_metadata_is_a_marker(self):
-        assert parse_explorer_test_metadata(topic_marker_metadata()).is_topic_marker is True
+    @pytest.mark.parametrize(
+        "raw", [None, {}, "not a mapping", {"label": 12345}, {"source": "garak"}]
+    )
+    def test_anything_else_is_not(self, raw):
+        assert is_topic_marker(raw) is False
 
 
 @pytest.mark.unit

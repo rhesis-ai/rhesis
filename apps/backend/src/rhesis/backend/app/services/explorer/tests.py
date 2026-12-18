@@ -20,15 +20,15 @@ from rhesis.backend.app.schemas.explorer import (
     TopicNode,
 )
 from rhesis.backend.app.schemas.explorer_metadata import (
-    EXPLORER_RESULT_KEYS,
+    is_topic_marker,
     parse_explorer_adaptive_settings,
-    parse_explorer_test_metadata,
 )
 from rhesis.backend.app.services.explorer.topics import create_topic_node
 from rhesis.backend.app.services.explorer.utils import (
     _db_test_to_node,
     build_test_tree,
     test_node,
+    topic_path,
 )
 from rhesis.backend.app.services.test import create_test_set_associations
 from rhesis.backend.app.services.test_spec import resolve_spec_fields, spec_columns, stored_spec
@@ -287,8 +287,8 @@ def _copy_fields(db_test: models.Test) -> Tuple[Dict[str, Any], int]:
     """The columns a copy of ``db_test`` is created with, and how many turn files it lost.
 
     The whole test goes across: turns (given ones too), the simulation, expectations and
-    the test's own metrics, their ids kept. Explorer's old result keys stay behind, and so
-    do files on turns, which belong to the source test.
+    the test's own metrics, their ids kept. Files on turns stay behind: they belong to the
+    source test.
     """
     spec = stored_spec(db_test)
     stripped = sum(len(turn.files) for turn in spec.turns)
@@ -297,12 +297,7 @@ def _copy_fields(db_test: models.Test) -> Tuple[Dict[str, Any], int]:
         spec = spec.model_copy(update={"turns": turns})
     fields = spec_columns(spec)
     fields.update({column: getattr(db_test, column) for column in _COPIED_COLUMNS})
-    metadata = {
-        key: value
-        for key, value in (db_test.test_metadata or {}).items()
-        if key not in EXPLORER_RESULT_KEYS
-    }
-    fields["test_metadata"] = metadata or None
+    fields["test_metadata"] = db_test.test_metadata or None
     return fields, stripped
 
 
@@ -342,7 +337,7 @@ def _copy_test_set_tests(
             break
 
         for db_test in items:
-            if parse_explorer_test_metadata(db_test.test_metadata).is_topic_marker:
+            if is_topic_marker(db_test.test_metadata):
                 counts.skipped += 1
                 counts.skipped_test_ids.append(str(db_test.id))
                 continue
@@ -364,10 +359,6 @@ def _copy_test_set_tests(
             break
 
     return counts
-
-
-def _topic_path(db_test: models.Test) -> str:
-    return str(getattr(db_test.topic, "name", "") or "") if db_test.topic is not None else ""
 
 
 def _add_copy(
@@ -462,7 +453,7 @@ def import_explorer_test_set_from_source(
         )
 
     def write(src: models.Test, fields: Dict[str, Any]) -> None:
-        topic = _topic_path(src)
+        topic = topic_path(src)
         if topic:
             # The tree is read from topic markers, so the copy's topic needs them.
             create_topic_node(

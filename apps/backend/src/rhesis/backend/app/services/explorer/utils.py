@@ -10,7 +10,7 @@ from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.annotation import get_annotations_for_entities
 from rhesis.backend.app.schemas.explorer import ExplorerResult, TestTreeNode
-from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
+from rhesis.backend.app.schemas.explorer_metadata import is_topic_marker
 from rhesis.backend.app.services.explorer.tree import TestTreeData
 from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.test_output import stored_output
@@ -19,13 +19,17 @@ from rhesis.backend.app.services.test_spec import stored_spec
 logger = logging.getLogger(__name__)
 
 
+def topic_path(db_test: models.Test) -> str:
+    """The test's topic path, or "" when it has none."""
+    return (db_test.topic.name or "") if db_test.topic is not None else ""
+
+
 def _db_test_to_node(db_test: models.Test, result: Optional[ExplorerResult] = None) -> TestTreeNode:
     """A test as a tree node: its topic and spec, or a topic marker with no spec."""
-    is_marker = parse_explorer_test_metadata(db_test.test_metadata).is_topic_marker
-    topic = getattr(db_test.topic, "name", "") if db_test.topic is not None else ""
+    is_marker = is_topic_marker(db_test.test_metadata)
     return TestTreeNode(
         id=str(db_test.id),
-        topic=topic or "",
+        topic=topic_path(db_test),
         is_topic_marker=is_marker,
         spec=None if is_marker else stored_spec(db_test).model_dump(mode="json", exclude_none=True),
         result=result,
