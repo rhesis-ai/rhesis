@@ -44,7 +44,6 @@ KNOWN: frozenset[str] = frozenset(
         "6a7b8c9d0e1f_fix_garak_metric_missing_fields.py",
         "77c1daaba46d_add_trace_usage_table.py",
         "a496337971e6_conversation_results_on_first_root.py",
-        "b4e8d2f6a9c1_store_trace_enrichment_once.py",
         "b857edcac3c0_tag_owasp_metrics_and_behaviors.py",
         "d77f90f52389_set_nano_id_as_unique.py",
         "e4f5a6b7c8d9_resync_owasp_to_existing_orgs.py",
