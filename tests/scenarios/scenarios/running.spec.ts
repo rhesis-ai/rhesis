@@ -28,7 +28,7 @@ test('R2 run a conversation set on REST (Penelope) and open a result', full, asy
     const v = sc.fact('view', await h.resultView(sc, run, /Get a refund for ORD-123456/));
     expect.soft(v.turns).toBeGreaterThanOrEqual(1);
     expect.soft(v.turns).toBeLessThanOrEqual(3);
-    expect.soft(v.checks_line).toMatch(/checks passed/);
+    expect.soft(v.checks_line).toMatch(/checks? passed/);
   });
 });
 
