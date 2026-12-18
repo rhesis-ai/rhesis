@@ -11,6 +11,11 @@
 # the positions file says where to resume. It costs a hostPath mount of /var/log, which is
 # what the API approach was chosen to avoid.
 #
+#
+# Measured on dev while testing this: with no node filter every Alloy instance tails every
+# pod in the cluster, so each line was stored once per node. A 12,000 line burst arrived as
+# 35,531 entries, three copies of each, and 469 lines short of even that.
+#
 # Dev only for now. Promote to kubernetes/base/alloy once logs are confirmed flowing here.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -26,8 +31,17 @@ spec:
             varlog: true
           configMap:
             content: |
+              // Only this node's pods. The chart sets HOSTNAME from spec.nodeName, and the field
+              // selector filters server-side, so each instance watches a third of the targets rather
+              // than all of them. Without it every instance tails every pod in the cluster and each
+              // line is stored once per node: measured at 3 copies on dev, which has 3 nodes.
               discovery.kubernetes "pods" {
               	role = "pod"
+
+              	selectors {
+              		role  = "pod"
+              		field = "spec.nodeName=" + sys.env("HOSTNAME")
+              	}
               }
 
               discovery.relabel "pod_logs" {
@@ -48,6 +62,7 @@ spec:
               		target_label  = "container"
               	}
 
+              	// /var/log/pods/<namespace>_<pod>_<uid>/<container>/*.log on this node.
               	rule {
               		source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
               		separator     = "/"
@@ -66,6 +81,7 @@ spec:
               	forward_to = [loki.process.cri.receiver]
               }
 
+              // The container runtime writes a timestamp, stream and flag before each line.
               loki.process "cri" {
               	stage.cri { }
               	forward_to = [loki.write.default.receiver]
