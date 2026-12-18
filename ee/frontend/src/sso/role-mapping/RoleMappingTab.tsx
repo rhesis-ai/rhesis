@@ -197,11 +197,11 @@ function ClaimField({
         value={custom}
         onChange={e => setCustom(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter' && !isImeComposing(e) && custom.trim()) {
-            e.preventDefault();
-            onChange(custom.trim());
-            setCustom('');
-          }
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (isImeComposing(e) || !custom.trim()) return;
+          onChange(custom.trim());
+          setCustom('');
         }}
         slotProps={{
           htmlInput: { 'aria-label': 'Other groups claim', maxLength: 256 },

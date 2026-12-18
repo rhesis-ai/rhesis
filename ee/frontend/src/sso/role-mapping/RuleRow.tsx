@@ -181,9 +181,10 @@ export function GroupPicker({
         value={q}
         onChange={e => setQ(e.target.value)}
         onKeyDown={e => {
-          if (e.key !== 'Enter' || isImeComposing(e)) return;
+          if (e.key !== 'Enter') return;
           // Never let Enter submit the SSO form behind the picker.
           e.preventDefault();
+          if (isImeComposing(e)) return;
           if (typed && !taken.includes(typed)) pick(typed);
         }}
         slotProps={{

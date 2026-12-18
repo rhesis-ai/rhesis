@@ -284,10 +284,10 @@ export default function SSOConfigForm() {
   };
 
   const handleDomainKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !isImeComposing(e)) {
-      e.preventDefault();
-      handleAddDomain();
-    }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (isImeComposing(e)) return;
+    handleAddDomain();
   };
 
   const handleSave = async (e: React.FormEvent) => {
