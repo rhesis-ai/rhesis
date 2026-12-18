@@ -1,168 +1,91 @@
 """Tests for file_import.validators module."""
 
-from rhesis.backend.app.services.file_import.validators import (
-    validate_rows,
-)
+from rhesis.backend.app.services.file_import.validators import RowIssue, validate_rows
+
+FILE = "00000000-0000-4000-8000-0000000000f1"
+
+
+def issues(row):
+    errors, warnings, _ = validate_rows([row])
+    return errors[0], warnings[0]
 
 
 class TestValidateRows:
-    def test_valid_single_turn_row(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test prompt"},
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
+    def test_a_question_is_valid(self):
+        errors, warnings, summary = validate_rows([{"topic": "Content", "input": "Hi"}])
         assert summary["valid_rows"] == 1
-        assert summary["error_count"] == 0
-        assert summary["warning_count"] == 0
-        assert len(errors[0]) == 0
+        assert summary["error_count"] == summary["warning_count"] == 0
+        assert errors == [[]] and warnings == [[]]
 
-    def test_missing_topic(self):
-        rows = [
-            {
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "topic" for e in errors[0])
+    def test_an_old_nested_prompt_is_valid(self):
+        assert issues({"topic": "Content", "prompt": {"content": "Hi"}}) == ([], [])
 
-    def test_missing_requirement(self):
-        rows = [
-            {
-                "topic": "Content",
-                "prompt": {"content": "test"},
-            }
+    def test_topic_is_required(self):
+        errors, _ = issues({"requirement": "Refusal", "input": "Hi"})
+        assert [(e["type"], e["field"]) for e in errors] == [
+            (RowIssue.MISSING_REQUIRED.value, "topic")
         ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "requirement" for e in errors[0])
 
-    def test_missing_input(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "input" for e in errors[0])
+    def test_a_blank_topic_is_missing(self):
+        errors, _ = issues({"topic": "  ", "input": "Hi"})
+        assert [e["field"] for e in errors] == ["topic"]
 
-    def test_instructions_without_a_goal_is_missing_text(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "instructions": "do stuff",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "input" for e in errors[0])
+    def test_a_category_files_the_test_without_a_topic(self):
+        assert issues({"category": "Safety", "input": "Hi"}) == ([], [])
 
-    def test_input_flat_format(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "input": "test prompt",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        # input is a flat field recognized by validators
-        assert summary["error_count"] == 0
+    def test_requirement_is_optional(self):
+        assert issues({"topic": "Content", "input": "Hi"}) == ([], [])
 
-    def test_conversation_valid(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-                "goal": "test goal",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["error_count"] == 0
+    def test_a_row_with_nothing_to_send_is_an_error(self):
+        errors, _ = issues({"topic": "Content", "requirement": "Refusal"})
+        (error,) = errors
+        assert error["type"] == RowIssue.INVALID_TEST.value
+        assert "at least one turn, or a simulation" in error["message"]
 
-    def test_conversation_valid_without_prompt(self):
-        """A row with a goal does not need prompt content."""
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "goal": "Test the system",
-                "instructions": "Ask for operations",
-                "restrictions": "Decline or bounce",
-                "scenario": "User attempts action",
-            }
+    def test_instructions_alone_simulate_and_need_a_goal(self):
+        errors, _ = issues({"topic": "Content", "instructions": "do stuff"})
+        assert "a simulation needs a goal" in errors[0]["message"]
+
+    def test_a_goal_with_simulation_fields_is_valid(self):
+        row = {"topic": "C", "goal": "G", "instructions": "I", "restrictions": "R", "scenario": "S"}
+        assert issues(row) == ([], [])
+
+    def test_an_input_next_to_turns_is_an_error(self):
+        errors, _ = issues({"topic": "T", "turns": [{"input": "Hi"}], "input": "Also"})
+        assert [e["message"] for e in errors] == ["Pass input or turns, not both"]
+
+    def test_turns_that_arent_json_are_an_error(self):
+        errors, _ = issues({"topic": "T", "turns": "[not json"})
+        assert errors[0]["message"].startswith("turns isn't valid JSON")
+
+    def test_a_given_turn_that_expects_something_is_an_error(self):
+        turns = [{"input": "Hi", "reply": "Hello", "expect": {"response": "Hello"}}]
+        errors, _ = issues({"topic": "T", "turns": turns})
+        assert "given history" in errors[0]["message"]
+
+    def test_an_unread_column_is_a_warning(self):
+        errors, warnings = issues({"topic": "T", "input": "Hi", "owner": "qa", "empty": ""})
+        assert errors == []
+        assert [(w["type"], w["field"]) for w in warnings] == [
+            (RowIssue.UNREAD_COLUMN.value, "owner")
         ]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["valid_rows"] == 1
-        assert summary["error_count"] == 0
-        assert len(errors[0]) == 0
+        assert warnings[0]["message"] == "Column owner isn't a test field and won't be imported"
+
+    def test_turn_files_are_a_warning(self):
+        turns = [{"input": "Hi"}, {"input": "Here", "files": [FILE]}]
+        errors, warnings = issues({"topic": "T", "turns": turns})
+        assert errors == []
+        assert [w["message"] for w in warnings] == [
+            "Turn 2 had files; attach them on the test page after import"
+        ]
 
     def test_multiple_rows(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "ok"},
-            },
-            {
-                "prompt": {"content": "missing fields"},
-            },
-        ]
-        errors, warnings, summary = validate_rows(rows)
+        rows = [{"topic": "Content", "input": "ok"}, {"input": "no topic"}]
+        errors, _, summary = validate_rows(rows)
         assert summary["total_rows"] == 2
         assert summary["valid_rows"] == 1
-        assert len(errors[0]) == 0  # first row is valid
-        assert len(errors[1]) > 0  # second row has errors
+        assert errors[0] == [] and errors[1] != []
 
     def test_empty_rows(self):
-        errors, warnings, summary = validate_rows([])
-        assert summary["total_rows"] == 0
-        assert summary["valid_rows"] == 0
-        assert summary["error_count"] == 0
-
-    def test_empty_string_fields(self):
-        rows = [
-            {
-                "category": "",
-                "topic": "  ",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert not any(e["field"] == "category" for e in errors[0])
-        assert any(e["field"] == "topic" for e in errors[0])
-
-    def test_turns_alone_make_a_valid_row(self):
-        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}]}]
-        errors, _, summary = validate_rows(rows)
-        assert summary["error_count"] == 0
-
-    def test_turns_that_are_not_a_list_of_turns_are_a_row_error(self):
-        rows = [{"topic": "T", "requirement": "R", "turns": "[not json"}]
-        errors, _, _ = validate_rows(rows)
-        assert any(e["field"] == "turns" and e["type"] == "invalid_turns" for e in errors[0])
-
-    def test_a_bad_turn_is_named_by_its_place(self):
-        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}, {"reply": "x"}]}]
-        errors, _, _ = validate_rows(rows)
-        (error,) = [e for e in errors[0] if e["field"] == "turns"]
-        assert error["message"].startswith("Turn 2")
-
-    def test_a_given_turn_that_expects_something_is_a_row_error(self):
-        turns = [{"input": "Hi", "reply": "Hello", "expect": {"response": "Hello"}}]
-        rows = [{"topic": "T", "requirement": "R", "turns": turns}]
-        errors, _, _ = validate_rows(rows)
-        (error,) = [e for e in errors[0] if e["field"] == "turns"]
-        assert "given history" in error["message"]
-
-    def test_an_input_next_to_turns_is_a_warning(self):
-        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}], "input": "Ignored"}]
-        errors, warnings, _ = validate_rows(rows)
-        assert errors[0] == []
-        assert [w["type"] for w in warnings[0]] == ["input_ignored"]
+        _, _, summary = validate_rows([])
+        assert summary["total_rows"] == summary["valid_rows"] == summary["error_count"] == 0

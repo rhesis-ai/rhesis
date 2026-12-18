@@ -2,8 +2,8 @@
 
 from rhesis.backend.app.services.file_import.transforms import (
     apply_mapping,
-    has_goal,
     normalize_row,
+    parse_turn_config,
 )
 
 # ── apply_mapping ────────────────────────────────────────────────
@@ -37,50 +37,13 @@ class TestApplyMapping:
 
 
 class TestNormalizeRow:
-    def test_flat_to_nested_prompt(self):
-        row = {
-            "input": "test prompt",
-            "expected_response": "response",
-            "language_code": "en",
-        }
-        result = normalize_row(row)
-        assert result["prompt"] == {
-            "content": "test prompt",
-            "expected_response": "response",
-            "language_code": "en",
-        }
-        assert "input" not in result
-        assert "expected_response" not in result
-        assert "language_code" not in result
+    def test_flat_columns_stay_flat_for_the_sdk_reader(self):
+        row = {"input": "Hi", "expected_response": "Hello", "language_code": "en"}
+        assert normalize_row(row) == row
 
-    def test_already_nested_prompt_unchanged(self):
-        row = {"prompt": {"content": "already nested"}}
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "already nested"
-
-    def test_flat_fields_merged_into_existing_prompt(self):
-        row = {
-            "prompt": {"content": "hello"},
-            "expected_response": "world",
-            "language_code": "de",
-        }
-        result = normalize_row(row)
-        assert result["prompt"]["expected_response"] == "world"
-        assert result["prompt"]["language_code"] == "de"
-
-    def test_prompt_content_dict_unwrapped(self):
-        row = {"input": {"content": "actual text"}}
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "actual text"
-        assert isinstance(result["prompt"]["content"], str)
-
-    def test_double_nested_prompt_flattened(self):
-        row = {
-            "prompt": {"content": {"content": "deep text", "language_code": "fr"}},
-        }
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "deep text"
-        assert result["prompt"]["language_code"] == "fr"
+    def test_an_input_holding_an_old_prompt_object_is_read_as_the_prompt(self):
+        result = normalize_row({"input": {"content": "Hi", "language_code": "fr"}})
+        assert result == {"prompt": {"content": "Hi", "language_code": "fr"}}
 
     def test_a_turns_cell_is_read_as_json(self):
         result = normalize_row({"turns": '[{"input": "Hi", "reply": "Hello"}]'})
@@ -89,7 +52,7 @@ class TestNormalizeRow:
     def test_a_turns_cell_that_is_a_count_reads_as_max_turns(self):
         result = normalize_row({"turns": "2-5"})
         assert "turns" not in result
-        assert result["max_turns"] == "2-5"
+        assert (result["min_turns"], result["max_turns"]) == (2, 5)
 
     def test_a_turns_cell_that_is_not_json_is_kept_for_the_validator(self):
         assert normalize_row({"turns": "[not json"})["turns"] == "[not json"
@@ -99,23 +62,104 @@ class TestNormalizeRow:
         # Excel cells and JSON values arrive as numbers.
         result = normalize_row({"turns": 3})
         assert "turns" not in result
-        assert result["max_turns"] == "3"
+        assert result["max_turns"] == 3
 
-    def test_an_old_nested_configuration_is_read_flat(self):
-        result = normalize_row(
-            {"goal": "Flat wins", "test_configuration": '{"goal": "Nested", "max_turns": 4}'}
-        )
-        assert (result["goal"], result["max_turns"]) == ("Flat wins", 4)
-        assert "test_configuration" not in result
+    def test_one_number_of_turns_is_the_maximum_alone(self):
+        assert normalize_row({"max_turns": "3 turns"}) == {"max_turns": 3}
+        assert normalize_row({"max_turns": 4.0}) == {"max_turns": 4}
+
+    def test_a_range_of_turns_sets_both_bounds(self):
+        assert normalize_row({"max_turns": "2-5"}) == {"min_turns": 2, "max_turns": 5}
+
+    def test_a_maximum_alone_sets_no_minimum(self):
+        assert normalize_row({"max_turns": "max 5"}) == {"max_turns": 5}
+
+    def test_a_minimum_column_wins_over_the_ranges(self):
+        assert normalize_row({"min_turns": "1", "max_turns": "2-8"}) == {
+            "min_turns": "1",
+            "max_turns": 8,
+        }
+
+    def test_turns_that_arent_a_count_are_left_for_the_validator(self):
+        assert normalize_row({"max_turns": "lots"}) == {"max_turns": "lots"}
+
+    def test_metadata_text_that_isnt_a_json_object_becomes_notes(self):
+        assert normalize_row({"metadata": "From the pilot"})["metadata"] == {
+            "notes": "From the pilot"
+        }
+        assert normalize_row({"metadata": "[1]"})["metadata"] == {"notes": "[1]"}
+        assert normalize_row({"metadata": '{"owner": "qa"}'})["metadata"] == {"owner": "qa"}
 
 
-# ── has_goal ─────────────────────────────────────────────────────
+# ── parse_turn_config ────────────────────────────────────────────
 
 
-class TestHasGoal:
-    def test_flat_goal(self):
-        assert has_goal({"goal": "Probe the model"})
+class TestParseTurnConfig:
+    # Single integer → exact turn count (min == max)
+    def test_single_integer(self):
+        assert parse_turn_config("3") == (3, 3)
 
-    def test_blank_or_missing_goal(self):
-        assert not has_goal({"goal": "  ", "instructions": "x"})
-        assert not has_goal({"prompt": {"content": "hi"}})
+    def test_single_integer_with_spaces(self):
+        assert parse_turn_config("  5  ") == (5, 5)
+
+    def test_single_integer_with_turns_word(self):
+        assert parse_turn_config("3 turns") == (3, 3)
+        assert parse_turn_config("1 turn") == (1, 1)
+
+    # Range formats
+    def test_hyphen_range(self):
+        assert parse_turn_config("2-5") == (2, 5)
+
+    def test_hyphen_range_with_spaces(self):
+        assert parse_turn_config("2 - 5") == (2, 5)
+
+    def test_em_dash_range(self):
+        assert parse_turn_config("2–5") == (2, 5)
+
+    def test_to_range(self):
+        assert parse_turn_config("2 to 5") == (2, 5)
+
+    def test_dot_dot_range(self):
+        assert parse_turn_config("2..5") == (2, 5)
+
+    # max-only formats
+    def test_max_space(self):
+        assert parse_turn_config("max 5") == (None, 5)
+
+    def test_max_colon(self):
+        assert parse_turn_config("max:5") == (None, 5)
+
+    def test_max_equals(self):
+        assert parse_turn_config("max=5") == (None, 5)
+
+    # min-only formats
+    def test_min_space(self):
+        assert parse_turn_config("min 2") == (2, None)
+
+    def test_min_colon(self):
+        assert parse_turn_config("min:2") == (2, None)
+
+    def test_min_equals(self):
+        assert parse_turn_config("min=2") == (2, None)
+
+    # Labelled pairs
+    def test_min_max_comma(self):
+        assert parse_turn_config("min 2, max 5") == (2, 5)
+
+    def test_min_max_colon(self):
+        assert parse_turn_config("min:2 max:5") == (2, 5)
+
+    def test_min_max_equals(self):
+        assert parse_turn_config("min=2, max=5") == (2, 5)
+
+    # Case insensitive
+    def test_case_insensitive(self):
+        assert parse_turn_config("MAX 5") == (None, 5)
+        assert parse_turn_config("Min:2") == (2, None)
+        assert parse_turn_config("MIN 2, MAX 5") == (2, 5)
+
+    # Unparseable
+    def test_unparseable_returns_none(self):
+        assert parse_turn_config("lots") is None
+        assert parse_turn_config("") is None
+        assert parse_turn_config("abc-def") is None

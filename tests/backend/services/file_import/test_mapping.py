@@ -29,10 +29,18 @@ class TestAutoMapColumns:
         result = auto_map_columns(["prompt_content"])
         assert result["mapping"]["prompt_content"] == "input"
 
-    def test_category_is_no_target(self):
-        result = auto_map_columns(["category", "topic"])
-        assert "category" not in result["mapping"]
-        assert "category" not in result["unmatched_targets"]
+    def test_record_fields_are_targets(self):
+        headers = ["category", "simulate", "expected_tool_calls", "metrics"]
+        result = auto_map_columns(headers)
+        assert result["mapping"] == {header: header for header in headers}
+
+    def test_tool_call_and_simulation_aliases(self):
+        result = auto_map_columns(["tool_calls", "simulated", "test_metrics"])
+        assert result["mapping"] == {
+            "tool_calls": "expected_tool_calls",
+            "simulated": "simulate",
+            "test_metrics": "metrics",
+        }
 
     def test_case_insensitive_match(self):
         headers = ["TOPIC", "Prompt_Content"]

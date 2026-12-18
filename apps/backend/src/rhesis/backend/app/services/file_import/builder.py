@@ -1,115 +1,58 @@
-"""TestData payload builder for file import.
+"""Imported rows as tests, read by the SDK's record reader, and as the TestData payload
+``bulk_create_test_set`` takes."""
 
-Converts normalised row dicts into the TestData payload format consumed
-by bulk_create_test_set, including turn-config value parsing.
-"""
+from typing import Any, Dict, List, Optional, Tuple
 
-import logging
-from typing import Any, Dict, List
+from pydantic import ValidationError
 
 from rhesis.backend.app.models.enums import TestOrigin
-from rhesis.backend.app.services.file_import.transforms import has_goal, parse_turn_config
-from rhesis.sdk.spec import Turn
+from rhesis.sdk.entities.records import from_record, record_of
+from rhesis.sdk.entities.test import Test
 
-logger = logging.getLogger(__name__)
-
-
-def _simulated(row: Dict[str, Any]) -> Dict[str, Any]:
-    """A conversation row's simulation and expectations, after its written turns if any."""
-    simulation: Dict[str, Any] = {}
-    for field in ("instructions", "scenario"):
-        value = str(row.get(field) or "").strip()
-        if value:
-            simulation[field] = value
-
-    raw_min = row.get("min_turns")
-    if raw_min is not None and str(raw_min).strip():
-        simulation["min_turns"] = int(raw_min)
-
-    raw_max = row.get("max_turns")
-    if raw_max is not None and str(raw_max).strip():
-        # Support range "2-5" → min_turns=2, max_turns=5;
-        # single value "3" → min_turns=3, max_turns=3.
-        parsed = parse_turn_config(str(raw_max).strip())
-        if parsed is not None:
-            min_v, max_v = parsed
-            if min_v is not None and "min_turns" not in simulation:
-                simulation["min_turns"] = min_v
-            if max_v is not None:
-                simulation["max_turns"] = max_v
-
-    expect = {
-        field: str(row.get(field)).strip()
-        for field in ("goal", "restrictions")
-        if str(row.get(field) or "").strip()
-    }
-    return {"turns": _written_turns(row), "simulation": simulation, "expect": expect}
+_VALUE_ERROR_PREFIX = "Value error, "
 
 
-def _written_turns(row: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """A row's ``turns`` column, each turn in the spec's shape (validated before import)."""
+def _problem(exc: ValueError) -> str:
+    """The first thing wrong with a row, naming where it is."""
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    first = exc.errors()[0]
+    message = first["msg"].removeprefix(_VALUE_ERROR_PREFIX)
+    loc = list(first["loc"])
+    if len(loc) > 1 and loc[0] == "turns" and isinstance(loc[1], int):
+        rest = ".".join(str(part) for part in loc[2:])
+        return f"Turn {loc[1] + 1}: {rest}: {message}" if rest else f"Turn {loc[1] + 1}: {message}"
+    where = ".".join(str(part) for part in loc)
+    return f"{where}: {message}" if where else message
+
+
+def read_row(row: Dict[str, Any]) -> Tuple[Optional[Test], Optional[str]]:
+    """The test a row holds, checked against the rules a saved test meets, or why it can't
+    be one. An empty row is neither."""
+    try:
+        test = from_record(row)
+        if test is not None:
+            _ = test.spec
+    except ValueError as exc:  # pydantic's ValidationError and bad JSON text included
+        return None, _problem(exc)
+    return test, None
+
+
+def turns_with_files(test: Test) -> List[int]:
+    """The places (from 1) of the turns that list files."""
+    return [place for place, turn in enumerate(test.turns, start=1) if turn.files]
+
+
+def _without_files(test: Test) -> Test:
+    # A turn's files are ids of the exported test's files, which the new test doesn't own.
+    turns = [turn.model_copy(update={"files": []}) for turn in test.turns]
+    return test.model_copy(update={"turns": turns})
+
+
+def rows_to_test_data(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rows' tests as TestData payloads, without their turns' files. Rows that hold no
+    test are skipped."""
+    tests = [test for test, _ in map(read_row, rows) if test is not None]
     return [
-        Turn.model_validate(turn).model_dump(mode="json", exclude_none=True)
-        for turn in row.get("turns") or []
+        {**record_of(_without_files(test)), "origin": TestOrigin.IMPORT.value} for test in tests
     ]
-
-
-def _scripted(row: Dict[str, Any], prompt: Dict[str, Any]) -> Dict[str, Any]:
-    """A row's written turns, or a question row's one turn from its prompt fields."""
-    written = _written_turns(row)
-    if written:
-        return {"turns": written}
-    content = prompt.get("content")
-    if isinstance(content, dict):
-        nested = content if "content" in content else {"content": str(content)}
-        prompt = {**prompt, **nested}
-    text = str(prompt.get("content") or "").strip()
-    if not text:
-        return {}
-    turn: Dict[str, Any] = {"input": text}
-    expected = str(prompt.get("expected_response") or "").strip()
-    if expected:
-        turn["expect"] = {"response": expected}
-    return {"turns": [turn]}
-
-
-def rows_to_test_data(
-    rows: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    """Convert normalized rows to the TestData payload format.
-
-    A row with a goal is a simulated conversation (after its written turns, if it has
-    any); a row with turns is a written conversation; any other a one-turn question. One file
-    may mix them. Rows with no input, turns, goal, topic or requirement are skipped.
-    """
-    tests = []
-    for row in rows:
-        prompt = row.get("prompt") if isinstance(row.get("prompt"), dict) else {}
-        topic = row.get("topic", "")
-        requirement = row.get("requirement", "")
-        is_conversation = has_goal(row)
-
-        if (
-            not is_conversation
-            and not row.get("turns")
-            and not any(str(v or "").strip() for v in [prompt.get("content"), topic, requirement])
-        ):
-            continue
-
-        test: Dict[str, Any] = {
-            "topic": topic,
-            "requirement": requirement,
-            "origin": TestOrigin.IMPORT.value,
-            **(_simulated(row) if is_conversation else _scripted(row, prompt)),
-        }
-        language = prompt.get("language_code") or row.get("language_code")
-        if language:
-            test["language_code"] = language
-
-        if row.get("metadata"):
-            meta = row["metadata"]
-            test["metadata"] = meta if isinstance(meta, dict) else {"notes": str(meta)}
-
-        tests.append(test)
-
-    return tests

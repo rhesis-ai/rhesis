@@ -5,12 +5,10 @@ from unittest.mock import patch
 
 import pytest
 
-from rhesis.backend.app.services.file_import.builder import rows_to_test_data
 from rhesis.backend.app.services.file_import.service import ImportService
 from rhesis.backend.app.services.file_import.storage import (
     ImportSessionStore,
 )
-from rhesis.backend.app.services.file_import.transforms import apply_mapping, normalize_row
 
 
 @pytest.fixture(autouse=True)
@@ -27,200 +25,6 @@ def clear_sessions(tmp_path):
     ):
         yield
     ImportSessionStore._sessions.clear()
-
-
-# ── apply_mapping ────────────────────────────────────────────────
-
-
-class TestApplyMapping:
-    def test_renames_columns(self):
-        rows = [{"Question": "hi", "Cat": "Safety"}]
-        mapping = {"Question": "input", "Cat": "topic"}
-        result = apply_mapping(rows, mapping)
-        assert result[0]["input"] == "hi"
-        assert result[0]["topic"] == "Safety"
-
-    def test_unmapped_preserved(self):
-        rows = [{"prompt": {"content": "hi"}, "extra": "val"}]
-        mapping = {}
-        result = apply_mapping(rows, mapping)
-        assert result[0]["prompt"]["content"] == "hi"
-        assert result[0]["extra"] == "val"
-
-    def test_empty_mapping(self):
-        rows = [{"a": 1}]
-        result = apply_mapping(rows, {})
-        assert result == rows
-
-
-# ── normalize_row ────────────────────────────────────────────────
-
-
-class TestNormalizeRow:
-    def test_flat_to_nested(self):
-        row = {
-            "input": "test prompt",
-            "expected_response": "response",
-            "language_code": "en",
-        }
-        result = normalize_row(row)
-        assert "prompt" in result
-        assert result["prompt"]["content"] == "test prompt"
-        assert result["prompt"]["expected_response"] == "response"
-        assert result["prompt"]["language_code"] == "en"
-        assert "input" not in result
-
-    def test_already_nested(self):
-        row = {
-            "prompt": {"content": "already nested"},
-            "category": "Safety",
-        }
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "already nested"
-
-    def test_input_is_dict(self):
-        row = {"input": {"content": "actual text"}}
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "actual text"
-        assert isinstance(result["prompt"]["content"], str)
-
-    def test_double_nested_prompt_content(self):
-        row = {
-            "prompt": {"content": {"content": "actual text", "language_code": "fr"}},
-            "category": "Safety",
-        }
-        result = normalize_row(row)
-        assert result["prompt"]["content"] == "actual text"
-        assert result["prompt"]["language_code"] == "fr"
-        assert isinstance(result["prompt"]["content"], str)
-
-
-# ── rows_to_test_data ────────────────────────────────────────────
-
-
-class TestRowsToTestData:
-    def test_converts_rows(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-            }
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        assert "category" not in result[0]
-        assert result[0]["topic"] == "Content"
-        assert result[0]["turns"] == [{"input": "test"}]
-
-    def test_skips_empty_rows(self):
-        rows = [
-            {},
-            {"category": "", "topic": "", "requirement": ""},
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "valid"},
-            },
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-
-    def test_double_nested_prompt_flattened(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": {"content": "actual text"}},
-            }
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        assert result[0]["turns"] == [{"input": "actual text"}]
-
-    def test_missing_labels_stay_blank(self):
-        rows = [{"prompt": {"content": "test"}}]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        assert result[0]["topic"] == ""
-        assert result[0]["requirement"] == ""
-
-    def test_one_file_mixes_questions_and_conversations(self):
-        rows = [
-            {"topic": "T", "requirement": "R", "prompt": {"content": "A question"}},
-            {"topic": "T", "requirement": "R", "goal": "A goal"},
-        ]
-        question, conversation = rows_to_test_data(rows)
-        assert question["turns"] == [{"input": "A question"}]
-        assert "simulation" not in question
-        assert conversation["turns"] == []
-        assert conversation["simulation"] == {}
-        assert conversation["expect"] == {"goal": "A goal"}
-
-    def test_a_question_keeps_its_expected_answer_and_language(self):
-        rows = [
-            {
-                "prompt": {"content": "Hi", "expected_response": "Hello", "language_code": "de"},
-            }
-        ]
-        [test] = rows_to_test_data(rows)
-        assert test["turns"] == [{"input": "Hi", "expect": {"response": "Hello"}}]
-        assert test["language_code"] == "de"
-
-    def test_includes_turn_fields_from_flat_rows(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "goal": "Test goal",
-                "min_turns": 3,
-                "max_turns": 8,
-            }
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        assert result[0]["expect"]["goal"] == "Test goal"
-        config = result[0]["simulation"]
-        assert config["min_turns"] == 3
-        assert config["max_turns"] == 8
-
-    def test_includes_turn_fields_from_csv_strings(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "goal": "Test goal",
-                "min_turns": "2",
-                "max_turns": "15",
-            }
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        config = result[0]["simulation"]
-        assert config["min_turns"] == 2
-        assert config["max_turns"] == 15
-
-    def test_omits_empty_turn_fields(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "goal": "Test goal",
-                "min_turns": "",
-                "max_turns": "",
-            }
-        ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        config = result[0]["simulation"]
-        assert "min_turns" not in config
-        assert "max_turns" not in config
 
 
 # ── ImportService.analyze ────────────────────────────────────────
@@ -348,6 +152,27 @@ class TestImportServiceConfirm:
         (test,) = test_set.tests
         assert [turn["input"] for turn in test.turns] == ["Hi", "Refund ORD-1"]
         assert test.turns[0]["reply"] == "Hello"
+
+    def test_a_goal_next_to_an_input_confirms_scripted_without_a_requirement(
+        self, test_db, test_org_id, authenticated_user_id
+    ):
+        rows = [{"topic": "T", "input": "My lamp broke", "goal": "Refunded"}]
+        test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
+
+        (test,) = test_set.tests
+        assert (test.simulate, test.goal, test.requirement_id) == (False, "Refunded", None)
+        assert [turn["input"] for turn in test.turns] == ["My lamp broke"]
+
+    def test_an_unread_column_is_warned_in_the_preview(self):
+        rows = [{"topic": "T", "input": "Hi", "owner": "qa"}]
+        result = ImportService.analyze(
+            file_bytes=json.dumps(rows).encode("utf-8"), filename="tests.json"
+        )
+        ImportService.parse(result["import_id"], {"topic": "topic", "input": "input"})
+
+        session = ImportSessionStore.get_session(result["import_id"])
+        assert session.row_errors == [[]]
+        assert [w["field"] for w in session.row_warnings[0]] == ["owner"]
 
 
 # ── ImportService.preview ────────────────────────────────────────

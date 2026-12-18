@@ -1,6 +1,6 @@
 """Row transformation helpers for file import.
 
-Handles column renaming (apply_mapping) and flat-to-nested normalisation.
+Handles column renaming (apply_mapping) and the leniency the SDK reader lacks.
 """
 
 import json
@@ -9,11 +9,6 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
-
-
-def has_goal(row: Dict[str, Any]) -> bool:
-    """Whether a row is a conversation: it has a goal."""
-    return bool(str(row.get("goal") or "").strip())
 
 
 def apply_mapping(
@@ -36,25 +31,6 @@ def apply_mapping(
             new_row[target] = value
         result.append(new_row)
     return result
-
-
-#: Conversation fields a row carries flat.
-CONVERSATION_FIELDS = ("goal", "instructions", "restrictions", "scenario", "min_turns", "max_turns")
-
-
-def _flatten_old_configuration(row: Dict[str, Any]) -> None:
-    """Files exported before tests had turns nest the conversation fields in a
-    ``test_configuration`` object; a flat column wins over it."""
-    nested = row.pop("test_configuration", None)
-    if isinstance(nested, str):
-        try:
-            nested = json.loads(nested)
-        except json.JSONDecodeError:
-            return
-    if isinstance(nested, dict):
-        for field in CONVERSATION_FIELDS:
-            if nested.get(field) is not None and not str(row.get(field) or "").strip():
-                row[field] = nested[field]
 
 
 def parse_turn_config(value: str) -> Optional[Tuple[Optional[int], Optional[int]]]:
@@ -108,13 +84,18 @@ def parse_turn_config(value: str) -> Optional[Tuple[Optional[int], Optional[int]
     return None
 
 
+def _number_as_text(value: Any) -> Any:
+    """Excel cells and JSON values arrive as numbers; a count is read as text."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    return value
+
+
 def _read_turns(row: Dict[str, Any]) -> None:
     """A ``turns`` cell holds JSON text in CSV and Excel. A number or a range there is an
     old turn count, read as ``max_turns``. Anything else stays as it is, for the validator
     to name."""
-    value = row.get("turns")
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        value = str(int(value)) if float(value).is_integer() else str(value)
+    value = _number_as_text(row.get("turns"))
     if not isinstance(value, str):
         return
     text = value.strip()
@@ -131,56 +112,44 @@ def _read_turns(row: Dict[str, Any]) -> None:
             row["max_turns"] = text
 
 
+def _split_turn_range(row: Dict[str, Any]) -> None:
+    """A ``max_turns`` cell like ``2-5`` sets both bounds. One number is the maximum alone,
+    as the SDK writes it."""
+    raw = _number_as_text(row.get("max_turns"))
+    if not isinstance(raw, str) or not raw.strip():
+        return
+    parsed = parse_turn_config(raw)
+    if parsed is None:
+        return
+    low, high = parsed
+    if low is not None and low != high and not str(row.get("min_turns") or "").strip():
+        row["min_turns"] = low
+    if high is None:
+        row.pop("max_turns")
+    else:
+        row["max_turns"] = high
+
+
+def _read_metadata(row: Dict[str, Any]) -> None:
+    """Metadata text that isn't a JSON object is kept as notes."""
+    value = row.get("metadata")
+    if not isinstance(value, str) or not value.strip():
+        return
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        parsed = None
+    row["metadata"] = parsed if isinstance(parsed, dict) else {"notes": value}
+
+
 def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize flat format to the nested format expected by the SDK.
-
-    Converts input/expected_response/language_code into a nested ``prompt``
-    dict if they aren't already nested, and reads a ``turns`` cell as JSON.
-    """
+    """The leniency only the platform's import has, before the SDK's reader takes the row: a
+    turn count in ``turns``, a range in ``max_turns``, and plain-text metadata."""
     result = dict(row)
-    _flatten_old_configuration(result)
+    if isinstance(result.get("input"), dict) and "prompt" not in result:
+        # An old export's nested prompt, mapped to input by its column name.
+        result["prompt"] = result.pop("input")
     _read_turns(result)
-
-    # If we have flat prompt fields, build the nested prompt object
-    prompt_content = result.pop("input", None)
-    expected_response = result.pop("expected_response", None)
-    language_code = result.pop("language_code", None)
-
-    # If prompt_content is itself a dict (e.g. {"content": "text"}),
-    # unwrap it so we don't double-nest.
-    if isinstance(prompt_content, dict):
-        nested = prompt_content
-        prompt_content = nested.get("content")
-        if not expected_response:
-            expected_response = nested.get("expected_response")
-        if not language_code:
-            language_code = nested.get("language_code")
-
-    if prompt_content and "prompt" not in result:
-        prompt: Dict[str, Any] = {"content": prompt_content}
-        if expected_response:
-            prompt["expected_response"] = expected_response
-        if language_code:
-            prompt["language_code"] = language_code
-        result["prompt"] = prompt
-    elif "prompt" in result and isinstance(result["prompt"], dict):
-        # Unwrap double-nesting: if prompt.content is itself a dict
-        # with a "content" key, flatten it to the inner value.
-        inner = result["prompt"].get("content")
-        if isinstance(inner, dict) and "content" in inner:
-            flattened = dict(inner)
-            for k, v in result["prompt"].items():
-                if k != "content" and k not in flattened:
-                    flattened[k] = v
-            result["prompt"] = flattened
-
-        # Merge any flat fields into existing prompt dict
-        if expected_response and "expected_response" not in result["prompt"]:
-            result["prompt"]["expected_response"] = expected_response
-        if language_code and "language_code" not in result["prompt"]:
-            result["prompt"]["language_code"] = language_code
-
-    if language_code and "prompt" not in result:
-        # A row of written turns or with a goal has no prompt to carry its language.
-        result["language_code"] = language_code
+    _split_turn_range(result)
+    _read_metadata(result)
     return result

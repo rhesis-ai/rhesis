@@ -29,6 +29,10 @@ TARGET_FIELDS = [
     "scenario",
     "min_turns",
     "max_turns",
+    "simulate",
+    "expected_tool_calls",
+    "metrics",
+    "category",
     "metadata",
 ]
 
@@ -127,6 +131,25 @@ _ALIASES: Dict[str, List[str]] = {
         "turns",
         "written_turns",
     ],
+    "simulate": [
+        "simulate",
+        "simulated",
+        "is_simulated",
+    ],
+    "expected_tool_calls": [
+        "expected_tool_calls",
+        "tool_calls",
+        "expected_tools",
+    ],
+    "metrics": [
+        "metrics",
+        "test_metrics",
+    ],
+    "category": [
+        "category",
+        "test_category",
+        "category_name",
+    ],
     "metadata": [
         "metadata",
         "meta",
@@ -215,7 +238,7 @@ class ImportMappingOutput(BaseModel):
             "Map from source column name to target field name. "
             "Target fields: topic, requirement, input, expected_response, turns, "
             "language_code, goal, instructions, restrictions, scenario, min_turns, "
-            "max_turns, metadata"
+            "max_turns, simulate, expected_tool_calls, metrics, category, metadata"
         )
     )
     confidence: float = Field(
