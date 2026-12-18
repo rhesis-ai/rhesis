@@ -18,7 +18,8 @@ def apply_mapping(
     """Rename columns in each row according to the mapping.
 
     Columns not in the mapping are preserved as-is (they may be
-    nested JSON keys like "prompt" that don't need renaming).
+    nested JSON keys like "prompt" that don't need renaming). Columns
+    mapped to an empty target were skipped by the user and are dropped.
     """
     if not mapping:
         return rows
@@ -28,7 +29,8 @@ def apply_mapping(
         new_row: Dict[str, Any] = {}
         for key, value in row.items():
             target = mapping.get(key, key)
-            new_row[target] = value
+            if target:
+                new_row[target] = value
         result.append(new_row)
     return result
 

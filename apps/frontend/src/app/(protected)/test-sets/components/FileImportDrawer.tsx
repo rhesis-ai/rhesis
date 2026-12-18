@@ -235,15 +235,8 @@ export default function FileImportDrawer({
   };
 
   const handleMappingChange = (sourceCol: string, targetField: string) => {
-    setMapping(prev => {
-      const next = { ...prev };
-      if (targetField === '') {
-        delete next[sourceCol];
-      } else {
-        next[sourceCol] = targetField;
-      }
-      return next;
-    });
+    // A skipped column stays in the mapping with no target, so the import drops it.
+    setMapping(prev => ({ ...prev, [sourceCol]: targetField }));
   };
 
   const handleRemapWithLlm = async () => {
@@ -486,10 +479,9 @@ export default function FileImportDrawer({
           <br />• <strong>Simulated conversation:</strong> set{' '}
           <strong>simulate</strong> to true, or fill instructions (how the
           simulated user should act), scenario (the setting), min_turns or
-          max_turns. With an input or turns, the simulated user carries on
-          after them. A goal alone simulates too; next to an input or turns
-          it&apos;s what the conversation should achieve, and nothing
-          simulates.
+          max_turns. With an input or turns, the simulated user carries on after
+          them. A goal alone simulates too; next to an input or turns it&apos;s
+          what the conversation should achieve, and nothing simulates.
         </Typography>
       </Alert>
 
@@ -774,7 +766,7 @@ export default function FileImportDrawer({
       case 0:
         return (
           analyzeResult !== null &&
-          Object.keys(mapping).length > 0 &&
+          Object.values(mapping).some(Boolean) &&
           !analyzing
         );
       case 1:

@@ -22,6 +22,10 @@ class TestApplyMapping:
         assert result[0]["prompt"]["content"] == "hi"
         assert result[0]["extra"] == "val"
 
+    def test_skipped_columns_are_dropped(self):
+        rows = [{"Question": "hi", "goal": "Get a refund"}]
+        assert apply_mapping(rows, {"Question": "input", "goal": ""}) == [{"input": "hi"}]
+
     def test_empty_mapping_returns_original(self):
         rows = [{"a": 1}]
         assert apply_mapping(rows, {}) == rows
