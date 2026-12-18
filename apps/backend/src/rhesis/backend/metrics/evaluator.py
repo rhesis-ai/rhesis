@@ -8,6 +8,7 @@ from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.metrics.applicability import (
     applicable,
+    metric_target,
     not_applicable_results,
     without_unreported,
 )
@@ -240,16 +241,24 @@ class MetricEvaluator:
 
 
 def _with_metric_ids(results: Dict[str, Any], configs: List[MetricConfig]) -> Dict[str, Any]:
-    """Stamp each result with the id of the metric that produced it, so the stored rows
-    name their metric without a lookup by name. A name two metrics in this evaluation share
-    gets none: which one a result came from is not known."""
+    """Stamp each result with the id and target of the metric that produced it, so the
+    stored rows name their metric without a lookup by name. A name two metrics in this
+    evaluation share gets none: which one a result came from is not known."""
     ids: Dict[str, Any] = {}
+    targets: Dict[str, Optional[str]] = {}
     for config in configs:
-        ids[config.name] = None if config.name in ids else getattr(config, "id", None)
+        shared = config.name in ids
+        ids[config.name] = None if shared else getattr(config, "id", None)
+        targets[config.name] = None if shared else metric_target(config)
     for name, metric_id in ids.items():
         result = results.get(name)
-        if metric_id and isinstance(result, dict):
+        if not isinstance(result, dict):
+            continue
+        if metric_id:
             result.setdefault(MetricEntryKey.METRIC_ID.value, str(metric_id))
+        # A result that doesn't say what it judged judged its metric's target.
+        if targets[name]:
+            result.setdefault(MetricEntryKey.TARGET.value, targets[name])
     return results
 
 
