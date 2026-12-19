@@ -10,9 +10,10 @@ from tenacity import (
     before_sleep_log,
     retry,
     retry_if_exception,
-    stop_after_attempt,
     wait_exponential_jitter,
 )
+
+from rhesis.sdk.models.request_timeout import resolve_remaining_budget
 
 logger = logging.getLogger(__name__)
 
@@ -72,9 +73,24 @@ def _wait(retry_state) -> float:
     return _backoff(retry_state)
 
 
+def _stop_retry(retry_state) -> bool:
+    if retry_state.attempt_number >= 4:
+        return True
+
+    remaining = resolve_remaining_budget()
+
+    if remaining is None:
+        return False
+
+    if remaining <= 0:
+        return True
+
+    return retry_state.upcoming_sleep >= remaining
+
+
 llm_retry = retry(
     retry=retry_if_exception(_is_retryable_exception),
-    stop=stop_after_attempt(4),  # 1 initial + 3 retries
+    stop=_stop_retry,  # 1 initial + 3 retries
     wait=_wait,
     before_sleep=before_sleep_log(logger, logging.WARNING),
     reraise=True,

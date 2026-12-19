@@ -268,7 +268,10 @@ class LocalStrategy:
             try:
                 effective_judge_timeout(deadline)
 
-                with scoped_request_timeout(lambda: effective_judge_timeout(deadline)):
+                with scoped_request_timeout(
+                    lambda: effective_judge_timeout(deadline),
+                    remaining_budget=lambda: deadline - time.monotonic(),
+                ):
                     result = await a_evaluate_metric(
                         metric,
                         inputs,
@@ -574,7 +577,10 @@ class LocalStrategy:
         def _execute_with_retry():
             effective_judge_timeout(deadline)
 
-            with scoped_request_timeout(lambda: effective_judge_timeout(deadline)):
+            with scoped_request_timeout(
+                lambda: effective_judge_timeout(deadline),
+                remaining_budget=lambda: deadline - time.monotonic(),
+            ):
                 return self._evaluate_metric(metric, metric_config, inputs)
 
         try:
