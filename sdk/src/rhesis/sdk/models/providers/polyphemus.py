@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 logger = logging.getLogger(__name__)
@@ -379,7 +380,7 @@ class PolyphemusLLM(BaseLLM):
             requests.exceptions.HTTPError: If the API request fails
             ValueError: If the response cannot be parsed
         """
-        timeout = kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT))
 
         request_data = {
             "messages": messages,
@@ -465,6 +466,8 @@ class PolyphemusLLM(BaseLLM):
         timeout = kwargs.get("timeout")
         if timeout is None:
             timeout = DEFAULT_REQUEST_TIMEOUT
+
+        timeout = resolve_request_timeout(timeout)
 
         logger.debug(
             "[Polyphemus] POST %s | batch_size=%d",

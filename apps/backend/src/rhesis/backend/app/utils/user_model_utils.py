@@ -793,6 +793,7 @@ def _try_platform_key_model(
     model_name: str,
     model_type: str,
     *,
+    timeout: Optional[float] = None,
     metered: bool = False,
 ) -> Optional[Union[BaseLLM, BaseEmbedder]]:
     """Authenticate a Rhesis-hosted model with the org's platform key, when
@@ -814,12 +815,19 @@ def _try_platform_key_model(
     key = get_platform_api_key(db, organization_id)
     if not key:
         return None
+
+    model_kwargs = {}
+
+    if timeout is not None:
+        model_kwargs["timeout"] = timeout
+
     return stamp_usage_provenance(
         get_model(
             provider=provider,
             model_name=model_name,
             api_key=key,
             model_type=model_type,
+            **model_kwargs,
         ),
         metered=metered,
     )
