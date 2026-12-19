@@ -174,9 +174,9 @@ function perThousand(estimate: MetricTargetEstimate): string {
 /** What screen readers hear once an estimate settles. */
 export function estimateAnnouncement(estimate: MetricTargetEstimate): string {
   if (estimate.model_calls_per_unit === null) {
-    return 'Estimated cost not known ahead for this metric.';
+    return 'Estimated judging cost not known ahead for this metric.';
   }
-  return `Estimated cost, ${plural(
+  return `Estimated judging cost, ${plural(
     estimate.model_calls_per_trace ?? 0,
     'model call',
     'model calls'
@@ -304,7 +304,7 @@ export default function TargetEstimatePanel({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <Typography id={headingId} variant="subtitle1" component="h3">
-          Estimated cost
+          Estimated judging cost
         </Typography>
         <Tooltip title={ESTIMATE_HELP} placement="top" arrow>
           <IconButton size="small" aria-label="What this estimate covers">

@@ -49,7 +49,7 @@ function renderPanel(
 }
 
 function panel() {
-  return screen.getByRole('region', { name: 'Estimated cost' });
+  return screen.getByRole('region', { name: 'Estimated judging cost' });
 }
 
 beforeEach(() => mockAnnounce.mockClear());
@@ -84,7 +84,7 @@ describe('TargetEstimatePanel', () => {
       'Priced as openai/gpt-4o-mini, $0.0021 per trace.'
     );
     expect(mockAnnounce).toHaveBeenCalledWith(
-      'Estimated cost, 2.6 model calls per trace and $2.10 per 1,000 traces.'
+      'Estimated judging cost, 2.6 model calls per trace and $2.10 per 1,000 traces.'
     );
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -268,6 +268,6 @@ describe('estimate numbers', () => {
   it('announces an estimate it cannot make', () => {
     expect(
       estimateAnnouncement({ ...PRICED, model_calls_per_unit: null })
-    ).toBe('Estimated cost not known ahead for this metric.');
+    ).toBe('Estimated judging cost not known ahead for this metric.');
   });
 });
