@@ -46,7 +46,7 @@ Most metrics. Each reply must hold up on its own: refusals, one-shot format rule
 
 ## When to use `conversation`
 
-Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the session goal reached. Pair it with a test set of conversations whose `generation_prompt` describes the thread goal. If the same requirement is also tested with questions, link a second metric with a `turn` target.
+Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the session goal reached. Pair it with a test set of conversations whose `generation_prompt` describes the thread goal.
 
 ---
 
@@ -267,7 +267,7 @@ To score the path an agent took when several paths are acceptable, reuse the see
 1. A target on every metric in the plan (default `turn`; copy `config.target.on` from `list_metrics` when reusing). A per-span target that a saved target already picks follows it by name.
 2. A `content` for each test set: `questions`, `conversations` or `both`.
 3. Requirements listed on each test set.
-4. Coverage: every requirement on a set with questions has a linked metric whose target is not `conversation`.
+4. Coverage: every requirement on a set has a linked metric.
 5. Retention and other whole-conversation requirements are tested with conversations and a `conversation` metric.
 
 ---

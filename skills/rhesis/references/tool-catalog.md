@@ -389,7 +389,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 - `backend_type` (required) — must be `"custom"`
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
-- `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on a question (one written turn). See `metric-targets.md` for every choice
+- `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it judges a question as a conversation of one turn. See `metric-targets.md` for every choice
 - `endpoint_id` (optional) is the endpoint the metric is for. A target its settings rule out is refused with the targets it can take and what to map; one it hasn't reported recently is saved with a message in `warnings`. Send it for any single-step target
 - `saved_target_name` or `saved_target_id` (optional) makes the metric follow a saved target instead of writing its conditions. Check `list_saved_targets` first. The metric's `config.target` becomes the saved definition plus its own pass rule: send the saved target's `target` with `aggregate` (and `min_share`) added to set one, or leave `config.target` out for "all"
 - `description`, `evaluation_steps`, `reasoning`, `explanation` — optional to the API, expected in practice. Send all four, written out; see `metric-authoring.md` for the depth and for the `Step N:` / `---` format `evaluation_steps` must use
@@ -485,7 +485,7 @@ Use this **only** when importing specific user-provided test prompts that must b
 
 A test takes `turns` (written user messages, each with its own `expect`), `simulation` (a simulated user that carries on after the written turns), `expect` (the test's `goal`, `restrictions` and `tool_calls`) and, rarely, `metrics` of its own. A simulation needs `expect.goal`. A turn with a `reply` is given history: it is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. For conversation tests, use a `simulation` and a `goal`. Never write replies yourself; they are only for history the user gave you.
 
-The old fields (`prompt`, `test_configuration`, `test_type`, `category`) are refused with an error naming what replaced each. A written first turn next to a `simulation` runs that turn, then the simulation.
+The old fields (`prompt`, `test_configuration`, `test_type`, `category`, `priority`, `status_id`) are refused with an error naming what replaced each; tag a test instead of giving it a priority or status. A written first turn next to a `simulation` runs that turn, then the simulation.
 
 The response carries `total_tests`: how many tests the set actually ended up with, which is not always how many you sent. Report that number, not the length of the array you built. When the two differ the response also carries a `_count_check` block naming both.
 
@@ -725,14 +725,14 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 
 | `entity` | One row per | `group_by` | `measures` |
 |---|---|---|---|
-| `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
-| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `test_result` | test execution | `requirement`, `category`, `topic`, `facet`, `sent_turns`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
+| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `facet`, `sent_turns`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
 | `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate` |
-| `test` | test, including never-run ones | `requirement`, `category`, `topic`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
+| `test` | test, including never-run ones | `requirement`, `category`, `topic`, `facet`, `sent_turns`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
 
-Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first level of the topic path and returns only its name. `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
+Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first level of the topic path and returns only its name. `facet` is `scripted` or `simulated`, and `sent_turns` counts the written turns a test sends (given history and a simulated user's turns not counted). `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
 
 **Shaping the result:** `order_by` sorts by a dimension or measure in the query (prefix `-` for descending), `limit` caps the rows (1–1000), and `min_count` drops groups smaller than N. Use `min_count` when ranking rates, so a topic with one test at 100% does not outrank one with 300 at 95%.
 
@@ -751,7 +751,7 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 - Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) and `agent`, with `metric_names` for one metric, `test_run_ids` (or a date window) for the run or period, and `sources=[trace]` for production only. Open one failing trace with `get_trace` only when the user asked why or the breakdown leaves the step unclear
 - Not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls) is left out of `count`; the `not_applicable` measure counts it. Report it apart from failures, never as one
 
-**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
+**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `facet` and `sent_turns` (test_result, metric, test), `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
 
 ### `describe_insights`
 List what `get_insights` accepts: each entity's dimensions (and whether each returns an id), measures (and whether each is a count, a rate or a score), and filters, with a line on what each means. No parameters.

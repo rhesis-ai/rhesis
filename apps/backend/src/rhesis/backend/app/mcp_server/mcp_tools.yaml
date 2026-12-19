@@ -115,13 +115,12 @@ tools:
           set can mix both shapes of test:
           - A question: {"turns": [{"input": "...", "expect": {"response":
           "..."}}]}.
-          - A conversation, which is what a request for conversation,
-          multi-turn or dialogue tests means: {"simulation": {"max_turns":
-          8}, "expect": {"goal": "..."}}. A simulated user talks to the
-          endpoint toward the goal. Several turns without a simulation make
-          a scripted conversation that sends exactly those messages; write
-          one only when the user gives you the messages. Call a test
-          simulated only when it has a simulation.
+          - A conversation: {"simulation": {"max_turns": 8}, "expect":
+          {"goal": "..."}}. A simulated user talks to the endpoint toward
+          the goal. Use this for conversation, multi-turn or dialogue
+          tests. Several turns without a simulation make a scripted
+          conversation that sends exactly those messages; write one only
+          when the user gives you the messages.
 
           Each test takes:
 
@@ -2288,9 +2287,9 @@ tools:
         description: "Filter by category names, the first level of the topic path (array)."
       topic_ids:
         description: "Filter by topic UUIDs (array)."
-      simulation:
-        description: "Filter by how the test runs (array): scripted or simulated. entity=test_result, metric or test."
-      turns:
+      facet:
+        description: "Filter to scripted or simulated tests (array). entity=test_result, metric or test."
+      sent_turns:
         description: "Filter by the number of written turns the test sends (array of integers), such as [1] for one-turn questions. entity=test_result, metric or test."
       tags:
         description: "Filter by tag names (array)."

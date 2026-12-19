@@ -69,14 +69,14 @@ Fill the target on every row, even when it is the default `turn`, so the choice 
 
 **Coverage check before user approval:**
 
-For each test set whose `content` is `questions` or `both`, every requirement listed must have **at least one** linked metric whose target is not `conversation`.
+For each test set, every requirement listed must have **at least one** linked metric. Every target runs on questions and conversations alike.
 
 ```
-∀ test_set T with questions, ∀ requirement B ∈ T.requirements:
-  ∃ metric M linked to B such that M.target ≠ conversation
+∀ test_set T, ∀ requirement B ∈ T.requirements:
+  ∃ metric M linked to B
 ```
 
-If not, add a `turn` metric for that requirement or move it to a set of conversations only. Do not proceed. Architect's `save_plan` refuses a plan that fails this check.
+If not, link a metric to that requirement. Do not proceed. Architect's `save_plan` refuses a plan that fails this check.
 
 ## Common failure modes
 

@@ -64,7 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `ContextSynthesizer` takes `content`, so it can write conversations grounded in its context. Generated conversations carry a `language_code`, as generated questions do.
-- The Architect's plan accepts a requirement whose only metric judges the conversation on a set of questions, since such a metric judges a question as a conversation of one turn. Its check on bulk writes counts a test with more than one turn as a conversation, and the tool text tells it that a request for conversation tests means simulated ones. Plans saved with `test_type` and no `content` read as questions.
+- The Architect's plan accepts a requirement whose only metric judges the conversation on a set of questions, since such a metric judges a question as a conversation of one turn.
+- The Architect's check on bulk writes counts a test with a simulation or more than one turn as a conversation.
+- A saved Architect plan with the old `test_type` and no `content` now reads as questions, including a "Multi-Turn" one.
 - `Trace.conversation()` reads a test result's turns from `test_result.test_output.turns`: each turn's number is its `index + 1`, its user message its `input` and its reply its `reply`.
 - `TestResult` has `execution`, `verdict`, `repeat_index`, `test_spec` (a `TestSpec`) and `test_output` (a `TestOutput`), typed instead of plain dicts.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.

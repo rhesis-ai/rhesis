@@ -129,8 +129,8 @@ def check_name(plan: ArchitectPlan, category: PlanCategory, name: Any) -> Option
 
 
 def _test_content(test: Any) -> Optional[Content]:
-    """Whether one written test is a question or a conversation: a simulated test or one of
-    several turns, given history included, is a conversation."""
+    """Whether one written test is a question or a conversation. A simulated test is a
+    conversation, and so is one of several turns, given history included."""
     if not isinstance(test, dict):
         return None
     turns = test.get("turns")

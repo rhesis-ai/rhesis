@@ -13,7 +13,7 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Requirement vs topic** — Topics organize tests. A topic is a path whose first level is the category (`Safety > Jailbreak`). Topics do not replace requirements or metrics. See glossary: `topic`, `requirement`.
 
-**Scripted or simulated vs metric target** — Whether a test is scripted (turns you write) or simulated (a simulated user works toward a goal) is how it runs, and one test set can hold both. A metric's target is what it judges. A `conversation` target never runs on a question (one written turn); every other target runs on every test. See `metric-targets.md` and glossary `metric-target`.
+**Scripted or simulated vs metric target** — Whether a test is scripted (turns you write) or simulated (a simulated user works toward a goal) is how it runs, and one test set can hold both. A metric's target is what it judges. Every target runs on every test: a `conversation` target judges a question as a conversation of one turn. See `metric-targets.md` and glossary `metric-target`.
 
 **Target vs saved target.** A target is part of one metric (`config.target`). A saved target is a named target in the project that several metrics follow (`saved_target_name`); editing it changes all of them. It holds no pass rule: each metric keeps its own `aggregate` and `min_share`. See `metric-targets.md`.
 
@@ -39,6 +39,6 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 | Term | Definition |
 |---|---|
-| **Metric coverage** | Every requirement in a test set must have ≥1 linked metric that runs on that set's tests. On a set with questions, that means a metric whose target is not `conversation`. |
+| **Metric coverage** | Every requirement in a test set must have ≥1 linked metric. |
 | **Generation prompt** | Text in `generate_test_set` `config` describing what the synthesizer should produce. |
 | **Reuse** | Use an existing requirement, metric or saved target (`list_*` + same name) instead of creating a duplicate. |
