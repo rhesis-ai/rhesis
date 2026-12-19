@@ -205,20 +205,17 @@ The integration finds the run root by its position (the top of the trace), not b
 
 ## Content Capture and Privacy
 
-By default, the integration captures message content (prompts, completions, tool arguments and results) so traces show what each agent actually sent and received. It reads this from ADK's own span attributes.
+The integration reads prompt and completion content from ADK's span attributes. ADK's own content-capture settings differ by telemetry schema version.
 
-Under schema v2, ADK records that content only when `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is `SPAN_ONLY` or `SPAN_AND_EVENT`. If your app leaves it unset, the integration sets it to `SPAN_ONLY`. The variable is shared by every OpenTelemetry GenAI instrumentation in the process, so they record content on their spans too. A value your app sets itself is left alone.
+Under schema v2, ADK records message content only when `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is set to `SPAN_ONLY` or `SPAN_AND_EVENT`. If the variable is unset, the integration sets it to `SPAN_ONLY`. A value explicitly set by your application is left unchanged.
 
-To omit message content — for example in production or regulated environments — set `RHESIS_DISABLE_CONTENT_CAPTURE` before initializing:
+The variable is shared by every OpenTelemetry GenAI instrumentation in the process, so those instrumentations may also record content on their spans.
 
-<CodeBlock filename="terminal" language="bash">
-{`export RHESIS_DISABLE_CONTENT_CAPTURE=1`}
-</CodeBlock>
+For the Rhesis-wide content-capture opt-out, configuration instructions, and details about which trace data remains available, see [Content Capture](/docs/tracing/content-capture).
 
-Accepted truthy values: `1`, `true`, `yes`, `on` (case-insensitive). When disabled, spans are still exported with structural metadata (model, provider, token counts, agent names, operation types), but no prompt, completion, or tool input/output payloads are recorded.
+When `RHESIS_DISABLE_CONTENT_CAPTURE` is enabled, the integration disables ADK's overlapping content-capture settings, including `ADK_TELEMETRY_IGNORE_RUN_CONFIG`. This prevents a per-request `RunConfig.telemetry` setting from re-enabling prompt capture.
 
-The integration switches off all three of ADK's overlapping content knobs, including `ADK_TELEMETRY_IGNORE_RUN_CONFIG` — without that one a per-request `RunConfig.telemetry` would outrank the environment and put prompts back on the spans. It never touches `OTEL_SEMCONV_STABILITY_OPT_IN`, which is a global OpenTelemetry switch that would change the behaviour of unrelated instrumentation in the same process.
-
+The integration does not change `OTEL_SEMCONV_STABILITY_OPT_IN`, because it is a global OpenTelemetry setting that could affect unrelated instrumentation in the same process.
 ## Span Verbosity
 
 To keep traces readable, the integration drops ADK infrastructure spans that carry no agent, model or tool payload: `send_data`, `create_cache`, `handle_context_caching`, `compact_events`, and `execute_tool (merged)` (a duplicate summary ADK emits after parallel tool calls, whose payload is placeholder text).
@@ -263,7 +260,7 @@ async def chat(input: str, conversation_id: str = None) -> dict:
 
 **Spans are missing from the trace.** ADK spans nest under whichever span is active when the run starts. If you are using the synchronous `Runner.run`, switch to `run_async` (see the warning above).
 
-**No prompts or completions.** Check whether `RHESIS_DISABLE_CONTENT_CAPTURE` is set. Otherwise check the content switch for your [schema version](#telemetry-schema-versions): under v2, whether the app sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` to `NO_CONTENT`, `EVENT_ONLY` or `true` (which ADK reads as `EVENT_ONLY`), or passes its own `RunConfig.telemetry`; under v1, whether it sets `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false`.
+**No prompts or completions.** Check the [Content Capture](/docs/tracing/content-capture) settings first. Otherwise check the content switch for your [schema version](#telemetry-schema-versions): under v2, whether the app sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` to `NO_CONTENT`, `EVENT_ONLY` or `true` (which ADK reads as `EVENT_ONLY`), or passes its own `RunConfig.telemetry`; under v1, whether it sets `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false`.
 
 **`google-adk[otel-gcp]` is installed.** That extra brings `opentelemetry-instrumentation-google-genai`. When it is active, ADK hands Gemini model spans to that library, whose spans are not translated. Under schema v1 traces stay complete, because `call_llm` is still ADK's own and still becomes `ai.llm.invoke`. Under schema v2 there is no `call_llm`, so Gemini model calls are missing from the trace. The extra is not needed for Rhesis tracing.
 
