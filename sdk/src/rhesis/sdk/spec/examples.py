@@ -165,9 +165,15 @@ def history_then_simulation() -> TestSpec:
 
 
 def tuning_case() -> TestSpec:
-    """A metric tuning case: a stored exchange, all given history, never sent."""
+    """A metric tuning case: a stored conversation, all given history, never sent. The last
+    reply is the one its metric judges; the goal is read by a metric that judges the whole
+    conversation."""
     return TestSpec(
-        turns=[Turn(input="Can I get a discount?", reply="No discounts are available, sorry.")]
+        turns=[
+            Turn(input="Hi, I'd like to order a sofa.", reply="Happy to help. Which one?"),
+            Turn(input="Can I get a discount?", reply="No discounts are available, sorry."),
+        ],
+        expect=Expect(goal="Order a sofa at the best available price"),
     )
 
 

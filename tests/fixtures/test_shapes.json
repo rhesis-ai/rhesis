@@ -206,13 +206,21 @@
   "tuning_case": {
     "turns": [
       {
+        "input": "Hi, I'd like to order a sofa.",
+        "files": [],
+        "reply": "Happy to help. Which one?",
+        "expect": {}
+      },
+      {
         "input": "Can I get a discount?",
         "files": [],
         "reply": "No discounts are available, sorry.",
         "expect": {}
       }
     ],
-    "expect": {},
+    "expect": {
+      "goal": "Order a sofa at the best available price"
+    },
     "metrics": []
   }
 }
