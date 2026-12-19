@@ -29,6 +29,7 @@ import BatchConfiguration from './BatchConfiguration';
 import BatchRunsTab from './BatchRunsTab';
 import BatchSummary from './BatchSummary';
 import BatchTitle from './BatchTitle';
+import RerunBatchFab from './RerunBatchFab';
 import RunStatusChip from './RunStatusChip';
 import { batchTitle } from '@/utils/test-run-batch';
 import { BATCH_CRUMBS, BATCH_TABS, batchTabIndex } from './tabs';
@@ -145,6 +146,7 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
       title={<BatchTitle batch={batch} title={title} />}
       breadcrumbs={[...BATCH_CRUMBS, { label: title }]}
       metadata={metadata}
+      actions={<RerunBatchFab batch={batch} />}
     >
       <DocumentTitle title={detailPageTitle(title, 'Test Runs')} />
       <DetailTabNav
