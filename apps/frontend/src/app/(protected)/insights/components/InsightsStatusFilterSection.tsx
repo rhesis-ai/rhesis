@@ -21,6 +21,8 @@ export interface InsightsStatusOption {
 }
 
 interface InsightsStatusFilterSectionProps {
+  /** Any list of checkboxes; defaults to the result-status one. */
+  title?: string;
   options: InsightsStatusOption[];
   checkedIds: string[];
   onCheckedIdsChange: (ids: string[]) => void;
@@ -65,6 +67,7 @@ function StatusCheckboxRow({
 }
 
 export default function InsightsStatusFilterSection({
+  title = 'Result status',
   options,
   checkedIds,
   onCheckedIdsChange,
@@ -89,7 +92,7 @@ export default function InsightsStatusFilterSection({
   };
 
   return (
-    <FilterSection title="Result status">
+    <FilterSection title={title}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>

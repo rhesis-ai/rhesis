@@ -4,6 +4,7 @@ import {
   type TestSpec,
 } from '@/utils/api-client/interfaces/test-spec';
 import { facetOf } from '@/utils/test-spec';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 /** How a test runs, as the UI names it: no simulation, or a simulated user carries on. */
 export const FACET_LABELS: Record<Facet, string> = {
@@ -13,6 +14,10 @@ export const FACET_LABELS: Record<Facet, string> = {
 
 export const facetLabel = (spec: Pick<TestSpec, 'simulation'>): string =>
   FACET_LABELS[facetOf(spec)];
+
+/** A count of written turns sent, as filters and columns show it. */
+export const turnCountLabel = (count: number): string =>
+  count === 0 ? 'No written turns' : SPEC_COPY.TURN_COUNT(count);
 
 export const FACET_OPTIONS: { label: string; value: Facet }[] = Object.values(
   FACET

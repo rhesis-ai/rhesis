@@ -5,9 +5,15 @@ import {
   type Facet,
 } from '@/utils/api-client/interfaces/test-spec';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { askOf, facetOf, isSingleExchange } from '@/utils/test-spec';
+import {
+  askOf,
+  facetOf,
+  isSingleExchange,
+  writtenTurnCount,
+} from '@/utils/test-spec';
 import { isSingleReply, lastReply } from '@/utils/test-output';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { FACET_LABELS, turnCountLabel } from '@/constants/test-facets';
 
 // Its output says it simulated even when the result stored no spec.
 function storedSimulation(result: TestResultDetail): boolean {
@@ -23,6 +29,19 @@ export function resultFacet(result: TestResultDetail): Facet {
   return storedSimulation(result)
     ? FACET.SIMULATED
     : facetOf(specOfResult(result));
+}
+
+/** Written turns the result's test sent, as it ran. */
+export function resultSentTurns(result: TestResultDetail): number {
+  return writtenTurnCount(specOfResult(result));
+}
+
+/** How the result's test ran, in short: "Simulated", or how many turns it sent. */
+export function resultRunsAs(result: TestResultDetail): string {
+  const facet = resultFacet(result);
+  return facet === FACET.SIMULATED
+    ? FACET_LABELS[facet]
+    : turnCountLabel(resultSentTurns(result));
 }
 
 /** Whether the result is a conversation, not one question and its reply. */

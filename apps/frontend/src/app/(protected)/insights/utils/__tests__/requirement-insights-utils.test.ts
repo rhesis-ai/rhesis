@@ -1,9 +1,15 @@
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
-import type { InsightsRow } from '@/utils/api-client/interfaces/insights';
+import type {
+  InsightsQueryRequest,
+  InsightsRow,
+} from '@/utils/api-client/interfaces/insights';
+import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
 import {
   assertInsightsTestRunIdsWithinLimit,
   buildRequirementColumns,
+  buildTurnOptions,
+  fetchRequirementInsights,
   fetchTestRunsForEndpoint,
   MAX_INSIGHTS_TEST_RUN_IDS,
   type RequirementInsightColumn,
@@ -432,6 +438,81 @@ describe('requirement-insights-utils', () => {
           )
         )
       ).toThrow(/Too many test runs/);
+    });
+  });
+
+  describe('how the tests run', () => {
+    function fakeFactory(turnRows: InsightsRow[]) {
+      const getInsightsQuery = jest.fn(async (request: InsightsQueryRequest) =>
+        Object.fromEntries(
+          Object.keys(request).map(label => [
+            label,
+            {
+              entity: request[label].entity,
+              dimensions: [],
+              measures: [],
+              rows: label === 'turnCounts' ? turnRows : [],
+            },
+          ])
+        )
+      );
+      const factory = {
+        getInsightsClient: () => ({ getInsightsQuery }),
+      } as unknown as ApiClientFactory;
+      return { factory, getInsightsQuery };
+    }
+
+    it('lists each turn count once, in order, skipping nulls', () => {
+      expect(
+        buildTurnOptions([
+          { turns: 3 },
+          { turns: 1 },
+          { turns: null },
+          { turns: 1 },
+        ])
+      ).toEqual([1, 3]);
+    });
+
+    it('narrows the results and metrics, but not the turn options', async () => {
+      const { factory, getInsightsQuery } = fakeFactory([
+        { turns: 2, count: 1 },
+        { turns: 0, count: 4 },
+      ]);
+      const result = await fetchRequirementInsights(
+        {
+          ...DEFAULT_INSIGHTS_FILTERS,
+          endpointId: 'ep-1',
+          simulation: ['scripted'],
+          turns: ['2'],
+        },
+        ['run-1'],
+        factory
+      );
+
+      const request = getInsightsQuery.mock.calls[0][0];
+      for (const label of ['summary', 'requirements', 'metrics']) {
+        expect(request[label].filters).toEqual(
+          expect.objectContaining({ simulation: ['scripted'], turns: ['2'] })
+        );
+      }
+      expect(request.turnCounts.group_by).toEqual(['turns']);
+      expect(request.turnCounts.filters).toEqual({ test_run_ids: ['run-1'] });
+      expect(result.turnOptions).toEqual([0, 2]);
+    });
+
+    it('shows nothing when every turn count is unchecked', async () => {
+      const { factory, getInsightsQuery } = fakeFactory([]);
+      const result = await fetchRequirementInsights(
+        { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1', turns: [] },
+        ['run-1'],
+        factory
+      );
+
+      expect(
+        getInsightsQuery.mock.calls[0][0].summary.filters
+      ).not.toHaveProperty('turns');
+      expect(result.summary.total).toBe(0);
+      expect(result.columns).toEqual([]);
     });
   });
 });

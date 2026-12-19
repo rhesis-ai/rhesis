@@ -245,6 +245,7 @@ describe('useRequirementInsightsData', () => {
         summary: { total: 4, passed: 3, failed: 1, pass_rate: 75 },
         columns: [],
         requirementOptions: [],
+        turnOptions: [],
         noRuns: false,
       },
     };
@@ -279,6 +280,7 @@ describe('useRequirementInsightsData', () => {
         summary: { total: 1, passed: 1, failed: 0, pass_rate: 100 },
         columns: [],
         requirementOptions: [],
+        turnOptions: [],
         noRuns: false,
       },
     };

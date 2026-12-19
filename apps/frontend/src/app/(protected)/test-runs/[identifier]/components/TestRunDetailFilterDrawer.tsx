@@ -21,6 +21,9 @@ import {
 } from '@/components/common/FilterDrawer';
 import type { MetricOutcomeFilter } from './TestRunFilterBar';
 import { rem } from '@/styles/theme-constants';
+import type { Facet } from '@/utils/api-client/interfaces/test-spec';
+import { FACET_OPTIONS, turnCountLabel } from '@/constants/test-facets';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type TestRunDetailDrawerFilters = {
   overruleFilter: 'all' | 'overruled' | 'original' | 'conflicting';
@@ -28,6 +31,10 @@ export type TestRunDetailDrawerFilters = {
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
+  /** Scripted or simulated; '' for both. */
+  facet: Facet | '';
+  /** Written turns sent; empty for any. */
+  turnCounts: number[];
 };
 
 export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
@@ -37,6 +44,8 @@ export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
     taskFilter: 'all',
     metricFilters: {},
     selectedRequirements: [],
+    facet: '',
+    turnCounts: [],
   };
 
 export function extractDetailDrawerFilters(filter: {
@@ -45,6 +54,8 @@ export function extractDetailDrawerFilters(filter: {
   taskFilter: TestRunDetailDrawerFilters['taskFilter'];
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
+  facet: TestRunDetailDrawerFilters['facet'];
+  turnCounts: number[];
 }): TestRunDetailDrawerFilters {
   return {
     overruleFilter: filter.overruleFilter,
@@ -52,6 +63,8 @@ export function extractDetailDrawerFilters(filter: {
     taskFilter: filter.taskFilter,
     metricFilters: filter.metricFilters,
     selectedRequirements: filter.selectedRequirements,
+    facet: filter.facet,
+    turnCounts: filter.turnCounts,
   };
 }
 
@@ -63,7 +76,9 @@ export function hasActiveTestRunDetailDrawerFilters(
     filters.commentFilter !== 'all' ||
     filters.taskFilter !== 'all' ||
     Object.keys(filters.metricFilters).length > 0 ||
-    filters.selectedRequirements.length > 0
+    filters.selectedRequirements.length > 0 ||
+    filters.facet !== '' ||
+    filters.turnCounts.length > 0
   );
 }
 
@@ -75,7 +90,9 @@ export function countActiveTestRunDetailDrawerFilters(
     (filters.commentFilter !== 'all' ? 1 : 0) +
     (filters.taskFilter !== 'all' ? 1 : 0) +
     Object.keys(filters.metricFilters).length +
-    filters.selectedRequirements.length
+    filters.selectedRequirements.length +
+    (filters.facet !== '' ? 1 : 0) +
+    (filters.turnCounts.length > 0 ? 1 : 0)
   );
 }
 
@@ -344,6 +361,8 @@ interface TestRunDetailFilterDrawerProps {
   filters: TestRunDetailDrawerFilters;
   availableRequirements: Array<{ id: string; name: string }>;
   availableMetrics: Array<{ name: string; description?: string }>;
+  /** The distinct written-turn counts among the run's results. */
+  availableTurnCounts?: number[];
   onApply: (filters: TestRunDetailDrawerFilters) => void;
 }
 
@@ -353,6 +372,7 @@ export default function TestRunDetailFilterDrawer({
   filters,
   availableRequirements,
   availableMetrics,
+  availableTurnCounts = [],
   onApply,
 }: TestRunDetailFilterDrawerProps) {
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
@@ -384,6 +404,20 @@ export default function TestRunDetailFilterDrawer({
     }));
   };
 
+  const toggleTurnCount = (count: number) => {
+    setDraft(prev => ({
+      ...prev,
+      turnCounts: prev.turnCounts.includes(count)
+        ? prev.turnCounts.filter(value => value !== count)
+        : [...prev.turnCounts, count],
+    }));
+  };
+
+  // A picked count stays offered, so it can't vanish out from under an active filter.
+  const turnCountOptions = [
+    ...new Set([...availableTurnCounts, ...draft.turnCounts]),
+  ].sort((a, b) => a - b);
+
   return (
     <FilterDrawerShell
       open={open}
@@ -409,6 +443,47 @@ export default function TestRunDetailFilterDrawer({
               {option.label}
             </Box>
           ))}
+        </Box>
+      </FilterSection>
+
+      <FilterSection title={SPEC_COPY.RUNS_AS}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {FACET_OPTIONS.map(option => (
+              <Box
+                key={option.value}
+                component="button"
+                type="button"
+                aria-pressed={draft.facet === option.value}
+                onClick={() =>
+                  setDraft(prev => ({
+                    ...prev,
+                    facet: prev.facet === option.value ? '' : option.value,
+                  }))
+                }
+                sx={filterChipSx(draft.facet === option.value)}
+              >
+                {option.label}
+              </Box>
+            ))}
+          </Box>
+          {/* One count is no choice. */}
+          {turnCountOptions.length > 1 && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              {turnCountOptions.map(count => (
+                <Box
+                  key={count}
+                  component="button"
+                  type="button"
+                  aria-pressed={draft.turnCounts.includes(count)}
+                  onClick={() => toggleTurnCount(count)}
+                  sx={filterChipSx(draft.turnCounts.includes(count))}
+                >
+                  {turnCountLabel(count)}
+                </Box>
+              ))}
+            </Box>
+          )}
         </Box>
       </FilterSection>
 

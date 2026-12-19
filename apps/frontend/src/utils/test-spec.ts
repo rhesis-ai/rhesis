@@ -29,6 +29,11 @@ export function facetOf(spec: Pick<TestSpec, 'simulation'>): Facet {
   return spec.simulation ? FACET.SIMULATED : FACET.SCRIPTED;
 }
 
+/** Written turns the test sends: given history and a simulated user's turns don't count. */
+export function writtenTurnCount(spec: Pick<TestSpec, 'turns'>): number {
+  return spec.turns.filter(turn => !isGiven(turn)).length;
+}
+
 function blank(text: string | null | undefined): boolean {
   return !text || !text.trim();
 }

@@ -394,6 +394,17 @@ export interface RequirementOption {
   count: number;
 }
 
+/** The distinct turn counts in `turns`-grouped rows, ascending. */
+export function buildTurnOptions(rows: InsightsRow[]): number[] {
+  return [
+    ...new Set(
+      rows
+        .map(row => row.turns)
+        .filter((turns): turns is number => typeof turns === 'number')
+    ),
+  ].sort((a, b) => a - b);
+}
+
 /** Build the full (unfiltered) requirement list for the filter drawer's checkbox options. */
 export function buildRequirementOptions(
   rows: InsightsRow[]
@@ -478,6 +489,8 @@ export interface RequirementInsightsResult {
   columns: RequirementInsightColumn[];
   /** Full, unfiltered requirement list -- for the filter drawer's checkbox options. */
   requirementOptions: RequirementOption[];
+  /** Every count of written turns sent in the runs, ascending -- the drawer's turn options. */
+  turnOptions: number[];
   noRuns: boolean;
 }
 
@@ -496,6 +509,7 @@ export async function fetchRequirementInsights(
       summary: EMPTY_INSIGHTS_SUMMARY,
       columns: [],
       requirementOptions: [],
+      turnOptions: [],
       noRuns: true,
     };
   }
@@ -515,7 +529,9 @@ export async function fetchRequirementInsights(
   const showsNoData =
     (filters.requirementIds !== null && filters.requirementIds.length === 0) ||
     (filters.statusIds !== null && filters.statusIds.length === 0) ||
-    (filters.impactIds !== null && filters.impactIds.length === 0);
+    (filters.impactIds !== null && filters.impactIds.length === 0) ||
+    (filters.simulation !== null && filters.simulation.length === 0) ||
+    (filters.turns !== null && filters.turns.length === 0);
 
   // Status narrows every test_result query, including the "options" scope
   // below -- unlike requirementIds, this isn't a client-side column toggle, so
@@ -524,6 +540,15 @@ export async function fetchRequirementInsights(
   const testResultFilterExtras: Record<string, string[]> = {};
   if (filters.statusIds !== null && filters.statusIds.length > 0) {
     testResultFilterExtras.status_ids = filters.statusIds;
+  }
+
+  // How the tests run narrows every query, metrics included, like status.
+  const shapeFilter: Record<string, string[]> = {};
+  if (filters.simulation !== null && filters.simulation.length > 0) {
+    shapeFilter.simulation = filters.simulation;
+  }
+  if (filters.turns !== null && filters.turns.length > 0) {
+    shapeFilter.turns = filters.turns;
   }
 
   // Like requirementIds, impact narrows the columns and the summary but not
@@ -546,7 +571,11 @@ export async function fetchRequirementInsights(
   // requirement checkbox list (with counts), independent of which
   // requirements are currently checked.
   const optionsQuery = {
-    filters: { test_run_ids: testRunIds, ...testResultFilterExtras },
+    filters: {
+      test_run_ids: testRunIds,
+      ...testResultFilterExtras,
+      ...shapeFilter,
+    },
     ...timeParams,
   };
 
@@ -561,7 +590,7 @@ export async function fetchRequirementInsights(
   // The `metric` entity's registry filters don't include status_ids
   // (see services/insights/registry.py) -- sending it would 400.
   const metricQuery = {
-    filters: { test_run_ids: testRunIds, ...requirementFilter },
+    filters: { test_run_ids: testRunIds, ...shapeFilter, ...requirementFilter },
     ...timeParams,
   };
 
@@ -596,6 +625,15 @@ export async function fetchRequirementInsights(
       measures,
       ...optionsQuery,
     },
+    // Every turn count in the runs, for the drawer's options; unnarrowed so
+    // an unchecked count stays on offer.
+    turnCounts: {
+      entity: 'test_result',
+      group_by: ['turns'],
+      measures: ['count'],
+      filters: { test_run_ids: testRunIds },
+      ...timeParams,
+    },
     // Grouped by impact or parent, the heading names the requirements in each group.
     ...(filters.groupBy !== 'requirement'
       ? {
@@ -612,12 +650,14 @@ export async function fetchRequirementInsights(
   const requirementOptions = buildRequirementOptions(
     results.allRequirements.rows
   );
+  const turnOptions = buildTurnOptions(results.turnCounts?.rows ?? []);
 
   if (showsNoData) {
     return {
       summary: EMPTY_INSIGHTS_SUMMARY,
       columns: [],
       requirementOptions,
+      turnOptions,
       noRuns: false,
     };
   }
@@ -635,6 +675,7 @@ export async function fetchRequirementInsights(
       results.children?.rows ?? []
     ),
     requirementOptions,
+    turnOptions,
     noRuns: false,
   };
 }

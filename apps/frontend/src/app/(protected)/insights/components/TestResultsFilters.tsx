@@ -33,6 +33,8 @@ interface TestResultsFiltersProps {
   projectEndpoints: Endpoint[];
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
+  /** Every count of written turns sent in the runs. */
+  turnOptions?: number[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
   showExpandToggle?: boolean;
@@ -65,6 +67,7 @@ export default function TestResultsFilters({
   projectEndpoints,
   endpointsLoading,
   requirementOptions,
+  turnOptions = [],
   searchQuery,
   onSearchChange,
   showExpandToggle = false,
@@ -95,6 +98,8 @@ export default function TestResultsFilters({
       requirementIds: filters.requirementIds,
       impactIds: filters.impactIds,
       statusIds: filters.statusIds,
+      simulation: filters.simulation,
+      turns: filters.turns,
       timeRange: filters.timeRange,
       testRunIds: filters.testRunIds,
       includeExperiments: filters.includeExperiments,
@@ -105,6 +110,8 @@ export default function TestResultsFilters({
       filters.requirementIds,
       filters.impactIds,
       filters.statusIds,
+      filters.simulation,
+      filters.turns,
       filters.timeRange,
       filters.testRunIds,
       filters.includeExperiments,
@@ -122,6 +129,8 @@ export default function TestResultsFilters({
       requirementIds: next.requirementIds,
       impactIds: next.impactIds,
       statusIds: next.statusIds,
+      simulation: next.simulation,
+      turns: next.turns,
       timeRange: next.timeRange,
       testRunIds: next.testRunIds,
       includeExperiments: next.includeExperiments,
@@ -203,6 +212,7 @@ export default function TestResultsFilters({
           projectEndpoints={projectEndpoints}
           endpointsLoading={endpointsLoading}
           requirementOptions={requirementOptions}
+          turnOptions={turnOptions}
           onApply={handleDrawerApply}
           scope={filterScope}
         />

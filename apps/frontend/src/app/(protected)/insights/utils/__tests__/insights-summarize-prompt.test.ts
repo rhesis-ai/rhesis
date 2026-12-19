@@ -96,6 +96,20 @@ describe('buildInsightsSummarizePrompt', () => {
     expect(prompt).toContain('by impact/metric');
   });
 
+  it('repeats how the tests run for the re-fetch', () => {
+    const prompt = buildInsightsSummarizePrompt({
+      endpointName: 'Chatbot',
+      filters: filters({ simulation: ['scripted'], turns: ['1', '2'] }),
+      visibleRequirementNames: [],
+      testRunIds: ['run-1'],
+      truncated: false,
+      totalMatched: 1,
+    });
+
+    expect(prompt).toContain('How the tests run (simulation): scripted');
+    expect(prompt).toContain('Written turns sent (turns): 1, 2');
+  });
+
   it('names the parent dimension when grouped by parent', () => {
     const prompt = buildInsightsSummarizePrompt({
       endpointName: 'Chatbot',
