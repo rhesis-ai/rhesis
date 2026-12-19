@@ -379,7 +379,10 @@ rejected.
 | `MAX_INVOKE_ATTEMPTS` | Most attempts per endpoint call, first try included | `10` |
 | `MAX_INVOKE_RETRY_WAIT` | Longest wait between endpoint call attempts, in seconds | `300` |
 | `MAX_RECOVERY_ROUNDS` | Most extra passes over tests that failed with a transient error | `3` |
-| `EXECUTION_TIME_LIMIT` | Seconds after which a test run stops; unfinished tests are recorded as errors | `MAX_PER_TEST_TIMEOUT` + 900 (at least `6600`) |
+| `EXECUTION_TIME_LIMIT` | Seconds after which a test run stops; unfinished tests are recorded as errors | `MAX_PER_TEST_TIMEOUT` + `EVALUATION_TIMEOUT` + 300 (at least `6600`) |
+| `JUDGE_CALL_TIMEOUT` | Maximum timeout for an individual judge LLM request, in seconds | `300` |
+| `EVALUATION_TIMEOUT` | Time budget for local metric evaluation, including judge requests and retries, in seconds | `600` |
+| `MAX_EVALUATION_TIMEOUT` | Reserved ceiling for future project-level evaluation timeout overrides, in seconds | `3600` |
 | `EXPLORATION_TIME_LIMIT` | Seconds after which an endpoint exploration stops | `3600` |
 | `GENERATION_TIME_LIMIT` | Seconds after which a test set generation stops | `7200` |
 | `METRIC_TUNING_TIME_LIMIT` | Seconds after which a metric tuning run stops; cases already judged keep their results | `3600` |
@@ -387,6 +390,18 @@ rejected.
 | `MAX_ACTIVE_JOBS_PER_ORG` | Test runs, generations, Garak imports, explorations and tuning runs an organization may have queued or running at once (`0` turns the cap off) | `10` |
 | `IMPORT_MAX_SESSIONS_PER_ORG` | File imports an organization may have open at once | `5` |
 | `RHESIS_PROBE_TIMEOUT_S` | How long a run waits for one probe read from an agent connected through the SDK, in seconds. A probe that doesn't answer in time is recorded as failed for that test. Set it on the worker | `10` |
+
+For metric evaluation timeouts, Docker Compose reads the environment variables
+above. The corresponding Helm values are `config.judgeCallTimeout`,
+`config.evaluationTimeout`, and `config.maxEvaluationTimeout`.
+
+Increasing `EVALUATION_TIMEOUT` also increases the derived execution time limit
+unless `EXECUTION_TIME_LIMIT` is explicitly set. Keep the Docker Compose
+`WORKER_STOP_GRACE_PERIOD` and Helm `workers[].terminationGracePeriodSeconds`
+above the effective execution time limit plus 300 seconds.
+
+`MAX_EVALUATION_TIMEOUT` is reserved for future project-level overrides and does
+not currently clamp `EVALUATION_TIMEOUT`.
 
 ## Scheduled test runs
 

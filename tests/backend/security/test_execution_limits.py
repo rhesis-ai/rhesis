@@ -128,6 +128,28 @@ class TestEvaluationTimeoutSettings:
         with pytest.raises(ValidationError):
             JobLimitSettings()
 
+    def test_execution_limit_follows_evaluation_timeout(self, monkeypatch):
+        monkeypatch.setenv("MAX_ENDPOINT_TIMEOUT", "7200")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "1800")
+        monkeypatch.delenv("MAX_PER_TEST_TIMEOUT", raising=False)
+        monkeypatch.delenv("EXECUTION_TIME_LIMIT", raising=False)
+
+        limits = JobLimitSettings()
+
+        assert limits.max_per_test_timeout == 7500
+        assert limits.execution_time_limit == 9600
+
+    def test_explicit_execution_limit_is_preserved(self, monkeypatch):
+        monkeypatch.setenv("MAX_ENDPOINT_TIMEOUT", "7200")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "1800")
+        monkeypatch.setenv("EXECUTION_TIME_LIMIT", "10000")
+        monkeypatch.delenv("MAX_PER_TEST_TIMEOUT", raising=False)
+
+        limits = JobLimitSettings()
+
+        assert limits.execution_time_limit == 10000
+
+
 def _ctx(deadline):
     from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 
