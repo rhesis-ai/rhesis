@@ -270,6 +270,9 @@ def invoke_metric_on_case(
     """
     from rhesis.backend.metrics.evaluator import MetricEvaluator
 
+    if not payload.turns:
+        return _error_result("The case has no turns to judge.")
+
     try:
         evaluator = MetricEvaluator(model=model, db=db, organization_id=organization_id)
         results = evaluator.evaluate(
