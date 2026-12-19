@@ -1,4 +1,4 @@
-"""`enforce_test_run_quota`: a run must fit in what's left after the runs
+"""`enforce_test_execution_quota`: a run must fit in what's left after the runs
 already queued or running, whose tests ``usage`` doesn't hold until they end."""
 
 from __future__ import annotations
@@ -13,10 +13,13 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import OveragePolicy, QuotaPolicy, QuotaRegistry, QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.test_set import IN_FLIGHT_RUN_WINDOW, enforce_test_run_quota
+from rhesis.backend.app.services.test_set import IN_FLIGHT_RUN_WINDOW, enforce_test_execution_quota
 from rhesis.backend.app.services.usage import increment_usage
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import scope_to_project
+
+# A run of the three-test set asks for this many executions.
+RUN_SIZE = 3
 
 
 class _FixedPolicyProvider:
@@ -50,7 +53,7 @@ def three_test_set(test_db, test_organization, db_user, db_status) -> TestSet:
     )
     test_db.add(test_set)
     test_db.flush()
-    for _ in range(3):
+    for _ in range(RUN_SIZE):
         test = Test(
             turns=[{"input": "Hi"}], user_id=db_user.id, organization_id=test_organization.id
         )
@@ -95,7 +98,7 @@ def test_a_queued_run_holds_back_its_tests(
     _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 4)
 
     with pytest.raises(QuotaExceededError) as exc_info:
-        enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+        enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
 
     assert exc_info.value.verdict.requested == 3
     assert exc_info.value.verdict.remaining == 1
@@ -108,7 +111,7 @@ def test_a_running_run_holds_back_its_tests(
     _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Progress", 4)
 
     with pytest.raises(QuotaExceededError):
-        enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+        enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
 
 
 def test_finished_runs_hold_back_nothing(
@@ -119,7 +122,7 @@ def test_finished_runs_hold_back_nothing(
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 5)
     _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Completed", 4)
 
-    enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+    enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
 
 
 def test_a_run_stuck_past_the_window_holds_back_nothing(
@@ -131,7 +134,7 @@ def test_a_run_stuck_past_the_window_holds_back_nothing(
     stale = datetime.now(timezone.utc) - IN_FLIGHT_RUN_WINDOW - timedelta(hours=1)
     _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Progress", 4, stale)
 
-    enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+    enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
 
 
 def test_runs_in_every_project_hold_back_their_tests(
@@ -163,12 +166,12 @@ def test_runs_in_every_project_hold_back_their_tests(
     scope_to_project(test_db, db_project.id)
 
     # 3 used + 2 + 2 in flight leaves 3: fits exactly. One more queued test would not.
-    enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+    enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
     scope_to_project(test_db, other.id)
     _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 1, None, other.id)
     scope_to_project(test_db, db_project.id)
 
     with pytest.raises(QuotaExceededError) as exc_info:
-        enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
+        enforce_test_execution_quota(test_db, test_org_id, str(db_user.id), RUN_SIZE)
 
     assert exc_info.value.verdict.remaining == 2
