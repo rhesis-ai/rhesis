@@ -66,6 +66,8 @@ export const SPEC_COPY = {
     'Each turn is sent in order; the last reply becomes the expected response.',
   CHOSEN_TURNS: 'The chosen turns',
   RUNS_AS: 'Runs as',
+  WRITTEN_TURNS_SENT: 'Written turns sent',
+  NO_WRITTEN_TURNS: 'No written turns',
   TURN_COUNT: (count: number) => `${count} turn${count === 1 ? '' : 's'}`,
   TURNS_OF: (used: number, max: number) => `${used} of ${max} turns`,
   FIX_ERRORS: 'Fix the marked fields before saving.',

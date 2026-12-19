@@ -58,6 +58,7 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { runTestsTagged } from '@/utils/test-run-utils';
+import { sortedTurnCounts } from '@/constants/test-facets';
 import {
   resultAsk,
   resultFacet,
@@ -220,7 +221,7 @@ export default function TestRunMainView({
   );
 
   const availableTurnCounts = useMemo(
-    () => [...new Set(testResults.map(resultSentTurns))].sort((a, b) => a - b),
+    () => sortedTurnCounts(testResults.map(resultSentTurns)),
     [testResults]
   );
 

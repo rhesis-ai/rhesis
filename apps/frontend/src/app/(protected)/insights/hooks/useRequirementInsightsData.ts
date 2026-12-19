@@ -46,8 +46,8 @@ function fetchKey(filters: InsightsFilters): string {
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
-    filters.simulation,
-    filters.turns,
+    filters.facets,
+    filters.sentTurns,
   ]);
 }
 
@@ -173,8 +173,8 @@ export function useRequirementInsightsData(
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
-    filters.simulation,
-    filters.turns,
+    filters.facets,
+    filters.sentTurns,
   ]);
 
   return {

@@ -99,15 +99,15 @@ describe('buildInsightsSummarizePrompt', () => {
   it('repeats how the tests run for the re-fetch', () => {
     const prompt = buildInsightsSummarizePrompt({
       endpointName: 'Chatbot',
-      filters: filters({ simulation: ['scripted'], turns: ['1', '2'] }),
+      filters: filters({ facets: ['scripted'], sentTurns: ['1', '2'] }),
       visibleRequirementNames: [],
       testRunIds: ['run-1'],
       truncated: false,
       totalMatched: 1,
     });
 
-    expect(prompt).toContain('How the tests run (simulation): scripted');
-    expect(prompt).toContain('Written turns sent (turns): 1, 2');
+    expect(prompt).toContain('How the tests run (facet): scripted');
+    expect(prompt).toContain('Written turns sent (sent_turns): 1, 2');
   });
 
   it('names the parent dimension when grouped by parent', () => {

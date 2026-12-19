@@ -8,6 +8,7 @@ import {
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { TestRun } from '@/utils/api-client/interfaces/test-run';
 import { escapeODataValue } from '@/utils/odata-filter';
+import { sortedTurnCounts } from '@/constants/test-facets';
 import {
   DEFAULT_INSIGHTS_GROUP_BY,
   INSIGHTS_NONE_GROUP_LABELS,
@@ -394,15 +395,13 @@ export interface RequirementOption {
   count: number;
 }
 
-/** The distinct turn counts in `turns`-grouped rows, ascending. */
+/** The distinct turn counts in `sent_turns`-grouped rows, ascending. */
 export function buildTurnOptions(rows: InsightsRow[]): number[] {
-  return [
-    ...new Set(
-      rows
-        .map(row => row.turns)
-        .filter((turns): turns is number => typeof turns === 'number')
-    ),
-  ].sort((a, b) => a - b);
+  return sortedTurnCounts(
+    rows
+      .map(row => row.sent_turns)
+      .filter((count): count is number => typeof count === 'number')
+  );
 }
 
 /** Build the full (unfiltered) requirement list for the filter drawer's checkbox options. */
@@ -530,8 +529,8 @@ export async function fetchRequirementInsights(
     (filters.requirementIds !== null && filters.requirementIds.length === 0) ||
     (filters.statusIds !== null && filters.statusIds.length === 0) ||
     (filters.impactIds !== null && filters.impactIds.length === 0) ||
-    (filters.simulation !== null && filters.simulation.length === 0) ||
-    (filters.turns !== null && filters.turns.length === 0);
+    (filters.facets !== null && filters.facets.length === 0) ||
+    (filters.sentTurns !== null && filters.sentTurns.length === 0);
 
   // Status narrows every test_result query, including the "options" scope
   // below -- unlike requirementIds, this isn't a client-side column toggle, so
@@ -544,11 +543,11 @@ export async function fetchRequirementInsights(
 
   // How the tests run narrows every query, metrics included, like status.
   const shapeFilter: Record<string, string[]> = {};
-  if (filters.simulation !== null && filters.simulation.length > 0) {
-    shapeFilter.simulation = filters.simulation;
+  if (filters.facets !== null && filters.facets.length > 0) {
+    shapeFilter.facet = filters.facets;
   }
-  if (filters.turns !== null && filters.turns.length > 0) {
-    shapeFilter.turns = filters.turns;
+  if (filters.sentTurns !== null && filters.sentTurns.length > 0) {
+    shapeFilter.sent_turns = filters.sentTurns;
   }
 
   // Like requirementIds, impact narrows the columns and the summary but not
@@ -629,7 +628,7 @@ export async function fetchRequirementInsights(
     // an unchecked count stays on offer.
     turnCounts: {
       entity: 'test_result',
-      group_by: ['turns'],
+      group_by: ['sent_turns'],
       measures: ['count'],
       filters: { test_run_ids: testRunIds },
       ...timeParams,

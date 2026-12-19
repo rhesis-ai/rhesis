@@ -465,25 +465,25 @@ describe('requirement-insights-utils', () => {
     it('lists each turn count once, in order, skipping nulls', () => {
       expect(
         buildTurnOptions([
-          { turns: 3 },
-          { turns: 1 },
-          { turns: null },
-          { turns: 1 },
+          { sent_turns: 3 },
+          { sent_turns: 1 },
+          { sent_turns: null },
+          { sent_turns: 1 },
         ])
       ).toEqual([1, 3]);
     });
 
     it('narrows the results and metrics, but not the turn options', async () => {
       const { factory, getInsightsQuery } = fakeFactory([
-        { turns: 2, count: 1 },
-        { turns: 0, count: 4 },
+        { sent_turns: 2, count: 1 },
+        { sent_turns: 0, count: 4 },
       ]);
       const result = await fetchRequirementInsights(
         {
           ...DEFAULT_INSIGHTS_FILTERS,
           endpointId: 'ep-1',
-          simulation: ['scripted'],
-          turns: ['2'],
+          facets: ['scripted'],
+          sentTurns: ['2'],
         },
         ['run-1'],
         factory
@@ -492,10 +492,10 @@ describe('requirement-insights-utils', () => {
       const request = getInsightsQuery.mock.calls[0][0];
       for (const label of ['summary', 'requirements', 'metrics']) {
         expect(request[label].filters).toEqual(
-          expect.objectContaining({ simulation: ['scripted'], turns: ['2'] })
+          expect.objectContaining({ facet: ['scripted'], sent_turns: ['2'] })
         );
       }
-      expect(request.turnCounts.group_by).toEqual(['turns']);
+      expect(request.turnCounts.group_by).toEqual(['sent_turns']);
       expect(request.turnCounts.filters).toEqual({ test_run_ids: ['run-1'] });
       expect(result.turnOptions).toEqual([0, 2]);
     });
@@ -503,14 +503,14 @@ describe('requirement-insights-utils', () => {
     it('shows nothing when every turn count is unchecked', async () => {
       const { factory, getInsightsQuery } = fakeFactory([]);
       const result = await fetchRequirementInsights(
-        { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1', turns: [] },
+        { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1', sentTurns: [] },
         ['run-1'],
         factory
       );
 
       expect(
         getInsightsQuery.mock.calls[0][0].summary.filters
-      ).not.toHaveProperty('turns');
+      ).not.toHaveProperty('sent_turns');
       expect(result.summary.total).toBe(0);
       expect(result.columns).toEqual([]);
     });

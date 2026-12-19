@@ -172,8 +172,8 @@ export default function InsightsPage({
     filters.requirementIds,
     filters.impactIds,
     filters.statusIds,
-    filters.simulation,
-    filters.turns,
+    filters.facets,
+    filters.sentTurns,
     expandableRowIndices,
   ]);
 

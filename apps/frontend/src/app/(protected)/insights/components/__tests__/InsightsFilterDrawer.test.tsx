@@ -55,7 +55,7 @@ describe('InsightsFilterDrawer how the tests run', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Simulated' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ simulation: ['scripted'], turns: null })
+      expect.objectContaining({ facets: ['scripted'], sentTurns: null })
     );
   });
 
@@ -65,19 +65,19 @@ describe('InsightsFilterDrawer how the tests run', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ turns: ['2'] })
+      expect.objectContaining({ sentTurns: ['2'] })
     );
   });
 
   it('goes back to no filter once every box is checked again', () => {
     const onApply = renderDrawer({
-      filters: { ...EMPTY_INSIGHTS_DRAWER_FILTERS, turns: ['2'] },
+      filters: { ...EMPTY_INSIGHTS_DRAWER_FILTERS, sentTurns: ['2'] },
     });
     fireEvent.click(screen.getByRole('checkbox', { name: '1 turn' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ turns: null })
+      expect.objectContaining({ sentTurns: null })
     );
   });
 
@@ -104,8 +104,8 @@ describe('InsightsFilterDrawer how the tests run', () => {
   it('counts each as one active filter, on the requirement view only', () => {
     const filters = {
       ...EMPTY_INSIGHTS_DRAWER_FILTERS,
-      simulation: ['simulated'],
-      turns: ['1', '2'],
+      facets: ['simulated'],
+      sentTurns: ['1', '2'],
     };
     expect(countActiveInsightsDrawerFilters(filters)).toBe(2);
     expect(countActiveInsightsDrawerFilters(filters, 'spans')).toBe(0);

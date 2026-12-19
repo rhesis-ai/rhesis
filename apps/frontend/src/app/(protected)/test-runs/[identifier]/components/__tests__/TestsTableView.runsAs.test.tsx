@@ -61,7 +61,7 @@ const result = (id: string, fields: Partial<TestResultDetail>) =>
   }) as unknown as TestResultDetail;
 
 describe('TestsTableView runs-as column', () => {
-  it('shows Simulated, or how many turns a scripted test sent', () => {
+  it('shows how a test runs and how many turns it sent', () => {
     render(
       <TestsTableView
         tests={[
@@ -90,7 +90,7 @@ describe('TestsTableView runs-as column', () => {
     );
 
     expect(screen.getByText(SPEC_COPY.RUNS_AS)).toBeInTheDocument();
-    expect(screen.getByText('1 turn')).toBeInTheDocument();
+    expect(screen.getByText('Scripted, 1 turn')).toBeInTheDocument();
     expect(screen.getByText('Simulated')).toBeInTheDocument();
   });
 });

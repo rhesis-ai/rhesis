@@ -155,11 +155,18 @@ describe('result-summary', () => {
       },
     });
     expect(resultSentTurns(r)).toBe(2);
-    expect(resultRunsAs(r)).toBe('2 turns');
+    expect(resultRunsAs(r)).toBe('Scripted, 2 turns');
   });
 
-  it('says a simulated test runs as Simulated, whatever it sends', () => {
+  it('words how a test runs as the test page does', () => {
     expect(resultRunsAs(result({ test_spec: simulated }))).toBe('Simulated');
-    expect(resultRunsAs(result({ test_spec: exchange }))).toBe('1 turn');
+    expect(
+      resultRunsAs(
+        result({ test_spec: { ...simulated, turns: [{ input: 'Hi' }] } })
+      )
+    ).toBe('Simulated, 1 turn');
+    expect(resultRunsAs(result({ test_spec: exchange }))).toBe(
+      'Scripted, 1 turn'
+    );
   });
 });

@@ -13,7 +13,7 @@ import {
 } from '@/utils/test-spec';
 import { isSingleReply, lastReply } from '@/utils/test-output';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
-import { FACET_LABELS, turnCountLabel } from '@/constants/test-facets';
+import { runsAsLabel } from '@/constants/test-facets';
 
 // Its output says it simulated even when the result stored no spec.
 function storedSimulation(result: TestResultDetail): boolean {
@@ -36,12 +36,9 @@ export function resultSentTurns(result: TestResultDetail): number {
   return writtenTurnCount(specOfResult(result));
 }
 
-/** How the result's test ran, in short: "Simulated", or how many turns it sent. */
+/** How the result's test ran, worded as the test page words it. */
 export function resultRunsAs(result: TestResultDetail): string {
-  const facet = resultFacet(result);
-  return facet === FACET.SIMULATED
-    ? FACET_LABELS[facet]
-    : turnCountLabel(resultSentTurns(result));
+  return runsAsLabel(resultFacet(result), resultSentTurns(result));
 }
 
 /** Whether the result is a conversation, not one question and its reply. */

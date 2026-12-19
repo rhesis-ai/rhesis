@@ -50,7 +50,11 @@ import InsightsRequirementFilterSection from './InsightsRequirementFilterSection
 import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
-import { FACET_OPTIONS, turnCountLabel } from '@/constants/test-facets';
+import {
+  FACET_OPTIONS,
+  sortedTurnCounts,
+  turnCountLabel,
+} from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type InsightsDrawerFilters = Pick<
@@ -59,8 +63,8 @@ export type InsightsDrawerFilters = Pick<
   | 'requirementIds'
   | 'impactIds'
   | 'statusIds'
-  | 'simulation'
-  | 'turns'
+  | 'facets'
+  | 'sentTurns'
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
@@ -72,8 +76,8 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   requirementIds: null,
   impactIds: null,
   statusIds: null,
-  simulation: null,
-  turns: null,
+  facets: null,
+  sentTurns: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
@@ -100,10 +104,10 @@ function countRequirementOnlyFilters(f: InsightsDrawerFilters): number {
   if (isOptionalFilterActive(f.statusIds)) {
     count += 1;
   }
-  if (isOptionalFilterActive(f.simulation)) {
+  if (isOptionalFilterActive(f.facets)) {
     count += 1;
   }
-  if (isOptionalFilterActive(f.turns)) {
+  if (isOptionalFilterActive(f.sentTurns)) {
     count += 1;
   }
   if (f.includeExperiments) {
@@ -138,11 +142,11 @@ export function hasActiveInsightsDrawerFilters(
 
 const selectSx = filterDrawerSelectSx;
 
-const SIMULATION_OPTIONS = FACET_OPTIONS.map(option => ({
+const FACET_FILTER_OPTIONS = FACET_OPTIONS.map(option => ({
   id: option.value,
   name: option.label,
 }));
-const ALL_SIMULATION_IDS = SIMULATION_OPTIONS.map(option => option.id);
+const ALL_FACET_IDS = FACET_FILTER_OPTIONS.map(option => option.id);
 
 const experimentCheckboxSx = {
   p: '9px',
@@ -225,15 +229,11 @@ export default function InsightsFilterDrawer({
   // A count the applied filter keeps stays on offer, so it can be unchecked.
   const turnCheckboxOptions = React.useMemo(
     () =>
-      [
-        ...new Set([
-          ...turnOptions,
-          ...(filters.turns ?? []).map(Number).filter(Number.isInteger),
-        ]),
-      ]
-        .sort((a, b) => a - b)
-        .map(count => ({ id: String(count), name: turnCountLabel(count) })),
-    [turnOptions, filters.turns]
+      sortedTurnCounts([
+        ...turnOptions,
+        ...(filters.sentTurns ?? []).map(Number).filter(Number.isInteger),
+      ]).map(count => ({ id: String(count), name: turnCountLabel(count) })),
+    [turnOptions, filters.sentTurns]
   );
 
   const allTurnIds = React.useMemo(
@@ -241,14 +241,14 @@ export default function InsightsFilterDrawer({
     [turnCheckboxOptions]
   );
 
-  const checkedSimulationIds = React.useMemo(
-    () => checkedIdsFromOptionalFilter(ALL_SIMULATION_IDS, draft.simulation),
-    [draft.simulation]
+  const checkedFacetIds = React.useMemo(
+    () => checkedIdsFromOptionalFilter(ALL_FACET_IDS, draft.facets),
+    [draft.facets]
   );
 
   const checkedTurnIds = React.useMemo(
-    () => checkedIdsFromOptionalFilter(allTurnIds, draft.turns),
-    [allTurnIds, draft.turns]
+    () => checkedIdsFromOptionalFilter(allTurnIds, draft.sentTurns),
+    [allTurnIds, draft.sentTurns]
   );
 
   const checkedRequirementIds = React.useMemo(
@@ -380,14 +380,11 @@ export default function InsightsFilterDrawer({
     [allImpactIds, setDraft]
   );
 
-  const handleCheckedSimulationIdsChange = React.useCallback(
+  const handleCheckedFacetIdsChange = React.useCallback(
     (checkedIds: string[]) => {
       setDraft(prev => ({
         ...prev,
-        simulation: idsFromCheckedSelectionOptional(
-          ALL_SIMULATION_IDS,
-          checkedIds
-        ),
+        facets: idsFromCheckedSelectionOptional(ALL_FACET_IDS, checkedIds),
       }));
     },
     [setDraft]
@@ -397,7 +394,7 @@ export default function InsightsFilterDrawer({
     (checkedIds: string[]) => {
       setDraft(prev => ({
         ...prev,
-        turns: idsFromCheckedSelectionOptional(allTurnIds, checkedIds),
+        sentTurns: idsFromCheckedSelectionOptional(allTurnIds, checkedIds),
       }));
     },
     [allTurnIds, setDraft]
@@ -518,16 +515,16 @@ export default function InsightsFilterDrawer({
 
           <InsightsStatusFilterSection
             title={SPEC_COPY.RUNS_AS}
-            options={SIMULATION_OPTIONS}
-            checkedIds={checkedSimulationIds}
-            onCheckedIdsChange={handleCheckedSimulationIdsChange}
+            options={FACET_FILTER_OPTIONS}
+            checkedIds={checkedFacetIds}
+            onCheckedIdsChange={handleCheckedFacetIdsChange}
           />
 
           <InsightsStatusFilterSection
-            title="Written turns sent"
+            title={SPEC_COPY.WRITTEN_TURNS_SENT}
             // One count is no choice, unless a filter on it needs undoing.
             options={
-              turnCheckboxOptions.length > 1 || filters.turns !== null
+              turnCheckboxOptions.length > 1 || filters.sentTurns !== null
                 ? turnCheckboxOptions
                 : []
             }

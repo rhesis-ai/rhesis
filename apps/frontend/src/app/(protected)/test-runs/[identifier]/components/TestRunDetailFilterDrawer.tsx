@@ -16,13 +16,17 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import {
   FilterDrawerShell,
   FilterSection,
-  filterChipSx,
+  FilterChip,
   useFilterDrawerDraft,
 } from '@/components/common/FilterDrawer';
 import type { MetricOutcomeFilter } from './TestRunFilterBar';
 import { rem } from '@/styles/theme-constants';
 import type { Facet } from '@/utils/api-client/interfaces/test-spec';
-import { FACET_OPTIONS, turnCountLabel } from '@/constants/test-facets';
+import {
+  FACET_OPTIONS,
+  sortedTurnCounts,
+  turnCountLabel,
+} from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type TestRunDetailDrawerFilters = {
@@ -414,9 +418,10 @@ export default function TestRunDetailFilterDrawer({
   };
 
   // A picked count stays offered, so it can't vanish out from under an active filter.
-  const turnCountOptions = [
-    ...new Set([...availableTurnCounts, ...draft.turnCounts]),
-  ].sort((a, b) => a - b);
+  const turnCountOptions = sortedTurnCounts([
+    ...availableTurnCounts,
+    ...draft.turnCounts,
+  ]);
 
   return (
     <FilterDrawerShell
@@ -428,20 +433,18 @@ export default function TestRunDetailFilterDrawer({
       <FilterSection title="Annotation Status">
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           {ANNOTATION_STATUS_OPTIONS.map(option => (
-            <Box
+            <FilterChip
               key={option.value}
-              component="button"
-              type="button"
+              active={draft.overruleFilter === option.value}
               onClick={() =>
                 setDraft(prev => ({
                   ...prev,
                   overruleFilter: option.value,
                 }))
               }
-              sx={filterChipSx(draft.overruleFilter === option.value)}
             >
               {option.label}
-            </Box>
+            </FilterChip>
           ))}
         </Box>
       </FilterSection>
@@ -450,37 +453,31 @@ export default function TestRunDetailFilterDrawer({
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             {FACET_OPTIONS.map(option => (
-              <Box
+              <FilterChip
                 key={option.value}
-                component="button"
-                type="button"
-                aria-pressed={draft.facet === option.value}
+                active={draft.facet === option.value}
                 onClick={() =>
                   setDraft(prev => ({
                     ...prev,
                     facet: prev.facet === option.value ? '' : option.value,
                   }))
                 }
-                sx={filterChipSx(draft.facet === option.value)}
               >
                 {option.label}
-              </Box>
+              </FilterChip>
             ))}
           </Box>
           {/* One count is no choice. */}
           {turnCountOptions.length > 1 && (
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               {turnCountOptions.map(count => (
-                <Box
+                <FilterChip
                   key={count}
-                  component="button"
-                  type="button"
-                  aria-pressed={draft.turnCounts.includes(count)}
+                  active={draft.turnCounts.includes(count)}
                   onClick={() => toggleTurnCount(count)}
-                  sx={filterChipSx(draft.turnCounts.includes(count))}
                 >
                   {turnCountLabel(count)}
-                </Box>
+                </FilterChip>
               ))}
             </Box>
           )}

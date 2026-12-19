@@ -349,7 +349,7 @@ export default function TestsTableView({
       {
         field: 'runsAs',
         headerName: SPEC_COPY.RUNS_AS,
-        width: 120,
+        width: 150,
         flex: 0,
         sortable: false,
         disableColumnMenu: true,

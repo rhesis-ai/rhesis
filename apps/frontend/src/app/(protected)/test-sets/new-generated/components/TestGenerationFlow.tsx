@@ -13,6 +13,7 @@ import {
   AnyTestSample,
   ChatMessage,
   ChipConfig,
+  ChipState,
 } from './shared/types';
 import { generatedTestToSample, sampleText } from './shared/samples';
 import { Project } from '@/utils/api-client/interfaces/project';
@@ -45,17 +46,6 @@ const createEmptyChips = (): ConfigChips => {
     requirement: [],
     topics: [],
   };
-};
-
-const singularizeChipGroup = (category: keyof ConfigChips): string => {
-  switch (category) {
-    case 'requirement':
-      return 'requirement';
-    case 'topics':
-      return 'topic';
-    default:
-      return category;
-  }
 };
 
 interface SampleRequest {
@@ -103,8 +93,8 @@ const requestSamples = async (
   );
 };
 
-const chipKeyForGroup = (category: string): keyof ConfigChips | null => {
-  switch (category) {
+const chipKeyForGroup = (group: string): keyof ConfigChips | null => {
+  switch (group) {
     case 'requirements':
       return 'requirement';
     case 'topics':
@@ -247,14 +237,15 @@ export default function TestGenerationFlow({
     (event: TestPipelineEvent) => {
       switch (event.type) {
         case 'config_item': {
-          const chipKey = chipKeyForGroup(event.category);
+          const group = event.category;
+          const chipKey = chipKeyForGroup(group);
           if (!chipKey) break;
           const chip: ChipConfig = {
             id: event.name.toLowerCase().replace(/\s+/g, '-'),
             label: event.name,
             description: event.description,
             active: event.active,
-            colorVariant: groupColorVariant[event.category] || 'blue',
+            colorVariant: groupColorVariant[group] || 'blue',
           };
           setConfigChips(prev => ({
             ...prev,
@@ -574,9 +565,9 @@ export default function TestGenerationFlow({
 
   // Interface Handlers
   const handleChipToggle = useCallback(
-    (category: keyof ConfigChips, chipId: string) => {
+    (group: keyof ConfigChips, chipId: string) => {
       setConfigChips(prev => {
-        const groupChips = prev[category];
+        const groupChips = prev[group];
         const chipToToggle = groupChips.find(c => c.id === chipId);
 
         // Prevent deselecting if this is the last active chip in the group
@@ -584,7 +575,7 @@ export default function TestGenerationFlow({
           const activeCount = groupChips.filter(c => c.active).length;
           if (activeCount === 1) {
             // Don't allow deselecting the last active chip
-            const groupNameSingular = singularizeChipGroup(category);
+            const groupNameSingular = group === 'topics' ? 'topic' : group;
             show(`At least one ${groupNameSingular} must be selected`, {
               severity: 'warning',
             });
@@ -594,7 +585,7 @@ export default function TestGenerationFlow({
 
         return {
           ...prev,
-          [category]: groupChips.map(chip =>
+          [group]: groupChips.map(chip =>
             chip.id === chipId ? { ...chip, active: !chip.active } : chip
           ),
         };
@@ -609,12 +600,7 @@ export default function TestGenerationFlow({
         show(generationQuota.message, { severity: 'error' });
         return;
       }
-      const chipStates: Array<{
-        label: string;
-        description: string;
-        active: boolean;
-        category: 'requirement' | 'topic' | 'scenario';
-      }> = [
+      const chipStates: ChipState[] = [
         ...configChips.requirement.map(chip => ({
           label: chip.label,
           description: chip.description || '',

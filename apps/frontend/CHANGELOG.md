@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A run's results grid has a "Runs as" column (Simulated, or how many turns the test sends) and filters for both. Insights filters by the same two, on the requirement view.
+- A run's results grid has a "Runs as" column (scripted or simulated, and how many turns the test sends) and filters for both. Insights filters by the same two, on the requirement view.
 - **History the Endpoint Can't Take**: the **Run Test** drawer marks a test's given turns when the chosen endpoint's request mapping has no `{{ messages }}`, says the test would end in an error, and keeps **Run Test** disabled with that reason.
 - **More Turns in the Editor**: each row of the manual writer has a **More turns in the editor** action that saves that row as a test and opens its page, where turns, given history and metrics are edited. When other rows are filled in, it asks first, since they aren't saved.
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
