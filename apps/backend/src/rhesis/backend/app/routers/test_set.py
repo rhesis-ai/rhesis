@@ -335,9 +335,9 @@ def create_test_set_bulk(
     }
 
     Notes:
-    - demographic and dimension fields are accepted but ignored (dimension/demographic
-      tables were removed)
-    - expected_response is an optional field to specify the expected model response
+    - a turn's expect.response is the answer expected for it
+    - the old test fields (prompt, test_type, category, priority, status_id) are refused
+      with a 422 naming what replaced each
     - at most 10,000 tests per request
     """
     # Checked here, not on the schema: server-side imports (Garak) build larger sets.
