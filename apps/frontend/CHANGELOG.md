@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+
+### Changed
+
+- **Agreement Shows Its Interval**: The Agreement tile on a metric's Tuning tab shows a 95% interval beside the count, and is green only when the low end of that interval is above 66%. 3 of 3 accepted reads 44% to 100% and stays amber, where it was green.
+- **One Pass Rate for a Run**: Every view of a run's pass rate counts an errored test as failed, as the run page already did: the test runs list, a test set's runs, the schedules week view, batch pages, an experiment's runs, the report run picker and run comparisons. Cancelled and inconclusive tests stay out. A run with 6 passed and 4 errored tests shows 60% everywhere, where the runs list showed 100%.
+- **Add to a Metric Searches**: The "Add to a metric" menu in a span's Evaluation tab has a search field and lists the metrics that can judge the span's kind first, instead of the first 50 by name.
+- **Drawers Are Named Dialogs**: Every drawer built on the shared drawer is a dialog named by its title, so screen readers announce it on open. The trace and test result drawers, which show no title, are named "Trace" and "Test result".
+- **Re-score in a Drawer**: Re-scoring traces opens a side drawer with Re-score as its save button, like the run drawer, instead of a modal.
+- **Consistent Styling**: The segmented controls in the metric editor use the pill look of the grid toolbars. "Add condition" is an outlined section button, Re-score and "Use a saved target" use the tertiary toolbar style, and the annotate and remove-condition icons are primary blue, darker on hover. The saved target page's Details card uses the shared field spacing and read-only fields, and "Metrics using it" is a data grid.
+- **Saved Targets Fit the Menu**: "Use a saved target" caps its width and cuts a long name or summary to one line, with the full text on hover. A long name in the metrics filter's "Your targets" is cut the same way.
+- **Agree Is Resolved**: Agreeing with a trace's automated result saves the annotation already resolved, so it doesn't show among open annotations.
+- **Traces Page in the URL**: The traces and spans lists keep their page in the URL, so Back returns to it.
+- **Accessibility Pass on Trace Evals**: An empty field's label in dark mode passes AA on the field fill (4.76:1, was 4.43:1). A resolved annotation is no longer dimmed, which took its author, Resolved chip and Reopen button under AA. The annotation indicator is an image named by its tooltip, the trace view's buttons point only at the panel that is shown, and the units toggle under a metric is 24px tall.
+- **JSON Numbers Pass AA**: Numbers in span JSON use a darker green in light mode (5:1 on the grey code surfaces, was 4.37:1).
+- **Describe What to Judge**: Describe, with a magic wand, is the last choice of "What should this metric judge?". Choosing it shows a "Describe what to judge" panel: a one-line field, Traces from when the project has several endpoints, and Generate. Generating keeps Describe chosen and puts what it built in one frame, headed "Built from your description": Judges (the target), the step kind, Which one? (one or more names, as chips), the summary and Refine, all editable, with "Read as N phrases" and "Edit description" in the header and Check against recent traces under it. A metric with a note reopens in that frame; choosing another target leaves Describe and drops the note. The Target section's buttons (Generate, More targets, Refine, Add condition, Undo, Check against recent traces) share the segmented controls' 40px height, radius and type.
+- **Metric Target and Judge Sections**: The metric editor's Target is its own section. "What should this metric judge?" is a segmented control (Each turn, The whole conversation, A step inside your agent; More targets adds The whole run and Custom spans). A step asks its kind, Tool call first, then which one, from the names in your recent traces. A grey summary says what the target picks and its pass rule once; Refine in its corner holds the conditions, the agent, what the metric reads and the pass rule, and Check against recent traces opens the matches, the estimate and Reported by, which are read only then. Condition rows share one grid with the column headings said once. "The judge reads" and "Result explanation" move to a Judge section.
+- **Theme Contrast and Control Height**: The default primary, helper text and error colours pass WCAG AA on white, dark mode's filled primary uses dark text, and a selected toggle button uses a darker or lighter primary. Small text fields, selects, autocompletes and toggle buttons share one 40px height from the theme, which a screen can change with the `--rh-control-height` CSS variable, so small autocompletes are no longer 56px tall.
+- **Trace Totals Cached**: The totals above the traces table are cached per project, run, environment and time range for a minute, and a relative range such as the last 7 days is keyed by its name, so returning to the page doesn't read them again.
+- **What To Run, By When Not By How Many**: One test set and Several test sets are one control, **These test sets**, beside **Every set tagged…**. One or several was never a different kind of thing to run; what differs is when the list is decided, which is now what the control says.
+- **Tests To Run**: running only part of a test set folds away under the test sets, as **Tests to run**, reading **All tests** until tags are picked and naming them after. Running part of a set is a thing few runs do, and the field put a second kind of tag in front of everyone who opened the drawer. It opens by itself when a run arrives already filtered, and the sets a filter would leave out are still named beside the sets themselves.
+- **No Flash On Run Against**: the section opened and then folded itself the moment the only endpoint arrived and got picked. It waits for the endpoints before deciding, so it opens only when there is a choice.
+- **A Batch Run Says So On One Line**: the runs list marks a run that came from a batch or a schedule with a small linked icon after its name, in place of a second line that was cut to "In batch: Set…" at the widths the column gets.
+- **Comparing Batches Picked By Hand**: a batch with no tag and no schedule is compared against earlier batches that ran every one of the same test sets, instead of having nothing to compare with. The comparison pairs runs by test set either way.
+- **What Default Means**: a batch's Configuration names the model a default points at, rather than only "Default".
+
+- **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
+
+### Fixed
+
+- **Buttons Named "Account" Show in Quick Start**: In Quick Start mode, a button whose label contains "account", such as the edit button of an Explorer topic named "Account deletion", is no longer hidden, and neither is an avatar button in a toolbar.
+- **Run Warnings For Every Metric Source**: The run drawer warned that a metric can't be judged on the chosen endpoint only for custom metrics. It now warns for the test set's metrics and for its tests' requirement metrics too, naming each metric and the fix.
+- **Not Applicable in the Result Column**: A test whose every metric was not applicable showed a pass or fail chip in a run's results. It reads Not applicable, in grey, with the reason in its tooltip.
+- **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.
+- **Preview After a Target Change**: Changing a target made the preview wait for Reported by to pick the endpoint again. It now keeps reading the endpoint picked last and reads again only if the pick changes.
+- **Spans Named By What They Did**: The Spans view's Name column read `ai.tool.invoke` for every tool call. It now shows the tool, agent or model the span names, such as `issue_refund`, with the span name in its tooltip.
+- **Target Warnings After a Reload**: A metric page opened directly, or reloaded, dropped the Target card's "No recent span carries ..." warning. The page now loads the metric with its warnings.
+- **Run Against On A Re-run**: the section waited for an endpoint to be worked out, which a re-run and an experiment run never do because they are handed one. It sat folded on a blank line for as long as the drawer was open. It opens with the endpoint it was given.
+- **Which Mode A Run Executed In**: a run, batch or schedule that did not name an execution mode read "Default", or nothing at all, though it had run in one. They name the mode, and say when it was the default rather than a choice.
+- **A Batch With Nothing To Run**: The run drawer held the sets it would leave out but still offered Run, and the server refused the batch. Run is now held while every chosen set would be left out, the way it is held over the 50 runs a batch may start.
+- **Tags On Several Test Sets**: "Only tests tagged" offered only the tags every chosen set carried. A set with nothing to run is left out of the batch and named first, so every tag any chosen set carries is offered.
+- **One Test Set**: The test sets field read "1 test sets, so 1 test runs".
+- **Comparing Batches**: A tag's first batch showed a "Compare with" control whose only entry was "None". It appears once there is an earlier batch of that tag or schedule.
+- **The Batch Caption**: The runs list cut "In batch: Sets tagged nightly · 2 of 3" down to "In batch: Set…". The Name column has room for the caption it carries.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

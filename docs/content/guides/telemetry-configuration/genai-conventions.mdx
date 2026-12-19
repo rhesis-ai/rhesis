@@ -84,7 +84,7 @@ gen_ai.output.messages     -> [{"role": "assistant", "parts": [{"type": "text", 
 Rhesis translates these into `ai.prompt` and `ai.completion` span events rendered in the trace UI. Tool I/O attributes (`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) translate similarly into `ai.tool.input` / `ai.tool.output` events.
 
 <Callout type="tip">
-Populate these attributes: they're what makes traces useful in the Rhesis UI (actual prompts and completions inline, not just span names). Privacy-sensitive deployments can opt out with `RHESIS_DISABLE_CONTENT_CAPTURE=true`.
+Populate these attributes when content capture is enabled: they make actual prompts and completions available in the Rhesis UI, rather than showing only span names. For the content-capture opt-out and its effect on recorded trace data, see [Content Capture](/docs/tracing/content-capture).
 </Callout>
 
 ## Agent Handoffs

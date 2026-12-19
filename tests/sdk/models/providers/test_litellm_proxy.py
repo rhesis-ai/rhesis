@@ -9,6 +9,7 @@ from rhesis.sdk.models.providers.litellm_proxy import (
     DEFAULT_API_BASE,
     LiteLLMProxy,
 )
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 
 def _mock_openai_response(content: str) -> Mock:
@@ -269,6 +270,17 @@ class TestLiteLLMProxyGenerate:
         url = mock_post.call_args[0][0]
         assert url == "http://myproxy:4000/chat/completions"
 
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_generate_respects_scoped_timeout(self, mock_post):
+        """Verify that the scoped timeout is passed to the HTTP request."""
+        mock_post.return_value = _mock_openai_response("ok")
+        llm = LiteLLMProxy("gemini")
+
+        with scoped_request_timeout(lambda: 150.0):
+            llm.generate("hi")
+
+        assert mock_post.call_args.kwargs["timeout"] == 150.0
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
 
 class TestLiteLLMProxyGenerateBatch:
     @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
@@ -529,6 +541,40 @@ class TestLiteLLMProxyAsync:
             await server.close()
 
         # Four attempts of 0.1 s each, far short of the handler's 5 s.
+        assert time.monotonic() - started < 3
+
+    @pytest.mark.asyncio
+    async def test_scoped_timeout_ends_a_call(self, monkeypatch):
+        """Verify that a scoped timeout terminates a slow async request."""
+        import asyncio
+        import time
+
+        from aiohttp import web
+
+        # Disable retry delays to keep the test fast.
+        monkeypatch.setattr("rhesis.sdk.models.utils._backoff", lambda _state: 0)
+
+        # Simulate a slow upstream LLM response.
+        async def handler(request):
+            await asyncio.sleep(5)
+            return web.json_response(self._completion("late"))
+
+        server = await self._proxy(handler)
+        started = time.monotonic()
+
+        try:
+            llm = LiteLLMProxy(
+                model_name="gemini", api_base=str(server.make_url(""))
+            )
+
+            # Verify that the scoped timeout terminates the request.
+            with scoped_request_timeout(lambda: 0.1):
+                with pytest.raises(asyncio.TimeoutError):
+                    await llm.a_generate("q")
+        finally:
+            await server.close()
+
+        # Ensure the request fails before the slow response completes.
         assert time.monotonic() - started < 3
 
     @pytest.mark.asyncio

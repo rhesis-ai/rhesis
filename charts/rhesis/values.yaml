@@ -175,6 +175,11 @@ config:
   # Default LLM providers (format: provider/model). See apps/backend/.../constants.py
   defaultGenerationModel: "rhesis/rhesis"
   defaultEvaluationModel: "rhesis/rhesis"
+  # Metric evaluation timeouts, in seconds.
+  judgeCallTimeout: 300
+  evaluationTimeout: 600
+  # Reserved ceiling for future project-level overrides.
+  maxEvaluationTimeout: 3600
   defaultExecutionModel: "rhesis/rhesis"
   defaultEmbeddingModel: "vertex_ai/text-embedding-005"
 

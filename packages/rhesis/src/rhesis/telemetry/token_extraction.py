@@ -65,6 +65,12 @@ _OUTPUT_KEYS = [
     "completionTokenCount",  # camelCase variant
 ]
 
+# Gemini reports thinking/reasoning tokens separately from candidates_token_count.
+_THOUGHTS_KEYS = [
+    "thoughts_token_count",
+    "thoughtsTokenCount",  # camelCase variant
+]
+
 _TOTAL_KEYS = [
     "total_tokens",
     "total_token_count",
@@ -90,6 +96,8 @@ _CACHE_READ_KEYS = [
     "cache_read_input_tokens",
     "cacheReadInputTokens",  # camelCase variant
     "cached_tokens",  # OpenAI prompt_tokens_details
+    "cached_content_token_count",  # Gemini usage_metadata
+    "cachedContentTokenCount",  # camelCase variant
     "cache_read_tokens",  # normalized callback payload
     "cache_read",  # LangChain input_token_details
 ]
@@ -97,6 +105,7 @@ _CACHE_READ_KEYS = [
 _ALL_KEYS = (
     *_INPUT_KEYS,
     *_OUTPUT_KEYS,
+    *_THOUGHTS_KEYS,
     *_TOTAL_KEYS,
     *_CACHE_CREATION_KEYS,
     *_CACHE_READ_KEYS,
@@ -290,14 +299,22 @@ def extract_token_usage(usage: Union[Dict, Any]) -> Tuple[int, int, int]:
 
     cache_creation_tokens, cache_read_tokens = _cache_counts(usage)
 
-    # OpenAI, LiteLLM and LangChain's usage_metadata include their cache counts in the
-    # input count. Anthropic's own input_tokens does not, and has no input_token_details.
+    # OpenAI, LiteLLM, Gemini and LangChain's usage_metadata include their cache
+    # counts in the input count. Anthropic's own input_tokens does not, and has no
+    # input_token_details.
     openai_shape = "prompt_tokens" in usage and "input_tokens" not in usage
-    if openai_shape or "input_token_details" in usage:
+    gemini_shape = (
+        "prompt_token_count" in usage or "promptTokenCount" in usage
+    ) and "input_tokens" not in usage
+    if openai_shape or gemini_shape or "input_token_details" in usage:
         input_tokens = max(0, input_tokens - cache_creation_tokens - cache_read_tokens)
 
     # Extract output tokens (try all common key names)
     output_tokens = get_first_value(usage, _OUTPUT_KEYS)
+    # Gemini reports thinking tokens separately from candidates_token_count; fold them
+    # into output_tokens so output + input + cache reconciles with total_token_count.
+    if not ("output_tokens" in usage or "completion_tokens" in usage):
+        output_tokens += get_first_value(usage, _THOUGHTS_KEYS)
 
     # Extract total tokens (try all common key names)
     total_tokens = get_first_value(usage, _TOTAL_KEYS)

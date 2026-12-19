@@ -1,4 +1,3 @@
-import os
 from typing import Optional
 
 from rhesis.sdk.models.defaults import (
@@ -6,6 +5,7 @@ from rhesis.sdk.models.defaults import (
     DEFAULT_LANGUAGE_MODELS,
     model_name_from_id,
 )
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.providers.litellm import LiteLLM, LiteLLMEmbedder
 
 DEFAULT_MODEL = DEFAULT_LANGUAGE_MODELS["gemini"]
@@ -40,9 +40,7 @@ class GeminiLLM(LiteLLM):
         Raises:
             ValueError: If the API key is not set.
         """
-        api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if api_key is None:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is not set")
+        api_key = resolve_api_key(api_key, "GEMINI_API_KEY", "GOOGLE_API_KEY")
         super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
 
 
@@ -69,9 +67,7 @@ class GeminiEmbedder(LiteLLMEmbedder):
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
     ):
-        api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if api_key is None:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is not set")
+        api_key = resolve_api_key(api_key, "GEMINI_API_KEY", "GOOGLE_API_KEY")
         super().__init__(
             model_name=self.PROVIDER + "/" + model_name,
             api_key=api_key,

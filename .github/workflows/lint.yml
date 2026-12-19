@@ -52,6 +52,12 @@ jobs:
             skill:
               - 'skills/**'
               - 'scripts/skill/**'
+            release_notes:
+              - 'CHANGELOG.md'
+              - 'docs/content/changelog.mdx'
+              - '**/CHANGELOG.md'
+              - '.github/release_tools/**'
+              - 'scripts/check-release-notes-reviewed.py'
             kubernetes:
               - 'kubernetes/**'
               - 'charts/rhesis/**'
@@ -132,6 +138,27 @@ jobs:
         run: scripts/check-migration-imports.py
         env:
           BASE_REF: origin/${{ github.base_ref }}
+
+  release_notes:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.targets), 'release_notes')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # The release tool writes these notes with a model and leaves a marker for a person to
+      # clear. Nothing checked that anyone did: a placeholder shipped twice unnoticed, and
+      # 0.24.0 reached review with its draft marker still in place.
+      - name: Check release notes were reviewed
+        run: scripts/check-release-notes-reviewed.py
 
   frontend:
     needs: changes
@@ -275,7 +302,7 @@ jobs:
         run: scripts/check-deploy-timeouts.sh
 
   lint:
-    needs: [changes, python, migrations, frontend, styles, docs, skill, kubernetes]
+    needs: [changes, python, migrations, release_notes, frontend, styles, docs, skill, kubernetes]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -286,6 +313,7 @@ jobs:
           for RESULT in "changes=${{ needs.changes.result }}" \
                         "python=${{ needs.python.result }}" \
                         "migrations=${{ needs.migrations.result }}" \
+                        "release_notes=${{ needs.release_notes.result }}" \
                         "frontend=${{ needs.frontend.result }}" \
                         "styles=${{ needs.styles.result }}" \
                         "docs=${{ needs.docs.result }}" \

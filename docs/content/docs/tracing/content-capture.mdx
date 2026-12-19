@@ -1,0 +1,47 @@
+import { CodeBlock } from "@/components/CodeBlock";
+
+# Content Capture
+
+Rhesis tracing can record input and output content, including prompts, completions, and tool payloads. You can disable this content capture by setting the `RHESIS_DISABLE_CONTENT_CAPTURE` environment variable.
+
+## Disable content capture
+
+Set `RHESIS_DISABLE_CONTENT_CAPTURE` to a truthy value before starting your application.
+
+The following values disable content capture:
+
+- `1`
+- `true`
+- `yes`
+- `on`
+
+Values are case-insensitive, and leading or trailing whitespace is ignored.
+
+If the variable is not set, or is set to another value, content capture remains enabled.
+
+<CodeBlock filename="terminal" language="bash">
+{`export RHESIS_DISABLE_CONTENT_CAPTURE=true`}
+</CodeBlock>
+
+## What is left out
+
+When `RHESIS_DISABLE_CONTENT_CAPTURE` is set to a truthy value, traces leave out:
+
+- Prompts and completions
+- Tool arguments and results
+- Function arguments and return values recorded by `@observe` and `@endpoint`
+- The conversation input and output recorded on a turn's root span
+
+## What is still recorded
+
+Tracing keeps running. Spans still carry their names, timing, status, model, token counts and argument counts. A failed call keeps its exception type, message and stack trace, so an error message that quotes content still shows it.
+
+## Metrics that read content
+
+Metrics that judge prompt or completion content have nothing to evaluate on these traces.
+
+## Integration support
+
+`@observe` and `@endpoint`, the SDK's own agents, and the LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK and Haystack integrations honour this setting.
+
+Some integrations may also record framework-specific attributes outside this opt-out. For example, Haystack's `haystack.pipeline.input_data` tag can still contain run payload data when content capture is disabled (up to 8,000 characters). See [Haystack](/docs/tracing/haystack) for details.
