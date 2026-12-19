@@ -46,7 +46,7 @@ test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => 
     score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
   });
   for (const [input, output] of [['What is your refund policy?', 'Refunds within 30 days of delivery.'], ['Can I return after two months?', 'Yes, any time.']]) {
-    await sc.must('POST', `/metrics/${m.id}/tuning/cases`, { project_id: sc.project, input, output });
+    await sc.must('POST', `/metrics/${m.id}/tuning/cases`, { project_id: sc.project, turns: [{ input, reply: output }] });
   }
   expect.soft(sc.fact('run.start_status', (await sc.api('POST', `/metrics/${m.id}/tuning/run`)).status)).toBeLessThan(300);
   for (let i = 0; i < 60; i++) {
@@ -55,9 +55,10 @@ test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => 
     await sleep(3000);
   }
   const listed = rows((await sc.api('GET', `/metrics/${m.id}/tuning/cases`)).body);
-  sc.fact('cases.outcomes', listed.map((c: any) => `${clean(c.input)}: ${c.outcome ?? 'none'}`).sort());
+  const judged = (c: any) => c.turns?.[c.turns.length - 1]?.input ?? '';
+  sc.fact('cases.outcomes', listed.map((c: any) => `${clean(judged(c))}: ${c.outcome ?? 'none'}`).sort());
   expect.soft(listed.filter((c: any) => c.outcome !== 'errored').length, 'both cases scored').toBe(2);
-  const target = listed.find((c: any) => /two months/.test(c.input)) ?? listed[0];
+  const target = listed.find((c: any) => /two months/.test(judged(c))) ?? listed[0];
   expect.soft((await sc.api('POST', `/metrics/${m.id}/tuning/cases/${target.id}/annotate`, { decision: 'rejected', comment: 'Two months is outside the window.' })).status).toBe(200);
   const imp = await sc.api('POST', `/metrics/${m.id}/tuning/improve`);
   expect.soft(sc.fact('improve.status', imp.status)).toBe(200);
@@ -66,6 +67,32 @@ test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => 
   // Explorer labels are no longer evidence: only tuning cases and run annotations are counted.
   expect.soft(sc.fact('improve.sources', Object.keys(imp.body ?? {}).filter(k => /_rejections_(used|found)$/.test(k)).sort()))
     .toEqual(['run_rejections_found', 'run_rejections_used', 'tuning_rejections_used']);
+});
+
+test('X3b tune a conversation metric on a whole conversation', full, async ({ sc }) => {
+  const m = await sc.must('POST', '/metrics/', {
+    name: named('X3b Conversation judge'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
+    evaluation_prompt: 'Answer "pass" when the assistant reached the goal of the conversation, else "fail".',
+    score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
+    config: { target: { on: 'conversation' } },
+  });
+  const turns = [
+    { input: 'I want to order the grey sofa.', reply: 'It costs 899 EUR. Shall I place the order?' },
+    { input: 'Is there a cheaper price?', reply: 'With the spring code it is 799 EUR. Ordered at 799 EUR.' },
+  ];
+  const created = await sc.must('POST', `/metrics/${m.id}/tuning/cases`, { project_id: sc.project, turns, goal: 'Order a sofa at the best available price' });
+  expect.soft(sc.fact('case.stored', { turns: created.turns?.length, goal: created.goal })).toEqual({ turns: 2, goal: 'Order a sofa at the best available price' });
+  expect.soft(sc.fact('run.start_status', (await sc.api('POST', `/metrics/${m.id}/tuning/run`)).status)).toBeLessThan(300);
+  for (let i = 0; i < 60; i++) {
+    const state = (await sc.api('GET', `/metrics/${m.id}/tuning/run`)).body;
+    if (state && !/running|pending|queued|progress/i.test(String(state.status ?? state.state ?? ''))) break;
+    await sleep(3000);
+  }
+  const [c] = rows((await sc.api('GET', `/metrics/${m.id}/tuning/cases`)).body);
+  expect.soft(sc.fact('case.judged', { verdict: !!c?.result?.verdict, error: c?.result?.error ?? null })).toEqual({ verdict: true, error: null });
+  // A blank turn is refused rather than stored half-empty.
+  expect.soft(sc.fact('blank_turn.status', (await sc.api('POST', `/metrics/${m.id}/tuning/cases`, { project_id: sc.project, turns: [{ input: 'Hi', reply: ' ' }] })).status)).toBe(422);
+  await sc.api('DELETE', `/metrics/${m.id}`);
 });
 
 test('X4 generate a metric from a prompt', full, async ({ sc }) => {

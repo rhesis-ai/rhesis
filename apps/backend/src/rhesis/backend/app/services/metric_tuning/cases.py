@@ -5,21 +5,20 @@ Column mapping for one case -- the point of the whole feature:
 ============================  =============================================
 API field                     Storage
 ============================  =============================================
-``input``                     ``test.test_parameters`` (case payload)
-``output``                    ``test.test_parameters`` (case payload)
-``reference_answer``          ``test.test_parameters`` (case payload)
+``turns``                     ``test.turns``, each with its reply
+``goal``                      ``test.goal``
+``reference_answer``          ``test.test_parameters``
 ``result``                    ``test.test_metadata["result"]``
 ``outcome`` / ``annotation``  derived from the case's ``annotation`` rows
 (ownership)                   ``test.metric_id`` / ``test_set.metric_id``
 ============================  =============================================
 
 The split is not arbitrary. A tuning case puts the **metric** in the
-system-under-test role: ``test_parameters`` are what that system is shown, so the
-three fields it judges travel together there as the case payload (ADR-0003).
-Everything a human wrote -- the judgements and their comments -- is an annotation
-on the case and is shown to nobody at scoring time. A case records no expected
-verdict (ADR-0005): the judgement happens afterwards, on what the metric actually
-said.
+system-under-test role: the turns and goal are what that system is shown, the
+case payload (ADR-0003). Everything a human wrote -- the judgements and their
+comments -- is an annotation on the case and is shown to nobody at scoring time.
+A case records no expected verdict (ADR-0005): the judgement happens afterwards,
+on what the metric actually said.
 """
 
 import logging
@@ -48,9 +47,9 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of, jud
 from rhesis.backend.app.services.metric_tuning.outcome import case_outcome
 from rhesis.backend.app.services.metric_tuning.payload import (
     CasePayload,
-    case_turns,
-    dump_payload,
-    parse_payload,
+    payload_of,
+    stored_parameters,
+    stored_turns,
 )
 from rhesis.backend.app.services.metric_tuning.test_sets import (
     get_or_create_tuning_test_set,
@@ -83,7 +82,7 @@ def to_api(
     a list of forty cases costs one query instead of forty.
     """
     metadata = parse_metric_tuning_case_metadata(db_test.test_metadata)
-    payload = parse_payload(db_test.test_parameters)
+    payload = payload_of(db_test)
 
     # A result the run cleared but never refilled carries nothing worth showing,
     # so it reads the same as never having been run.
@@ -101,9 +100,9 @@ def to_api(
 
     return MetricTuningCase(
         id=db_test.id,
-        input=payload.input,
-        output=payload.output,
+        turns=payload.turns,
         reference_answer=payload.reference_answer,
+        goal=payload.goal,
         result=result,
         outcome=outcome,
         annotation=_annotation_to_api(annotation),
@@ -167,11 +166,11 @@ def create_tuning_case(
     test_set = get_or_create_tuning_test_set(db, metric, organization_id, user_id)
 
     case_payload = CasePayload(
-        input=body.input,
-        output=body.output,
-        # Blank means the metric judges this case without a reference, which is
-        # an absent field rather than an empty one.
-        reference_answer=(body.reference_answer or "").strip() or None,
+        turns=body.turns,
+        # Blank means the metric judges this case without one, which is an absent field
+        # rather than an empty one.
+        reference_answer=_blank_is_none(body.reference_answer),
+        goal=_blank_is_none(body.goal),
     )
 
     db_test = crud_metric_tuning.create_tuning_case(
@@ -179,8 +178,9 @@ def create_tuning_case(
         organization_id=organization_id,
         user_id=user_id,
         metric_id=metric.id,
-        payload=dump_payload(case_payload),
-        turns=case_turns(case_payload),
+        turns=stored_turns(case_payload),
+        goal=case_payload.goal,
+        parameters=stored_parameters(case_payload),
         metadata=MetricTuningCaseMetadata(),
     )
 
@@ -201,6 +201,10 @@ def create_tuning_case(
     # per-case endpoints will find.
     db_test = crud_metric_tuning.get_tuning_case(db, test_set.id, db_test.id, organization_id)
     return to_api(db_test, metric)
+
+
+def _blank_is_none(value: Optional[str]) -> Optional[str]:
+    return (value or "").strip() or None
 
 
 def get_tuning_case(
@@ -225,23 +229,20 @@ def update_tuning_case(
     judgement that no longer fits what the case now says is invalidated by the
     material-change rule on the next run rather than deleted here.
     """
-    # Touching any payload field means re-serializing the whole payload, so the
-    # parts the caller left alone have to be read back out first.
-    payload = turns = None
-    if body.input is not None or body.output is not None or body.reference_answer is not None:
-        case_payload = parse_payload(db_test.test_parameters)
-        if body.input is not None:
-            case_payload.input = body.input
-        if body.output is not None:
-            case_payload.output = body.output
-        if body.reference_answer is not None:
-            # Blank is how the form says the reference answer was taken back.
-            # Omitting the field is what leaves the stored one alone.
-            case_payload.reference_answer = body.reference_answer.strip() or None
-        payload = dump_payload(case_payload)
-        turns = case_turns(case_payload)
+    turns = parameters = goal = None
+    if body.turns is not None:
+        turns = stored_turns(CasePayload(turns=body.turns))
+    if body.reference_answer is not None:
+        # Blank is how the form says the reference answer was taken back. Omitting the field
+        # is what leaves the stored one alone.
+        reference = _blank_is_none(body.reference_answer)
+        parameters = stored_parameters(CasePayload(reference_answer=reference)) or {}
+    if body.goal is not None:
+        goal = body.goal.strip()
 
-    db_test = crud_metric_tuning.update_tuning_case(db, db_test, payload=payload, turns=turns)
+    db_test = crud_metric_tuning.update_tuning_case(
+        db, db_test, turns=turns, goal=goal, parameters=parameters
+    )
     annotations = get_annotations_for_tests(db, [db_test.id])
     return to_api(db_test, metric, annotations.get(db_test.id, ()))
 

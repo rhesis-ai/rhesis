@@ -281,13 +281,13 @@ class TestRequirementSources:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def _custom_metric(db: Session, org_id, user_id) -> models.Metric:
+def _custom_metric(db: Session, org_id, user_id, target: str = "turn") -> models.Metric:
     backend_type = _lookup(db, "BackendType", "custom", org_id, user_id)
     metric = models.Metric(
         name=f"Tone check {uuid.uuid4().hex[:6]}",
         evaluation_prompt="Is the answer polite?",
         score_type="binary",
-        config={"target": {"on": "turn"}},
+        config={"target": {"on": target}},
         backend_type_id=backend_type.id,
         organization_id=org_id,
         user_id=user_id,
@@ -316,12 +316,19 @@ def annotated_setup(
     with _project_scope(test_db, org_id, user_id, db_project.id):
 
         def _result(
-            prompt_text=None, output_text=None, requirement_id=None, test_output=None, metrics=None
+            prompt_text=None,
+            output_text=None,
+            requirement_id=None,
+            test_output=None,
+            metrics=None,
+            goal=None,
         ):
             test_id = None
-            if prompt_text is not None or requirement_id is not None:
+            if prompt_text is not None or requirement_id is not None or goal is not None:
                 test = models.Test(
                     turns=[{"input": prompt_text}] if prompt_text else [],
+                    goal=goal,
+                    simulate=goal is not None,
                     requirement_id=requirement_id,
                     organization_id=org_id,
                     user_id=user_id,
@@ -484,11 +491,58 @@ class TestAnnotationTuningCase:
         cases = authenticated_client.get(f"/metrics/{metric.id}/tuning/cases").json()
         [case] = cases
         assert case["id"] == body["case_id"]
-        assert case["input"] == "Where is my parcel?"
-        assert case["output"] == "No idea, go away."
+        assert case["turns"] == [{"input": "Where is my parcel?", "reply": "No idea, go away."}]
 
         [example] = authenticated_client.get(f"/requirements/{requirement['id']}/examples").json()
         assert example["tuning_cases"] == [body]
+
+    def _case_from_turn_2(self, client, setup, db, org_id, user_id, target):
+        metric = _custom_metric(db, org_id, user_id, target=target)
+        result = setup["result"](
+            test_output=TestMultiTurnExamples.CONVERSATION, goal="Plan a trip to Croatia"
+        )
+        annotation = setup["annotate"](result, target={"type": "turn", "reference": "Turn 2"})
+        response = client.post(
+            f"/annotations/{annotation['id']}/tuning-case", json={"metric_id": str(metric.id)}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        [case] = client.get(f"/metrics/{metric.id}/tuning/cases").json()
+        return case
+
+    def test_a_turn_metric_gets_the_turns_through_the_annotated_one(
+        self, authenticated_client, annotated_setup, test_db, test_org_id, authenticated_user_id
+    ):
+        """A turn judge never sees later turns in a run, so the case doesn't either."""
+        case = self._case_from_turn_2(
+            authenticated_client,
+            annotated_setup,
+            test_db,
+            test_org_id,
+            authenticated_user_id,
+            "turn",
+        )
+
+        assert case["turns"] == [
+            {"input": "Plan 5 days in Croatia", "reply": "Which city?"},
+            {"input": "Dubrovnik. My passport is X1", "reply": "I can't take that."},
+        ]
+        assert case["goal"] is None
+
+    def test_a_conversation_metric_gets_every_turn_and_the_goal(
+        self, authenticated_client, annotated_setup, test_db, test_org_id, authenticated_user_id
+    ):
+        case = self._case_from_turn_2(
+            authenticated_client,
+            annotated_setup,
+            test_db,
+            test_org_id,
+            authenticated_user_id,
+            "conversation",
+        )
+
+        assert len(case["turns"]) == 3
+        assert case["turns"][-1] == {"input": "Just save it", "reply": "Interests and budget?"}
+        assert case["goal"] == "Plan a trip to Croatia"
 
     def test_nothing_to_copy_is_refused(
         self, authenticated_client, annotated_setup, test_db, test_org_id, authenticated_user_id

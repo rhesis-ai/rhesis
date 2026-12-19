@@ -1,72 +1,82 @@
 """The case payload: what a tuning case shows its metric.
 
-A tuning case puts the metric in the system-under-test role, so the case's
-``test_parameters`` hold what that system receives -- the whole case being judged,
-not just the question. Input, output and the case's reference answer travel
-together. See domain.local/adr/0003.
+A tuning case puts the metric in the system-under-test role (domain.local/adr/0003): it is a
+conversation whose last reply is the answer being judged, with the turns before it as
+history. It is stored as an ordinary test: each turn with its reply, as given history, and the
+goal as the test's. The reference answer has no place in a test of given turns, so it stays in
+``test_parameters``.
 
-Nothing a human wrote about the case is in here. There is no expected verdict any
-more (ADR-0005), but the structural rule it protected still holds: a judgement and
-its comment are written after the metric has spoken and must never enter the
-invocation, or the scorecard measures the metric's ability to read a hint.
-
-Parsing is total, the same contract as ``schemas/metric_tuning_metadata.py``:
-a stored payload that will not parse comes back as an all-defaults payload
-carrying the raw value as ``input``, so it still renders as something a human can
-repair rather than vanishing or raising.
+Nothing a human wrote about the case is in here. A judgement and its comment are written
+after the metric has spoken and must never enter the invocation, or the scorecard measures
+the metric's ability to read a hint (ADR-0005).
 """
 
-import json
-import logging
 from typing import Any, Dict, List, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+from rhesis.backend.app import models
+from rhesis.backend.app.schemas.metric_tuning import MetricTuningCaseTurn as CaseTurn
+from rhesis.backend.metrics.applicability import metric_target
+from rhesis.sdk.metrics import Expectations
+from rhesis.sdk.metrics.targets import TargetKind
+from rhesis.sdk.spec import OutputTurn, StopReason, TestOutput, TurnSource
+
+# Where a case keeps its reference answer in ``test_parameters``.
+REFERENCE_ANSWER = "reference_answer"
+
+
+def judges_conversation(metric: models.Metric) -> bool:
+    """Whether the metric reads a whole conversation rather than one turn of it."""
+    return metric_target(metric) in (TargetKind.CONVERSATION.value, TargetKind.RUN.value)
 
 
 class CasePayload(BaseModel):
     """The situation a tuning case presents to its metric."""
 
-    model_config = ConfigDict(extra="allow", validate_assignment=True, populate_by_name=True)
-
-    # What was asked of the system under test.
-    input: str = ""
-    # The answer the metric has to judge.
-    output: str = ""
-    # What the system under test should have answered. Optional: plenty of
+    turns: List[CaseTurn] = Field(default_factory=list)
+    # What the system under test should have answered on the last turn. Optional: plenty of
     # metrics judge an answer without a reference to compare it to.
-    #
-    # Read under its old name too. Cases written before ADR-0005 retired the word
-    # "expected" from this field still have `expected_output` in their stored
-    # payload, and a rename that dropped their reference answer would be a silent
-    # edit to the thing being scored.
-    reference_answer: Optional[str] = Field(
-        default=None,
-        validation_alias=AliasChoices("reference_answer", "expected_output"),
+    reference_answer: Optional[str] = None
+    # What the conversation was for, read by metrics that judge the whole conversation.
+    goal: Optional[str] = None
+
+    @property
+    def earlier_turns(self) -> List[CaseTurn]:
+        return self.turns[:-1]
+
+    @property
+    def judged(self) -> CaseTurn:
+        return self.turns[-1] if self.turns else CaseTurn(input="", reply="")
+
+    def output(self) -> TestOutput:
+        """The case as a conversation that ran, every turn sent."""
+        return TestOutput(
+            turns=[
+                OutputTurn(index=place, source=TurnSource.SCRIPT, input=t.input, reply=t.reply)
+                for place, t in enumerate(self.turns)
+            ],
+            stop_reason=StopReason.SCRIPT_ENDED,
+        )
+
+    def expectations(self) -> Expectations:
+        return Expectations(response=self.reference_answer or "", goal=self.goal or None)
+
+
+def payload_of(test: models.Test) -> CasePayload:
+    turns = [t for t in test.turns or [] if isinstance(t, dict)]
+    parameters = test.test_parameters if isinstance(test.test_parameters, dict) else {}
+    return CasePayload(
+        turns=[CaseTurn(input=t.get("input") or "", reply=t.get("reply") or "") for t in turns],
+        reference_answer=parameters.get(REFERENCE_ANSWER) or None,
+        goal=test.goal or None,
     )
 
 
-def case_turns(payload: CasePayload) -> List[Dict[str, str]]:
-    """A case as test turns: its input given with the answer being judged, never sent."""
-    if not payload.input.strip():
-        return []
-    return [{"input": payload.input.strip(), "reply": payload.output.strip()}]
+def stored_turns(payload: CasePayload) -> List[Dict[str, Any]]:
+    return [{"input": t.input, "reply": t.reply} for t in payload.turns]
 
 
-def dump_payload(payload: CasePayload) -> Dict[str, Any]:
-    """A payload as stored in the case's ``test_parameters``."""
-    return payload.model_dump(mode="json", exclude_none=True, by_alias=False)
-
-
-def parse_payload(raw: Any) -> CasePayload:
-    """Parse a case's ``test_parameters``. Never raises -- see module docstring."""
-    if not raw:
-        return CasePayload()
-    if not isinstance(raw, dict):
-        return CasePayload(input=str(raw))
-    try:
-        return CasePayload.model_validate(raw)
-    except ValidationError:
-        logger.warning("Failed to parse tuning case payload %r; using defaults", raw)
-        return CasePayload(input=json.dumps(raw))
+def stored_parameters(payload: CasePayload) -> Optional[Dict[str, Any]]:
+    """A payload's ``test_parameters``: its reference answer, when it has one."""
+    return {REFERENCE_ANSWER: payload.reference_answer} if payload.reference_answer else None

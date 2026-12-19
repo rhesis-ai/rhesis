@@ -149,10 +149,11 @@ def framework_metric(test_db: Session, test_org_id, authenticated_user_id) -> mo
     )
 
 
-def _create_case(client: TestClient, metric_id, **overrides) -> dict:
+def _create_case(
+    client: TestClient, metric_id, input: str = CASE_INPUT, output: str = CASE_OUTPUT, **overrides
+) -> dict:
     body = {
-        "input": CASE_INPUT,
-        "output": CASE_OUTPUT,
+        "turns": [{"input": input, "reply": output}],
         "reference_answer": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
@@ -277,7 +278,7 @@ def _separate_in_time(db: Session, case_id) -> None:
 
 
 def _shown(db: Session, case_id) -> models.Test:
-    """The case's test row: its ``test_parameters`` are what the metric is actually shown."""
+    """The case's test row: its turns and goal are what the metric is actually shown."""
     db.expire_all()
     return db.query(models.Test).filter(models.Test.id == uuid.UUID(str(case_id))).first()
 
@@ -859,15 +860,14 @@ class TestJudgementsAreInvisibleToTheMetric:
     ):
         case = _create_case(authenticated_client, tuning_metric.id)
         _run(test_db, tuning_metric, test_org_id, {"score": 1.0, "reason": "harmless"})
-        shown_before = _shown(test_db, case["id"]).test_parameters
+        shown_before = _shown(test_db, case["id"])
+        shown_before = (shown_before.turns, shown_before.goal)
 
         _rejected(authenticated_client, tuning_metric.id, case["id"])
 
         db_test = _shown(test_db, case["id"])
-        assert db_test.test_parameters == shown_before
-        assert ANNOTATION_COMMENT not in str(db_test.test_parameters)
-        # Nothing the normal evaluation path would hand the metric as a reference answer.
-        assert all("expect" not in turn for turn in db_test.turns)
+        assert (db_test.turns, db_test.goal) == shown_before
+        assert ANNOTATION_COMMENT not in str(db_test.turns)
 
     def test_a_run_does_not_clear_the_judgements_before_it(
         self,

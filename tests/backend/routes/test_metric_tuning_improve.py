@@ -248,10 +248,11 @@ def generation_model():
         yield _GenerationModel(picked, model)
 
 
-def _create_case(client: TestClient, metric_id, **overrides) -> dict:
+def _create_case(
+    client: TestClient, metric_id, input: str = CASE_INPUT, output: str = CASE_OUTPUT, **overrides
+) -> dict:
     body = {
-        "input": CASE_INPUT,
-        "output": CASE_OUTPUT,
+        "turns": [{"input": input, "reply": output}],
         "reference_answer": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
@@ -912,6 +913,35 @@ class TestWhatTheModelIsShown:
         assert body["rejections_used"] == len(comments)
         for comment in comments:
             assert comment in generation_model.prompt
+
+    def test_a_conversation_is_shown_with_its_earlier_turns_and_goal(
+        self,
+        authenticated_client: TestClient,
+        test_db: Session,
+        tuning_metric,
+        test_org_id,
+        generation_model,
+    ):
+        turns = [
+            {"input": "Book me a table", "reply": "For how many?"},
+            {"input": "Two, tonight", "reply": "Done, you idiot."},
+        ]
+        _rejected_case(
+            authenticated_client,
+            test_db,
+            tuning_metric,
+            test_org_id,
+            turns=turns,
+            goal="Book a table politely",
+        )
+
+        _improved(authenticated_client, tuning_metric.id)
+
+        prompt = generation_model.prompt
+        assert "user: Book me a table" in prompt
+        assert "reply: For how many?" in prompt
+        assert "**input**: Two, tonight" in prompt
+        assert "**goal of the conversation**: Book a table politely" in prompt
 
     def test_a_long_field_is_cut_and_says_so(
         self,

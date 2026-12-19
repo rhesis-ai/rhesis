@@ -78,3 +78,13 @@ class TestNoScore:
     def test_no_score_is_no_verdict(self):
         """A failed call has no verdict — and must not be given a default one."""
         assert verdict_from_score(_metric("binary"), None) is None
+
+
+def test_a_case_with_no_turns_is_an_error_not_a_crash():
+    from rhesis.backend.app.services.metric_tuning.invoke import invoke_metric_on_case
+    from rhesis.backend.app.services.metric_tuning.payload import CasePayload
+
+    result = invoke_metric_on_case(None, _metric("binary"), CasePayload(), "org", None)
+
+    assert result.error == "The case has no turns to judge."
+    assert result.verdict is None

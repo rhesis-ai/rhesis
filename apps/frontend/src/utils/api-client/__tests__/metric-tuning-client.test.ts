@@ -47,8 +47,7 @@ describe('MetricTuningClient', () => {
     fetchMock.mockResolvedValue(makeFetch({ id: TEST_ID }));
 
     await client.createTuningCase(METRIC_ID, {
-      input: 'How are you?',
-      output: 'Fine.',
+      turns: [{ input: 'How are you?', reply: 'Fine.' }],
       reference_answer: 'A polite reply.',
     });
 
@@ -56,8 +55,7 @@ describe('MetricTuningClient', () => {
     expect(url).toBe(`${BASE_URL}/metrics/${METRIC_ID}/tuning/cases`);
     expect(options.method).toBe('POST');
     expect(JSON.parse(options.body)).toEqual({
-      input: 'How are you?',
-      output: 'Fine.',
+      turns: [{ input: 'How are you?', reply: 'Fine.' }],
       reference_answer: 'A polite reply.',
     });
   });
@@ -65,14 +63,14 @@ describe('MetricTuningClient', () => {
   it('sends only the fields given on update', async () => {
     fetchMock.mockResolvedValue(makeFetch({ id: TEST_ID }));
 
-    await client.updateTuningCase(METRIC_ID, TEST_ID, { output: 'Fine.' });
+    await client.updateTuningCase(METRIC_ID, TEST_ID, { goal: 'Be polite' });
 
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe(
       `${BASE_URL}/metrics/${METRIC_ID}/tuning/cases/${TEST_ID}`
     );
     expect(options.method).toBe('PUT');
-    expect(JSON.parse(options.body)).toEqual({ output: 'Fine.' });
+    expect(JSON.parse(options.body)).toEqual({ goal: 'Be polite' });
   });
 
   it('records an accept without a comment', async () => {

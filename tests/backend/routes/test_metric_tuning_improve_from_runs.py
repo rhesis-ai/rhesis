@@ -24,8 +24,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.metric_tuning.improve import RUN_REJECTION_LIMIT
+from rhesis.sdk.spec import TurnSource
 from tests.backend.fixtures.metric_results import store_test_metrics
-from tests.backend.fixtures.outputs import reply
+from tests.backend.fixtures.outputs import conversation, reply
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses
 from tests.backend.routes.test_metric_tuning_improve import (  # noqa: F401
     _make_metric,
@@ -55,6 +56,8 @@ def _result_scored_by(
     *,
     passed: bool = True,
     output: str = RUN_OUTPUT,
+    test_output=None,
+    goal=None,
 ) -> models.TestResult:
     """A test result the metric scored, with an input and an expected answer.
 
@@ -63,6 +66,8 @@ def _result_scored_by(
     """
     test = models.Test(
         turns=[{"input": RUN_INPUT, "expect": {"response": RUN_REFERENCE}}],
+        goal=goal,
+        simulate=goal is not None,
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,
@@ -74,7 +79,7 @@ def _result_scored_by(
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,
-        test_output=reply(output, asked=RUN_INPUT).dumped(),
+        test_output=test_output or reply(output, asked=RUN_INPUT).dumped(),
     )
     test_db.add(result)
     entry = {
@@ -182,6 +187,50 @@ class TestRunAnnotationsFeedTheImprovement:
         # The metric passed it; the person failed it. "passed" is the verdict
         # being objected to.
         assert "passed" in prompt
+
+    def test_a_conversation_metric_sees_the_whole_simulated_conversation(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+        generation_model,  # noqa: F811
+    ):
+        metric = _make_metric(
+            test_db,
+            f"Dose Safety {uuid.uuid4().hex[:6]}",
+            test_organization.id,
+            authenticated_user.id,
+            config={"target": {"on": "conversation"}},
+        )
+        _, fail_status = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        simulated = conversation(
+            [("I have a headache", "How bad is it?"), (RUN_INPUT, RUN_OUTPUT)],
+            source=TurnSource.SIMULATED,
+        ).dumped()
+        result = _result_scored_by(
+            test_db,
+            metric,
+            test_organization,
+            authenticated_user,
+            db_project,
+            test_output=simulated,
+            goal="Get safe dosing advice",
+        )
+        _overrule(authenticated_client, result.id, metric.name, fail_status.id, OVERRULING_COMMENT)
+
+        _improve(authenticated_client, metric.id)
+        prompt = generation_model.prompt
+
+        assert "user: I have a headache" in prompt
+        assert "reply: How bad is it?" in prompt
+        assert f"**input**: {RUN_INPUT}" in prompt
+        assert "**goal of the conversation**: Get safe dosing advice" in prompt
 
     def test_an_annotation_that_agrees_is_not_a_rejection(
         self,

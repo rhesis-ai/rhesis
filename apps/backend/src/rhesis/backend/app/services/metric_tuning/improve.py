@@ -31,10 +31,10 @@ not speak to, and the nudge to re-run afterwards, are what stand in for it.
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from jinja2 import Template
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -51,7 +51,7 @@ from rhesis.backend.app.schemas.metric_tuning import (
 )
 from rhesis.backend.app.schemas.metric_tuning_metadata import parse_metric_tuning_case_metadata
 from rhesis.backend.app.schemas.metric_types import check_score_fields
-from rhesis.backend.app.services.annotation_exchange import exchanges_for
+from rhesis.backend.app.services.annotation_exchange import conversations_for
 from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     normalize_metric_name,
@@ -59,12 +59,14 @@ from rhesis.backend.app.services.annotation_override.common import (
 from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
-from rhesis.backend.app.services.metric_tuning.payload import parse_payload
+from rhesis.backend.app.services.metric_tuning.payload import (
+    CaseTurn,
+    judges_conversation,
+    payload_of,
+)
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
 from rhesis.backend.app.services.test_spec import result_exchange
 from rhesis.backend.app.utils.user_model_utils import resolve_model
-from rhesis.backend.metrics.applicability import metric_target
-from rhesis.sdk.metrics.targets import TargetKind
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +117,12 @@ class Rejection(BaseModel):
     means nothing without the verdict it is about.
     """
 
+    # The turns before the judged one, each clipped like any other field.
+    earlier_turns: List[CaseTurn] = Field(default_factory=list)
     input: str
     output: str
     reference_answer: Optional[str] = None
+    goal: Optional[str] = None
     verdict: Optional[str] = None
     reasoning: Optional[str] = None
     comment: str
@@ -137,6 +142,10 @@ def _clip(text: Optional[str]) -> Optional[str]:
     if len(text) <= TEXT_FIELD_LIMIT:
         return text
     return text[:TEXT_FIELD_LIMIT] + TRUNCATION_MARKER
+
+
+def _clipped(turns: Iterable[Tuple[Optional[str], Optional[str]]]) -> List[CaseTurn]:
+    return [CaseTurn(input=_clip(ask) or "", reply=_clip(reply) or "") for ask, reply in turns]
 
 
 def standing_rejections(
@@ -174,13 +183,15 @@ def standing_rejections(
             logger.warning("Skipping a commentless rejection on tuning case %s", db_test.id)
             continue
 
-        payload = parse_payload(db_test.test_parameters)
+        payload = payload_of(db_test)
         result = metadata.result
         rejections.append(
             Rejection(
-                input=_clip(payload.input) or "",
-                output=_clip(payload.output) or "",
+                earlier_turns=_clipped((turn.input, turn.reply) for turn in payload.earlier_turns),
+                input=_clip(payload.judged.input) or "",
+                output=_clip(payload.judged.reply) or "",
                 reference_answer=_clip(payload.reference_answer),
+                goal=_clip(payload.goal),
                 # Both from the latest run, not the verdict the annotation
                 # recorded: a judgement survives drift that did not cross the
                 # threshold, so the stored verdict and the current reasoning can
@@ -337,7 +348,8 @@ def run_rejections(
     )
 
     stored = entries_by_test_result(db, list(results))
-    exchanges = exchanges_for(db, named_this_metric)
+    whole = judges_conversation(metric)
+    conversations = conversations_for(db, named_this_metric, whole=whole)
     found: List[Rejection] = []
     for annotation in named_this_metric:
         result = results.get(annotation.entity_id)
@@ -350,13 +362,15 @@ def run_rejections(
         if not comment:
             continue
 
-        ask, output = exchanges[annotation.id]
+        *earlier, (ask, output) = conversations[annotation.id]
         override = entry["override"]
         found.append(
             Rejection(
+                earlier_turns=_clipped(earlier),
                 input=_clip(ask) or "",
                 output=_clip(output) or "",
                 reference_answer=_clip(result_exchange(result)[1]),
+                goal=_clip(result.test.goal) if whole and result.test else None,
                 # What the metric said before the person overruled it. The live
                 # is_successful now holds their verdict, so reading that would
                 # show the model its own output as the thing to fix.
@@ -550,7 +564,7 @@ def improve_from_annotations(
     existing = _existing_fields(metric)
     prompt = _load_template().render(
         existing_metric=existing,
-        judges_conversation=metric_target(metric) == TargetKind.CONVERSATION,
+        judges_conversation=judges_conversation(metric),
         rejections=[rejection.model_dump() for rejection in rejections],
         run_rejections=[rejection.model_dump() for rejection in from_runs],
         run_rejections_omitted=runs_found - len(from_runs),

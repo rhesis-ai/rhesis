@@ -1,0 +1,51 @@
+---
+description: Check whether a custom metric judges the way you would. Run it over saved cases, accept or reject what it says, and improve it from the rejections.
+keywords: [metric tuning, tuning case, agreement, improve metric, annotations, reference answer]
+---
+
+import { ThemeAwareImage } from "@/components/ThemeAwareImage";
+
+# Tuning a Metric
+
+The **Tuning** tab of a custom metric holds cases for checking whether the metric judges the way you would. You run the metric over the cases, say whether each verdict was right, and let Rhesis rewrite the metric from the verdicts you rejected. Only custom metrics can be tuned; a framework metric's prompt isn't yours to change.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-metric-tuning.webp"
+  darkSrc="/screenshots/rhesis-ai-metric-tuning-dark.webp"
+  alt="A metric's Tuning tab: cases with the metric's verdict, its reasoning and each case's annotation"
+/>
+
+## Cases
+
+A case is a conversation. It records no verdict. You judge what the metric said after it runs.
+
+- A metric that judges each turn reads only the last turn. **Improve** reads the turns before it.
+- A metric that judges the whole conversation or the run reads every turn, and the case's goal when it has one.
+
+**Add case** opens a drawer with **Input** and **Output** for the turn being judged. **Add an earlier turn** puts turns before it, each an input and the reply it got. **Reference answer** shows when the metric compares against one, and **Goal** when it judges the whole conversation.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-metric-tuning-case.webp"
+  darkSrc="/screenshots/rhesis-ai-metric-tuning-case-dark.webp"
+  alt="The Add tuning case drawer with an earlier turn above the judged input and output"
+/>
+
+In the grid, a case with earlier turns shows its last input after the turn number, such as **Turn 2**.
+
+### From an annotation
+
+When you [annotate](/docs/annotations) a test result, tick **Use this to improve the evaluation** and pick a requirement. The result is saved as an example for the requirement and copied as a case into each custom metric linked to it. A case copied from a conversation keeps the turns up to the one the annotation is about. For a metric that judges the whole conversation it keeps every turn, with the goal of the test that ran.
+
+## Running and judging
+
+**Run metric** runs the metric over every case, with the metric's model or else the default evaluation model. A run with neither is refused rather than judged by a model nobody picked. Each case then shows the **Metric verdict** and the metric's **Reasoning**.
+
+For each verdict, accept it if the metric got the case right, or reject it with a comment saying why it is wrong. **Accept the rest** accepts every verdict still unannotated. **Agreement** is the share of judged verdicts you accepted. A verdict the metric failed to give, such as a provider error, counts as neither.
+
+When a later run moves a verdict enough to change its pass or fail under the current threshold, the judgement of it no longer stands, and the case reads as unannotated again.
+
+## Improving the metric
+
+**Improve** sends the metric's definition and every standing rejection to the generation model. Each rejection goes with the case's turns, its reference answer and goal, the metric's verdict and reasoning, and your comment. Test results where someone overruled this metric with a comment are sent the same way; the **Overruled in runs** tile counts them. The score type and categories stay as they are.
+
+The rewrite opens with each changed field beside its current value. Edit any of them, then apply; nothing is saved before that. Run the metric again to see whether agreement went up.
