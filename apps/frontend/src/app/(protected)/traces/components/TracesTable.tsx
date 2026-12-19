@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import type {
   GridCallbackDetails,
   GridColDef,
+  GridRowSelectionModel,
   GridSortModel,
 } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
@@ -54,6 +55,10 @@ interface TracesTableProps {
     model: GridSortModel,
     details: GridCallbackDetails
   ) => void;
+  /** Tick boxes, for picking the traces a re-score covers. */
+  selectable?: boolean;
+  selectedIds?: GridRowSelectionModel;
+  onSelectedIdsChange?: (ids: GridRowSelectionModel) => void;
 }
 
 /** Toolbar state comes from `TracesToolbarContext`, provided by `TracesClient`. */
@@ -68,6 +73,9 @@ export default function TracesTable({
   onPageSizeChange,
   sortModel,
   onSortModelChange,
+  selectable = false,
+  selectedIds,
+  onSelectedIdsChange,
 }: TracesTableProps) {
   const { format: money, alternativesTitle } = useCurrency();
 
@@ -446,6 +454,11 @@ export default function TracesTable({
       loading={loading}
       getRowId={row => row.trace_id}
       onRowClick={handleRowClick}
+      checkboxSelection={selectable}
+      // A row click opens the trace; only the tick box changes the selection.
+      disableRowSelectionOnClick
+      rowSelectionModel={selectedIds}
+      onRowSelectionModelChange={onSelectedIdsChange}
       serverSidePagination
       totalRows={totalCount}
       paginationModel={{ page, pageSize }}

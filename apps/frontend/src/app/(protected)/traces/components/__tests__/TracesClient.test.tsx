@@ -89,10 +89,17 @@ function MockSwitch() {
 
 jest.mock('../TracesTable', () => ({
   __esModule: true,
-  default: ({ onRowClick, loading }: any) => (
-    <div data-testid="traces-table" data-loading={String(loading)}>
+  default: ({ onRowClick, loading, selectable, onSelectedIdsChange }: any) => (
+    <div
+      data-testid="traces-table"
+      data-loading={String(loading)}
+      data-selectable={String(Boolean(selectable))}
+    >
       <MockSwitch />
       <button onClick={() => onRowClick('trace-9', 'proj-1')}>trace row</button>
+      <button onClick={() => onSelectedIdsChange(['trace-9', 'trace-8'])}>
+        tick two traces
+      </button>
     </div>
   ),
 }));
@@ -181,6 +188,38 @@ describe('TracesClient re-score', () => {
     expect(scopeNote).toBe(
       'Takes the newest traces matching this project, environment production and the test run. ' +
         "It doesn't apply the endpoint filter."
+    );
+  });
+
+  it('re-scores the traces ticked in the list, and starts on that scope', () => {
+    render(<TracesClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'tick two traces' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Re-score traces' }));
+
+    const props = mockRescoreProps.mock.calls[0][0];
+    expect(props.scope).toBe('selected');
+    expect(props.selectedCount).toBe(2);
+    expect(props.request).toEqual({
+      project_id: 'proj-1',
+      trace_ids: ['trace-9', 'trace-8'],
+    });
+  });
+
+  it('offers tick boxes only where a re-score is on offer', () => {
+    const { rerender } = render(<TracesClient />);
+
+    expect(screen.getByTestId('traces-table')).toHaveAttribute(
+      'data-selectable',
+      'true'
+    );
+
+    mockCan.mockReturnValue(false);
+    rerender(<TracesClient />);
+
+    expect(screen.getByTestId('traces-table')).toHaveAttribute(
+      'data-selectable',
+      'false'
     );
   });
 

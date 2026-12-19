@@ -16,6 +16,14 @@ const NOT_APPLIED: [string, (f: TraceDrawerFilters) => unknown][] = [
   ['test', f => f.testId],
 ];
 
+/**
+ * What a re-score covers.
+ *
+ * `filters` is what the page lists, `selected` the rows ticked in it, and `everything`
+ * the whole project with no filter at all.
+ */
+export type RescoreScopeKind = 'filters' | 'selected' | 'everything';
+
 export interface RescoreScope {
   request: TraceRescoreRequest;
   /** Which filters the re-score uses, and which of the active ones it doesn't. */
@@ -30,8 +38,22 @@ export function rescoreScope(
   projectId: string,
   filters: TraceDrawerFilters,
   time: { start_time_after?: string; start_time_before?: string },
-  search: string
+  search: string,
+  kind: RescoreScopeKind = 'filters',
+  selectedTraceIds: string[] = []
 ): RescoreScope {
+  if (kind === 'selected') {
+    return {
+      request: { project_id: projectId, trace_ids: selectedTraceIds },
+      note: 'Only the traces ticked in the list. Clearing the selection falls back to the page\u2019s filters.',
+    };
+  }
+  if (kind === 'everything') {
+    return {
+      request: { project_id: projectId },
+      note: 'Every stored trace in this project, whatever the page is filtered to.',
+    };
+  }
   const request: TraceRescoreRequest = {
     project_id: projectId,
     ...(filters.environment ? { environment: filters.environment } : {}),

@@ -11,7 +11,7 @@ import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
 import RescoreTracesDrawer from './RescoreTracesDrawer';
-import { rescoreScope } from './rescore-scope';
+import { rescoreScope, type RescoreScopeKind } from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
@@ -22,6 +22,7 @@ import type {
   SpanSummary,
   TraceSummary,
 } from '@/utils/api-client/interfaces/telemetry';
+import type { GridRowId, GridRowSelectionModel } from '@mui/x-data-grid';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -333,7 +334,25 @@ export default function TracesClient({
   // Production traces only: a run's results are re-scored from the run.
   const canRescore = useCan(Capability.Telemetry.UPDATE);
   const [rescoreOpen, setRescoreOpen] = useState(false);
-  const openRescore = useCallback(() => setRescoreOpen(true), []);
+  const [rescoreScopeKind, setRescoreScopeKind] =
+    useState<RescoreScopeKind>('filters');
+  const [selectedTraceIds, setSelectedTraceIds] =
+    useState<GridRowSelectionModel>([]);
+  const selectedIds = useMemo(
+    () => (selectedTraceIds as GridRowId[]).map(String),
+    [selectedTraceIds]
+  );
+  const openRescore = useCallback(() => {
+    // Ticked rows are what the person just picked, so start the drawer there.
+    setRescoreScopeKind(prev =>
+      selectedIds.length > 0
+        ? 'selected'
+        : prev === 'selected'
+          ? 'filters'
+          : prev
+    );
+    setRescoreOpen(true);
+  }, [selectedIds.length]);
   const offersRescore =
     canRescore &&
     !fixedTestRunId &&
@@ -410,9 +429,18 @@ export default function TracesClient({
         scopedProjectId ?? '',
         drawerFilters,
         rollupTimeParams,
-        searchTerm
+        searchTerm,
+        rescoreScopeKind,
+        selectedIds
       ),
-    [scopedProjectId, drawerFilters, rollupTimeParams, searchTerm]
+    [
+      scopedProjectId,
+      drawerFilters,
+      rollupTimeParams,
+      searchTerm,
+      rescoreScopeKind,
+      selectedIds,
+    ]
   );
 
   return (
@@ -475,6 +503,9 @@ export default function TracesClient({
                 onPageSizeChange={traces.onRowsPerPageChange}
                 sortModel={traces.sortModel}
                 onSortModelChange={traces.onSortModelChange}
+                selectable={offersRescore}
+                selectedIds={selectedTraceIds}
+                onSelectedIdsChange={setSelectedTraceIds}
               />
             )}
           </TracesToolbarContext.Provider>
@@ -522,6 +553,9 @@ export default function TracesClient({
               onClose={() => setRescoreOpen(false)}
               request={rescore.request}
               scopeNote={rescore.note}
+              scope={rescoreScopeKind}
+              onScopeChange={setRescoreScopeKind}
+              selectedCount={selectedIds.length}
               onFinished={refresh}
             />
           )}
