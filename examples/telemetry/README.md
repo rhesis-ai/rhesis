@@ -194,6 +194,28 @@ Demonstrates:
 **Use Case**: When users rate answers in your app and you want those ratings to override the
 automated verdict on the trace.
 
+### 12. Remote Streamable HTTP MCP Client
+**File**: `mcp_streamable_http_example.py`
+
+Demonstrates:
+- Full MCP Streamable HTTP JSON-RPC 2.0 handshake (`initialize` → `notifications/initialized` → `tools/list` → `tools/call`) with `MCP-Protocol-Version` and `Mcp-Session-Id` headers
+- Nested Rhesis spans via `@observe` (`ai.agent.invoke` → `ai.retrieval` / `ai.tool.invoke`)
+- Read-only tool allowlist enforcement before remote tool execution
+- Built-in `--mock` offline server for zero-network smoke tests, or live testing against a public read-only MCP endpoint such as `https://api.battle.training/mcp`
+
+**Use Case**: Trace and audit external Model Context Protocol (MCP) tool discovery and calls in Rhesis without extra framework dependencies.
+
+```bash
+# Offline smoke test with built-in mock MCP server
+python3 mcp_streamable_http_example.py --mock
+
+# Live read-only MCP endpoint example
+uv run mcp_streamable_http_example.py \
+  --url https://api.battle.training/mcp \
+  --tool get_ladder \
+  --args '{"ladder_id": "s3-standard"}'
+```
+
 ## Prerequisites
 
 This project uses `uv` for package management. Install it first:
