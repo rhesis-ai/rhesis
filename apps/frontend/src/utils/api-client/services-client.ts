@@ -40,7 +40,7 @@ interface ChipState {
   label: string;
   description: string;
   active: boolean;
-  category: 'requirement' | 'topic' | 'category' | 'scenario';
+  category: 'requirement' | 'topic' | 'scenario';
 }
 
 interface IterationMessage {
@@ -64,7 +64,6 @@ interface TestConfigItem {
 interface GenerateTestConfigResponse {
   requirements: TestConfigItem[];
   topics: TestConfigItem[];
-  categories: TestConfigItem[];
   scenarios: TestConfigItem[];
 }
 

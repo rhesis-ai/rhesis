@@ -770,50 +770,6 @@ export default function TestGenerationInterface({
                     </Box>
                   )}
                 </Box>
-
-                {/* Category */}
-                <Box sx={{ mb: 4 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 1,
-                      mb: 2,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: theme => theme.shape.circular,
-                        bgcolor: 'secondary.main',
-                      }}
-                    />
-                    <Typography variant="subtitle2" fontWeight="bold">
-                      Categories
-                    </Typography>
-                  </Box>
-                  <ChipGroup
-                    chips={configChips.category}
-                    onToggle={chipId => onChipToggle('category', chipId)}
-                  />
-                  {isLoadingConfig && configChips.category.length === 0 && (
-                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                      <Skeleton
-                        variant="rounded"
-                        width="32%"
-                        height={28}
-                        sx={{ borderRadius: theme => theme.shape.borderRadius }}
-                      />
-                      <Skeleton
-                        variant="rounded"
-                        width="22%"
-                        height={28}
-                        sx={{ borderRadius: theme => theme.shape.borderRadius }}
-                      />
-                    </Box>
-                  )}
-                </Box>
               </Box>
 
               {/* Selected Sources Section */}

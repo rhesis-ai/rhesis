@@ -13,7 +13,7 @@ On the [Test Sets page](https://app.rhesis.ai/test-sets), choose **AI generated 
 See [Tests](/docs/tests) for what each becomes.
 
 To generate a test set, either:
-- Describe what to test and refine the requirements, topics and categories
+- Describe what to test and refine the requirements and topics
 - Select a predefined template (skip to [Step 2](#step-2-review--refine))
 
 ## Step 1: Initial Setup
@@ -31,15 +31,14 @@ Under **Test Set configuration**, pick what to generate, optional [knowledge](/d
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-generation-samples.webp"
   darkSrc="/screenshots/rhesis-ai-generation-samples-dark.webp"
-  alt="Review Samples step: requirements, topics and categories on the left, generated questions and conversations on the right"
+  alt="Review Samples step: requirements and topics on the left, generated questions and conversations on the right"
 />
 
 Based on the test description provided or the selected template, the system generates configuration (left side) and test samples (right side):
 
-The configuration has three parts:
+The configuration has two parts:
 - **Requirements**: what the target system should meet. Generation uses only the requirements you give it, and leaves a test's requirement empty otherwise
-- **Topics**: the subject matter of the tests
-- **Categories**: broad groups such as Functional or Security. A category becomes the first level of the test's [topic](/docs/tests/organising#topics), so a sample reads, for example, `Functional › Refund Processing`
+- **Topics**: the subject matter of the tests. Each sample's [topic](/docs/tests/organising#topics) is a path, for example `Functional › Refund Processing`
 
 Each sample says whether it is a **Question** or a **Conversation**; open **Show details** on a conversation for its simulation.
 

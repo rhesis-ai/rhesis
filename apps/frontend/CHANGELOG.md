@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A run's results grid has a "Runs as" column (Simulated, or how many turns the test sends) and filters for both. Insights filters by the same two, on the requirement view.
 - **History the Endpoint Can't Take**: the **Run Test** drawer marks a test's given turns when the chosen endpoint's request mapping has no `{{ messages }}`, says the test would end in an error, and keeps **Run Test** disabled with that reason.
 - **More Turns in the Editor**: each row of the manual writer has a **More turns in the editor** action that saves that row as a test and opens its page, where turns, given history and metrics are edited. When other rows are filled in, it asks first, since they aren't saved.
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
 
 ### Changed
 
+- Test generation no longer shows category chips, and the test set list and a set's details no longer show categories. Topics cover the same ground, since a category is a topic path's first level.
 - **Tuning Cases Are Conversations**: the case drawer on a metric's Tuning tab has **Add an earlier turn** above the judged input and output, and a Goal field when the metric judges the whole conversation. The grid shows the last turn, labelled with its turn number when turns come before it.
 - **Tests Without Prompts**: the app reads and writes tests only as turns, a simulation and expectations. Saving a conversation as a test sends `facet` and reads the drafted turns, simulation and expectations. Tests are searched and sorted by their content. The prompts and categories clients are removed.
 - **One Test Editor**: A test's page has one Conversation section. Each turn has What the user says, its files, and Expected (response and tool calls) with Metrics on this turn; a turn marked Given history holds what the Assistant replied instead and isn't sent. Turns move up and down, and metrics pinned to a turn move with it. Whole conversation holds the goal, restrictions, tool calls anywhere in the conversation and metrics on the whole conversation, and a Simulation switch (needs a goal) sets how the simulated user behaves, the scenario and the turn limits. A test's own metrics use the same fields as a project metric. The old edit drawer, the type-specific cards and the create form are gone; the grid's edit action opens the test page.

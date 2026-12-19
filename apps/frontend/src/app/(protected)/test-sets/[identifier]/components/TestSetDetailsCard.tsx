@@ -39,7 +39,6 @@ export default function TestSetDetailsCard({
   const metadata = testSet.attributes?.metadata;
   const requirements = metadata?.requirements ?? [];
   const topics = metadata?.topics ?? [];
-  const categories = metadata?.categories ?? [];
   const sources = metadata?.sources ?? [];
 
   const initialDraft: DetailsDraft = {
@@ -139,15 +138,6 @@ export default function TestSetDetailsCard({
               description="The topics covered by tests in this set"
             />
             <BadgeRow items={topics} />
-          </Box>
-
-          {/* ── Categories ────────────────────────────────────────────────── */}
-          <Box>
-            <SubsectionHeader
-              headline="Categories"
-              description="The categories covered by tests in this set"
-            />
-            <BadgeRow items={categories} />
           </Box>
 
           {/* ── Sources (conditional) ─────────────────────────────────────── */}

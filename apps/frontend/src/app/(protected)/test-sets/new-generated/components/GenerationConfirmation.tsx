@@ -231,30 +231,6 @@ export default function GenerationConfirmation({
                 </Box>
               )}
 
-              {/* Category Chips */}
-              {configChips.category.some(chip => chip.active) && (
-                <Box sx={{ mb: 3 }}>
-                  <Typography
-                    variant="subtitle2"
-                    color="text.secondary"
-                    gutterBottom
-                  >
-                    Categories
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    {configChips.category
-                      .filter(chip => chip.active)
-                      .map(chip => (
-                        <Chip
-                          key={chip.id}
-                          label={chip.label}
-                          color="secondary"
-                        />
-                      ))}
-                  </Box>
-                </Box>
-              )}
-
               {/* Sources */}
               {sources.length > 0 && (
                 <Box>

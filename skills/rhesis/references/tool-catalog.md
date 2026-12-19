@@ -457,7 +457,6 @@ Generate a test set using the Rhesis synthesizer. An LLM creates diverse test pr
 - `config` (required object):
   - `generation_prompt` (required) — detailed description of what to test and how; be specific. Each requirement's description is sent to the generator too, so use this for the scenarios, inputs and triggers the spec names
   - `requirements` (required, non-empty list of strings) — requirement names the tests target
-  - `categories` (optional list of strings)
   - `topics` (optional list of strings)
 - `num_tests` — integer, default 5, typical range 3–20
 - `content` — `"questions"` (default), `"conversations"` or `"both"`. Questions are one message with an expected answer; conversations are a goal a simulated user works toward over several turns. Pass `"conversations"` for a plan test set of conversations: omitting it produces questions no matter what the test set is called.
