@@ -85,6 +85,19 @@ describe('RerunBatchFab', () => {
     expect(mockRerunBatch).not.toHaveBeenCalled();
   });
 
+  it('waits for a batch that is still running', async () => {
+    render(<RerunBatchFab batch={batch({ status: 'Progress' })} />);
+
+    const button = screen.getByRole('button', { name: 'Run this batch again' });
+    expect(button).toBeDisabled();
+
+    // The FAB sits in a span so hovering still reaches the tooltip.
+    await userEvent.setup().hover(button.parentElement as HTMLElement);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'This batch is still running. It can be run again once it has finished.'
+    );
+  });
+
   it('says a tag runs the sets carrying it now', async () => {
     render(<RerunBatchFab batch={batch({ test_set_tag: 'nightly' })} />);
     await openTheDialog();

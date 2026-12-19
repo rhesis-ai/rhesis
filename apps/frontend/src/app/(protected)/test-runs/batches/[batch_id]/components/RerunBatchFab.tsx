@@ -16,6 +16,7 @@ import { Fab, FabGroup } from '@/components/common/Fab';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { plural } from '@/components/common/run-drawer/run-drawer-format';
 import { Capability } from '@/constants/capabilities';
+import { BATCH_RUNNING_STATUSES } from '@/constants/test-run-batches';
 import { useQuotaErrorHandler } from '@/hooks/useQuotaGate';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
@@ -41,6 +42,8 @@ export default function RerunBatchFab({
   const router = useRouter();
   const notifications = useNotifications();
   const asQuotaError = useQuotaErrorHandler();
+
+  const running = BATCH_RUNNING_STATUSES.includes(batch.status);
 
   const runAgain = async () => {
     setStarting(true);
@@ -73,8 +76,15 @@ export default function RerunBatchFab({
       <FabGroup>
         <Fab
           icon={<RestartAltOutlinedIcon />}
-          tooltip="Run this batch again"
+          tooltip={
+            running
+              ? 'This batch is still running. It can be run again once it has finished.'
+              : 'Run this batch again'
+          }
           onClick={() => setAsking(true)}
+          disabled={running}
+          // Kept off the tooltip, which says why the button is waiting rather
+          // than what it does, so the button's name does not change under anyone.
           aria-label="Run this batch again"
         />
       </FabGroup>
