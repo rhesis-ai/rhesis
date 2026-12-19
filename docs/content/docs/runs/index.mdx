@@ -71,14 +71,20 @@ The tabs across a run are **Summary**, **Tests**, **Configuration**, **Traces** 
 - **Summary** shows the pass rate, the tests executed, failures and cost, and how each requirement
   and metric did.
 - **Tests** lists every test's result. Select one to read it turn by turn; see [Results](/docs/results).
-  Its **Runs as** column shows **Simulated**, or how many turns a scripted test sends, and the filter
-  drawer narrows the list by either.
+  Its **Runs as** column shows whether each test is scripted or simulated and how many turns it
+  sends, and the filter drawer narrows the list by either.
 - **Configuration** shows the settings the run used: the endpoint and test set, the tests picked by
   tag, the metric source and metrics, the metrics left out and why, the models, and the version
   information.
 - **Traces** lists the run's traces.
 - **Annotations** lists the annotations recorded across the run, with a link to each result. Its badge
   counts them.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-run-tests.webp"
+  darkSrc="/screenshots/rhesis-ai-test-run-tests-dark.webp"
+  alt="A run's Tests tab, with a Runs as column showing each test as simulated or scripted with its turn count"
+/>
 
 ## Parameters Used
 

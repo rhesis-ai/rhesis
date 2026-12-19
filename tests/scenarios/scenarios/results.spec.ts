@@ -74,7 +74,7 @@ test('A5b runs and insights split by how the test runs', core, async ({ sc }) =>
   await sc.check('the run grid says how each test runs', async () => {
     await sc.page.goto(`/test-runs/${UT8().single_run}?tab=linked_entities`);
     await expect(sc.page.getByRole('columnheader', { name: 'Runs as' })).toBeVisible({ timeout: 60_000 });
-    await expect(sc.page.getByRole('gridcell', { name: '1 turn' }).first()).toBeVisible();
+    await expect(sc.page.getByRole('gridcell', { name: 'Scripted, 1 turn' }).first()).toBeVisible();
     await sc.checkpoint('runs as column');
   });
 });
