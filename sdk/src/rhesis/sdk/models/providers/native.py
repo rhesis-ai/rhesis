@@ -18,6 +18,7 @@ from rhesis.sdk.models.defaults import (
     DEFAULT_LANGUAGE_MODELS,
     model_name_from_id,
 )
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,12 @@ class RhesisLLM(BaseLLM):
     """Service for interacting with the LLM API endpoints."""
 
     def __init__(
-        self, model_name: str = DEFAULT_LANGUAGE_MODEL_NAME, api_key=None, base_url=None, **kwargs
+        self,
+        model_name: str = DEFAULT_LANGUAGE_MODEL_NAME,
+        api_key=None,
+        base_url=None,
+        timeout: Optional[float] = None,
+        **kwargs,
     ) -> None:
         """
         RhesisLLMService: Rhesis LLM Provider
@@ -110,6 +116,8 @@ class RhesisLLM(BaseLLM):
                 from environment.
             base_url (str, optional): Base URL for the Rhesis API. If not provided, will use
             RHESIS_BASE_URL from environment.
+            timeout (Optional[float]): Per-request timeout in seconds.
+                Defaults to DEFAULT_REQUEST_TIMEOUT.
             **kwargs: Additional parameters passed to the underlying client.
 
         Usage:
@@ -129,6 +137,7 @@ class RhesisLLM(BaseLLM):
         if not self.api_key:
             raise ValueError("RHESIS_API_KEY is not set")
 
+        self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         super().__init__(model_name, **kwargs)
 
     def load_model(self) -> Any:
@@ -186,7 +195,7 @@ class RhesisLLM(BaseLLM):
         """
 
         async def _batch():
-            timeout = aiohttp.ClientTimeout(total=DEFAULT_REQUEST_TIMEOUT)
+            timeout = aiohttp.ClientTimeout(total=self.timeout)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 return await asyncio.gather(
                     *[
@@ -231,6 +240,10 @@ class RhesisLLM(BaseLLM):
         """
         _session: Optional[aiohttp.ClientSession] = kwargs.pop("_session", None)
 
+        timeout = aiohttp.ClientTimeout(
+            total=resolve_request_timeout(kwargs.pop("timeout", self.timeout))
+        )
+
         request_data = {
             "prompt": prompt,
             "temperature": temperature,
@@ -254,7 +267,9 @@ class RhesisLLM(BaseLLM):
         async def _do_request(
             session: aiohttp.ClientSession,
         ) -> Dict[str, Any]:
-            async with session.post(url, headers=self.headers, json=request_data) as response:
+            async with session.post(
+                url, headers=self.headers, json=request_data, timeout=timeout
+            ) as response:
                 request_elapsed = time.time() - request_start
 
                 if response.status >= 400:
@@ -293,7 +308,6 @@ class RhesisLLM(BaseLLM):
         if _session is not None:
             return await _do_request(_session)
 
-        timeout = aiohttp.ClientTimeout(total=DEFAULT_REQUEST_TIMEOUT)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             return await _do_request(session)
 

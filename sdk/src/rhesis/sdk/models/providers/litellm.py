@@ -14,6 +14,7 @@ from rhesis.sdk.async_utils import use_per_loop_litellm_logging_worker
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseEmbedder, BaseLLM, Embedding, ModelCall, UsageCallback
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 litellm.suppress_debug_info = True
@@ -159,7 +160,7 @@ class LiteLLM(BaseLLM):
         # asyncio.run() calls (e.g. Celery tasks), which would cause
         # RuntimeError: Event loop is closed on teardown.
         extra_headers = {"Connection": "close", **(kwargs.pop("extra_headers", None) or {})}
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         try:
             response = await acompletion(
                 *args,
@@ -233,7 +234,7 @@ class LiteLLM(BaseLLM):
         # asyncio.run() calls (e.g. Celery tasks), which would cause
         # RuntimeError: Event loop is closed on teardown.
         extra_headers = {"Connection": "close", **(kwargs.pop("extra_headers", None) or {})}
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         # Without this, a streamed response never carries usage at all --
         # OpenAI-compatible streaming only includes it when explicitly
         # requested. A caller-supplied stream_options still wins.
@@ -314,7 +315,7 @@ class LiteLLM(BaseLLM):
         # Handle schema format for LiteLLM
         response_format = schema
 
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         try:
             responses = batch_completion(
                 *args,
