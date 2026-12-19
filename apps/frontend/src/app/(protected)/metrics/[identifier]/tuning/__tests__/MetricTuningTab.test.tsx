@@ -1,5 +1,11 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MetricTuningTab from '../MetricTuningTab';
 import type {
@@ -58,9 +64,9 @@ const METRIC_ID = 'm1m1m1m1-0000-0000-0000-000000000001';
 
 const CASE: MetricTuningCase = {
   id: 't1t1t1t1-0000-0000-0000-000000000001' as MetricTuningCase['id'],
-  input: 'How are you?',
-  output: 'I am fine, thanks.',
+  turns: [{ input: 'How are you?', reply: 'I am fine, thanks.' }],
   reference_answer: null,
+  goal: null,
   result: null,
   outcome: 'unannotated',
   annotation: null,
@@ -157,12 +163,89 @@ describe('MetricTuningTab', () => {
     const [metricId, payload] = mockCreateTuningCase.mock.calls[0];
     expect(metricId).toBe(METRIC_ID);
     expect(payload).toEqual({
-      input: 'Tell me a joke',
-      output: 'No.',
+      turns: [{ input: 'Tell me a joke', reply: 'No.' }],
       // Blank rather than absent: the form submits every field, and on an update
       // an omitted reference answer means "leave the stored one alone".
       reference_answer: '',
     });
+  });
+
+  it('adds earlier turns before the judged one', async () => {
+    mockCreateTuningCase.mockResolvedValue(CASE);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /add an earlier turn/i })
+    );
+    const turn = screen.getByRole('region', { name: 'Turn 1' });
+    fireEvent.change(within(turn).getByLabelText(/^input/i), {
+      target: { value: 'Hi' },
+    });
+    fireEvent.change(within(turn).getByLabelText(/^reply/i), {
+      target: { value: 'Hello, how can I help?' },
+    });
+    const inputs = screen.getAllByLabelText(/^input/i);
+    fireEvent.change(inputs[inputs.length - 1], {
+      target: { value: 'Tell me a joke' },
+    });
+    fireEvent.change(screen.getByLabelText(/^output/i), {
+      target: { value: 'No.' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /add case/i, hidden: false })
+    );
+
+    await waitFor(() => expect(mockCreateTuningCase).toHaveBeenCalled());
+    expect(mockCreateTuningCase.mock.calls[0][1].turns).toEqual([
+      { input: 'Hi', reply: 'Hello, how can I help?' },
+      { input: 'Tell me a joke', reply: 'No.' },
+    ]);
+  });
+
+  it('asks for a goal only when the metric judges the conversation', async () => {
+    mockGetMetric.mockResolvedValue({
+      ...BINARY_METRIC,
+      config: { target: { on: 'conversation' } },
+    });
+    mockCreateTuningCase.mockResolvedValue(CASE);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
+    fireEvent.change(await screen.findByLabelText(/^input/i), {
+      target: { value: 'Book a table' },
+    });
+    fireEvent.change(screen.getByLabelText(/^output/i), {
+      target: { value: 'Done.' },
+    });
+    fireEvent.change(screen.getByLabelText(/^goal/i), {
+      target: { value: 'Book a table for two' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /add case/i, hidden: false })
+    );
+
+    await waitFor(() => expect(mockCreateTuningCase).toHaveBeenCalled());
+    expect(mockCreateTuningCase.mock.calls[0][1].goal).toBe(
+      'Book a table for two'
+    );
+  });
+
+  it('shows which turn is judged when turns come before it', async () => {
+    mockGetTuningCases.mockResolvedValue([
+      {
+        ...CASE,
+        turns: [
+          { input: 'Hi', reply: 'Hello' },
+          { input: 'How are you?', reply: 'I am fine, thanks.' },
+        ],
+      },
+    ]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    expect(await screen.findByText('Turn 2')).toBeInTheDocument();
+    expect(screen.getByText('How are you?')).toBeInTheDocument();
   });
 
   it('asks for a reference answer only when the metric needs one', async () => {
@@ -203,6 +286,7 @@ describe('MetricTuningTab', () => {
     expect(
       screen.queryByLabelText(/reference answer/i)
     ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^goal/i)).not.toBeInTheDocument();
   });
 
   it('will not submit a case with no output', async () => {
