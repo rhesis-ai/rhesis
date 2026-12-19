@@ -130,6 +130,24 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
     expect.soft(`${check?.message} ${check?.detail ?? ''}`).toContain('1 of 3 sent turn(s) have no expected response');
     await sc.api('DELETE', `/metrics/${judge.id}`);
   });
+
+  await sc.check('a conversation metric on one-turn questions gets no warning', async () => {
+    // A one-turn test is a conversation of one turn, so a conversation metric judges it as one.
+    const retention = await sc.must('POST', '/metrics/', {
+      name: named('R7 Remembers what the user said'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
+      evaluation_prompt: 'Answer "pass" when the assistant keeps to what the user told it earlier in the conversation, else "fail".',
+      score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
+      config: { target: { on: 'conversation' } },
+    });
+    const sid = await h.createSet(sc, named('R7 questions'), [
+      h.question('R7 what is your refund policy?'), h.question('R7 how long does delivery take?'),
+    ]);
+    await sc.must('POST', `/test_sets/${sid}/metrics/${retention.id}`);
+    const checked = sc.fact('conversation_metric_on_questions', await h.preflight(sc, { test_set_id: sid, endpoint_id: seed.endpoints.E1 }));
+    expect.soft(checked.checks.metric_compatibility?.status).toBe('passed');
+    expect.soft(JSON.stringify(checked.checks)).not.toMatch(/conversation|single-turn/i);
+    await sc.api('DELETE', `/metrics/${retention.id}`);
+  });
 });
 
 test('R8 schedules: create, edit, pause, resume, skip, run now, fire', core, async ({ sc }) => {
