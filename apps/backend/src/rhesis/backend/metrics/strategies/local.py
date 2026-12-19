@@ -12,6 +12,7 @@ import dataclasses
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
+import time
 
 from sqlalchemy.orm import Session
 from tenacity import (
@@ -22,6 +23,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.ssrf_http_client import validate_outbound_url
@@ -36,9 +38,6 @@ from rhesis.sdk.metrics.base import UnsupportedModelType
 from rhesis.sdk.metrics.targets import ResultKey
 
 logger = logging.getLogger(__name__)
-
-# Overall timeout for all metrics in a batch (10 minutes)
-METRIC_OVERALL_TIMEOUT = 600
 
 # Maximum number of retry attempts for transient failures
 METRIC_MAX_RETRIES = 3
@@ -91,6 +90,21 @@ _EXTRA_DETAIL_KEYS = (
     ResultKey.RELEVANT_SPANS,
 )
 
+def evaluation_deadline() -> float:
+    limits = get_job_limit_settings()
+
+    deadline = limits.evaluation_timeout + time.monotonic()
+
+    return deadline
+
+def effective_judge_timeout(deadline: float) -> float:
+    limits = get_job_limit_settings()
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Evaluation deadline exceeded")
+
+    return min(remaining, limits.judge_call_timeout)
 
 def _extract_extra_details(details: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Curated, size-bounded subset of a result's details worth storing alongside it."""
@@ -135,6 +149,8 @@ class LocalStrategy:
         max_workers: int = 5,
     ) -> Dict[str, Any]:
         """Evaluate all local strategy configs in parallel."""
+        deadline = evaluation_deadline()
+
         refused: List[Dict[str, Any]] = []
         metric_tasks = prepare_metrics(
             configs,
@@ -146,7 +162,7 @@ class LocalStrategy:
             require_model=self._require_model,
             text_model=self._text_model,
         )
-        results = self._execute_metrics_in_parallel(metric_tasks, inputs, max_workers)
+        results = self._execute_metrics_in_parallel(metric_tasks, inputs, max_workers, deadline)
         _merge_refused(results, refused)
         return results
 
@@ -163,6 +179,8 @@ class LocalStrategy:
         Mirrors the sync path's resilience: bounded concurrency via semaphore,
         per-metric retry for transient failures, and an overall timeout.
         """
+        deadline = evaluation_deadline()
+
         refused: List[Dict[str, Any]] = []
         metric_tasks = prepare_metrics(
             configs,
@@ -208,13 +226,15 @@ class LocalStrategy:
             for (cn, m, mc, b), key in zip(metric_tasks, metric_keys, strict=True)
         ]
 
+        limits = get_job_limit_settings()
+
         try:
             eval_results = await asyncio.wait_for(
                 asyncio.gather(*coros, return_exceptions=True),
-                timeout=METRIC_OVERALL_TIMEOUT,
+                timeout=max(0.0, deadline - time.monotonic()),
             )
         except asyncio.TimeoutError:
-            logger.error(f"Overall async metric timeout ({METRIC_OVERALL_TIMEOUT}s) reached")
+            logger.error(f"Overall async metric timeout ({limits.evaluation_timeout}s) reached")
             eval_results = []
 
         for item in eval_results:
@@ -380,7 +400,7 @@ class LocalStrategy:
         future_to_metric: Dict[concurrent.futures.Future, Tuple[str, str, MetricConfig, str]],
         results: Dict[str, Any],
         total_metrics: int,
-        timeout: int,
+        timeout: float,
     ) -> Tuple[int, int]:
         completed_count = 0
         failed_count = 0
@@ -438,6 +458,8 @@ class LocalStrategy:
     ) -> int:
         incomplete_metrics = [key for key, val in results.items() if val is None]
 
+        limits = get_job_limit_settings()
+
         if incomplete_metrics:
             logger.error(f"⚠ {len(incomplete_metrics)} metrics incomplete: {incomplete_metrics}")
 
@@ -455,7 +477,7 @@ class LocalStrategy:
                     threshold=metric_config.threshold
                     if metric_config.threshold is not None
                     else 0.0,
-                    timeout_seconds=METRIC_OVERALL_TIMEOUT,
+                    timeout_seconds=limits.evaluation_timeout,
                 )
 
         return len(incomplete_metrics)
@@ -589,6 +611,7 @@ class LocalStrategy:
         metric_tasks: List[Tuple[str, BaseMetric, MetricConfig, str]],
         inputs: EvaluationInputs,
         max_workers: int,
+        deadline: float,
     ) -> Dict[str, Any]:
         if not metric_tasks:
             logger.warning("No metrics to evaluate")
@@ -596,6 +619,7 @@ class LocalStrategy:
 
         metric_keys, results = self._generate_unique_metric_keys(metric_tasks)
         total_metrics = len(metric_tasks)
+        limits = get_job_limit_settings()
 
         logger.info(
             f"Starting parallel evaluation of {total_metrics} metrics: {list(results.keys())}"
@@ -610,7 +634,7 @@ class LocalStrategy:
                 future_to_metric,
                 results,
                 total_metrics,
-                METRIC_OVERALL_TIMEOUT,
+                max(0.0, deadline - time.monotonic()),
             )
 
             self._handle_incomplete_metrics(results, metric_keys, metric_tasks)
@@ -689,11 +713,13 @@ def _resolve_metric_model(
                     model_record.model_name or "default",
                     "language",
                     metered=True,
+                    timeout=get_job_limit_settings().judge_call_timeout,
                 )
                 if platform_llm is not None:
                     return platform_llm
             llm = stamp_usage_provenance(
                 get_model(
+                    timeout=get_job_limit_settings().judge_call_timeout,
                     provider=provider,
                     model_name=model_record.model_name,
                     **tenant_model_kwargs(provider, api_key, model_record.endpoint),

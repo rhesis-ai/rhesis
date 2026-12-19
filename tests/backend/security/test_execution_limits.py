@@ -13,6 +13,7 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from rhesis.backend.app.config.settings import JobLimitSettings
 from rhesis.backend.jobs.execution.batch.context import (
@@ -98,6 +99,34 @@ class TestExecutionOptionsAreClamped:
 
         assert options["batch_concurrency"] == 5
 
+class TestEvaluationTimeoutSettings:
+    def test_defaults(self, monkeypatch):
+        monkeypatch.delenv("JUDGE_CALL_TIMEOUT", raising=False)
+        monkeypatch.delenv("EVALUATION_TIMEOUT", raising=False)
+        monkeypatch.delenv("MAX_EVALUATION_TIMEOUT", raising=False)
+
+        limits = JobLimitSettings()
+        assert limits.judge_call_timeout == 300
+        assert limits.evaluation_timeout == 600
+        assert limits.max_evaluation_timeout == 3600
+
+    def test_environment_overrides(self, monkeypatch):
+        monkeypatch.setenv("JUDGE_CALL_TIMEOUT", "450")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "900")
+        monkeypatch.setenv("MAX_EVALUATION_TIMEOUT", "4800")
+
+        limits = JobLimitSettings()
+        assert limits.judge_call_timeout == 450
+        assert limits.evaluation_timeout == 900
+        assert limits.max_evaluation_timeout == 4800
+
+    @pytest.mark.parametrize("env_var", ["JUDGE_CALL_TIMEOUT", "EVALUATION_TIMEOUT", "MAX_EVALUATION_TIMEOUT"])
+    @pytest.mark.parametrize("value", ["0", "-1"])
+    def test_invalid_timeouts_are_rejected(self, monkeypatch, env_var, value):
+        monkeypatch.setenv(env_var, value)
+
+        with pytest.raises(ValidationError):
+            JobLimitSettings()
 
 def _ctx(deadline):
     from rhesis.backend.jobs.execution.batch.context import ExecutionContext
