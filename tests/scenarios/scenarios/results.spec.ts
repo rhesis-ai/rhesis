@@ -66,9 +66,9 @@ test('A5 insights: filter sections and grouping by category and topic', core, as
 
 test('A5b runs and insights split by how the test runs', core, async ({ sc }) => {
   const runs = [UT8().single_run];
-  const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['simulation', 'turns'], filters: { test_run_ids: runs } }));
-  expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, simulation: 'scripted', turns: 1 }]);
-  const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, simulation: ['simulated'] } }));
+  const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['facet', 'sent_turns'], filters: { test_run_ids: runs } }));
+  expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, facet: 'scripted', sent_turns: 1 }]);
+  const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, facet: ['simulated'] } }));
   expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
   expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Runs as']));
   await sc.check('the run grid says how each test runs', async () => {

@@ -175,18 +175,18 @@ class TestInsightsRoute:
             "/insights/",
             params={
                 "entity": "test_result",
-                "group_by": ["simulation", "turns"],
+                "group_by": ["facet", "sent_turns"],
                 "measures": ["count"],
                 "test_run_ids": [str(scripted_and_simulated.id)],
             },
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        rows = {(r["simulation"], r["turns"]): r["count"] for r in response.json()["rows"]}
+        rows = {(r["facet"], r["sent_turns"]): r["count"] for r in response.json()["rows"]}
         assert rows == {("scripted", 1): 1, ("simulated", 0): 1}
 
     @pytest.mark.parametrize(
-        "params, expected", [({"simulation": ["simulated"]}, 1), ({"turns": [1, 2]}, 1)]
+        "params, expected", [({"facet": ["simulated"]}, 1), ({"sent_turns": [1, 2]}, 1)]
     )
     def test_filters_by_how_the_test_runs(
         self, authenticated_client, scripted_and_simulated, params, expected
@@ -216,8 +216,8 @@ class TestInsightsRoute:
                     "measures": ["count"],
                     "filters": {
                         "test_run_ids": [str(scripted_and_simulated.id)],
-                        "turns": ["1"],
-                        "simulation": ["scripted"],
+                        "sent_turns": ["1"],
+                        "facet": ["scripted"],
                     },
                 }
             },
@@ -226,10 +226,43 @@ class TestInsightsRoute:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["one_turn"]["rows"][0]["count"] == 1
 
+    def test_a_result_keeps_the_shape_it_ran_with(
+        self, test_db, authenticated_client, scripted_and_simulated
+    ):
+        """The scripted test has since become simulated; its result still reads as it ran."""
+        result = (
+            test_db.query(models.TestResult)
+            .filter(models.TestResult.test_run_id == scripted_and_simulated.id)
+            .join(models.Test, models.Test.id == models.TestResult.test_id)
+            .filter(models.Test.simulate.is_(False))
+            .one()
+        )
+        result.test_spec = {"turns": [{"input": "Refund?"}], "expect": {}, "metrics": []}
+        test = test_db.get(models.Test, result.test_id)
+        test.simulate = True
+        test.goal = "Get a refund"
+        test_db.commit()
+
+        response = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "test_result",
+                "group_by": ["facet"],
+                "measures": ["count"],
+                "test_run_ids": [str(scripted_and_simulated.id)],
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        rows = {r["facet"]: r["count"] for r in response.json()["rows"]}
+        assert rows == {"scripted": 1, "simulated": 1}
+
     def test_a_turn_count_must_be_a_number(self, authenticated_client):
         response = authenticated_client.post(
             "/insights/query",
-            json={"q": {"entity": "test", "measures": ["count"], "filters": {"turns": ["one"]}}},
+            json={
+                "q": {"entity": "test", "measures": ["count"], "filters": {"sent_turns": ["one"]}}
+            },
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST

@@ -2,7 +2,9 @@
 
 ``v_test_result_stats``, ``v_metric_stats`` and ``v_test_stats`` gain ``simulate`` and
 ``sent_turns``, the written turns the test sends (those without a given reply), so Insights
-can group and filter by them. Both are NULL on a metric result with no test.
+can group and filter by them. A result reads them from the test as it ran (``test_spec``),
+so editing a test later doesn't move its old results. Both are NULL on a metric result with
+no test.
 
 Revision ID: b37df114a85a
 Revises: 19cc6211b55c
@@ -20,20 +22,31 @@ down_revision: Union[str, None] = "19cc6211b55c"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-_SHAPE = """,
-    t.simulate,
-    CASE WHEN t.id IS NOT NULL THEN (
-        SELECT count(*)::integer FROM jsonb_array_elements(t.turns) AS turn
+_SENT = """(
+        SELECT count(*)::integer FROM jsonb_array_elements({turns}) AS turn
         WHERE turn ->> 'reply' IS NULL
-    ) END AS sent_turns
+    )"""
+# A test's shape now.
+_LIVE = f""",
+    t.simulate,
+    CASE WHEN t.id IS NOT NULL THEN {_SENT.format(turns="t.turns")} END AS sent_turns
+"""
+# A result's shape as it ran; the test's now only when the result kept no snapshot.
+_RAN = f""",
+    CASE WHEN trs.test_spec IS NOT NULL
+        THEN COALESCE(jsonb_typeof(trs.test_spec -> 'simulation') = 'object', false)
+        ELSE t.simulate END AS simulate,
+    CASE WHEN trs.test_spec IS NOT NULL
+            THEN {_SENT.format(turns="COALESCE(trs.test_spec -> 'turns', '[]'::jsonb)")}
+        WHEN t.id IS NOT NULL THEN {_SENT.format(turns="t.turns")} END AS sent_turns
 """
 # The main query's FROM in each view, which the new columns go just before.
 _FROM = {
-    "v_test_result_stats": r"\n\s*FROM test_result trs\n",
-    "v_metric_stats": r"\n\s*FROM metric_result mr\n",
-    "v_test_stats": r"\n\s*FROM test t\n",
+    "v_test_result_stats": (r"\n\s*FROM test_result trs\n", _RAN),
+    "v_metric_stats": (r"\n\s*FROM metric_result mr\n", _RAN),
+    "v_test_stats": (r"\n\s*FROM test t\n", _LIVE),
 }
-_ADDED = r",\s*t\.simulate,.*?AS sent_turns"
+_ADDED = r",\s*(?:t\.simulate|CASE\s+WHEN\s+trs\.test_spec\b.*?END AS simulate),.*?AS sent_turns"
 
 
 def _rewrite_view(view: str, pattern: str, replacement) -> None:
@@ -60,8 +73,8 @@ def _rewrite_view(view: str, pattern: str, replacement) -> None:
 
 
 def upgrade() -> None:
-    for view, main_from in _FROM.items():
-        _rewrite_view(view, main_from, lambda m: _SHAPE.rstrip("\n") + m.group(0))
+    for view, (main_from, shape) in _FROM.items():
+        _rewrite_view(view, main_from, lambda m, shape=shape: shape.rstrip("\n") + m.group(0))
 
 
 def downgrade() -> None:
