@@ -12,8 +12,9 @@ normal evaluation path and it is being read at the wrong level, which is what
 produced that leak and will produce the next one.
 
 So a tuning run puts the metric in the system-under-test role: the case payload
-is unpacked into the same three arguments the metric receives in a real run --
-input, output, and the case's reference answer -- and nothing else. Nothing a
+becomes what the metric reads in a real run -- the conversation, or its last turn
+for a metric that judges one turn, with the case's reference answer and goal --
+and nothing else. Nothing a
 human wrote reaches it, annotations and their comments included: a scorecard has to
 reflect the metric's judgement rather than its ability to read a hint.
 See domain.local/adr/0002, adr/0004 and adr/0005.
@@ -38,7 +39,9 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.user import get_user
 from rhesis.backend.app.schemas.metric_tuning_metadata import MetricTuningCaseResult
 from rhesis.backend.app.schemas.metric_types import ScoreType
-from rhesis.backend.app.services.metric_tuning.payload import CasePayload
+from rhesis.backend.app.services.metric_tuning.payload import CasePayload, judges_conversation
+from rhesis.backend.metrics.inputs import ResponseTrace
+from rhesis.sdk.entities.trace import Trace
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +242,17 @@ def _failure_from_result(metric: models.Metric, result: dict) -> Optional[str]:
     return None
 
 
+def case_trace(metric: models.Metric, payload: CasePayload) -> Union[Trace, ResponseTrace]:
+    """What the metric reads of a case, as in a run: a metric that judges the conversation or
+    the run reads every turn; any other reads the last turn, the one being judged."""
+    from rhesis.backend.jobs.execution.evaluation import conversation_trace, turn_trace
+
+    output = payload.output()
+    if judges_conversation(metric):
+        return conversation_trace(output) or turn_trace(output.turns[-1])
+    return turn_trace(output.turns[-1])
+
+
 def invoke_metric_on_case(
     db: Session,
     metric: models.Metric,
@@ -259,18 +273,16 @@ def invoke_metric_on_case(
     The evaluator retries transient errors itself, so there is no retry here.
     """
     from rhesis.backend.metrics.evaluator import MetricEvaluator
-    from rhesis.backend.metrics.inputs import ResponseTrace
-    from rhesis.sdk.metrics import Expectations
 
     try:
         evaluator = MetricEvaluator(model=model, db=db, organization_id=organization_id)
         results = evaluator.evaluate(
             [metric],
-            ResponseTrace(input=payload.input, output=payload.output),
-            # The case's own reference answer -- what the *system under test*
-            # should have answered. Never prompt.expected_response, which this
-            # feature does not write at all. See the module docstring.
-            Expectations(response=payload.reference_answer or ""),
+            case_trace(metric, payload),
+            # The case's own reference answer and goal -- what the *system under test*
+            # should have done. Never prompt.expected_response, which this feature does not
+            # write at all. See the module docstring.
+            payload.expectations(),
         )
     except Exception as e:  # noqa: BLE001 -- one case failing must not end the run
         logger.error("Tuning run: metric %s raised on a case: %s", metric.id, e, exc_info=True)

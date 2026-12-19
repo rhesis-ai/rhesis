@@ -204,19 +204,21 @@ def create_tuning_case(
     organization_id: str,
     user_id: str,
     metric_id: uuid.UUID,
-    payload: Dict[str, Any],
     turns: List[Dict[str, Any]],
+    goal: Optional[str],
+    parameters: Optional[Dict[str, Any]],
     metadata: MetricTuningCaseMetadata,
 ) -> models.Test:
-    """Insert a tuning case, its ``payload`` -- what the metric is shown (ADR-0003) -- as
-    its ``test_parameters``.
+    """Insert a tuning case: its turns, goal and parameters are what the metric is shown
+    (ADR-0003).
 
     Associating the test with its test set is the caller's job -- that goes
     through the shared ``create_test_set_associations`` service.
     """
     db_test = models.Test(
-        test_parameters=payload,
         turns=turns,
+        goal=goal,
+        test_parameters=parameters,
         test_metadata=metadata.model_dump(mode="json", exclude_none=True),
         organization_id=organization_id,
         user_id=user_id,
@@ -267,19 +269,22 @@ def update_tuning_case(
     db: Session,
     db_test: models.Test,
     *,
-    payload: Optional[Dict[str, Any]] = None,
     turns: Optional[List[Dict[str, Any]]] = None,
+    goal: Optional[str] = None,
+    parameters: Optional[Dict[str, Any]] = None,
     metadata: Optional[MetricTuningCaseMetadata] = None,
 ) -> models.Test:
     """Apply a partial update to a tuning case.
 
     Only non-None arguments are written, so a PUT that omits a field leaves it
-    alone.
+    alone. An empty ``goal`` or ``parameters`` takes it back.
     """
-    if payload is not None:
-        db_test.test_parameters = payload
     if turns is not None:
         db_test.turns = turns
+    if goal is not None:
+        db_test.goal = goal or None
+    if parameters is not None:
+        db_test.test_parameters = parameters or None
 
     if metadata is not None:
         db_test.test_metadata = metadata.model_dump(mode="json", exclude_none=True)

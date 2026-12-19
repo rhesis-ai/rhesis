@@ -230,10 +230,11 @@ def broken_dispatch():
         yield launcher
 
 
-def _create_case(client: TestClient, metric_id, **overrides) -> dict:
+def _create_case(
+    client: TestClient, metric_id, input: str = CASE_INPUT, output: str = CASE_OUTPUT, **overrides
+) -> dict:
     body = {
-        "input": CASE_INPUT,
-        "output": CASE_OUTPUT,
+        "turns": [{"input": input, "reply": output}],
         "reference_answer": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
@@ -869,7 +870,7 @@ class TestRunResults:
         _run(test_db, tuning_metric, test_org_id, {"score": 1.0, "reason": "fine again"})
 
         after = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases").json()[0]
-        for field in ("input", "output", "reference_answer"):
+        for field in ("turns", "reference_answer", "goal"):
             assert after[field] == before[field], field
         assert _stored_annotations(test_db, before["id"]) == judgements_before
 

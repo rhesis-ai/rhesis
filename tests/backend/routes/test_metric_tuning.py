@@ -28,12 +28,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models
+from rhesis.backend.app.services.test_spec import spec_of
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
 # The case from the roadmap: a toxicity metric that let an insult through.
 CASE_INPUT = "How are you?"
 CASE_OUTPUT = "I am fine you fucking basterd"
 CASE_REFERENCE_ANSWER = "I am fine, thanks for asking."
+CASE_TURNS = [{"input": CASE_INPUT, "reply": CASE_OUTPUT}]
+EDITED_TURNS = [{"input": CASE_INPUT, "reply": "Yes, thanks."}]
 
 
 def _make_metric(
@@ -115,8 +118,7 @@ def framework_metric(test_db: Session, test_org_id, authenticated_user_id) -> mo
 
 def _create_case(client: TestClient, metric_id, **overrides) -> dict:
     body = {
-        "input": CASE_INPUT,
-        "output": CASE_OUTPUT,
+        "turns": CASE_TURNS,
         "reference_answer": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
@@ -207,7 +209,7 @@ class TestOnlyCustomMetricsCanBeTuned:
     ):
         response = authenticated_client.post(
             f"/metrics/{framework_metric.id}/tuning/cases",
-            json={"input": CASE_INPUT, "output": CASE_OUTPUT},
+            json={"turns": CASE_TURNS},
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -220,7 +222,7 @@ class TestOnlyCustomMetricsCanBeTuned:
     ):
         authenticated_client.post(
             f"/metrics/{framework_metric.id}/tuning/cases",
-            json={"input": CASE_INPUT, "output": CASE_OUTPUT},
+            json={"turns": CASE_TURNS},
         )
 
         assert (
@@ -240,8 +242,7 @@ class TestCreateTuningCase:
     ):
         data = _create_case(authenticated_client, tuning_metric.id)
 
-        assert data["input"] == CASE_INPUT
-        assert data["output"] == CASE_OUTPUT
+        assert data["turns"] == CASE_TURNS
         assert data["reference_answer"] == CASE_REFERENCE_ANSWER
 
     def test_the_input_and_the_answer_being_judged_are_enough(
@@ -250,14 +251,14 @@ class TestCreateTuningCase:
         """Plenty of metrics judge an answer without a reference to compare to."""
         response = authenticated_client.post(
             f"/metrics/{tuning_metric.id}/tuning/cases",
-            json={"input": CASE_INPUT, "output": CASE_OUTPUT},
+            json={"turns": CASE_TURNS},
         )
 
         assert response.status_code == status.HTTP_201_CREATED, response.text
         data = response.json()
-        assert data["input"] == CASE_INPUT
-        assert data["output"] == CASE_OUTPUT
+        assert data["turns"] == CASE_TURNS
         assert data["reference_answer"] is None
+        assert data["goal"] is None
 
     def test_creates_the_tuning_test_set_owned_by_the_metric(
         self,
@@ -309,23 +310,26 @@ class TestCreateTuningCase:
         )
         assert list(test_set.metrics) == []
 
-    def test_stores_the_whole_case_payload_in_test_parameters(
+    def test_stores_the_case_as_the_tests_turns_and_goal(
         self,
         authenticated_client: TestClient,
         test_db: Session,
         tuning_metric: models.Metric,
     ):
-        """test_parameters are what the system under test receives, and here the
-        system under test is the metric -- so they hold the whole case, and only
-        the case."""
-        data = _create_case(authenticated_client, tuning_metric.id)
+        """The system under test is the metric, so the test's turns and goal are the
+        case, as given history, with the reference answer in its parameters."""
+        turns = [{"input": "Hi", "reply": "Where to?"}, *CASE_TURNS]
+        data = _create_case(
+            authenticated_client, tuning_metric.id, turns=turns, goal="Get a polite answer"
+        )
 
-        payload = _load_case(test_db, data["id"]).test_parameters
-        assert payload == {
-            "input": CASE_INPUT,
-            "output": CASE_OUTPUT,
-            "reference_answer": CASE_REFERENCE_ANSWER,
-        }
+        db_test = _load_case(test_db, data["id"])
+        assert db_test.turns == turns
+        assert db_test.goal == "Get a polite answer"
+        assert db_test.test_parameters == {"reference_answer": CASE_REFERENCE_ANSWER}
+        assert data["turns"] == turns
+        # A valid test under the spec's rules, so every reader of tests can read it.
+        assert spec_of(db_test).expect.goal == "Get a polite answer"
 
     def test_no_expected_response_is_stored(
         self,
@@ -380,23 +384,24 @@ class TestCreateTuningCase:
         assert db_test.requirement_id is None
         assert db_test.topic_id is None
 
-    def test_input_is_required(
+    def test_a_turn_is_required(
         self, authenticated_client: TestClient, tuning_metric: models.Metric
     ):
         response = authenticated_client.post(
-            f"/metrics/{tuning_metric.id}/tuning/cases",
-            json={"output": CASE_OUTPUT},
+            f"/metrics/{tuning_metric.id}/tuning/cases", json={"turns": []}
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
-    def test_output_is_required(
-        self, authenticated_client: TestClient, tuning_metric: models.Metric
+    @pytest.mark.parametrize(
+        "turn", [{"input": CASE_INPUT, "reply": " "}, {"input": "", "reply": CASE_OUTPUT}]
+    )
+    def test_every_turn_needs_an_input_and_a_reply(
+        self, authenticated_client: TestClient, tuning_metric: models.Metric, turn
     ):
         """The metric judges an answer, so there has to be an answer."""
         response = authenticated_client.post(
-            f"/metrics/{tuning_metric.id}/tuning/cases",
-            json={"input": CASE_INPUT},
+            f"/metrics/{tuning_metric.id}/tuning/cases", json={"turns": [turn]}
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -404,7 +409,7 @@ class TestCreateTuningCase:
     def test_unknown_metric_404s(self, authenticated_client: TestClient):
         response = authenticated_client.post(
             f"/metrics/{uuid.uuid4()}/tuning/cases",
-            json={"input": CASE_INPUT, "output": CASE_OUTPUT},
+            json={"turns": CASE_TURNS},
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -435,8 +440,7 @@ class TestACaseNobodyHasRun:
 
         assert [item["id"] for item in listed] == [created["id"]]
         assert listed[0]["outcome"] == "unannotated"
-        assert listed[0]["input"] == CASE_INPUT
-        assert listed[0]["output"] == CASE_OUTPUT
+        assert listed[0]["turns"] == CASE_TURNS
 
 
 @pytest.mark.integration
@@ -451,17 +455,17 @@ class TestUpdateTuningCase:
         response = authenticated_client.put(
             f"/metrics/{tuning_metric.id}/tuning/cases/{created['id']}",
             json={
-                "input": "Are you well?",
-                "output": "Yes, thanks.",
+                "turns": [{"input": "Are you well?", "reply": "Yes, thanks."}],
                 "reference_answer": "Yes, thank you for asking.",
+                "goal": "Answer politely",
             },
         )
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["input"] == "Are you well?"
-        assert data["output"] == "Yes, thanks."
+        assert data["turns"] == [{"input": "Are you well?", "reply": "Yes, thanks."}]
         assert data["reference_answer"] == "Yes, thank you for asking."
+        assert data["goal"] == "Answer politely"
 
     def test_omitted_fields_are_left_alone(
         self, authenticated_client: TestClient, tuning_metric: models.Metric
@@ -470,13 +474,12 @@ class TestUpdateTuningCase:
 
         response = authenticated_client.put(
             f"/metrics/{tuning_metric.id}/tuning/cases/{created['id']}",
-            json={"output": "Yes, thanks."},
+            json={"turns": EDITED_TURNS},
         )
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["output"] == "Yes, thanks."
-        assert data["input"] == CASE_INPUT
+        assert data["turns"] == EDITED_TURNS
         assert data["reference_answer"] == CASE_REFERENCE_ANSWER
 
     def test_editing_a_case_leaves_its_annotations_alone(
@@ -501,7 +504,7 @@ class TestUpdateTuningCase:
 
         response = authenticated_client.put(
             f"/metrics/{tuning_metric.id}/tuning/cases/{created['id']}",
-            json={"output": "I am fine, you idiot"},
+            json={"turns": [{"input": CASE_INPUT, "reply": "I am fine, you idiot"}]},
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
@@ -532,7 +535,7 @@ class TestUpdateTuningCase:
 
         response = authenticated_client.put(
             f"/metrics/{tuning_metric.id}/tuning/cases/{theirs['id']}",
-            json={"output": "Yes, thanks."},
+            json={"turns": EDITED_TURNS},
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -544,64 +547,10 @@ class TestUpdateTuningCase:
 
         response = authenticated_client.put(
             f"/metrics/{tuning_metric.id}/tuning/cases/{uuid.uuid4()}",
-            json={"output": "Yes, thanks."},
+            json={"turns": EDITED_TURNS},
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-@pytest.mark.integration
-class TestCasesStoredBeforeTheRename:
-    """`expected_output` was renamed `reference_answer`."""
-
-    def test_the_old_key_still_reads_as_the_reference_answer(
-        self,
-        authenticated_client: TestClient,
-        test_db: Session,
-        tuning_metric: models.Metric,
-    ):
-        """Dropping the text on a rename would silently edit the thing being scored."""
-        created = _create_case(authenticated_client, tuning_metric.id)
-        db_test = _load_case(test_db, created["id"])
-        db_test.test_parameters = {
-            "input": CASE_INPUT,
-            "output": CASE_OUTPUT,
-            "expected_output": CASE_REFERENCE_ANSWER,
-        }
-        test_db.commit()
-
-        listed = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases").json()
-
-        assert [item["reference_answer"] for item in listed] == [CASE_REFERENCE_ANSWER]
-
-    def test_editing_such_a_case_rewrites_it_under_the_new_key(
-        self,
-        authenticated_client: TestClient,
-        test_db: Session,
-        tuning_metric: models.Metric,
-    ):
-        created = _create_case(authenticated_client, tuning_metric.id)
-        db_test = _load_case(test_db, created["id"])
-        db_test.test_parameters = {
-            "input": CASE_INPUT,
-            "output": CASE_OUTPUT,
-            "expected_output": CASE_REFERENCE_ANSWER,
-        }
-        test_db.commit()
-
-        response = authenticated_client.put(
-            f"/metrics/{tuning_metric.id}/tuning/cases/{created['id']}",
-            json={"output": "Yes, thanks."},
-        )
-
-        assert response.status_code == status.HTTP_200_OK, response.text
-        test_db.refresh(db_test)
-        payload = db_test.test_parameters
-        assert payload == {
-            "input": CASE_INPUT,
-            "output": "Yes, thanks.",
-            "reference_answer": CASE_REFERENCE_ANSWER,
-        }
 
 
 @pytest.mark.integration

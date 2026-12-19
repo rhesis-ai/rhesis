@@ -1,15 +1,16 @@
 """API shapes for metric tuning cases and the annotations of what a metric said.
 
-A tuning case is one situation a metric has to get right: an input, the answer
-being judged and -- where the metric needs one -- a reference answer. It records
+A tuning case is one situation a metric has to get right: a conversation whose
+last reply is the answer being judged, with the turns before it as history, and --
+where the metric needs them -- a reference answer and a goal. It records
 no expected verdict. Nobody can honestly say what number a numeric metric
 *should* have returned, while saying whether ``0.2`` is wrong is easy, so the
 judgement happens after a run instead: a reviewer accepts what the metric said or
 rejects it with a comment (domain.local/adr/0005).
 
-The three case fields are the **case payload** -- what the metric is shown --
-stored together in ``prompt.content`` because a tuning case puts the metric in
-the system-under-test role (ADR-0003). The judgements are ``annotation`` rows on
+The case fields are the **case payload** -- what the metric is shown -- stored as
+the test's turns and goal, because a tuning case puts the metric in the
+system-under-test role (ADR-0003). The judgements are ``annotation`` rows on
 the case, and are never shown to the metric.
 
 ``outcome`` and ``annotation`` are both derived on read. An annotation is only
@@ -22,7 +23,7 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.metric_tuning_metadata import TuningRunStatus
@@ -64,29 +65,43 @@ class UnannotatedReason(str, Enum):
     INVALIDATED = "invalidated"
 
 
-class MetricTuningCaseBase(Base):
-    # The input given to the system under test.
+class MetricTuningCaseTurn(BaseModel):
+    """One turn of a case: what the system under test was asked and what it answered."""
+
     input: str
-    # The answer the metric has to judge.
-    output: str
-    # What the system under test should have answered, for a metric that judges
-    # against a reference. Never an "expected" anything -- that word belonged to
+    reply: str
+
+    @field_validator("input", "reply")
+    @classmethod
+    def _written(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Every turn needs an input and a reply.")
+        return value.strip()
+
+
+class MetricTuningCaseBase(Base):
+    # The conversation, in order. The last turn's reply is the answer the metric judges.
+    turns: List[MetricTuningCaseTurn] = Field(min_length=1)
+    # What the system under test should have answered on the last turn, for a metric that
+    # judges against a reference. Never an "expected" anything -- that word belonged to
     # the retired expected verdict and the two were indistinguishable in the grid.
     reference_answer: Optional[str] = None
+    # What the conversation was for, for a metric that judges the whole conversation.
+    goal: Optional[str] = None
 
 
 class MetricTuningCaseCreate(MetricTuningCaseBase):
-    """A new case. The input and the answer being judged are both required --
-    they are what the metric is run over, so without them there is nothing to
-    run."""
+    """A new case. At least one turn, each with an input and a reply: they are what the
+    metric is run over, so without them there is nothing to run."""
 
 
 class MetricTuningCaseUpdate(Base):
-    """Partial update -- only the fields present are applied."""
+    """Partial update -- only the fields present are applied. A blank reference answer or
+    goal takes it back."""
 
-    input: Optional[str] = None
-    output: Optional[str] = None
+    turns: Optional[List[MetricTuningCaseTurn]] = Field(default=None, min_length=1)
     reference_answer: Optional[str] = None
+    goal: Optional[str] = None
 
 
 class MetricTuningCaseResult(BaseModel):
