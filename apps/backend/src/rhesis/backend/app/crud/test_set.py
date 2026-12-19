@@ -367,6 +367,16 @@ def count_set_tests(
     return query.scalar() or 0
 
 
+def set_test_ids_among(
+    db: Session, test_set_id: uuid.UUID, test_ids: Set[uuid.UUID]
+) -> Set[uuid.UUID]:
+    """Which of ``test_ids`` are active tests of the set."""
+    query = _active_set_tests(db, test_set_id, [models.Test.id]).filter(
+        models.Test.id.in_(test_ids)
+    )
+    return {row.id for row in query.all()}
+
+
 def tagged_set_test_ids(
     db: Session,
     test_set_id: uuid.UUID,

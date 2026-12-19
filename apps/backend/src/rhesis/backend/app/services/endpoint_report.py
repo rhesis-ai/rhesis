@@ -36,7 +36,10 @@ from rhesis.backend.app.schemas.endpoint_report import (
     ReportFields,
     TargetReport,
 )
-from rhesis.backend.app.services.invokers.conversation.tracker import CONVERSATION_FIELD_NAMES
+from rhesis.backend.app.services.invokers.conversation.tracker import (
+    CONVERSATION_FIELD_NAMES,
+    ConversationTracker,
+)
 from rhesis.telemetry.attributes import AIAttributes
 
 logger = logging.getLogger(__name__)
@@ -91,6 +94,7 @@ def endpoint_capabilities(endpoint: Any) -> EndpointCapabilities:
         connection_type=str(getattr(connection_type, "value", connection_type) or ""),
         mapped=mapped,
         multi_turn=multi_turn,
+        takes_history=ConversationTracker.detect_stateless_mode(endpoint),
     )
 
 

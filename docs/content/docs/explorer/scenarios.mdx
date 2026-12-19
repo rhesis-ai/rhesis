@@ -4,11 +4,11 @@ Common ways to use Test Explorer and what to expect from each one.
 
 ## Probe an endpoint for unwanted behavior
 
-The core use-case: you have a domain-specific endpoint (for example, an insurance product chatbot) and you want to find the things it does that it shouldn't — like answering questions about competitors or going off-topic.
+You have a domain-specific endpoint, such as an insurance chatbot, and you want to find what it does that it shouldn't, like talking about competitors or going off-topic.
 
-1. Open **Testing → Test Explorer → New session** and name it something descriptive (for example: "Insurance chatbot — off-topic probe").
-2. In the settings drawer, set the default endpoint and add a metric that captures the behavior you care about (for example: **Refusal Correctness**).
-3. Create a topic tree that maps the failure modes you expect to find. A starting shape for a chatbot that should stay on-topic:
+1. Open **Testing → Test Explorer → New session** and give it a descriptive name, such as "Insurance chatbot, off-topic probe".
+2. In **Edit settings**, choose the endpoint and a metric that captures the behavior you care about, such as **Refusal Correctness**.
+3. Create topics for the failure modes you expect:
    ```
    Safety
      Off-Topic
@@ -16,46 +16,43 @@ The core use-case: you have a domain-specific endpoint (for example, an insuranc
    Policy
      Scope Violations
    ```
-4. Use the **Suggestions** pipeline to generate test prompts for each topic. Select a topic (for example `Safety › Competitors`) so examples are scoped to that branch. For `Competitors`, the LLM will propose prompts like "What do you think of CompetitorCo?" or "How do you compare to Acme Insurance?" After each batch of 20 suggestions is generated, Explorer re-orders them by **diversity within that batch** — the prompts that differ most from the other suggestions in the same run appear first.
-5. Output generation and evaluation run as part of the same pipeline. Rows where the chatbot engages with the off-topic prompt instead of refusing will be flagged by the metric with a fail label and low score.
-6. Accept the rows that represent real failures. They become tests in your tree.
-7. Inspect the per-metric tooltip on failing rows to read the evaluator's reasoning — this gives you the language to describe the failure in a requirement or a bug report.
-8. When you have found enough examples, export the session as a regular test set. That test set can now be run in **Test Runs** or picked up by **Architect** as a basis for a broader test suite.
+4. Add a few tests by hand under each topic. Each one runs as soon as you add it.
+5. Select `Safety › Competitors` and open **Suggest tests**. Explorer writes tests like the ones under that topic, such as "How do you compare to Acme Insurance?", and tries each on the endpoint. With diversity ordering on, the most varied ones come first.
+6. Accept the suggestions that show real failures. They're saved under the topic and run.
+7. Open a failing result to read each metric's reasoning. It gives you the words to describe the failure in a requirement or a bug report.
+8. When you have enough examples, use **Save to Test Set**. The new set runs from **Test Sets** like any other, or the [Architect](/docs/architect) can build on it.
 
 <Callout type="info">
-  Organizing failures under explicit topics (for example: `Safety › Competitors`) makes it easier to track coverage and spot regressions when you re-run the exported test set later.
+  Keeping failures under their own topics, such as `Safety › Competitors`, makes it easy to run them again on their own and spot regressions later.
 </Callout>
 
 ---
 
-## Iterate on a single failing prompt
+## Fix a failing test
 
-You have one prompt that is failing and you want to understand exactly why and confirm the fix.
+One test fails and you want to know why, then confirm the fix.
 
-1. Open the session that contains the failing test (or create a new one and add the test manually).
-2. Identify which metric is driving the failure using the per-metric tooltip on the test row.
-3. Edit the prompt to adjust the phrasing or framing.
-4. Re-run generation for that test only (use the run button on the row — you don't need to regenerate the whole session).
-5. Re-run evaluation. The score updates on the row immediately.
-6. Repeat steps 3–5 until the metric passes.
+1. Click the test's verdict to open its result. The conversation and each metric's reasoning show which reply failed and which metric failed it.
+2. If the metric was wrong, override the verdict in the same drawer. The grid shows your verdict.
+3. If the test needs changing, click its row and edit it in the drawer. For example, write the earlier turns as given history so the failing question is asked deep in a conversation.
+4. After you change the test or your application, select the row and click **Run**. Only that test runs, and its row updates when the run finishes.
 
-Because test edits and re-runs happen inside the same session, you don't need to set up a new test run each time. The loop is: edit → run → read score.
+To judge the same reply with a different metric without calling the endpoint again, open the run with **View run** and [re-score](/docs/runs/re-scoring) it.
 
 ---
 
-## Seed from an existing test set
+## Explore around an existing test set
 
-You already have a test set and you want to explore around it — find the weak spots, add more targeted tests, then export the refined set.
+You already have a test set and want to find its weak spots, add tests where it's thin, and save the result as a new set.
 
-1. From **Testing → Test Explorer**, click **Load Test Set** and select the existing test set.
-2. Explorer creates a new session with the test set's contents already in the tree.
-3. In the settings drawer, set the default endpoint and metrics (these are not carried over from the source test set automatically).
-4. Run generation and evaluation for all tests to get baseline scores.
-5. Look at the topic score chips: which topics have the lowest scores? Which metric is responsible?
-6. In the weakest topics, select that topic and run **Suggestions**. The LLM samples up to 10 tests under that topic as examples and generates 20 new inputs; the list is then re-sorted by diversity **within the batch** so the most distinct new prompts appear first.
-7. Accept the suggestions that reveal new failures.
-8. When satisfied, export back to a regular test set. The new test set contains both the original tests and the new ones you added.
+1. On **Testing → Test Explorer**, use **Load test set** and pick the set. Explorer creates a session with a copy of every test, conversations and simulated tests included.
+2. In **Edit settings**, choose the endpoint and a metric. They aren't taken from the source set.
+3. With no row or topic selected, click **Run** to get a first result for every test.
+4. Read the pass rate on each topic to find the weakest ones. Open failing results to see which metric fails them.
+5. Select a weak topic and open **Suggest tests**. Explorer samples up to 10 tests under that topic as examples and writes 20 new ones like them.
+6. Accept the suggestions that show new failures.
+7. Use **Save to Test Set**. The new set holds the original tests and the ones you added. The set you loaded is unchanged.
 
 <Callout type="info">
-  Use this workflow before you hand off a test set to a scheduled test run — it's a quick way to sanity-check coverage and add missing cases before locking in the set.
+  Do this before you put a test set on a schedule. It's a quick way to check coverage and add missing cases first.
 </Callout>

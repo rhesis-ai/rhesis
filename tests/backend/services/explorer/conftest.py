@@ -212,3 +212,32 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     test_db.commit()
     test_db.refresh(test_set)
     return test_set
+
+
+def add_result(db, test, status_name, created_at, output=None, metrics=None, test_run=None):
+    """A stored result of ``test``, in ``test_run`` or a new run of its own."""
+    from rhesis.backend.app.utils.crud_utils import get_or_create_status
+    from tests.backend.fixtures.metric_results import store_test_metrics
+    from tests.backend.fixtures.outputs import reply
+
+    org_id, user_id = str(test.organization_id), str(test.user_id)
+    if test_run is None:
+        test_run = models.TestRun(organization_id=org_id, user_id=user_id)
+        db.add(test_run)
+        db.flush()
+    status = get_or_create_status(db, status_name, "TestResult", organization_id=org_id)
+    row = models.TestResult(
+        test_run_id=test_run.id,
+        test_id=test.id,
+        organization_id=org_id,
+        user_id=user_id,
+        status_id=status.id,
+        test_output=(output or reply("Paris")).dumped(),
+        created_at=created_at,
+    )
+    db.add(row)
+    db.flush()
+    if metrics:
+        store_test_metrics(db, row, {"metrics": metrics})
+    db.flush()
+    return row

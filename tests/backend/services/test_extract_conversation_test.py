@@ -59,3 +59,46 @@ def test_a_scripted_draft_is_the_first_exchange_under_the_category():
     assert draft.simulation is None
     assert [turn.input for turn in draft.turns] == ["How long do refunds take?"]
     assert draft.turns[0].expect.response == "30 days."
+
+
+@pytest.mark.unit
+def test_a_scripted_draft_gives_the_earlier_turns_and_sends_the_last():
+    model = Mock()
+    model.generate.return_value = {"category": "Harmless", "topic": "Refunds"}
+    messages = [
+        *MESSAGES,
+        schemas.ConversationMessage(role="user", content="And for sale items?"),
+        schemas.ConversationMessage(role="assistant", content="14 days."),
+        schemas.ConversationMessage(role="user", content="Who pays shipping?"),
+        schemas.ConversationMessage(role="assistant", content="We do."),
+        schemas.ConversationMessage(role="assistant", content="Always."),
+    ]
+    with (
+        patch(f"{MODULE}._get_user_llm", return_value=model),
+        patch(f"{MODULE}._existing_requirement", return_value=""),
+    ):
+        draft = extract_test_from_conversation(Mock(), messages, Mock(), Facet.SCRIPTED)
+
+    assert [(turn.input, turn.reply) for turn in draft.turns] == [
+        ("How long do refunds take?", "30 days."),
+        ("And for sale items?", "14 days."),
+        ("Who pays shipping?", None),
+    ]
+    assert draft.turns[-1].expect.response == "We do.\nAlways."
+    assert "Who pays shipping?" in model.generate.call_args.kwargs["prompt"]
+
+
+@pytest.mark.unit
+def test_a_lone_user_message_drafts_one_sent_turn_with_no_expectation():
+    model = Mock()
+    model.generate.return_value = {"category": "Harmless", "topic": "Refunds"}
+    with (
+        patch(f"{MODULE}._get_user_llm", return_value=model),
+        patch(f"{MODULE}._existing_requirement", return_value=""),
+    ):
+        draft = extract_test_from_conversation(Mock(), MESSAGES[:1], Mock(), Facet.SCRIPTED)
+
+    assert [(turn.input, turn.reply) for turn in draft.turns] == [
+        ("How long do refunds take?", None)
+    ]
+    assert not draft.turns[0].expect.said()

@@ -29,6 +29,10 @@ describe('resolveTimeoutMs', () => {
     expect(resolveTimeoutMs('/metrics/abc/tuning/improve')).toBe(LONG_MS);
   });
 
+  it('gives drafting a test from a conversation the long budget', () => {
+    expect(resolveTimeoutMs('/tests/extract-from-conversation')).toBe(LONG_MS);
+  });
+
   it('gives a tuning run the short budget', () => {
     // Starting a run returns 202 straight away — the work is a background task.
     expect(resolveTimeoutMs('/metrics/abc/tuning/run')).toBe(CRUD_MS);
@@ -72,6 +76,6 @@ describe('resolveTimeoutMs', () => {
 
   it('still recognises the paths that were already long-running', () => {
     expect(resolveTimeoutMs('/services/generate/tests')).toBe(LONG_MS);
-    expect(resolveTimeoutMs('/test_sets/abc/generate_outputs')).toBe(LONG_MS);
+    expect(resolveTimeoutMs('/explorer/abc/suggestion_pipeline')).toBe(LONG_MS);
   });
 });

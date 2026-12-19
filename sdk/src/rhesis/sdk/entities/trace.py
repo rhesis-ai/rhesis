@@ -969,7 +969,8 @@ class Trace(BaseEntity):
         """A test drafted from this trace's conversation, not yet saved.
 
         With no ``turn``, a simulated test from the whole conversation; with one,
-        a one-turn test from that exchange. The platform drafts the requirement,
+        a scripted test of the turns up to it: earlier turns as given history with
+        their replies, that turn sent and expecting its reply. The platform drafts the requirement,
         topic path and turn or goal with your organization's generation model. Review the
         result, then ``push()`` it.
 
@@ -995,7 +996,10 @@ class Trace(BaseEntity):
             raise ValueError(f"Trace {self.trace_id} has no turn {turn}. Its turns: {known}")
         if not picked.user_message.strip():
             raise ValueError(f"Turn {turn} has no user message to make a test from.")
-        return _draft_test(self._extract_test(picked._messages(), Facet.SCRIPTED))
+        # A turn with no user message can't be history: its reply would join the one before
+        history = [entry for entry in turns if entry.turn < turn and entry.user_message.strip()]
+        messages = [message for entry in [*history, picked] for message in entry._messages()]
+        return _draft_test(self._extract_test(messages, Facet.SCRIPTED))
 
     @handle_http_errors
     def _extract_test(self, messages: List[Dict[str, str]], facet: Facet) -> Dict[str, Any]:

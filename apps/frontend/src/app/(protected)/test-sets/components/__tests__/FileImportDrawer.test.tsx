@@ -60,8 +60,54 @@ describe('FileImportDrawer', () => {
     const options = within(await screen.findByRole('listbox'))
       .getAllByRole('option')
       .map(option => option.textContent);
-    expect(options).toContain('Goal');
-    expect(options).not.toContain('Category');
+    expect(options).toEqual(
+      expect.arrayContaining([
+        'Goal',
+        'Simulate',
+        'Expected Tool Calls (JSON)',
+        'Metrics (JSON)',
+        'Category',
+      ])
+    );
     expect(options).not.toContain('Prompt Content');
+  });
+
+  it('shows record keys mapped to themselves as mapped', async () => {
+    mockAnalyzeFile.mockResolvedValue({
+      import_id: 'imp-2',
+      headers: ['simulation', 'expect', 'test_parameters', 'test_type'],
+      sample_rows: [],
+      suggested_mapping: {
+        simulation: 'simulation',
+        expect: 'expect',
+        test_parameters: 'test_parameters',
+        test_type: 'test_type',
+      },
+      confidence: 1,
+      llm_available: false,
+    });
+    const { container } = render(<FileImportDrawer open onClose={jest.fn()} />);
+    const input = container.ownerDocument.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(['{}'], 'tests.json')] },
+    });
+
+    expect(
+      await screen.findByRole('combobox', {
+        name: 'Target field for simulation',
+      })
+    ).toHaveTextContent('Simulation (JSON)');
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for expect' })
+    ).toHaveTextContent('Expect (JSON)');
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for test_parameters' })
+    ).toHaveTextContent('Test Parameters (JSON)');
+    // A key the list doesn't name still shows as mapped, not as (skip).
+    expect(
+      screen.getByRole('combobox', { name: 'Target field for test_type' })
+    ).toHaveTextContent('test_type');
   });
 });

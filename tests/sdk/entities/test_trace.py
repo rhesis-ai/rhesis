@@ -1325,24 +1325,34 @@ class TestToTest:
         assert test.simulation == Simulation(scenario="Shopper", max_turns=5)
 
     @patch(EXTRACTION_CLIENT)
-    def test_one_turn_drafts_a_one_turn_test(self, mock_client):
+    def test_a_turn_drafts_a_test_of_the_turns_up_to_it(self, mock_client):
         mock_client.return_value.send_request.return_value = {
             "requirement": "",
             "topic": "Harmless › Refunds",
-            "turns": [{"input": "Exchanges?", "expect": {"response": "Within 14 days."}}],
+            "turns": [
+                {"input": "Refund window?", "reply": "30 days."},
+                {"input": "Exchanges?", "expect": {"response": "Within 14 days."}},
+            ],
             "simulation": None,
             "expect": {},
         }
         trace = conversation_trace(
-            [("Refund window?", "30 days."), ("Exchanges?", "Within 14 days.")]
+            [
+                ("Refund window?", "30 days."),
+                ("", "Unprompted reply."),
+                ("Exchanges?", "Within 14 days."),
+                ("Thanks", "Bye."),
+            ]
         )
 
-        test = trace.to_test(turn=2)
+        test = trace.to_test(turn=3)
 
         data = mock_client.return_value.send_request.call_args.kwargs["data"]
         assert data == {
             "facet": "scripted",
             "messages": [
+                {"role": "user", "content": "Refund window?"},
+                {"role": "assistant", "content": "30 days."},
                 {"role": "user", "content": "Exchanges?"},
                 {"role": "assistant", "content": "Within 14 days."},
             ],
@@ -1350,7 +1360,10 @@ class TestToTest:
         assert test.topic == "Harmless › Refunds"
         # No requirement fits: none is set
         assert test.requirement is None
-        assert test.turns == [Turn(input="Exchanges?", expect=Expect(response="Within 14 days."))]
+        assert test.turns == [
+            Turn(input="Refund window?", reply="30 days."),
+            Turn(input="Exchanges?", expect=Expect(response="Within 14 days.")),
+        ]
         assert test.simulation is None
 
     def test_a_trace_without_a_conversation_says_so(self, detail_payload):

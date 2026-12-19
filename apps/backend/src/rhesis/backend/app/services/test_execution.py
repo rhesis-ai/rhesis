@@ -7,6 +7,7 @@ on the trace, with no result stored. The same steps as a run's play (``jobs/exec
 
 import logging
 import time
+from contextlib import ExitStack
 from typing import Any, Dict, Optional, Tuple
 from uuid import UUID, uuid4
 
@@ -17,6 +18,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud.endpoint import get_endpoint
+from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.metric_scope import MetricScopes
@@ -59,6 +61,7 @@ async def execute_test_in_place(
     user_id: str,
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
+    test_set: Any = None,
 ) -> Dict[str, Any]:
     """
     Execute a test in-place without worker infrastructure or database persistence.
@@ -72,6 +75,7 @@ async def execute_test_in_place(
         evaluate_metrics: Whether to evaluate and return test_metrics
         current_user: The caller. When given, a model the test uses that cannot
             be built is refused instead of falling back to the default.
+        test_set: The set the test is played for; its metrics judge too, as in a run.
 
     Returns:
         Dictionary matching TestExecuteResponse structure:
@@ -104,6 +108,7 @@ async def execute_test_in_place(
         user_id,
         evaluate_metrics,
         current_user,
+        test_set,
     )
     logger.info(f"[InPlaceExecution] Executing test {test.id}")
 
@@ -119,7 +124,7 @@ async def execute_test_in_place(
     metrics_results: Dict[str, Any] = {}
     if evaluate_metrics:
         metrics_results = await _judge(
-            db, test, endpoint, conversation, organization_id, user_id, evaluation_model
+            db, test, endpoint, conversation, organization_id, user_id, evaluation_model, test_set
         )
 
     test_metrics = None
@@ -137,6 +142,45 @@ async def execute_test_in_place(
         "test_metrics": test_metrics,
         "status": status,
     }
+
+
+async def play_in_own_session(
+    request_data: Dict[str, Any],
+    endpoint_id: str,
+    organization_id: str,
+    user_id: str,
+    test_set_id: Optional[str] = None,
+    project_id: str = "",
+) -> Dict[str, Any]:
+    """``execute_test_in_place`` on a tenant session of its own, judged with the set's metrics.
+
+    Concurrent plays can't share one session, so each opens its own.
+    """
+    from rhesis.backend.app.database import get_db_with_tenant_variables
+
+    def _open():
+        with ExitStack() as stack:
+            db = stack.enter_context(
+                get_db_with_tenant_variables(organization_id, user_id, project_id)
+            )
+            test_set = db.get(models.TestSet, UUID(str(test_set_id))) if test_set_id else None
+            return stack.pop_all(), db, test_set
+
+    # Opening and closing the session touch the database, so both run off the loop.
+    session, db, test_set = await anyio.to_thread.run_sync(_open)
+    error = None
+    try:
+        return await execute_test_in_place(
+            db, request_data, endpoint_id, organization_id, user_id, test_set=test_set
+        )
+    except BaseException as e:
+        error = e
+        raise
+    finally:
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(
+                session.__exit__, type(error) if error else None, error, None
+            )
 
 
 async def _converse(
@@ -183,10 +227,11 @@ async def _judge(
     organization_id: str,
     user_id: str,
     evaluation_model: Any,
+    test_set: Any = None,
 ) -> Dict[str, Any]:
     """The test's metrics judged on its trace, by the step a run's play uses."""
     output = conversation.output
-    metrics = MetricScopes(db, organization_id, user_id).configs(test)
+    metrics = MetricScopes(db, organization_id, user_id, test_set=test_set).configs(test)
     evaluator = (
         evaluator_for(db, endpoint, organization_id, user_id, evaluation_model) if metrics else None
     )
@@ -229,12 +274,17 @@ def _load_test_for_execution(
 
 
 def _model_needs(
-    db: Session, test: Any, organization_id: str, user_id: str, evaluate_metrics: bool
+    db: Session,
+    test: Any,
+    organization_id: str,
+    user_id: str,
+    evaluate_metrics: bool,
+    test_set: Any = None,
 ) -> RunModelNeeds:
     """Which models this one test uses. Same rule as a full run."""
     backends = []
     if evaluate_metrics and not test.simulate:
-        scopes = MetricScopes(db, organization_id, user_id)
+        scopes = MetricScopes(db, organization_id, user_id, test_set=test_set)
         applying = scopes.applying(test)
         backends = metric_backends(db, (s.subject for s in applying))
     return model_needs(backends, bool(test.simulate))
@@ -247,6 +297,7 @@ def _prepare_execution(
     user_id: str,
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
+    test_set: Any = None,
 ) -> Tuple[Any, Any, Any]:
     """Load the test and build the models it uses. Runs in a worker thread.
 
@@ -255,7 +306,7 @@ def _prepare_execution(
     must not run on the event loop.
     """
     test = _load_test_for_execution(db, request_data, organization_id, user_id)
-    needs = _model_needs(db, test, organization_id, user_id, evaluate_metrics)
+    needs = _model_needs(db, test, organization_id, user_id, evaluate_metrics, test_set)
     # With the User, the org's own broken model is an error. With only an id it
     # falls back to the deployment default (see resolve_model).
     run_models = build_models(db, current_user or user_id, needs)
@@ -310,6 +361,9 @@ def _create_inplace_test(
             self.id = uuid4()
             self.organization_id = organization_id
             self.user_id = user_id
+            # Judging binds the session to the test's project; without one it would drop the
+            # caller's project scope and hide the endpoint.
+            self.project_id = scope_project_id(db) or None
             # Set requirement as the actual model object (with metrics relationship)
             self.requirement = requirement_obj
             self.topic = topic_name(request_data.get("topic"))

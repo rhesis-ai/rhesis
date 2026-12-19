@@ -5,9 +5,8 @@ from typing import Any, Dict
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
+from rhesis.backend.app.schemas.explorer_metadata import is_topic_marker
 from rhesis.backend.app.services.run_config import only_test_ids
 from rhesis.backend.app.services.test_set import (
     filter_tests_by_tags,
@@ -21,11 +20,6 @@ from rhesis.backend.jobs.execution.engine.limits import execution_mode
 from rhesis.backend.jobs.execution.run import TestExecutionError
 
 logger = logging.getLogger(__name__)
-
-
-def _is_topic_marker(test: Test) -> bool:
-    metadata = test.test_metadata
-    return isinstance(metadata, dict) and metadata.get("label") == TOPIC_MARKER_LABEL
 
 
 def execute_test_cases(
@@ -51,7 +45,7 @@ def execute_test_cases(
         key=lambda test: str(test.id),
     )
     # The explorer's topic markers hold its tree, and an empty test has nothing to send.
-    tests = [t for t in tests if not (_is_topic_marker(t) or t.has_nothing_to_send)]
+    tests = [t for t in tests if not (is_topic_marker(t.test_metadata) or t.has_nothing_to_send)]
     only = only_test_ids(test_run)
     if only is not None:
         tests = [t for t in tests if t.id in only]

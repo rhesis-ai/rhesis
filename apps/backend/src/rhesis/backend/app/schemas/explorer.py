@@ -1,4 +1,4 @@
-"""Schemas for Explorer API (generate outputs, evaluate, etc.)."""
+"""Schemas for the Explorer API: sessions, their test tree, import, export and suggestions."""
 
 import uuid
 from functools import cached_property
@@ -9,7 +9,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field
 from rhesis.backend.app.models.topic import TOPIC_SEPARATOR, topic_levels
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.base import BulkIds
-from rhesis.backend.app.schemas.explorer_metadata import ExplorerLabel, ExplorerMetricEvalDetail
+from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
 
 # ---------------------------------------------------------------------------
@@ -17,26 +17,30 @@ from rhesis.backend.app.schemas.test_set import TestSet as TestSetSchema
 # ---------------------------------------------------------------------------
 
 
+class ExplorerResult(BaseModel):
+    """A test's latest result, from whichever run or re-score judged it last."""
+
+    id: UUID4
+    test_run_id: Optional[UUID4] = None
+    # The result's status (Pass, Fail, Error), a person's override included.
+    status: str = ""
+    reply: Optional[str] = None
+    sent_turns: int = 0
+    error: Optional[str] = None
+    # Keyed by metric name, as a test result's ``test_metrics.metrics``.
+    metrics: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    annotated: bool = False
+
+
 class TestTreeNode(BaseModel):
     """A single node in an Explorer test tree — either a test or a topic marker."""
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     topic: str = ""
-    input: str = ""
-    output: str = ""
-    # The effective label: a person's annotation where there is one, otherwise the
-    # metric's own verdict from the metadata. "error" is written by the evaluation
-    # path when a metric raises. ``labeler`` says which of the two this is.
-    label: ExplorerLabel = ""
-    labeler: str = ""
-    to_eval: bool = True
-    model_score: float = 0.0
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-    # How many people have labelled this test, and the newest of those labels.
-    # Both absent for a node nobody has annotated, so the tree can show the
-    # indicator without a second request.
-    annotations_count: int = 0
-    last_annotation: Optional[Dict[str, Any]] = None
+    is_topic_marker: bool = False
+    # The test's shape (``rhesis.sdk.spec.TestSpec``); None for a topic marker.
+    spec: Optional[Dict[str, Any]] = None
+    result: Optional[ExplorerResult] = None
 
 
 class TopicNode(BaseModel):
@@ -91,24 +95,23 @@ class TopicNode(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class CreateExplorerTestBody(BaseModel):
-    """JSON body for POST /explorer/{{id}}/tests.
+class CreateExplorerTestBody(TestShape):
+    """JSON body for POST /explorer/{{id}}/tests: a topic and the test's shape."""
 
-    Single model avoids FastAPI multi-``Body()`` parsing edge cases with the
-    client JSON (fields being dropped or misread).
-    """
-
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     topic: Optional[str] = None
-    input: str = Field(..., description="Test input / prompt text")
-    output: str = Field(default="", description="Expected or actual output")
-    labeler: str = Field(default="user", description="Who labelled this test")
-    label: Optional[str] = Field(
-        default=None,
-        description="Label: 'pass', 'fail', or empty",
-    )
-    model_score: float = Field(default=0.0, description="Model score")
+
+
+class UpdateExplorerTestBody(BaseModel):
+    """JSON body for PUT /explorer/{{id}}/tests/{{test_id}}: a move to another topic.
+
+    The test itself is edited with PUT /tests/{test_id}.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    topic: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +125,8 @@ class ImportExplorerTestSetResponse(Base):
     test_set: TestSetSchema
     imported: int = 0
     skipped: int = 0
+    # Files on copied tests' turns, left behind: they belong to the source test.
+    skipped_files: int = 0
     skipped_test_ids: List[str] = Field(default_factory=list)
 
 
@@ -131,6 +136,8 @@ class ExportExplorerTestSetResponse(Base):
     test_set: TestSetSchema
     exported: int = 0
     skipped: int = 0
+    # Files on copied tests' turns, left behind: they belong to the source test.
+    skipped_files: int = 0
     skipped_test_ids: List[str] = Field(default_factory=list)
 
 
@@ -153,233 +160,18 @@ class ExplorerTestSetBulkDeleteResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Generate outputs
-# ---------------------------------------------------------------------------
-
-
-class GenerateOutputsRequest(Base):
-    """Request body for generating test outputs via endpoint invocation."""
-
-    endpoint_id: Optional[UUID4] = None
-    test_ids: Optional[BulkIds] = None
-    topic: Optional[str] = None
-    include_subtopics: bool = True
-    overwrite: bool = False
-
-
-class GenerateOutputsUpdatedItem(BaseModel):
-    """One test whose output was updated (stored in test_metadata)."""
-
-    test_id: str
-    output: str
-
-
-class GenerateOutputsFailedItem(BaseModel):
-    """One test that failed during output generation."""
-
-    test_id: str
-    error: str
-
-
-class GenerateOutputsResponse(Base):
-    """Response for generate outputs. Results are stored in test metadata."""
-
-    generated: int
-    skipped: int = 0
-    failed: List[GenerateOutputsFailedItem]
-    updated: List[GenerateOutputsUpdatedItem]
-
-
-# ---------------------------------------------------------------------------
-# Evaluate
-# ---------------------------------------------------------------------------
-
-
-class EvaluateRequest(Base):
-    """Request body for evaluating explorer tests with specified metrics."""
-
-    metric_names: Optional[List[str]] = None
-    test_ids: Optional[BulkIds] = None
-    topic: Optional[str] = None
-    include_subtopics: bool = True
-    overwrite: bool = False
-
-
-class EvaluateResultItem(BaseModel):
-    """One test that was evaluated successfully."""
-
-    test_id: str
-    label: str
-    labeler: str
-    model_score: float
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-
-
-class EvaluateFailedItem(BaseModel):
-    """One test that failed during evaluation."""
-
-    test_id: str
-    error: str
-
-
-class EvaluateResponse(Base):
-    """Response for evaluate. Results are persisted in test metadata."""
-
-    evaluated: int
-    skipped: int = 0
-    results: List[EvaluateResultItem]
-    failed: List[EvaluateFailedItem]
-
-
-# ---------------------------------------------------------------------------
-# Generate suggestions
-# ---------------------------------------------------------------------------
-
-
-class GenerateSuggestionsRequest(Base):
-    """Request body for generating test suggestions via LLM."""
-
-    topic: Optional[str] = None
-    generate_embeddings: bool = Field(
-        default=False,
-        description="If true, include embedding vectors for each suggestion input (not persisted)",
-    )
-    num_examples: int = Field(
-        default=10,
-        ge=1,
-        le=50,
-        description="Number of existing tests to sample as examples",
-    )
-    num_suggestions: int = Field(
-        default=20,
-        ge=1,
-        le=100,
-        description="Number of new test suggestions to generate",
-    )
-    user_feedback: Optional[str] = Field(
-        default=None,
-        max_length=1000,
-        description="Optional user guidance to steer suggestion generation",
-    )
-
-
-class SuggestedTest(BaseModel):
-    """One LLM-generated test suggestion (not yet persisted)."""
-
-    topic: str = ""
-    input: str = ""
-    output: str = ""
-    label: str = ""
-    labeler: str = ""
-    model_score: float = 0.0
-    embedding: Optional[List[float]] = Field(
-        default=None,
-        description="Input embedding when generate_embeddings was requested (not stored)",
-    )
-    diversity_score: Optional[float] = Field(
-        default=None,
-        description=(
-            "Centroid-based embedding diversity score when embeddings were generated; "
-            "default metric is 1 minus cosine similarity to the batch mean direction "
-            "(higher = more diverse)"
-        ),
-    )
-
-
-class GenerateSuggestionsResponse(Base):
-    """Response containing LLM-generated test suggestions."""
-
-    suggestions: List[SuggestedTest]
-    num_examples_used: int
-
-
-# ---------------------------------------------------------------------------
-# Generate suggestion outputs (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-class SuggestionInput(BaseModel):
-    """A single suggestion input for output generation."""
-
-    input: str
-    topic: str = ""
-
-
-class GenerateSuggestionOutputsRequest(Base):
-    """Request body for generating outputs for non-persisted suggestions."""
-
-    endpoint_id: Optional[UUID4] = None
-    suggestions: List[SuggestionInput]
-
-
-class SuggestionOutputItem(BaseModel):
-    """Result of generating output for one suggestion."""
-
-    input: str
-    output: str = ""
-    error: Optional[str] = None
-
-
-class GenerateSuggestionOutputsResponse(Base):
-    """Response for suggestion output generation (nothing persisted)."""
-
-    generated: int
-    results: List[SuggestionOutputItem]
-
-
-# ---------------------------------------------------------------------------
-# Evaluate suggestions (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-class SuggestionForEval(BaseModel):
-    """A single suggestion to evaluate."""
-
-    input: str
-    output: str
-
-
-class EvaluateSuggestionsRequest(Base):
-    """Request body for evaluating non-persisted suggestions."""
-
-    metric_names: Optional[List[str]] = None
-    suggestions: List[SuggestionForEval]
-
-
-class SuggestionEvalItem(BaseModel):
-    """Evaluation result for one suggestion."""
-
-    input: str
-    label: str = ""
-    labeler: str = ""
-    model_score: float = 0.0
-    metrics: Optional[Dict[str, ExplorerMetricEvalDetail]] = None
-    error: Optional[str] = None
-
-
-class EvaluateSuggestionsResponse(Base):
-    """Response for suggestion evaluation (nothing persisted)."""
-
-    evaluated: int
-    results: List[SuggestionEvalItem]
-
-
-# ---------------------------------------------------------------------------
-# Unified suggestion pipeline (generate + outputs + evaluate in one stream)
+# Suggestion pipeline (generate, then play each suggestion once)
 # ---------------------------------------------------------------------------
 
 
 class SuggestionPipelineRequest(Base):
-    """Request body for the unified suggestion pipeline.
-
-    Combines parameters from suggestion generation, output invocation, and
-    evaluation into a single streaming endpoint.
-    """
+    """Request body for the suggestion pipeline: what to generate and the endpoint to play
+    each suggestion on."""
 
     topic: Optional[str] = None
     generate_embeddings: bool = Field(
         default=False,
-        description="If true, include embedding vectors for each suggestion input (not persisted)",
+        description="If true, order suggestions by diversity (vectors aren't stored)",
     )
     num_examples: int = Field(
         default=10,
@@ -398,8 +190,7 @@ class SuggestionPipelineRequest(Base):
         max_length=1000,
         description="Optional user guidance to steer suggestion generation",
     )
-    endpoint_id: Optional[UUID4] = None
-    metric_names: Optional[List[str]] = None
+    endpoint_id: UUID4
 
 
 # ---------------------------------------------------------------------------

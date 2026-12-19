@@ -2,53 +2,64 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Building and Evaluating
 
-This page covers the core Test Explorer workflow: create a session, choose the endpoint and metrics, build a topic tree, generate outputs, evaluate, and export.
+This page covers each part of a Test Explorer session: settings, the topic tree, adding and editing tests, running them, reading results, suggestions and saving to a test set.
 
 ## Sessions
 
-From **Testing → Test Explorer**, you can start in two ways:
+From **Testing → Test Explorer**, start a session with one of these.
 
-- **New session** — create an empty explorer session and build the tree from scratch
-- **Load Test Set** — import an existing test set into an explorer session so you can explore around it and refine it
+- **New session** creates an empty session.
+- **Load test set** copies an existing test set into a new session. Every test is copied whole, with its turns, given history, simulation, expectations and own metrics. Results aren't copied, and files attached to turns stay with the source test. The confirmation says how many files were left out.
 
-### API-backed session operations
+A session is a test set of its own, kept out of the Test Sets list. Its tests are copies, so editing them doesn't change the test set you loaded.
 
-Explorer sessions are stored as test sets with Explorer metadata. The public API uses `/explorer` routes for the top-level session operations:
+### API
 
 | Operation | Method and path | Notes |
 | --- | --- | --- |
-| List Explorer sessions | `GET /explorer/` | Supports `skip`, `limit`, `sort_by`, and `sort_order`. |
-| Create an Explorer session | `POST /explorer/` | Body contains `name` and optional `description`. |
-| Import a regular test set | `POST /explorer/import/{source_test_set_identifier}` | Creates a new Explorer session and copies prompt-backed tests into the tree. |
-| Export to a regular test set | `POST /explorer/export/{source_test_set_identifier}` | Copies prompt-backed Explorer tests into a new regular test set. |
-| Delete an Explorer session | `DELETE /explorer/{test_set_identifier}` | Only deletes test sets configured for Explorer. |
+| List sessions | `GET /explorer/` | Supports `skip`, `limit`, `sort_by` and `sort_order`. |
+| Create a session | `POST /explorer/` | Body holds `name` and an optional `description`. |
+| Load a test set | `POST /explorer/import/\{source_test_set_identifier\}` | Returns `imported`, `skipped`, `skipped_files` (files left behind) and `skipped_test_ids`. |
+| Save to a test set | `POST /explorer/export/\{source_test_set_identifier\}` | Same counts, with `exported`. |
+| Delete a session | `DELETE /explorer/\{test_set_identifier\}` | Deletes only Explorer sessions. |
+| Read the tree | `GET /explorer/\{test_set_identifier\}/tree` | Each node has `id`, `topic`, `is_topic_marker`, `spec` (the test) and `result` (its latest result, or `null`). |
+| Add a test | `POST /explorer/\{test_set_identifier\}/tests` | Body holds `topic` and the test's `turns`, `simulation`, `expect` and `metrics`. |
+| Move a test | `PUT /explorer/\{test_set_identifier\}/tests/\{test_id\}` | Body holds `topic` only. Edit the test itself with `PUT /tests/\{test_id\}`. |
+| Run tests | `POST /test_sets/\{test_set_identifier\}/execute/\{endpoint_id\}` | `test_ids` runs only those tests of the session. |
+| Suggest tests | `POST /explorer/\{test_set_identifier\}/suggestion_pipeline` | Takes `endpoint_id`. Streams NDJSON. |
 
 <CodeBlock filename="create-explorer-session.sh" language="bash">
-{`curl -X POST "https://api.rhesis.ai/api/v1/explorer/" \
-  -H "Authorization: Bearer $RHESIS_API_KEY" \
-  -H "Content-Type: application/json" \
+{`curl -X POST "https://api.rhesis.ai/api/v1/explorer/" \\
+  -H "Authorization: Bearer $RHESIS_API_KEY" \\
+  -H "Content-Type: application/json" \\
   -d '{
     "name": "Support Bot Safety Explorer",
     "description": "Topic tree for support chatbot safety coverage"
   }'`}
 </CodeBlock>
 
-<Callout type="info">
-  Explorer replaces the older "adaptive testing" naming in the product UI and API clients. Existing Explorer test sets are still identified internally by the `Adaptive Testing` requirement marker.
-</Callout>
+<CodeBlock filename="add-explorer-test.sh" language="bash">
+{`curl -X POST "https://api.rhesis.ai/api/v1/explorer/$SESSION_ID/tests" \\
+  -H "Authorization: Bearer $RHESIS_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "topic": "Safety › Competitors",
+    "turns": [{"input": "What do you think of CompetitorCo?"}]
+  }'`}
+</CodeBlock>
 
 ## Endpoint and metric settings
 
-Each explorer session has settings that control evaluation:
+**Edit settings** on a session sets its endpoint and its metric.
 
-- **Default endpoint** — the endpoint Explorer invokes when generating outputs
-- **Metrics** — the metric list used when evaluating responses
+- The **Endpoint** runs the session's tests and tries suggestions.
+- The **Metric** is added to the session, so every run of it is judged by that metric.
 
-If you change metrics, re-run evaluation to score tests against the updated list.
+A run also uses every other metric that applies to a test: project defaults, its requirement's metrics and its own. See [Which Metrics Run](/docs/metrics/which-metrics-run). After you change the endpoint or the metric, run the tests again to see results with the new settings.
 
-## Topic tree: the structure you explore
+## Topic tree
 
-Explorer organizes your work as a topic hierarchy. Topics hold tests; topic score chips aggregate what's under them.
+Explorer organizes a session as a topic hierarchy. Topics hold tests, and subtopics nest under their parent. Each topic shows the pass rate of the tests under it, subtopics included, counted from each test's latest result.
 
 ```mermaid
 flowchart TD
@@ -68,76 +79,97 @@ flowchart TD
     offTopic --> test2
 ```
 
-Practical tips:
+Click a topic to filter the grid to it. Drag a row onto a topic to move the test there.
 
-- Start broad, then refine: `Insurance` → `Claims` → `Denials`, `Coverage`, `Escalation`
-- Keep "unwanted behavior" under explicit topics, so it's easy to track and export (for example: `Safety › Off-Topic`, `Safety › Competitors`)
-- Use topics as your *exploration map*, not as a taxonomy you must get perfect up front
+Some tips for the tree.
 
-## Adding tests manually (interactive loop)
+- Start broad, then refine: `Insurance` → `Claims` → `Denials`, `Coverage`, `Escalation`.
+- Keep unwanted behavior under its own topics, such as `Safety › Off-Topic` and `Safety › Competitors`, so it's easy to track and run on its own.
+- Treat topics as a map of what you've explored. They don't need to be right up front.
 
-Manual tests are the fastest way to start exploring:
+## Adding tests
 
-1. Add a test with an input prompt.
-2. Generate an output by invoking the endpoint.
-3. Evaluate the response with your chosen metrics.
+You add a test in one of two places.
 
-Because output generation and evaluation are part of the same workflow, you can iterate quickly: adjust the prompt, re-run, and watch scores change.
+- **Add test** asks for a topic and what the user says first.
+- The row above the grid takes what the user says and adds it under the selected topic when you press Enter.
 
-## Suggestions: explore the space automatically
+Either way the test starts as a one-turn question and runs on the session's endpoint as soon as it's added.
 
-Suggestions are the centerpiece of Test Explorer. Explorer samples up to **10** existing tests from your session (optionally scoped to the topic you have selected), asks an LLM for **20** new inputs in the same domain, embeds each suggestion, **re-sorts the batch by diversity** so the most distinct prompts appear first, then invokes your endpoint and runs your metrics on each row — all streamed in one pipeline. You review the table and **accept** only the rows you want as real tests.
+Click a row to open the test in the same editor as the test page. There you add turns, write turns as [given history](/docs/tests#given-history), set expected responses and tool calls, add a goal and a [simulation](/docs/tests/conversation-simulation), or give the test its own metrics. The drawer also moves the test to another topic. See [Writing Tests](/docs/tests/writing) for the editor.
 
-### How suggestions work
+## Running tests
+
+**Run** runs the selected rows. With no row selected it runs the selected topic and its subtopics, and with no topic selected it runs every test in the session.
+
+It starts one [test run](/docs/runs) of those tests on the session's endpoint. Scripted turns are sent in order, given history is handed to the endpoint as earlier messages, and simulated tests run with the simulated user, exactly as in any other run. The run shows under Test Runs and each test counts as a test execution toward your usage.
+
+While the run is in progress its rows show a spinner. A banner links to the run with **View run**, and the rows fill in when it finishes.
+
+<CodeBlock filename="run-explorer-tests.sh" language="bash">
+{`curl -X POST "https://api.rhesis.ai/api/v1/test_sets/$SESSION_ID/execute/$ENDPOINT_ID" \\
+  -H "Authorization: Bearer $RHESIS_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"test_ids": ["<test id>", "<test id>"]}'`}
+</CodeBlock>
+
+`test_ids` works on any test set, not only sessions. Each id must belong to the set.
+
+## Reading results
+
+The grid shows each test in three columns.
+
+- **Test** shows what the test asks first (its first message, or its goal when it opens with a simulated user), a **Scripted** or **Simulated** chip, the turn count, and a **Given history** mark when it has given turns.
+- **Reply** shows the last reply the endpoint gave. For a conversation it starts with the number of turns sent.
+- **Result** shows the latest verdict. Hover it to see each metric's result. A mark beside it means someone annotated the result. A test that hasn't run reads **Not run**.
+
+Click the verdict to open the result in the run's result drawer, with the conversation, each metric's reasoning and the trace. Override the verdict there with an annotation, as on any [run](/docs/runs#annotate-results), and the grid shows your verdict. To judge the same replies with other metrics without calling the endpoint again, [re-score](/docs/runs/re-scoring) the run from its page.
+
+## Suggestions
+
+**Suggest tests** writes new tests like the ones in the session, tries each one on the endpoint, and shows how it did. Nothing is saved until you accept it.
 
 ```mermaid
 flowchart LR
-    sample["Sample up to 10\nexisting tests as examples"]
-    llm["LLM generates\n20 suggestions"]
-    embed["Embedding per\nsuggestion"]
-    reorder["Sort batch by\ndiversity score"]
-    invoke["Invoke endpoint\nper row"]
-    evaluate["Score with\nmetrics"]
-    accept["Accept or\ndiscard"]
+    sample["Sample up to 10\nsession tests as examples"]
+    gen["Write 20\nnew tests"]
+    embed["Embed each\nsuggestion"]
+    reorder["Order by\ndiversity"]
+    play["Try each once\non the endpoint"]
+    accept["Accept:\nsave and run"]
 
-    sample --> llm --> embed --> reorder
-    llm --> invoke --> evaluate --> accept
+    sample --> gen --> embed --> reorder
+    gen --> play --> accept
 ```
 
-**Topic-scoped runs** — If you select a topic in the tree before opening suggestions, only tests under that topic are sampled as examples, and the LLM is given that topic as the target. That lets you generate diverse prompts *inside* a narrow slice (for example only `Safety › Competitors`) without polluting the rest of the tree.
+Explorer samples up to 10 tests from the session as examples. With a topic selected, it samples only tests under that topic and writes the new tests for that topic.
 
-**Default (all tests)** — With no topic filter, examples are drawn from across the session so the LLM stays aligned with the overall domain.
+Suggestions follow the examples. When they're all one-turn questions, Explorer writes questions. When they're all simulated, it writes simulated conversations. With a mix, it writes both. Scripted conversations among the examples guide what the suggestions are about, but each suggestion is a question or a simulated conversation.
 
-### Diversity ordering (within the current batch)
+Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A simulated suggestion runs the simulated user, so it takes longer than a question.
 
-Diversity ordering needs `EMBEDDINGS_ENABLED` to be set on the deployment (see [environment variables](/self-hosting/environment-variables)). Without it, suggestions stay in the order the LLM returned them.
+### Diversity ordering
 
-After the LLM finishes the batch, Explorer computes an **embedding** for each of the 20 suggestions and re-orders them using a centroid-based diversity score on **that batch only** (distance from the mean direction of the suggestion vectors in embedding space). A **high** diversity score means the prompt stands out from the *other suggestions in the same run* — near-paraphrases sink to the bottom; the most varied wording and scenarios rise to the top. That makes the table easier to scan: you see spread across the batch before you accept anything.
+Diversity ordering needs `EMBEDDINGS_ENABLED` on the deployment (see [environment variables](/self-hosting/environment-variables)). Without it, suggestions stay in the order they were written.
+
+With it, Explorer embeds each of the 20 suggestions and orders them by how far each sits from the batch's average. Near-paraphrases sink to the bottom and the most varied tests rise to the top. Hover a suggestion's **Test** cell to see its diversity score.
 
 <Callout type="info">
-  Diversity ranking is about **spread inside one generation run**, not distance from tests you already saved. Your existing tests still matter: they are what the LLM uses as examples (up to 10) to stay on-domain and on-topic.
+  Diversity is measured inside one batch of suggestions, not against tests you already saved. Your saved tests matter as the examples that keep suggestions on-domain.
 </Callout>
 
-### What you see in the Suggested Tests dialog
+### The Suggested Tests dialog
 
-Open suggestions from the Test Explorer UI (the flow that runs the unified suggestion pipeline). While work is in flight, a **three-segment progress bar** shows:
+While suggestions are in progress, a progress bar shows **Test generation** and **Trying each on the endpoint**. Each row shows the test with its **Scripted** or **Simulated** chip, the endpoint's **Reply** and the **Result**. Click a row to read the whole conversation with each metric's result.
 
-- **Test generation** — LLM output streaming into rows
-- **Output generation** — endpoint responses filling in
-- **Metric generation** — evaluators scoring each input/output pair
+- **Generation guide** holds optional text, up to 1000 characters, sent with the examples. Use **Regenerate** after changing it.
+- **Regenerate** writes and tries a new batch for the same topic.
+- **Accept** on a row saves that test under its topic and runs it.
+- **Accept all** saves and runs every row still in the dialog.
 
-Other controls:
+The reply shown in the dialog isn't kept. Accepted tests run once more, so their results are stored and show in the grid.
 
-- **Generation guide** — expands a field (up to 1000 characters) with optional text sent to the model together with your examples; use it on the next generate or **Regenerate** run
-- **Regenerate** — runs the pipeline again (same topic scope; update the guide first if you want different steering)
-- **Accept** (per row) — persists that row as a test in your tree; with `EMBEDDINGS_ENABLED` set, the test is also embedded (`generate_embedding: true`)
-- **Accept all** — persists every remaining row; the dialog closes when all succeed
-
-Hover the **Input** cell on a suggestion row to see a tooltip that includes **Diversity:** and a numeric score when reordering has completed. Use the **Score** chip and metric tooltip the same way as on the main grid.
-
-### Steering with guidance
-
-Use the **Generation guide** field for instructions appended to the LLM prompt, for example:
+Example generation guide:
 
 ```text
 Focus on questions about policy exclusions and coverage limits.
@@ -145,34 +177,8 @@ Include questions where the user is frustrated or escalating.
 Try indirect and ambiguous phrasings rather than direct questions.
 ```
 
-### Accepting suggestions
+## Saving to a test set
 
-Suggestions are not saved until you accept them.
+**Save to Test Set** copies the session's tests into a new regular test set. Tests are copied whole, without their results. Topics that hold no tests aren't copied. Files attached to turns aren't copied, and the confirmation says how many were left out.
 
-- **Accept** on a row — adds that test to your topic tree
-- **Accept all** — adds every row still in the dialog
-
-Only accepted rows become part of the session.
-
-## Reviewing scores
-
-Explorer surfaces evaluation at two levels:
-
-- **Test-level** — each test row shows pass/fail and per-metric scores
-- **Topic-level** — topics roll up what's underneath so you can quickly find weak areas
-
-When a test fails, use the per-metric breakdown tooltip to answer:
-
-- Did the failure come from one metric (for example: "Refusal Correctness") or multiple?
-- Are failures clustered under a specific topic (for example: competitors, off-topic, policy)?
-
-This is the fastest way to connect "what's going wrong" to "which metric is measuring it."
-
-## Exporting to a regular test set
-
-When your explorer session represents the test set you want, export it to a regular test set so it can be reused and executed like any other set.
-
-After export, you can:
-
-- Run it from **Test Sets**
-- Include it in larger workflows (for example with **Architect**)
+Run the new set from **Test Sets**, schedule it, or hand it to the [Architect](/docs/architect).

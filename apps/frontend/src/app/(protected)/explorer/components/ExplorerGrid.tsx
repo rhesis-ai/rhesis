@@ -19,6 +19,7 @@ import type { ExplorerTestSetDetail } from '@/utils/api-client/interfaces/explor
 import type { UserReference } from '@/utils/api-client/interfaces/tests';
 import type { BulkDeleteActionsState } from '@/hooks/useBulkDelete';
 import { explorerList } from './list';
+import { EXPLORER_COPY } from '../[identifier]/components/explorer-tests';
 
 export interface ExplorerBulkActionsState extends BulkDeleteActionsState {
   /** Export the selection to a regular test set; enabled for exactly one row. */
@@ -74,13 +75,16 @@ export default function ExplorerGrid({
         const result = await client.exportRegularTestSetFromExplorer(
           selectedIds[0]
         );
-        const { exported, skipped, test_set: created } = result;
+        const { exported, skipped, skipped_files, test_set: created } = result;
         const parts = [
           `Created "${created.name}"`,
           `exported ${exported} test(s)`,
         ];
         if (skipped > 0) {
           parts.push(`skipped ${skipped}`);
+        }
+        if (skipped_files > 0) {
+          parts.push(EXPLORER_COPY.FILES_LEFT_OUT(skipped_files));
         }
         notifications.show(parts.join('. '), {
           severity: 'success',

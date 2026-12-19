@@ -3,7 +3,8 @@
 Each metric that applies to a test costs its class's ``MODEL_CALLS_PER_UNIT`` per unit it
 judges: one per sent turn for a metric whose target, its own or its default, is a turn,
 else one. A simulated conversation's length isn't known before it runs, so it counts its
-turn limit. Penelope also judges the goal on each simulated turn to decide when to stop.
+sent written turns plus its turn limit. Penelope also judges the goal on each simulated
+turn to decide when to stop.
 """
 
 import uuid
@@ -34,13 +35,23 @@ class JudgeCallEstimate:
         return sum(self.by_scope.values()) + self.goal_stops
 
 
-def _turns(test: Any) -> int:
+def _sent(test: Any) -> int:
+    return sum(1 for turn in test.turns or [] if turn.get("reply") is None)
+
+
+def _simulated(test: Any) -> int:
+    """Penelope's turn limit, which counts only the turns it plays after the history."""
     if not test.simulate:
-        sent = [turn for turn in test.turns or [] if turn.get("reply") is None]
-        return max(len(sent), 1)
+        return 0
     from rhesis.penelope.config import PenelopeConfig
 
     return test.max_turns or PenelopeConfig.get_default_max_turns()
+
+
+def _turns(test: Any) -> int:
+    if not test.simulate:
+        return max(_sent(test), 1)
+    return _sent(test) + _simulated(test)
 
 
 def _calls(metric: Any, test: Any) -> int:
@@ -78,7 +89,7 @@ def estimate_judge_calls(
             for s in scopes.applying(test):
                 by_scope[s.scope.value] += _calls(s.subject, test)
             if test.simulate and not replay:
-                goal_stops += _turns(test)
+                goal_stops += _simulated(test)
     return JudgeCallEstimate(
         by_scope={s.value: by_scope[s.value] for s in MetricScope if by_scope[s.value]},
         goal_stops=goal_stops,

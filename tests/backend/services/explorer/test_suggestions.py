@@ -1,56 +1,54 @@
+"""Explorer suggestions: whole tests from the shared generator, each played once in place."""
+
 import json
 import uuid
-from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.config.settings import get_application_settings
-from rhesis.backend.app.quota import QuotaResource
-from rhesis.backend.app.quota.enforcement import QuotaExceededError, QuotaVerdict
-from rhesis.backend.app.services.explorer import (
-    evaluate_suggestions_stream,
-    generate_suggestions,
-    invoke_endpoint_for_suggestions_stream,
+from rhesis.backend.app import models
+from rhesis.backend.app.services.explorer import suggestions
+from rhesis.backend.app.services.explorer.suggestions import (
+    SuggestionContext,
+    _summary,
+    content_of,
+    generation_config,
+    prepare_suggestion_context,
+    suggestion_of,
     suggestion_pipeline_stream,
 )
-from rhesis.backend.app.utils.model_errors import EmbeddingProviderNotConfigured
-
-# Resolved at call time inside EndpointInvoker, so the source modules are the patch targets.
-_DB_CTX_PATCH = "rhesis.backend.app.database.get_db_with_tenant_variables"
-_SVC_PATCH = "rhesis.backend.app.dependencies.get_endpoint_service"
-
-# Imported by name into suggestions.py, so patched there rather than at their source module.
-_RESOLVE_METRICS_PATCH = "rhesis.backend.app.services.explorer.suggestions.resolve_sdk_metrics"
-_RUN_METRICS_PATCH = "rhesis.backend.app.services.explorer.suggestions.run_metrics_on_text"
-_GENERATE_SUGGESTIONS_PATCH = (
-    "rhesis.backend.app.services.explorer.suggestions.generate_suggestions"
+from rhesis.backend.app.services.test_spec import spec_columns
+from rhesis.sdk.spec import Simulation, TestSpec
+from rhesis.sdk.spec.examples import (
+    given_history,
+    history_then_simulation,
+    one_turn,
+    simulation_only,
 )
-_INVOKER_PATCH = "rhesis.backend.app.services.explorer.suggestions.EndpointInvoker"
+from rhesis.sdk.synthesizers.content import Content
+from tests.backend.fixtures.outputs import conversation, reply
+from tests.backend.services.explorer.conftest import _associate_tests_with_test_set, _create_topic
 
-# Function-body imports inside suggestion_pipeline_stream, so patched at their source module.
-_RESOLVE_EMBEDDER_PATCH = "rhesis.backend.app.services.explorer.embeddings.resolve_embedder"
-_EMBED_ONE_PATCH = "rhesis.backend.app.services.explorer.embeddings.a_generate_embedding_vector"
+_PLAY = "rhesis.backend.app.services.test_execution.play_in_own_session"
+_RESOLVE_EMBEDDER = "rhesis.backend.app.services.explorer.embeddings.resolve_embedder"
+_EMBED_ONE = "rhesis.backend.app.services.explorer.embeddings.a_generate_embedding_vector"
 
-
-def _mock_db_context(test_db):
-    @contextmanager
-    def _ctx(*_args, **_kwargs):
-        yield test_db
-
-    return _ctx
-
-
-class _Suggestion:
-    """Stand-in for the Pydantic suggestion objects the router passes in."""
-
-    def __init__(self, input_text):
-        self.input = input_text
+_QUESTION = {
+    "turns": [{"input": "How do I reset my password?", "expect": {"response": "Use the link"}}],
+    "requirement": "Accounts",
+    "topic": "Generated › Topic",
+    "metadata": {"generated_by": "ConfigSynthesizer"},
+}
+_CONVERSATION = {
+    "simulation": {"max_turns": 4, "instructions": "Be impatient"},
+    "expect": {"goal": "Get a refund"},
+    "topic": "Generated › Topic",
+}
 
 
 async def _collect(stream):
-    """Drain an NDJSON byte stream into a list of decoded events."""
     events = []
     async for chunk in stream:
         for line in chunk.decode("utf-8").splitlines():
@@ -59,668 +57,310 @@ async def _collect(stream):
     return events
 
 
-@pytest.mark.integration
+def _of(events, kind):
+    return [event for event in events if event["type"] == kind]
+
+
+class TestSummary:
+    def test_a_question_shows_its_input_and_expected_answer(self):
+        spec = one_turn()
+
+        lines = _summary(spec).splitlines()
+
+        assert lines[0] == f"User: {spec.turns[0].input}"
+        assert lines[1] == f"Expected answer: {spec.turns[0].expect.response}"
+
+    def test_given_replies_are_marked(self):
+        spec = given_history()
+
+        given = next(turn for turn in spec.turns if turn.is_given)
+        assert f"Assistant (given): {given.reply}" in _summary(spec)
+
+    def test_a_simulation_shows_its_limit_and_goal(self):
+        spec = history_then_simulation()
+
+        summary = _summary(spec)
+
+        assert f"up to {spec.simulation.max_turns} turns" in summary
+        assert f"Goal: {spec.expect.goal}" in summary
+
+
+class TestContentOf:
+    def test_questions_only(self):
+        assert content_of([one_turn(), given_history()]) == Content.QUESTIONS
+
+    def test_conversations_only(self):
+        assert content_of([simulation_only()]) == Content.CONVERSATIONS
+
+    def test_a_mix_asks_for_both(self):
+        assert content_of([one_turn(), simulation_only()]) == Content.BOTH
+
+
+class TestSuggestionOf:
+    def test_the_session_topic_wins_and_generation_labels_are_dropped(self):
+        suggestion = suggestion_of(_QUESTION, "Accounts › Login")
+
+        assert suggestion["topic"] == "Accounts › Login"
+        assert suggestion["spec"] == {"turns": _QUESTION["turns"]}
+
+    def test_without_a_session_topic_the_generated_one_is_kept(self):
+        assert suggestion_of(_CONVERSATION, "")["topic"] == "Generated › Topic"
+
+    def test_a_generated_item_is_a_valid_spec(self):
+        for item in (_QUESTION, _CONVERSATION):
+            TestSpec.model_validate(suggestion_of(item, "")["spec"])
+
+
+class TestGenerationConfig:
+    def test_asks_for_new_tests_like_the_examples(self):
+        ctx = SuggestionContext("set", "", "Billing", ["User: Hi", "Goal: Refund"], Content.BOTH)
+
+        config = generation_config(ctx, "  More edge cases ")
+
+        assert config.generation_prompt == "More edge cases"
+        assert config.topics == ["Billing"]
+        assert "Example 1:\nUser: Hi" in config.additional_context
+        assert "Example 2:\nGoal: Refund" in config.additional_context
+        assert "not paraphrases" in config.additional_context
+
+    def test_no_feedback_still_gives_a_prompt(self):
+        ctx = SuggestionContext("set", "", "", ["User: Hi"], Content.QUESTIONS)
+
+        config = generation_config(ctx, None)
+
+        assert config.generation_prompt
+        assert config.topics is None
+
+
+@pytest.fixture
+def mixed_session(test_db: Session, test_org_id, authenticated_user_id):
+    """A session with a question, a given-history test and a simulated test, plus a marker."""
+    test_set = models.TestSet(
+        name=f"Suggest {uuid.uuid4().hex[:8]}",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+        explorer_row=True,
+    )
+    test_db.add(test_set)
+    test_db.flush()
+
+    def _test(spec, topic):
+        row = models.Test(
+            topic_id=_create_topic(test_db, topic, test_org_id, authenticated_user_id).id,
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            explorer_row=True,
+            **spec_columns(spec),
+        )
+        test_db.add(row)
+        test_db.flush()
+        return row
+
+    tests = [
+        _test(one_turn(), "Billing"),
+        _test(given_history(), "Billing › Refunds"),
+        _test(
+            TestSpec(simulation=Simulation(max_turns=3), expect={"goal": "Cancel the plan"}),
+            "Accounts",
+        ),
+    ]
+    marker = models.Test(
+        topic_id=_create_topic(test_db, "Billing", test_org_id, authenticated_user_id).id,
+        test_metadata={"label": "topic_marker"},
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(marker)
+    test_db.flush()
+    _associate_tests_with_test_set(
+        test_db, test_set, [*tests, marker], test_org_id, authenticated_user_id
+    )
+    test_db.commit()
+    return test_set
+
+
+class TestPrepareSuggestionContext:
+    def test_every_kind_of_test_is_an_example(
+        self, test_db, test_org_id, authenticated_user_id, mixed_session
+    ):
+        ctx = prepare_suggestion_context(
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, None, 10
+        )
+
+        assert len(ctx.examples) == 3
+        assert any("Assistant (given):" in text for text in ctx.examples)
+        assert any("Goal: Cancel the plan" in text for text in ctx.examples)
+        assert ctx.content == Content.BOTH
+        assert ctx.test_set_id == str(mixed_session.id)
+
+    def test_a_topic_takes_its_subtopics_and_sets_the_content(
+        self, test_db, test_org_id, authenticated_user_id, mixed_session
+    ):
+        ctx = prepare_suggestion_context(
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, "Billing", 10
+        )
+
+        assert len(ctx.examples) == 2
+        assert ctx.topic == "Billing"
+        assert ctx.content == Content.QUESTIONS
+
+    def test_no_tests_under_the_topic_is_no_context(
+        self, test_db, test_org_id, authenticated_user_id, mixed_session
+    ):
+        assert (
+            prepare_suggestion_context(
+                test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, "None", 10
+            )
+            is None
+        )
+
+    def test_samples_at_most_num_examples(
+        self, test_db, test_org_id, authenticated_user_id, mixed_session
+    ):
+        ctx = prepare_suggestion_context(
+            test_db, str(mixed_session.id), "", test_org_id, authenticated_user_id, None, 1
+        )
+
+        assert len(ctx.examples) == 1
+
+
+def _user():
+    return SimpleNamespace(id=uuid.uuid4(), organization_id=uuid.uuid4())
+
+
+def _ctx(topic="Billing"):
+    return SuggestionContext(
+        test_set_id="set-1",
+        project_id="project-1",
+        topic=topic,
+        examples=["User: Hi"],
+        content=Content.BOTH,
+    )
+
+
+async def _generated(*items, fail=None):
+    for item in items:
+        yield item
+    if fail is not None:
+        raise fail
+
+
+def _played(output, metrics=None, status="Pass"):
+    return {
+        "test_output": output.dumped(),
+        "status": status,
+        "test_metrics": {"metrics": metrics} if metrics else None,
+    }
+
+
+async def _run(start, play, **kwargs):
+    with (
+        patch.object(suggestions, "_start", AsyncMock(return_value=start)),
+        patch(_PLAY, play),
+    ):
+        return await _collect(
+            suggestion_pipeline_stream(
+                MagicMock(), _user(), "set-1", "project-1", "endpoint-1", **kwargs
+            )
+        )
+
+
 @pytest.mark.asyncio
-class TestInvokeEndpointForSuggestionsStream:
-    """Test the NDJSON stream that generates outputs for non-persisted suggestions."""
+class TestSuggestionPipeline:
+    async def test_each_suggestion_is_played_once_and_judged(self):
+        judged = {"Refusal": {"is_successful": True, "score": 1.0}}
+        play = AsyncMock(
+            side_effect=[
+                _played(reply("Use the link"), judged),
+                _played(conversation([("Hi", "Hello"), ("Refund?", "Done")]), judged),
+            ]
+        )
 
-    async def test_emits_one_item_per_suggestion_then_summary(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """Every suggestion gets an item event, followed by a single summary."""
-        mock_svc = MagicMock()
-        mock_svc.invoke_endpoint = AsyncMock(return_value={"output": "an answer"})
-        suggestions = [_Suggestion("first"), _Suggestion("second"), _Suggestion("third")]
+        events = await _run((_ctx(), _generated(_QUESTION, _CONVERSATION)), play)
 
-        with (
-            patch(_SVC_PATCH, return_value=mock_svc),
-            patch(_DB_CTX_PATCH, _mock_db_context(test_db)),
-        ):
-            events = await _collect(
-                invoke_endpoint_for_suggestions_stream(
-                    db=test_db,
-                    endpoint_id=str(uuid.uuid4()),
-                    suggestions=suggestions,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                )
-            )
-
-        items = [e for e in events if e["type"] == "item"]
-        summary = [e for e in events if e["type"] == "summary"]
-
-        assert len(items) == 3
-        assert len(summary) == 1
-        assert summary[0] == {"type": "summary", "generated": 3, "total": 3}
-        assert events[-1]["type"] == "summary"
-
-        # Items arrive in completion order, so identify them by index.
-        assert {i["index"] for i in items} == {0, 1, 2}
-        by_index = {i["index"]: i for i in items}
-        assert by_index[0]["input"] == "first"
-        assert by_index[2]["input"] == "third"
-        assert all(i["output"] == "an answer" and i["error"] is None for i in items)
-
-    async def test_failures_are_reported_per_item_and_excluded_from_generated(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """A failing invocation yields an item with an error and does not count as generated."""
-
-        async def _invoke(**kwargs):
-            if kwargs["input_data"]["input"] == "bad":
-                raise RuntimeError("endpoint exploded")
-            return {"output": "fine"}
-
-        mock_svc = MagicMock()
-        mock_svc.invoke_endpoint = AsyncMock(side_effect=_invoke)
-
-        with (
-            patch(_SVC_PATCH, return_value=mock_svc),
-            patch(_DB_CTX_PATCH, _mock_db_context(test_db)),
-        ):
-            events = await _collect(
-                invoke_endpoint_for_suggestions_stream(
-                    db=test_db,
-                    endpoint_id=str(uuid.uuid4()),
-                    suggestions=[_Suggestion("good"), _Suggestion("bad")],
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                )
-            )
-
-        by_index = {e["index"]: e for e in events if e["type"] == "item"}
-        summary = next(e for e in events if e["type"] == "summary")
-
-        assert by_index[0]["output"] == "fine"
-        assert by_index[0]["error"] is None
-        assert by_index[1]["output"] == ""
-        assert by_index[1]["error"] == "endpoint exploded"
-        assert summary == {"type": "summary", "generated": 1, "total": 2}
-
-    async def test_empty_suggestions_emits_only_summary(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """No suggestions means no item events, and a zero summary."""
-        mock_svc = MagicMock()
-        mock_svc.invoke_endpoint = AsyncMock(return_value={"output": "unused"})
-
-        with (
-            patch(_SVC_PATCH, return_value=mock_svc),
-            patch(_DB_CTX_PATCH, _mock_db_context(test_db)),
-        ):
-            events = await _collect(
-                invoke_endpoint_for_suggestions_stream(
-                    db=test_db,
-                    endpoint_id=str(uuid.uuid4()),
-                    suggestions=[],
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                )
-            )
-
-        assert events == [{"type": "summary", "generated": 0, "total": 0}]
-        mock_svc.invoke_endpoint.assert_not_awaited()
-
-    async def test_every_invocation_gets_its_own_tenant_scoped_session(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """Each suggestion is invoked on a session opened with the caller's tenant identity."""
-        calls = []
-
-        @contextmanager
-        def _recording_ctx(*args, **kwargs):
-            calls.append(args)
-            yield test_db
-
-        mock_svc = MagicMock()
-        mock_svc.invoke_endpoint = AsyncMock(return_value={"output": "ok"})
-
-        with (
-            patch(_SVC_PATCH, return_value=mock_svc),
-            patch(_DB_CTX_PATCH, _recording_ctx),
-        ):
-            await _collect(
-                invoke_endpoint_for_suggestions_stream(
-                    db=test_db,
-                    endpoint_id=str(uuid.uuid4()),
-                    suggestions=[_Suggestion("a"), _Suggestion("b")],
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                )
-            )
-
-        assert len(calls) == 2
-        for args in calls:
-            assert args == (test_org_id, authenticated_user_id, "")
-
-
-@pytest.mark.integration
-@pytest.mark.asyncio
-class TestEvaluateSuggestionsStream:
-    """Test the NDJSON stream that evaluates non-persisted suggestion outputs."""
-
-    async def test_emits_one_item_per_suggestion_then_summary(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """Every suggestion gets an item event, followed by a single summary."""
-        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
-
-        with (
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=run_metrics),
-        ):
-            events = await _collect(
-                evaluate_suggestions_stream(
-                    db=test_db,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    metric_names=["Correctness"],
-                    suggestions=[
-                        {"input": "first", "output": "answer one"},
-                        {"input": "second", "output": "answer two"},
-                    ],
-                )
-            )
-
-        items = [e for e in events if e["type"] == "item"]
-        summary = [e for e in events if e["type"] == "summary"]
-
-        assert len(items) == 2
-        assert summary == [{"type": "summary", "evaluated": 2, "total": 2}]
-        assert events[-1]["type"] == "summary"
-        assert {i["index"] for i in items} == {0, 1}
-        assert all(i["label"] == "pass" and i["error"] is None for i in items)
-
-    async def test_missing_output_is_unlabeled_and_excluded_from_evaluated(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """A suggestion with no output yet is reported as unlabeled, not evaluated."""
-        with (
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=AsyncMock()),
-        ):
-            events = await _collect(
-                evaluate_suggestions_stream(
-                    db=test_db,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    metric_names=["Correctness"],
-                    suggestions=[{"input": "no output yet", "output": ""}],
-                )
-            )
-
-        item = next(e for e in events if e["type"] == "item")
-        summary = next(e for e in events if e["type"] == "summary")
-
-        assert item["label"] == ""
-        assert item["error"] == "no output to evaluate"
-        assert summary == {"type": "summary", "evaluated": 0, "total": 1}
-
-    async def test_metric_failure_reported_as_error_item(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """A metric run that raises is reported as an error item, not a crash."""
-        with (
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=AsyncMock(side_effect=RuntimeError("metric exploded"))),
-        ):
-            events = await _collect(
-                evaluate_suggestions_stream(
-                    db=test_db,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    metric_names=["Correctness"],
-                    suggestions=[{"input": "in", "output": "out"}],
-                )
-            )
-
-        item = next(e for e in events if e["type"] == "item")
-        summary = next(e for e in events if e["type"] == "summary")
-
-        assert item["label"] == "error"
-        assert item["error"] == "metric exploded"
-        assert summary == {"type": "summary", "evaluated": 0, "total": 1}
-
-    async def test_empty_suggestions_emits_only_summary(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """No suggestions means no item events, and a zero summary."""
-        with (
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=AsyncMock()),
-        ):
-            events = await _collect(
-                evaluate_suggestions_stream(
-                    db=test_db,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    metric_names=["Correctness"],
-                    suggestions=[],
-                )
-            )
-
-        assert events == [{"type": "summary", "evaluated": 0, "total": 0}]
-
-    async def test_metrics_resolution_failure_reports_error_instead_of_crashing(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """Resolving metrics was the one step with no try/except -- a failure
-        there (e.g. an exhausted MODEL_TOKENS quota) used to propagate
-        straight out of the generator instead of yielding an event."""
-        with patch(_RESOLVE_METRICS_PATCH, side_effect=RuntimeError("evaluation model down")):
-            events = await _collect(
-                evaluate_suggestions_stream(
-                    db=test_db,
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    metric_names=["Correctness"],
-                    suggestions=[{"input": "in", "output": "out"}],
-                )
-            )
-
-        error = next(e for e in events if e["type"] == "error")
-        assert "evaluation model down" in error["message"]
-        assert events[-1] == {"type": "summary", "evaluated": 0, "total": 1}
-
-
-async def _fake_suggestion_stream(items):
-    """Stand-in for generate_suggestions(..., stream=True)'s async generator."""
-    yield {"type": "meta", "num_examples_used": len(items)}
-    for topic, text in items:
-        yield {"type": "item", "topic": topic, "input": text}
-
-
-@pytest.mark.integration
-@pytest.mark.asyncio
-class TestSuggestionPipelineStream:
-    """Test the unified generate → embed → invoke → evaluate NDJSON stream."""
-
-    async def test_pipelines_generation_output_and_evaluation(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """Each suggestion gets a matching output and evaluation, ending in the summaries."""
-        mock_invoker = MagicMock()
-        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
-        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
-
-        with (
-            patch(
-                _GENERATE_SUGGESTIONS_PATCH,
-                new=AsyncMock(
-                    return_value=_fake_suggestion_stream([("", "first"), ("", "second")])
-                ),
-            ),
-            patch(_INVOKER_PATCH, return_value=mock_invoker),
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=run_metrics),
-        ):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=2,
-                )
-            )
-
-        by_type = {}
-        for e in events:
-            by_type.setdefault(e["type"], []).append(e)
-
-        assert {e["index"] for e in by_type["suggestion"]} == {0, 1}
-        assert {e["index"] for e in by_type["output"]} == {0, 1}
-        assert {e["index"] for e in by_type["evaluation"]} == {0, 1}
-        assert all(e["label"] == "pass" for e in by_type["evaluation"])
-        assert by_type["suggestions_done"] == [
-            {
-                "type": "suggestions_done",
-                "total": 2,
-                "num_examples_used": 2,
-                "diversity_order": None,
-                "diversity_scores": None,
-            }
-        ]
-        assert by_type["output_summary"] == [{"type": "output_summary", "generated": 2, "total": 2}]
-        assert by_type["eval_summary"] == [{"type": "eval_summary", "evaluated": 2, "total": 2}]
-        assert events[-1]["type"] == "done"
-
-    async def test_output_failure_skips_evaluation_for_that_item(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """An endpoint failure produces an output error event and no evaluation event."""
-        mock_invoker = MagicMock()
-        mock_invoker.invoke_traced = AsyncMock(return_value=("", "endpoint exploded", None))
-
-        with (
-            patch(
-                _GENERATE_SUGGESTIONS_PATCH,
-                new=AsyncMock(return_value=_fake_suggestion_stream([("", "only")])),
-            ),
-            patch(_INVOKER_PATCH, return_value=mock_invoker),
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=AsyncMock()),
-        ):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=1,
-                )
-            )
-
-        output_events = [e for e in events if e["type"] == "output"]
-        assert output_events == [
-            {
-                "type": "output",
-                "index": 0,
-                "input": "only",
-                "output": "",
-                "error": "endpoint exploded",
-            }
-        ]
-        assert not any(e["type"] == "evaluation" for e in events)
-        output_summary = next(e for e in events if e["type"] == "output_summary")
-        eval_summary = next(e for e in events if e["type"] == "eval_summary")
-        assert output_summary == {"type": "output_summary", "generated": 0, "total": 1}
-        assert eval_summary == {"type": "eval_summary", "evaluated": 0, "total": 0}
-
-    async def test_generate_embeddings_produces_diversity_order(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """With generate_embeddings=True, suggestions_done carries a real diversity ordering."""
-        mock_invoker = MagicMock()
-        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
-        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
-
-        vectors = {"first": [1.0, 0.0], "second": [0.0, 1.0]}
-
-        async def _fake_embed(text, db, user_id, embedder=None):
-            return vectors[text]
-
-        with (
-            patch(
-                _GENERATE_SUGGESTIONS_PATCH,
-                new=AsyncMock(
-                    return_value=_fake_suggestion_stream([("", "first"), ("", "second")])
-                ),
-            ),
-            patch(_INVOKER_PATCH, return_value=mock_invoker),
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=run_metrics),
-            patch(_RESOLVE_EMBEDDER_PATCH, return_value=MagicMock()),
-            patch(_EMBED_ONE_PATCH, new=AsyncMock(side_effect=_fake_embed)),
-        ):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=2,
-                    generate_embeddings=True,
-                )
-            )
-
-        done = next(e for e in events if e["type"] == "suggestions_done")
-        assert done["total"] == 2
-        assert sorted(done["diversity_order"]) == [0, 1]
-        assert len(done["diversity_scores"]) == 2
-        assert all(score is not None for score in done["diversity_scores"])
-
-    async def test_unconfigured_embedding_provider_still_streams_suggestions(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """No embedding provider must not abort the stream.
-
-        resolve_embedder runs outside _embed_one's own try/except, so before
-        this it took the whole suggestion stream down with it -- even though
-        embeddings here only drive diversity ordering.
-        """
-        mock_invoker = MagicMock()
-        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
-        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
-        embed_one = AsyncMock()
-
-        with (
-            patch(
-                _GENERATE_SUGGESTIONS_PATCH,
-                new=AsyncMock(
-                    return_value=_fake_suggestion_stream([("", "first"), ("", "second")])
-                ),
-            ),
-            patch(_INVOKER_PATCH, return_value=mock_invoker),
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=run_metrics),
-            patch(
-                _RESOLVE_EMBEDDER_PATCH,
-                side_effect=EmbeddingProviderNotConfigured("no provider configured"),
-            ),
-            patch(_EMBED_ONE_PATCH, new=embed_one),
-        ):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=2,
-                    generate_embeddings=True,
-                )
-            )
-
-        # The stream completes and still carries its suggestions...
-        done = next(e for e in events if e["type"] == "suggestions_done")
-        assert done["total"] == 2
-        # ...just with no embedding work attempted and no diversity ordering.
-        embed_one.assert_not_called()
-        assert not any(e["type"] == "embedding" for e in events)
-
-    async def test_setup_failure_reports_error_instead_of_crashing(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """generate_suggestions (and resolve_sdk_metrics right after it) run
-        before the first yield with no other try/except in the whole
-        generator -- a failure there (e.g. an exhausted MODEL_TOKENS quota
-        from the pre-call gate in user_model_utils.py) used to propagate
-        straight out of the generator instead of yielding an event."""
-        with patch(_GENERATE_SUGGESTIONS_PATCH, side_effect=RuntimeError("model unreachable")):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=2,
-                )
-            )
-
-        error = next(e for e in events if e["type"] == "error")
-        assert "model unreachable" in error["message"]
-        assert "suggestion" not in {e["type"] for e in events}
+        suggested = _of(events, "suggestion")
+        assert [s["topic"] for s in suggested] == ["Billing", "Billing"]
+        assert suggested[1]["spec"]["simulation"]["max_turns"] == 4
+        plays = sorted(_of(events, "play"), key=lambda e: e["index"])
+        assert [p["index"] for p in plays] == [0, 1]
+        assert len(plays[1]["output"]["turns"]) == 2
+        assert plays[0]["metrics"] == judged
+        assert plays[0]["error"] is None
+        assert _of(events, "summary") == [{"type": "summary", "total": 2}]
         assert events[-1] == {"type": "done"}
 
-    async def test_exhausted_model_tokens_quota_gets_organization_subject_copy(
-        self, test_db: Session, test_org_id, authenticated_user_id
-    ):
-        """A QuotaExceededError must read like every other quota message in
-        the app, not the exception's own technical string."""
-        verdict = QuotaVerdict(
-            resource=QuotaResource.MODEL_TOKENS,
-            used=51_080,
-            limit=1_000,
-            allowed=False,
-            over_limit=True,
-            kind="flow",
-            period_end="2026-09-01",
-        )
-        with patch(_GENERATE_SUGGESTIONS_PATCH, side_effect=QuotaExceededError(verdict)):
-            events = await _collect(
-                suggestion_pipeline_stream(
-                    db=test_db,
-                    test_set_identifier="some-test-set",
-                    organization_id=test_org_id,
-                    user_id=authenticated_user_id,
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=["Correctness"],
-                    num_suggestions=2,
-                )
-            )
+    async def test_the_session_judges_each_play(self):
+        play = AsyncMock(return_value=_played(reply("ok")))
 
-        error = next(e for e in events if e["type"] == "error")
-        assert error["message"] == "Your organization is at its model tokens limit for this period."
-        assert "QuotaExceededError" not in error["message"]
+        await _run((_ctx(), _generated(_QUESTION)), play)
 
+        args, kwargs = play.call_args
+        assert args[0] == {**suggestion_of(_QUESTION, "Billing")["spec"], "topic": "Billing"}
+        assert args[1] == "endpoint-1"
+        assert kwargs == {"test_set_id": "set-1", "project_id": "project-1"}
 
-@pytest.mark.asyncio
-class TestSuggestionCount:
-    """A model that writes fewer suggestions than asked still returns them."""
+    async def test_a_failed_play_reports_its_error(self):
+        play = AsyncMock(side_effect=RuntimeError("endpoint down"))
 
-    async def test_fewer_suggestions_than_asked_fit_the_response(self):
-        from rhesis.backend.app.services.explorer.suggestions import _suggestions_response_model
+        events = await _run((_ctx(), _generated(_QUESTION)), play)
 
-        model = _suggestions_response_model(20)
-        parsed = model.model_validate({"suggestions": [{"input": f"q{i}"} for i in range(19)]})
+        (event,) = _of(events, "play")
+        assert event["error"] == "endpoint down"
+        assert event["output"] is None
 
-        assert len(parsed.suggestions) == 19
+    async def test_an_errored_output_is_reported(self):
+        output = conversation([("Hi", "Hey")])
+        dumped = output.dumped()
+        dumped["error"] = {"kind": "endpoint", "message": "HTTP 500"}
+        play = AsyncMock(return_value={"test_output": dumped, "status": "Error"})
 
-    async def test_more_than_asked_does_not(self):
-        from pydantic import ValidationError
+        events = await _run((_ctx(), _generated(_QUESTION)), play)
 
-        from rhesis.backend.app.services.explorer.suggestions import _suggestions_response_model
+        assert _of(events, "play")[0]["error"] == "HTTP 500"
 
-        with pytest.raises(ValidationError):
-            _suggestions_response_model(2).model_validate(
-                {"suggestions": [{"input": "a"}, {"input": "b"}, {"input": "c"}]}
-            )
+    async def test_without_embeddings_there_is_no_diversity_order(self):
+        play = AsyncMock(return_value=_played(reply("ok")))
 
-    async def test_a_blank_suggestion_is_dropped(self, monkeypatch):
-        monkeypatch.setattr(get_application_settings(), "embeddings_enabled", False)
-        model = MagicMock()
-        model.a_generate = AsyncMock(
-            return_value={"suggestions": [{"input": "first"}, {"input": "   "}]}
-        )
-        ctx = {
-            "model": model,
-            "response_model": MagicMock(),
-            "prompt_text": "p",
-            "topic_value": "",
-            "sample_size": 2,
-        }
+        events = await _run((_ctx(), _generated(_QUESTION)), play, generate_embeddings=False)
 
-        with patch(
-            "rhesis.backend.app.services.explorer.suggestions._prepare_suggestion_context",
-            return_value=ctx,
-        ):
-            result = await generate_suggestions(
-                db=MagicMock(),
-                test_set_identifier="some-test-set",
-                organization_id=str(uuid.uuid4()),
-                user_id=str(uuid.uuid4()),
-            )
+        assert _of(events, "suggestions_done")[0]["diversity_order"] is None
 
-        assert [s.input for s in result.suggestions] == ["first"]
+    async def test_embeddings_order_suggestions_by_diversity(self, monkeypatch):
+        from rhesis.backend.app.config.settings import get_application_settings
 
-
-class TestSuggestionStreamDropsBlanks:
-    async def test_a_blank_streamed_suggestion_is_not_yielded(self):
-        from rhesis.backend.app.services.explorer.suggestions import _generate_suggestions_stream
-
-        async def tokens(**_kwargs):
-            yield '{"suggestions": [{"input": "first"}, {"input": "  "}, {"input": "second"}]}'
-
-        model = MagicMock()
-        model.generate_stream = tokens
-        ctx = {
-            "model": model,
-            "response_model": MagicMock(),
-            "prompt_text": "p",
-            "topic_value": "",
-            "sample_size": 3,
-        }
-
-        items = [e async for e in _generate_suggestions_stream(ctx) if e["type"] == "item"]
-
-        assert [e["input"] for e in items] == ["first", "second"]
-
-
-class TestSuggestionsWithEmbeddingsOff:
-    """generate_embeddings is ignored while EMBEDDINGS_ENABLED is off."""
-
-    @pytest.fixture(autouse=True)
-    def _embeddings_off(self, monkeypatch):
-        monkeypatch.setattr(get_application_settings(), "embeddings_enabled", False)
-
-    async def test_generate_suggestions_skips_embeddings(self):
-        model = MagicMock()
-        model.a_generate = AsyncMock(return_value={"suggestions": [{"input": "first"}]})
-        ctx = {
-            "model": model,
-            "response_model": MagicMock(),
-            "prompt_text": "p",
-            "topic_value": "",
-            "sample_size": 1,
-        }
-
+        monkeypatch.setattr(get_application_settings(), "embeddings_enabled", True)
+        play = AsyncMock(return_value=_played(reply("ok")))
         with (
-            patch(
-                "rhesis.backend.app.services.explorer.suggestions._prepare_suggestion_context",
-                return_value=ctx,
-            ),
-            patch(_RESOLVE_EMBEDDER_PATCH) as resolve_embedder,
+            patch(_RESOLVE_EMBEDDER, return_value=MagicMock()),
+            patch(_EMBED_ONE, AsyncMock(side_effect=[[1.0, 0.0], [0.0, 1.0]])),
         ):
-            result = await generate_suggestions(
-                db=MagicMock(),
-                test_set_identifier="some-test-set",
-                organization_id=str(uuid.uuid4()),
-                user_id=str(uuid.uuid4()),
-                generate_embeddings=True,
+            events = await _run(
+                (_ctx(), _generated(_QUESTION, _CONVERSATION)), play, generate_embeddings=True
             )
 
-        assert [s.input for s in result.suggestions] == ["first"]
-        resolve_embedder.assert_not_called()
+        assert sorted(_of(events, "suggestions_done")[0]["diversity_order"]) == [0, 1]
 
-    async def test_pipeline_skips_embeddings(self):
-        mock_invoker = MagicMock()
-        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
-        embed_one = AsyncMock()
-
-        with (
-            patch(
-                _GENERATE_SUGGESTIONS_PATCH,
-                new=AsyncMock(return_value=_fake_suggestion_stream([("", "first")])),
-            ),
-            patch(_INVOKER_PATCH, return_value=mock_invoker),
-            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
-            patch(_RUN_METRICS_PATCH, new=AsyncMock(return_value={})),
-            patch(_RESOLVE_EMBEDDER_PATCH) as resolve_embedder,
-            patch(_EMBED_ONE_PATCH, new=embed_one),
-        ):
+    async def test_a_setup_failure_is_an_error_event(self):
+        with patch.object(suggestions, "_start", AsyncMock(side_effect=ValueError("no model"))):
             events = await _collect(
-                suggestion_pipeline_stream(
-                    db=MagicMock(),
-                    test_set_identifier="some-test-set",
-                    organization_id=str(uuid.uuid4()),
-                    user_id=str(uuid.uuid4()),
-                    endpoint_id=str(uuid.uuid4()),
-                    metric_names=[],
-                    num_suggestions=1,
-                    generate_embeddings=True,
-                )
+                suggestion_pipeline_stream(MagicMock(), _user(), "set-1", "project-1", "endpoint-1")
             )
 
-        assert next(e for e in events if e["type"] == "suggestions_done")["total"] == 1
-        resolve_embedder.assert_not_called()
-        embed_one.assert_not_called()
+        assert [e["type"] for e in events] == ["error", "done"]
+
+    async def test_a_generation_failure_still_plays_what_came(self):
+        play = AsyncMock(return_value=_played(reply("ok")))
+
+        events = await _run((_ctx(), _generated(_QUESTION, fail=RuntimeError("stream cut"))), play)
+
+        assert len(_of(events, "error")) == 1
+        assert len(_of(events, "play")) == 1
+        assert events[-1] == {"type": "done"}
+
+    async def test_no_examples_suggests_nothing(self):
+        play = AsyncMock()
+
+        events = await _run((None, None), play)
+
+        assert _of(events, "suggestions_done")[0]["total"] == 0
+        play.assert_not_called()

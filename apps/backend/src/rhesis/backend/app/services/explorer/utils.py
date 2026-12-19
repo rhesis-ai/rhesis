@@ -1,76 +1,71 @@
 import logging
-from typing import List, Optional, Sequence
+from typing import Dict, Iterable, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import EntityType
+from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.crud.annotation import get_annotations_for_tests
-from rhesis.backend.app.models.mixins import annotation_entry
-from rhesis.backend.app.models.topic import TOPIC_SEPARATOR
-from rhesis.backend.app.schemas.explorer import TestTreeNode
-from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
-from rhesis.backend.app.services.explorer.invocation import NO_OUTPUT
-from rhesis.backend.app.services.explorer.labels import effective_label, entity_level
+from rhesis.backend.app.crud.annotation import get_annotations_for_entities
+from rhesis.backend.app.schemas.explorer import ExplorerResult, TestTreeNode
+from rhesis.backend.app.schemas.explorer_metadata import is_topic_marker
 from rhesis.backend.app.services.explorer.tree import TestTreeData
-from rhesis.backend.app.services.test_spec import first_exchange
+from rhesis.backend.app.services.metric_results import entries_by_test_result
+from rhesis.backend.app.services.test_output import stored_output
+from rhesis.backend.app.services.test_spec import stored_spec
 
 logger = logging.getLogger(__name__)
 
 
-def test_input(test: models.Test) -> str:
-    """An Explorer test's input: its one turn's, or "" for a topic marker."""
-    return (first_exchange(test.turns)[0] or "").strip()
+def topic_path(db_test: models.Test) -> str:
+    """The test's topic path, or "" when it has none."""
+    return (db_test.topic.name or "") if db_test.topic is not None else ""
 
 
-def _db_test_to_node(
-    db_test: models.Test,
-    annotations: Sequence[models.Annotation] = (),
-) -> TestTreeNode | None:
-    """Convert a backend Test model to a TestTreeNode.
-
-    Maps DB fields to the node format:
-    - test.topic.name -> node.topic
-    - the first written turn, or the goal -> node.input
-    - test.test_metadata -> output, model_score, metrics
-    - the test's annotations -> label, labeler, annotations_count, last_annotation
-
-    ``annotations`` is the test's own rows, passed in rather than loaded here so a
-    tree of hundreds of nodes costs one query instead of hundreds. Absent, the
-    node reads as unlabelled by anyone, which is what a caller with no annotation
-    data is entitled to say.
-
-    A test shows its first written turn, or its goal. Returns None for a test with
-    neither (topic markers excepted, which have no text).
-    """
-    meta = parse_explorer_test_metadata(db_test.test_metadata)
-    text = db_test.content or ""
-    if not meta.is_topic_marker and not text:
-        return None
-
-    topic_name = ""
-    if db_test.topic:
-        topic_name = db_test.topic.name if hasattr(db_test.topic, "name") else ""
-
-    label, labeler = effective_label(meta, annotations)
-    labels = entity_level(annotations)
-    # A row whose metadata names no labeler came in from another test set.
-    if labeler is None:
-        labeler = "imported"
-
+def _db_test_to_node(db_test: models.Test, result: Optional[ExplorerResult] = None) -> TestTreeNode:
+    """A test as a tree node: its topic and spec, or a topic marker with no spec."""
+    is_marker = is_topic_marker(db_test.test_metadata)
     return TestTreeNode(
         id=str(db_test.id),
-        topic=topic_name,
-        input=text,
-        output=meta.output if meta.output is not None else NO_OUTPUT,
-        label=label,
-        labeler=labeler,
-        model_score=meta.model_score,
-        metrics=meta.metrics,
-        annotations_count=len(labels),
-        last_annotation=annotation_entry(labels[0]) if labels else None,
+        topic=topic_path(db_test),
+        is_topic_marker=is_marker,
+        spec=None if is_marker else stored_spec(db_test).model_dump(mode="json", exclude_none=True),
+        result=result,
     )
+
+
+def _result_of(row: models.TestResult, metrics: Dict[str, Dict], annotated: bool) -> ExplorerResult:
+    output = stored_output(row.test_output)
+    return ExplorerResult(
+        id=row.id,
+        test_run_id=row.test_run_id,
+        status=row.status.name if row.status is not None else "",
+        reply=output.last_reply if output else None,
+        sent_turns=len(output.sent_turns) if output else 0,
+        error=output.error.message if output and output.error else None,
+        metrics=metrics,
+        annotated=annotated,
+    )
+
+
+def latest_results(db: Session, test_ids: Iterable[UUID]) -> Dict[UUID, ExplorerResult]:
+    """Each test's latest result, with its metric entries, in three queries."""
+    rows = crud_explorer.latest_test_results(db, list(test_ids))
+    if not rows:
+        return {}
+    ids = [row.id for row in rows]
+    metrics = entries_by_test_result(db, ids)
+    annotated = get_annotations_for_entities(db, EntityType.TEST_RESULT.value, ids)
+    return {
+        row.test_id: _result_of(row, metrics.get(row.id, {}), row.id in annotated) for row in rows
+    }
+
+
+def test_node(db: Session, db_test: models.Test) -> TestTreeNode:
+    """One test as a tree node, with its latest result."""
+    return _db_test_to_node(db_test, latest_results(db, [db_test.id]).get(db_test.id))
 
 
 def _get_test_set_tests_from_db(
@@ -111,72 +106,16 @@ def build_test_tree(
     test_set_id: UUID,
     organization_id: str,
     user_id: str,
+    with_results: bool = True,
 ) -> TestTreeData:
-    """Build a TestTreeData from a test set's tests.
+    """Every test of the set as a node, with its latest result unless ``with_results`` is off.
 
-    Loads all tests associated with the test set from the database
-    and converts them into TestTreeNode objects.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    test_set_id : UUID
-        ID of the test set to build the tree from
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        User ID for tenant isolation
-
-    Returns
-    -------
-    TestTreeData
-        The constructed tree data with all nodes
+    Topic markers are nodes too; the topic tree is read from them.
     """
     db_tests = _get_test_set_tests_from_db(db, test_set_id, organization_id, user_id)
-    annotations = get_annotations_for_tests(db, [db_test.id for db_test in db_tests])
+    results = latest_results(db, [t.id for t in db_tests]) if with_results else {}
+    nodes = [_db_test_to_node(db_test, results.get(db_test.id)) for db_test in db_tests]
 
-    nodes = []
-    for db_test in db_tests:
-        node = _db_test_to_node(db_test, annotations.get(db_test.id, ()))
-        if node is not None:
-            nodes.append(node)
-
-    logger.info(
-        f"Built explorer test tree for test_set={test_set_id} "
-        f"with {len(nodes)} nodes from {len(db_tests)} tests"
-    )
+    logger.info(f"Built explorer test tree for test_set={test_set_id} with {len(nodes)} nodes")
 
     return TestTreeData(nodes=nodes)
-
-
-def _build_eligible_tests(
-    tests: List[models.Test],
-    test_ids: Optional[List[UUID]] = None,
-    topic: Optional[str] = None,
-    include_subtopics: bool = True,
-) -> List[models.Test]:
-    """Filter tests to those eligible for evaluation.
-
-    Excludes topic markers, tests without an input, and applies optional
-    test_ids / topic filters (same logic as generate_outputs_for_tests).
-    """
-    eligible: List[models.Test] = []
-    for t in tests:
-        meta = parse_explorer_test_metadata(t.test_metadata)
-        if meta.is_topic_marker:
-            continue
-        if not test_input(t):
-            continue
-        if test_ids is not None and t.id not in test_ids:
-            continue
-        if topic is not None and topic != "":
-            t_topic = (t.topic.name if t.topic and hasattr(t.topic, "name") else "") or ""
-            if include_subtopics:
-                if t_topic != topic and not t_topic.startswith(topic + TOPIC_SEPARATOR):
-                    continue
-            else:
-                if t_topic != topic:
-                    continue
-        eligible.append(t)
-    return eligible

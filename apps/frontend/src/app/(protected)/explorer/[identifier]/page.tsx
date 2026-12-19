@@ -2,6 +2,7 @@ import { createServerApiFactory } from '@/utils/api-client/server-factory';
 import { notFoundIfEntityMissing } from '@/utils/entity-not-found-server';
 import { entityErrorView } from '@/utils/entity-error-view';
 import ExplorerDetail from './components/ExplorerDetail';
+import { testsOf } from './components/explorer-tests';
 import { requireSession } from '@/utils/require-session';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
@@ -38,7 +39,7 @@ export default async function ExplorerDetailPage({
       testSetNamePromise,
     ]);
 
-    const tests = treeNodes.filter(node => node.label !== 'topic_marker');
+    const tests = testsOf(treeNodes);
 
     return (
       <>

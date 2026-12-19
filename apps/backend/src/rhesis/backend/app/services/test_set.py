@@ -732,26 +732,21 @@ def plan_test_set_run(
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
+    test_ids: Sequence[uuid.UUID] = (),
     check_quota: bool = True,
 ) -> tuple[models.TestSet, models.Endpoint, Dict[str, Any]]:
     """Check a run's targets and options and build its ``run_config``, without creating it.
 
-    ``check_quota`` is off when the caller already checked the quota for a whole batch.
+    ``test_ids`` limits the run to those tests of the set. ``check_quota`` is off when the
+    caller already checked the quota for a whole batch.
     """
     from rhesis.backend.app.services.run_config import build_parameters_ref, build_run_config
 
     db_test_set, db_endpoint = resolve_execution_targets(
         db, test_set_identifier, endpoint_id, current_user, tests_tagged, tests_tagged_match
     )
-    if check_quota:
-        enforce_test_run_quota(
-            db,
-            str(current_user.organization_id),
-            str(current_user.id),
-            db_test_set.id,
-            tests_tagged,
-            repeats=run_repeats(execution_options),
-        )
+    if test_ids:
+        _validate_chosen_tests(db, db_test_set, test_ids)
     run_config = build_run_config(
         execution_options=execution_options,
         metrics=metrics,
@@ -763,8 +758,26 @@ def plan_test_set_run(
         parameters_ref=build_parameters_ref(
             experiment_id, experiment_version, experiment_environment
         ),
+        only_test_ids=test_ids,
     )
+    plays = count_plays_for(db, db_test_set.id, run_config)
+    if test_ids and not plays:
+        raise NothingToRun(f"None of the chosen tests in {db_test_set.name} can run.")
+    if check_quota:
+        enforce_test_execution_quota(
+            db, str(current_user.organization_id), str(current_user.id), plays
+        )
     return db_test_set, db_endpoint, run_config
+
+
+def _validate_chosen_tests(
+    db: Session, test_set: models.TestSet, test_ids: Sequence[uuid.UUID]
+) -> None:
+    """Refuse chosen test ids that aren't active tests of the set."""
+    chosen = set(test_ids)
+    missing = len(chosen - test_set_crud.set_test_ids_among(db, test_set.id, chosen))
+    if missing:
+        raise ValueError(f"{missing} of the chosen tests aren't in {test_set.name}.")
 
 
 def execute_test_set_on_endpoint(
@@ -824,14 +837,14 @@ def given_turns_warning(
 ) -> Optional[str]:
     """Preflight's given-turns warning, for a run started without preflight."""
     from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
-    from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
+    from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
     from rhesis.backend.app.services.preflight.checks import given_turns_result
 
     counts = test_set_crud.given_turn_counts(db, [test_set.id])
     if not counts:
         return None
     result = given_turns_result(
-        ConversationTracker.detect_stateless_mode(endpoint), counts, {test_set.id: test_set.name}
+        endpoint_capabilities(endpoint).takes_history, counts, {test_set.id: test_set.name}
     )
     if result.status != PreflightCheckStatus.WARNING:
         return None
@@ -947,27 +960,6 @@ def _in_flight_run_tests(db: Session, organization_id: str, user_id: str) -> int
         organization_id,
         user_id,
         lambda project_id: sum_run_test_counts(db, organization_id, project_id, statuses, since),
-    )
-
-
-def enforce_test_run_quota(
-    db: Session,
-    organization_id: str,
-    user_id: str,
-    test_set_id: uuid.UUID,
-    tests_tagged: Sequence[str] = (),
-    repeats: int = 1,
-) -> None:
-    """Refuse a run whose tests don't fit in the org's remaining test executions.
-
-    The job records one test execution per test and repeat once the run ends, so
-    this counts the same up front. Raises ``QuotaExceededError``.
-    """
-    enforce_test_execution_quota(
-        db,
-        organization_id,
-        user_id,
-        count_test_set_tests(db, test_set_id, tests_tagged) * repeats,
     )
 
 

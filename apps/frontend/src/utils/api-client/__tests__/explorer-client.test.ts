@@ -246,34 +246,32 @@ describe('ExplorerClient', () => {
     expect(calledUrl).toContain('topic=Safety');
   });
 
-  it('fetches a single test node by id', async () => {
-    fetchMock.mockResolvedValue(makeFetch({ id: 'tn1' }));
-
-    await client.getTest(TEST_SET_ID, 'tn1');
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining(`/explorer/${TEST_SET_ID}/tests/tn1`),
-      expect.any(Object)
-    );
-  });
-
-  it('creates a test node with POST', async () => {
+  it('creates a whole test under a topic with POST', async () => {
     fetchMock.mockResolvedValue(makeFetch({ id: 'new-tn' }));
 
-    await client.createTest(TEST_SET_ID, { prompt: 'Hello' } as never);
+    await client.createTest(TEST_SET_ID, {
+      topic: 'Billing',
+      turns: [{ input: 'Hello' }],
+    });
 
-    const [, opts] = fetchMock.mock.calls[0];
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toContain(`/explorer/${TEST_SET_ID}/tests`);
     expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual({
+      topic: 'Billing',
+      turns: [{ input: 'Hello' }],
+    });
   });
 
-  it('updates a test node with PUT', async () => {
+  it('moves a test to another topic with PUT', async () => {
     fetchMock.mockResolvedValue(makeFetch({ id: 'tn1' }));
 
-    await client.updateTest(TEST_SET_ID, 'tn1', { prompt: 'Updated' } as never);
+    await client.updateTest(TEST_SET_ID, 'tn1', { topic: 'Refunds' });
 
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toContain('/tests/tn1');
     expect(opts.method).toBe('PUT');
+    expect(JSON.parse(opts.body)).toEqual({ topic: 'Refunds' });
   });
 
   it('deletes a test node with DELETE', async () => {
@@ -285,25 +283,49 @@ describe('ExplorerClient', () => {
     expect(opts.method).toBe('DELETE');
   });
 
-  // -------------------------------------------------------------------------
-  // generateOutputs
-  // -------------------------------------------------------------------------
+  it('has no output or evaluate calls: a run of the session replaces them', () => {
+    expect('generateOutputs' in client).toBe(false);
+    expect('evaluate' in client).toBe(false);
+  });
 
-  it('sends a POST to /generate_outputs with the request body', async () => {
-    fetchMock.mockResolvedValue(
-      makeFetch({ job_id: 'job-1', status: 'queued' })
+  it('streams suggestion events from the pipeline', async () => {
+    const lines = [
+      { type: 'suggestion', index: 0, topic: 'Billing', spec: { turns: [] } },
+      { type: 'done' },
+    ]
+      .map(event => JSON.stringify(event))
+      .join('\n');
+    const encoded = new TextEncoder().encode(lines);
+    let read = false;
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: () =>
+            Promise.resolve(
+              read
+                ? { done: true, value: undefined }
+                : ((read = true), { done: false, value: encoded })
+            ),
+          cancel: () => Promise.resolve(),
+        }),
+      },
+    } as unknown as Response);
+    const events: unknown[] = [];
+
+    await client.suggestionPipeline(
+      TEST_SET_ID,
+      { endpoint_id: 'ep1', topic: 'Billing' },
+      { onEvent: event => events.push(event) }
     );
 
-    await client.generateOutputs(TEST_SET_ID, {
-      endpoint_id: 'ep1',
-      test_ids: ['tn1', 'tn2'],
-    });
-
     const [url, opts] = fetchMock.mock.calls[0];
-    expect(url).toContain(`/explorer/${TEST_SET_ID}/generate_outputs`);
-    expect(opts.method).toBe('POST');
-    const body = JSON.parse(opts.body);
-    expect(body.endpoint_id).toBe('ep1');
-    expect(body.test_ids).toEqual(['tn1', 'tn2']);
+    expect(url).toContain(`/explorer/${TEST_SET_ID}/suggestion_pipeline`);
+    expect(JSON.parse(opts.body)).toEqual({
+      endpoint_id: 'ep1',
+      topic: 'Billing',
+    });
+    expect(events).toHaveLength(2);
   });
 });

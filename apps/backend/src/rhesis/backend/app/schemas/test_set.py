@@ -310,6 +310,16 @@ class TestSetExecutionRequest(BaseModel):
         return v
 
 
+class TestSetRunRequest(TestSetExecutionRequest):
+    """Body of POST /test_sets/{id}/execute/{endpoint_id}: the run settings, and the tests to
+    run when not all of them."""
+
+    test_ids: Optional[BulkIds] = Field(
+        default=None,
+        description="Run only these tests of the set. Each must be in the set.",
+    )
+
+
 class TestRunRescoreRequest(BaseModel):
     """Re-score a test run: judge its traces again, without calling the endpoint."""
 

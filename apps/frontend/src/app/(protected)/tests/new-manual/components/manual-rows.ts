@@ -2,6 +2,7 @@ import {
   DEFAULT_MAX_TURNS,
   type TestSpec,
 } from '@/utils/api-client/interfaces/test-spec';
+import type { TestBulkCreate } from '@/utils/api-client/interfaces/tests';
 import { cleanSpec, specProblems } from '@/utils/test-spec';
 
 /** One test as the manual writer's table holds it: an opening turn, a goal, or both. */
@@ -77,6 +78,15 @@ export function rowSpec(row: ManualRow): TestSpec {
     expect: { goal: row.goal, restrictions: row.restrictions },
     metrics: [],
   });
+}
+
+/** A row as a test record: its labels and its spec, the shape create and file import take. */
+export function rowRecord(row: ManualRow): TestBulkCreate {
+  return {
+    topic: row.topic.trim(),
+    requirement: row.requirement.trim(),
+    ...rowSpec(row),
+  };
 }
 
 /** What keeps a row from saving, in words for the table. */

@@ -43,7 +43,7 @@ import {
   type BatchRunOutcome,
 } from '@/utils/test-run-batch';
 import { useTestRunDetailData } from '../hooks/useTestRunDetailData';
-import { useLiveTestRun } from '../hooks/useLiveTestRun';
+import { useLiveTestRun } from '@/hooks/useLiveTestRun';
 import { useTestRunAnnotations } from '../hooks/useTestRunAnnotations';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';

@@ -22,31 +22,78 @@ import {
   IconButton,
   TextField,
   Collapse,
+  Paper,
 } from '@mui/material';
 import { GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
+import ConversationHistory from '@/components/common/ConversationHistory';
 import CheckIcon from '@mui/icons-material/CheckOutlined';
 import { useTheme } from '@mui/material/styles';
-import {
-  type ExplorerMetricEvalDetail,
-  type SuggestionPipelineEvent,
-  SuggestedTest,
+import type {
+  SuggestionPipelineEvent,
+  TestNode,
   TestNodeCreate,
 } from '@/utils/api-client/interfaces/explorer';
+import type {
+  MetricResult,
+  TestOutput,
+} from '@/utils/api-client/interfaces/test-results';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
+import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import ExplorerResultChip from './ExplorerResultChip';
+import { ReplyCell, TestCell } from './ExplorerCells';
+import { askText, fullSpec, replyText } from './explorer-tests';
 
-interface SuggestionRow extends SuggestedTest {
+const NUM_SUGGESTIONS = 20;
+
+const SUGGEST_COPY = {
+  TITLE: 'Suggested Tests',
+  ACCEPT_ALL: 'Accept all',
+  ACCEPT: 'Accept, save and run this test',
+  ACCEPTING: 'Accepting suggestions…',
+  GENERATION: 'Test generation',
+  PLAYS: 'Trying each on the endpoint',
+  COST_NOTE:
+    'Each suggestion is tried once on the endpoint and counts as a test execution. Accepted tests are saved and run.',
+  NO_ENDPOINT: 'Choose an endpoint in Explorer settings to try suggestions.',
+  EMPTY: 'No suggestions were generated. The session may have no tests yet.',
+  ADDED: (count: number) =>
+    count === 1 ? 'Test added.' : `Added ${count} tests.`,
+  PARTLY_ADDED: (added: number, failed: number) =>
+    `Added ${added} test(s). ${failed} failed.`,
+  PLAY_FAILED: (count: number) =>
+    `${count} ${count === 1 ? 'suggestion' : 'suggestions'} could not be tried.`,
+  CONVERSATION: 'Conversation',
+  DIVERSITY: (score: number, ask: string) =>
+    `Diversity: ${score.toFixed(3)}\n\n${ask}`,
+  GUIDE_HINT:
+    'Optional text sent to the model with your examples. Used for the next generate / regenerate run.',
+  GUIDE: 'Generation guide',
+  GUIDE_PLACEHOLDER: 'e.g., Focus on edge cases for date parsing...',
+  GUIDE_HELP: 'Up to 1000 characters.',
+  HIDE_GUIDE: 'Hide guide',
+  REGENERATE: 'Regenerate',
+  GENERATE_FAILED: 'Failed to generate suggestions.',
+  ACCEPT_FAILED: 'Failed to accept tests.',
+  PROGRESS: 'Explorer generation progress',
+  CLOSE: 'Close',
+} as const;
+
+interface SuggestionRow {
   _id: string;
-  metrics?: Record<string, ExplorerMetricEvalDetail> | null;
-  output_error?: string | null;
-  output_pending?: boolean;
-  eval_error?: string | null;
-  eval_pending?: boolean;
+  /** The suggestion's place in the stream, which its play event names. */
+  index: number;
+  topic: string;
+  spec: TestSpec;
+  diversity_score?: number | null;
+  output: TestOutput | null;
+  status: string | null;
+  metrics: Record<string, MetricResult>;
+  error: string | null;
+  play_pending: boolean;
 }
-
-type PipelineStep = 'suggestions' | 'outputs' | 'evaluate' | null;
 
 type PhaseStatus = 'idle' | 'running' | 'done';
 
@@ -67,16 +114,16 @@ function SegmentedProgressBar({
   const theme = useTheme();
 
   return (
-    <Box sx={{ width: '100%', pt: '2px' }}>
+    <Box sx={{ width: '100%', pt: 0.25 }}>
       <Box
         sx={{
           display: 'flex',
           alignItems: 'center',
           gap: 1,
-          height: 8,
+          height: theme.spacing(1),
           width: '100%',
         }}
-        aria-label="Explorer generation progress"
+        aria-label={SUGGEST_COPY.PROGRESS}
       >
         {segments.map(seg => (
           <Box
@@ -88,7 +135,6 @@ function SegmentedProgressBar({
               borderRadius: theme.spacing(1),
               overflow: 'hidden',
               backgroundColor: theme.palette.action.disabledBackground,
-              // Inset ring so focus/active state is not clipped by DialogContent overflow
               boxShadow: seg.active
                 ? `inset 0 0 0 1px ${theme.palette.primary.main}`
                 : 'none',
@@ -129,29 +175,17 @@ function SegmentedProgressBar({
   );
 }
 
-function getLabelColor(label: string): 'success' | 'error' | 'default' {
-  if (label === 'pass') return 'success';
-  if (label === 'fail') return 'error';
-  return 'default';
+function createBody(row: SuggestionRow): TestNodeCreate {
+  return { ...row.spec, ...(row.topic ? { topic: row.topic } : {}) };
 }
 
-function buildTestNodeCreateFromSuggestion(row: SuggestionRow): TestNodeCreate {
-  const data: TestNodeCreate = {
-    input: row.input,
-    output: row.output || undefined,
-    labeler: 'suggestion',
-  };
-  if (row.topic) {
-    data.topic = row.topic;
-  }
-  if (
-    (row.label === 'pass' || row.label === 'fail') &&
-    row.model_score != null
-  ) {
-    data.label = row.label;
-    data.model_score = row.model_score;
-  }
-  return data;
+/** The play's reply, read as a stored result's. */
+function playText(row: SuggestionRow): string {
+  return replyText({
+    reply: lastReply(row.output) ?? null,
+    sent_turns: sentTurnCount(row.output),
+    error: row.error,
+  });
 }
 
 interface SuggestionsDialogProps {
@@ -159,10 +193,12 @@ interface SuggestionsDialogProps {
   onClose: () => void;
   testSetId: string;
   topic: string | null;
-  /** Optional user guidance passed to generate_suggestions (LLM prompt). */
+  /** Optional user guidance sent to the generator. */
   userFeedback?: string | null;
-  /** Refresh tree/topics after tests are persisted (await for batch flows). */
-  onTestAccepted: () => Promise<void>;
+  /** The session endpoint each suggestion is tried on. */
+  endpointId: string | null;
+  /** The accepted tests were created; the caller reloads and runs them. */
+  onTestsAccepted: (testIds: string[]) => Promise<void>;
 }
 
 export default function SuggestionsDialog({
@@ -171,32 +207,23 @@ export default function SuggestionsDialog({
   testSetId,
   topic,
   userFeedback = null,
-  onTestAccepted,
+  endpointId,
+  onTestsAccepted,
 }: SuggestionsDialogProps) {
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [outputsLoading, setOutputsLoading] = useState(false);
-  const [evaluateLoading, setEvaluateLoading] = useState(false);
-  const [, setCurrentStep] = useState<PipelineStep>(null);
   const [acceptingIds, setAcceptingIds] = useState<Set<string>>(new Set());
   const [acceptAllInProgress, setAcceptAllInProgress] = useState(false);
+  const [openedRowId, setOpenedRowId] = useState<string | null>(null);
   const hasStarted = useRef(false);
-  const [testGenStatus, setTestGenStatus] = useState<PhaseStatus>('idle');
-  const [testGenCompleted, setTestGenCompleted] = useState(0);
-  const [testGenTotal, setTestGenTotal] = useState(0);
-
-  const [outputsStatus, setOutputsStatus] = useState<PhaseStatus>('idle');
-  const [outputsCompleted, setOutputsCompleted] = useState(0);
-  const [outputsTotal, setOutputsTotal] = useState(0);
-  const seenOutputIndices = useRef<Set<number>>(new Set());
-
-  const [metricsStatus, setMetricsStatus] = useState<PhaseStatus>('idle');
-  const [metricsCompleted, setMetricsCompleted] = useState(0);
-  const [metricsTotal, setMetricsTotal] = useState(0);
-  const seenMetricIndices = useRef<Set<number>>(new Set());
-  /** Guide text used for generate + regenerate (editable without closing dialog). */
+  /** Rows accepted while the stream still runs, so its next update leaves them out. */
+  const acceptedIds = useRef<Set<string>>(new Set());
+  const [genStatus, setGenStatus] = useState<PhaseStatus>('idle');
+  const [playStatus, setPlayStatus] = useState<PhaseStatus>('idle');
+  const [generated, setGenerated] = useState(0);
+  const [genTotal, setGenTotal] = useState(NUM_SUGGESTIONS);
+  const [played, setPlayed] = useState(0);
   const [regenerationGuide, setRegenerationGuide] = useState('');
   const [guideEditorOpen, setGuideEditorOpen] = useState(false);
 
@@ -209,499 +236,272 @@ export default function SuggestionsDialog({
     }
   }, [open, userFeedback]);
 
-  const pipelineProcessing = loading || outputsLoading || evaluateLoading;
   const acceptInFlight = acceptAllInProgress || acceptingIds.size > 0;
-  const isBusy = pipelineProcessing || acceptInFlight;
+  const isBusy = loading || acceptInFlight;
 
   const handleClose = () => {
-    if (!isBusy) {
-      onClose();
-    }
+    if (!isBusy) onClose();
   };
 
   const handleGenerate = useCallback(async () => {
+    if (!endpointId) {
+      setError(SUGGEST_COPY.NO_ENDPOINT);
+      return;
+    }
     setSuggestions([]);
+    setOpenedRowId(null);
     setLoading(true);
     setError(null);
-    setCurrentStep('suggestions');
-    setTestGenStatus('running');
-    setTestGenCompleted(0);
-    setTestGenTotal(20);
-    setOutputsStatus('idle');
-    setOutputsCompleted(0);
-    setOutputsTotal(20);
-    seenOutputIndices.current = new Set();
-    setMetricsStatus('idle');
-    setMetricsCompleted(0);
-    setMetricsTotal(20);
-    seenMetricIndices.current = new Set();
+    setGenStatus('running');
+    setPlayStatus('idle');
+    setGenerated(0);
+    setGenTotal(NUM_SUGGESTIONS);
+    setPlayed(0);
+    acceptedIds.current = new Set();
 
     let rows: SuggestionRow[] = [];
-    let outputsFailed = 0;
-    let evalsFailed = 0;
+    let failedPlays = 0;
+    const show = () =>
+      setSuggestions(rows.filter(row => !acceptedIds.current.has(row._id)));
+    const update = (index: number, change: Partial<SuggestionRow>) => {
+      rows = rows.map(row =>
+        row.index === index ? { ...row, ...change } : row
+      );
+      show();
+    };
+
+    const onEvent = (event: SuggestionPipelineEvent) => {
+      switch (event.type) {
+        case 'suggestion': {
+          rows = [
+            ...rows,
+            {
+              _id: `suggestion-${event.index}-${Date.now()}`,
+              index: event.index,
+              topic: event.topic,
+              spec: fullSpec({ spec: event.spec as TestSpec }),
+              output: null,
+              status: null,
+              metrics: {},
+              error: null,
+              play_pending: true,
+            },
+          ];
+          show();
+          setGenerated(rows.length);
+          setPlayStatus('running');
+          break;
+        }
+        case 'play': {
+          if (event.error) failedPlays += 1;
+          setPlayed(prev => prev + 1);
+          update(event.index, {
+            output: event.output,
+            status: event.status,
+            metrics: event.metrics ?? {},
+            error: event.error,
+            play_pending: false,
+          });
+          break;
+        }
+        case 'suggestions_done': {
+          setGenTotal(event.total);
+          setGenStatus('done');
+          const order = event.diversity_order;
+          const scores = event.diversity_scores;
+          if (order?.length === rows.length) {
+            rows = order.map((index, position) => ({
+              ...rows[index],
+              diversity_score: scores?.[position] ?? null,
+            }));
+            show();
+          }
+          if (rows.length === 0) setError(SUGGEST_COPY.EMPTY);
+          break;
+        }
+        case 'summary': {
+          setPlayStatus('done');
+          if (failedPlays > 0) {
+            notifications.show(SUGGEST_COPY.PLAY_FAILED(failedPlays), {
+              severity: 'warning',
+            });
+          }
+          break;
+        }
+        case 'error': {
+          setError(event.message);
+          break;
+        }
+        default:
+          break;
+      }
+    };
 
     try {
-      const clientFactory = new ApiClientFactory();
-      const client = clientFactory.getExplorerClient();
       const trimmedFeedback = regenerationGuide.trim();
-
-      await client.suggestionPipeline(
+      await new ApiClientFactory().getExplorerClient().suggestionPipeline(
         testSetId,
         {
+          endpoint_id: endpointId,
           topic: topic ?? undefined,
           num_examples: 10,
-          num_suggestions: 20,
-          generate_embeddings: true,
+          num_suggestions: NUM_SUGGESTIONS,
           ...(trimmedFeedback ? { user_feedback: trimmedFeedback } : {}),
         },
-        {
-          onEvent: (event: SuggestionPipelineEvent) => {
-            switch (event.type) {
-              // ── Streaming: individual suggestion from LLM ──
-              case 'suggestion': {
-                const hasInput = event.input.trim().length > 0;
-                const newRow: SuggestionRow = {
-                  topic: event.topic,
-                  input: event.input,
-                  output: '',
-                  label: '',
-                  labeler: '',
-                  model_score: 0,
-                  _id: `suggestion-${event.index}-${Date.now()}`,
-                  output_pending: hasInput,
-                };
-                rows = [...rows, newRow];
-                setSuggestions(rows);
-                setTestGenCompleted(rows.length);
-
-                if (hasInput) {
-                  setOutputsStatus('running');
-                  setOutputsLoading(true);
-                }
-                break;
-              }
-
-              // ── Streaming: embedding completed for a suggestion ──
-              case 'embedding': {
-                break;
-              }
-
-              // ── Streaming: all suggestions + embeddings done ──
-              case 'suggestions_done': {
-                setTestGenTotal(event.total);
-                setTestGenCompleted(event.total);
-
-                const order = event.diversity_order;
-                const scores = event.diversity_scores;
-                let shouldFlushSuggestions = false;
-                if (order?.length && scores?.length === order.length) {
-                  const scoreByOriginalIndex = new Map<number, number | null>();
-                  order.forEach((origIdx, displayIdx) => {
-                    scoreByOriginalIndex.set(
-                      origIdx,
-                      scores[displayIdx] ?? null
-                    );
-                  });
-                  rows = rows.map((row, idx) => {
-                    if (!scoreByOriginalIndex.has(idx)) {
-                      return row;
-                    }
-                    return {
-                      ...row,
-                      diversity_score: scoreByOriginalIndex.get(idx) ?? null,
-                    };
-                  });
-                  shouldFlushSuggestions = true;
-                }
-
-                if (order) {
-                  const reordered = order.map(i => rows[i]).filter(Boolean);
-                  if (reordered.length === rows.length) {
-                    rows = reordered;
-                    shouldFlushSuggestions = true;
-                  }
-                }
-
-                if (shouldFlushSuggestions) {
-                  setSuggestions(rows);
-                }
-
-                if (rows.length === 0) {
-                  setTestGenStatus('idle');
-                  setError(
-                    'No suggestions were generated. The test set may be empty.'
-                  );
-                  return;
-                }
-
-                setTestGenStatus('done');
-                setLoading(false);
-                break;
-              }
-
-              // ── Bulk suggestions (legacy / non-streaming fallback) ──
-              case 'suggestions': {
-                const newRows: SuggestionRow[] = event.suggestions.map(
-                  (s, idx) => ({
-                    ...s,
-                    _id: `suggestion-${idx}-${Date.now()}`,
-                  })
-                );
-                rows = newRows;
-                setSuggestions(rows);
-
-                if (rows.length === 0) {
-                  setTestGenStatus('idle');
-                  setError(
-                    'No suggestions were generated. The test set may be empty.'
-                  );
-                  return;
-                }
-
-                setTestGenStatus('done');
-                setLoading(false);
-
-                const eligible = rows.filter(s => s.input.trim());
-                setOutputsTotal(eligible.length);
-                setOutputsStatus(eligible.length > 0 ? 'running' : 'done');
-                setCurrentStep('outputs');
-                setOutputsLoading(true);
-
-                rows = rows.map(s =>
-                  s.input.trim() ? { ...s, output_pending: true } : s
-                );
-                setSuggestions(rows);
-                break;
-              }
-
-              case 'output': {
-                if (!seenOutputIndices.current.has(event.index)) {
-                  seenOutputIndices.current.add(event.index);
-                  setOutputsCompleted(prev => prev + 1);
-                }
-                if (event.error) outputsFailed += 1;
-
-                rows = rows.map((s, idx) => {
-                  if (idx !== event.index) return s;
-                  return {
-                    ...s,
-                    output: event.output,
-                    output_error: event.error,
-                    output_pending: false,
-                    eval_pending:
-                      !event.error &&
-                      !!event.output &&
-                      event.output !== '[no output]',
-                  };
-                });
-                setSuggestions(rows);
-
-                if (
-                  !event.error &&
-                  event.output &&
-                  event.output !== '[no output]'
-                ) {
-                  setMetricsStatus('running');
-                  setCurrentStep('evaluate');
-                  setEvaluateLoading(true);
-                }
-                break;
-              }
-
-              case 'evaluation': {
-                if (!seenMetricIndices.current.has(event.index)) {
-                  seenMetricIndices.current.add(event.index);
-                  setMetricsCompleted(prev => prev + 1);
-                }
-                if (event.error) evalsFailed += 1;
-
-                rows = rows.map((s, idx) => {
-                  if (idx !== event.index) return s;
-                  return {
-                    ...s,
-                    label: event.label,
-                    labeler: event.labeler,
-                    model_score: event.model_score,
-                    metrics: event.metrics,
-                    eval_error: event.error,
-                    eval_pending: false,
-                  };
-                });
-                setSuggestions(rows);
-                break;
-              }
-
-              case 'output_summary': {
-                setOutputsStatus('done');
-                setOutputsLoading(false);
-                if (outputsFailed > 0) {
-                  notifications.show(
-                    `Got ${event.generated} outputs; ${outputsFailed} failed.`,
-                    { severity: 'warning' }
-                  );
-                } else if (event.generated === 0 && event.total > 0) {
-                  notifications.show('No suggestion outputs were generated.', {
-                    severity: 'warning',
-                  });
-                }
-                break;
-              }
-
-              case 'eval_summary': {
-                setMetricsStatus('done');
-                setEvaluateLoading(false);
-                if (evalsFailed > 0) {
-                  notifications.show(
-                    `Evaluated ${event.evaluated} suggestions; ${evalsFailed} failed.`,
-                    { severity: 'warning' }
-                  );
-                } else if (event.evaluated === 0 && event.total > 0) {
-                  notifications.show('No suggestions were evaluated.', {
-                    severity: 'warning',
-                  });
-                }
-                break;
-              }
-
-              // ── Pipeline-level failure before any suggestion could be
-              // produced (e.g. quota exhaustion during model resolution) --
-              // distinct from the per-item `error` field on output/evaluation
-              // events, which reports one row failing while the rest of the
-              // pipeline keeps going.
-              case 'error': {
-                setTestGenStatus('idle');
-                setOutputsStatus('idle');
-                setMetricsStatus('idle');
-                setError(event.message);
-                break;
-              }
-
-              case 'done': {
-                break;
-              }
-            }
-          },
-        }
+        { onEvent }
       );
     } catch (err) {
-      setTestGenStatus('idle');
-      setOutputsStatus('idle');
-      setMetricsStatus('idle');
       setError(
-        err instanceof Error ? err.message : 'Failed to generate suggestions.'
+        err instanceof Error ? err.message : SUGGEST_COPY.GENERATE_FAILED
       );
     } finally {
-      setCurrentStep(null);
+      setGenStatus(prev => (prev === 'running' ? 'idle' : prev));
+      setPlayStatus(prev => (prev === 'running' ? 'idle' : prev));
       setLoading(false);
-      setOutputsLoading(false);
-      setEvaluateLoading(false);
     }
     // notifications.show is stable; omit to avoid unnecessary effect churn
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testSetId, topic, regenerationGuide]);
+  }, [testSetId, topic, regenerationGuide, endpointId]);
 
   useEffect(() => {
     if (open && !hasStarted.current) {
       hasStarted.current = true;
-      handleGenerate();
+      void handleGenerate();
     }
     if (!open) {
       hasStarted.current = false;
-      setTestGenStatus('idle');
-      setTestGenCompleted(0);
-      setTestGenTotal(0);
-      setOutputsStatus('idle');
-      setOutputsCompleted(0);
-      setOutputsTotal(0);
-      seenOutputIndices.current = new Set();
-      setMetricsStatus('idle');
-      setMetricsCompleted(0);
-      setMetricsTotal(0);
-      seenMetricIndices.current = new Set();
+      setGenStatus('idle');
+      setPlayStatus('idle');
+      setGenerated(0);
+      setPlayed(0);
     }
   }, [open, handleGenerate]);
 
-  const handleAccept = async (row: SuggestionRow) => {
-    setAcceptingIds(prev => new Set(prev).add(row._id));
-    try {
-      const clientFactory = new ApiClientFactory();
-      const client = clientFactory.getExplorerClient();
-      await client.createTest(
-        testSetId,
-        buildTestNodeCreateFromSuggestion(row)
-      );
-      setSuggestions(prev => prev.filter(s => s._id !== row._id));
-      await onTestAccepted();
-      notifications.show('Test added successfully.', { severity: 'success' });
-    } catch (err) {
+  /** Create the rows' tests; the caller runs the ones created. */
+  const accept = async (toAccept: SuggestionRow[]) => {
+    setAcceptingIds(prev => {
+      const next = new Set(prev);
+      toAccept.forEach(row => next.add(row._id));
+      return next;
+    });
+    const client = new ApiClientFactory().getExplorerClient();
+    const results = await Promise.allSettled(
+      toAccept.map(row => client.createTest(testSetId, createBody(row)))
+    );
+    const created: TestNode[] = [];
+    const acceptedRows = new Set<string>();
+    let firstRejection: unknown;
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        created.push(result.value);
+        acceptedRows.add(toAccept[index]._id);
+      } else if (firstRejection === undefined) {
+        firstRejection = result.reason;
+      }
+    });
+    acceptedRows.forEach(id => acceptedIds.current.add(id));
+    setSuggestions(prev => prev.filter(row => !acceptedRows.has(row._id)));
+    setAcceptingIds(prev => {
+      const next = new Set(prev);
+      toAccept.forEach(row => next.delete(row._id));
+      return next;
+    });
+    if (created.length > 0) {
+      await onTestsAccepted(created.map(test => test.id));
+    }
+    const failed = toAccept.length - created.length;
+    if (failed === 0) {
+      notifications.show(SUGGEST_COPY.ADDED(created.length), {
+        severity: 'success',
+      });
+    } else if (created.length > 0) {
+      notifications.show(SUGGEST_COPY.PARTLY_ADDED(created.length, failed), {
+        severity: 'warning',
+      });
+    } else {
       notifications.show(
-        err instanceof Error ? err.message : 'Failed to accept test.',
+        firstRejection instanceof Error
+          ? firstRejection.message
+          : SUGGEST_COPY.ACCEPT_FAILED,
         { severity: 'error' }
       );
-    } finally {
-      setAcceptingIds(prev => {
-        const next = new Set(prev);
-        next.delete(row._id);
-        return next;
-      });
     }
+    return failed === 0;
   };
+
+  const handleAccept = (row: SuggestionRow) => void accept([row]);
 
   const handleAcceptAll = async () => {
     if (suggestions.length === 0 || acceptAllInProgress) return;
-    const toAccept = [...suggestions];
     setAcceptAllInProgress(true);
-    setAcceptingIds(prev => {
-      const next = new Set(prev);
-      toAccept.forEach(r => next.add(r._id));
-      return next;
-    });
-    let shouldCloseAfterAcceptAll = false;
+    let allAccepted = false;
     try {
-      const clientFactory = new ApiClientFactory();
-      const client = clientFactory.getExplorerClient();
-      const results = await Promise.allSettled(
-        toAccept.map(row =>
-          client.createTest(testSetId, buildTestNodeCreateFromSuggestion(row))
-        )
-      );
-      const succeededIds = new Set<string>();
-      let failCount = 0;
-      let firstRejection: unknown;
-      results.forEach((result, index) => {
-        const row = toAccept[index];
-        if (result.status === 'fulfilled') {
-          succeededIds.add(row._id);
-        } else {
-          failCount += 1;
-          if (firstRejection === undefined) {
-            firstRejection = result.reason;
-          }
-        }
-      });
-      setSuggestions(prev => prev.filter(s => !succeededIds.has(s._id)));
-      setAcceptingIds(prev => {
-        const next = new Set(prev);
-        toAccept.forEach(r => next.delete(r._id));
-        return next;
-      });
-      const successCount = succeededIds.size;
-      if (successCount > 0) {
-        await onTestAccepted();
-      }
-      if (failCount === 0) {
-        notifications.show(
-          successCount === 1
-            ? 'Test added successfully.'
-            : `Added ${successCount} tests successfully.`,
-          { severity: 'success' }
-        );
-        shouldCloseAfterAcceptAll = successCount > 0;
-      } else if (successCount > 0) {
-        notifications.show(
-          `Added ${successCount} test(s). ${failCount} failed.`,
-          { severity: 'warning' }
-        );
-      } else {
-        const message =
-          firstRejection instanceof Error
-            ? firstRejection.message
-            : 'Failed to accept tests.';
-        notifications.show(message, { severity: 'error' });
-      }
+      allAccepted = await accept([...suggestions]);
     } finally {
       setAcceptAllInProgress(false);
       // Only auto-close when all accepts succeeded, so failures remain retryable.
-      if (shouldCloseAfterAcceptAll) {
-        onClose();
-      }
+      if (allAccepted) onClose();
     }
   };
 
-  const columns: GridColDef[] = [
+  const columns: GridColDef<SuggestionRow>[] = [
     {
-      field: 'input',
-      headerName: 'Input',
+      field: 'test',
+      headerName: 'Test',
       flex: 2,
-      minWidth: 200,
-      renderCell: (params: GridRenderCellParams) => {
-        const row = params.row as SuggestionRow;
-        const tooltipContent =
-          row.diversity_score != null
-            ? `Diversity: ${row.diversity_score.toFixed(3)}\n\n${params.value || ''}`
-            : params.value || '';
+      minWidth: 220,
+      sortable: false,
+      valueGetter: (_value, row) => askText(row),
+      renderCell: params => {
+        const row = params.row;
+        const score = row.diversity_score;
         return (
-          <Tooltip
-            title={
-              <Box
-                component="span"
-                sx={{ whiteSpace: 'pre-line', display: 'block' }}
-              >
-                {tooltipContent}
-              </Box>
+          <TestCell
+            test={row}
+            tooltip={
+              score != null ? (
+                <Box
+                  component="span"
+                  sx={{ whiteSpace: 'pre-line', display: 'block' }}
+                >
+                  {SUGGEST_COPY.DIVERSITY(score, askText(row))}
+                </Box>
+              ) : undefined
             }
-            arrow
-            placement="top"
-          >
-            <Typography
-              variant="body2"
-              sx={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {params.value || '-'}
-            </Typography>
-          </Tooltip>
+          />
         );
       },
     },
     {
-      field: 'output',
-      headerName: 'Output',
+      field: 'reply',
+      headerName: 'Reply',
       flex: 2,
       minWidth: 200,
-      renderCell: (params: GridRenderCellParams) => (
-        <Tooltip title={params.value || ''} arrow placement="top">
-          <Typography
-            variant="body2"
-            sx={{
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {params.value || '-'}
-          </Typography>
-        </Tooltip>
+      sortable: false,
+      valueGetter: (_value, row) => playText(row),
+      renderCell: params => (
+        <ReplyCell
+          text={params.value as string}
+          error={!!params.row.error}
+          pending={params.row.play_pending}
+        />
       ),
     },
     {
-      field: 'model_score',
-      headerName: 'Score',
+      field: 'result',
+      headerName: 'Result',
       flex: 1,
-      minWidth: 100,
+      minWidth: 110,
       align: 'center',
       headerAlign: 'center',
-      renderCell: (params: GridRenderCellParams) => {
-        const row = params.row as SuggestionRow;
-        const label = row.label;
-        const score = params.value;
-        if (!label) {
-          return <Chip label="N/A" size="small" variant="outlined" />;
-        }
-        return (
-          <ScoreMetricsTooltip metrics={row.metrics}>
-            <Chip
-              label={score != null ? score.toFixed(2) : 'N/A'}
-              size="small"
-              color={getLabelColor(label)}
-              variant={score != null ? 'filled' : 'outlined'}
-            />
-          </ScoreMetricsTooltip>
-        );
-      },
+      sortable: false,
+      renderCell: params => (
+        <ExplorerResultChip
+          status={params.row.status}
+          metrics={params.row.metrics}
+          pending={params.row.play_pending}
+        />
+      ),
     },
     {
       field: 'actions',
@@ -710,15 +510,18 @@ export default function SuggestionsDialog({
       sortable: false,
       filterable: false,
       disableColumnMenu: true,
-      renderCell: (params: GridRenderCellParams) => {
+      renderCell: (params: GridRenderCellParams<SuggestionRow>) => {
         const isAccepting = acceptingIds.has(params.row._id);
         return (
-          <Tooltip title="Accept and save this test">
+          <Tooltip title={SUGGEST_COPY.ACCEPT}>
             <span>
               <IconButton
-                aria-label="Accept and save this test"
+                aria-label={SUGGEST_COPY.ACCEPT}
                 size="small"
-                onClick={() => handleAccept(params.row)}
+                onClick={event => {
+                  event.stopPropagation();
+                  handleAccept(params.row);
+                }}
                 disabled={isAccepting}
                 color="primary"
               >
@@ -738,50 +541,32 @@ export default function SuggestionsDialog({
   const progressSegments = [
     {
       label:
-        testGenStatus !== 'idle' && testGenTotal > 0
-          ? `Test generation (${testGenCompleted}/${testGenTotal})`
-          : 'Test generation',
-      active: testGenStatus === 'running',
+        genStatus !== 'idle'
+          ? `${SUGGEST_COPY.GENERATION} (${generated}/${genTotal})`
+          : SUGGEST_COPY.GENERATION,
+      active: genStatus === 'running',
       fraction:
-        testGenStatus === 'idle'
-          ? 0
-          : testGenStatus === 'done'
-            ? 1
-            : testGenTotal > 0
-              ? testGenCompleted / testGenTotal
-              : 0,
+        genStatus === 'done' ? 1 : genTotal > 0 ? generated / genTotal : 0,
     },
     {
       label:
-        outputsStatus !== 'idle' && outputsTotal > 0
-          ? `Output generation (${outputsCompleted}/${outputsTotal})`
-          : 'Output generation',
-      active: outputsStatus === 'running',
+        playStatus !== 'idle'
+          ? `${SUGGEST_COPY.PLAYS} (${played}/${generated})`
+          : SUGGEST_COPY.PLAYS,
+      active: playStatus === 'running',
       fraction:
-        outputsStatus === 'idle'
-          ? 0
-          : outputsStatus === 'done'
-            ? 1
-            : outputsTotal > 0
-              ? outputsCompleted / outputsTotal
-              : 1,
-    },
-    {
-      label:
-        metricsStatus !== 'idle' && metricsTotal > 0
-          ? `Metric generation (${metricsCompleted}/${metricsTotal})`
-          : 'Metric generation',
-      active: metricsStatus === 'running',
-      fraction:
-        metricsStatus === 'idle'
-          ? 0
-          : metricsStatus === 'done'
-            ? 1
-            : metricsTotal > 0
-              ? metricsCompleted / metricsTotal
-              : 1,
+        playStatus === 'done' ? 1 : generated > 0 ? played / generated : 0,
     },
   ];
+
+  const openedRow = suggestions.find(row => row._id === openedRowId);
+  const openedTurns =
+    openedRow?.output && sentTurnCount(openedRow.output) > 1
+      ? turnsOfResult({
+          test_output: openedRow.output,
+          test_spec: openedRow.spec,
+        })
+      : null;
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="lg" fullWidth>
@@ -794,7 +579,7 @@ export default function SuggestionsDialog({
           }}
         >
           <Box>
-            Suggested Tests
+            {SUGGEST_COPY.TITLE}
             {suggestions.length > 0 && (
               <Chip label={suggestions.length} size="small" sx={{ ml: 1 }} />
             )}
@@ -804,27 +589,26 @@ export default function SuggestionsDialog({
               size="small"
               variant="outlined"
               onClick={handleAcceptAll}
-              disabled={
-                pipelineProcessing ||
-                acceptAllInProgress ||
-                acceptingIds.size > 0
-              }
+              disabled={loading || acceptInFlight}
               startIcon={<CheckIcon />}
               sx={{ textTransform: 'none' }}
             >
-              Accept all
+              {SUGGEST_COPY.ACCEPT_ALL}
             </Button>
           )}
         </Box>
       </DialogTitle>
       <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {SUGGEST_COPY.COST_NOTE}
+        </Typography>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
             {error}
           </Alert>
         )}
 
-        {pipelineProcessing && (
+        {loading && (
           <Box
             sx={{
               display: 'flex',
@@ -851,7 +635,7 @@ export default function SuggestionsDialog({
           >
             <CircularProgress size={20} />
             <Typography variant="body2" color="text.secondary">
-              Accepting suggestions…
+              {SUGGEST_COPY.ACCEPTING}
             </Typography>
           </Box>
         )}
@@ -859,20 +643,19 @@ export default function SuggestionsDialog({
         <Collapse in={guideEditorOpen}>
           <Box sx={{ mb: 2 }}>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Optional text sent to the model with your examples. Used for the
-              next generate / regenerate run.
+              {SUGGEST_COPY.GUIDE_HINT}
             </Typography>
             <TextField
               multiline
               minRows={3}
               fullWidth
-              label="Generation guide"
-              placeholder="e.g., Focus on edge cases for date parsing..."
+              label={SUGGEST_COPY.GUIDE}
+              placeholder={SUGGEST_COPY.GUIDE_PLACEHOLDER}
               value={regenerationGuide}
               onChange={e => setRegenerationGuide(e.target.value)}
               inputProps={{ maxLength: 1000 }}
-              helperText="Up to 1000 characters."
-              disabled={pipelineProcessing}
+              helperText={SUGGEST_COPY.GUIDE_HELP}
+              disabled={loading}
             />
           </Box>
         </Collapse>
@@ -888,11 +671,28 @@ export default function SuggestionsDialog({
           pageSizeOptions={[10, 25, 50]}
           disablePaperWrapper={true}
           persistState={false}
+          onRowClick={params =>
+            setOpenedRowId(prev =>
+              prev === params.row._id ? null : (params.row._id as string)
+            )
+          }
         />
+
+        {openedTurns && (
+          <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
+            <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
+              {SUGGEST_COPY.CONVERSATION}
+            </Typography>
+            <ConversationHistory
+              conversationSummary={openedTurns}
+              metrics={openedRow?.metrics}
+            />
+          </Paper>
+        )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Button onClick={handleClose} disabled={isBusy}>
-          Close
+          {SUGGEST_COPY.CLOSE}
         </Button>
         <Button
           variant="outlined"
@@ -900,15 +700,15 @@ export default function SuggestionsDialog({
           disabled={isBusy}
           sx={{ textTransform: 'none' }}
         >
-          {guideEditorOpen ? 'Hide guide' : 'Generation guide'}
+          {guideEditorOpen ? SUGGEST_COPY.HIDE_GUIDE : SUGGEST_COPY.GUIDE}
         </Button>
         <Button
           variant="outlined"
-          onClick={handleGenerate}
+          onClick={() => void handleGenerate()}
           disabled={isBusy}
           sx={{ textTransform: 'none' }}
         >
-          Regenerate
+          {SUGGEST_COPY.REGENERATE}
         </Button>
       </DialogActions>
     </Dialog>

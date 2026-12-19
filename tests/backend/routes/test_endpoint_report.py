@@ -43,6 +43,7 @@ class TestCapabilitiesOnResponses:
             "connection_type": "REST",
             "mapped": ["output", "tool_calls"],
             "multi_turn": False,
+            "takes_history": False,
         }
 
         detail = authenticated_client.get(ENDPOINTS.get(created["id"])).json()

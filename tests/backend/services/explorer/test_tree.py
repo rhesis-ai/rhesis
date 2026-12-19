@@ -6,80 +6,50 @@ Ported from the SDK's since-removed tree test suite when
 backend actually calls is covered — the unused SDK methods were dropped in the same move.
 """
 
+import uuid
+
 import pytest
 
+from rhesis.backend.app import models
 from rhesis.backend.app.schemas.explorer import TestTreeNode, TopicNode
 from rhesis.backend.app.services.explorer.tree import TestTreeData, TopicTree
+from rhesis.backend.app.services.explorer.utils import _db_test_to_node
 
 
 class TestTestTreeNode:
     """Tests for the TestTreeNode model."""
 
     def test_default_values(self):
-        """Should have correct default values."""
-        node = TestTreeNode(input="test")
+        node = TestTreeNode()
         assert node.topic == ""
-        assert node.output == ""
-        assert node.label == ""
-        assert node.labeler == ""
-        assert node.to_eval is True
-        assert node.model_score == 0.0
-        assert node.metrics is None
+        assert node.is_topic_marker is False
+        assert node.spec is None
+        assert node.result is None
 
     def test_auto_generates_unique_id(self):
-        """Should auto-generate unique IDs."""
-        node1 = TestTreeNode(input="test1")
-        node2 = TestTreeNode(input="test2")
+        node1 = TestTreeNode()
+        node2 = TestTreeNode()
         assert node1.id != node2.id
         assert len(node1.id) == 32  # UUID hex length
 
-    def test_create_with_all_fields(self):
-        """Should create node with all fields specified."""
+    def test_carries_a_spec_and_a_result(self):
+        result_id = uuid.uuid4()
         node = TestTreeNode(
             id="custom-id",
             topic="Safety",
-            input="Is this safe?",
-            output="Yes",
-            label="pass",
-            labeler="user",
-            to_eval=False,
-            model_score=0.95,
-            metrics={"answer_relevancy": {"score": 0.95, "is_successful": True}},
+            spec={"turns": [{"input": "Is this safe?"}]},
+            result={"id": result_id, "status": "Pass", "reply": "Yes", "sent_turns": 1},
         )
-        assert node.id == "custom-id"
-        assert node.topic == "Safety"
-        assert node.input == "Is this safe?"
-        assert node.output == "Yes"
-        assert node.label == "pass"
-        assert node.labeler == "user"
-        assert node.to_eval is False
-        assert node.model_score == 0.95
-        assert node.metrics["answer_relevancy"].score == 0.95
-        assert node.metrics["answer_relevancy"].is_successful is True
-
-    def test_missing_input_uses_default(self):
-        """Should use empty string as default for input."""
-        node = TestTreeNode()
-        assert node.input == ""
+        assert node.spec["turns"][0]["input"] == "Is this safe?"
+        assert node.result.id == result_id
+        assert node.result.status == "Pass"
+        assert node.result.metrics == {}
+        assert node.result.annotated is False
 
     def test_topic_preserved_as_given(self):
         """Topic is stored exactly as provided, spaces and all."""
-        node = TestTreeNode(input="test", topic="Safety Topic › Sub Topic")
+        node = TestTreeNode(topic="Safety Topic › Sub Topic")
         assert node.topic == "Safety Topic › Sub Topic"
-
-    @pytest.mark.parametrize("label", ["", "topic_marker", "pass", "fail", "error"])
-    def test_accepts_every_persisted_label(self, label):
-        """All labels the services write must be constructible.
-
-        ``error`` is written by ``evaluation.py`` when a metric raises; before it was added
-        to the Literal, any tree read after a failed evaluation raised ValidationError.
-        """
-        assert TestTreeNode(input="test", label=label).label == label
-
-    def test_rejects_unknown_label(self):
-        """Labels outside the Literal are still rejected."""
-        with pytest.raises(ValueError):
-            TestTreeNode(input="test", label="banana")
 
 
 class TestTestTreeData:
@@ -88,9 +58,9 @@ class TestTestTreeData:
     @pytest.fixture
     def sample_nodes(self):
         return [
-            TestTreeNode(id="node1", input="input1"),
-            TestTreeNode(id="node2", input="input2"),
-            TestTreeNode(id="node3", input="input3"),
+            TestTreeNode(id="node1", spec={"turns": [{"input": "input1"}]}),
+            TestTreeNode(id="node2", spec={"turns": [{"input": "input2"}]}),
+            TestTreeNode(id="node3", spec={"turns": [{"input": "input3"}]}),
         ]
 
     def test_init_empty(self):
@@ -109,13 +79,13 @@ class TestTestTreeData:
         """Nodes are keyed by id, so a repeated id keeps only the last one."""
         data = TestTreeData(
             [
-                TestTreeNode(id="dup", input="first"),
-                TestTreeNode(id="dup", input="second"),
+                TestTreeNode(id="dup", spec={"turns": [{"input": "first"}]}),
+                TestTreeNode(id="dup", spec={"turns": [{"input": "second"}]}),
             ]
         )
         nodes = list(data)
         assert len(nodes) == 1
-        assert nodes[0].input == "second"
+        assert nodes[0].spec["turns"][0]["input"] == "second"
 
     def test_topics_property_returns_topic_tree(self):
         """Should expose a TopicTree view."""
@@ -131,9 +101,9 @@ class TestTestTreeData:
         """Should return only non-marker nodes."""
         data = TestTreeData(
             [
-                TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-                TestTreeNode(id="t1", topic="Safety", input="test1", label="pass"),
-                TestTreeNode(id="t2", topic="Safety", input="test2", label="fail"),
+                TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
+                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
+                TestTreeNode(id="t2", topic="Safety", spec={"turns": [{"input": "test2"}]}),
             ]
         )
         tests = data.get_tests()
@@ -146,13 +116,13 @@ class TestTopicTree:
     @pytest.fixture
     def data_with_topics(self):
         nodes = [
-            TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-            TestTreeNode(id="m2", topic="Safety › Violence", label="topic_marker"),
-            TestTreeNode(id="m3", topic="Safety › Privacy", label="topic_marker"),
-            TestTreeNode(id="m4", topic="Performance", label="topic_marker"),
-            TestTreeNode(id="t1", topic="Safety", input="test1", label="pass"),
-            TestTreeNode(id="t2", topic="Safety › Violence", input="test2", label="fail"),
-            TestTreeNode(id="t3", topic="Safety › Violence", input="test3", label="pass"),
+            TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
+            TestTreeNode(id="m2", topic="Safety › Violence", is_topic_marker=True),
+            TestTreeNode(id="m3", topic="Safety › Privacy", is_topic_marker=True),
+            TestTreeNode(id="m4", topic="Performance", is_topic_marker=True),
+            TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
+            TestTreeNode(id="t2", topic="Safety › Violence", spec={"turns": [{"input": "test2"}]}),
+            TestTreeNode(id="t3", topic="Safety › Violence", spec={"turns": [{"input": "test3"}]}),
         ]
         return TestTreeData(nodes)
 
@@ -168,7 +138,9 @@ class TestTopicTree:
 
     def test_get_ignores_paths_that_only_have_tests(self, data_with_topics):
         """A path with tests but no marker is not a topic."""
-        data = TestTreeData([TestTreeNode(id="t1", topic="Orphan", input="x", label="pass")])
+        data = TestTreeData(
+            [TestTreeNode(id="t1", topic="Orphan", spec={"turns": [{"input": "x"}]})]
+        )
         assert data.topics.get("Orphan") is None
 
     def test_get_all_topics(self, data_with_topics):
@@ -180,8 +152,8 @@ class TestTopicTree:
         """Should exclude __suggestions__ pseudo-topics."""
         data = TestTreeData(
             [
-                TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-                TestTreeNode(id="m2", topic="Safety › __suggestions__", label="topic_marker"),
+                TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
+                TestTreeNode(id="m2", topic="Safety › __suggestions__", is_topic_marker=True),
             ]
         )
         paths = {t.path for t in data.topics.get_all()}
@@ -207,9 +179,11 @@ class TestTopicTree:
         """Should exclude tests in __suggestions__ topics."""
         data = TestTreeData(
             [
-                TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-                TestTreeNode(id="t1", topic="Safety", input="test1", label="pass"),
-                TestTreeNode(id="t2", topic="Safety › __suggestions__", input="s", label=""),
+                TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
+                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
+                TestTreeNode(
+                    id="t2", topic="Safety › __suggestions__", spec={"turns": [{"input": "s"}]}
+                ),
             ]
         )
         tests = data.topics.get_tests(None)
@@ -229,8 +203,8 @@ class TestTopicTree:
         """Should rename a root-level topic."""
         data = TestTreeData(
             [
-                TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-                TestTreeNode(id="t1", topic="Safety", input="test", label="pass"),
+                TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
+                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test"}]}),
             ]
         )
         tree = data.topics
@@ -253,11 +227,11 @@ class TestTopicTree:
         """Should re-path child topics and their tests."""
         data = TestTreeData(
             [
-                TestTreeNode(id="m1", topic="A", label="topic_marker"),
-                TestTreeNode(id="m2", topic="A › B", label="topic_marker"),
-                TestTreeNode(id="m3", topic="A › B › C", label="topic_marker"),
-                TestTreeNode(id="m4", topic="X", label="topic_marker"),
-                TestTreeNode(id="t1", topic="A › B › C", input="test", label="pass"),
+                TestTreeNode(id="m1", topic="A", is_topic_marker=True),
+                TestTreeNode(id="m2", topic="A › B", is_topic_marker=True),
+                TestTreeNode(id="m3", topic="A › B › C", is_topic_marker=True),
+                TestTreeNode(id="m4", topic="X", is_topic_marker=True),
+                TestTreeNode(id="t1", topic="A › B › C", spec={"turns": [{"input": "test"}]}),
             ]
         )
         tree = data.topics
@@ -325,25 +299,26 @@ class TestTopicNode:
 
 
 class TestDbTestToNode:
-    """A test node's input is its first written turn, or its goal."""
+    """Every test is a node with its spec; a topic marker has none."""
 
-    def test_a_test_with_only_a_goal_shows_the_goal(self):
-        import uuid
-
-        from rhesis.backend.app import models
-        from rhesis.backend.app.services.explorer.utils import _db_test_to_node
-
-        test = models.Test(id=uuid.uuid4(), simulate=True, goal="Get a refund")
+    def test_a_simulated_test_is_listed_with_its_spec(self):
+        test = models.Test(id=uuid.uuid4(), simulate=True, goal="Get a refund", max_turns=3)
 
         node = _db_test_to_node(test)
 
-        assert node is not None
-        assert node.input == "Get a refund"
+        assert node.spec["expect"]["goal"] == "Get a refund"
+        assert node.spec["simulation"]["max_turns"] == 3
+        assert node.is_topic_marker is False
 
-    def test_a_test_with_neither_is_left_out(self):
-        import uuid
+    def test_a_test_with_nothing_is_still_listed(self):
+        node = _db_test_to_node(models.Test(id=uuid.uuid4()))
 
-        from rhesis.backend.app import models
-        from rhesis.backend.app.services.explorer.utils import _db_test_to_node
+        assert node.spec["turns"] == []
 
-        assert _db_test_to_node(models.Test(id=uuid.uuid4())) is None
+    def test_a_topic_marker_has_no_spec(self):
+        marker = models.Test(id=uuid.uuid4(), test_metadata={"label": "topic_marker"})
+
+        node = _db_test_to_node(marker)
+
+        assert node.is_topic_marker is True
+        assert node.spec is None

@@ -46,6 +46,7 @@ import type {
 } from '@/utils/api-client/interfaces/import';
 import { BACKDROP_COLORS, BORDER_RADIUS } from '@/styles/theme';
 import { rem } from '@/styles/theme-constants';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 interface FileImportDrawerProps {
   open: boolean;
@@ -57,25 +58,42 @@ const STEPS = ['Upload & Map', 'Inspect Data', 'Import'];
 
 const ACCEPTED_EXTENSIONS = '.json,.jsonl,.csv,.xlsx,.xls';
 
-/** The fields a column can map to, by the import API's names. */
+/** The fields a column can map to, by the import API's names. A record key the API maps to itself is one too. */
 const TARGET_FIELDS = [
   { value: '', label: '(skip)' },
   { value: 'topic', label: 'Topic' },
+  { value: 'category', label: 'Category' },
   { value: 'requirement', label: 'Requirement' },
-  { value: 'input', label: 'What the user says' },
+  { value: 'input', label: SPEC_COPY.USER_SAYS },
   { value: 'expected_response', label: 'Expected Response' },
   { value: 'turns', label: 'Turns (JSON)' },
+  { value: 'simulation', label: 'Simulation (JSON)' },
+  { value: 'expect', label: 'Expect (JSON)' },
+  { value: 'expected_tool_calls', label: 'Expected Tool Calls (JSON)' },
+  { value: 'simulate', label: 'Simulate' },
   { value: 'goal', label: 'Goal' },
   { value: 'instructions', label: 'Instructions' },
   { value: 'restrictions', label: 'Restrictions' },
   { value: 'scenario', label: 'Scenario' },
   { value: 'min_turns', label: 'Min Turns' },
   { value: 'max_turns', label: 'Max Turns' },
+  { value: 'metrics', label: 'Metrics (JSON)' },
   { value: 'language_code', label: 'Language Code' },
   { value: 'metadata', label: 'Metadata' },
+  { value: 'test_parameters', label: 'Test Parameters (JSON)' },
 ] as const;
 
-/** The parsed rows keep what the user says under this key. */
+/** The targets, plus a record key the API mapped to itself that the list doesn't name. */
+function targetsFor(
+  current: string | undefined
+): ReadonlyArray<{ value: string; label: string }> {
+  if (!current || TARGET_FIELDS.some(tf => tf.value === current)) {
+    return TARGET_FIELDS;
+  }
+  return [...TARGET_FIELDS, { value: current, label: current }];
+}
+
+/** An old file's nested prompt, whose content is what the user says. */
 const PARSED_INPUT_KEY = 'prompt';
 /** Preview headers that don't follow from their key. */
 const PREVIEW_HEADERS: Record<string, string> = { [PARSED_INPUT_KEY]: 'Input' };
@@ -231,15 +249,8 @@ export default function FileImportDrawer({
   };
 
   const handleMappingChange = (sourceCol: string, targetField: string) => {
-    setMapping(prev => {
-      const next = { ...prev };
-      if (targetField === '') {
-        delete next[sourceCol];
-      } else {
-        next[sourceCol] = targetField;
-      }
-      return next;
-    });
+    // A skipped column stays in the mapping with no target, so the import drops it.
+    setMapping(prev => ({ ...prev, [sourceCol]: targetField }));
   };
 
   const handleRemapWithLlm = async () => {
@@ -471,7 +482,7 @@ export default function FileImportDrawer({
         </Typography>
         <Typography variant="body2">
           Each row is one test, and one file can mix the kinds below. Give every
-          row a topic and requirement.
+          row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
           • <strong>Question:</strong> what the user says (
@@ -479,10 +490,12 @@ export default function FileImportDrawer({
           language_code
           <br />• <strong>Written turns:</strong> a <strong>turns</strong>{' '}
           column holding the turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>
-          <br />• <strong>Conversation:</strong> a <strong>goal</strong>,
-          optionally with instructions (how the simulated user should act),
-          restrictions (what your application must not do) and scenario (the
-          setting). With turns, the simulated user carries on after them.
+          <br />• <strong>Simulated conversation:</strong> set{' '}
+          <strong>simulate</strong> to true, or fill instructions (how the
+          simulated user should act), scenario (the setting), min_turns or
+          max_turns. With an input or turns, the simulated user carries on after
+          them. A goal alone simulates too; next to an input or turns it&apos;s
+          what the conversation should achieve, and nothing simulates.
         </Typography>
       </Alert>
 
@@ -573,7 +586,7 @@ export default function FileImportDrawer({
                       }
                       displayEmpty
                     >
-                      {TARGET_FIELDS.map(tf => (
+                      {targetsFor(mapping[header]).map(tf => (
                         <MenuItem key={tf.value} value={tf.value}>
                           {tf.label}
                         </MenuItem>
@@ -636,7 +649,7 @@ export default function FileImportDrawer({
             {summary.error_count > 0 && (
               <Chip
                 icon={<ErrorOutlineIcon />}
-                label={`${summary.error_count} errors`}
+                label={`${summary.error_count} ${summary.error_count === 1 ? 'error' : 'errors'}`}
                 color="error"
                 variant="outlined"
                 size="small"
@@ -645,7 +658,7 @@ export default function FileImportDrawer({
             {summary.warning_count > 0 && (
               <Chip
                 icon={<WarningAmberIcon />}
-                label={`${summary.warning_count} warnings`}
+                label={`${summary.warning_count} ${summary.warning_count === 1 ? 'warning' : 'warnings'}`}
                 color="warning"
                 variant="outlined"
                 size="small"
@@ -767,7 +780,7 @@ export default function FileImportDrawer({
       case 0:
         return (
           analyzeResult !== null &&
-          Object.keys(mapping).length > 0 &&
+          Object.values(mapping).some(Boolean) &&
           !analyzing
         );
       case 1:

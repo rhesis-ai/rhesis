@@ -6,10 +6,10 @@ Every function here flushes and never commits -- the request session owns the co
 
 import logging
 import uuid
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from rhesis.backend.app import models
 
@@ -20,9 +20,7 @@ from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.models.topic import topic_levels
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
-    ExplorerTestMetadata,
     parse_explorer_adaptive_settings,
-    parse_explorer_test_metadata,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder
 
@@ -354,6 +352,9 @@ def get_test_in_test_set(
             test_test_set_association.c.test_set_id == test_set_id,
             models.Test.organization_id == organization_id,
         )
+        # Loaded even for a test this session just created, whose topic isn't loaded yet.
+        .options(joinedload(models.Test.topic))
+        .populate_existing()
         .first()
     )
 
@@ -409,46 +410,22 @@ def create_explorer_test(
     organization_id: str,
     user_id: str,
     topic_id: Optional[uuid.UUID] = None,
-    content: Optional[str] = None,
-    metadata: Optional[ExplorerTestMetadata] = None,
+    fields: Optional[Dict[str, Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
     explorer_row: bool = False,
 ) -> models.Test:
-    """Insert an Explorer test, with its input as its one turn when it has one.
+    """Insert an Explorer test from its column values (spec columns and the like).
 
-    ``content=None`` stores no turn, which is how topic markers are stored -- they are Test
-    rows with no turns and ``test_metadata["label"] == "topic_marker"``.
-    Associating the test with its test set is the caller's job, since that goes through
-    the shared ``create_test_set_associations`` service.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        Owning user
-    topic_id : uuid.UUID, optional
-        Topic to file the test under
-    content : str, optional
-        The test's input; when None the test has no turn
-    metadata : ExplorerTestMetadata, optional
-        Value for ``test_metadata``
-    explorer_row : bool, default False
-        Whether this test is Explorer-owned. Defaults false so a caller that
-        forgets can't mislabel a test copied out to a regular test set.
-
-    Returns
-    -------
-    models.Test
-        The inserted test, flushed so its id is populated.
+    No ``fields`` stores no turn, which is how topic markers are stored -- they are Test
+    rows with no turns and ``test_metadata["label"] == "topic_marker"``. Associating the
+    test with its test set is the caller's job, since that goes through the shared
+    ``create_test_set_associations`` service. ``explorer_row`` defaults false so a caller
+    that forgets can't mislabel a test copied out to a regular test set.
     """
     db_test = models.Test(
+        **(fields or {}),
         topic_id=topic_id,
-        turns=[{"input": (content or "").strip()}] if (content or "").strip() else [],
-        test_metadata=(
-            metadata.model_dump(mode="json", exclude_none=True) if metadata is not None else None
-        ),
+        test_metadata=metadata or None,
         organization_id=organization_id,
         user_id=user_id,
         explorer_row=explorer_row,
@@ -458,55 +435,36 @@ def create_explorer_test(
     return db_test
 
 
-def update_explorer_test(
-    db: Session,
-    db_test: models.Test,
-    *,
-    input: Optional[str] = None,
-    metadata: Optional[ExplorerTestMetadata] = None,
-    topic_id: Optional[uuid.UUID] = None,
-) -> models.Test:
-    """Apply the given changes to a test, then flush and refresh it.
+def move_explorer_test(db: Session, db_test: models.Test, topic_id: uuid.UUID) -> models.Test:
+    """Put a test under another topic, then flush and refresh it.
 
-    Only the arguments that are not None are applied; the caller decides what changed.
-    The refresh matters: assigning ``topic_id`` does not update the already-loaded
-    ``topic`` relationship, so a caller that serializes the test straight afterwards
-    would otherwise read the old topic.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    db_test : models.Test
-        Test to update
-    input : str, optional
-        New input; ignored when the test has no turn
-    metadata : ExplorerTestMetadata, optional
-        Replacement ``test_metadata``, written only when it differs
-    topic_id : uuid.UUID, optional
-        New topic
-
-    Returns
-    -------
-    models.Test
-        The same instance, flushed and refreshed.
+    The refresh matters: assigning ``topic_id`` does not update the already-loaded ``topic``
+    relationship, so a caller that serializes the test straight afterwards would otherwise
+    read the old topic.
     """
-    stripped = (input or "").strip()
-    if stripped and db_test.turns:
-        db_test.turns = [{**db_test.turns[0], "input": stripped}]
-
-    if metadata is not None:
-        dumped = metadata.model_dump(mode="json", exclude_none=True)
-        if dumped != (db_test.test_metadata or {}):
-            db_test.test_metadata = dumped
-
-    if topic_id is not None:
-        db_test.topic_id = topic_id
-
+    db_test.topic_id = topic_id
     db.add(db_test)
     db.flush()
     db.refresh(db_test)
     return db_test
+
+
+def latest_test_results(db: Session, test_ids: List[uuid.UUID]) -> List[models.TestResult]:
+    """Each test's newest result (a run's or a re-score's), with its status, in one query."""
+    if not test_ids:
+        return []
+    return (
+        db.query(models.TestResult)
+        .filter(models.TestResult.test_id.in_(test_ids))
+        .options(joinedload(models.TestResult.status))
+        .distinct(models.TestResult.test_id)
+        .order_by(
+            models.TestResult.test_id,
+            models.TestResult.created_at.desc(),
+            models.TestResult.id.desc(),
+        )
+        .all()
+    )
 
 
 def reassign_tests_topic(
@@ -564,66 +522,6 @@ def remove_tests_from_test_set(
             test_test_set_association.c.test_set_id == test_set_id,
         )
     )
-
-
-def set_explorer_test_metadata(
-    db: Session, updates: Sequence[Tuple[models.Test, ExplorerTestMetadata]]
-) -> None:
-    """Write new ``test_metadata`` onto already-loaded tests, flushing once.
-
-    Used by evaluation, which computes a verdict per test concurrently and then applies
-    them all together -- keeping the ORM mutation off the concurrent path, since the
-    tests share one request session.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    updates : sequence of (models.Test, ExplorerTestMetadata)
-        Tests paired with their replacement metadata
-    """
-    if not updates:
-        return
-
-    for db_test, metadata in updates:
-        db_test.test_metadata = metadata.model_dump(mode="json", exclude_none=True)
-
-    db.flush()
-
-
-def set_explorer_test_outputs(db: Session, outputs: Dict[str, str]) -> List[str]:
-    """Store generated endpoint outputs on the given tests' ``test_metadata``.
-
-    Loads all target tests in one query rather than one lookup per test, then writes
-    ``test_metadata["output"]`` on each. Ids with no matching test are skipped silently.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    outputs : dict of str to str
-        Test id (as a string) mapped to the output to store
-
-    Returns
-    -------
-    list of str
-        The test ids that were written, in the order the tests came back.
-    """
-    if not outputs:
-        return []
-
-    db_tests = db.query(models.Test).filter(models.Test.id.in_(list(outputs.keys()))).all()
-
-    written: List[str] = []
-    for db_test in db_tests:
-        test_id_str = str(db_test.id)
-        meta = parse_explorer_test_metadata(db_test.test_metadata)
-        meta.output = outputs[test_id_str]
-        db_test.test_metadata = meta.model_dump(mode="json", exclude_none=True)
-        written.append(test_id_str)
-
-    db.flush()
-    return written
 
 
 # --- Metrics ------------------------------------------------------------------------

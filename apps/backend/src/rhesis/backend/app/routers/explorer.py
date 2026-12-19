@@ -11,44 +11,38 @@ import logging
 from typing import List, Optional
 from uuid import UUID
 
-import anyio
 import pydantic
 from fastapi import Body, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.auth.quota_gates import require_quota
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.explorer import only_explorer_test_sets
 from rhesis.backend.app.dependencies import (
-    OffLoopSession,
-    get_off_loop_tenant_session,
+    get_project_context,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
 )
+from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.explorer import (
     CreateExplorerTestBody,
-    EvaluateRequest,
-    EvaluateResponse,
-    EvaluateSuggestionsRequest,
     ExplorerSettingsResponse,
     ExplorerSettingsUpdate,
     ExplorerTestSetBulkDeleteRequest,
     ExplorerTestSetBulkDeleteResponse,
     ExportExplorerTestSetResponse,
-    GenerateOutputsRequest,
-    GenerateOutputsResponse,
-    GenerateSuggestionOutputsRequest,
-    GenerateSuggestionsRequest,
-    GenerateSuggestionsResponse,
     ImportExplorerTestSetResponse,
     SuggestionPipelineRequest,
     TestTreeNode,
     TopicNode,
+    UpdateExplorerTestBody,
 )
 from rhesis.backend.app.services.explorer import (
     bulk_delete_explorer_test_sets,
@@ -57,28 +51,23 @@ from rhesis.backend.app.services.explorer import (
     create_topic_node,
     delete_explorer_test_set,
     delete_test_node,
-    evaluate_suggestions_stream,
-    evaluate_tests_for_explorer_set,
     export_regular_test_set_from_explorer,
-    generate_outputs_for_tests,
-    generate_suggestions,
     get_explorer_settings,
     get_explorer_test_sets,
     get_tree_nodes,
     get_tree_tests,
     get_tree_topics,
     import_explorer_test_set_from_source,
-    invoke_endpoint_for_suggestions_stream,
     remove_topic_node,
-    resolve_endpoint_id,
-    resolve_metric_names,
     suggestion_pipeline_stream,
     update_explorer_settings,
     update_test_node,
     update_topic_node,
 )
+from rhesis.backend.app.services.test_set import enforce_test_execution_quota
+from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.decorators import with_count_header
-from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, GENERATION_RATE_LIMIT
+from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -99,37 +88,6 @@ def _resolve_test_set_or_raise(identifier: str, db: Session, organization_id: st
             detail="Test set not found with provided identifier",
         )
     return db_test_set
-
-
-def _resolve_endpoint_for_test_set(
-    db: Session,
-    identifier: str,
-    organization_id: str,
-    request_endpoint_id,
-) -> str:
-    """Resolve the test set and the endpoint to invoke against it.
-
-    Runs in a worker thread: both steps are psycopg work, and the test set is an
-    ORM object that must not escape onto the event loop.
-    """
-    db_test_set = _resolve_test_set_or_raise(identifier, db, organization_id)
-    return resolve_endpoint_id(test_set=db_test_set, request_endpoint_id=request_endpoint_id)
-
-
-def _resolve_metric_names_for_test_set(
-    db: Session,
-    identifier: str,
-    organization_id: str,
-    request_metric_names,
-) -> List[str]:
-    """Resolve the test set and the metric names to evaluate with. Runs in a worker thread."""
-    db_test_set = _resolve_test_set_or_raise(identifier, db, organization_id)
-    return resolve_metric_names(
-        test_set=db_test_set,
-        db=db,
-        organization_id=organization_id,
-        request_metric_names=request_metric_names,
-    )
 
 
 @router.post(
@@ -170,8 +128,8 @@ def import_explorer_test_set_endpoint(
 ):
     """Create a new explorer test set by importing from an existing test set.
 
-    Copies tests with an input into the explorer tree (topics and markers).
-    Skips topic markers and tests without an input.
+    Copies every test whole into the explorer tree and rebuilds its topics. Files on
+    turns stay with the source test (``skipped_files``).
     """
     organization_id, user_id = tenant_context
     try:
@@ -203,8 +161,8 @@ def export_regular_test_set_from_explorer_endpoint(
 ):
     """Create a new regular test set by exporting from an explorer test set.
 
-    Copies tests with an input; skips topic markers and tests without one. The new
-    set is not flagged as Explorer-owned and has no adaptive_settings.
+    Copies every test whole, without its results; skips topic markers. The new set
+    is not flagged as Explorer-owned and has no adaptive_settings.
     """
     organization_id, user_id = tenant_context
     try:
@@ -577,29 +535,26 @@ def create_explorer_test(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Create a new test node in the explorer test tree.
+    """Create a whole test in the session: a topic and the test's turns, simulation,
+    expect and metrics, as POST /tests takes them.
 
-    Automatically ensures the topic and all its ancestor topic markers
-    exist before creating the test. Topic is optional; tests without a
-    topic are allowed.
+    Creates the topic's markers (and its ancestors') first. The test has no result until
+    a run of the session includes it.
     """
     organization_id, user_id = tenant_context
     db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    node = create_test_node(
-        db=db,
-        test_set_id=db_test_set.id,
-        organization_id=str(organization_id),
-        user_id=str(user_id),
-        topic=body.topic or "",
-        input=body.input,
-        output=body.output,
-        labeler=body.labeler,
-        label=body.label or "",
-        model_score=body.model_score,
-    )
-
-    return node
+    try:
+        return create_test_node(
+            db=db,
+            test_set_id=db_test_set.id,
+            organization_id=str(organization_id),
+            user_id=str(user_id),
+            shape=body.model_dump(exclude={"topic"}),
+            topic=body.topic or "",
+            project_id=str(db_test_set.project_id) if db_test_set.project_id else None,
+        )
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.put(
@@ -609,19 +564,12 @@ def create_explorer_test(
 def update_explorer_test(
     test_set_identifier: str,
     test_id: UUID,
-    input: Optional[str] = Body(None, description="New input text"),
-    output: Optional[str] = Body(None, description="New output"),
-    label: Optional[str] = Body(None, description="New label: 'pass', 'fail', or ''"),
-    topic: Optional[str] = Body(None, description="New topic path"),
-    model_score: Optional[float] = Body(None, description="New model score"),
+    body: UpdateExplorerTestBody,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Update a test node in the explorer test tree.
-
-    Only provided fields are updated; omitted fields remain unchanged.
-    """
+    """Move a test to another topic. The test itself is edited with PUT /tests/{test_id}."""
     organization_id, user_id = tenant_context
     db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
 
@@ -631,11 +579,7 @@ def update_explorer_test(
         test_id=test_id,
         organization_id=str(organization_id),
         user_id=str(user_id),
-        input=input,
-        output=output,
-        label=label,
-        topic=topic,
-        model_score=model_score,
+        topic=body.topic,
     )
 
     if result is None:
@@ -682,190 +626,8 @@ def delete_explorer_test(
     return {"deleted": True, "test_id": str(test_id)}
 
 
-@router.post(
-    "/{test_set_identifier}/generate_outputs",
-    response_model=GenerateOutputsResponse,
-    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
-)
-async def generate_outputs(
-    test_set_identifier: str,
-    body: GenerateOutputsRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate outputs for tests by invoking the given endpoint.
-
-    For each test in the set with an input, invokes the endpoint with the
-    test input and stores the extracted response in the test's metadata
-    (test_metadata.output).
-    """
-    organization_id, user_id = tenant_context
-    try:
-        endpoint_id = await anyio.to_thread.run_sync(
-            _resolve_endpoint_for_test_set,
-            db,
-            test_set_identifier,
-            str(organization_id),
-            body.endpoint_id,
-        )
-        return await generate_outputs_for_tests(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            endpoint_id=endpoint_id,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            test_ids=list(body.test_ids) if body.test_ids else None,
-            topic=body.topic,
-            include_subtopics=body.include_subtopics,
-            overwrite=body.overwrite,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no endpoint specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.post(
-    "/{test_set_identifier}/evaluate",
-    response_model=EvaluateResponse,
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-async def evaluate_tests(
-    test_set_identifier: str,
-    body: EvaluateRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Evaluate tests using the specified metrics.
-
-    Runs each requested metric against stored (input, output) pairs
-    and persists the results (label, labeler, model_score) in each
-    test's metadata.
-    """
-    organization_id, user_id = tenant_context
-    try:
-        metric_names = await anyio.to_thread.run_sync(
-            _resolve_metric_names_for_test_set,
-            db,
-            test_set_identifier,
-            str(organization_id),
-            body.metric_names,
-        )
-        return await evaluate_tests_for_explorer_set(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            metric_names=metric_names,
-            test_ids=list(body.test_ids) if body.test_ids else None,
-            topic=body.topic,
-            include_subtopics=body.include_subtopics,
-            overwrite=body.overwrite,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
-
-
 # ---------------------------------------------------------------------------
-# Suggestions (non-persisted)
-# ---------------------------------------------------------------------------
-
-
-@router.post(
-    "/{test_set_identifier}/generate_suggestions",
-    response_model=GenerateSuggestionsResponse,
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-async def generate_suggestions_endpoint(
-    test_set_identifier: str,
-    body: GenerateSuggestionsRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate test suggestions using an LLM.
-
-    Randomly samples existing tests as examples, builds a prompt,
-    and asks the LLM to generate new test inputs.
-    Nothing is persisted; the caller decides which to accept.
-    """
-    organization_id, user_id = tenant_context
-    try:
-        return await generate_suggestions(
-            db=db,
-            test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            topic=body.topic,
-            num_examples=body.num_examples,
-            num_suggestions=body.num_suggestions,
-            user_feedback=body.user_feedback,
-            generate_embeddings=body.generate_embeddings,
-        )
-    except pydantic.ValidationError:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.post(
-    "/{test_set_identifier}/generate_suggestion_outputs",
-    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
-)
-def generate_suggestion_outputs_endpoint(
-    test_set_identifier: str,
-    body: GenerateSuggestionOutputsRequest,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Generate outputs for non-persisted suggestions by invoking an endpoint.
-
-    Invokes the endpoint for each suggestion input and returns
-    the outputs. Nothing is persisted to the database.
-    """
-    organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        endpoint_id = resolve_endpoint_id(
-            test_set=db_test_set,
-            request_endpoint_id=body.endpoint_id,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no endpoint specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=400, detail=str(e))
-
-    async def _stream():
-        # NDJSON stream: one JSON object per line.
-        async for chunk in invoke_endpoint_for_suggestions_stream(
-            db=db,
-            endpoint_id=str(endpoint_id),
-            suggestions=body.suggestions,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-        ):
-            yield chunk
-
-    return StreamingResponse(_stream(), media_type="application/x-ndjson")
-
-
-# ---------------------------------------------------------------------------
-# Unified suggestion pipeline (single stream)
+# Suggestions: generated like the session's tests and played once, in one stream
 # ---------------------------------------------------------------------------
 
 
@@ -879,100 +641,31 @@ def suggestion_pipeline_endpoint(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
+    project_id: Optional[str] = Depends(get_project_context),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
 ):
-    """Unified pipeline: generate suggestions, invoke endpoint, evaluate — all in one NDJSON stream.
+    """Generate whole tests like the session's and play each once on the endpoint, judged
+    with the session's metrics, as one NDJSON stream. Nothing is stored.
 
-    Streams events as they complete so the frontend receives outputs
-    immediately and evaluations overlap with remaining output calls.
+    Each play counts as a test execution, as Try on the test page does.
     """
     organization_id, user_id = tenant_context
     db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        endpoint_id = resolve_endpoint_id(
-            test_set=db_test_set,
-            request_endpoint_id=body.endpoint_id,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    try:
-        metric_names = resolve_metric_names(
-            test_set=db_test_set,
-            db=db,
-            organization_id=str(organization_id),
-            request_metric_names=body.metric_names,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
+    enforce_test_execution_quota(db, str(organization_id), str(user_id), body.num_suggestions)
+    project_id = project_id or (str(db_test_set.project_id) if db_test_set.project_id else "")
 
     async def _stream():
         async for chunk in suggestion_pipeline_stream(
             db=db,
-            test_set_identifier=test_set_identifier,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            endpoint_id=str(endpoint_id),
-            metric_names=metric_names,
+            user=current_user,
+            test_set_id=str(db_test_set.id),
+            project_id=project_id,
+            endpoint_id=str(body.endpoint_id),
             topic=body.topic,
             num_examples=body.num_examples,
             num_suggestions=body.num_suggestions,
             user_feedback=body.user_feedback,
             generate_embeddings=body.generate_embeddings,
-        ):
-            yield chunk
-
-    return StreamingResponse(_stream(), media_type="application/x-ndjson")
-
-
-@router.post(
-    "/{test_set_identifier}/evaluate_suggestions",
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-def evaluate_suggestions_endpoint(
-    test_set_identifier: str,
-    body: EvaluateSuggestionsRequest,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """Evaluate non-persisted suggestions with the specified metrics.
-
-    Runs each metric against the suggestion input/output pairs and
-    returns results. Nothing is persisted to the database.
-    """
-    organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
-
-    try:
-        metric_names = resolve_metric_names(
-            test_set=db_test_set,
-            db=db,
-            organization_id=str(organization_id),
-            request_metric_names=body.metric_names,
-        )
-    except ValueError as e:
-        msg = str(e).lower()
-        if "no metrics specified" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        if "metric" in msg and "does not exist" in msg:
-            raise HTTPException(status_code=400, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
-
-    items = [{"input": s.input, "output": s.output} for s in body.suggestions]
-
-    async def _stream():
-        async for chunk in evaluate_suggestions_stream(
-            db=db,
-            organization_id=str(organization_id),
-            user_id=str(user_id),
-            metric_names=metric_names,
-            suggestions=items,
         ):
             yield chunk
 

@@ -15,18 +15,22 @@ import {
   TraceDetailResponse,
   SpanNode,
 } from '@/utils/api-client/interfaces/telemetry';
-import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
+import type {
+  ConversationTurn,
+  TestResultDetail,
+} from '@/utils/api-client/interfaces/test-results';
 import {
   conversationToMessages,
   reconstructConversationFromSpans,
   traceMetricsFromSpans,
   turnChecksFromSpans,
-  turnToMessages,
 } from '@/utils/conversation-from-spans';
 import {
+  isSentTurn,
   mergeSpanFilesIntoConversation,
   turnsOfResult,
 } from '@/utils/test-output';
+import { KEEP_AS, type KeepAs } from '@/utils/spec-from-conversation';
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { useNotifications } from '@/components/common/NotificationContext';
@@ -79,9 +83,10 @@ export default function ConversationTraceView({
 }: ConversationTraceViewProps) {
   const notifications = useNotifications();
   const canCreateTest = useCan(Capability.Test.CREATE);
-  const [testDraft, setTestDraft] = useState<ConversationMessage[] | null>(
-    null
-  );
+  const [testDraft, setTestDraft] = useState<{
+    messages: ConversationMessage[];
+    keepAs: KeepAs;
+  } | null>(null);
   const [testResult, setTestResult] = useState<TestResultDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -219,12 +224,21 @@ export default function ConversationTraceView({
     }
   };
 
+  // Turns the result kept as given history stay given, so the draft reproduces its test.
+  const draftOf = (picked: ConversationTurn[]) =>
+    setTestDraft({
+      messages: conversationToMessages(picked),
+      keepAs: picked.slice(0, -1).some(turn => !isSentTurn(turn))
+        ? KEEP_AS.GIVEN
+        : KEEP_AS.WRITTEN,
+    });
+
   const createTestButton = (
     <Tooltip title="Save the conversation as a test">
       <IconButton
         size="small"
         aria-label="Save the conversation as a test"
-        onClick={() => setTestDraft(conversationToMessages(turns))}
+        onClick={() => draftOf(turns)}
       >
         <ScienceOutlinedIcon fontSize="small" />
       </IconButton>
@@ -298,9 +312,8 @@ export default function ConversationTraceView({
           onCreateTestFromTurn={
             canCreateTest
               ? turnNumber => {
-                  const turn = turns.find(t => t.turn === turnNumber);
-                  if (!turn) return;
-                  setTestDraft(turnToMessages(turn));
+                  const at = turns.findIndex(t => t.turn === turnNumber);
+                  if (at >= 0) draftOf(turns.slice(0, at + 1));
                 }
               : undefined
           }
@@ -314,7 +327,8 @@ export default function ConversationTraceView({
         <CreateTestFromConversationDrawer
           open
           onClose={() => setTestDraft(null)}
-          messages={testDraft}
+          messages={testDraft.messages}
+          initialKeepAs={testDraft.keepAs}
           endpointId={trace.endpoint?.id}
           onSuccess={() =>
             notifications.show('Test created successfully', {

@@ -31,6 +31,14 @@ The trace detail page has three views for navigating a conversation trace.
 
 Shows the full dialogue between the tester and your application, turn by turn. Each turn displays the input message, the response, any file attachments, and the pass/fail status for that turn. Click a response to jump directly to its span in the tree.
 
+A conversation can become a test. The lab icon, **Save the conversation as a test**, takes every
+turn. **Create a test from this turn**, on a turn, takes the turns up to and including that one, so a
+reply that depended on earlier turns keeps them. Both open the **Save as test** drawer described in
+[Playground](/docs/playground#creating-tests). When the conversation is a test result whose earlier
+turns were [given history](/docs/tests#given-history), the drawer starts with those turns kept as given
+history, so the new test reproduces the one that ran. A given turn has no **Create a test from this
+turn** button, since its reply was written into the test, not sent by your endpoint.
+
 ### Tree View and Sequence View
 
 Standard OpenTelemetry views — span hierarchy with timing for Tree, chronological waterfall for Sequence. Both support turn-based navigation so you can jump between turns while staying in context.

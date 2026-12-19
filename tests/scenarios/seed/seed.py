@@ -479,6 +479,49 @@ def variants(state, P):
     state["UT6"] = {"override_set": override, "mixed_set": mixed}
 
 
+UT8_REFUND = "I've refunded 40 EUR for ORD-123456. It reaches your card in 3-5 days."
+
+
+def explorer_sources(state, P):
+    """T8's source set: a question, a script whose first turn is given history, and a simulation;
+    and an endpoint that sends the message history, so given turns reach the stub."""
+    if "UT10" in state:
+        return
+    history = ensure(
+        "/endpoints/",
+        {
+            "name": "Support REST (history)",
+            "connection_type": "REST",
+            "url": f"{STUB}/chat",
+            "method": "POST",
+            "request_mapping": {"message": "{{ input }}", "messages": "{{ messages }}"},
+            "response_mapping": {"output": "$.reply", "tool_calls": "$.tool_calls"},
+            "project_id": P,
+            "request_headers": {"Content-Type": "application/json"},
+            "environment": "production",
+            "response_format": "json",
+            "config_source": "manual",
+        },
+        project=P,
+    )
+    given = script(
+        ("UT8 I was charged twice for ORD-123456.", None),
+        ("UT8 please refund my order ORD-123456.", UT8_REFUND),
+        topic="UT8 › Asked",
+    )
+    given["turns"][0]["reply"] = "Sorry about that. I can refund one of the charges."
+    source = new_set(
+        P,
+        "UT8 Explorer source",
+        [
+            question("UT8 answer in JSON: what is the status of ORD-123456?", topic="UT8 › Asked"),
+            given,
+            {**conversation("UT8 get a refund for ORD-123456", 2), "topic": "UT8 › Simulated"},
+        ],
+    )
+    state["UT10"] = {"source_set": source, "history_endpoint": history["id"]}
+
+
 def base():
     state = load()
     P = project(state, "P", "Scenario Main", "Release scenarios")
@@ -493,6 +536,7 @@ def base():
     test_sets(state, P)
     save(state)
     variants(state, P)
+    explorer_sources(state, P)
     save(state)
     print("base seeded", flush=True)
 

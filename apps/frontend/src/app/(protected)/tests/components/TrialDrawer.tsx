@@ -24,7 +24,8 @@ import { UUID } from 'crypto';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
-import { isSingleExchange } from '@/utils/test-spec';
+import { isGiven, isSingleExchange } from '@/utils/test-spec';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -36,6 +37,8 @@ interface EndpointOption {
   environment?: Endpoint['environment'];
   project_id?: string;
   project_name?: string;
+  /** False when the request mapping has no `{{ messages }}`. */
+  takesHistory: boolean;
 }
 
 interface TrialDrawerProps {
@@ -72,6 +75,7 @@ export default function TrialDrawer({
           environment: e.environment,
           project_id: e.project_id,
           project_name: e.project?.name,
+          takesHistory: e.capabilities.takes_history,
         })),
     [rawEndpoints]
   );
@@ -186,6 +190,13 @@ export default function TrialDrawer({
     setSelectedEndpoint(value.id);
   };
 
+  const chosenEndpoint = filteredEndpoints.find(e => e.id === selectedEndpoint);
+  const historyRefused =
+    !!testData &&
+    !!chosenEndpoint &&
+    !chosenEndpoint.takesHistory &&
+    specOfTest(testData).turns.some(isGiven);
+
   const handleSave = async () => {
     if (!isAuthenticated(status) || !selectedEndpoint || !testData) return;
 
@@ -251,6 +262,9 @@ export default function TrialDrawer({
       loading={loading || endpointsLoading || trialInProgress}
       error={error}
       onSave={trialResponse ? onClose : handleSave}
+      saveDisabledReason={
+        !trialResponse && historyRefused ? SPEC_COPY.HISTORY_REFUSED : undefined
+      }
       saveButtonText={
         trialResponse
           ? 'Close'
@@ -329,7 +343,13 @@ export default function TrialDrawer({
             )}
         </FormControl>
 
-        {testData && <TestSpecEditor test={testData} editable={false} />}
+        {testData && (
+          <TestSpecEditor
+            test={testData}
+            editable={false}
+            historyRefused={historyRefused}
+          />
+        )}
 
         {/* Response Output */}
         <Paper

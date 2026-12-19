@@ -63,6 +63,9 @@ test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => 
   expect.soft(sc.fact('improve.status', imp.status)).toBe(200);
   expect.soft(sc.fact('improve.has_improvement', !!imp.body?.improvement)).toBe(true);
   expect.soft(sc.fact('improve.rejections_used', imp.body?.rejections_used ?? 0)).toBeGreaterThanOrEqual(1);
+  // Explorer labels are no longer evidence: only tuning cases and run annotations are counted.
+  expect.soft(sc.fact('improve.sources', Object.keys(imp.body ?? {}).filter(k => /_rejections_(used|found)$/.test(k)).sort()))
+    .toEqual(['run_rejections_found', 'run_rejections_used', 'tuning_rejections_used']);
 });
 
 test('X4 generate a metric from a prompt', full, async ({ sc }) => {

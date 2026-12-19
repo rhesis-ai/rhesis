@@ -155,6 +155,33 @@ describe('BaseDrawer', () => {
     expect(screen.getByText('Save Changes')).toBeInTheDocument();
   });
 
+  it('disables save with a reason keyboard users can reach, with no axe violations', async () => {
+    const user = userEvent.setup();
+    render(
+      <BaseDrawer
+        open={true}
+        onClose={mockOnClose}
+        onSave={mockOnSave}
+        saveDisabledReason="This endpoint can't take message history."
+        title="Test Drawer"
+      >
+        <div>Test Content</div>
+      </BaseDrawer>
+    );
+
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await user.tab();
+    await user.tab();
+    const tooltip = await screen.findByRole('tooltip', {
+      name: /can't take message history/,
+    });
+    expect(document.activeElement).toHaveAttribute(
+      'aria-describedby',
+      tooltip.id
+    );
+    expect(await axe(screen.getByRole('dialog'))).toHaveNoViolations();
+  });
+
   it('calls onSave when Save button is clicked', async () => {
     const user = userEvent.setup();
 

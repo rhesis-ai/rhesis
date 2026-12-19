@@ -23,6 +23,12 @@ EXTRA = {
         simulation=Simulation(instructions="Ask to book"),
         expect=Expect(goal="Booked", contract={"required_criteria": ["Booked"]}),
     ),
+    "given_then_calls": lambda: TestSpec(
+        turns=[
+            Turn(input="Hi", reply="Hello, how can I help?"),
+            Turn(input="Book it", expect=Expect(response="Booked", tool_calls=[CALL])),
+        ]
+    ),
 }
 
 

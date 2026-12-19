@@ -14,8 +14,8 @@ from rhesis.backend.app.crud.explorer import (
 from rhesis.backend.app.models.topic import topic_levels, topic_name
 from rhesis.backend.app.schemas.explorer import TopicNode
 from rhesis.backend.app.schemas.explorer_metadata import (
-    ExplorerTestMetadata,
-    parse_explorer_test_metadata,
+    is_topic_marker,
+    topic_marker_metadata,
 )
 from rhesis.backend.app.services.explorer.utils import build_test_tree
 from rhesis.backend.app.services.test import create_test_set_associations
@@ -64,7 +64,7 @@ def create_topic_node(
     topic = topic_name(topic) or ""
 
     # Build the current tree to check which markers already exist
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
 
     # Collect paths that still need a topic_marker
     topic_node = TopicNode(path=topic)
@@ -91,7 +91,7 @@ def create_topic_node(
             organization_id=organization_id,
             user_id=user_id,
             topic_id=db_topic.id,
-            metadata=ExplorerTestMetadata.topic_marker(labeler="user"),
+            metadata=topic_marker_metadata(),
             explorer_row=True,
         )
 
@@ -165,7 +165,7 @@ def update_topic_node(
     new_name = new_levels[0]
 
     # Build the tree to validate the topic exists
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     existing_topic = tree_data.topics.get(topic_path)
     if existing_topic is None:
         return None
@@ -240,7 +240,7 @@ def remove_topic_node(
     bool
         True if the topic existed and was removed, False if not found.
     """
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     existing = tree_data.topics.get(topic_path)
     if existing is None:
         return False
@@ -262,8 +262,7 @@ def remove_topic_node(
     topic_marker_ids = []
     orphaned = []
     for db_test in db_tests:
-        is_marker = parse_explorer_test_metadata(db_test.test_metadata).is_topic_marker
-        if is_marker:
+        if is_topic_marker(db_test.test_metadata):
             topic_marker_ids.append(db_test.id)
         else:
             orphaned.append((db_test, parent_topic))

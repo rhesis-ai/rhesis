@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -103,8 +102,7 @@ def resolve_embedder(db: Session, user_id: str):
 
     Returns a ready-to-use SDK ``BaseEmbedder`` instance configured with
     :data:`EXPLORER_EMBEDDING_DIMENSION`.  Call this once and pass the
-    result to :func:`a_generate_embedding_vector` or
-    :func:`a_generate_embedding_vectors_batch` to avoid repeated DB lookups.
+    result to :func:`a_generate_embedding_vector` to avoid repeated DB lookups.
     """
     user = user_crud.get_user_by_id(db, user_id)
     if not user:
@@ -164,56 +162,3 @@ async def a_generate_embedding_vector(
             target_dim,
         )
     return out
-
-
-async def a_generate_embedding_vectors_batch(
-    texts: List[str],
-    db: Session,
-    user_id: str,
-    *,
-    embedder=None,
-    concurrency: int = 10,
-) -> List[Optional[List[float]]]:
-    """Embed multiple texts concurrently, resolving the embedder only once.
-
-    Returns a list aligned with *texts*: each element is either the embedding
-    vector or ``None`` when the text was empty or the call failed.
-
-    Parameters
-    ----------
-    embedder : BaseEmbedder, optional
-        Pre-resolved embedder from :func:`resolve_embedder`.
-    concurrency : int
-        Maximum number of parallel embedding API calls.
-    """
-    if embedder is None:
-        embedder = resolve_embedder(db, user_id)
-
-    target_dim = EXPLORER_EMBEDDING_DIMENSION
-    semaphore = asyncio.Semaphore(concurrency)
-
-    async def _embed_one(text: str) -> Optional[List[float]]:
-        stripped = (text or "").strip()
-        if not stripped:
-            return None
-        async with semaphore:
-            try:
-                vector = await embedder.a_generate(text=stripped, dimensions=target_dim)
-                out = list(vector)
-                if len(out) != target_dim:
-                    logger.warning(
-                        "Explorer embedding length %s != requested %s; persistence may be skipped",
-                        len(out),
-                        target_dim,
-                    )
-                return out
-            except Exception as e:
-                logger.warning(
-                    "Embedding failed (input preview %.80r): %s",
-                    stripped,
-                    e,
-                    exc_info=True,
-                )
-                return None
-
-    return list(await asyncio.gather(*[asyncio.create_task(_embed_one(t)) for t in texts]))

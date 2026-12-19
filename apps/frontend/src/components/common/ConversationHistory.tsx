@@ -573,7 +573,7 @@ export default function ConversationHistory({
                 </Tooltip>
               )}
 
-              {onCreateTestFromTurn && (
+              {onCreateTestFromTurn && isSentTurn(turn) && (
                 <Tooltip title="Create a test from this turn">
                   <IconButton
                     size="small"

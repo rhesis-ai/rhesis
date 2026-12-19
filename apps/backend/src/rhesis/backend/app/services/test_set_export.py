@@ -44,6 +44,9 @@ def export_test_set_csv(db: Session, test_set_id: uuid.UUID, organization_id: st
                     simulation=spec.simulation,
                     expect=spec.expect,
                     metrics=spec.metrics,
+                    language_code=test.language_code,
+                    metadata=test.test_metadata or {},
+                    test_parameters=test.test_parameters,
                 )
             )
         )

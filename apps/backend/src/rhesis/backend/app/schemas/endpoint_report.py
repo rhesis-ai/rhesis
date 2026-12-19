@@ -21,6 +21,8 @@ class EndpointCapabilities(BaseModel):
     """Response mapping fields that put something in the trace."""
     multi_turn: bool
     """The endpoint can hold a conversation."""
+    takes_history: bool
+    """The request mapping sends ``{{ messages }}``, so given turns reach the endpoint."""
 
 
 class NameCount(BaseModel):

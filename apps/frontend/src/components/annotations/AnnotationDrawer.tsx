@@ -52,9 +52,9 @@ const MIN_COMMENT_LENGTH = 10;
  * Whether the comment is good enough to save.
  *
  * A new annotation must carry a real reason. An existing one only has to not
- * get worse: metric tuning and explorer labels record a verdict with no
- * comment at all, and holding those to the minimum would make them
- * permanently un-editable, verdict included.
+ * get worse: metric tuning records a verdict with no comment at all, and
+ * holding those to the minimum would make them permanently un-editable,
+ * verdict included.
  */
 function commentIsAcceptable(
   comment: string,

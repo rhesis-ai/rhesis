@@ -90,4 +90,7 @@ print(report.tier)
 print(report.target("tool_call").availability)`}
 </CodeBlock>
 
+`endpoint.capabilities.takes_history` is true when the request mapping sends `{{ messages }}`, so tests
+with [given history](/docs/tests#given-history) can run on the endpoint.
+
 The API route is `GET /endpoints/\{id\}/report?days=7` (1 to 30 days), and `GET /endpoints/\{id\}?include_report=true` embeds the same report. Through MCP, `get_endpoint` includes it, and `get_endpoint_report` reads a longer window.

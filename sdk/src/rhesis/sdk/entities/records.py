@@ -37,11 +37,14 @@ CSV_COLUMNS = (
     "min_turns",
     "max_turns",
     "metrics",
+    "language_code",
+    "metadata",
+    "test_parameters",
 )
 #: Columns written for every test, even when empty.
 _ALWAYS = ("topic", "requirement")
 #: Columns that hold JSON in a CSV row.
-_JSON_COLUMNS = ("turns", "expected_tool_calls", "metrics")
+_JSON_COLUMNS = ("turns", "expected_tool_calls", "metrics", "metadata", "test_parameters")
 _TRUE = frozenset({"true", "yes", "1", "y"})
 #: What a record may pass to ``Test``: its fields and its shorthands.
 _TEST_KWARGS = frozenset(
@@ -50,6 +53,20 @@ _TEST_KWARGS = frozenset(
         *TURN_SHORTHANDS,
         *EXPECT_SHORTHANDS,
         *SIMULATION_SHORTHANDS,
+    }
+)
+
+#: Every key ``from_record`` reads; anything else in a record is left out.
+RECORD_KEYS = frozenset(
+    {
+        *_TEST_KWARGS,
+        "category",
+        "simulate",
+        "expected_tool_calls",
+        "prompt",
+        "prompt_content",
+        "test_configuration",
+        "test_type",
     }
 )
 
@@ -106,8 +123,10 @@ def row_of(test: Test) -> Dict[str, str]:
     if test.simulation is not None:
         row["simulate"] = "true"
         row.update(record["simulation"])
-    if "metrics" in record:
-        row["metrics"] = _json(record["metrics"])
+    for column in ("metrics", "metadata", "test_parameters"):
+        if column in record:
+            row[column] = _json(record[column])
+    row["language_code"] = record.get("language_code")
     return {key: str(value) for key, value in row.items() if value is not None}
 
 
@@ -119,6 +138,44 @@ def csv_columns(rows: List[Dict[str, str]]) -> List[str]:
 
 def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def unread_keys(entry: Dict[str, Any]) -> List[str]:
+    """The keys of ``entry`` holding a value that ``from_record`` doesn't read."""
+    return [key for key, value in entry.items() if key not in RECORD_KEYS and not _blank(value)]
+
+
+def _parsed(column: str, text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{column} isn't valid JSON: {e}") from e
+
+
+def _old_config(entry: Dict[str, Any]) -> Dict[str, Any]:
+    config = entry.pop("test_configuration", None)
+    # CSV and Excel cells hold it as JSON text.
+    if isinstance(config, str):
+        config = _parsed("test_configuration", config)
+    if config is None:
+        return {}
+    if not isinstance(config, dict):
+        raise ValueError("test_configuration must be a JSON object")
+    return config
+
+
+def _old_simulates(
+    entry: Dict[str, Any], old: Dict[str, Any], config: Dict[str, Any], test_type: Any
+) -> bool:
+    """Whether a row that doesn't say ``simulate`` is a simulation: an old conversation type,
+    a simulation field set, or a goal with nothing to send."""
+    if str(test_type).casefold() == OLD_CONVERSATION_TYPE.casefold():
+        return True
+    if any(not _blank(old.get(name)) or name in entry for name in SIMULATION_SHORTHANDS):
+        return True
+    has_input = not _blank(old.get("input")) or "input" in entry or "turns" in entry
+    goal = config.get("goal") or entry.get("goal")
+    return test_type is None and not has_input and not _blank(goal)
 
 
 def _old_shape(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -134,15 +191,13 @@ def _old_shape(entry: Dict[str, Any]) -> Dict[str, Any]:
         )
     if "prompt_content" in entry:
         old["input"] = entry.pop("prompt_content")
-    config = entry.pop("test_configuration", None) or {}
+    config = _old_config(entry)
     for name in ("goal", "restrictions", *SIMULATION_SHORTHANDS):
         old[name] = config.get(name)
     test_type = entry.pop("test_type", None)
-    if "simulate" not in entry and "turns" not in entry:
-        has_input = not _blank(old.get("input")) or "input" in entry
-        goal = config.get("goal") or entry.get("goal")
-        conversation = str(test_type).casefold() == OLD_CONVERSATION_TYPE.casefold()
-        old["simulate"] = conversation or (test_type is None and not has_input and not _blank(goal))
+    unsaid = "simulate" not in entry and "simulation" not in entry
+    if unsaid and _old_simulates(entry, old, config, test_type):
+        old["simulate"] = True
     calls = config.get(_OLD_CONFIG_TOOL_CALLS)
     per_turn = config.get(_OLD_CONFIG_TOOL_CALLS_PER_TURN)
     if calls is None and per_turn:
@@ -174,7 +229,7 @@ def from_record(entry: Any) -> Optional[Test]:
     fields = {**_old_shape(entry), **entry}
     for column in _JSON_COLUMNS:
         if isinstance(fields.get(column), str):
-            fields[column] = json.loads(fields[column])
+            fields[column] = _parsed(column, fields[column])
     kwargs = {key: value for key, value in fields.items() if key in _TEST_KWARGS}
     kwargs["topic"] = topic_path(fields.get("category"), fields.get("topic"))
     kwargs.setdefault("origin", TestOrigin.IMPORT)

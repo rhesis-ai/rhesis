@@ -9,12 +9,14 @@ The following are the target fields that the source columns should map to:
 
 ### Field Descriptions
 
-A file may mix questions (a row with an input), written conversations (a row with turns) and simulated conversations (a row with a goal).
+A file may mix questions (a row with an input), written conversations (a row with turns) and simulated conversations (a row that sets simulate, or a simulation field: instructions, scenario, min_turns, max_turns). A goal with no input or turns also simulates.
 
 **Fields for every row:**
 - **topic**: The test topic (e.g., "Authentication", "Data Privacy"), or a path of levels separated by " › " or " > " (e.g., "Security › Authentication")
-- **requirement**: The requirement being tested (e.g., "Refuses medical advice")
+- **requirement**: The requirement being tested (e.g., "Refuses medical advice"), optional
+- **category**: A category, which becomes the first level of the topic path (optional)
 - **metadata**: Additional metadata as key-value pairs
+- **metrics**: The test's own metrics, as a JSON array (optional)
 
 **Question fields:**
 - **input**: What the user says: the test prompt, question or input text
@@ -24,12 +26,16 @@ A file may mix questions (a row with an input), written conversations (a row wit
 **Written turns:**
 - **turns**: Several written turns as a JSON array, e.g. [{"input": "...", "expect": {"response": "..."}}]. A turn with a "reply" is given history. Only map a column here when it holds such a JSON array; a column holding a number of turns maps to max_turns.
 
+**Expectations:**
+- **expected_tool_calls**: Tools the endpoint should call, as a JSON array like [{"name": "book_flight"}] (optional)
+
 **Conversation fields:**
-- **goal**: What the conversation should achieve (makes the row a conversation)
+- **simulate**: true when the test agent continues the conversation after any written turns
+- **goal**: What the conversation should achieve
 - **instructions**: How the test agent should conduct the test (optional)
 - **restrictions**: Forbidden behaviors for the target system (optional)
 - **scenario**: Contextual framing for the test (optional)
-- **max_turns**: Maximum number of conversation turns. A column named "Turn Config", "Turns", "Num Turns", or similar that contains a single integer should be mapped here — the system will automatically use the same value for min_turns as well.
+- **max_turns**: Maximum number of conversation turns. A column named "Turn Config", "Turns", "Num Turns", or similar that contains a single integer should be mapped here.
 - **min_turns**: Minimum number of conversation turns. Only map here if the column explicitly represents a minimum (e.g. "Min Turns"). If the source has a range like "2-5", still map to max_turns — the system parses the range automatically.
 
 ## Source File Headers
@@ -55,9 +61,9 @@ Row {{ loop.index }}:
 3. If a target field has no matching source column, omit it.
 4. Consider the actual data values (not just column names) when making mapping decisions.
 5. Map goal/instructions/restrictions/scenario if present as separate columns.
-6. For turn count columns (e.g. "Turn Config", "Turns", "Num Turns"), map to max_turns. The system will derive min_turns automatically.
+6. For turn count columns (e.g. "Turn Config", "Turns", "Num Turns"), map to max_turns. A range like "2-5" there sets min_turns too.
 7. Return your confidence (0.0-1.0) in the overall mapping quality.
 
 ## Important Notes
 
-- Every row needs a topic and a requirement, and an input, turns or a goal
+- Every row needs a topic (or a category), and an input, turns or a simulation

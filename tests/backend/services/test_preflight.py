@@ -665,7 +665,12 @@ def _caps(*mapped):
     from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
 
     return EndpointCapabilities(
-        tracing=True, trace_context=True, connection_type="REST", mapped=mapped, multi_turn=False
+        tracing=True,
+        trace_context=True,
+        connection_type="REST",
+        mapped=mapped,
+        multi_turn=False,
+        takes_history=False,
     )
 
 
@@ -959,14 +964,13 @@ class TestCheckMetricCompatibility:
         metric.target = None  # no run target, as a selected metric without one
         return metric
 
-    async def _check(self, metrics, kinds, ground_truth=(10, 0)):
+    async def _check(self, metrics, ground_truth=(10, 0)):
         from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
 
         endpoint = MagicMock()
         endpoint.response_mapping = {}
         with (
             patch(f"{_CHECKS}._resolve_check_metrics", return_value=metrics),
-            patch(f"{_CHECKS}._test_kinds", return_value=kinds),
             patch(f"{_CHECKS}._ground_truth_counts", return_value=ground_truth) as counts,
             patch(f"{_CHECKS}._metric_target_issues", return_value=[]),
         ):
@@ -982,16 +986,14 @@ class TestCheckMetricCompatibility:
 
     @pytest.mark.asyncio
     async def test_warning_on_partial_ground_truth(self):
-        result, _ = await self._check([self._response_metric()], [False], ground_truth=(10, 3))
+        result, _ = await self._check([self._response_metric()], ground_truth=(10, 3))
 
         assert result.status == PreflightCheckStatus.WARNING
-        assert "3" in result.message
-        assert "10" in result.message
+        assert "3 of 10 sent turn(s)" in result.message
 
     @pytest.mark.asyncio
-    async def test_a_set_of_conversations_skips_ground_truth_query(self):
-        """Ground truth is a single response's expected response: no such tests, no query."""
-        result, counts = await self._check([self._response_metric()], [True])
+    async def test_no_ground_truth_metric_skips_the_query(self):
+        result, counts = await self._check([self._response_metric(ground_truth_required=False)])
 
         assert "ground truth" not in (result.message or "").lower()
         counts.assert_not_called()
@@ -1004,7 +1006,7 @@ class TestCheckMetricCompatibility:
             return m
 
         result, _ = await self._check(
-            [metric("Helpful", "turn"), metric("Resolved", "conversation")], [False, True]
+            [metric("Helpful", "turn"), metric("Resolved", "conversation")]
         )
 
         assert result.status == PreflightCheckStatus.PASSED
@@ -1016,7 +1018,7 @@ class TestCheckMetricCompatibility:
         metric.name, metric.class_name = "Resolved", "NumericJudge"
         metric.target = {"on": "conversation"}
 
-        result, _ = await self._check([metric], [True])
+        result, _ = await self._check([metric])
 
         assert result.status == PreflightCheckStatus.PASSED
 

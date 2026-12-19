@@ -8,6 +8,7 @@ import {
   Button,
   Stack,
   CircularProgress,
+  Tooltip,
 } from '@mui/material';
 import { BACKDROP_COLORS } from '@/styles/theme';
 import {
@@ -32,6 +33,8 @@ export interface BaseDrawerProps {
   onSave?: () => void;
   /** Disable the save button (button remains visible) */
   saveDisabled?: boolean;
+  /** When set, the save button renders disabled with this as its tooltip. */
+  saveDisabledReason?: string;
   /** A plain string renders as the usual red error line. Pass a node (e.g.
    * `<QuotaNotice>`) for a gate that isn't a failure -- `approaching` and
    * `pastIncluded` zones aren't errors and shouldn't render in error red. */
@@ -104,6 +107,7 @@ export default function BaseDrawer({
   loading = false,
   onSave,
   saveDisabled = false,
+  saveDisabledReason,
   error,
   errorId,
   saveButtonText = 'Save Changes',
@@ -150,7 +154,7 @@ export default function BaseDrawer({
     <Button
       variant="contained"
       onClick={handleSave}
-      disabled={loading || saveDisabled}
+      disabled={loading || saveDisabled || !!saveDisabledReason}
       {...(saveDataTour ? { 'data-tour': saveDataTour } : {})}
       startIcon={
         loading ? <CircularProgress size={16} color="inherit" /> : undefined
@@ -303,7 +307,22 @@ export default function BaseDrawer({
                 Back
               </Button>
             )}
-            {onSave && saveButton}
+            {onSave &&
+              (saveDisabledReason ? (
+                <Tooltip title={saveDisabledReason} describeChild>
+                  {/* A disabled button takes no focus or hover, so the span carries the
+                    tooltip for keyboard and pointer users alike. */}
+                  <Box
+                    component="span"
+                    tabIndex={0}
+                    sx={{ display: 'inline-flex', cursor: 'not-allowed' }}
+                  >
+                    {saveButton}
+                  </Box>
+                </Tooltip>
+              ) : (
+                saveButton
+              ))}
           </Box>
         </Box>
       )}

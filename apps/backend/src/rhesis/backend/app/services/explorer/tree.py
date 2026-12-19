@@ -32,7 +32,7 @@ class TestTreeData:
 
     def get_tests(self) -> List[TestTreeNode]:
         """Get all actual test nodes (non-topic markers)."""
-        return [node for node in self if node.label != "topic_marker"]
+        return [node for node in self if not node.is_topic_marker]
 
 
 class TopicTree:
@@ -61,7 +61,7 @@ class TopicTree:
     def get(self, path: str) -> TopicNode | None:
         """Get a topic by path, or None if no topic_marker exists for it."""
         for node in self._data:
-            if node.topic == path and node.label == "topic_marker":
+            if node.topic == path and node.is_topic_marker:
                 return self._get_or_create_topic(path)
         return None
 
@@ -70,11 +70,7 @@ class TopicTree:
         topics = []
         seen = set()
         for node in self._data:
-            if (
-                node.label == "topic_marker"
-                and self._is_real_topic(node.topic)
-                and node.topic not in seen
-            ):
+            if node.is_topic_marker and self._is_real_topic(node.topic) and node.topic not in seen:
                 seen.add(node.topic)
                 topics.append(self._get_or_create_topic(node.topic))
         return topics
@@ -87,7 +83,7 @@ class TopicTree:
         topic_path = topic.path if topic else ""
 
         for node in self._data:
-            if node.label == "topic_marker":
+            if node.is_topic_marker:
                 continue
             if "__suggestions__" in node.topic:
                 continue

@@ -27,8 +27,13 @@ Add rows with **Add test case**, then **Save**. Name a test set in the save draw
 in one, or leave it empty to save them on their own. A simulated row is marked "a simulation needs a
 goal" until it has one.
 
-The writer keeps one message per test. To write several turns, given history or metrics, open the
-saved test.
+The writer keeps one message per test. For several turns, given history or metrics, click **More
+turns in the editor** on a row. It saves that row as a test and opens the test's page, where the
+Conversation card edits all of it. Only that row is saved, so when other rows are filled in, the
+writer asks first.
+
+**Export test cases** downloads the rows as a JSON file, each test with its topic and requirement, in
+the shape [Import from File](/docs/tests/import-from-file) reads.
 
 ## The test editor
 
@@ -60,6 +65,17 @@ attachments go with it.
 
 Switch a turn to **Given history** to write it together with the reply under **Assistant replied**.
 It runs only on endpoints that take the message history; see [Given history](/docs/tests#given-history).
+
+To try a test on one endpoint, click **Run test** on its page. When the test has given turns and the
+endpoint's request mapping has no `{{ messages }}`, the drawer marks the given turns, says the test
+would end in an error, and keeps **Run Test** disabled. Add `{{ messages }}` to the endpoint's
+[request mapping](/docs/endpoints/request-mapping#stateless-endpoints), or pick another endpoint.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-run-test-no-history.webp"
+  darkSrc="/screenshots/rhesis-ai-run-test-no-history-dark.webp"
+  alt="Run Test drawer on an endpoint without message history: turn 1 marked as given history with a note that the test will end in an error, and Run Test disabled"
+/>
 
 ### Whole conversation
 

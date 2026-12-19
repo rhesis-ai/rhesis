@@ -638,6 +638,37 @@ class TestCreateInplaceTest:
         assert [turn["input"] for turn in inline_test.turns] == ["Hi", "What now?"]
         assert inline_test.turns[0]["reply"] == "Hello"
 
+    def test_judging_an_inline_test_keeps_the_callers_project(
+        self, test_db: Session, authenticated_user_id, test_org_id, test_organization
+    ):
+        """Resolving its metrics must not drop the project the endpoint is looked up in."""
+        from rhesis.backend.app.database import _SCOPE_KEY, bind_scope_to_session, scope_project_id
+
+        project_id = str(uuid4())
+        previous = test_db.info.get(_SCOPE_KEY)
+        bind_scope_to_session(test_db, test_org_id, authenticated_user_id, project_id)
+        try:
+            inline_test = test_execution._create_inplace_test(
+                request_data={"turns": [{"input": "Hi"}]},
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
+                db=test_db,
+            )
+            test_execution._model_needs(
+                test_db, inline_test, test_org_id, authenticated_user_id, True
+            )
+
+            assert inline_test.project_id == project_id
+            assert scope_project_id(test_db) == project_id
+        finally:
+            if previous is not None:
+                bind_scope_to_session(
+                    test_db,
+                    previous.organization_id or "",
+                    previous.user_id or "",
+                    previous.project_id or "",
+                )
+
 
 @pytest.mark.unit
 class TestEdgeCases:

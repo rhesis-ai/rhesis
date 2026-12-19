@@ -78,6 +78,7 @@ const oauthEndpoint: Endpoint = {
     connection_type: 'REST',
     mapped: [],
     multi_turn: false,
+    takes_history: false,
   },
   environment: 'development',
   config_source: 'manual',

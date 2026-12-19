@@ -249,6 +249,7 @@ class TestSpec(BaseModel):
             ],
             scripted=self.simulation is None,
             tool_calls=self.expect.tool_calls,
+            given={i for i, turn in enumerate(self.turns) if turn.is_given},
             goal=self.expect.goal,
             instructions=self.simulation.instructions if self.simulation else None,
             restrictions=self.expect.restrictions,

@@ -44,6 +44,7 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         description="Its criteria",
         source=False,
         turns=None,
+        simulate=False,
     ):
         """A requirement with one test under it; ``name=None`` adds a test with no requirement."""
         req = None
@@ -90,7 +91,11 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
             organization_id=org_id,
             requirement_id=req.id if req else None,
             **(
-                {"turns": turns}
+                {
+                    "turns": turns,
+                    "simulate": simulate,
+                    "goal": "Book a flight" if simulate else None,
+                }
                 if turns is not None
                 else {"simulate": True, "goal": "Book a flight", "turns": []}
                 if multi_turn
@@ -242,12 +247,22 @@ class TestRequirementMetricCoverage:
 
 
 @pytest.mark.integration
-def test_ground_truth_is_counted_from_the_first_turns_expectation(coverage, test_db):
-    """Single-response tests only; an empty expected response counts as missing."""
+def test_ground_truth_is_counted_over_sent_turns(coverage, test_db):
+    """Every sent turn of a scripted test counts; an empty expected response counts as
+    missing. Given turns and simulations, which never have a reference, don't count."""
     requirement, check = coverage
     requirement("With", turns=[{"input": "Hi", "expect": {"response": "Hello"}}])
     requirement("Without", turns=[{"input": "Hi"}])
     requirement("Blank", turns=[{"input": "Hi", "expect": {"response": ""}}])
-    requirement("Conversation", turns=[{"input": "Hi"}, {"input": "And?"}])
+    requirement(
+        "Scripted",
+        turns=[
+            {"input": "Hi", "expect": {"response": "Hello"}},
+            {"input": "And?"},
+            {"input": "Then?", "reply": None},
+        ],
+    )
+    requirement("Given", turns=[{"input": "Earlier", "reply": "Ok"}, {"input": "Now?"}])
+    requirement("Simulated", turns=[{"input": "Hi"}], simulate=True)
 
-    assert _ground_truth_counts(test_db, check.test_set_id) == (3, 2)
+    assert _ground_truth_counts(test_db, check.test_set_id) == (7, 5)

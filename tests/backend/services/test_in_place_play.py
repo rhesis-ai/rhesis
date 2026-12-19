@@ -200,7 +200,7 @@ def _judging(returns=None, metrics=({"name": "m1"},)):
     scopes = MagicMock()
     scopes.configs.return_value = list(metrics)
     with (
-        patch.object(test_execution, "MetricScopes", return_value=scopes),
+        patch.object(test_execution, "MetricScopes", return_value=scopes) as scopes_class,
         patch.object(test_execution, "evaluator_for"),
         patch.object(test_execution, "endpoint_sdk_version", return_value=None),
         patch(
@@ -208,12 +208,13 @@ def _judging(returns=None, metrics=({"name": "m1"},)):
             AsyncMock(return_value=returns or {}),
         ) as evaluate,
     ):
+        evaluate.scopes_class = scopes_class
         yield evaluate
 
 
-async def _judge(test, conversation, project_id=None):
+async def _judge(test, conversation, project_id=None, test_set=None):
     return await test_execution._judge(
-        MagicMock(), test, _endpoint(project_id), conversation, "org-1", "user-1", None
+        MagicMock(), test, _endpoint(project_id), conversation, "org-1", "user-1", None, test_set
     )
 
 
@@ -240,6 +241,13 @@ class TestJudge:
             )
 
         assert evaluate.call_args.kwargs["resolved"] is resolved
+
+    async def test_the_sets_metrics_judge_when_a_set_is_given(self):
+        test_set = SimpleNamespace(id=uuid4())
+        with _judging() as evaluate:
+            await _judge(_one_turn(), Conversation(output=reply("4")), test_set=test_set)
+
+        assert evaluate.scopes_class.call_args.kwargs["test_set"] is test_set
 
     async def test_no_metrics_is_no_verdict(self):
         with _judging(metrics=()) as evaluate:
@@ -316,3 +324,61 @@ class TestOnlyScoreableOutputsAreJudged:
         _, judge = await self._execute(Conversation(output=conversation([("Hi", "Hey")])))
 
         judge.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+class TestPlayInOwnSession:
+    """Concurrent plays (Explorer's suggestions) each get a tenant session and the set."""
+
+    async def test_opens_a_session_and_passes_the_set(self):
+        db = MagicMock()
+        test_set = SimpleNamespace(id=uuid4())
+        db.get.return_value = test_set
+
+        @contextmanager
+        def _session(*scope):
+            assert scope == ("org-1", "user-1", "project-1")
+            yield db
+
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables", _session),
+            patch.object(
+                test_execution, "execute_test_in_place", AsyncMock(return_value={"ok": 1})
+            ) as play,
+        ):
+            result = await test_execution.play_in_own_session(
+                {"turns": [{"input": "Hi"}]},
+                "endpoint-1",
+                "org-1",
+                "user-1",
+                test_set_id=str(test_set.id),
+                project_id="project-1",
+            )
+
+        assert result == {"ok": 1}
+        assert play.call_args.args[0] is db
+        assert play.call_args.kwargs["test_set"] is test_set
+
+    async def test_a_failed_play_rolls_its_session_back(self):
+        exits = []
+
+        @contextmanager
+        def _session(*scope):
+            try:
+                yield MagicMock()
+            except RuntimeError as e:
+                exits.append(e)
+                raise
+
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables", _session),
+            patch.object(
+                test_execution,
+                "execute_test_in_place",
+                AsyncMock(side_effect=RuntimeError("endpoint down")),
+            ),
+            pytest.raises(RuntimeError, match="endpoint down"),
+        ):
+            await test_execution.play_in_own_session({}, "endpoint-1", "org-1", "user-1")
+
+        assert [str(e) for e in exits] == ["endpoint down"]

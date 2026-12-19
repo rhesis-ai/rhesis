@@ -74,12 +74,15 @@ jest.mock('@/components/tests/CreateTestFromConversationDrawer', () => ({
   default: ({
     messages,
     endpointId,
+    initialKeepAs,
   }: {
     messages: Array<{ role: string; content: string }>;
     endpointId?: string;
+    initialKeepAs?: string;
   }) => (
     <div data-testid="test-drawer">
       <span data-testid="endpoint">{endpointId}</span>
+      <span data-testid="keep-as">{initialKeepAs}</span>
       <span data-testid="messages">
         {messages.map(m => `${m.role}:${m.content}`).join('|')}
       </span>
@@ -133,7 +136,11 @@ describe('ConversationTraceView create test', () => {
     );
   });
 
-  it('opens a draft with only the clicked turn', async () => {
+  afterEach(() =>
+    (ApiClientFactory as unknown as jest.Mock).mockImplementation(() => ({}))
+  );
+
+  it('opens a draft with the turns up to the clicked one', async () => {
     const user = userEvent.setup();
     renderView();
 
@@ -142,8 +149,43 @@ describe('ConversationTraceView create test', () => {
     );
 
     expect(screen.getByTestId('messages')).toHaveTextContent(
-      'user:And to New York?|assistant:Corvane Airways.'
+      'user:Berlin to Paris?|assistant:Try Air France.|user:And to New York?|assistant:Corvane Airways.'
     );
+    expect(screen.getByTestId('keep-as')).toHaveTextContent('written');
+  });
+
+  it("keeps a result's given turns given in the draft", async () => {
+    (ApiClientFactory as unknown as jest.Mock).mockImplementation(() => ({
+      getTestResultsClient: () => ({
+        getTestResult: async () => ({
+          id: 'r-1',
+          test_output: {
+            turns: [
+              { index: 0, source: 'given', input: 'zero', reply: 'ok' },
+              { index: 1, source: 'script', input: 'one', reply: 'fine' },
+              { index: 2, source: 'script', input: 'two', reply: 'done' },
+            ],
+            stop_reason: 'script_ended',
+          },
+        }),
+      }),
+    }));
+    const user = userEvent.setup();
+    render(
+      <ConversationTraceView
+        trace={{ ...trace, test_result: { id: 'r-1' } } as TraceDetailResponse}
+        rootSpans={rootSpans}
+      />
+    );
+
+    await user.click(
+      await screen.findByRole('button', { name: 'turn-2-test' })
+    );
+
+    expect(screen.getByTestId('messages')).toHaveTextContent(
+      'user:zero|assistant:ok|user:one|assistant:fine'
+    );
+    expect(screen.getByTestId('keep-as')).toHaveTextContent('given');
   });
 
   it('hides both buttons from users who cannot create tests', async () => {

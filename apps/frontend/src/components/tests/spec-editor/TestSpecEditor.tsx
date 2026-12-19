@@ -33,13 +33,13 @@ import {
 import TurnEditor, { turnHeadingId } from './TurnEditor';
 import { SPEC_COPY } from './strings';
 
-const ADD_TURN_ID = 'spec-editor-add-turn';
-
 interface TestSpecEditorProps {
   test: TestDetail;
   /** The caller may update the test. */
   editable: boolean;
   onUpdate?: () => void;
+  /** The endpoint picked to run it can't take message history; given turns grey out. */
+  historyRefused?: boolean;
 }
 
 function Attachments({
@@ -92,11 +92,17 @@ function readable(problem: string): string {
   );
 }
 
+function addTurnId(idPrefix: string): string {
+  return `${idPrefix}-add-turn`;
+}
+
 /** Focus a turn's heading after its card moved, or the add button when none is left. */
-function focusTurn(key: string | null) {
+function focusTurn(idPrefix: string, key: string | null) {
   // After the render that moved or removed the card.
   requestAnimationFrame(() =>
-    document.getElementById(key ? turnHeadingId(key) : ADD_TURN_ID)?.focus()
+    document
+      .getElementById(key ? turnHeadingId(idPrefix, key) : addTurnId(idPrefix))
+      ?.focus()
   );
 }
 
@@ -108,7 +114,9 @@ export default function TestSpecEditor({
   test,
   editable,
   onUpdate,
+  historyRefused = false,
 }: TestSpecEditorProps) {
+  const idPrefix = React.useId();
   const router = useRouter();
   const queryClient = useQueryClient();
   const notifications = useNotifications();
@@ -208,11 +216,13 @@ export default function TestSpecEditor({
             {draft.turns.map((turn, index) => (
               <TurnEditor
                 key={turn.key}
+                idPrefix={idPrefix}
                 draft={turn}
                 index={index}
                 count={draft.turns.length}
                 isEditing={isEditing}
                 showErrors={showErrors}
+                historyRefused={historyRefused}
                 files={files}
                 takenFiles={takenBy(index)}
                 metrics={draft.metrics}
@@ -228,20 +238,20 @@ export default function TestSpecEditor({
                 onGivenChange={given => setDraft(setGiven(draft, index, given))}
                 onMove={to => {
                   setDraft(moveTurn(draft, index, to));
-                  focusTurn(turn.key);
+                  focusTurn(idPrefix, turn.key);
                 }}
                 onRemove={() => {
                   setDraft(removeTurn(draft, index));
                   const next =
                     draft.turns[index + 1] ?? draft.turns[index - 1] ?? null;
-                  focusTurn(next?.key ?? null);
+                  focusTurn(idPrefix, next?.key ?? null);
                 }}
               />
             ))}
             {isEditing && (
               <Box>
                 <Button
-                  id={ADD_TURN_ID}
+                  id={addTurnId(idPrefix)}
                   size="small"
                   variant="outlined"
                   sx={sectionEditButtonSx}

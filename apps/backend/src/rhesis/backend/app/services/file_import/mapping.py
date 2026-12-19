@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 from jinja2 import Template
 from pydantic import BaseModel, Field
 
+from rhesis.sdk.entities.records import RECORD_KEYS
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +31,10 @@ TARGET_FIELDS = [
     "scenario",
     "min_turns",
     "max_turns",
+    "simulate",
+    "expected_tool_calls",
+    "metrics",
+    "category",
     "metadata",
 ]
 
@@ -127,6 +133,25 @@ _ALIASES: Dict[str, List[str]] = {
         "turns",
         "written_turns",
     ],
+    "simulate": [
+        "simulate",
+        "simulated",
+        "is_simulated",
+    ],
+    "expected_tool_calls": [
+        "expected_tool_calls",
+        "tool_calls",
+        "expected_tools",
+    ],
+    "metrics": [
+        "metrics",
+        "test_metrics",
+    ],
+    "category": [
+        "category",
+        "test_category",
+        "category_name",
+    ],
     "metadata": [
         "metadata",
         "meta",
@@ -188,8 +213,14 @@ def auto_map_columns(
                 mapping[header] = "language_code"
                 matched_targets.add("language_code")
 
+    # The SDK reads these keys as they are, so they import without a mapping.
+    for header, norm in normalized.items():
+        if header not in mapping and norm in RECORD_KEYS and norm not in matched_targets:
+            mapping[header] = norm
+            matched_targets.add(norm)
+
     # Confidence from the core fields matched; a row's text is an input, turns or a goal.
-    core = {"topic", "requirement"}
+    core = {"topic"}
     text_matched = bool({"input", "turns", "goal"} & matched_targets)
     confidence = (len(core & matched_targets) + text_matched) / (len(core) + 1)
 
@@ -215,7 +246,7 @@ class ImportMappingOutput(BaseModel):
             "Map from source column name to target field name. "
             "Target fields: topic, requirement, input, expected_response, turns, "
             "language_code, goal, instructions, restrictions, scenario, min_turns, "
-            "max_turns, metadata"
+            "max_turns, simulate, expected_tool_calls, metrics, category, metadata"
         )
     )
     confidence: float = Field(

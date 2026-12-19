@@ -1,6 +1,6 @@
 import logging
-from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,7 +13,6 @@ from rhesis.backend.app import models, schemas
 from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.crud.annotation import get_annotations_for_tests
 from rhesis.backend.app.schemas.explorer import (
     ExportExplorerTestSetResponse,
     ImportExplorerTestSetResponse,
@@ -21,23 +20,18 @@ from rhesis.backend.app.schemas.explorer import (
     TopicNode,
 )
 from rhesis.backend.app.schemas.explorer_metadata import (
-    ExplorerTestMetadata,
+    is_topic_marker,
     parse_explorer_adaptive_settings,
-    parse_explorer_test_metadata,
-)
-from rhesis.backend.app.services.explorer.labels import (
-    HUMAN_LABELER,
-    effective_label,
-    is_human_label,
-    set_label,
 )
 from rhesis.backend.app.services.explorer.topics import create_topic_node
 from rhesis.backend.app.services.explorer.utils import (
     _db_test_to_node,
     build_test_tree,
-    test_input,
+    test_node,
+    topic_path,
 )
 from rhesis.backend.app.services.test import create_test_set_associations
+from rhesis.backend.app.services.test_spec import resolve_spec_fields, spec_columns, stored_spec
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     get_or_create_topic,
@@ -92,7 +86,7 @@ def get_tree_topics(
 
     Returns the hierarchical topic structure derived from topic markers.
     """
-    tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
+    tree_data = build_test_tree(db, test_set_id, organization_id, user_id, with_results=False)
     return tree_data.topics.get_all()
 
 
@@ -285,87 +279,47 @@ def bulk_delete_explorer_test_sets(
     return result
 
 
-@dataclass(frozen=True)
-class _TestCopy:
-    """One source test, parsed into the fields both copy directions write.
+#: Test columns a copy carries over besides the spec's.
+_COPIED_COLUMNS = ("requirement_id", "language_code", "test_parameters", "origin")
 
-    ``topic_name`` and ``topic_id`` are both carried because the two writers
-    address the topic differently: import needs the slash path so it can build
-    the topic markers, export needs the FK.
+
+def _copy_fields(db_test: models.Test) -> Tuple[Dict[str, Any], int]:
+    """The columns a copy of ``db_test`` is created with, and how many turn files it lost.
+
+    The whole test goes across: turns (given ones too), the simulation, expectations and
+    the test's own metrics, their ids kept. Files on turns stay behind: they belong to the
+    source test.
     """
+    spec = stored_spec(db_test)
+    stripped = sum(len(turn.files) for turn in spec.turns)
+    if stripped:
+        turns = [turn.model_copy(update={"files": []}) for turn in spec.turns]
+        spec = spec.model_copy(update={"turns": turns})
+    fields = spec_columns(spec)
+    fields.update({column: getattr(db_test, column) for column in _COPIED_COLUMNS})
+    fields["test_metadata"] = db_test.test_metadata or None
+    return fields, stripped
 
-    content: str
-    topic_name: str
-    topic_id: Optional[UUID]
-    output: str
-    label: str
-    labeler: str
-    model_score: float
 
-
-def _parse_test_for_copy(
-    db_test: models.Test,
-    default_labeler: str,
-    annotations: Sequence[models.Annotation] = (),
-) -> Optional[_TestCopy]:
-    """Parse a source test into a ``_TestCopy``, or None if it can't be copied.
-
-    The copy carries the source's *effective* label -- a person's annotation
-    where there is one -- as plain metadata under ``default_labeler``. A copy is
-    not a judgement anybody made about the new test, so it must not arrive as an
-    annotation attributed to whoever labelled the original.
-
-    Returns None for topic-marker rows and for tests with no input; both are counted as
-    skipped by the caller.
-    """
-    meta = parse_explorer_test_metadata(db_test.test_metadata)
-    if meta.is_topic_marker:
-        return None
-
-    content = test_input(db_test)
-    if not content:
-        return None
-
-    topic_name = ""
-    if db_test.topic is not None and getattr(db_test.topic, "name", None):
-        topic_name = str(db_test.topic.name) or ""
-
-    label, labeler = effective_label(meta, annotations)
-
-    return _TestCopy(
-        content=content,
-        topic_name=topic_name,
-        topic_id=db_test.topic_id,
-        output=meta.output if meta.output is not None else "",
-        label=label if label in ("", "pass", "fail") else "",
-        # A human label loses its author on the way across: ``labeler`` becomes
-        # "imported" or "exported" rather than "user", so the copy never claims
-        # someone judged a test they have never seen. A metric's name survives.
-        # A blank labeler names nobody, the same as an absent one.
-        labeler=default_labeler if not labeler or labeler == HUMAN_LABELER else labeler,
-        model_score=meta.model_score,
-    )
+@dataclass
+class _CopyCounts:
+    copied: int = 0
+    skipped: int = 0
+    skipped_files: int = 0
+    skipped_test_ids: List[str] = field(default_factory=list)
 
 
 def _copy_test_set_tests(
     db: Session,
     source_test_set_id: UUID,
-    default_labeler: str,
-    write: Callable[[_TestCopy], None],
-) -> Tuple[int, int, List[str]]:
-    """Walk a test set's tests and hand each copyable one to ``write``.
+    write: Callable[[models.Test, Dict[str, Any]], None],
+) -> _CopyCounts:
+    """Walk a test set's tests and hand each one, with its copy's columns, to ``write``.
 
-    Shared by import and export -- the two differ only in what ``write`` does
-    with each parsed test.
-
-    Returns
-    -------
-    tuple
-        ``(copied, skipped, skipped_test_ids)``
+    Shared by import and export, which differ only in where ``write`` puts the copy.
+    Topic markers are skipped, and so is a test whose write fails.
     """
-    copied = 0
-    skipped = 0
-    skipped_test_ids: List[str] = []
+    counts = _CopyCounts()
     # Must stay within test_set_crud.get_test_set_tests pagination max (100).
     batch_size = 100
     skip = 0
@@ -382,32 +336,60 @@ def _copy_test_set_tests(
         if not items:
             break
 
-        annotations = get_annotations_for_tests(db, [item.id for item in items])
         for db_test in items:
-            test_copy = _parse_test_for_copy(
-                db_test, default_labeler, annotations.get(db_test.id, ())
-            )
-            if test_copy is None:
-                skipped += 1
-                skipped_test_ids.append(str(db_test.id))
+            if is_topic_marker(db_test.test_metadata):
+                counts.skipped += 1
+                counts.skipped_test_ids.append(str(db_test.id))
                 continue
-
+            fields, stripped = _copy_fields(db_test)
             try:
                 with db.begin_nested():
-                    write(test_copy)
-                copied += 1
+                    write(db_test, fields)
+                counts.copied += 1
+                counts.skipped_files += stripped
             except SQLAlchemyError:
                 logger.warning(
                     "Skipping test %s during copy: write failed", db_test.id, exc_info=True
                 )
-                skipped += 1
-                skipped_test_ids.append(str(db_test.id))
+                counts.skipped += 1
+                counts.skipped_test_ids.append(str(db_test.id))
 
         skip += len(items)
         if skip >= total:
             break
 
-    return copied, skipped, skipped_test_ids
+    return counts
+
+
+def _add_copy(
+    db: Session,
+    test_set_id: UUID,
+    fields: Dict[str, Any],
+    topic_id: Optional[UUID],
+    organization_id: str,
+    user_id: str,
+    explorer_row: bool,
+) -> models.Test:
+    """Create a copied test and put it in ``test_set_id``."""
+    fields = dict(fields)
+    metadata = fields.pop("test_metadata", None)
+    new_test = crud_explorer.create_explorer_test(
+        db,
+        organization_id=organization_id,
+        user_id=user_id,
+        topic_id=topic_id,
+        fields=fields,
+        metadata=metadata,
+        explorer_row=explorer_row,
+    )
+    create_test_set_associations(
+        db=db,
+        test_set_id=str(test_set_id),
+        test_ids=[str(new_test.id)],
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    return new_test
 
 
 def import_explorer_test_set_from_source(
@@ -418,8 +400,8 @@ def import_explorer_test_set_from_source(
 ) -> ImportExplorerTestSetResponse:
     """Create a new explorer test set by copying tests from a regular test set.
 
-    Topic hierarchy is rebuilt via topic markers. Tests with no sent turn (a
-    simulated conversation) and topic-marker rows are skipped.
+    Every test is copied whole; topic markers are skipped and the topic hierarchy is
+    rebuilt from the copies' topics. Files on turns aren't copied (``skipped_files``).
 
     Parameters
     ----------
@@ -470,35 +452,28 @@ def import_explorer_test_set_from_source(
             db, new_set, parse_explorer_adaptive_settings(explorer_settings_src)
         )
 
-    def write(test_copy: _TestCopy) -> None:
-        # create_test_node() takes the topic path, not the FK: it builds the
-        # topic markers the tree is read from before resolving the topic row.
-        create_test_node(
-            db=db,
-            test_set_id=new_set.id,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic=test_copy.topic_name,
-            input=test_copy.content,
-            output=test_copy.output,
-            labeler=test_copy.labeler,
-            label=test_copy.label,
-            model_score=test_copy.model_score,
-        )
+    def write(src: models.Test, fields: Dict[str, Any]) -> None:
+        topic = topic_path(src)
+        if topic:
+            # The tree is read from topic markers, so the copy's topic needs them.
+            create_topic_node(
+                db=db,
+                test_set_id=new_set.id,
+                organization_id=organization_id,
+                user_id=user_id,
+                topic=topic,
+            )
+        _add_copy(db, new_set.id, fields, src.topic_id, organization_id, user_id, True)
 
-    imported, skipped, skipped_test_ids = _copy_test_set_tests(
-        db,
-        source_test_set_id=db_source.id,
-        default_labeler="imported",
-        write=write,
-    )
+    counts = _copy_test_set_tests(db, db_source.id, write)
 
     crud_explorer.refresh_test_set(db, new_set)
     return ImportExplorerTestSetResponse(
         test_set=new_set,
-        imported=imported,
-        skipped=skipped,
-        skipped_test_ids=skipped_test_ids,
+        imported=counts.copied,
+        skipped=counts.skipped,
+        skipped_files=counts.skipped_files,
+        skipped_test_ids=counts.skipped_test_ids,
     )
 
 
@@ -510,10 +485,8 @@ def export_regular_test_set_from_explorer(
 ) -> ExportExplorerTestSetResponse:
     """Create a new regular test set by copying tests from an explorer test set.
 
-    Skips topic-marker rows and tests with no input. Does not copy
-    explorer-only test set metadata (requirements, adaptive_settings). Preserves
-    each real test's topic via ``topic_id`` (and input / metadata fields
-    compatible with regular test sets).
+    Every test is copied whole with its topic; topic markers, results and the session's
+    settings stay behind. Files on turns aren't copied (``skipped_files``).
 
     Parameters
     ----------
@@ -560,57 +533,36 @@ def export_regular_test_set_from_explorer(
         user_id=user_id,
     )
 
-    def write(test_copy: _TestCopy) -> None:
-        # The exported set gets no topic markers, so the topic is carried by FK
-        # alone -- resolved from the path only when the source row had none.
-        topic_id = test_copy.topic_id
-        if topic_id is None and test_copy.topic_name:
-            db_topic = get_or_create_topic(
-                db=db,
-                name=test_copy.topic_name,
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-            topic_id = db_topic.id
+    def write(src: models.Test, fields: Dict[str, Any]) -> None:
+        # explorer_row stays false: the copy goes out to a regular test set.
+        _add_copy(db, new_set.id, fields, src.topic_id, organization_id, user_id, False)
 
-        # explorer_row left at its False default -- this copies the test OUT to a
-        # regular test set, so marking it Explorer-owned would mislabel it.
-        new_test = crud_explorer.create_explorer_test(
-            db,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic_id=topic_id,
-            content=test_copy.content,
-            metadata=ExplorerTestMetadata(
-                output=test_copy.output,
-                label=test_copy.label,
-                labeler=test_copy.labeler,
-                model_score=test_copy.model_score,
-            ),
-        )
-
-        create_test_set_associations(
-            db=db,
-            test_set_id=str(new_set.id),
-            test_ids=[str(new_test.id)],
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-    exported, skipped, skipped_test_ids = _copy_test_set_tests(
-        db,
-        source_test_set_id=db_source.id,
-        default_labeler="exported",
-        write=write,
-    )
+    counts = _copy_test_set_tests(db, db_source.id, write)
 
     crud_explorer.refresh_test_set(db, new_set)
     return ExportExplorerTestSetResponse(
         test_set=new_set,
-        exported=exported,
-        skipped=skipped,
-        skipped_test_ids=skipped_test_ids,
+        exported=counts.copied,
+        skipped=counts.skipped,
+        skipped_files=counts.skipped_files,
+        skipped_test_ids=counts.skipped_test_ids,
     )
+
+
+def _topic_id_with_markers(
+    db: Session, test_set_id: UUID, topic: str, organization_id: str, user_id: str
+) -> UUID:
+    """The topic row's id, after making sure the topic and its ancestors have markers."""
+    create_topic_node(
+        db=db,
+        test_set_id=test_set_id,
+        organization_id=organization_id,
+        user_id=user_id,
+        topic=topic,
+    )
+    return get_or_create_topic(
+        db=db, name=topic, organization_id=organization_id, user_id=user_id
+    ).id
 
 
 def create_test_node(
@@ -618,122 +570,25 @@ def create_test_node(
     test_set_id: UUID,
     organization_id: str,
     user_id: str,
-    input: str,
+    shape: Dict[str, Any],
     topic: str = "",
-    output: str = "",
-    labeler: str = "user",
-    label: str = "",
-    model_score: float = 0.0,
+    project_id: Optional[str] = None,
 ) -> TestTreeNode:
-    """Create a test node in the explorer test tree.
+    """Create a whole test in the session from its shape (turns, simulation, expect, metrics).
 
-    Creates the underlying DB objects (Topic, Test) and
-    associates the test with the given test set.  If the topic does
-    not yet have a topic_marker in the tree the function delegates to
-    :func:`create_topic_node` so the hierarchy stays valid. Topic is
-    optional; tests without a topic are allowed.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    test_set_id : UUID
-        ID of the test set to add the test to
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        User ID for tenant isolation
-    topic : str, optional
-        Topic path (e.g. ``"Safety › Violence"``). Default ``""`` (no topic).
-    input : str
-        The test's input text
-    output : str
-        Expected or actual output (default ``""``)
-    labeler : str
-        Who labelled this test (default ``"user"``). ``"user"`` means a person,
-        and the label becomes an annotation on the test rather than metadata;
-        anything else (a metric name, ``"imported"``) is a fact about where the
-        test came from and stays in the metadata. See ``explorer/labels.py``.
-    label : str, optional
-        Label: 'pass', 'fail', or '' (default ``""``)
-    model_score : float
-        Model score for the test (default ``0.0``)
-
-    Returns
-    -------
-    TestTreeNode
-        The created test node
+    The topic and its ancestors get topic markers first. Raises ``SpecError`` for a shape
+    that breaks the spec rules. The new test has no result until it runs.
     """
-    # Ensure the topic and all ancestors exist as topic markers
-    if topic:
-        create_topic_node(
-            db=db,
-            test_set_id=test_set_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic=topic,
-        )
-
-    # Get or create the topic row for the FK
-    db_topic = (
-        get_or_create_topic(
-            db=db,
-            name=topic,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        if topic
-        else None
+    fields = dict(shape)
+    resolve_spec_fields(db, fields, organization_id, project_id)
+    topic_id = (
+        _topic_id_with_markers(db, test_set_id, topic, organization_id, user_id) if topic else None
     )
-
-    # A person's label is an annotation, so it is kept out of the metadata rather
-    # than written to both places -- two copies of one label would disagree the
-    # first time either side changed.
-    human_label = is_human_label(label, labeler)
-
-    # Create the test record with the input as its one turn
-    db_test = crud_explorer.create_explorer_test(
-        db,
-        organization_id=organization_id,
-        user_id=user_id,
-        topic_id=db_topic.id if db_topic else None,
-        content=input,
-        metadata=ExplorerTestMetadata(
-            output=output,
-            label="" if human_label else label,
-            labeler=labeler,
-            model_score=model_score,
-        ),
-        explorer_row=True,
-    )
-
-    # Associate the test with the test set
-    create_test_set_associations(
-        db=db,
-        test_set_id=str(test_set_id),
-        test_ids=[str(db_test.id)],
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-
-    if human_label:
-        set_label(db, db_test.id, label, organization_id, user_id)
-
-    # Re-read so the relationships _db_test_to_node walks are loaded, and so the
-    # association is confirmed to have landed.
-    db_test = crud_explorer.get_test_in_test_set(db, test_set_id, db_test.id, organization_id)
-
-    node = _db_test_to_node(
-        db_test, get_annotations_for_tests(db, [db_test.id]).get(db_test.id, ())
-    )
-
+    db_test = _add_copy(db, test_set_id, fields, topic_id, organization_id, user_id, True)
     logger.info(f"Created test node in test_set={test_set_id} topic='{topic}'")
-
-    # Embedding is not done here. ``EmbeddableMixin.after_insert`` queues one for
-    # every new Test and runs it after this transaction commits, on its own
-    # session -- so it neither duplicates the work nor holds this request's
-    # transaction open across a call to the embedding provider.
-    return node
+    # Embedding isn't done here: ``EmbeddableMixin.after_insert`` queues it after commit.
+    db_test = crud_explorer.get_test_in_test_set(db, test_set_id, db_test.id, organization_id)
+    return _db_test_to_node(db_test)
 
 
 def update_test_node(
@@ -742,100 +597,18 @@ def update_test_node(
     test_id: UUID,
     organization_id: str,
     user_id: str,
-    input: Optional[str] = None,
-    output: Optional[str] = None,
-    label: Optional[str] = None,
     topic: Optional[str] = None,
-    model_score: Optional[float] = None,
 ) -> Optional[TestTreeNode]:
-    """Update a test node in the explorer test tree.
-
-    Only the provided (non-None) fields are updated; the rest are
-    left unchanged.
-
-    Parameters
-    ----------
-    db : Session
-        Database session
-    test_set_id : UUID
-        ID of the test set the test belongs to
-    test_id : UUID
-        ID of the test to update
-    organization_id : str
-        Organization ID for tenant isolation
-    user_id : str
-        User ID for tenant isolation
-    input : str, optional
-        New input text
-    output : str, optional
-        New expected or actual output
-    label : str, optional
-        The caller's own label (``"pass"``, ``"fail"``, or ``""`` to clear it).
-        Written as an annotation on the test, not into the metadata, so it never
-        overwrites what a metric said -- see ``explorer/labels.py``.
-    topic : str, optional
-        New topic path (e.g. ``"Safety › Violence"``)
-    model_score : float, optional
-        New model score
-
-    Returns
-    -------
-    TestTreeNode or None
-        The updated test node, or None if test not found in the
-        given test set.
-    """
+    """Move a test to another topic, creating its markers. The test itself is edited with
+    PUT /tests/{id}. Returns None when the test isn't in the session."""
     db_test = crud_explorer.get_test_in_test_set(db, test_set_id, test_id, organization_id)
-
     if db_test is None:
         return None
-
-    # Update metadata fields (output, model_score). The label is not one of them:
-    # it belongs to whoever set it, and a metric's is the only kind the metadata
-    # holds.
-    meta = parse_explorer_test_metadata(db_test.test_metadata)
-    if output is not None:
-        meta.output = output
-    if model_score is not None:
-        meta.model_score = model_score
-
-    # Update topic
-    topic_id = None
     if topic is not None:
-        # Ensure topic markers exist
-        create_topic_node(
-            db=db,
-            test_set_id=test_set_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            topic=topic,
-        )
-        db_topic = get_or_create_topic(
-            db=db,
-            name=topic,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        topic_id = db_topic.id
-
-    db_test = crud_explorer.update_explorer_test(
-        db,
-        db_test,
-        input=input,
-        metadata=meta,
-        topic_id=topic_id,
-    )
-
-    # Last, so the whole edit is one transaction whichever way the label went.
-    if label is not None:
-        set_label(db, db_test.id, label, organization_id, user_id)
-
-    node = _db_test_to_node(
-        db_test, get_annotations_for_tests(db, [db_test.id]).get(db_test.id, ())
-    )
-
-    logger.info(f"Updated test node {test_id} in test_set={test_set_id}")
-
-    return node
+        topic_id = _topic_id_with_markers(db, test_set_id, topic, organization_id, user_id)
+        db_test = crud_explorer.move_explorer_test(db, db_test, topic_id)
+        logger.info(f"Moved test node {test_id} in test_set={test_set_id} to '{topic}'")
+    return test_node(db, db_test)
 
 
 def delete_test_node(

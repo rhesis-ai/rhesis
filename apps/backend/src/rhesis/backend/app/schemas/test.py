@@ -177,8 +177,8 @@ class ConversationMessage(BaseModel):
 
 
 class ConversationToTestRequest(RefusesReplaced):
-    """A playground conversation to draft a test from: a scripted test of its first exchange,
-    or a simulated one that reproduces the whole conversation (2+ messages)."""
+    """A conversation to draft a test from: a scripted test of its turns, the earlier ones
+    given as history, or a simulated one that reproduces it (2+ messages)."""
 
     replaced_fields = {"test_type": 'facet: send "scripted" or "simulated"'}
 

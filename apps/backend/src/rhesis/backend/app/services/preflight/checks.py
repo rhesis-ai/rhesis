@@ -6,7 +6,8 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import func, or_
+from sqlalchemy import column, func, or_, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
@@ -36,7 +37,6 @@ from rhesis.backend.app.services.endpoint_report import (
     endpoint_capabilities,
     full_endpoint_report,
 )
-from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
 from rhesis.backend.app.services.judge_calls import JudgeCallEstimate, estimate_judge_calls
 from rhesis.backend.app.services.metric_scope import (
     MetricScope,
@@ -266,21 +266,6 @@ def _resolve_check_metrics(
     return set_metric_rows(db, organization_id, test_set) if test_set else []
 
 
-def _test_kinds(db: Session, test_set_id: UUID) -> List[bool]:
-    """Which kinds of test the set holds: False for one sent turn alone, True for anything
-    else. An empty set counts as the first. Only the ground-truth count reads it."""
-    rows = (
-        db.query(Test.is_conversation)
-        .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
-        .filter(
-            test_test_set_association.c.test_set_id == test_set_id,
-            Test.deleted_at.is_(None),
-        )
-        .distinct()
-    )
-    return sorted({bool(kind) for (kind,) in rows}) or [False]
-
-
 def _judge_call_estimate(
     db: Session,
     test_set_id: UUID,
@@ -465,7 +450,7 @@ async def check_given_turns(
         await _publish_check_status(correlation_id, CHECK_GIVEN_TURNS, PreflightCheckStatus.RUNNING)
     counts = await db.run(given_turn_counts, list(test_set_names))
     result = given_turns_result(
-        ConversationTracker.detect_stateless_mode(endpoint), counts, test_set_names
+        endpoint_capabilities(endpoint).takes_history, counts, test_set_names
     )
     _apply_test_set_fields(result)
     await _publish_result(result, correlation_id, publish)
@@ -969,7 +954,7 @@ def _check_metric_endpoint_issues(
     metrics: List[Metric],
     capabilities: EndpointCapabilities,
     missing_ground_truth_count: int,
-    total_tests: int,
+    total_turns: int,
 ) -> list[str]:
     """Return one issue string per incompatible metric (deduplicated by metric)."""
     issues: list[str] = []
@@ -982,7 +967,7 @@ def _check_metric_endpoint_issues(
         if m.ground_truth_required and missing_ground_truth_count > 0:
             issues.append(
                 f"{name} requires ground truth but {missing_ground_truth_count} of "
-                f"{total_tests} test(s) have no expected_response"
+                f"{total_turns} sent turn(s) have no expected response"
             )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
@@ -1027,18 +1012,25 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
 
 
 def _ground_truth_counts(db: Session, test_set_id: UUID) -> tuple[int, int]:
-    """The set's single-response tests, and how many of them expect no response."""
-    expected = Test.turns[0]["expect"]["response"].astext
+    """The sent turns of the set's scripted tests, and how many of them expect no response."""
+    turns = func.jsonb_array_elements(Test.turns).table_valued(column("value", JSONB))
+    turns = turns.lateral("turn")
+    turn = turns.c.value
+    expected = turn["expect"]["response"].astext
     total, missing = (
         db.query(
-            func.count(Test.id),
-            func.count(Test.id).filter(or_(expected.is_(None), expected == "")),
+            func.count(),
+            func.count().filter(or_(expected.is_(None), expected == "")),
         )
+        .select_from(Test)
         .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
+        .join(turns, true())
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
             Test.deleted_at.is_(None),
-            Test.is_conversation.is_(False),
+            Test.simulate.is_(False),
+            # ->> reads a JSON null as SQL NULL, so a null reply counts as sent.
+            turn["reply"].astext.is_(None),
         )
         .one()
     )
@@ -1068,7 +1060,6 @@ def _metric_compatibility_result(
             "No metrics to check compatibility for",
         )
 
-    kinds = _test_kinds(db, test_set_id)
     fitting = [m for m in metrics if m.class_name]
     if not fitting:
         return _make_result(
@@ -1079,15 +1070,12 @@ def _metric_compatibility_result(
 
     capabilities = endpoint_capabilities(endpoint)
 
-    # Ground truth is a single response's expected response. Skip the query when no
-    # metric needs it.
-    if False in kinds and any(m.ground_truth_required for m in fitting):
-        total_tests, missing_ground_truth = _ground_truth_counts(db, test_set_id)
+    if any(m.ground_truth_required for m in fitting):
+        total_turns, missing_ground_truth = _ground_truth_counts(db, test_set_id)
     else:
-        total_tests = 0
-        missing_ground_truth = 0
+        total_turns = missing_ground_truth = 0
 
-    issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_tests)
+    issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_turns)
     issues += _metric_target_issues(db, endpoint, fitting)
 
     if issues:

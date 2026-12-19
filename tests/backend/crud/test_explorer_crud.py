@@ -21,6 +21,7 @@ Run with: python -m pytest tests/backend/crud/test_explorer_crud.py -v
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy.orm import Session
@@ -31,18 +32,19 @@ from rhesis.backend.app.crud.explorer import (
     find_unused_test_set_name,
     get_test_in_test_set,
     get_tests_under_topic,
+    latest_test_results,
+    move_explorer_test,
     reassign_tests_topic,
     remove_tests_from_test_set,
     replace_test_set_explorer_settings,
-    set_explorer_test_metadata,
     set_test_set_default_endpoint,
-    update_explorer_test,
 )
 from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
-    ExplorerTestMetadata,
+    topic_marker_metadata,
 )
+from tests.backend.services.explorer.conftest import add_result
 
 
 def _create_test_set(db: Session, name: str, organization_id: str, user_id: str) -> models.TestSet:
@@ -340,30 +342,32 @@ class TestGetTestsUnderTopic:
 class TestCreateExplorerTest:
     """➕ The test insert"""
 
-    def test_creates_the_test_with_its_input(
+    def test_creates_the_test_from_its_fields(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         topic = _create_topic(
             test_db, f"Insert {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
+        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "What is the capital of France?"}]
 
         db_test = create_explorer_test(
             test_db,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic_id=topic.id,
-            content="What is the capital of France?",
-            metadata=ExplorerTestMetadata(
-                output="Paris", label="pass", labeler="user", model_score=1.0
-            ),
+            fields={"turns": turns, "language_code": "en"},
+            metadata={"source": "garak"},
+            explorer_row=True,
         )
 
         assert db_test.id is not None
-        assert db_test.turns == [{"input": "What is the capital of France?"}]
+        assert db_test.turns == turns
+        assert db_test.language_code == "en"
         assert db_test.topic_id == topic.id
-        assert db_test.test_metadata["label"] == "pass"
+        assert db_test.test_metadata == {"source": "garak"}
+        assert db_test.explorer_row is True
 
-    def test_no_content_means_no_turn(
+    def test_no_fields_means_no_turn(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         """This is how topic markers are stored -- a test with no turns."""
@@ -376,109 +380,64 @@ class TestCreateExplorerTest:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic_id=topic.id,
-            metadata=ExplorerTestMetadata.topic_marker(labeler="user"),
+            metadata=topic_marker_metadata(),
         )
 
         assert db_test.id is not None
         assert db_test.turns == []
-
-    def test_a_blank_input_stores_no_turn(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str
-    ):
-        """A turn needs text, so a blank input is stored like a marker's."""
-        db_test = create_explorer_test(
-            test_db,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            content="",
-        )
-
-        assert db_test.turns == []
+        assert db_test.test_metadata == {"label": "topic_marker"}
+        assert db_test.explorer_row is False
 
 
 @pytest.mark.unit
-class TestUpdateExplorerTest:
-    """✏️ Selective test updates"""
-
-    @pytest.fixture
-    def existing_test(self, test_db: Session, test_org_id: str, authenticated_user_id: str):
-        marker = uuid.uuid4().hex[:8]
-        test_set = _create_test_set(test_db, f"Update {marker}", test_org_id, authenticated_user_id)
-        topic = _create_topic(test_db, f"Before {marker}", test_org_id, authenticated_user_id)
-        db_test = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            topic=topic,
-            input="original input",
-            metadata={"output": "old", "label": "", "labeler": "user", "model_score": 0.0},
-        )
-        return test_set, db_test, marker
-
-    def test_updates_input_metadata_and_topic_together(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
-    ):
-        _, db_test, marker = existing_test
-        new_topic = _create_topic(test_db, f"After {marker}", test_org_id, authenticated_user_id)
-
-        updated = update_explorer_test(
-            test_db,
-            db_test,
-            input="new input",
-            metadata=ExplorerTestMetadata(
-                output="new", label="pass", labeler="model", model_score=0.9
-            ),
-            topic_id=new_topic.id,
-        )
-
-        assert updated.turns[0]["input"] == "new input"
-        assert updated.test_metadata["label"] == "pass"
-        assert updated.topic_id == new_topic.id
+class TestMoveExplorerTest:
+    """✏️ Moving a test to another topic"""
 
     def test_the_topic_relationship_reflects_the_new_id(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
-    ):
-        """Assigning topic_id does not update .topic -- the refresh inside is why it does."""
-        _, db_test, marker = existing_test
-        new_topic = _create_topic(test_db, f"Reloaded {marker}", test_org_id, authenticated_user_id)
-
-        updated = update_explorer_test(test_db, db_test, topic_id=new_topic.id)
-
-        assert updated.topic.name == f"Reloaded {marker}"
-
-    def test_none_arguments_leave_their_fields_alone(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
-    ):
-        _, db_test, _ = existing_test
-        original_topic_id = db_test.topic_id
-
-        updated = update_explorer_test(
-            test_db, db_test, metadata=ExplorerTestMetadata(output="only this")
-        )
-
-        assert updated.turns[0]["input"] == "original input"
-        assert updated.topic_id == original_topic_id
-        assert updated.test_metadata == {"output": "only this", "label": "", "model_score": 0.0}
-
-    def test_a_test_without_turns_ignores_a_new_input(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """Topic markers have no turn to write into."""
+        """Assigning topic_id does not update .topic -- the refresh inside is why it does."""
+        marker = uuid.uuid4().hex[:8]
+        test_set = _create_test_set(test_db, f"Move {marker}", test_org_id, authenticated_user_id)
+        topic = _create_topic(test_db, f"Before {marker}", test_org_id, authenticated_user_id)
+        db_test = _create_test(
+            test_db, test_set, test_org_id, authenticated_user_id, topic=topic, input="Hi"
+        )
+        db_test.turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Book"}]
+        test_db.flush()
+        new_topic = _create_topic(test_db, f"After {marker}", test_org_id, authenticated_user_id)
+
+        moved = move_explorer_test(test_db, db_test, new_topic.id)
+
+        assert moved.topic.name == f"After {marker}"
+        assert moved.turns == [{"input": "Hi", "reply": "Hello"}, {"input": "Book"}]
+
+
+@pytest.mark.unit
+class TestLatestTestResults:
+    """🕑 Each test's newest result"""
+
+    def test_picks_each_tests_newest_result(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str
+    ):
         test_set = _create_test_set(
-            test_db, f"NoPrompt {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
+            test_db, f"Latest {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
-        marker = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            metadata={"label": "topic_marker"},
-        )
+        first = _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="A")
+        second = _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="B")
+        never = _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="C")
+        now = datetime.now(timezone.utc)
+        add_result(test_db, first, "Fail", now - timedelta(hours=2))
+        newest = add_result(test_db, first, "Pass", now - timedelta(hours=1))
+        only = add_result(test_db, second, "Error", now - timedelta(hours=3))
 
-        updated = update_explorer_test(test_db, marker, input="ignored")
+        rows = latest_test_results(test_db, [first.id, second.id, never.id])
 
-        assert updated.turns == []
+        assert {row.test_id: row.id for row in rows} == {first.id: newest.id, second.id: only.id}
+        assert {row.status.name for row in rows} == {"Pass", "Error"}
+
+    def test_no_tests_is_no_query(self, test_db: Session):
+        assert latest_test_results(test_db, []) == []
 
 
 @pytest.mark.unit
@@ -654,51 +613,6 @@ class TestAdaptiveSettingsWrites:
         set_test_set_default_endpoint(test_db, test_set, endpoint_id)
 
         assert test_set.attributes["adaptive_settings"] == {"default_endpoint_id": str(endpoint_id)}
-
-
-@pytest.mark.unit
-class TestSetExplorerTestMetadata:
-    """📝 Batched metadata writes"""
-
-    def test_writes_each_test_its_own_metadata(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str
-    ):
-        marker = uuid.uuid4().hex[:8]
-        test_set = _create_test_set(
-            test_db, f"Verdict {marker}", test_org_id, authenticated_user_id
-        )
-        t1 = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            input="a",
-            metadata={"output": "a-out", "label": ""},
-        )
-        t2 = _create_test(
-            test_db,
-            test_set,
-            test_org_id,
-            authenticated_user_id,
-            input="b",
-            metadata={"output": "b-out", "label": ""},
-        )
-
-        set_explorer_test_metadata(
-            test_db,
-            [
-                (t1, ExplorerTestMetadata(output="a-out", label="pass", model_score=0.9)),
-                (t2, ExplorerTestMetadata(output="b-out", label="fail", model_score=0.1)),
-            ],
-        )
-
-        test_db.refresh(t1)
-        test_db.refresh(t2)
-        assert t1.test_metadata["label"] == "pass"
-        assert t2.test_metadata["label"] == "fail"
-
-    def test_an_empty_batch_is_a_no_op(self, test_db: Session):
-        set_explorer_test_metadata(test_db, [])
 
 
 @pytest.mark.unit

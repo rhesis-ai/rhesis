@@ -32,11 +32,15 @@ import ToolCallsField from './ToolCallsField';
 import { SPEC_COPY } from './strings';
 
 interface TurnEditorProps {
+  /** Scopes element ids to one editor, since a page can hold two. */
+  idPrefix: string;
   draft: TurnDraft;
   index: number;
   count: number;
   isEditing: boolean;
   showErrors: boolean;
+  /** The endpoint can't take message history, so a given turn can't reach it. */
+  historyRefused?: boolean;
   /** The test's files, which any turn can send. */
   files: FileResponse[];
   /** Files already on another turn. */
@@ -142,23 +146,25 @@ function TurnFiles({
   );
 }
 
-export function turnHeadingId(key: string): string {
-  return `${key}-heading`;
+export function turnHeadingId(idPrefix: string, key: string): string {
+  return `${idPrefix}-${key}-heading`;
 }
 
 /** One written turn: what the user says, its files, and what it expects or was given. */
 export default function TurnEditor(props: TurnEditorProps) {
   const {
+    idPrefix,
     draft,
     index,
     isEditing,
     showErrors,
+    historyRefused = false,
     metrics,
     onChange,
     onMetricsChange,
     onGivenChange,
   } = props;
-  const headingId = turnHeadingId(draft.key);
+  const headingId = turnHeadingId(idPrefix, draft.key);
   const { turn } = draft;
   const given = isGiven(turn);
   const setTurn = (changes: Partial<TurnDraft['turn']>) =>
@@ -168,6 +174,7 @@ export default function TurnEditor(props: TurnEditorProps) {
   const calls = listCalls(draft.calls);
   const hasExpected = !!turn.expect?.response?.trim() || calls !== null;
   const turnLabel = SPEC_COPY.TURN(index);
+  const refused = given && historyRefused;
 
   return (
     <Paper
@@ -177,6 +184,7 @@ export default function TurnEditor(props: TurnEditorProps) {
       sx={{
         p: 2,
         borderRadius: BORDER_RADIUS.md,
+        bgcolor: refused ? 'action.hover' : undefined,
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
@@ -244,10 +252,16 @@ export default function TurnEditor(props: TurnEditorProps) {
             isEditing={isEditing}
             alwaysShow
           />
-          {isEditing && (
+          {refused ? (
             <Typography variant="caption" color="text.secondary">
-              {SPEC_COPY.GIVEN_HISTORY_HINT}
+              {SPEC_COPY.HISTORY_REFUSED}
             </Typography>
+          ) : (
+            isEditing && (
+              <Typography variant="caption" color="text.secondary">
+                {SPEC_COPY.GIVEN_HISTORY_HINT}
+              </Typography>
+            )
           )}
         </>
       ) : (

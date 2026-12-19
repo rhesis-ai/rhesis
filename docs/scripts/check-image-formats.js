@@ -45,7 +45,6 @@ const BASELINE = new Set([
   'screenshots/rhesis-ai-projects-overview.png',
   'screenshots/rhesis-ai-team.png',
   'screenshots/rhesis-ai-test-generation.png',
-  'screenshots/rhesis-test-explorer.png',
 ]);
 
 function walk(dir, rootDir, out = []) {
