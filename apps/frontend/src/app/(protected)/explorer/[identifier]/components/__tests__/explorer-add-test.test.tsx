@@ -115,6 +115,25 @@ describe('adding a test', () => {
     expect(screen.getByLabelText('Test input')).toBeInTheDocument();
   });
 
+  it('creates one test however fast Create is pressed twice', async () => {
+    explorer.createTest.mockResolvedValue(node('t-2', 'Only once'));
+    explorer.evaluate.mockResolvedValue({});
+    explorer.getTree.mockResolvedValue([node('t-2', 'Only once', 'An answer')]);
+    renderDetail();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Add test' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Input'), 'Only once');
+    const create = within(dialog).getByRole('button', { name: 'Create' });
+    await user.click(create);
+    // The closing dialog already refuses pointer events. Press through that
+    // guard anyway, so this tests the handler rather than the CSS.
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(create);
+
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(1));
+  });
+
   it('keeps a test still being added when another one refreshes the list', async () => {
     // The first add is still waiting on the server.
     const creatingFirst = deferred<TestNode>();
