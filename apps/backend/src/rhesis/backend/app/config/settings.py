@@ -588,6 +588,15 @@ class JobLimitSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_ignore_empty=True)
 
+    # Maximum duration of an individual judge LLM call, in seconds
+    judge_call_timeout: int = Field(default=300, gt=0, alias="JUDGE_CALL_TIMEOUT")
+
+    # Total time budget shared by all metrics evaluating a single test
+    evaluation_timeout: int = Field(default=600, gt=0, alias = "EVALUATION_TIMEOUT")
+
+    # Upper limit on project-level evaluation timeout overrides
+    max_evaluation_timeout: int = Field(default=3600, gt=0, alias="MAX_EVALUATION_TIMEOUT")
+
     max_batch_concurrency: int = Field(default=50, alias="MAX_BATCH_CONCURRENCY", ge=1)
     # Longest timeout_seconds an endpoint may set.
     max_endpoint_timeout: int = Field(default=7200, alias="MAX_ENDPOINT_TIMEOUT", ge=1)
