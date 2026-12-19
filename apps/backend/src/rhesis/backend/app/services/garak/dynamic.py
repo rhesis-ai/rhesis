@@ -14,10 +14,9 @@ import logging
 from typing import Dict, List, Optional, Tuple
 
 from rhesis.backend.app.schemas.services import GenerationConfig
-
-from .probes.models import GarakProbeInfo
-from .tag_catalog import GarakTagCatalog, get_tag_catalog
-from .taxonomy import GarakTaxonomy, resolve_requirement
+from rhesis.backend.app.services.garak.probes.models import GarakProbeInfo
+from rhesis.backend.app.services.garak.tag_catalog import GarakTagCatalog, get_tag_catalog
+from rhesis.backend.app.services.garak.taxonomy import resolve_requirement
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +58,6 @@ class GarakDynamicGenerator:
         tag descriptions so the LLM synthesizer knows exactly what attack vectors
         to exercise.
         """
-        mapping = GarakTaxonomy.get_mapping(probe_info.module_name)
         tag_descriptions = self._resolve_tag_descriptions(probe_info.tags)
         topics = self._extract_topics(probe_info.tags)
         generation_prompt = self._build_prompt(probe_info, tag_descriptions)
@@ -68,7 +66,6 @@ class GarakDynamicGenerator:
         return GenerationConfig(
             generation_prompt=generation_prompt,
             requirements=[requirement],
-            categories=[mapping.category] if mapping.category else None,
             topics=topics if topics else None,
         )
 

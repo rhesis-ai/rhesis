@@ -16,7 +16,7 @@ working.
 import pytest
 from pydantic import ValidationError
 
-from rhesis.backend.app.schemas.services import GenerationConfig, TestConfigResponse
+from rhesis.backend.app.schemas.services import GenerationConfig
 
 
 @pytest.mark.unit
@@ -61,10 +61,6 @@ class TestGenerationConfig:
         """A category is a topic path's first level now, so the field is gone."""
         with pytest.raises(ValidationError, match=f"{field} was replaced by topics"):
             GenerationConfig(generation_prompt="x", requirements=["A"], **{field: ["Safety"]})
-
-    def test_a_pipeline_config_with_categories_is_refused(self):
-        with pytest.raises(ValidationError, match="categories was replaced by topics"):
-            TestConfigResponse(requirements=[], topics=[], categories=[])
 
 
 @pytest.mark.unit

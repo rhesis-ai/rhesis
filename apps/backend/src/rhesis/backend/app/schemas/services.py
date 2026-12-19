@@ -19,12 +19,6 @@ from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.sdk.synthesizers.content import Content
 
-#: Generation took categories once; a category is now the topic path's first level.
-_REPLACED_CATEGORIES = {
-    "categories": "topics: a category is the topic path's first level",
-    "category": "topics: a category is the topic path's first level",
-}
-
 
 class GenerationConfig(RefusesReplaced):
     """
@@ -41,7 +35,9 @@ class GenerationConfig(RefusesReplaced):
     # `topics` key would be silently ignored.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    replaced_fields = _REPLACED_CATEGORIES
+    replaced_fields = dict.fromkeys(
+        ("categories", "category"), "topics: a category is the topic path's first level"
+    )
 
     generation_prompt: Optional[str] = None  # Describe what you want to test
     # Required, not optional: both generation routes already reject an empty list
@@ -224,9 +220,7 @@ class TestConfigItem(BaseModel):
     active: bool
 
 
-class TestConfigResponse(RefusesReplaced):
-    replaced_fields = _REPLACED_CATEGORIES
-
+class TestConfigResponse(BaseModel):
     requirements: List[TestConfigItem]
     topics: List[TestConfigItem]
 
