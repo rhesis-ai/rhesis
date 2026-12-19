@@ -90,9 +90,14 @@ def stamp_tool_result(span: Span, result: ToolResult) -> None:
     if result.success:
         span.set_status(Status(StatusCode.OK))
     else:
-        error_msg = str(result.error or "tool returned success=False")
         span.set_attribute(AIAttributes.ERROR_TYPE, "tool_failure")
-        span.set_status(Status(StatusCode.ERROR, error_msg))
+        # The error text is the tool's own output, so it is content; the status stays.
+        if content_capture_enabled():
+            span.set_status(
+                Status(StatusCode.ERROR, str(result.error or "tool returned success=False"))
+            )
+        else:
+            span.set_status(Status(StatusCode.ERROR))
 
 
 def stamp_tool_exception(

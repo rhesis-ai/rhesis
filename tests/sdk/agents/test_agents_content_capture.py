@@ -106,19 +106,19 @@ def test_tool_invoke_span(exporter, capture_off, success):
         tool_name="search",
         success=success,
         content=f"{MARKER}-output",
-        error=None if success else "tool broke",
+        error=None if success else f"{MARKER}-error",
     )
 
     with _tool_tracing.tool_invoke_span("search", "mcp", {"q": f"{MARKER}-input"}) as span:
         _tool_tracing.stamp_tool_result(span, result)
 
     span = _only_span(exporter)
-    for content in ("input", "output"):
+    for content in ("input", "output") if success else ("input", "output", "error"):
         assert (f"{MARKER}-{content}" in _dump(span)) is not capture_off
     assert span.attributes["ai.tool.name"] == "search"
     assert span.attributes["ai.tool.type"] == "mcp"
     assert span.attributes["ai.tool.success"] is success
-    assert span.status.description == (None if success else "tool broke")
+    assert span.status.status_code == (StatusCode.OK if success else StatusCode.ERROR)
 
 
 @pytest.mark.unit
@@ -164,13 +164,16 @@ async def test_handler_tool_span(exporter, capture_off):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_handler_tool_error_is_recorded_either_way(exporter, capture_off):
+    """The failure always shows; the tool's error text is its output, so it is content."""
     handler = TracingHandler(agent_name="researcher", model_name="gpt-test")
 
     await handler.on_tool_start(tool_name="search", arguments={})
     await handler.on_tool_end(
-        tool_name="search", result=ToolResult(tool_name="search", success=False, error="tool broke")
+        tool_name="search",
+        result=ToolResult(tool_name="search", success=False, error=f"{MARKER}-error"),
     )
 
     span = _only_span(exporter)
-    assert span.attributes["ai.tool.error"] == "tool broke"
+    assert (MARKER in _dump(span)) is not capture_off
+    assert span.attributes["ai.tool.success"] is False
     assert span.status.status_code == StatusCode.ERROR

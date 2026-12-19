@@ -210,6 +210,7 @@ class TracingHandler(AgentEventHandler):
         if result.success:
             if content_capture_enabled():
                 attrs["ai.tool.output"] = result.content
-        else:
+        elif content_capture_enabled():
+            # A tool's error text is its own output (an MCP isError reply), so it is content.
             attrs["ai.tool.error"] = result.error or "Unknown error"
         self._close("tool", attributes=attrs, success=result.success)
