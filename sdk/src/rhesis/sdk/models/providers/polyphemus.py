@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.utils import validate_llm_response
 
 logger = logging.getLogger(__name__)
@@ -52,11 +53,8 @@ class PolyphemusLLM(BaseLLM):
         Raises:
             ValueError: If the API key is not set.
         """
-        self.api_key = api_key or os.getenv("RHESIS_API_KEY")
+        self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
         self.base_url = base_url or DEFAULT_POLYPHEMUS_URL
-
-        if self.api_key is None:
-            raise ValueError("RHESIS_API_KEY is not set")
 
         # Backend/DB may pass "default" or whitespace; use canonical default
         mn = (model_name or "").strip()

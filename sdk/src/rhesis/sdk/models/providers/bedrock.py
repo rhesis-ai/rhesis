@@ -1,4 +1,3 @@
-import os
 from typing import List, Optional
 
 from rhesis.sdk.models.defaults import (
@@ -6,6 +5,7 @@ from rhesis.sdk.models.defaults import (
     DEFAULT_LANGUAGE_MODELS,
     model_name_from_id,
 )
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 
 # Imported through the provider module so a slim install gets its "install [all]" error.
 from rhesis.sdk.models.providers.litellm import LiteLLM, LiteLLMEmbedder, litellm
@@ -54,9 +54,7 @@ class BedrockLLM(LiteLLM):
         **kwargs,
     ):
         # Without a key LiteLLM would sign with whatever AWS credentials the process has.
-        api_key = api_key or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
-        if not api_key:
-            raise ValueError("AWS_BEARER_TOKEN_BEDROCK is not set")
+        api_key = resolve_api_key(api_key, "AWS_BEARER_TOKEN_BEDROCK")
 
         super().__init__(
             self.PROVIDER + "/" + model_name,
@@ -115,9 +113,7 @@ class BedrockEmbedder(LiteLLMEmbedder):
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
     ):
-        api_key = api_key or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
-        if not api_key:
-            raise ValueError("AWS_BEARER_TOKEN_BEDROCK is not set")
+        api_key = resolve_api_key(api_key, "AWS_BEARER_TOKEN_BEDROCK")
 
         super().__init__(
             model_name=self.PROVIDER + "/" + model_name,
