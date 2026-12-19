@@ -67,3 +67,19 @@ def test_nested_remaining_budget():
             assert resolve_remaining_budget() == 100.0
 
         assert resolve_remaining_budget() == 450.0
+
+
+def test_nested_timeout_inherits_remaining_budget():
+    with scoped_request_timeout(
+        lambda: 150.0,
+        remaining_budget=lambda: 450.0,
+    ):
+        with scoped_request_timeout(lambda: 75.0):
+            assert resolve_request_timeout(300.0) == 75.0
+            assert resolve_remaining_budget() == 450.0
+
+        assert resolve_request_timeout(300.0) == 150.0
+        assert resolve_remaining_budget() == 450.0
+
+    assert resolve_request_timeout(300.0) == 300.0
+    assert resolve_remaining_budget() is None

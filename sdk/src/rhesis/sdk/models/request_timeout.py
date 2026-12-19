@@ -18,13 +18,19 @@ def scoped_request_timeout(
     callback: Callable[[], float],
     remaining_budget: Optional[Callable[[], float]] = None,
 ) -> Generator[None, None, None]:
+    """Scope a request timeout, inheriting the evaluation budget unless overridden."""
     token = _request_timeout.set(callback)
-    budget_token = _evaluation_budget.set(remaining_budget)
+    budget_token = None
+
+    if remaining_budget is not None:
+        budget_token = _evaluation_budget.set(remaining_budget)
 
     try:
         yield
     finally:
-        _evaluation_budget.reset(budget_token)
+        if budget_token is not None:
+            _evaluation_budget.reset(budget_token)
+
         _request_timeout.reset(token)
 
 
