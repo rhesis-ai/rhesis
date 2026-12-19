@@ -154,7 +154,8 @@ export function useMetricTargetPreview(
  * *target* in words: what a metric with it judges, its pass rule as a sentence,
  * and a name for it if it is saved. The words come from the target itself, so
  * they never change and are kept once read, and nothing is read for them. A
- * target `usePreloadTargetWords` has already asked about answers at once.
+ * target whose words `usePreloadTargetWords` has already read answers at once,
+ * without a request.
  *
  * `pending` says the words for this target are not in yet.
  */
