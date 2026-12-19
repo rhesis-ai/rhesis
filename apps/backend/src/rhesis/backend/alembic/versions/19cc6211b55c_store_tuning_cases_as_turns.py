@@ -53,14 +53,15 @@ _UPGRADE_PAGE = sa.text(f"""
 
 _UPGRADE = sa.text("""
     UPDATE test SET
-        -- Several turns are a conversation a downgrade left behind, not an old payload.
+        -- Several turns are a conversation a downgrade left behind: its earlier turns stay,
+        -- and the payload, which an older release may have edited, is its last turn.
         turns = CASE WHEN jsonb_typeof(turns) = 'array' AND jsonb_array_length(turns) > 1
-            THEN turns
-            ELSE jsonb_build_array(jsonb_build_object(
-                'input', COALESCE(test_parameters ->> 'input', ''),
-                'reply', COALESCE(test_parameters ->> 'output', '')
-            ))
-        END,
+            THEN turns - -1
+            ELSE CAST('[]' AS jsonb)
+        END || jsonb_build_array(jsonb_build_object(
+            'input', COALESCE(test_parameters ->> 'input', ''),
+            'reply', COALESCE(test_parameters ->> 'output', '')
+        )),
         test_parameters = NULLIF(
             jsonb_strip_nulls(jsonb_build_object('reference_answer', COALESCE(
                 NULLIF(test_parameters ->> 'reference_answer', ''),

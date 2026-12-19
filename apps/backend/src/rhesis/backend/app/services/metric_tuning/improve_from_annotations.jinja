@@ -115,7 +115,7 @@ This metric judges one turn or span: focus on response-level criteria
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
 {% if rejection.reasoning %}- **the metric's reasoning**: {{ rejection.reasoning }}
 {% endif %}- **why the {{ why }}**: {{ rejection.comment }}
-{%- endmacro %}
+{%- endmacro -%}
 {% if rejections %}
 ## Rejected Cases
 

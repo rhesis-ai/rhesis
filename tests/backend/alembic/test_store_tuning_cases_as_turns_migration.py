@@ -86,11 +86,22 @@ def test_payloads_become_turns_and_the_downgrade_writes_them_back(make_case):
 
 
 @pytest.mark.integration
-def test_a_conversation_keeps_its_turns_through_a_downgrade_and_upgrade(make_case):
+def test_a_conversation_keeps_its_earlier_turns_through_a_downgrade_and_upgrade(make_case):
     db, make = make_case
     turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Refund?", "reply": "Yes"}]
     case = make({"reference_answer": "Within 30 days"}, turns=turns)
 
     assert _migration.revert(db.connection()) == 1
+    # The older release edits the payload, which is the last turn.
+    db.execute(
+        sa.text(
+            'UPDATE test SET test_parameters = test_parameters || \'{"output": "No"}\' '
+            "WHERE id = :id"
+        ),
+        {"id": case.id},
+    )
     assert _migration.migrate(db.connection()) == 1
-    assert _stored(db, case) == (turns, {"reference_answer": "Within 30 days"})
+    assert _stored(db, case) == (
+        [turns[0], {"input": "Refund?", "reply": "No"}],
+        {"reference_answer": "Within 30 days"},
+    )

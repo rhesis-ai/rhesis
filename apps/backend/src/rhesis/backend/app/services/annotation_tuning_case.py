@@ -61,8 +61,13 @@ def create_tuning_case_from_annotation(
     metric = _tunable_metric(db, body.metric_id, organization_id, user_id)
 
     whole = judges_conversation(metric)
-    turns = conversations_for(db, [annotation], whole=whole)[annotation.id]
-    if not turns or not all(turns[-1]):
+    conversation = conversations_for(db, [annotation], whole=whole)[annotation.id]
+    judged = conversation[-1] if conversation else (None, None)
+    # An earlier turn the endpoint never answered is left out, not copied blank.
+    turns = [
+        (ask, reply) for ask, reply in conversation if (ask or "").strip() and (reply or "").strip()
+    ]
+    if not turns or turns[-1] != judged:
         raise HTTPException(
             status_code=400,
             detail="This annotation has no input and output to copy into a tuning case.",
@@ -73,12 +78,7 @@ def create_tuning_case_from_annotation(
             db,
             metric,
             MetricTuningCaseCreate(
-                # An earlier turn the endpoint never answered is left out, not copied blank.
-                turns=[
-                    MetricTuningCaseTurnWritten(input=ask, reply=reply)
-                    for ask, reply in turns
-                    if ask and reply
-                ],
+                turns=[MetricTuningCaseTurnWritten(input=ask, reply=reply) for ask, reply in turns],
                 goal=_tested_goal(db, annotation) if whole else None,
             ),
             organization_id,
