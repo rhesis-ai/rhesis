@@ -27,7 +27,7 @@ class TestGenerateConfigRunsDatabaseWorkOffTheLoop:
     @pytest.mark.asyncio
     async def test_prompt_is_rendered_in_a_worker_thread(self):
         threads: list = []
-        expected = TestConfigResponse(requirements=[], topics=[], categories=[])
+        expected = TestConfigResponse(requirements=[], topics=[])
         llm = MagicMock()
         llm.a_generate = AsyncMock(return_value=expected)
         service = _service_with_stub_llm(llm)
@@ -46,9 +46,7 @@ class TestGenerateConfigRunsDatabaseWorkOffTheLoop:
     @pytest.mark.asyncio
     async def test_a_dict_response_is_coerced_to_the_schema(self):
         llm = MagicMock()
-        llm.a_generate = AsyncMock(
-            return_value={"requirements": [], "topics": [], "categories": []}
-        )
+        llm.a_generate = AsyncMock(return_value={"requirements": [], "topics": []})
         service = _service_with_stub_llm(llm)
 
         with patch.object(service, "_render_prompt", lambda *_: "rendered prompt"):

@@ -124,8 +124,8 @@ async def _stream_config(
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Stream config items from a single LLM call.
 
-    The LLM returns a JSON object with ``requirements``, ``topics``, and
-    ``categories`` arrays.  ``IncrementalConfigParser`` tracks which key
+    The LLM returns a JSON object with ``requirements`` and ``topics``
+    arrays.  ``IncrementalConfigParser`` tracks which key
     each parsed object belongs to so items can be emitted incrementally.
 
     Yields dicts: ``config_item`` events as they parse,
@@ -134,7 +134,6 @@ async def _stream_config(
     collected: Dict[str, List[TestConfigItem]] = {
         REQUIREMENT_LIST_KEY: [],
         "topics": [],
-        "categories": [],
     }
 
     rendered_prompt = _render_config_prompt(db_context)
@@ -184,7 +183,6 @@ async def _stream_config(
         "config": TestConfigResponse(
             requirements=collected[REQUIREMENT_LIST_KEY],
             topics=collected["topics"],
-            categories=collected["categories"],
         ),
     }
 
@@ -256,14 +254,12 @@ async def test_generation_pipeline_stream(
 
     active_requirements = [b.name for b in config_response.requirements if b.active]
     active_topics = [t.name for t in config_response.topics if t.active]
-    active_categories = [c.name for c in config_response.categories if c.active]
 
     test_index = 0
 
     sdk_config = SDKGenerationConfig(
         generation_prompt=prompt or "general testing",
         requirements=active_requirements,
-        categories=active_categories,
         topics=active_topics,
     )
     try:

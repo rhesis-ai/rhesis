@@ -19,8 +19,14 @@ from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.sdk.synthesizers.content import Content
 
+#: Generation took categories once; a category is now the topic path's first level.
+_REPLACED_CATEGORIES = {
+    "categories": "topics: a category is the topic path's first level",
+    "category": "topics: a category is the topic path's first level",
+}
 
-class GenerationConfig(BaseModel):
+
+class GenerationConfig(RefusesReplaced):
     """
     Configuration for test generation using ConfigSynthesizer.
 
@@ -32,8 +38,10 @@ class GenerationConfig(BaseModel):
     # spellings stay accepted as aliases so older clients keep working.
     #
     # extra="forbid" because pydantic's default is to drop unknown keys, and a dropped
-    # `categories` or `topics` key would be silently ignored.
+    # `topics` key would be silently ignored.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    replaced_fields = _REPLACED_CATEGORIES
 
     generation_prompt: Optional[str] = None  # Describe what you want to test
     # Required, not optional: both generation routes already reject an empty list
@@ -41,9 +49,6 @@ class GenerationConfig(BaseModel):
     # which is what MCP clients and the Architect agent read.
     requirements: List[str] = Field(
         ..., min_length=1, validation_alias=AliasChoices("requirements", "requirement")
-    )
-    categories: Optional[List[str]] = Field(
-        default=None, validation_alias=AliasChoices("categories", "category")
     )
     topics: Optional[List[str]] = Field(
         default=None, validation_alias=AliasChoices("topics", "topic")
@@ -219,10 +224,11 @@ class TestConfigItem(BaseModel):
     active: bool
 
 
-class TestConfigResponse(BaseModel):
+class TestConfigResponse(RefusesReplaced):
+    replaced_fields = _REPLACED_CATEGORIES
+
     requirements: List[TestConfigItem]
     topics: List[TestConfigItem]
-    categories: List[TestConfigItem]
 
 
 class TestPipelineRequest(RefusesOldGenerationFields):
@@ -250,10 +256,6 @@ class RequirementsResponse(BaseModel):
 
 class TopicsResponse(BaseModel):
     topics: List[TestConfigItem]
-
-
-class CategoriesResponse(BaseModel):
-    categories: List[TestConfigItem]
 
 
 # MCP Schemas
