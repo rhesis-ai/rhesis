@@ -569,8 +569,8 @@ class TraceIngestSettings(BaseSettings):
 # A test's time limit is at least this long, and the endpoint's timeout plus the margin.
 PER_TEST_TIMEOUT_FLOOR = 1800
 PER_TEST_TIMEOUT_MARGIN = 300
-# A run outlasts its longest test by this much: metric evaluation (up to 600s) and wrap-up.
-RUN_TIME_LIMIT_MARGIN = 900
+# Time reserved for run wrap-up after metric evaluation.
+RUN_WRAP_UP_MARGIN = 300
 # The run limit before it followed the endpoint ceiling; kept as its lowest default.
 RUN_TIME_LIMIT_FLOOR = 6600
 
@@ -626,7 +626,8 @@ class JobLimitSettings(BaseSettings):
             )
         if not self.execution_time_limit:
             self.execution_time_limit = max(
-                RUN_TIME_LIMIT_FLOOR, self.max_per_test_timeout + RUN_TIME_LIMIT_MARGIN
+                RUN_TIME_LIMIT_FLOOR,
+                self.max_per_test_timeout + self.evaluation_timeout + RUN_WRAP_UP_MARGIN,
             )
         # Explicit values can disagree; warn rather than refuse to start.
         if self.max_per_test_timeout < self.max_endpoint_timeout:
