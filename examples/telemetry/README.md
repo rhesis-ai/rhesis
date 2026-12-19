@@ -206,11 +206,11 @@ Demonstrates:
 **Use Case**: Trace and audit external Model Context Protocol (MCP) tool discovery and calls in Rhesis without extra framework dependencies.
 
 ```bash
-# Offline smoke test with built-in mock MCP server
-python3 mcp_streamable_http_example.py --mock
+# Offline smoke test with built-in mock MCP server (run from repo root)
+python3 examples/telemetry/mcp_streamable_http_example.py --mock
 
-# Live read-only MCP endpoint example
-uv run mcp_streamable_http_example.py \
+# Live read-only MCP endpoint example (run from repo root)
+uv run examples/telemetry/mcp_streamable_http_example.py \
   --url https://api.battle.training/mcp \
   --tool get_ladder \
   --args '{"ladder_id": "s3-standard"}'

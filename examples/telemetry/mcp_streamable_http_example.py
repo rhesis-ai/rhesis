@@ -16,13 +16,13 @@ Prerequisites:
     2. Set ``RHESIS_API_KEY`` in ``examples/telemetry/.env``
 
 Run offline (built-in local mock MCP server, no network required):
-    python3 mcp_streamable_http_example.py --mock
+    python3 examples/telemetry/mcp_streamable_http_example.py --mock
 
 Run against a local MCP server (default http://localhost:8000/mcp):
-    uv run mcp_streamable_http_example.py
+    uv run examples/telemetry/mcp_streamable_http_example.py
 
 Run against a live public read-only MCP endpoint (e.g. Battle Training):
-    uv run mcp_streamable_http_example.py \
+    uv run examples/telemetry/mcp_streamable_http_example.py \
         --url https://api.battle.training/mcp \
         --tool get_ladder \
         --args '{"ladder_id": "s3-standard"}'
