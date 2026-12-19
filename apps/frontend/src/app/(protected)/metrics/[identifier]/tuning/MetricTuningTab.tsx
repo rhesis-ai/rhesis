@@ -120,6 +120,41 @@ function TruncatedCell({ params }: { params: GridRenderCellParams }) {
   );
 }
 
+const lastTurn = (row: MetricTuningCase) => row.turns[row.turns.length - 1];
+
+/** The last input, after the turn it is when earlier turns come before it. */
+function InputCell({ params }: { params: GridRenderCellParams }) {
+  const earlier = (params.row as MetricTuningCase).turns.length - 1;
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1,
+        minWidth: 0,
+        height: '100%',
+      }}
+    >
+      {earlier > 0 && (
+        <Tooltip
+          title={earlier === 1 ? '1 earlier turn' : `${earlier} earlier turns`}
+        >
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ flexShrink: 0 }}
+          >
+            Turn {earlier + 1}
+          </Typography>
+        </Tooltip>
+      )}
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <TruncatedCell params={params} />
+      </Box>
+    </Box>
+  );
+}
+
 /**
  * What the metric said, which is what the reviewer judges.
  *
@@ -785,6 +820,7 @@ export default function MetricTuningTab({
   // "what score type is this" while the metric is being reloaded.
   const scoreType: ScoreType = metric?.score_type ?? 'binary';
   const groundTruthRequired = metric?.ground_truth_required === true;
+  const judgesConversation = run?.judges_conversation === true;
 
   const handleImprove = useCallback(async () => {
     setImproving(true);
@@ -855,7 +891,8 @@ export default function MetricTuningTab({
         flex: 1,
         minWidth: 180,
         disableColumnMenu: true,
-        renderCell: params => <TruncatedCell params={params} />,
+        valueGetter: (_value, row) => lastTurn(row as MetricTuningCase)?.input,
+        renderCell: params => <InputCell params={params} />,
       },
       {
         field: 'output',
@@ -863,6 +900,7 @@ export default function MetricTuningTab({
         flex: 2,
         minWidth: 220,
         disableColumnMenu: true,
+        valueGetter: (_value, row) => lastTurn(row as MetricTuningCase)?.reply,
         renderCell: params => <TruncatedCell params={params} />,
       },
     ];
@@ -1143,6 +1181,7 @@ export default function MetricTuningTab({
         onClose={() => setDialogOpen(false)}
         tuningCase={editing}
         groundTruthRequired={groundTruthRequired}
+        judgesConversation={judgesConversation}
         onSubmit={handleSubmit}
       />
 

@@ -247,6 +247,10 @@ def create_tuning_case(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ):
-    """Copy the exchange this annotation judged into a tuning case on a custom metric."""
+    """Copy the conversation this annotation judged into a tuning case on a custom metric.
+
+    The case keeps the turns through the annotated one, or every turn and the tested goal
+    for a metric that judges the whole conversation.
+    """
     organization_id, user_id = tenant_context
     return create_tuning_case_from_annotation(db, annotation_id, body, organization_id, user_id)

@@ -34,7 +34,7 @@ from rhesis.backend.app.services.metric_tuning.invoke import (
     invoke_metric_on_case,
     resolve_metric_model,
 )
-from rhesis.backend.app.services.metric_tuning.payload import parse_payload
+from rhesis.backend.app.services.metric_tuning.payload import payload_of
 from rhesis.backend.app.services.metric_tuning.staleness import abandoned, run_is_stale
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
 from rhesis.backend.app.utils.deadline import Deadline
@@ -189,7 +189,7 @@ def execute_tuning_run(
     for db_test in cases:
         if deadline:
             deadline.check()
-        payload = parse_payload(db_test.test_parameters)
+        payload = payload_of(db_test)
         result = invoke_metric_on_case(db, metric, payload, organization_id, model)
 
         crud_metric_tuning.set_case_result(db, db_test, result)

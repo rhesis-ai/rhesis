@@ -1,8 +1,9 @@
 """Metric tuning: a per-metric set of cases, runs over them, and annotations of
 what the metric said.
 
-Each case is an (input, output) pair -- plus a reference answer where the metric
-needs one -- recording a situation the metric has to get right. It carries no
+Each case is a conversation whose last reply the metric judges, plus a reference
+answer and goal where the metric reads them, recording a situation the metric has to
+get right. It carries no
 expected verdict: the judgement happens after a run, when a reviewer accepts what
 the metric said or rejects it with a comment (domain.local/adr/0005).
 

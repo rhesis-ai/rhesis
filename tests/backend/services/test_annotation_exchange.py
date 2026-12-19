@@ -1,4 +1,4 @@
-"""The exchange an annotation judged: which turn a multi-turn annotation shows, and where a
+"""The exchange an annotation judged: which turns a multi-turn annotation shows, and where a
 trace's reply comes from when the span carries no conversation output."""
 
 import json
@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.annotation_exchange import (
+    _conversation,
     _span_io,
     _test_exchanges,
     annotated_turn,
-    conversation_turn,
 )
 from rhesis.sdk.spec import TurnSource
 from tests.backend.fixtures.outputs import conversation, reply
@@ -41,17 +41,23 @@ class TestAnnotatedTurn:
         assert annotated_turn(_annotation("test_result"), None) is None
 
 
-class TestConversationTurn:
-    def test_named_turn(self):
-        assert conversation_turn(TWO_TURNS, 2) == ("Rome", "How many days?")
+class TestConversation:
+    def test_named_turn_comes_with_the_turns_before_it(self):
+        assert _conversation(TWO_TURNS, 2, whole=False) == [
+            ("Hi", "Where to?"),
+            ("Rome", "How many days?"),
+        ]
 
     def test_unnamed_or_missing_turn_falls_back_to_turn_one(self):
-        assert conversation_turn(TWO_TURNS, None) == ("Hi", "Where to?")
-        assert conversation_turn(TWO_TURNS, 9) == ("Hi", "Where to?")
+        assert _conversation(TWO_TURNS, None, whole=False) == [("Hi", "Where to?")]
+        assert _conversation(TWO_TURNS, 9, whole=False) == [("Hi", "Where to?")]
+
+    def test_whole_takes_every_turn_whichever_is_named(self):
+        assert len(_conversation(TWO_TURNS, 1, whole=True)) == 2
 
     def test_single_turn_output_has_no_conversation(self):
-        assert conversation_turn(reply("Sure").dumped(), None) is None
-        assert conversation_turn(None, 1) is None
+        assert _conversation(reply("Sure").dumped(), None, whole=False) is None
+        assert _conversation(None, 1, whole=True) is None
 
 
 class TestSpanIo:

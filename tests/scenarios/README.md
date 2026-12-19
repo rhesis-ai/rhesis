@@ -136,6 +136,7 @@ a verdict present, the asked kind of test), never text.
 | X1 | core | Create a rule metric and a judge metric with targets and preview |
 | X2 | core | Attach metrics to a requirement and a set |
 | X3 | full | Improve a metric from annotated tuning cases |
+| X3b | full | Tune a conversation metric on a case of several turns and a goal |
 | X4 | full | Generate a metric from a prompt |
 | P1 | core | Stub and OTLP traces arrive and are scored by project trace metrics |
 | P2 | core | Trace list filters |

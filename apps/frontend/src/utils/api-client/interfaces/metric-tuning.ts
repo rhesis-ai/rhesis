@@ -44,14 +44,20 @@ export type MetricTuningOutcome =
  * After a run, a reviewer reads what the metric said and either accepts it or
  * rejects it with a comment, which is what `annotation` and `outcome` carry.
  */
+/** One turn of a case: what the system under test was asked and what it answered. */
+export interface MetricTuningCaseTurn {
+  input: string;
+  reply: string;
+}
+
 export interface MetricTuningCase {
   id: UUID;
-  /** The input given to the system under test. */
-  input: string;
-  /** The answer the metric has to judge. */
-  output: string;
-  /** What the system under test should have answered, when the metric needs one. */
+  /** The conversation, in order. The last turn's reply is the answer the metric judges. */
+  turns: MetricTuningCaseTurn[];
+  /** What the system under test should have answered on the last turn, when the metric needs one. */
   reference_answer: string | null;
+  /** What the conversation was for, for a metric that judges the whole conversation. */
+  goal: string | null;
   /** The latest run's result, or null if the metric has not been run over it. */
   result: MetricTuningCaseResult | null;
   outcome: MetricTuningOutcome;
@@ -125,6 +131,8 @@ export interface MetricTuningRun {
    * does.
    */
   predates_metric: boolean;
+  /** Whether the metric reads every turn and the goal, not only the last turn. */
+  judges_conversation: boolean;
 }
 
 /**
@@ -174,16 +182,16 @@ export interface MetricTuningImprovement {
 }
 
 export interface MetricTuningCaseCreate {
-  input: string;
-  output: string;
+  turns: MetricTuningCaseTurn[];
   reference_answer?: string | null;
+  goal?: string | null;
 }
 
-/** Partial update — only the fields present are applied. */
+/** Partial update — only the fields present are applied. A blank reference answer or goal takes it back. */
 export interface MetricTuningCaseUpdate {
-  input?: string;
-  output?: string;
+  turns?: MetricTuningCaseTurn[];
   reference_answer?: string | null;
+  goal?: string | null;
 }
 
 /** A reviewer's judgement of what the metric said. */
