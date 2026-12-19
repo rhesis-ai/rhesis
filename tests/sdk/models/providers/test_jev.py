@@ -4,9 +4,11 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
+from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
 from rhesis.sdk.models.providers.jev import DEFAULT_API_BASE, JevDecisionModel
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 ANSWERS = {"score": {"type": "choice", "choice": "pass", "probabilities": {"pass": 0.9}}}
 
@@ -111,3 +113,48 @@ class TestJevDecisionModel:
         results = JevDecisionModel(api_key="key").generate_batch(["a", "b"], {"score": {}})
         assert results == [ANSWERS, ANSWERS]
         assert [c.kwargs["json"]["state"] for c in mock_post.call_args_list] == ["a", "b"]
+
+
+    @patch("rhesis.sdk.models.providers.jev.requests.post")
+    def test_decide_uses_default_timeout(self, mock_post):
+        mock_post.return_value = _response({"answers": ANSWERS})
+        model = JevDecisionModel(api_key="key")
+
+        result = model.decide("state", {})
+
+        assert result == ANSWERS
+        assert mock_post.call_args.kwargs["timeout"] == DEFAULT_LLM_TIMEOUT
+
+    @patch("rhesis.sdk.models.providers.jev.requests.post")
+    def test_decide_respects_scoped_timeout(self, mock_post):
+        mock_post.return_value = _response({"answers": ANSWERS})
+        model = JevDecisionModel(api_key="key")
+
+        with scoped_request_timeout(lambda: 150.0):
+            result = model.decide("state", {})
+
+        assert result == ANSWERS
+        assert mock_post.call_args.kwargs["timeout"] == 150.0
+
+    @pytest.mark.asyncio
+    @patch("rhesis.sdk.models.providers.jev.requests.post")
+    async def test_async_decide_respects_scoped_timeout(self, mock_post):
+        mock_post.return_value = _response({"answers": ANSWERS})
+        model = JevDecisionModel(api_key="key")
+
+        with scoped_request_timeout(lambda: 75.0):
+            result = await model.a_decide("state", {})
+
+        assert result == ANSWERS
+        assert mock_post.call_args.kwargs["timeout"] == 75.0
+
+    @patch("rhesis.sdk.models.providers.jev.requests.post")
+    def test_decide_respects_configured_timeout(self, mock_post):
+        mock_post.return_value = _response({"answers": ANSWERS})
+
+        model = get_model("jev", api_key="key", timeout=150.0)
+
+        result = model.decide("state", {})
+
+        assert result == ANSWERS
+        assert mock_post.call_args.kwargs["timeout"] == 150.0

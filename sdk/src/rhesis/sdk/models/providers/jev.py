@@ -7,6 +7,7 @@ import requests
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseDecisionModel
 from rhesis.sdk.models.defaults import DEFAULT_DECISION_MODELS, model_name_from_id
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 
 DEFAULT_MODEL = DEFAULT_DECISION_MODELS["jev"]
 DEFAULT_MODEL_NAME = model_name_from_id(DEFAULT_MODEL)
@@ -24,6 +25,7 @@ class JevDecisionModel(BaseDecisionModel):
         model_name: str = DEFAULT_MODEL_NAME,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ):
         """
@@ -34,6 +36,7 @@ class JevDecisionModel(BaseDecisionModel):
                 https://api.typesafe.ai. The full endpoint URL (ending in
                 ``/v1/systemone``) is accepted too. A LiteLLM proxy works as
                 ``https://<proxy>/typesafe`` with a LiteLLM virtual key.
+            timeout: Per-request timeout in seconds. Defaults to DEFAULT_LLM_TIMEOUT.
 
         Raises:
             ValueError: If no API key is set.
@@ -47,6 +50,7 @@ class JevDecisionModel(BaseDecisionModel):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        self.timeout = timeout if timeout is not None else DEFAULT_LLM_TIMEOUT
         super().__init__(model_name or DEFAULT_MODEL_NAME, **kwargs)
 
     async def a_decide(self, state: Any, questions: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
@@ -56,7 +60,7 @@ class JevDecisionModel(BaseDecisionModel):
             f"{self.api_base}{DECISIONS_PATH}",
             headers=self.headers,
             json=payload,
-            timeout=DEFAULT_LLM_TIMEOUT,
+            timeout=resolve_request_timeout(self.timeout),
         )
         response.raise_for_status()
         body = response.json()
