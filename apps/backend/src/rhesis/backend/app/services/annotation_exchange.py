@@ -1,16 +1,17 @@
-"""The exchange an annotation judged: what went in and what came back.
+"""The exchange an annotation judged: what went in and what came back, with the turns before it.
 
-Best effort, in a few batched reads. A test result that holds a conversation reads one
-turn of it: the turn a turn annotation names, the first turn a metric's judge pointed at,
-or else turn 1. Any other test result reads its first sent turn and the stored output. A
-trace reads the conversation attributes on the annotated span, or on the first root span
-of its trace that carries them, falling back to the endpoint's result for the reply. A
-test reads its first sent turn; it has no reply of its own.
+Best effort, in a few batched reads. A test result that holds a conversation reads its turns
+through one of them: the turn a turn annotation names, the first turn a metric's judge
+pointed at, or else turn 1; or every turn, for a metric that judges the conversation. Any
+other test result reads its first sent turn and the stored output. A trace reads the
+conversation attributes on the annotated span, or on the first root span of its trace that
+carries them, falling back to the endpoint's result for the reply. A test reads its first
+sent turn; it has no reply of its own.
 """
 
 import json
 import uuid
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,7 @@ CONVERSATION_OUTPUT = "rhesis.conversation.output"
 FUNCTION_RESULT = "function.result"
 
 Exchange = Tuple[Optional[str], Optional[str]]
+Conversation = List[Exchange]
 
 
 def _text(value: Any) -> Optional[str]:
@@ -70,37 +72,42 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
     return min(numbers) if numbers else None
 
 
-def conversation_turn(test_output: Any, turn: Optional[int]) -> Optional[Exchange]:
-    """One turn of a conversation's result as (user message, reply), by its 1-based number;
-    the first sent turn when unnamed. None for a lone reply, which isn't a conversation."""
+def _conversation(test_output: Any, turn: Optional[int], whole: bool) -> Optional[Conversation]:
+    """A conversation's result as its turns, through the one named by its 1-based number (the
+    first sent turn when unnamed), or every turn when ``whole``. None for a lone reply, which
+    isn't a conversation."""
     output = stored_output(test_output)
     if output is None or not output.is_conversation:
         return None
-    by_number = {t.index + 1: t for t in output.turns}
-    chosen = by_number.get(turn) if turn is not None else None
-    chosen = chosen or (output.sent_turns or output.turns)[0]
-    return _text(chosen.input), _text(chosen.reply)
+    turns = output.turns
+    if not whole:
+        by_number = {t.index + 1: t for t in turns}
+        chosen = by_number.get(turn) if turn is not None else None
+        chosen = chosen or (output.sent_turns or turns)[0]
+        turns = [t for t in turns if t.index <= chosen.index]
+    return [(_text(t.input), _text(t.reply)) for t in turns]
 
 
-def _test_result_exchanges(
-    db: Session, annotations: Sequence[models.Annotation]
-) -> Dict[uuid.UUID, Exchange]:
-    """``{annotation_id: exchange}``: two annotations on one result can name different turns."""
+def _test_result_conversations(
+    db: Session, annotations: Sequence[models.Annotation], whole: bool
+) -> Dict[uuid.UUID, Conversation]:
+    """``{annotation_id: conversation}``: two annotations on one result can name different
+    turns."""
     results = get_test_results_with_tests(db, _ids_of(annotations, EntityType.TEST_RESULT))
     stored = entries_by_test_result(db, list(results))
-    exchanges = {}
+    conversations = {}
     for annotation in annotations:
         result = results.get(annotation.entity_id)
         if result is None:
             continue
         metrics = stored.get(result.id, {})
-        turn = conversation_turn(result.test_output, annotated_turn(annotation, metrics))
-        if turn:
-            exchanges[annotation.id] = turn
+        turns = _conversation(result.test_output, annotated_turn(annotation, metrics), whole)
+        if turns:
+            conversations[annotation.id] = turns
             continue
         ask = result_exchange(result)[0]
-        exchanges[annotation.id] = (_text(ask), output_text(result.test_output))
-    return exchanges
+        conversations[annotation.id] = [(_text(ask), output_text(result.test_output))]
+    return conversations
 
 
 def _function_result(value: Any) -> Optional[str]:
@@ -144,15 +151,24 @@ def _test_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
     return exchanges
 
 
+def conversations_for(
+    db: Session, annotations: Sequence[models.Annotation], whole: bool = False
+) -> Dict[uuid.UUID, Conversation]:
+    """``{annotation_id: [(input, output), ...]}``, ending with the exchange the annotation
+    judged; every turn of a conversation when ``whole``. A trace or a test is one exchange,
+    ``(None, None)`` when nothing can be found."""
+    by_entity: Dict[uuid.UUID, Exchange] = {}
+    by_entity.update(_trace_exchanges(db, _ids_of(annotations, EntityType.TRACE)))
+    by_entity.update(_test_exchanges(db, _ids_of(annotations, EntityType.TEST)))
+    by_annotation = _test_result_conversations(db, annotations, whole)
+    return {
+        a.id: by_annotation.get(a.id) or [by_entity.get(a.entity_id, (None, None))]
+        for a in annotations
+    }
+
+
 def exchanges_for(
     db: Session, annotations: Sequence[models.Annotation]
 ) -> Dict[uuid.UUID, Exchange]:
     """``{annotation_id: (input, output)}``; ``(None, None)`` when nothing can be found."""
-    by_entity: Dict[uuid.UUID, Exchange] = {}
-    by_entity.update(_trace_exchanges(db, _ids_of(annotations, EntityType.TRACE)))
-    by_entity.update(_test_exchanges(db, _ids_of(annotations, EntityType.TEST)))
-    by_annotation = _test_result_exchanges(db, annotations)
-    return {
-        a.id: by_annotation.get(a.id) or by_entity.get(a.entity_id, (None, None))
-        for a in annotations
-    }
+    return {key: turns[-1] for key, turns in conversations_for(db, annotations).items()}
