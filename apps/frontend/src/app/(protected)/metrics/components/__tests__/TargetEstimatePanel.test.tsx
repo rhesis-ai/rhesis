@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@/test-utils';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 
@@ -54,6 +55,20 @@ function panel() {
 beforeEach(() => mockAnnounce.mockClear());
 
 describe('TargetEstimatePanel', () => {
+  it('says what the estimate covers, on a button anyone can reach', async () => {
+    const { container } = renderPanel(PRICED);
+
+    const help = screen.getByRole('button', {
+      name: 'What this estimate covers',
+    });
+    await userEvent.setup().hover(help);
+    const tip = await screen.findByRole('tooltip');
+    expect(tip).toHaveTextContent(/judge would spend on model calls/);
+    // The spend it is not: the question the figures alone leave open.
+    expect(tip).toHaveTextContent(/Running the tests/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('shows calls per trace and the cost per 1,000 traces, as an estimate', async () => {
     const { container } = renderPanel(PRICED);
 

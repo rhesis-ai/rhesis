@@ -282,7 +282,7 @@ A target that picks many units multiplies a judge's model calls. `POST /metrics/
  "sampled_units": 50, "not_applicable_units": 0, "failed_units": 0}`}
 </CodeBlock>
 
-It is worked out from the same traces the preview reads, as production evaluation would judge them.
+It is worked out from the same traces the preview reads, as production evaluation would judge them. It counts this metric's own judge and nothing else. Running the tests, the model calls your application makes inside a trace, and any other metric in the same run are not in it.
 
 - **Units per trace.** The units the target picks in each trace, averaged over every trace read. Production judges each turn of a conversation on its own, so at most 25 units count under each turn. A trace where nothing matches counts 0. `capped_traces` counts the traces where a turn held more than 25.
 - **Model calls.** The metric runs on up to 50 of those units with a model that records each prompt and calls nothing. A unit it judges without a prompt, such as a turn with no steps for the Trajectory Judge, counts no call (`not_applicable_units`). The rest count the metric's model calls per unit (see [What each kind of metric takes](#what-each-kind-of-metric-takes)). A unit whose prompt couldn't be rendered still counts as a call and is reported in `failed_units`. For a framework or code metric, whose calls aren't known ahead, the calls, tokens and cost are `null`.
