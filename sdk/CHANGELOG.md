@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
 - A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
 - `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
 - Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
