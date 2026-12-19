@@ -131,6 +131,8 @@ export interface MetricTuningRun {
    * does.
    */
   predates_metric: boolean;
+  /** Whether the metric reads every turn and the goal, not only the last turn. */
+  judges_conversation: boolean;
 }
 
 /**

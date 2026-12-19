@@ -116,6 +116,7 @@ const NEVER_RUN: MetricTuningRun = {
   error: null,
   agreement: NO_AGREEMENT,
   predates_metric: false,
+  judges_conversation: false,
 };
 
 describe('MetricTuningTab', () => {
@@ -205,9 +206,9 @@ describe('MetricTuningTab', () => {
   });
 
   it('asks for a goal only when the metric judges the conversation', async () => {
-    mockGetMetric.mockResolvedValue({
-      ...BINARY_METRIC,
-      config: { target: { on: 'conversation' } },
+    mockGetTuningRun.mockResolvedValue({
+      ...NEVER_RUN,
+      judges_conversation: true,
     });
     mockCreateTuningCase.mockResolvedValue(CASE);
     render(<MetricTuningTab metricId={METRIC_ID} />);
@@ -342,6 +343,7 @@ describe('MetricTuningTab — runs', () => {
     error: null,
     agreement: NO_AGREEMENT,
     predates_metric: false,
+    judges_conversation: false,
   };
 
   const COMPLETED: MetricTuningRun = {
@@ -354,6 +356,7 @@ describe('MetricTuningTab — runs', () => {
     error: null,
     agreement: NO_AGREEMENT,
     predates_metric: false,
+    judges_conversation: false,
   };
 
   const SCORED_CASE: MetricTuningCase = {

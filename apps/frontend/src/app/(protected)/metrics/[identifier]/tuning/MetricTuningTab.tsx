@@ -555,9 +555,6 @@ function ImprovingSummary({ rejections }: { rejections: number }) {
   );
 }
 
-/** Targets that read the whole conversation, as the tuning run judges them. */
-const CONVERSATION_TARGETS = ['conversation', 'run'];
-
 export interface MetricTuningTabProps {
   metricId: string;
   /**
@@ -823,9 +820,7 @@ export default function MetricTuningTab({
   // "what score type is this" while the metric is being reloaded.
   const scoreType: ScoreType = metric?.score_type ?? 'binary';
   const groundTruthRequired = metric?.ground_truth_required === true;
-  const judgesConversation = CONVERSATION_TARGETS.includes(
-    metric?.config?.target?.on ?? ''
-  );
+  const judgesConversation = run?.judges_conversation === true;
 
   const handleImprove = useCallback(async () => {
     setImproving(true);

@@ -72,7 +72,7 @@ export class AnnotationsClient extends BaseApiClient {
     );
   }
 
-  /** Copies the annotated input and output into a metric's tuning set. */
+  /** Copies the annotated conversation into a metric's tuning set. */
   async addAsTuningCase(
     annotationId: string,
     metricId: string

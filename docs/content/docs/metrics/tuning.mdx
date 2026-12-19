@@ -17,11 +17,10 @@ The **Tuning** tab of a custom metric holds cases for checking whether the metri
 
 ## Cases
 
-A case is a conversation, and the metric judges its last reply. A case records no verdict: you judge what the metric said after it runs.
+A case is a conversation. It records no verdict. You judge what the metric said after it runs.
 
-- A metric that judges each turn reads the last turn. The turns before it are history, as in a test run.
+- A metric that judges each turn reads only the last turn. **Improve** reads the turns before it.
 - A metric that judges the whole conversation or the run reads every turn, and the case's goal when it has one.
-- A metric that compares against a reference answer reads the case's **Reference answer**.
 
 **Add case** opens a drawer with **Input** and **Output** for the turn being judged. **Add an earlier turn** puts turns before it, each an input and the reply it got. **Reference answer** shows when the metric compares against one, and **Goal** when it judges the whole conversation.
 
