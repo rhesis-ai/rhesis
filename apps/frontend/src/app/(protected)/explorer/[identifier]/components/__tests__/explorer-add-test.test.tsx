@@ -94,15 +94,53 @@ const renderDetail = () =>
 
 const addATest = async (input: string) => {
   const user = userEvent.setup();
-  // The inline "press Enter" box carries the same label, and is disabled until
-  // something is typed there; the toolbar's is the one that opens the dialog.
-  const [, toolbarButton] = screen.getAllByRole('button', { name: 'Add test' });
-  await user.click(toolbarButton);
+  await user.click(screen.getByRole('button', { name: 'Add test' }));
   const dialog = await screen.findByRole('dialog');
   await user.type(within(dialog).getByLabelText('Input'), input);
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
   return user;
 };
+
+describe('adding a test', () => {
+  it('names the box\u2019s button apart from the one that opens the form', () => {
+    renderDetail();
+
+    // Two buttons that do different things cannot both be "Add test".
+    expect(
+      screen.getByRole('button', { name: 'Add test' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Add this test' })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Test input')).toBeInTheDocument();
+  });
+
+  it('keeps a test still being added when another one refreshes the list', async () => {
+    // The first add is still waiting on the server.
+    const creatingFirst = deferred<TestNode>();
+    explorer.createTest.mockReturnValueOnce(creatingFirst.promise);
+    renderDetail();
+    await addATest('First');
+    expect(await screen.findByText('First')).toBeInTheDocument();
+    // The dialog makes the page behind it inert while it closes.
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    // The second add finishes, and its tree was read before the first existed.
+    explorer.createTest.mockResolvedValueOnce(node('t-3', 'Second'));
+    explorer.getTree.mockResolvedValue([
+      node('t-1', 'An older test', 'What is the deal?'),
+      node('t-3', 'Second', 'An answer'),
+    ]);
+    await addATest('Second');
+
+    await waitFor(() => expect(screen.getByText('Second')).toBeInTheDocument());
+    expect(screen.getByText('First')).toBeInTheDocument();
+
+    creatingFirst.settle(node('t-2', 'First'));
+  });
+});
 
 describe('adding a test from the dialog', () => {
   it('closes as soon as the test is handed over', async () => {

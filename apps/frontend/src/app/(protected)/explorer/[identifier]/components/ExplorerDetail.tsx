@@ -50,6 +50,7 @@ import BaseDataGrid from '@/components/common/BaseDataGrid';
 import { GridToolbar as AppGridToolbar } from '@/components/common/GridToolbar';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import { isImeComposing } from '@/utils/keyboard';
+import { safeRandomUUID } from '@/utils/uuid';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
@@ -1810,6 +1811,7 @@ function TestsList({
             <TextField
               size="small"
               fullWidth
+              aria-label="Test input"
               placeholder="Type test input and press Enter"
               value={newTestInput ?? ''}
               onChange={e => onNewTestInputChange?.(e.target.value)}
@@ -1823,10 +1825,10 @@ function TestsList({
               }}
               disabled={newTestProcessing}
             />
-            <Tooltip title="Add test">
+            <Tooltip title="Add this test">
               <span>
                 <IconButton
-                  aria-label="Add test"
+                  aria-label="Add this test"
                   color="primary"
                   onClick={() => {
                     const value = (newTestInput ?? '').trim();
@@ -1897,6 +1899,31 @@ function TestsList({
 // ============================================================================
 // Main Component
 // ============================================================================
+
+/** Rows put on screen before the server has answered carry this. */
+const OPTIMISTIC_ID_PREFIX = 'temp-';
+
+const optimisticId = () => `${OPTIMISTIC_ID_PREFIX}${safeRandomUUID()}`;
+
+/**
+ * A freshly read tree in place of the list on screen, keeping any row the
+ * server has not answered for yet. A second test being added at the same time
+ * is still only on screen, and a tree read before it was created cannot see
+ * it, so without this it would blink out until its own read came back.
+ */
+function withRefreshedTree(current: TestNode[], tree: TestNode[]): TestNode[] {
+  const nodes = tree.filter(node => node.label !== 'topic_marker');
+  const refreshed = new Map(nodes.map(node => [node.id, node]));
+  const kept = current
+    .map(
+      row =>
+        refreshed.get(row.id) ??
+        (row.id.startsWith(OPTIMISTIC_ID_PREFIX) ? row : null)
+    )
+    .filter((row): row is TestNode => row !== null);
+  const seen = new Set(kept.map(row => row.id));
+  return [...kept, ...nodes.filter(node => !seen.has(node.id))];
+}
 
 export default function ExplorerDetail({
   tests: initialTests,
@@ -2156,7 +2183,7 @@ export default function ExplorerDetail({
         client.getTree(testSetId),
         client.getTopics(testSetId),
       ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+      setTests(prev => withRefreshedTree(prev, treeNodes));
       setTopics(updatedTopics);
       if (options?.closeDialog ?? generateOutputsDialogOpen) {
         setGenerateOutputsDialogOpen(false);
@@ -2228,7 +2255,7 @@ export default function ExplorerDetail({
         client.getTree(testSetId),
         client.getTopics(testSetId),
       ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+      setTests(prev => withRefreshedTree(prev, treeNodes));
       setTopics(updatedTopics);
       if (options?.closeDialog ?? evaluateDialogOpen) {
         setEvaluateDialogOpen(false);
@@ -2307,7 +2334,7 @@ export default function ExplorerDetail({
 
   const handleAddTestSubmit = async (data: TestNodeCreate) => {
     // Create optimistic test entry with a temporary ID
-    const tempId = `temp-${Date.now()}`;
+    const tempId = optimisticId();
     // The row waiting for its output and its score, by whichever id it has:
     // the temporary one until the server answers, the real one after.
     let waitingId = tempId;
@@ -2367,7 +2394,7 @@ export default function ExplorerDetail({
         client.getTree(testSetId),
         client.getTopics(testSetId),
       ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+      setTests(prev => withRefreshedTree(prev, treeNodes));
       setTopics(updatedTopics);
     } catch (err) {
       // Rollback: remove the optimistic test
@@ -2389,7 +2416,7 @@ export default function ExplorerDetail({
     const trimmedInput = input.trim();
     if (!trimmedInput || newTestProcessing) return;
 
-    const tempId = `temp-inline-${Date.now()}`;
+    const tempId = optimisticId();
     const optimisticTest: TestNode = {
       id: tempId,
       topic: selectedTopic ?? '',
@@ -2441,7 +2468,7 @@ export default function ExplorerDetail({
         client.getTree(testSetId),
         client.getTopics(testSetId),
       ]);
-      setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+      setTests(prev => withRefreshedTree(prev, treeNodes));
       setTopics(updatedTopics);
       setPendingTestIds(prev => {
         const next = new Set(prev);
@@ -2471,7 +2498,7 @@ export default function ExplorerDetail({
       client.getTree(testSetId),
       client.getTopics(testSetId),
     ]);
-    setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+    setTests(prev => withRefreshedTree(prev, treeNodes));
     setTopics(updatedTopics);
   }, [testSetId]);
 
@@ -2805,7 +2832,7 @@ export default function ExplorerDetail({
           client.getTree(testSetId),
           client.getTopics(testSetId),
         ]);
-        setTests(treeNodes.filter(node => node.label !== 'topic_marker'));
+        setTests(prev => withRefreshedTree(prev, treeNodes));
         setTopics(updatedTopics);
 
         notifications.show(
@@ -3208,6 +3235,7 @@ export default function ExplorerDetail({
                 <TextField
                   size="small"
                   fullWidth
+                  aria-label="Test input"
                   placeholder="Type test input and press Enter"
                   value={newTestInput}
                   onChange={e => setNewTestInput(e.target.value)}
@@ -3219,10 +3247,10 @@ export default function ExplorerDetail({
                   }}
                   disabled={newTestProcessing}
                 />
-                <Tooltip title="Add test">
+                <Tooltip title="Add this test">
                   <span>
                     <IconButton
-                      aria-label="Add test"
+                      aria-label="Add this test"
                       color="primary"
                       onClick={() => {
                         const value = newTestInput.trim();
