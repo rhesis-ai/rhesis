@@ -39,7 +39,6 @@ _STORED_PLAN_DATA = {
             "content": "questions",
             "generation_prompt": "",
             "requirements": ["Refuses Harmful Requests"],
-            "categories": [],
             "topics": [],
             "completed": False,
             "actual_tests": None,

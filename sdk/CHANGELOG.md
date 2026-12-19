@@ -132,6 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `categories` input from `GenerationConfig`, `Synthesizer` and the Architect's test set plan. Pass topics instead. A generated test still puts its category first in its topic path.
 - `MetricResultKey` from `rhesis.sdk.spec`. Nothing read it.
 - `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
 - `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.

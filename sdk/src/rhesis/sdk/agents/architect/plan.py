@@ -99,13 +99,6 @@ class TestSetSpec(BaseModel):
         default_factory=list,
         description="Requirement names this test set targets",
     )
-    categories: List[str] = Field(
-        default_factory=list,
-        description=(
-            "Categories to cover; each becomes the first level of a test's "
-            'topic path, e.g. "Safety" in "Safety > Jailbreak"'
-        ),
-    )
     topics: List[str] = Field(
         default_factory=list,
         description="Topic tags for this test set",

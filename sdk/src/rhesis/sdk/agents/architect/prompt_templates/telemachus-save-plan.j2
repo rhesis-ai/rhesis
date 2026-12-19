@@ -53,8 +53,7 @@ For a rule, `evaluation_prompt` is the rule in one line (`"duration_ms <= 5000"`
 - `content`: string (optional, defaults to `"questions"`) — exactly `"questions"`, `"conversations"` or `"both"`, the same values `generate_test_set` takes. Questions are one written turn with an expected answer; conversations are a goal a simulated user works toward over several turns. A set can hold both. Set `"conversations"` or `"both"` explicitly when the user asked for conversations, then pass the same `content` to `generate_test_set`; with `create_test_set_bulk` or `add_tests_bulk`, write simulated tests with a goal. Nothing forwards it for you.
 - `generation_prompt`: string (optional)
 - `requirements`: array of strings (optional) — requirement names this test set targets
-- `categories`: array of strings (optional) — each becomes the first level of a test's topic path, e.g. `"Safety"` in `"Safety > Jailbreak"`
-- `topics`: array of strings (optional)
+- `topics`: array of strings (optional) — topic paths such as `"Safety > Jailbreak"`
 
 `requirement_metric_mappings[]` items:
 - `requirement`: string (required) — must match a `requirements[].name` exactly (case-insensitive)
