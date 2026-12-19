@@ -570,6 +570,48 @@ describe('MetricTuningTab — annotating', () => {
     mockGetTuningCases.mockResolvedValue([JUDGEABLE_CASE]);
   });
 
+  it('lets reviewers isolate rejected or errored cases and return to all cases', async () => {
+    mockGetTuningCases.mockResolvedValue([
+      { ...ACCEPTED_CASE, input: 'Accepted sample' },
+      {
+        ...REJECTED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000002',
+        input: 'Rejected sample',
+      },
+      {
+        ...ERRORED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000003',
+        input: 'Errored sample',
+      },
+    ]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    const select = async (name: string) => {
+      fireEvent.mouseDown(
+        await screen.findByRole('combobox', { name: 'Case outcome' })
+      );
+      fireEvent.click(await screen.findByRole('option', { name }));
+    };
+
+    expect(await screen.findByText('Accepted sample')).toBeInTheDocument();
+    await select('Rejected by reviewer');
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.queryByText('Accepted sample')).not.toBeInTheDocument();
+    expect(screen.queryByText('Errored sample')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Accept the rest' })
+    ).not.toBeInTheDocument();
+
+    await select('Metric error');
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+    expect(screen.queryByText('Rejected sample')).not.toBeInTheDocument();
+
+    await select('All cases');
+    expect(screen.getByText('Accepted sample')).toBeInTheDocument();
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+  });
+
   it('leaves both marks unpressed while nobody has judged the verdict', async () => {
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
