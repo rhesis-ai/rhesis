@@ -207,6 +207,36 @@ describe("EvaluationTab a test's own metric", () => {
   });
 });
 
+describe("EvaluationTab a test's ask", () => {
+  it("names a scripted test's first turn as what the user says", async () => {
+    mockTestResult.current = {
+      id: 'r-3',
+      execution: 'ok',
+      verdict: 'fail',
+      test_spec: {
+        turns: [{ input: 'Can I get a refund?' }],
+        expect: {},
+        metrics: [{ id: 'm-1', name: 'Offers a full refund' }],
+      },
+      test_metrics: {
+        execution_time: 1,
+        metrics: {
+          'Offers a full refund': { is_successful: false, reason: 'No.' },
+        },
+      },
+    } as unknown as TestResultDetail;
+    renderTab(root);
+    await userEvent
+      .setup()
+      .click(
+        screen.getByRole('button', { name: 'Show goal and restrictions' })
+      );
+
+    expect(screen.getByText('Can I get a refund?')).toBeInTheDocument();
+    expect(screen.queryByText('Prompt')).not.toBeInTheDocument();
+  });
+});
+
 describe('EvaluationTab conversation results', () => {
   const conversationMetrics = {
     execution_time: 1,

@@ -169,15 +169,17 @@ function AnnotateButton({
 function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   if (group.key === 'test') {
     const { goal, restrictions } = resultGoal(test);
-    const prompt = resultAsk(test).text;
-    if (!goal && !restrictions && !prompt) return null;
+    const ask = resultAsk(test);
+    if (!goal && !restrictions && !ask.text) return null;
     return (
       <>
         {goal && <SectionText label="Goal">{goal}</SectionText>}
         {restrictions && (
           <SectionText label="Restrictions">{restrictions}</SectionText>
         )}
-        {!goal && prompt && <SectionText label="Prompt">{prompt}</SectionText>}
+        {!goal && ask.text && (
+          <SectionText label={ask.label}>{ask.text}</SectionText>
+        )}
       </>
     );
   }
