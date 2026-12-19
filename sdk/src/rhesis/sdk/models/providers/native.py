@@ -18,6 +18,7 @@ from rhesis.sdk.models.defaults import (
     DEFAULT_LANGUAGE_MODELS,
     model_name_from_id,
 )
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.request_timeout import resolve_request_timeout
 
 logger = logging.getLogger(__name__)
@@ -131,11 +132,8 @@ class RhesisLLM(BaseLLM):
         Raises:
             ValueError: If the API key is not set.
         """
-        self.api_key = api_key or os.getenv("RHESIS_API_KEY")
+        self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
         self.base_url = base_url or os.getenv("RHESIS_BASE_URL")
-
-        if not self.api_key:
-            raise ValueError("RHESIS_API_KEY is not set")
 
         self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         super().__init__(model_name, **kwargs)
@@ -341,11 +339,8 @@ class RhesisEmbedder(BaseEmbedder):
             ValueError: If the API key is not set.
         """
         super().__init__(model_name, **kwargs)
-        self.api_key = api_key or os.getenv("RHESIS_API_KEY")
+        self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
         self.base_url = base_url or os.getenv("RHESIS_BASE_URL")
-
-        if not self.api_key:
-            raise ValueError("RHESIS_API_KEY is not set")
 
         self.client = APIClient(api_key=self.api_key, base_url=self.base_url)
         self.headers = {
