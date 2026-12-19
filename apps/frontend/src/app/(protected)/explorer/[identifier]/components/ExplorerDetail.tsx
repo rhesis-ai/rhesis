@@ -795,7 +795,6 @@ function AddTestDialog({
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
   const [selectedTopic, setSelectedTopic] = useState(topic || '');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const errorId = useId();
   const inputInvalid = !!error && !input.trim();
@@ -805,32 +804,28 @@ function AddTestDialog({
     setSelectedTopic(topic || '');
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     const trimmedInput = input.trim();
     if (!trimmedInput) {
       setError('Test input is required');
       return;
     }
 
-    setSubmitting(true);
+    const data: TestNodeCreate = {
+      ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
+      input: trimmedInput,
+      output: output.trim(),
+      labeler: 'user',
+    };
+    setInput('');
+    setOutput('');
+    setSelectedTopic('');
     setError('');
-    try {
-      await onSubmit({
-        ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
-        input: trimmedInput,
-        output: output.trim(),
-        labeler: 'user',
-      });
-      // Reset form
-      setInput('');
-      setOutput('');
-      setSelectedTopic('');
-      onClose();
-    } catch (err) {
-      setError((err as Error).message || 'Failed to create test');
-    } finally {
-      setSubmitting(false);
-    }
+    onClose();
+    // Getting the output and scoring it takes a while. The row is already in
+    // the list and fills itself in, so the dialog does not hold the user here;
+    // a failure is reported on the page, where the row is.
+    void onSubmit(data);
   };
 
   const handleClose = () => {
@@ -871,7 +866,6 @@ function AddTestDialog({
             setSelectedTopic(e.target.value);
             setError('');
           }}
-          disabled={submitting}
           sx={{ mt: 1 }}
           SelectProps={{ native: true }}
           InputLabelProps={{ shrink: true }}
@@ -897,7 +891,6 @@ function AddTestDialog({
             setInput(e.target.value);
             setError('');
           }}
-          disabled={submitting}
           error={inputInvalid}
           slotProps={{
             htmlInput: {
@@ -914,19 +907,16 @@ function AddTestDialog({
           maxRows={6}
           value={output}
           onChange={e => setOutput(e.target.value)}
-          disabled={submitting}
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose} disabled={submitting}>
-          Cancel
-        </Button>
+        <Button onClick={handleClose}>Cancel</Button>
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={submitting || !input.trim()}
+          disabled={!input.trim()}
         >
-          {submitting ? 'Creating...' : 'Create'}
+          Create
         </Button>
       </DialogActions>
     </Dialog>
@@ -2318,6 +2308,9 @@ export default function ExplorerDetail({
   const handleAddTestSubmit = async (data: TestNodeCreate) => {
     // Create optimistic test entry with a temporary ID
     const tempId = `temp-${Date.now()}`;
+    // The row waiting for its output and its score, by whichever id it has:
+    // the temporary one until the server answers, the real one after.
+    let waitingId = tempId;
     const optimisticTest: TestNode = {
       id: tempId,
       topic: data.topic || '',
@@ -2348,6 +2341,7 @@ export default function ExplorerDetail({
         ...data,
       });
       setTests(prev => prev.map(test => (test.id === tempId ? created : test)));
+      waitingId = created.id;
       setPendingTestIds(prev => {
         const next = new Set(prev);
         next.delete(tempId);
@@ -2385,7 +2379,7 @@ export default function ExplorerDetail({
     } finally {
       setPendingTestIds(prev => {
         const next = new Set(prev);
-        next.delete(tempId);
+        next.delete(waitingId);
         return next;
       });
     }
