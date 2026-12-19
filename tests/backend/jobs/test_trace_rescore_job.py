@@ -1,7 +1,7 @@
 """The production re-score job: per-trace order, progress, and how it stops."""
 
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Executor, ThreadPoolExecutor
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -71,8 +71,10 @@ class TestTheJob:
         assert progress.call_args_list == [call(0, 3), call(1, 3), call(2, 3), call(3, 3)]
         # Re-scored and failed traces are counted apart for the dialog.
         progress.metadata.assert_called_with({"rescored": 2, "failed": 1, "metric_counts": {}})
-        # Only the metrics that still exist are judged; the turns pool follows them.
+        # Only the metrics that still exist are judged, and each trace is lent the
+        # job's turns pool so its own turns run together.
         assert judged.call_args.args[-2] == ["m1"]
+        assert isinstance(judged.call_args.args[-1], Executor)
 
     def test_each_metric_keeps_its_own_passed_and_failed_count(self):
         outcomes = [
