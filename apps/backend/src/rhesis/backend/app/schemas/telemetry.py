@@ -632,3 +632,7 @@ class TraceRescoreResponse(BaseModel):
     metrics: List[RescoredMetric]
     job_id: Optional[UUID4] = Field(default=None, description="The job row, for its progress")
     task_id: Optional[str] = Field(default=None, description="For get_job_status")
+    running_job_id: Optional[UUID4] = Field(
+        default=None,
+        description="A re-score of this project still queued or running, on a dry run",
+    )
