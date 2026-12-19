@@ -30,4 +30,19 @@ export interface TraceRescoreResponse {
   metrics: RescoredMetric[];
   job_id: string | null;
   task_id: string | null;
+  /** A re-score of this project still queued or running, reported on a dry run. */
+  running_job_id?: string | null;
+}
+
+/** Keys of the re-score job's `job_metadata`. */
+export const RESCORE_COUNT = {
+  RESCORED: 'rescored',
+  FAILED: 'failed',
+  METRICS: 'metric_counts',
+} as const;
+
+/** One metric's verdicts so far, as the job reports them. */
+export interface RescoreMetricCount {
+  passed: number;
+  failed: number;
 }

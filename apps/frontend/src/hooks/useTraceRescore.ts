@@ -41,6 +41,14 @@ export function useStartRescore() {
   });
 }
 
+/** Asks the worker to stop a running re-score. */
+export function useStopRescore() {
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      new ApiClientFactory().getJobsClient().cancelJob(jobId),
+  });
+}
+
 /** The re-score job, read until it stops. */
 export function useRescoreJob(jobId: string | null) {
   const isAuthenticated = useIsAuthenticated();

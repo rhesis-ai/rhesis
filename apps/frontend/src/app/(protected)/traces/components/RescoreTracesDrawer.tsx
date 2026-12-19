@@ -3,13 +3,9 @@
 import * as React from 'react';
 import {
   Alert,
+  AlertTitle,
   Box,
   CircularProgress,
-  FormControlLabel,
-  FormGroup,
-  FormLabel,
-  Checkbox,
-  LinearProgress,
   Typography,
 } from '@mui/material';
 import BaseDrawer from '@/components/common/BaseDrawer';
@@ -17,20 +13,25 @@ import {
   useRescoreJob,
   useRescorePreview,
   useStartRescore,
+  useStopRescore,
 } from '@/hooks/useTraceRescore';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import {
   MAX_RESCORE_TRACES,
+  RESCORE_COUNT,
+  type RescoreMetricCount,
   type RescoredMetric,
   type TraceRescoreRequest,
   type TraceRescoreResponse,
 } from '@/utils/api-client/interfaces/trace-rescore';
 import type { Job, JobStatus } from '@/utils/api-client/interfaces/job';
-import { RESCORE_TRACES_LABEL } from './rescore-scope';
+import { RESCORE_TRACES_LABEL, type RescoreScopeKind } from './rescore-scope';
+import RescoreScopeToggle from './RescoreScopeToggle';
+import RescoreMetrics from './RescoreMetrics';
+import RescoreProgress from './RescoreProgress';
+import type { MetricProgress } from './rescore-strip';
 
 const COMPLETED: JobStatus = 'completed';
-/** Keys of the job's `job_metadata` counting traces so far. */
-const COUNT = { RESCORED: 'rescored', FAILED: 'failed' } as const;
 
 interface RescoreTracesDrawerProps {
   open: boolean;
@@ -39,6 +40,10 @@ interface RescoreTracesDrawerProps {
   request: TraceRescoreRequest;
   /** Which of the page's filters the re-score uses, in a sentence. */
   scopeNote?: string;
+  scope: RescoreScopeKind;
+  onScopeChange: (kind: RescoreScopeKind) => void;
+  /** Rows ticked in the list. */
+  selectedCount: number;
   /** Called once the job has finished, to read the new results. */
   onFinished?: () => void;
 }
@@ -56,7 +61,7 @@ function Counts({ preview }: { preview: TraceRescoreResponse }) {
       <Typography variant="body1">
         {traces} ({plural(preview.turns, 'turn')},{' '}
         {plural(preview.conversations, 'conversation')}) will be judged again
-        with the metrics chosen below.
+        with the metrics below.
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Their stored results for these metrics are replaced. Each metric is
@@ -68,9 +73,52 @@ function Counts({ preview }: { preview: TraceRescoreResponse }) {
   );
 }
 
+/** The whole project is a lot of judging to start by accident. */
+function WholeProjectWarning({ preview }: { preview: TraceRescoreResponse }) {
+  return (
+    <Alert severity="warning">
+      <AlertTitle>This covers the whole project</AlertTitle>
+      {plural(preview.matched, 'trace')} match, and the newest {preview.traces}{' '}
+      of them will be judged again with every metric below. Narrow it with the
+      page&apos;s filters, or tick traces in the list.
+    </Alert>
+  );
+}
+
 function counted(job: Job, key: string): number {
   const value = job.job_metadata?.[key];
   return typeof value === 'number' ? value : 0;
+}
+
+/**
+ * The metrics a job is judging with, by the names it was queued under.
+ *
+ * A re-score picked up after the drawer was closed was not necessarily started with the
+ * metrics the project has now, so its strips come from the job rather than the dry run.
+ */
+function metricsOf(job: Job | undefined): RescoredMetric[] | null {
+  const names = job?.job_metadata?.metrics;
+  if (!Array.isArray(names)) return null;
+  return names.map(name => ({ id: String(name), name: String(name) }));
+}
+
+/** Each metric's verdicts so far, as the job records them under its name. */
+function metricCounts(job: Job | undefined): Record<string, MetricProgress> {
+  const raw = job?.job_metadata?.[RESCORE_COUNT.METRICS];
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, MetricProgress> = {};
+  for (const [name, value] of Object.entries(
+    raw as Record<string, RescoreMetricCount>
+  )) {
+    if (value && typeof value === 'object') {
+      out[name] = {
+        name,
+        passed: Number(value.passed) || 0,
+        failed: Number(value.failed) || 0,
+      };
+    }
+  }
+  return out;
 }
 
 function Finished({ job }: { job: Job }) {
@@ -81,8 +129,8 @@ function Finished({ job }: { job: Job }) {
       </Alert>
     );
   }
-  const rescored = counted(job, COUNT.RESCORED);
-  const failed = counted(job, COUNT.FAILED);
+  const rescored = counted(job, RESCORE_COUNT.RESCORED);
+  const failed = counted(job, RESCORE_COUNT.FAILED);
   if (failed) {
     return (
       <Alert severity="warning">
@@ -96,73 +144,30 @@ function Finished({ job }: { job: Job }) {
   );
 }
 
-function Progress({ job, queued }: { job: Job | undefined; queued: number }) {
-  if (job?.is_terminal) return <Finished job={job} />;
-  const done = job?.progress_current ?? 0;
-  // Until the job starts it has no total; the request's count stands in.
-  const total = job?.progress_total || queued;
-  const label = `Judged ${done} of ${plural(total, 'trace')}`;
-  return (
-    <Box
-      role="status"
-      sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
-    >
-      <Typography variant="body2">{label}</Typography>
-      <LinearProgress
-        variant="determinate"
-        value={total ? (done / total) * 100 : 0}
-        aria-label={label}
-      />
-    </Box>
-  );
-}
-
-/** The project's trace metrics to judge again, every one chosen to start with. */
-function MetricChoice({
-  metrics,
-  chosen,
-  onToggle,
-}: {
-  metrics: RescoredMetric[];
-  chosen: Set<string>;
-  onToggle: (id: string) => void;
-}) {
-  return (
-    <Box component="fieldset" sx={{ border: 0, m: 0, p: 0 }}>
-      <FormLabel component="legend">Metrics</FormLabel>
-      <FormGroup>
-        {metrics.map(metric => (
-          <FormControlLabel
-            key={metric.id}
-            control={
-              <Checkbox
-                checked={chosen.has(metric.id)}
-                onChange={() => onToggle(metric.id)}
-              />
-            }
-            label={metric.name}
-          />
-        ))}
-      </FormGroup>
-    </Box>
-  );
-}
-
-/** Two steps: the dry run's counts, then the job's progress. */
+/** The dry run's counts and metrics, then the job's strips. */
 export default function RescoreTracesDrawer({
   open,
   onClose,
   request,
   scopeNote,
+  scope,
+  onScopeChange,
+  selectedCount,
   onFinished,
 }: RescoreTracesDrawerProps) {
   const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
-  // Ids left out of the re-score; every metric the dry run lists is in by default.
-  const [skipped, setSkipped] = React.useState<Set<string>>(new Set());
+  // Null until the dry run lands, then the metrics to judge with, freely edited.
+  const [chosen, setChosen] = React.useState<RescoredMetric[] | null>(null);
   const preview = useRescorePreview(request, open && !queued);
   const start = useStartRescore();
-  const job = useRescoreJob(queued?.job_id ?? null);
+  const stop = useStopRescore();
+
+  // A job outlives the drawer, so a dry run that finds one reattaches to it.
+  const running = preview.data?.running_job_id ?? null;
+  const jobId = queued?.job_id ?? running;
+  const job = useRescoreJob(jobId);
   const finished = job.data?.is_terminal ?? false;
+  const watching = Boolean(jobId);
 
   React.useEffect(() => {
     if (finished) onFinished?.();
@@ -170,62 +175,90 @@ export default function RescoreTracesDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished]);
 
-  const metrics = preview.data?.metrics ?? [];
-  const chosen = new Set(
-    metrics.filter(m => !skipped.has(m.id)).map(m => m.id)
-  );
-  const toggle = (id: string) =>
-    setSkipped(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const offered = preview.data?.metrics;
+  React.useEffect(() => {
+    // The project's own metrics start chosen; what the person does next is theirs.
+    if (offered && chosen === null) setChosen(offered);
+  }, [offered, chosen]);
+
+  const metrics = chosen ?? offered ?? [];
 
   const close = () => {
     setQueued(null);
-    setSkipped(new Set());
+    setChosen(null);
     start.reset();
+    stop.reset();
     onClose();
   };
 
   const confirm = async () => {
     try {
-      // Every metric chosen is the default, which judges every project trace metric.
-      const metricIds = skipped.size > 0 ? [...chosen] : request.metric_ids;
-      setQueued(await start.mutateAsync({ ...request, metric_ids: metricIds }));
+      setQueued(
+        await start.mutateAsync({
+          ...request,
+          metric_ids: metrics.map(m => m.id),
+        })
+      );
     } catch {
       // Shown from start.error.
     }
   };
 
   const nothing = preview.data?.traces === 0;
+  const total = queued?.traces ?? preview.data?.traces ?? 0;
+  const done = job.data?.progress_current ?? 0;
+  // What this job is judging with, which a reattached one knows better than the dry run.
+  const judging = (queued ? null : metricsOf(job.data)) ?? metrics;
+
+  // The footer starts the re-score, then offers to stop it while it runs.
+  const stoppable = watching && !finished && jobId;
+  const save = stoppable
+    ? () => stop.mutate(stoppable)
+    : watching
+      ? undefined
+      : confirm;
+  const nothingToStart = !preview.data || nothing || metrics.length === 0;
 
   return (
     <BaseDrawer
       open={open}
       onClose={close}
       title={RESCORE_TRACES_LABEL}
-      closeButtonText={queued ? 'Close' : 'Cancel'}
-      onSave={queued ? undefined : confirm}
-      saveButtonText="Re-score"
-      loadingText="Starting…"
-      loading={start.isPending}
-      saveDisabled={!preview.data || nothing || chosen.size === 0}
+      closeButtonText={watching ? 'Close' : 'Cancel'}
+      onSave={save}
+      saveButtonText={
+        watching
+          ? 'Stop'
+          : scope === 'everything'
+            ? 'Re-score anyway'
+            : 'Re-score'
+      }
+      loadingText={watching ? 'Stopping…' : 'Starting…'}
+      loading={start.isPending || stop.isPending}
+      saveDisabled={!watching && nothingToStart}
       error={
         start.error
           ? getApiErrorMessage(start.error, 'Could not start the re-score')
-          : undefined
+          : stop.error
+            ? getApiErrorMessage(stop.error, 'Could not stop the re-score')
+            : undefined
       }
       keepMounted={false}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {scopeNote && !queued && (
+        {!watching && (
+          <RescoreScopeToggle
+            value={scope}
+            onChange={onScopeChange}
+            selectedCount={selectedCount}
+          />
+        )}
+        {scopeNote && !watching && scope !== 'everything' && (
           <Typography variant="body2" color="text.secondary">
             {scopeNote}
           </Typography>
         )}
-        {!queued && preview.isLoading && (
+        {!watching && preview.isLoading && (
           <Box
             role="status"
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
@@ -234,18 +267,26 @@ export default function RescoreTracesDrawer({
             <Typography variant="body2">Counting the traces…</Typography>
           </Box>
         )}
-        {!queued && preview.error && (
+        {!watching && preview.error && (
           <Alert severity="error">
             {getApiErrorMessage(preview.error, 'Could not count the traces')}
           </Alert>
         )}
-        {!queued && nothing && (
+        {!watching && nothing && (
           <Alert severity="info">No stored traces match.</Alert>
         )}
-        {!queued && preview.data && !nothing && (
+        {!watching && preview.data && !nothing && (
           <>
-            <Counts preview={preview.data} />
-            <MetricChoice metrics={metrics} chosen={chosen} onToggle={toggle} />
+            {scope === 'everything' ? (
+              <WholeProjectWarning preview={preview.data} />
+            ) : (
+              <Counts preview={preview.data} />
+            )}
+            <RescoreMetrics
+              metrics={metrics}
+              onAdd={metric => setChosen([...metrics, metric])}
+              onRemove={id => setChosen(metrics.filter(m => m.id !== id))}
+            />
           </>
         )}
         {queued && !queued.job_id && (
@@ -253,13 +294,35 @@ export default function RescoreTracesDrawer({
             The re-score started. Its progress shows on the Jobs page.
           </Alert>
         )}
-        {queued?.job_id && job.error && (
+        {watching && !queued && (
+          <Alert severity="info">
+            <AlertTitle>Already re-scoring</AlertTitle>
+            This project has a re-score running. It keeps going whether this
+            drawer is open or not.
+          </Alert>
+        )}
+        {jobId && job.error && (
           <Alert severity="error">
             {getApiErrorMessage(job.error, 'Could not read the re-score job')}
           </Alert>
         )}
-        {queued?.job_id && !job.error && (
-          <Progress job={job.data} queued={queued.traces} />
+        {jobId && !job.error && job.data?.is_terminal && (
+          <Finished job={job.data} />
+        )}
+        {jobId && !job.error && (
+          <RescoreProgress
+            total={job.data?.progress_total || total}
+            done={done}
+            metrics={judging}
+            counts={metricCounts(job.data)}
+            running={!finished}
+          />
+        )}
+        {jobId && !job.error && !finished && (
+          <Typography variant="body2" color="text.secondary">
+            This runs on the worker. Closing the drawer leaves it going; come
+            back here or to the Jobs page to watch it.
+          </Typography>
         )}
       </Box>
     </BaseDrawer>

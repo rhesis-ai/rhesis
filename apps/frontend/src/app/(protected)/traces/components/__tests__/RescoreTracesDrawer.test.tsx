@@ -17,11 +17,30 @@ jest.mock('@/hooks/useIsAuthenticated', () => ({
   useIsAuthenticated: () => true,
 }));
 
+const mockCancelJob = jest.fn();
+
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getTelemetryClient: () => ({ rescoreTraces: mockRescore }),
-    getJobsClient: () => ({ getJob: mockGetJob }),
+    getJobsClient: () => ({ getJob: mockGetJob, cancelJob: mockCancelJob }),
   })),
+}));
+
+// The picker is its own component with its own tests; here it only has to open.
+jest.mock('@/components/common/SelectMetricsDialog', () => ({
+  __esModule: true,
+  default: ({
+    open,
+    onSelect,
+  }: {
+    open: boolean;
+    onSelect: (m: { id: string; name: string }) => void;
+  }) =>
+    open ? (
+      <button onClick={() => onSelect({ id: 'm-3', name: 'Groundedness' })}>
+        Pick Groundedness
+      </button>
+    ) : null,
 }));
 
 const REQUEST = { project_id: 'p-1', environment: 'production' };
@@ -36,6 +55,7 @@ const COUNTS = {
   ],
   job_id: null,
   task_id: null,
+  running_job_id: null,
 };
 
 function job(overrides: Record<string, unknown>) {
@@ -53,10 +73,11 @@ function job(overrides: Record<string, unknown>) {
   };
 }
 
-function render(onFinished = jest.fn()) {
+function render(onFinished = jest.fn(), props: Record<string, unknown> = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const onScopeChange = jest.fn();
   const view = baseRender(
     <QueryClientProvider client={client}>
       <RescoreTracesDrawer
@@ -64,16 +85,21 @@ function render(onFinished = jest.fn()) {
         onClose={jest.fn()}
         request={REQUEST}
         scopeNote="Uses the project, environment and time range filters."
+        scope="filters"
+        onScopeChange={onScopeChange}
+        selectedCount={0}
         onFinished={onFinished}
+        {...props}
       />
     </QueryClientProvider>
   );
-  return { ...view, onFinished };
+  return { ...view, onFinished, onScopeChange };
 }
 
 beforeEach(() => {
   mockRescore.mockReset();
   mockGetJob.mockReset();
+  mockCancelJob.mockReset();
 });
 
 /** The dry run counts; the real request queues job-1. */
@@ -96,13 +122,11 @@ describe('RescoreTracesDrawer', () => {
 
     expect(
       await screen.findByText(
-        /40 traces \(52 turns, 6 conversations\) will be judged again with the metrics chosen below/
+        /40 traces \(52 turns, 6 conversations\) will be judged again with the metrics below/
       )
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('checkbox', { name: 'Answer Relevancy' })
-    ).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Tone' })).toBeChecked();
+    expect(screen.getByText('Answer Relevancy')).toBeInTheDocument();
+    expect(screen.getByText('Tone')).toBeInTheDocument();
     expect(mockRescore).toHaveBeenCalledTimes(1);
     expect(mockRescore).toHaveBeenCalledWith({ ...REQUEST, dry_run: true });
     expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
@@ -115,13 +139,15 @@ describe('RescoreTracesDrawer', () => {
 
     await confirm();
 
+    expect(await screen.findByText('Judged 12 of 40')).toBeInTheDocument();
     expect(
-      await screen.findByRole('progressbar', {
-        name: 'Judged 12 of 40 traces',
+      screen.getByRole('img', {
+        name: 'Answer Relevancy: 0 of 40 traces judged, 0 passed, 0 failed',
       })
     ).toBeInTheDocument();
     expect(mockRescore).toHaveBeenLastCalledWith({
       ...REQUEST,
+      metric_ids: ['m-1', 'm-2'],
       dry_run: false,
     });
     expect(mockGetJob).toHaveBeenCalledWith('job-1');
@@ -129,12 +155,12 @@ describe('RescoreTracesDrawer', () => {
     expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
   });
 
-  it('re-scores only the metrics left chosen', async () => {
+  it('re-scores only the metrics left in the list', async () => {
     queuesJob();
     mockGetJob.mockResolvedValue(job({}));
     const { container } = render();
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Tone' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Tone' }));
     expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
     await confirm();
 
@@ -147,14 +173,33 @@ describe('RescoreTracesDrawer', () => {
     );
   });
 
+  it('judges with a metric the project does not own', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(job({}));
+    render();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add metric' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Groundedness' }));
+    expect(screen.getByText('Groundedness')).toBeInTheDocument();
+    await confirm();
+
+    await waitFor(() =>
+      expect(mockRescore).toHaveBeenLastCalledWith({
+        ...REQUEST,
+        metric_ids: ['m-1', 'm-2', 'm-3'],
+        dry_run: false,
+      })
+    );
+  });
+
   it('needs at least one metric', async () => {
     mockRescore.mockResolvedValue(COUNTS);
     render();
 
     fireEvent.click(
-      await screen.findByRole('checkbox', { name: 'Answer Relevancy' })
+      await screen.findByRole('button', { name: 'Remove Answer Relevancy' })
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Tone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Tone' }));
 
     expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
   });
@@ -166,7 +211,7 @@ describe('RescoreTracesDrawer', () => {
         status: 'completed',
         is_terminal: true,
         progress_current: 40,
-        job_metadata: { rescored: 40, failed: 0 },
+        job_metadata: { rescored: 40, failed: 0, metric_counts: {} },
       })
     );
     const { onFinished } = render();
@@ -239,9 +284,7 @@ describe('RescoreTracesDrawer', () => {
 
     await confirm();
 
-    expect(
-      await screen.findByRole('progressbar', { name: 'Judged 0 of 40 traces' })
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Judged 0 of 40')).toBeInTheDocument();
   });
 
   it('shows an error reading the job', async () => {
@@ -254,7 +297,124 @@ describe('RescoreTracesDrawer', () => {
     await confirm();
 
     expect(await screen.findByText('Job lookup failed')).toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('img', { name: /traces judged/ })).toBeNull();
+  });
+
+  it('picks up a re-score already running instead of offering a second', async () => {
+    mockRescore.mockResolvedValue({ ...COUNTS, running_job_id: 'job-9' });
+    mockGetJob.mockResolvedValue(
+      job({
+        id: 'job-9',
+        progress_current: 30,
+        // Queued with a metric the project no longer lists.
+        job_metadata: { metrics: ['Groundedness'] },
+      })
+    );
+    const { container } = render();
+
+    expect(await screen.findByText('Already re-scoring')).toBeInTheDocument();
+    expect(await screen.findByText('Judged 30 of 40')).toBeInTheDocument();
+    expect(mockGetJob).toHaveBeenCalledWith('job-9');
+    // The strips follow the running job, not what the dry run would offer now.
+    expect(
+      screen.getByRole('img', { name: /^Groundedness: / })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /^Tone: / })).toBeNull();
+    // No second re-score on offer, and nothing to start.
+    expect(screen.queryByRole('button', { name: 'Re-score' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add metric' })).toBeNull();
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+  });
+
+  it('stops a running re-score', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(job({}));
+    mockCancelJob.mockResolvedValue(job({ status: 'cancelling' }));
+    render();
+
+    await confirm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => expect(mockCancelJob).toHaveBeenCalledWith('job-1'));
+  });
+
+  it('offers no Stop once the job is done', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({
+        status: 'completed',
+        is_terminal: true,
+        progress_current: 40,
+        job_metadata: { rescored: 40, failed: 0, metric_counts: {} },
+      })
+    );
+    render();
+
+    await confirm();
+
+    expect(await screen.findByText('Re-scored 40 traces.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('gives each metric its own verdicts', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({
+        progress_current: 20,
+        job_metadata: {
+          rescored: 20,
+          failed: 0,
+          metric_counts: {
+            Tone: { passed: 14, failed: 6 },
+            'Answer Relevancy': { passed: 20, failed: 0 },
+          },
+        },
+      })
+    );
+    render();
+
+    await confirm();
+
+    expect(
+      await screen.findByRole('img', {
+        name: 'Tone: 20 of 40 traces judged, 14 passed, 6 failed',
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: 'Answer Relevancy: 20 of 40 traces judged, 20 passed, 0 failed',
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('warns before judging the whole project, and says so on the button', async () => {
+    mockRescore.mockResolvedValue({ ...COUNTS, traces: 500, matched: 12480 });
+    const { container } = render(jest.fn(), { scope: 'everything' });
+
+    expect(
+      await screen.findByText('This covers the whole project')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/12480 traces match, and the newest 500 of them/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Re-score anyway' })
+    ).toBeEnabled();
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+  });
+
+  it('switches scope, and offers the selection only when there is one', async () => {
+    mockRescore.mockResolvedValue(COUNTS);
+    const { onScopeChange } = render(jest.fn(), { selectedCount: 0 });
+
+    await screen.findByText(/will be judged again/);
+    expect(
+      screen.getByRole('button', { name: /Selected \(0\)/ })
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Everything' }));
+
+    expect(onScopeChange).toHaveBeenCalledWith('everything');
   });
 
   it('says where to follow a job it has no id for', async () => {
