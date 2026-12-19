@@ -1,5 +1,6 @@
 """The production re-score job: per-trace order, progress, and how it stops."""
 
+import threading
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -24,6 +25,11 @@ ARGS = ("project-1", "org-1", ["m1"])
 MODULE = "rhesis.backend.jobs.telemetry.rescore"
 
 
+def _judged(outcomes):
+    """Each call returns the next outcome, with no verdicts unless one is given."""
+    return [o if isinstance(o, tuple) else (o, {}) for o in outcomes]
+
+
 def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False):
     progress = MagicMock()
     deadline = MagicMock()
@@ -33,11 +39,11 @@ def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False):
         patch.object(rescore_traces, "set_progress", progress),
         patch.object(rescore_traces, "merge_job_metadata", progress.metadata),
         patch(
-            f"{MODULE}._still_assigned",
+            f"{MODULE}._still_there",
             side_effect=lambda p, o, ids: [i for i in ids if i in assigned],
         ),
         patch(f"{MODULE}.Deadline", deadline),
-        patch(f"{MODULE}.rescore_trace", side_effect=outcomes) as judged,
+        patch(f"{MODULE}.rescore_trace", side_effect=_judged(outcomes)) as judged,
     ):
         return rescore_traces.run(trace_ids, ["m1", "m2"]), progress, judged
 
@@ -63,11 +69,25 @@ class TestTheJob:
         }
         assert progress.call_args_list == [call(0, 3), call(1, 3), call(2, 3), call(3, 3)]
         # Re-scored and failed traces are counted apart for the dialog.
-        progress.metadata.assert_called_with({"rescored": 2, "failed": 1})
-        # Only the metrics still assigned to the project are judged.
+        progress.metadata.assert_called_with({"rescored": 2, "failed": 1, "metric_counts": {}})
+        # Only the metrics that still exist are judged.
         assert judged.call_args.args[-1] == ["m1"]
 
-    def test_no_metric_still_assigned_stops_before_any_trace(self):
+    def test_each_metric_keeps_its_own_passed_and_failed_count(self):
+        outcomes = [
+            (TraceOutcome.RESCORED, {"Tone": True, "Grounded": False}),
+            (TraceOutcome.RESCORED, {"Tone": False}),
+        ]
+
+        _, progress, _ = _run_job(["a", "b"], outcomes)
+
+        counts = progress.metadata.call_args.args[0]["metric_counts"]
+        assert counts == {
+            "Tone": {"passed": 1, "failed": 1},
+            "Grounded": {"passed": 0, "failed": 1},
+        }
+
+    def test_a_metric_deleted_meanwhile_stops_the_job(self):
         with pytest.raises(RescoreStopped, match="None of the chosen metrics"):
             _run_job(["a"], [], assigned=())
 
@@ -76,27 +96,66 @@ class TestTheJob:
             _run_job(["a", "b"], [TraceOutcome.FAILED, TraceOutcome.FAILED])
 
     def test_the_token_limit_stops_the_job_and_says_so(self):
+        # Traces land as they finish, so which one hits the limit first is not fixed.
         outcomes = [TraceOutcome.RESCORED, TraceOutcome.QUOTA_EXCEEDED]
 
-        with pytest.raises(RescoreStopped, match="after 1 of 2 traces.*token limit"):
+        with pytest.raises(RescoreStopped, match="of 2 traces.*token limit"):
             _run_job(["a", "b"], outcomes)
 
-    def test_batches_after_the_limit_never_start(self):
-        traces = [f"t{i}" for i in range(rescore.RESCORE_BATCH_SIZE + 5)]
-        outcomes = [TraceOutcome.QUOTA_EXCEEDED] * rescore.RESCORE_BATCH_SIZE
-        judged = MagicMock(side_effect=outcomes)
+    def test_the_rest_never_start_once_the_limit_is_reached(self):
+        """Only what was already in flight can run after the limit, not the whole list."""
+        traces = [f"t{i}" for i in range(rescore.RESCORE_IN_FLIGHT * 5)]
+        judged = MagicMock(return_value=(TraceOutcome.QUOTA_EXCEEDED, {}))
 
         with (
             patch.object(rescore_traces, "get_tenant_context", return_value=("o", "u", "p")),
             patch.object(rescore_traces, "set_progress"),
             patch.object(rescore_traces, "merge_job_metadata"),
-            patch(f"{MODULE}._still_assigned", return_value=["m1"]),
+            patch(f"{MODULE}._still_there", return_value=["m1"]),
             patch(f"{MODULE}.rescore_trace", judged),
             pytest.raises(RescoreStopped),
         ):
             rescore_traces.run(traces, ["m1"])
 
-        assert judged.call_count == rescore.RESCORE_BATCH_SIZE
+        assert judged.call_count <= rescore.RESCORE_IN_FLIGHT
+        assert judged.call_count < len(traces)
+
+    def test_a_slow_trace_doesnt_hold_back_the_ones_behind_it(self):
+        """Progress follows what has landed, not the order the traces were submitted.
+
+        The slow trace is submitted first and only finishes once two later traces have
+        been counted. Reading the futures in submission order would never reach that
+        count, so the slow one would wait out its timeout instead.
+        """
+        started, release = threading.Event(), threading.Event()
+        events = []
+
+        def judge(trace_id, *_a):
+            if trace_id == "slow":
+                started.set()
+                if not release.wait(timeout=5):
+                    events.append("waited in vain")
+                events.append("slow done")
+            else:
+                started.wait(timeout=5)
+            return TraceOutcome.RESCORED, {}
+
+        def moved(current, _total):
+            if current == 2:
+                events.append("two counted")
+                release.set()
+
+        with (
+            patch.object(rescore_traces, "get_tenant_context", return_value=("o", "u", "p")),
+            patch.object(rescore_traces, "set_progress", MagicMock(side_effect=moved)),
+            patch.object(rescore_traces, "merge_job_metadata"),
+            patch(f"{MODULE}._still_there", return_value=["m1"]),
+            patch(f"{MODULE}.rescore_trace", side_effect=judge),
+        ):
+            result = rescore_traces.run(["slow", "a", "b"], ["m1"])
+
+        assert result["rescored"] == 3
+        assert events == ["two counted", "slow done"]
 
     def test_no_trace_starts_past_the_time_limit(self):
         with pytest.raises(JobTimeLimitExceeded, match="after 0 of 2 traces.*time limit"):
@@ -133,7 +192,13 @@ def _phases(roots, turn=None, conversation=None, quota=True, stale=None):
 
 def _rescore(patches):
     with patches[0], patches[1], patches[2] as turn, patches[3], patches[4]:
-        return rescore_trace("trace-1", *ARGS), turn
+        outcome, _verdicts = rescore_trace("trace-1", *ARGS)
+        return outcome, turn
+
+
+def _verdicts_of(patches):
+    with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        return rescore_trace("trace-1", *ARGS)[1]
 
 
 TURN, CONVERSATION = TraceMetricsSection.TURN, TraceMetricsSection.CONVERSATION

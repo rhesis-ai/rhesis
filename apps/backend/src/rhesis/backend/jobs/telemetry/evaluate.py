@@ -17,7 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TraceMetricsSection
+from rhesis.backend.app.constants import MetricEntryKey, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
@@ -131,6 +131,19 @@ def _turn_trace_loader(
         return keep_root(trace, span_id)
 
     return load
+
+
+def _verdicts(judged: Dict[str, Any]) -> Dict[str, bool]:
+    """Each metric's pass or fail in one phase, for the counts a re-score reports. A metric
+    that did not apply to this unit is left out rather than counted as a failure."""
+    out: Dict[str, bool] = {}
+    for name, entry in (judged.get("metrics") or {}).items():
+        if not isinstance(entry, dict) or entry.get(MetricEntryKey.NOT_APPLICABLE.value):
+            continue
+        verdict = entry.get(MetricEntryKey.IS_SUCCESSFUL.value)
+        if verdict is not None:
+            out[str(name)] = bool(verdict)
+    return out
 
 
 def _judge(
@@ -269,6 +282,7 @@ def evaluate_turn_trace_metrics(
             "trace_id": trace_id,
             "span_id": root_span.span_id,
             "metrics_count": len(turn_metrics.get("metrics", {})),
+            "verdicts": _verdicts(turn_metrics),
         }
 
     except (IOError, ConnectionError, SoftTimeLimitExceeded, OSError) as e:
@@ -371,6 +385,7 @@ def evaluate_conversation_trace_metrics(
             "trace_id": trace_id,
             "span_id": root_spans[0].span_id,
             "metrics_count": len(conversation_metrics.get("metrics", {})),
+            "verdicts": _verdicts(conversation_metrics),
         }
 
     except (IOError, ConnectionError, SoftTimeLimitExceeded, OSError) as e:
