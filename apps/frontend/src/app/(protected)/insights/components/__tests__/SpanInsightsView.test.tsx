@@ -9,6 +9,11 @@ import { SPAN_GROUP, type SpanGroup } from '../../utils/span-insights';
 import type { InsightsQueryRequest } from '@/utils/api-client/interfaces/insights';
 
 const mockGetInsightsQuery = jest.fn();
+const mockPush = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
 
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
@@ -106,11 +111,30 @@ describe('SpanInsightsView', () => {
     });
   });
 
-  it('explains an empty scope', async () => {
+  it('explains an empty scope, with a way out and no dead metric picker', async () => {
     mockGetInsightsQuery.mockResolvedValue({ metrics: { rows: [] } });
-    renderView();
+    const { container } = renderView();
+
     expect(
       await screen.findByText(/No metric judged single spans or turns/)
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Metric')).not.toBeInTheDocument();
+    // The source switch stays: production results are only reachable through it.
+    expect(
+      screen.getByRole('group', { name: 'Results from' })
+    ).toBeInTheDocument();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Go to Metrics' }));
+    expect(mockPush).toHaveBeenCalledWith('/metrics');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('tells a search that matched nothing apart from an empty scope', async () => {
+    renderView({ searchQuery: 'nothing-like-this' });
+    expect(
+      await screen.findByText('Nothing matches your search')
     ).toBeInTheDocument();
   });
 

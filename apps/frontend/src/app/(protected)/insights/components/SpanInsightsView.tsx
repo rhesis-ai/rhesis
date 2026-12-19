@@ -15,7 +15,10 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import SectionEmptyState from '@/components/common/SectionEmptyState';
+import { AccountTreeIcon } from '@/components/icons';
 import { insightsSpanKeys } from '@/constants/query-keys';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import BandChip from '@/app/(protected)/test-runs/[identifier]/components/summary/BandChip';
@@ -99,6 +102,7 @@ export default function SpanInsightsView({
   groupBy,
   searchQuery = '',
 }: SpanInsightsViewProps) {
+  const router = useRouter();
   const metricLabelId = useId();
   const [source, setSource] = useState<SpanSource>(SPAN_SOURCE.TESTS);
   const [chosenMetric, setChosenMetric] = useState<string | null>(null);
@@ -183,22 +187,26 @@ export default function SpanInsightsView({
       <Box
         sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}
       >
-        <FormControl size="small" sx={{ minWidth: theme => theme.spacing(30) }}>
-          <InputLabel id={metricLabelId}>Metric</InputLabel>
-          <Select
-            labelId={metricLabelId}
-            label="Metric"
-            value={metric ?? ''}
-            onChange={e => setChosenMetric(e.target.value || null)}
-            disabled={metrics.length === 0}
+        {metrics.length > 0 && (
+          <FormControl
+            size="small"
+            sx={{ minWidth: theme => theme.spacing(30) }}
           >
-            {metrics.map(name => (
-              <MenuItem key={name} value={name}>
-                {name}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+            <InputLabel id={metricLabelId}>Metric</InputLabel>
+            <Select
+              labelId={metricLabelId}
+              label="Metric"
+              value={metric ?? ''}
+              onChange={e => setChosenMetric(e.target.value || null)}
+            >
+              {metrics.map(name => (
+                <MenuItem key={name} value={name}>
+                  {name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
         <ToggleButtonGroup
           size="small"
           exclusive
@@ -228,14 +236,29 @@ export default function SpanInsightsView({
           <CircularProgress size={24} aria-label="Loading results by span" />
         </Box>
       ) : metrics.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          No metric judged single spans or turns in this scope. Set a metric to
-          run on each tool call, retrieval or turn to see where it fails.
-        </Typography>
+        <SectionEmptyState
+          inset={false}
+          icon={AccountTreeIcon}
+          title="No metric judged single spans or turns"
+          description="A metric judges a trace as a whole until its target says otherwise. Point one at each tool call, retrieval or turn, and its verdicts appear here once it has run."
+          actionLabel="Go to Metrics"
+          onAction={() => router.push('/metrics')}
+        />
       ) : items.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          No results for this metric in this scope.
-        </Typography>
+        <SectionEmptyState
+          inset={false}
+          icon={AccountTreeIcon}
+          title={
+            allItems.length > 0
+              ? 'Nothing matches your search'
+              : 'No results for this metric in this scope'
+          }
+          description={
+            allItems.length > 0
+              ? undefined
+              : 'Try another metric, another source, or a wider time range.'
+          }
+        />
       ) : (
         <Box
           component="ul"
