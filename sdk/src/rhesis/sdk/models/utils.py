@@ -74,24 +74,32 @@ def _wait(retry_state) -> float:
 
 
 def _stop_retry(retry_state) -> bool:
+    """Stop when the attempt limit or evaluation budget is exhausted."""
     if retry_state.attempt_number >= 4:
         return True
 
     remaining = resolve_remaining_budget()
 
-    if remaining is None:
-        return False
+    return remaining is not None and remaining <= 0
 
-    if remaining <= 0:
-        return True
 
-    return retry_state.upcoming_sleep >= remaining
+_log_before_sleep = before_sleep_log(logger, logging.WARNING)
+
+
+def _before_sleep(retry_state) -> None:
+    """Prevent retries whose calculated delay would exhaust the evaluation budget."""
+    remaining = resolve_remaining_budget()
+
+    if remaining is not None and retry_state.next_action.sleep >= remaining:
+        retry_state.outcome.result()
+
+    _log_before_sleep(retry_state)
 
 
 llm_retry = retry(
     retry=retry_if_exception(_is_retryable_exception),
     stop=_stop_retry,  # 1 initial + 3 retries
     wait=_wait,
-    before_sleep=before_sleep_log(logger, logging.WARNING),
+    before_sleep=_before_sleep,
     reraise=True,
 )
