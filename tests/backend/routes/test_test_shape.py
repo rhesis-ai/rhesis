@@ -113,7 +113,11 @@ class TestOldFieldsAreRefused:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         assert "prompt was replaced by turns" in response.text
 
-    @pytest.mark.parametrize("field, value", [("priority", 1), ("status_id", str(uuid.uuid4()))])
+    @pytest.mark.parametrize(
+        "field, value",
+        [("priority", 1), ("status_id", str(uuid.uuid4()))],
+        ids=["priority", "status"],
+    )
     def test_priority_and_status_point_at_tags(
         self, authenticated_client: TestClient, field, value
     ):
