@@ -1161,16 +1161,17 @@ class Traces(BaseCollection):
         limit: int = MAX_RESCORE_TRACES,
         dry_run: bool = False,
     ) -> TraceRescore:
-        """Judge stored traces again with the project's trace metrics, overwriting their
-        stored results.
+        """Judge stored traces again with the chosen metrics, overwriting their stored
+        results.
 
         Each metric is judged on its saved target: to re-score with a new target, change
         the metric's target first. A re-scored metric's old results are removed from every
         turn and the conversation, and a reviewer's verdict stays. Pick traces with
         ``trace_ids`` or the filters (newest first); at most 500, and ``matched`` says how
-        many matched. ``metrics`` takes a list of names or ids of the project's trace
-        metrics, every one when left out. ``dry_run`` only counts. A project runs one
-        re-score at a time.
+        many matched. ``metrics`` takes a list of names or ids of any of the
+        organization's metrics, and judging one here does not add it to the project; the
+        project's own trace metrics are used when it is left out. ``dry_run`` only counts.
+        A project runs one re-score at a time.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])

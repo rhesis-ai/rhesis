@@ -9,13 +9,17 @@ when it is asked for, and a project runs one at a time. The work is the
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import JobType
-from rhesis.backend.app.crud.job import count_active_jobs, get_job_by_celery_task_id
+from rhesis.backend.app.crud.job import (
+    count_active_jobs,
+    get_job_by_celery_task_id,
+    newest_active_job,
+)
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import newest_trace_ids, root_span_counts
@@ -29,10 +33,12 @@ from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 
-#: Traces judged together; the job checks its time limit between batches.
-RESCORE_BATCH_SIZE = 50
-#: Traces judged at once within a batch.
+#: Traces judged at once.
 RESCORE_CONCURRENCY = 5
+#: Traces submitted at a time, enough over the workers to keep them fed as results land.
+RESCORE_IN_FLIGHT = RESCORE_CONCURRENCY * 2
+#: Traces between writes of the job's per-metric counts, which the drawer polls.
+RESCORE_REPORT_EVERY = 10
 
 
 class InvalidRescore(ValueError):
@@ -54,7 +60,12 @@ class RescorePlan:
     conversations: int
     metrics: List[RescoredMetric]
 
-    def response(self, job_id: Any = None, task_id: Optional[str] = None) -> TraceRescoreResponse:
+    def response(
+        self,
+        job_id: Any = None,
+        task_id: Optional[str] = None,
+        running_job_id: Any = None,
+    ) -> TraceRescoreResponse:
         return TraceRescoreResponse(
             traces=len(self.trace_ids),
             matched=self.matched,
@@ -63,22 +74,24 @@ class RescorePlan:
             metrics=self.metrics,
             job_id=job_id,
             task_id=task_id,
+            running_job_id=running_job_id,
         )
 
 
 def _rescored_metrics(
     db: Session, organization_id: str, project: models.Project, request: TraceRescoreRequest
 ) -> List[RescoredMetric]:
-    """The project's trace metrics the re-score judges: those asked for, else every one."""
+    """The metrics the re-score judges: those asked for, else the project's own trace metrics.
+
+    Any of the organization's metrics may be asked for. Judging one here does not add it to
+    the project, so the traces it stores results on keep being judged by the project's own
+    metrics afterwards.
+    """
     assigned = [str(i) for i in trace_metrics_config(project).get("metric_ids") or []]
     wanted = [str(i) for i in request.metric_ids] if request.metric_ids else assigned
     if not wanted:
-        raise InvalidRescore("This project has no trace metrics to re-score.")
-    outside = [i for i in wanted if i not in assigned]
-    if outside:
         raise InvalidRescore(
-            f"Not trace metrics of this project: {', '.join(outside)}. Add them to the "
-            "project's trace metrics first."
+            "Choose the metrics to re-score with: this project has no trace metrics of its own."
         )
     found = {str(m.id): m for m in get_metrics_by_ids(db, organization_id, wanted)}
     missing = [i for i in wanted if i not in found]
@@ -114,18 +127,28 @@ def plan_rescore(db: Session, organization_id: str, request: TraceRescoreRequest
     return RescorePlan(project_id, trace_ids, matched, turns, conversations, metrics)
 
 
-def _running(db: Session, organization_id: str, project_id: str) -> bool:
-    now = datetime.now(timezone.utc)
+def _windows(now: datetime) -> Tuple[datetime, Dict[str, datetime]]:
     job_type = JobType.TRACE_RESCORE.value
+    return now - QUEUED_JOB_WINDOW, {job_type: now - running_job_window(job_type)}
+
+
+def _running(db: Session, organization_id: str, project_id: str) -> bool:
+    queued_since, started_since = _windows(datetime.now(timezone.utc))
     return (
-        count_active_jobs(
-            db,
-            organization_id,
-            uuid.UUID(project_id),
-            now - QUEUED_JOB_WINDOW,
-            {job_type: now - running_job_window(job_type)},
-        )
+        count_active_jobs(db, organization_id, uuid.UUID(project_id), queued_since, started_since)
         > 0
+    )
+
+
+def running_rescore(db: Session, organization_id: str, project_id: str) -> Optional[Any]:
+    """The project's re-score that is still queued or running, if it has one.
+
+    A job outlives the drawer that started it, so reopening the drawer finds it here
+    instead of offering a second one the start would refuse.
+    """
+    queued_since, started_since = _windows(datetime.now(timezone.utc))
+    return newest_active_job(
+        db, organization_id, uuid.UUID(project_id), queued_since, started_since
     )
 
 

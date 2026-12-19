@@ -75,9 +75,9 @@ class TestRescoreAuthorizesTheBodyProject:
     def test_allowed_in_the_body_project_with_another_active(self):
         response = self._rescore(self.member_of, active=self.viewer_of)
 
-        # Past authorization: the project has no trace metrics to re-score.
+        # Past authorization: no metrics were asked for and the project has none of its own.
         assert response.status_code == 422, response.text
-        assert "no trace metrics" in response.json()["detail"]
+        assert "no trace metrics of its own" in response.json()["detail"]
 
     def test_refused_in_the_body_project_with_an_allowing_one_active(self):
         response = self._rescore(self.viewer_of, active=self.member_of)

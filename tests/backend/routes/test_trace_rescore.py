@@ -258,6 +258,39 @@ class TestStart:
         assert response.status_code == status.HTTP_409_CONFLICT
         launch.assert_not_called()
 
+    def test_a_dry_run_names_the_rescore_already_running(
+        self,
+        authenticated_client,
+        test_db,
+        test_org_id,
+        authenticated_user_id,
+        db_project,
+        project_metrics,
+    ):
+        """So a drawer reopened mid-job can show that job instead of offering a second."""
+        job = models.Job(
+            job_type=JobType.TRACE_RESCORE.value,
+            status=JobStatus.RUNNING.value,
+            started_at=datetime.now(timezone.utc),
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            project_id=db_project.id,
+        )
+        test_db.add(job)
+        test_db.commit()
+
+        response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["running_job_id"] == str(job.id)
+
+    def test_a_dry_run_with_nothing_running_names_no_job(
+        self, authenticated_client, db_project, project_metrics
+    ):
+        response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.json()["running_job_id"] is None
+
     def test_no_matching_trace_is_refused(self, authenticated_client, db_project, project_metrics):
         with patch(LAUNCH) as launch:
             response = _post(authenticated_client, db_project, trace_ids=[uuid.uuid4().hex])
@@ -267,8 +300,8 @@ class TestStart:
 
 
 @pytest.mark.integration
-class TestRefused:
-    def test_a_metric_the_project_doesnt_judge_traces_with(
+class TestAnyMetric:
+    def test_a_metric_the_project_doesnt_judge_traces_with_is_allowed(
         self,
         authenticated_client,
         test_db,
@@ -277,15 +310,34 @@ class TestRefused:
         db_project,
         project_metrics,
     ):
+        """Any of the organization's metrics may be asked for, assigned or not."""
         stray = _metric(test_db, test_org_id, authenticated_user_id, "Stray")
         test_db.commit()
 
         response = _post(authenticated_client, db_project, metric_ids=[str(stray.id)], dry_run=True)
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert "Not trace metrics of this project" in response.json()["detail"]
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [m["name"] for m in response.json()["metrics"]] == ["Stray"]
 
-    def test_a_project_without_trace_metrics(self, authenticated_client, db_project):
+    def test_a_metric_of_another_organization_is_not_found(
+        self, authenticated_client, db_project, project_metrics
+    ):
+        response = _post(
+            authenticated_client,
+            db_project,
+            metric_ids=[str(uuid.uuid4())],
+            dry_run=True,
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "Metrics not found" in response.json()["detail"]
+
+
+@pytest.mark.integration
+class TestRefused:
+    def test_a_project_without_trace_metrics_and_no_metrics_asked_for(
+        self, authenticated_client, db_project
+    ):
         response = _post(authenticated_client, db_project, dry_run=True)
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
