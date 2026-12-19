@@ -258,6 +258,8 @@ export const metricTargetKeys = {
   /** Which of a project's endpoints give a draft target spans. */
   availability: (projectId: string, target: string) =>
     ['metric-targets', 'availability', projectId, target] as const,
+  /** One target in words. No project: the words come from the target alone. */
+  words: (target: string) => ['metric-targets', 'words', target] as const,
 };
 
 // Per project: the saved targets metrics can follow, and what each is used by.

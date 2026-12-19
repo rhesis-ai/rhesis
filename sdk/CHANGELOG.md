@@ -28,15 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
 - **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
 
-### Deprecated
-
-- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
-
-### Removed
-
-- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
-- `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
-
 ### Added
 
 - The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
@@ -64,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TestSet.test_tags()` gives the tags on a set's tests, each with how many tests carry it, which is where the names for `tests_tagged` come from.
 - `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_batch()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
 
+## [0.24.0] - 2026-12-18
+
 ### Added
 
 - Span targets. `{"on": "span", "where": [...]}` judges each span that meets its conditions, built in Python with `Target.spans(kind=, name=, where=, within=, read=)`. A `Condition(field, op, value)` reads `kind`, `name`, `span_name`, `duration_ms`, `status` or any span attribute, with the rule operators plus `not_exists`. A span without the field passes only `!=`, `not_in` and `not_exists`.
@@ -85,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BaseMetric.MODEL_CALLS_PER_UNIT` gives the model calls one judged unit costs. Native judges declare 1 and rules 0. Other metrics leave it `None`.
 - `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
 - `evaluate_unit(metric, target, unit)` in `rhesis.sdk.metrics.targets` evaluates a metric on one unit a target picked, as `evaluate_target` evaluates each unit, and refuses a target the metric can't take. `Target.hint` says how an endpoint that reports none of a target's spans can report them, for presets and span targets alike.
+- Architect tool executions now emit structured `ToolOutcome` logs that categorize call results (such as server refusals, tool errors, unknown tools, parameter loads, or held-back execution) and attach outcome details directly to `ToolResult`.
 
 ### Changed
 
@@ -124,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `metric.evaluate()` without `target=` uses the metric's own target, so a pulled metric judges a trace locally the way the platform does.
 - `UnsupportedTarget`: a target this SDK can't read, such as one a newer Rhesis version wrote, raises it with the valid targets and a note to upgrade `rhesis-sdk`, instead of a validation error.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
+- Read-only Architect tool calls with unloaded parameters are now checked against known schemas to execute immediately if valid, avoiding extra round-trip parameter loading requests.
 
 ### Fixed
 
@@ -136,6 +131,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@observe.retrieval` records the query (an `ai.retrieval.query` event), so a retrieval span has an input and metrics on each retrieval can judge it.
 - Citations of a reported span (a tool call from the response mapping, stored with the trace) keep its span id, so the trace view marks the span as cited and the drawer links to it. Only spans added in memory, whose ids name nothing stored, drop it.
 - Rule reasons print large values as whole numbers with separators (`25,401`), not in exponent form (`2.54e+04`).
+- Architect tool calls held back by the agent are marked as deferred on `ToolResult` instead of being reported downstream as execution failures.
+- Unanswered calls and unrecognized tool names in the Architect are now accurately categorized as `tool_error` and `unknown_tool` rather than false server refusals.
+- Tool arguments JSON-encoded as strings by LLMs are now automatically decoded before schema validation and Architect execution, preventing 422 errors and redundant model retries.
+- The `@observe` and `@endpoint` decorators now respect `RHESIS_DISABLE_CONTENT_CAPTURE` to skip payload capture when configured.
+- Registered `base.TriggerListDetector` so probe trigger events are correctly dispatched and received.
+
+### Deprecated
+
+- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
+
+### Removed
+
+- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
+- `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
+
 
 ## [0.23.1] - 2026-11-28
 

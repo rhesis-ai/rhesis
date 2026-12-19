@@ -13,6 +13,15 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
+### Platform Release
+
+This release includes the following component versions:
+- **Backend 0.24.0**
+- **Frontend 0.24.0**
+- **SDK 0.24.0**
+
 ### Upgrading a self-hosted deployment
 
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
@@ -100,6 +109,33 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
 - The run drawer now opens with the test set already named. It showed "Loading..." first, even when the page that opened it already knew the name.
+
+### Summary of Changes
+
+**Backend v0.24.0:**
+- Introduced agent development cycle features including OAuth 2.1 authentication, MCP tools, checkout environment routing, and CLI integration for local agent testing and execution.
+- Overhauled metric targets and evaluation with support for span-level and saved targets, condition rules, trace-reading trajectory judges, and detailed per-span result reporting.
+- Added test run batch management and tag-based scheduling, allowing multi-set batch runs, consolidated reporting, and batch-level sorting and filtering.
+- Upgraded telemetry and platform administration with a dedicated trace ingest worker process, per-trace usage indexing, and configurable retention and sampling controls for traces and audit logs.
+
+**Frontend v0.24.0:**
+- Redesigned metric target authoring with natural language generation ("Describe what to judge"), condition rules, cost estimations, and span citation views.
+- Improved test run workflow with multi-set batch setup, inline preflight checks, resizable drawers, and neutral status indicators for held-back architect tool calls.
+- Enhanced trace and test run views with batched list rows, per-turn timelines, unified pass-rate calculations, and customizable trace retention settings.
+- Added OAuth authorization and consent flows along with token and application management screens for coding agent integrations.
+
+**SDK v0.24.0:**
+- Added the `rhesis` CLI toolset (`login`, `mcp`, `connect`, `serve`, `run`) to streamline local coding agent workflows, environment detection, and background process supervision.
+- Overhauled metrics and evaluation with customizable span targets, natural language target generation (`describe_target`), unit-level results by span, and new non-model rules (`FieldRule`, `ResponseRule`, `TrajectoryJudge`).
+- Improved Architect tool call handling by recording structured execution outcomes (`ToolOutcome`), distinguishing deferred tool calls from errors, and automatically parsing JSON-encoded arguments.
+- Fixed sync/async generator span lifecycles, added support for `RHESIS_DISABLE_CONTENT_CAPTURE`, and updated the default Gemini provider to `gemini-3.1-flash-lite`.
+
+See individual component changelogs for detailed changes:
+- [Backend Changelog](apps/backend/CHANGELOG.md)
+- [Frontend Changelog](apps/frontend/CHANGELOG.md)
+- [SDK Changelog](sdk/CHANGELOG.md)
+
+
 
 ## [0.23.1] - 2026-11-28
 

@@ -8,6 +8,87 @@ This is the aggregated changelog for the entire Rhesis repository. For detailed 
 - [Frontend Changelog](https://github.com/rhesis-ai/rhesis/blob/main/apps/frontend/CHANGELOG.md)
 - [Polyphemus Changelog](https://github.com/rhesis-ai/rhesis/blob/main/apps/polyphemus/CHANGELOG.md)
 
+## [0.24.0] - 2026-12-18
+
+### Platform Release
+
+This release includes the following component versions:
+- **Backend 0.24.0**
+- **Frontend 0.24.0**
+- **SDK 0.24.0**
+
+### Summary
+
+Metric targets replace metric scopes, allowing metrics and rules to evaluate specific spans, turns, conversations, or custom conditions across traces. Evaluators can define model-free field and response rules, preview target costs and matches, track metric insights by span, and re-score production traces. Coding agents and CLI tools gain browser-based OAuth 2.1 sign-in with local agent scoping, while SDK connectors now register strictly within their API key's project.
+
+### Breaking Changes
+
+- **Metric scope replaced by targets**: `metric_scope` has been removed from backend APIs, stored data, MCP tools, and the SDK, replaced by `config.target`. Metrics now define their target scope (such as turn, conversation, or custom span conditions), and single-turn/multi-turn filtering is derived automatically.
+- **Connector project key requirement**: SDK connectors and `@endpoint`/`@metric` functions must connect using an API key assigned to a specific project. Organization-level API keys without a project can no longer register connectors and will be disconnected.
+- **Target conditions structure**: Target `where` conditions must be formatted as a list of condition objects. Direct key-value attribute maps are refused.
+- **Portable regular expressions**: The `matches` operator in rule settings and target conditions only accepts regular expressions compatible with both Python and Postgres. Patterns with non-portable constructs (such as `\d`, `\w`, lookbehinds, or possessive quantifiers) are rejected on save.
+- **Target choices and connector status API formats**: `GET /metrics/targets` now returns an object containing targets, operators, special fields, readers, and event prefixes instead of a list. `GET /connector/status/{project_id}` updated its response structure to report connected functions per environment across backend replicas.
+
+### Featured Capabilities
+
+**Span targets and metric target builder**
+- **Span targets**: Define metric targets that select specific spans by kind, name, duration, status, or attributes using `on: span` and `where` conditions.
+- **Saved targets**: Save target definitions at the project level so multiple metrics can share a single target condition while maintaining their own pass rules.
+- **Target preview and cost estimation**: Preview matching spans, inspect sample outputs, check target availability across project endpoints, and view estimated evaluation costs before saving.
+
+**Model-free rules**
+- **Field and response rules**: Evaluate unit field values (such as duration, status, token budget, or attributes) and output response matching (exact, regex, contains, or similarity) without invoking LLM judges.
+- **Default rules**: Standard rules for Response Time, No Failed Tool Calls, Token Budget, and Exact Match are seeded automatically.
+
+**Insights and evaluation by span**
+- **Span-level results**: Trace views display verdict badges on individual spans and turns, while test result drawers break down evaluations per unit span.
+- **Insights by span**: Metric unit insights allow filtering and breakdown of pass rates, unit counts, and failure reasons by span name, agent, span kind, or target.
+
+**Production trace re-scoring and execution tools**
+- **Trace re-scoring**: Re-evaluate stored production traces against project trace metrics using saved targets or custom metric target overrides.
+- **Expected tool call extraction**: Inspect and copy actual trace tool calls into test configuration expectations for single-turn and multi-turn tests.
+
+**Developer work context and OAuth sign-in**
+- **Browser sign-in**: OAuth 2.1 with PKCE authentication flow supports CLI tool and coding agent sign-in via browser authorization.
+- **Dev work tracking**: Group local test runs, code versions, agent surfaces, and checkouts by branch and repository.
+
+### Backend Highlights
+
+- Trace telemetry queries use new expression indexes (`ix_trace_endpoint_id`, `ix_trace_agent_name`, `ix_trace_project_root_time`) and sample span catalogs to improve search performance.
+- Evaluation metrics write span- and turn-level results to a dedicated `metric_result` table with row-level security and background task reconciliation.
+- Trace ingest in standard deployment layouts runs on a dedicated Celery process with higher prefetch concurrency.
+- Prompt-cached tokens count at 10% toward model token usage quotas when quotas are enabled.
+- Added endpoint capability reporting (`GET /endpoints/{id}/report`), target availability lookup, and span target proposals (`GET /telemetry/spans/{id}/target_proposal`).
+
+### Frontend Highlights
+
+- Visual target builder on metric pages with condition configuration, live trace match previews, cost estimates, and endpoint availability hints.
+- Saved Targets section and page for managing project-wide target definitions and linked metrics.
+- Trace view includes span-level verdict badges, an "Evaluate Spans Like This" target generator, and an Expected Tool Calls editor.
+- Insights dashboard adds a "By span" breakdown tab and a Run Tag filter.
+- Run drawer supports multi-set selection, per-metric target overrides for re-scores, and tag-based test run scheduling.
+- Tokens page lists actively signed-in applications with single-click revocation.
+
+### SDK Highlights
+
+- `Target.spans()`, `Target.expand()`, `Target.describe()`, and `Target.select()` provide programmatic span target creation, validation, and matching.
+- `NumericJudge` and `CategoricalJudge` accept `JudgeInput.TRACE` to evaluate formatted trace text and cite specific spans in results.
+- `FieldRule`, `ResponseRule`, and `TrajectoryJudge` added as built-in metric types.
+- `TestSet.rescore()`, `execute()`, and `preflight()` accept per-metric target overrides; `Traces.rescore()` triggers background trace re-scoring.
+- `Test.expect_tool_calls()` sets test tool call expectations directly from recorded trace tool calls.
+- `Span.metric_results`, `Trace.trace_results`, and `StoredMetricResults` expose structured span- and trace-level evaluation outcomes.
+
+### Self-Hosting
+
+- PostgreSQL 15 or later is required. If running an external database on version 14 or earlier, upgrade PostgreSQL before applying backend migrations to prevent `metric_result` table migration failures.
+- Connected applications using the Rhesis SDK must be updated so multi-turn conversations link to the correct platform endpoint.
+- Do not roll back to a release prior to 0.24.0 if using the "Keep forever" audit log retention setting, as earlier versions interpret this value as 90 days and will prune older events.
+- Set `RHESIS_PUBLIC_API_URL` to the public address of your API endpoint to enable OAuth browser sign-in for CLI tools and coding agents.
+- API keys configured with explicit `scopes` now enforce those permissions across all deployment editions.
+- Users of the Rhesis plugin for Claude Code must update the plugin address to `RHESIS_PUBLIC_API_URL` and authenticate via the `/mcp` browser sign-in flow. Remove legacy `RHESIS_MCP_URL` environment variables from local client profiles.
+
+Read the upgrade steps in the [0.24.0 release notes](https://github.com/rhesis-ai/rhesis/blob/main/CHANGELOG.md) before upgrading. See [Upgrading](/self-hosting/upgrading).
+
 ## [0.23.0] - 2026-11-27
 
 ### Platform Release
