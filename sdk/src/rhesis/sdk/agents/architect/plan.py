@@ -48,16 +48,6 @@ def _target_schema(schema: Dict[str, Any]) -> None:
 _INTERNAL_FIELDS: frozenset = frozenset({"completed", "linked_metrics", "actual_tests"})
 
 
-#: The old test type that stood for conversations, read from plans saved before ``content``.
-_OLD_CONVERSATION_TYPE = "multi-turn"
-
-
-def content_of_test_type(test_type: Any) -> Content:
-    """The content an old test type stands for: Multi-Turn tests are conversations."""
-    multi = str(test_type).casefold() == _OLD_CONVERSATION_TYPE
-    return Content.CONVERSATIONS if multi else Content.QUESTIONS
-
-
 class ProjectSpec(BaseModel):
     """Specification for a Rhesis project."""
 
@@ -128,14 +118,6 @@ class TestSetSpec(BaseModel):
             "writes returned (internal progress tracker)"
         ),
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _content_from_test_type(cls, data: Any) -> Any:
-        # Plans saved before content existed say test_type.
-        if isinstance(data, dict) and "content" not in data and "test_type" in data:
-            return {**data, "content": content_of_test_type(data["test_type"])}
-        return data
 
     def shortfall(self) -> Optional[int]:
         """How many planned tests are missing, or None if nothing is missing.
@@ -220,8 +202,8 @@ class MetricSpec(BaseModel):
             f'{{"on": "{TargetKind.TOOL_CALL.value}"}}. '
             '"turn" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
             "every turn of a conversation too; "
-            '"conversation" judges a whole conversation and never runs on '
-            f"questions. Choices: {_TARGET_CHOICES}. A per-span target also takes "
+            '"conversation" judges a whole conversation, and a question as a conversation '
+            f"of one turn. Choices: {_TARGET_CHOICES}. A per-span target also takes "
             'name, within, where, read, aggregate and min_share; "span" picks spans by '
             "where conditions on any attribute (see metric-targets.md)."
         ),
@@ -374,7 +356,7 @@ class ArchitectPlan(BaseModel):
 
     @model_validator(mode="after")
     def _validate_metric_coverage(self) -> "ArchitectPlan":
-        """Ensure every test-set requirement has a linked metric that can judge its tests."""
+        """Ensure every test-set requirement has a linked metric."""
         if not self.test_sets:
             return self
 
@@ -383,44 +365,24 @@ class ArchitectPlan(BaseModel):
             key = mapping.requirement.lower()
             requirement_to_metrics.setdefault(key, []).extend(mapping.metrics)
 
-        targets: Dict[str, TargetKind] = {
-            metric.name.lower(): metric.target.on for metric in self.metrics
-        }
-
-        def judges(content: Content, metric_name: str) -> bool:
-            # A metric judging the conversation is never run on a question.
-            target = targets.get(metric_name.lower(), TargetKind.TURN)
-            return content is Content.CONVERSATIONS or target is not TargetKind.CONVERSATION
-
         errors: List[str] = []
         for test_set in self.test_sets:
             if not test_set.requirements:
                 continue
             for requirement in test_set.requirements:
-                requirement_key = requirement.lower()
-                linked_metrics = requirement_to_metrics.get(requirement_key, [])
-                if not linked_metrics:
+                if not requirement_to_metrics.get(requirement.lower()):
                     errors.append(
                         f"Test set '{test_set.name}' ({test_set.content.value}): "
                         f"requirement '{requirement}' has no requirement_metric_mappings entry; "
                         f'add {{"requirement": "{requirement}", "metrics": [...]}}, even '
                         "when the link already exists"
                     )
-                    continue
-
-                if not any(judges(test_set.content, name) for name in linked_metrics):
-                    errors.append(
-                        f"Test set '{test_set.name}' ({test_set.content.value}): "
-                        f"requirement '{requirement}' is linked only to metrics that judge "
-                        f"the conversation — linked: {', '.join(linked_metrics)}"
-                    )
 
         if errors:
             bullet_list = "\n".join(f"- {err}" for err in errors)
             raise ValueError(
                 "Metric coverage failed. Every requirement in a test set must have at "
-                "least one linked metric that can judge its tests; a metric whose target "
-                f'is "conversation" never runs on questions:\n{bullet_list}'
+                f"least one linked metric:\n{bullet_list}"
             )
         return self
 

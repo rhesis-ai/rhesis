@@ -269,7 +269,7 @@ describe('PreflightPanel', () => {
           status: 'warning',
           message: "2 metrics can't all be judged",
           detail:
-            "Refund policy: Each tool call can't be judged on Support REST. Map tool_calls.\nResolved is left out. It judges a whole conversation.",
+            "Refund policy: Each tool call can't be judged on Support REST. Map tool_calls.\nAnswer correctness is left out. No test has an expected response.",
           correlation_id: 'corr-1',
           composite_key: 'metric_compatibility',
         },
@@ -277,7 +277,7 @@ describe('PreflightPanel', () => {
     });
 
     expect(screen.getByText(/Refund policy: Each tool call/)).toBeVisible();
-    expect(screen.getByText(/Resolved is left out/)).toBeVisible();
+    expect(screen.getByText(/Answer correctness is left out/)).toBeVisible();
     expect(
       screen.queryByRole('button', { name: /Metric-Endpoint Compatibility/ })
     ).toBeNull();

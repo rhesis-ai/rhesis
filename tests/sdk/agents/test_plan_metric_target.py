@@ -388,9 +388,10 @@ class TestMetricCoverage:
         assert plan.metrics[0].target.on is TargetKind.CONVERSATION
 
     @pytest.mark.parametrize("content", ["questions", "both"])
-    def test_rejects_only_conversation_metrics_on_a_set_with_questions(self, content):
-        with pytest.raises(ValueError, match="Metric coverage failed"):
-            self._plan(content=content, target="conversation")
+    def test_a_conversation_metric_judges_questions_too(self, content):
+        """A question is a conversation of one turn."""
+        plan = self._plan(content=content, target="conversation")
+        assert plan.metrics[0].target.on is TargetKind.CONVERSATION
 
     def test_a_per_span_metric_judges_questions(self):
         assert self._plan(target="tool_call").metrics[0].target.on is TargetKind.TOOL_CALL

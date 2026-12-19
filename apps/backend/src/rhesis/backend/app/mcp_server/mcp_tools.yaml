@@ -112,7 +112,18 @@ tools:
         # Shared with create_test_set_bulk: add_tests_bulk is often loaded on its own.
         description: &test_objects >
           REQUIRED, non-empty array of test objects, 25 or fewer per call. A
-          set can mix scripted and simulated tests. Each test takes:
+          set can mix both shapes of test:
+          - A question: {"turns": [{"input": "...", "expect": {"response":
+          "..."}}]}.
+          - A conversation, which is what a request for conversation,
+          multi-turn or dialogue tests means: {"simulation": {"max_turns":
+          8}, "expect": {"goal": "..."}}. A simulated user talks to the
+          endpoint toward the goal. Several turns without a simulation make
+          a scripted conversation that sends exactly those messages; write
+          one only when the user gives you the messages. Call a test
+          simulated only when it has a simulation.
+
+          Each test takes:
 
           1. turns: the user messages you write, in order, each {input,
           expect}. A turn's expect holds response (the expected answer) and
@@ -129,11 +140,8 @@ tools:
           class_name, target, ...} with the settings create_metric takes.
           Rarely needed; project metrics linked to the requirement already
           run.
-          A question: {"turns": [{"input": "...", "expect": {"response":
-          "..."}}]}. A conversation: {"simulation": {"max_turns": 8},
-          "expect": {"goal": "..."}}.
-          For conversation tests, use a simulation and a goal. Never write
-          replies yourself; they are only for history the user gave you.
+          Never write replies yourself; they are only for history the user
+          gave you.
 
           2. requirement and topic are plain-text names, not UUIDs. The
           server resolves or creates them. A topic is a
@@ -1392,8 +1400,8 @@ tools:
       which tests it runs on. Omit it for the default, "turn". "on" is one
       of:
       - "turn": each turn; on a conversation, every turn on its own.
-      - "conversation": the whole conversation once; not run on single-turn
-        tests.
+      - "conversation": the whole conversation once. A test of one turn is
+        a conversation of one turn, so it runs there too.
       - "run": the whole trace once.
       - "tool_call" (arguments as input, result as output), "retrieval"
         (query as input, documents as output), "model_call", "agent",

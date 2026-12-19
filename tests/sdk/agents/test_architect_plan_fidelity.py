@@ -178,9 +178,8 @@ class TestOnlyPlannedThingsGetCreated:
 class TestThingsGetBuiltInTheShapeThatWasPlanned:
     """A matching name is not a matching thing.
 
-    A metric that judges the conversation never runs on a question, so a set
-    built with other content may be evaluated by nothing at all -- and that
-    surfaces as an empty result, not as an error.
+    A set built with other content than planned is not the set the user approved,
+    and a summary of the plan would describe tests that don't exist.
     """
 
     def _conversations_plan(self, content="conversations"):
@@ -236,6 +235,9 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
             {"simulation": {"max_turns": 5}, "expect": {"goal": "g"}},
             # Written opening turns, then a simulation.
             {"turns": [{"input": "hi"}], "simulation": {}, "expect": {"goal": "g"}},
+            # A scripted conversation, and one with given history.
+            {"turns": [{"input": "hi"}, {"input": "and then?"}]},
+            {"turns": [{"input": "hi", "reply": "hello"}, {"input": "refund?"}]},
         ],
     )
     def test_bulk_conversations_match_a_conversations_plan(self, test):
