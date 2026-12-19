@@ -186,10 +186,11 @@ It reads "each span where `app.customer_tier` is `gold`". To judge only one kind
 
 ### Finding keys and checking a target
 
-Four endpoints help you write a target that matches what your endpoints send.
+Five endpoints help you write a target that matches what your endpoints send.
 
 - `GET /telemetry/attributes` lists the attribute keys each span kind carries.
 - `POST /metrics/targets/preview` tries a target on the project's latest traces, and with a metric, [estimates the cost](#estimating-the-cost).
+- `POST /metrics/targets/words` puts targets into words, reading nothing.
 - `GET /telemetry/spans` with `target` lists exactly the spans a target picks.
 - `GET /metrics/targets/availability` says which of the project's endpoints give the target something to judge.
 
@@ -212,6 +213,8 @@ Four endpoints help you write a target that matches what your endpoints send.
 </CodeBlock>
 
 `POST /metrics/targets/preview` takes `{"project_id": …, "target": …, "traces": 50}`. `target` is a target as `config.target` holds it, or a preset's name. It reads the project's latest `traces` traces (default 50, at most 200) and matches the target as evaluation does. It returns how many traces it read (`traces`), how many the target applies to (`matching_traces`) and doesn't (`not_applicable_traces`), how many units a metric would run on (`units`), up to 5 `samples` with each unit's name, input, output, duration and status, the target's `target_summary` without its pass rule, and the pass rule as a sentence in `pass_rule_summary` ("At least 90% of tool calls must pass.", null for the conversation and the whole run). On a large project it stops matching after a few seconds and returns `partial: true`, with `traces` counting only the traces it read; the app says so under the counts. It changes nothing, so it needs only read access to traces.
+
+`POST /metrics/targets/words` takes `{"targets": […]}`, at most 24 of them, each a target as `config.target` holds it or a preset's name. For each one, in the order asked, it returns `target_summary` and `target_summary_short` without the pass rule, `pass_rule_summary`, and a `suggested_name` for saving the target. They are the words a preview gives for the same target, worked out from the target itself: no traces, no project and no database are read, so an editor can ask for the targets its choices would make before anyone picks one and show the summary the moment one is picked. A target it can't read gets a 422.
 
 `GET /telemetry/spans` takes `target`, a target as URL-encoded JSON, and returns exactly the spans it picks, matched as evaluation matches them. For a span target or a preset, that is each matching span; for `turn`, each turn's root span; for `run`, each trace's first root span; for `conversation`, the first root span of each conversation. It applies together with every other filter. A target that isn't JSON or isn't valid gets a 422 naming the problem. The spans facets take `target` too.
 
