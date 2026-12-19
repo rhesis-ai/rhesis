@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import chardet
 from pathspec import PathSpec
@@ -167,7 +167,7 @@ def download_github_repo(github_url: str, local_path: Path) -> None:
         if not file_path.is_relative_to(root) or file_path == root:
             raise ValueError(f"Refusing to write outside the download directory: {path}")
 
-        content = _download_file(f"{base_url}/{path}")
+        content = _download_file(f"{base_url}/{quote(path, safe='/')}")
         if content is None:
             continue
         total_bytes += len(content)
