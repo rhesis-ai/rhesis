@@ -112,7 +112,11 @@ reviewer judged this metric's verdict wrong.
 {% for rejection in rejections %}
 ### Case {{ loop.index }}
 
-- **input**: {{ rejection.input }}
+{% if rejection.goal %}- **goal of the conversation**: {{ rejection.goal }}
+{% endif %}{% if rejection.earlier_turns %}- **earlier turns**:
+{% for turn in rejection.earlier_turns %}  - user: {{ turn.input }}
+    reply: {{ turn.reply }}
+{% endfor %}{% endif %}- **input**: {{ rejection.input }}
 - **output being judged**: {{ rejection.output }}
 {% if rejection.reference_answer %}- **reference answer**: {{ rejection.reference_answer }}
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
@@ -135,7 +139,11 @@ these are all of them.
 {% for rejection in run_rejections %}
 ### Run Case {{ loop.index }}
 
-- **input**: {{ rejection.input }}
+{% if rejection.goal %}- **goal of the conversation**: {{ rejection.goal }}
+{% endif %}{% if rejection.earlier_turns %}- **earlier turns**:
+{% for turn in rejection.earlier_turns %}  - user: {{ turn.input }}
+    reply: {{ turn.reply }}
+{% endfor %}{% endif %}- **input**: {{ rejection.input }}
 - **output being judged**: {{ rejection.output }}
 {% if rejection.reference_answer %}- **reference answer**: {{ rejection.reference_answer }}
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
