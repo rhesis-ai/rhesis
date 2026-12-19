@@ -163,11 +163,10 @@ Both return an empty string outside a run. `get_trace_url` also returns empty wh
 
 ## Content Capture and Privacy
 
-Haystack's `HAYSTACK_CONTENT_TRACING_ENABLED` flag must be set to `true` before Haystack is imported. See [Enable content tracing first](#enable-content-tracing-first) for setup instructions.
-
-The Rhesis content-capture opt-out is controlled by `RHESIS_DISABLE_CONTENT_CAPTURE`. For configuration instructions and details about the trace data affected, see [Content Capture](/docs/tracing/content-capture).
+Content is recorded only when both switches allow it. Haystack's `HAYSTACK_CONTENT_TRACING_ENABLED` must be `true` before Haystack is imported (see [Enable content tracing first](#enable-content-tracing-first)), and the Rhesis opt-out, `RHESIS_DISABLE_CONTENT_CAPTURE`, must not be set (see [Content Capture](/docs/tracing/content-capture)).
 
 Two limits apply to what is recorded, and neither marks the value as shortened: conversation attributes are capped at 10,000 characters and content events at 8,000. Haystack's own `haystack.pipeline.input_data` tag carries the run payload regardless of the Rhesis opt-out, capped at 8,000 characters. There is no redaction hook — to strip fields before they leave the process, subclass the span handler.
+
 ## Custom Span Handlers
 
 Subclass `DefaultSpanHandler` to add attributes or remove content, then pass it in before enabling:

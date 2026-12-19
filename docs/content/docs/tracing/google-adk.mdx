@@ -216,6 +216,7 @@ For the Rhesis-wide content-capture opt-out, configuration instructions, and det
 When `RHESIS_DISABLE_CONTENT_CAPTURE` is enabled, the integration disables ADK's overlapping content-capture settings, including `ADK_TELEMETRY_IGNORE_RUN_CONFIG`. This prevents a per-request `RunConfig.telemetry` setting from re-enabling prompt capture.
 
 The integration does not change `OTEL_SEMCONV_STABILITY_OPT_IN`, because it is a global OpenTelemetry setting that could affect unrelated instrumentation in the same process.
+
 ## Span Verbosity
 
 To keep traces readable, the integration drops ADK infrastructure spans that carry no agent, model or tool payload: `send_data`, `create_cache`, `handle_context_caching`, `compact_events`, and `execute_tool (merged)` (a duplicate summary ADK emits after parallel tool calls, whose payload is placeholder text).

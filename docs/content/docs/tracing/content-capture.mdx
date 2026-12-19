@@ -1,3 +1,5 @@
+import { CodeBlock } from "@/components/CodeBlock";
+
 # Content Capture
 
 Rhesis tracing can record input and output content, including prompts, completions, and tool payloads. You can disable this content capture by setting the `RHESIS_DISABLE_CONTENT_CAPTURE` environment variable.
@@ -17,59 +19,29 @@ Values are case-insensitive, and leading or trailing whitespace is ignored.
 
 If the variable is not set, or is set to another value, content capture remains enabled.
 
-### Windows Command Prompt
+<CodeBlock filename="terminal" language="bash">
+{`export RHESIS_DISABLE_CONTENT_CAPTURE=true`}
+</CodeBlock>
 
-```cmd
-set RHESIS_DISABLE_CONTENT_CAPTURE=true
-python app.py
-```
+## What is left out
 
-### Windows PowerShell
+When `RHESIS_DISABLE_CONTENT_CAPTURE` is set to a truthy value, traces leave out:
 
-```powershell
-$env:RHESIS_DISABLE_CONTENT_CAPTURE = "true"
-python app.py
-```
+- Prompts and completions
+- Tool arguments and results
+- Function arguments and return values recorded by `@observe` and `@endpoint`
+- The conversation input and output recorded on a turn's root span
 
-### Linux and macOS
+## What is still recorded
 
-```bash
-export RHESIS_DISABLE_CONTENT_CAPTURE=true
-python app.py
-```
+Tracing keeps running. Spans still carry their names, timing, status, model, token counts and argument counts. A failed call keeps its exception type, message and stack trace, so an error message that quotes content still shows it.
 
-Replace `app.py` with your application's startup command.
+## Metrics that read content
 
-## What content is disabled?
-
-When the setting is enabled, the SDK's supported integrations skip capturing content such as:
-
-- Prompt content
-- Completion content
-- Tool arguments
-- Tool results
-
-This setting controls content capture. It does not necessarily disable tracing itself.
-
-## What trace information may remain?
-
-Other trace information may still be recorded when it is provided by the integration, including:
-
-- Span and operation names
-- Timing information
-- Execution status
-- Token usage information
-
-The exact information available depends on the integration and the data it provides.
-
-## Impact on content-based metrics
-
-Some metrics evaluate the actual content of prompts and completions. When content capture is disabled, that content is not available to evaluate.
-
-As a result, content-based metrics may not be calculated or may not produce meaningful results for those traces.
+Metrics that judge prompt or completion content have nothing to evaluate on these traces.
 
 ## Integration support
 
-The environment variable is handled by SDK integrations that implement the content-capture opt-out. Support can vary between integrations. Check the relevant integration documentation for its current behavior.
+`@observe` and `@endpoint`, the SDK's own agents, and the LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK and Haystack integrations honour this setting.
 
 Some integrations may also record framework-specific attributes outside this opt-out. For example, Haystack's `haystack.pipeline.input_data` tag can still contain run payload data when content capture is disabled (up to 8,000 characters). See [Haystack](/docs/tracing/haystack) for details.

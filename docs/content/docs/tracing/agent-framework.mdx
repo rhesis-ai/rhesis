@@ -113,6 +113,7 @@ Each handoff span carries `ai.agent.handoff.to` and, when it can be resolved, `a
 The integration supports disabling message content capture through the `RHESIS_DISABLE_CONTENT_CAPTURE` environment variable.
 
 For configuration instructions, supported values, and the impact on recorded trace data, see [Content Capture](/docs/tracing/content-capture).
+
 ## Workflow Span Verbosity
 
 To keep traces readable, the integration trims low-value workflow infrastructure spans (`edge_group.*`, `message.send` and `workflow.build`) by default while keeping the structural `executor.*` spans that parent agent activations.
