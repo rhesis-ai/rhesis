@@ -102,6 +102,12 @@ run's own page.
 Each batch gets a generated name when it starts, such as `amber-heron`. Rename it with the pencil
 beside the title, or with the edit action on its row in the runs list.
 
+**Run again** at the top right starts a new batch with the settings this one ran with, including
+the endpoint, metrics, models, execution mode and tag filter. A batch of sets picked by hand runs
+those same sets. A batch of a set tag runs the sets carrying that tag now, so a set tagged since the last
+run joins in and one untagged drops out. The old batch is left as it is, and the app opens the new
+one.
+
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-batch.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-batch-dark.webp"
