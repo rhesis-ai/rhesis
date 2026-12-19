@@ -19,7 +19,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Changed
 
-- A re-score keeps judging while traces remain rather than waiting for each batch to finish, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
+- A re-score keeps judging while traces remain rather than waiting for each batch to finish, judges a conversation's turns together instead of one after another, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
 
 ## [0.24.0] - 2026-12-18
 

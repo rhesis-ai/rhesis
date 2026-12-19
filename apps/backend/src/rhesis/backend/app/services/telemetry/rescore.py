@@ -33,8 +33,15 @@ from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 
-#: Traces judged at once.
+#: Traces open at once.
 RESCORE_CONCURRENCY = 5
+#: Turns judged at once across the whole job, whichever traces they belong to.
+#:
+#: Each turn judges its metrics a few at a time, so this is what caps the judge calls in
+#: flight. It matches the traces open on purpose: a trace used to judge its turns one after
+#: another, so the ceiling is the same as before, but one long conversation can now use
+#: several slots instead of holding a trace open for its whole length.
+RESCORE_TURN_CONCURRENCY = RESCORE_CONCURRENCY
 #: Traces submitted at a time, enough over the workers to keep them fed as results land.
 RESCORE_IN_FLIGHT = RESCORE_CONCURRENCY * 2
 #: Traces between writes of the job's per-metric counts, which the drawer polls.

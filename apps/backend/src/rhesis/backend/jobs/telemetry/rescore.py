@@ -1,9 +1,11 @@
 """The production re-score job: judge chosen metrics again on stored traces.
 
-One job row, its progress counted in traces. ``RESCORE_CONCURRENCY`` traces are judged at
+One job row, its progress counted in traces. ``RESCORE_CONCURRENCY`` traces are open at
 once and the next starts as soon as one lands, each through the same turn and conversation
-evaluations as live traces, forced and limited to the chosen metrics. They run here rather
-than as queued tasks, so the job ends when the work does.
+evaluations as live traces, forced and limited to the chosen metrics. A trace's turns are
+judged together too, on a pool of their own shared by the whole job, so one long
+conversation no longer holds a trace open for turn after turn. They run here rather than
+as queued tasks, so the job ends when the work does.
 
 Each phase judges first and then replaces the metrics' results on its span in one locked
 write; the results of phases that didn't judge them again go only once every phase wrote.
@@ -13,10 +15,11 @@ written.
 
 import logging
 from concurrent.futures import FIRST_COMPLETED, Executor, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import islice
-from typing import Any, Callable, Dict, Iterator, List, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from psycopg.errors import DeadlockDetected
 from sqlalchemy.exc import OperationalError
@@ -37,6 +40,7 @@ from rhesis.backend.app.services.telemetry.rescore import (
     RESCORE_CONCURRENCY,
     RESCORE_IN_FLIGHT,
     RESCORE_REPORT_EVERY,
+    RESCORE_TURN_CONCURRENCY,
 )
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.deadline import Deadline, JobTimeLimitExceeded
@@ -168,8 +172,38 @@ def _merge_verdicts(into: Dict[str, bool], phase: Dict[str, Any]) -> None:
         into[name] = into.get(name, True) and bool(passed)
 
 
+def _judged_turns(
+    turns: Optional[Executor],
+    roots: List[Tuple[str, bool]],
+    context: Tuple[str, str, str],
+    metric_ids: List[str],
+) -> List[Dict[str, Any]]:
+    """Every turn of one trace, judged on ``turns`` when the job lends it a pool.
+
+    A long conversation used to judge its turns one after another while holding a trace
+    slot, so the rest of the job waited on its slowest trace. Without a pool (a direct
+    call) the turns run in order, as they always did.
+    """
+
+    def judge(root_id: str) -> Dict[str, Any]:
+        return _phase(
+            evaluate_turn_trace_metrics.run, *context, root_span_id=root_id, metric_ids=metric_ids
+        )
+
+    ids = [root_id for root_id, _ in roots]
+    if turns is None:
+        return [judge(root_id) for root_id in ids]
+    # Wrapped again: the pool's threads are not the ones the trace was attributed on.
+    submitted = [turns.submit(with_usage_attribution(judge), root_id) for root_id in ids]
+    return [future.result() for future in submitted]
+
+
 def rescore_trace(
-    trace_id: str, project_id: str, organization_id: str, metric_ids: List[str]
+    trace_id: str,
+    project_id: str,
+    organization_id: str,
+    metric_ids: List[str],
+    turns: Optional[Executor] = None,
 ) -> Tuple[TraceOutcome, Dict[str, bool]]:
     """Judge the chosen metrics again on one trace, phase by phase, then drop their results
     from the phases that didn't judge them. Stops at the token limit with the old results
@@ -181,15 +215,14 @@ def rescore_trace(
     roots = _roots(trace_id, project_id, organization_id)
     context = (trace_id, project_id, organization_id)
     written: List[WrittenPhase] = []
-    for root_id, _ in roots:
-        out = _phase(
-            evaluate_turn_trace_metrics.run, *context, root_span_id=root_id, metric_ids=metric_ids
-        )
-        if out.get("status") == TraceOutcome.QUOTA_EXCEEDED.value:
-            return TraceOutcome.QUOTA_EXCEEDED, verdicts
+    judged = _judged_turns(turns, roots, context, metric_ids)
+    for out in judged:
         if out.get("status") == SUCCESS:
             written.append((TraceMetricsSection.TURN, out["span_id"]))
             _merge_verdicts(verdicts, out)
+    # Counted after every turn, since turns judged together all land before this.
+    if any(out.get("status") == TraceOutcome.QUOTA_EXCEEDED.value for out in judged):
+        return TraceOutcome.QUOTA_EXCEEDED, verdicts
     if any(conversation for _, conversation in roots):
         out = _phase(evaluate_conversation_trace_metrics.run, *context, metric_ids=metric_ids)
         if out.get("status") == TraceOutcome.QUOTA_EXCEEDED.value:
@@ -283,8 +316,13 @@ def rescore_traces(self, trace_ids: List[str], metric_ids: List[str]) -> Dict[st
     self.set_progress(0, total)
     deadline = Deadline(TRACE_RESCORE_TIME_LIMIT, "Re-scoring traces")
     tally = Tally()
-    args = (deadline, project_id, organization_id, kept)
-    with ThreadPoolExecutor(max_workers=RESCORE_CONCURRENCY) as pool:
+    with ExitStack() as pools:
+        # Two pools, never one: a trace waits on its own turns, and a thread waiting for
+        # work queued behind it in the same pool would wait for ever. The traces pool is
+        # entered second so it is closed first, leaving the turns it waits on open.
+        turns = pools.enter_context(ThreadPoolExecutor(max_workers=RESCORE_TURN_CONCURRENCY))
+        pool = pools.enter_context(ThreadPoolExecutor(max_workers=RESCORE_CONCURRENCY))
+        args = (deadline, project_id, organization_id, kept, turns)
         for outcome, verdicts in _as_judged(pool, trace_ids, args):
             tally.add(outcome, verdicts)
             # Progress counts judged and failed together; the drawer shows them apart.

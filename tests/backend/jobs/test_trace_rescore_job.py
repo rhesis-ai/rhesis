@@ -1,6 +1,7 @@
 """The production re-score job: per-trace order, progress, and how it stops."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -70,8 +71,8 @@ class TestTheJob:
         assert progress.call_args_list == [call(0, 3), call(1, 3), call(2, 3), call(3, 3)]
         # Re-scored and failed traces are counted apart for the dialog.
         progress.metadata.assert_called_with({"rescored": 2, "failed": 1, "metric_counts": {}})
-        # Only the metrics that still exist are judged.
-        assert judged.call_args.args[-1] == ["m1"]
+        # Only the metrics that still exist are judged; the turns pool follows them.
+        assert judged.call_args.args[-2] == ["m1"]
 
     def test_each_metric_keeps_its_own_passed_and_failed_count(self):
         outcomes = [
@@ -202,6 +203,58 @@ def _verdicts_of(patches):
 
 
 TURN, CONVERSATION = TraceMetricsSection.TURN, TraceMetricsSection.CONVERSATION
+
+
+@pytest.mark.unit
+class TestTurnsTogether:
+    """A long conversation judges its turns at once rather than one after another."""
+
+    def _trace(self, turn, roots=4):
+        order, patches = _phases([(f"r{i}", False) for i in range(roots)], turn=turn)
+        with (
+            patches[0],
+            patches[1],
+            patches[2],
+            patches[3],
+            patches[4],
+            ThreadPoolExecutor(max_workers=rescore.RESCORE_TURN_CONCURRENCY) as turns,
+        ):
+            return rescore_trace("trace-1", *ARGS, turns=turns)
+
+    def test_every_turn_is_under_way_before_any_of_them_finishes(self):
+        started = threading.Barrier(4, timeout=5)
+
+        def turn(*_a, **k):
+            # Each turn waits for the other three; one at a time would time out here.
+            started.wait()
+            return {"status": "success", "span_id": f"span-{k['root_span_id']}"}
+
+        outcome, _verdicts = self._trace(turn)
+
+        assert outcome is TraceOutcome.RESCORED
+
+    def test_a_turn_at_the_token_limit_still_stops_the_trace(self):
+        def turn(*_a, **k):
+            if k["root_span_id"] == "r2":
+                return {"status": "quota_exceeded"}
+            return {"status": "success", "span_id": f"span-{k['root_span_id']}"}
+
+        outcome, _verdicts = self._trace(turn)
+
+        assert outcome is TraceOutcome.QUOTA_EXCEEDED
+
+    def test_without_a_pool_the_turns_run_in_order(self):
+        seen = []
+
+        def turn(*_a, **k):
+            seen.append(k["root_span_id"])
+            return {"status": "success", "span_id": f"span-{k['root_span_id']}"}
+
+        _order, patches = _phases([(f"r{i}", False) for i in range(3)], turn=turn)
+        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+            rescore_trace("trace-1", *ARGS)
+
+        assert seen == ["r0", "r1", "r2"]
 
 
 @pytest.mark.unit
