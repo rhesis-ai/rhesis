@@ -592,7 +592,7 @@ class JobLimitSettings(BaseSettings):
     judge_call_timeout: int = Field(default=300, gt=0, alias="JUDGE_CALL_TIMEOUT")
 
     # Total time budget shared by all metrics evaluating a single test
-    evaluation_timeout: int = Field(default=600, gt=0, alias = "EVALUATION_TIMEOUT")
+    evaluation_timeout: int = Field(default=600, gt=0, alias="EVALUATION_TIMEOUT")
 
     # Upper limit on project-level evaluation timeout overrides
     max_evaluation_timeout: int = Field(default=3600, gt=0, alias="MAX_EVALUATION_TIMEOUT")

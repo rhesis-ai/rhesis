@@ -10,16 +10,15 @@ import asyncio
 import concurrent.futures
 import dataclasses
 import logging
+import time
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
-import time
 
 from sqlalchemy.orm import Session
 from tenacity import (
     before_sleep_log,
     retry,
-    retry_if_exception_type,
-    stop_after_attempt,
+    retry_if_exception,
     wait_exponential,
 )
 
@@ -36,6 +35,7 @@ from rhesis.backend.metrics.strategies.base import OnMetricComplete
 from rhesis.sdk.metrics import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.base import UnsupportedModelType
 from rhesis.sdk.metrics.targets import ResultKey
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +90,14 @@ _EXTRA_DETAIL_KEYS = (
     ResultKey.RELEVANT_SPANS,
 )
 
+
 def evaluation_deadline() -> float:
     limits = get_job_limit_settings()
 
     deadline = limits.evaluation_timeout + time.monotonic()
 
     return deadline
+
 
 def effective_judge_timeout(deadline: float) -> float:
     limits = get_job_limit_settings()
@@ -105,6 +107,7 @@ def effective_judge_timeout(deadline: float) -> float:
         raise TimeoutError("Evaluation deadline exceeded")
 
     return min(remaining, limits.judge_call_timeout)
+
 
 def _extract_extra_details(details: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Curated, size-bounded subset of a result's details worth storing alongside it."""
@@ -212,7 +215,7 @@ class LocalStrategy:
         ) -> Tuple[str, Dict[str, Any]]:
             async with sem:
                 key, result = await self._a_eval_one_with_retry(
-                    unique_key, class_name, metric, metric_config, backend, inputs
+                    unique_key, class_name, metric, metric_config, backend, inputs, deadline
                 )
                 if on_metric_complete:
                     try:
@@ -257,17 +260,22 @@ class LocalStrategy:
         metric_config: MetricConfig,
         backend: str,
         inputs: EvaluationInputs,
+        deadline: float,
     ) -> Tuple[str, Dict[str, Any]]:
         """Evaluate a single metric with retry for transient errors."""
         last_exc: Optional[Exception] = None
         for attempt in range(1, METRIC_MAX_RETRIES + 2):
             try:
-                result = await a_evaluate_metric(
-                    metric,
-                    inputs,
-                    metric_config.target,
-                    lambda r: self._is_successful(r, metric_config),
-                )
+                effective_judge_timeout(deadline)
+
+                with scoped_request_timeout(lambda: effective_judge_timeout(deadline)):
+                    result = await a_evaluate_metric(
+                        metric,
+                        inputs,
+                        metric_config.target,
+                        lambda r: self._is_successful(r, metric_config),
+                    )
+
                 description = metric_config.description or f"{class_name} evaluation metric"
 
                 return unique_key, MetricResultBuilder.success(
@@ -284,18 +292,29 @@ class LocalStrategy:
                 )
             except (TimeoutError, ConnectionError, OSError) as e:
                 last_exc = e
+                remaining = deadline - time.monotonic()
+
+                if remaining <= 0:
+                    break
+
                 if attempt <= METRIC_MAX_RETRIES:
                     wait = min(
                         METRIC_RETRY_MAX_WAIT,
                         METRIC_RETRY_MIN_WAIT * (2 ** (attempt - 1)),
                     )
+
+                    if wait >= remaining:
+                        break
+
                     logger.warning(
                         f"Async metric '{class_name}' transient error "
                         f"(attempt {attempt}/{METRIC_MAX_RETRIES + 1}), "
                         f"retrying in {wait}s: {e}"
                     )
+
                     await asyncio.sleep(wait)
                     continue
+
                 logger.error(
                     f"Async metric '{class_name}' failed after "
                     f"{METRIC_MAX_RETRIES + 1} attempts: {e}",
@@ -371,6 +390,7 @@ class LocalStrategy:
         metric_tasks: List[Tuple[str, BaseMetric, MetricConfig, str]],
         metric_keys: List[str],
         inputs: EvaluationInputs,
+        deadline: float,
     ) -> Dict[concurrent.futures.Future, Tuple[str, str, MetricConfig, str]]:
         future_to_metric: Dict[concurrent.futures.Future, Tuple[str, str, MetricConfig, str]] = {}
 
@@ -386,6 +406,7 @@ class LocalStrategy:
                 metric,
                 metric_config,
                 inputs,
+                deadline,
             )
             future_to_metric[future] = (unique_key, class_name, metric_config, backend)
 
@@ -518,25 +539,49 @@ class LocalStrategy:
         )
 
     def _evaluate_metric_with_retry(
-        self, metric: BaseMetric, metric_config: MetricConfig, inputs: EvaluationInputs
+        self,
+        metric: BaseMetric,
+        metric_config: MetricConfig,
+        inputs: EvaluationInputs,
+        deadline: float,
     ) -> MetricResult:
+
+        def should_retry(exc: BaseException) -> bool:
+            return (
+                isinstance(exc, (TimeoutError, ConnectionError, OSError))
+                and time.monotonic() < deadline
+            )
+
+        retry_wait = wait_exponential(
+            multiplier=1, min=METRIC_RETRY_MIN_WAIT, max=METRIC_RETRY_MAX_WAIT
+        )
+
+        def stop_retrying(retry_state) -> bool:
+            wait = retry_wait(retry_state)
+
+            return (
+                retry_state.attempt_number >= METRIC_MAX_RETRIES + 1
+                or time.monotonic() + wait >= deadline
+            )
+
         @retry(
-            retry=retry_if_exception_type((TimeoutError, ConnectionError, OSError)),
-            stop=stop_after_attempt(METRIC_MAX_RETRIES + 1),
-            wait=wait_exponential(
-                multiplier=1, min=METRIC_RETRY_MIN_WAIT, max=METRIC_RETRY_MAX_WAIT
-            ),
+            retry=retry_if_exception(should_retry),
+            stop=stop_retrying,
+            wait=retry_wait,
             before_sleep=before_sleep_log(logger, logging.WARNING),
             reraise=True,
         )
         def _execute_with_retry():
-            return self._evaluate_metric(metric, metric_config, inputs)
+            effective_judge_timeout(deadline)
+
+            with scoped_request_timeout(lambda: effective_judge_timeout(deadline)):
+                return self._evaluate_metric(metric, metric_config, inputs)
 
         try:
             return _execute_with_retry()
         except Exception as e:
             logger.error(
-                f"Metric '{metric.name}' failed after {METRIC_MAX_RETRIES + 1} attempts: {e}",
+                f"Metric '{metric.name}' evaluation failed: {e}",
                 exc_info=True,
             )
             raise
@@ -619,7 +664,6 @@ class LocalStrategy:
 
         metric_keys, results = self._generate_unique_metric_keys(metric_tasks)
         total_metrics = len(metric_tasks)
-        limits = get_job_limit_settings()
 
         logger.info(
             f"Starting parallel evaluation of {total_metrics} metrics: {list(results.keys())}"
@@ -627,7 +671,7 @@ class LocalStrategy:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_metric = self._submit_metric_evaluations(
-                executor, metric_tasks, metric_keys, inputs
+                executor, metric_tasks, metric_keys, inputs, deadline
             )
 
             self._collect_metric_results(
@@ -636,6 +680,11 @@ class LocalStrategy:
                 total_metrics,
                 max(0.0, deadline - time.monotonic()),
             )
+
+            # Cancel queued metrics that have not started.
+            for future in future_to_metric:
+                if not future.done():
+                    future.cancel()
 
             self._handle_incomplete_metrics(results, metric_keys, metric_tasks)
 
