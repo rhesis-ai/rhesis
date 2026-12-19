@@ -162,7 +162,7 @@ def mark_notifications_read(
     criteria = [Notification.user_id == user_id, Notification.read_at.is_(None)]
     if section:
         criteria.append(Notification.section == section)
-    if notification_ids:
+    if notification_ids is not None:
         criteria.append(Notification.id.in_(notification_ids))
 
     ids = bulk_update(
