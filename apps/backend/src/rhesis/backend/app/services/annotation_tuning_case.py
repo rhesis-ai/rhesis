@@ -19,7 +19,10 @@ from rhesis.backend.app.crud.annotation import add_tuning_case_reference, get_an
 from rhesis.backend.app.crud.metric import get_metric
 from rhesis.backend.app.crud.test_result import get_test_results_with_tests
 from rhesis.backend.app.schemas.annotation import AnnotationTuningCase, AnnotationTuningCaseCreate
-from rhesis.backend.app.schemas.metric_tuning import MetricTuningCaseCreate, MetricTuningCaseTurn
+from rhesis.backend.app.schemas.metric_tuning import (
+    MetricTuningCaseCreate,
+    MetricTuningCaseTurnWritten,
+)
 from rhesis.backend.app.services import metric_tuning
 from rhesis.backend.app.services.annotation_exchange import conversations_for
 from rhesis.backend.app.services.metric_tuning.payload import judges_conversation
@@ -59,7 +62,7 @@ def create_tuning_case_from_annotation(
 
     whole = judges_conversation(metric)
     turns = conversations_for(db, [annotation], whole=whole)[annotation.id]
-    if not all(ask and reply for ask, reply in turns):
+    if not turns or not all(turns[-1]):
         raise HTTPException(
             status_code=400,
             detail="This annotation has no input and output to copy into a tuning case.",
@@ -70,7 +73,12 @@ def create_tuning_case_from_annotation(
             db,
             metric,
             MetricTuningCaseCreate(
-                turns=[MetricTuningCaseTurn(input=ask, reply=reply) for ask, reply in turns],
+                # An earlier turn the endpoint never answered is left out, not copied blank.
+                turns=[
+                    MetricTuningCaseTurnWritten(input=ask, reply=reply)
+                    for ask, reply in turns
+                    if ask and reply
+                ],
                 goal=_tested_goal(db, annotation) if whole else None,
             ),
             organization_id,

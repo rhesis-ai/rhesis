@@ -554,6 +554,28 @@ class TestReadTuningRun:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["status"] == "never_run"
 
+    @pytest.mark.parametrize("target, whole", [("turn", False), ("conversation", True)])
+    def test_says_whether_the_metric_reads_the_whole_conversation(
+        self,
+        authenticated_client: TestClient,
+        test_db: Session,
+        test_org_id,
+        authenticated_user_id,
+        target,
+        whole,
+    ):
+        metric = _make_metric(
+            test_db,
+            f"Target {uuid.uuid4().hex[:6]}",
+            test_org_id,
+            authenticated_user_id,
+            config={"target": {"on": target}},
+        )
+
+        body = authenticated_client.get(f"/metrics/{metric.id}/tuning/run").json()
+
+        assert body["judges_conversation"] is whole
+
     def test_reports_when_the_last_run_finished(
         self,
         authenticated_client: TestClient,

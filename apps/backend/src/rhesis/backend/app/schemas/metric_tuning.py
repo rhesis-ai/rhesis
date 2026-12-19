@@ -71,6 +71,10 @@ class MetricTuningCaseTurn(BaseModel):
     input: str
     reply: str
 
+
+class MetricTuningCaseTurnWritten(MetricTuningCaseTurn):
+    """A turn as written to a case. Read back unchecked, so an older blank one still lists."""
+
     @field_validator("input", "reply")
     @classmethod
     def _written(cls, value: str) -> str:
@@ -81,7 +85,7 @@ class MetricTuningCaseTurn(BaseModel):
 
 class MetricTuningCaseBase(Base):
     # The conversation, in order. The last turn's reply is the answer the metric judges.
-    turns: List[MetricTuningCaseTurn] = Field(min_length=1)
+    turns: List[MetricTuningCaseTurn]
     # What the system under test should have answered on the last turn, for a metric that
     # judges against a reference. Never an "expected" anything -- that word belonged to
     # the retired expected verdict and the two were indistinguishable in the grid.
@@ -91,15 +95,17 @@ class MetricTuningCaseBase(Base):
 
 
 class MetricTuningCaseCreate(MetricTuningCaseBase):
-    """A new case. At least one turn, each with an input and a reply: they are what the
-    metric is run over, so without them there is nothing to run."""
+    """A new case. At least one turn, each with an input and a reply, since they are what
+    the metric is run over."""
+
+    turns: List[MetricTuningCaseTurnWritten] = Field(min_length=1)
 
 
 class MetricTuningCaseUpdate(Base):
     """Partial update -- only the fields present are applied. A blank reference answer or
     goal takes it back."""
 
-    turns: Optional[List[MetricTuningCaseTurn]] = Field(default=None, min_length=1)
+    turns: Optional[List[MetricTuningCaseTurnWritten]] = Field(default=None, min_length=1)
     reference_answer: Optional[str] = None
     goal: Optional[str] = None
 
@@ -238,6 +244,9 @@ class MetricTuningRun(BaseModel):
     # stored fingerprint on every read; a run without one answers False, because
     # unknown is not the same as out of date.
     predates_metric: bool = False
+    # Whether the metric reads a case's every turn and goal rather than its last
+    # turn. Here so the case drawer asks for a goal exactly when the backend reads one.
+    judges_conversation: bool = False
 
 
 class ImprovedMetricFields(BaseModel):

@@ -16,11 +16,11 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from rhesis.backend.app import models
+from rhesis.backend.app.schemas.metric_tuning import MetricTuningCaseTurn as CaseTurn
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.sdk.metrics import Expectations
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.sdk.spec import OutputTurn, StopReason, TestOutput, TurnSource
-
 
 # Where a case keeps its reference answer in ``test_parameters``.
 REFERENCE_ANSWER = "reference_answer"
@@ -29,13 +29,6 @@ REFERENCE_ANSWER = "reference_answer"
 def judges_conversation(metric: models.Metric) -> bool:
     """Whether the metric reads a whole conversation rather than one turn of it."""
     return metric_target(metric) in (TargetKind.CONVERSATION.value, TargetKind.RUN.value)
-
-
-class CaseTurn(BaseModel):
-    """One turn of a case: what the system under test was asked and what it answered."""
-
-    input: str
-    reply: str
 
 
 class CasePayload(BaseModel):
@@ -71,7 +64,6 @@ class CasePayload(BaseModel):
 
 
 def payload_of(test: models.Test) -> CasePayload:
-    """A stored case's payload, read from its turns, goal and parameters."""
     turns = [t for t in test.turns or [] if isinstance(t, dict)]
     parameters = test.test_parameters if isinstance(test.test_parameters, dict) else {}
     return CasePayload(
@@ -82,8 +74,7 @@ def payload_of(test: models.Test) -> CasePayload:
 
 
 def stored_turns(payload: CasePayload) -> List[Dict[str, Any]]:
-    """A payload's turns as a test stores them."""
-    return [{"input": t.input.strip(), "reply": t.reply.strip()} for t in payload.turns]
+    return [{"input": t.input, "reply": t.reply} for t in payload.turns]
 
 
 def stored_parameters(payload: CasePayload) -> Optional[Dict[str, Any]]:

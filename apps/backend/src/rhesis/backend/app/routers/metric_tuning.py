@@ -71,6 +71,7 @@ from rhesis.backend.app.services.metric_tuning.improve import (
     NoStandingRejections,
 )
 from rhesis.backend.app.services.metric_tuning.invoke import MetricModelNotConfigured
+from rhesis.backend.app.services.metric_tuning.payload import judges_conversation
 from rhesis.backend.app.services.metric_tuning.runs import NoTuningCases, TuningRunInFlight
 from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT
 from rhesis.backend.jobs import launch_job
@@ -126,7 +127,7 @@ def _run_response(
     organization_id: str,
     summary: MetricTuningRunSummary,
 ) -> MetricTuningRun:
-    """The stored run summary plus the two things about it that are never stored.
+    """The stored run summary plus the things about it that are never stored.
 
     The agreement is read here on every request rather than written when a run
     finishes: a judgement recorded between runs -- or one a run has just invalidated
@@ -139,6 +140,7 @@ def _run_response(
     run = MetricTuningRun(**summary.model_dump(mode="json"))
     run.agreement = service.get_agreement(db, metric, organization_id)
     run.predates_metric = service.run_predates_metric(summary, metric)
+    run.judges_conversation = judges_conversation(metric)
     return run
 
 

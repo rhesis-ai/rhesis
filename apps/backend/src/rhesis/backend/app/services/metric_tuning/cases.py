@@ -37,7 +37,6 @@ from rhesis.backend.app.schemas.metric_tuning import (
     MetricTuningCase,
     MetricTuningCaseCreate,
     MetricTuningCaseResult,
-    MetricTuningCaseTurn,
     MetricTuningCaseUpdate,
 )
 from rhesis.backend.app.schemas.metric_tuning_metadata import (
@@ -48,7 +47,6 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of, jud
 from rhesis.backend.app.services.metric_tuning.outcome import case_outcome
 from rhesis.backend.app.services.metric_tuning.payload import (
     CasePayload,
-    CaseTurn,
     payload_of,
     stored_parameters,
     stored_turns,
@@ -102,7 +100,7 @@ def to_api(
 
     return MetricTuningCase(
         id=db_test.id,
-        turns=[MetricTuningCaseTurn(input=t.input, reply=t.reply) for t in payload.turns],
+        turns=payload.turns,
         reference_answer=payload.reference_answer,
         goal=payload.goal,
         result=result,
@@ -168,7 +166,7 @@ def create_tuning_case(
     test_set = get_or_create_tuning_test_set(db, metric, organization_id, user_id)
 
     case_payload = CasePayload(
-        turns=[CaseTurn(input=t.input, reply=t.reply) for t in body.turns],
+        turns=body.turns,
         # Blank means the metric judges this case without one, which is an absent field
         # rather than an empty one.
         reference_answer=_blank_is_none(body.reference_answer),
@@ -233,7 +231,7 @@ def update_tuning_case(
     """
     turns = parameters = goal = None
     if body.turns is not None:
-        turns = stored_turns(CasePayload(turns=[CaseTurn(**t.model_dump()) for t in body.turns]))
+        turns = stored_turns(CasePayload(turns=body.turns))
     if body.reference_answer is not None:
         # Blank is how the form says the reference answer was taken back. Omitting the field
         # is what leaves the stored one alone.

@@ -36,10 +36,10 @@ def make_case(admin_test_db, test_org_id, authenticated_user_id):
     db.add(metric)
     db.flush()
 
-    def make(payload, metric_id=metric.id):
+    def make(payload, metric_id=metric.id, turns=None):
         row = models.Test(
             test_parameters=payload,
-            turns=[{"input": "stale", "reply": "stale"}],
+            turns=turns or [{"input": "stale", "reply": "stale"}],
             metric_id=metric_id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
@@ -83,3 +83,14 @@ def test_payloads_become_turns_and_the_downgrade_writes_them_back(make_case):
 
     assert _migration.revert(db.connection()) == 3
     assert _stored(db, cases["with_reference"])[1] == with_reference
+
+
+@pytest.mark.integration
+def test_a_conversation_keeps_its_turns_through_a_downgrade_and_upgrade(make_case):
+    db, make = make_case
+    turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Refund?", "reply": "Yes"}]
+    case = make({"reference_answer": "Within 30 days"}, turns=turns)
+
+    assert _migration.revert(db.connection()) == 1
+    assert _migration.migrate(db.connection()) == 1
+    assert _stored(db, case) == (turns, {"reference_answer": "Within 30 days"})

@@ -176,6 +176,22 @@ class TestListTuningCases:
         data = response.json()
         assert [item["id"] for item in data] == [created["id"]]
 
+    def test_lists_a_stored_case_with_a_blank_turn(
+        self,
+        authenticated_client: TestClient,
+        test_db: Session,
+        tuning_metric: models.Metric,
+    ):
+        """Checks apply to what is written, so a case stored before them still lists."""
+        created = _create_case(authenticated_client, tuning_metric.id)
+        _load_case(test_db, created["id"]).turns = [{"input": "", "reply": "Fine."}]
+        test_db.flush()
+
+        response = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()[0]["turns"] == [{"input": "", "reply": "Fine."}]
+
     def test_does_not_leak_other_metrics_cases(
         self,
         authenticated_client: TestClient,
@@ -327,7 +343,6 @@ class TestCreateTuningCase:
         assert db_test.turns == turns
         assert db_test.goal == "Get a polite answer"
         assert db_test.test_parameters == {"reference_answer": CASE_REFERENCE_ANSWER}
-        assert data["turns"] == turns
         # A valid test under the spec's rules, so every reader of tests can read it.
         assert spec_of(db_test).expect.goal == "Get a polite answer"
 

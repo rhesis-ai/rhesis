@@ -3,20 +3,17 @@
 **This is the part of the feature that is easy to get backwards, and getting it
 backwards produces numbers that look fine and mean nothing.**
 
-On the normal evaluation path a prompt's ``expected_response`` is handed to the
-metric as its reference answer. A tuning case leaves that column empty -- there is
-no expected verdict any more (ADR-0005) -- so the original leak, where the metric
-under test was told the verdict it was supposed to return, is gone. The
-structural mistake it came from is not: route the metric under test through the
-normal evaluation path and it is being read at the wrong level, which is what
-produced that leak and will produce the next one.
+A tuning case stores no expected verdict (ADR-0005), so the original leak, where the
+metric under test was told the verdict it was supposed to return, is gone. The structural
+mistake it came from is not: route the metric under test through the normal evaluation
+path and it is being read at the wrong level, which is what produced that leak and will
+produce the next one.
 
-So a tuning run puts the metric in the system-under-test role: the case payload
-becomes what the metric reads in a real run -- the conversation, or its last turn
-for a metric that judges one turn, with the case's reference answer and goal --
-and nothing else. Nothing a
-human wrote reaches it, annotations and their comments included: a scorecard has to
-reflect the metric's judgement rather than its ability to read a hint.
+So a tuning run puts the metric in the system-under-test role: the case payload becomes
+what the metric reads in a real run -- the conversation, or its last turn for a metric
+that judges one turn, with the case's reference answer and goal -- and nothing else.
+Nothing a human wrote reaches it, annotations and their comments included: a scorecard
+has to reflect the metric's judgement rather than its ability to read a hint.
 See domain.local/adr/0002, adr/0004 and adr/0005.
 
 **The judging model is resolved explicitly, and the chain ends in an error.**
@@ -248,9 +245,8 @@ def case_trace(metric: models.Metric, payload: CasePayload) -> Union[Trace, Resp
     from rhesis.backend.jobs.execution.evaluation import conversation_trace, turn_trace
 
     output = payload.output()
-    if judges_conversation(metric):
-        return conversation_trace(output) or turn_trace(output.turns[-1])
-    return turn_trace(output.turns[-1])
+    trace = conversation_trace(output) if judges_conversation(metric) else None
+    return trace or turn_trace(output.turns[-1])
 
 
 def invoke_metric_on_case(
@@ -279,9 +275,7 @@ def invoke_metric_on_case(
         results = evaluator.evaluate(
             [metric],
             case_trace(metric, payload),
-            # The case's own reference answer and goal -- what the *system under test*
-            # should have done. Never prompt.expected_response, which this feature does not
-            # write at all. See the module docstring.
+            # The case's own reference answer and goal, never anything a reviewer wrote.
             payload.expectations(),
         )
     except Exception as e:  # noqa: BLE001 -- one case failing must not end the run
