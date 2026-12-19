@@ -204,6 +204,37 @@ class TestInsightsRoute:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["rows"][0]["count"] == expected
 
+    def test_query_filters_turns_sent_as_strings(
+        self, authenticated_client, scripted_and_simulated
+    ):
+        """The query body types filter values as strings, as the frontend sends them."""
+        response = authenticated_client.post(
+            "/insights/query",
+            json={
+                "one_turn": {
+                    "entity": "test_result",
+                    "measures": ["count"],
+                    "filters": {
+                        "test_run_ids": [str(scripted_and_simulated.id)],
+                        "turns": ["1"],
+                        "simulation": ["scripted"],
+                    },
+                }
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["one_turn"]["rows"][0]["count"] == 1
+
+    def test_a_turn_count_must_be_a_number(self, authenticated_client):
+        response = authenticated_client.post(
+            "/insights/query",
+            json={"q": {"entity": "test", "measures": ["count"], "filters": {"turns": ["one"]}}},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "whole numbers" in response.text
+
     def test_group_by_test_run_returns_name_and_id(self, authenticated_client, two_test_results):
         """A bare UUID leaves callers (the Architect above all) unable to name the run,
         and a bare name can't be linked to -- so the dimension returns both."""

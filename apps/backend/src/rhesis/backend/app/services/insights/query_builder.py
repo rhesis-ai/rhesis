@@ -8,7 +8,7 @@ InsightsValidationError (400) instead of reaching the database.
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Date, cast, func
+from sqlalchemy import Date, Integer, cast, func
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.services.insights.registry import (
@@ -66,9 +66,23 @@ def _apply_filters(q, db: Session, entity: str, cols: _Columns, filters: Optiona
             raise InsightsValidationError(
                 f"Unknown filter '{key}' for entity '{entity}'. Available: {sorted(entry.filters)}"
             )
-        target = flt.subquery(db, values) if flt.subquery else values
-        q = q.filter(cols(flt.column).in_(target))
+        column = cols(flt.column)
+        if flt.subquery:
+            target = flt.subquery(db, values)
+        else:
+            target = _typed(column, key, values)
+        q = q.filter(column.in_(target))
     return q
+
+
+def _typed(column: Any, key: str, values: list) -> list:
+    """A query body sends every filter value as a string; an integer column needs ints."""
+    if not isinstance(column.type, Integer):
+        return values
+    try:
+        return [int(value) for value in values]
+    except (TypeError, ValueError):
+        raise InsightsValidationError(f"Filter '{key}' takes whole numbers, not {values}")
 
 
 def _apply_date_range(
