@@ -85,6 +85,33 @@ def timed_runs(test_db, test_organization, db_user, db_status, db_endpoint):
     return runs
 
 
+@pytest.fixture
+def scripted_and_simulated(test_db, test_organization, db_user, db_test_run, db_status):
+    """A scripted test sending one turn after a given one, and a simulated test."""
+    scripted = models.Test(
+        user_id=db_user.id,
+        organization_id=test_organization.id,
+        turns=[{"input": "Hi", "reply": "Hello"}, {"input": "Refund?"}],
+    )
+    simulated = models.Test(
+        user_id=db_user.id, organization_id=test_organization.id, simulate=True, goal="Get a refund"
+    )
+    test_db.add_all([scripted, simulated])
+    test_db.flush()
+    for test in (scripted, simulated):
+        test_db.add(
+            models.TestResult(
+                test_id=test.id,
+                test_run_id=db_test_run.id,
+                user_id=db_user.id,
+                organization_id=test_organization.id,
+                status_id=db_status.id,
+            )
+        )
+    test_db.commit()
+    return db_test_run
+
+
 @pytest.mark.unit
 class TestInsightsRoute:
     def test_group_by_and_measures_return_grouped_rows(
@@ -140,6 +167,42 @@ class TestInsightsRoute:
         row = response.json()["rows"][0]
         assert row["count"] == 2
         assert row["unrun_count"] == 1
+
+    def test_groups_results_by_how_the_test_runs(
+        self, authenticated_client, scripted_and_simulated
+    ):
+        response = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "test_result",
+                "group_by": ["simulation", "turns"],
+                "measures": ["count"],
+                "test_run_ids": [str(scripted_and_simulated.id)],
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        rows = {(r["simulation"], r["turns"]): r["count"] for r in response.json()["rows"]}
+        assert rows == {("scripted", 1): 1, ("simulated", 0): 1}
+
+    @pytest.mark.parametrize(
+        "params, expected", [({"simulation": ["simulated"]}, 1), ({"turns": [1, 2]}, 1)]
+    )
+    def test_filters_by_how_the_test_runs(
+        self, authenticated_client, scripted_and_simulated, params, expected
+    ):
+        response = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "test",
+                "measures": ["count"],
+                "test_ids": [],
+                **params,
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["rows"][0]["count"] == expected
 
     def test_group_by_test_run_returns_name_and_id(self, authenticated_client, two_test_results):
         """A bare UUID leaves callers (the Architect above all) unable to name the run,

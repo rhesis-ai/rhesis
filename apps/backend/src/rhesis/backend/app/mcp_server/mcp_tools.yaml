@@ -2289,6 +2289,10 @@ tools:
         description: "Filter by category names, the first level of the topic path (array)."
       topic_ids:
         description: "Filter by topic UUIDs (array)."
+      simulation:
+        description: "Filter by how the test runs (array): scripted or simulated. entity=test_result, metric or test."
+      turns:
+        description: "Filter by the number of written turns the test sends (array of integers), such as [1] for one-turn questions. entity=test_result, metric or test."
       tags:
         description: "Filter by tag names (array)."
       endpoint_ids:
