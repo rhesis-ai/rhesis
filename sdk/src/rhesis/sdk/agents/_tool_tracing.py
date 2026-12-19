@@ -19,6 +19,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode
 
 from rhesis.sdk.agents.schemas import ToolResult
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.schemas import AIOperationType
 
@@ -57,7 +58,8 @@ def tool_invoke_span(
         tool_name: ``ai.tool.name`` (e.g. ``"create_project"``,
             ``"save_plan"``).
         tool_type: ``ai.tool.type`` (e.g. ``"mcp"``, ``"internal"``).
-        arguments: Tool arguments captured as ``ai.tool.input`` event.
+        arguments: Tool arguments captured as ``ai.tool.input`` event, unless
+            content capture is off.
         span_kind: OTEL ``SpanKind`` (defaults to ``INTERNAL``; MCP
             callers should pass ``CLIENT`` since the MCP server is a
             distinct process).
@@ -69,17 +71,18 @@ def tool_invoke_span(
         span.set_attribute(AIAttributes.OPERATION_TYPE, AIAttributes.OPERATION_TOOL_INVOKE)
         span.set_attribute(AIAttributes.TOOL_NAME, tool_name)
         span.set_attribute(AIAttributes.TOOL_TYPE, tool_type)
-        span.add_event(
-            AIEvents.TOOL_INPUT,
-            {AIAttributes.TOOL_INPUT_CONTENT: _preview_arguments(arguments)[:MAX_TOOL_CONTENT]},
-        )
+        if content_capture_enabled():
+            span.add_event(
+                AIEvents.TOOL_INPUT,
+                {AIAttributes.TOOL_INPUT_CONTENT: _preview_arguments(arguments)[:MAX_TOOL_CONTENT]},
+            )
         yield span
 
 
 def stamp_tool_result(span: Span, result: ToolResult) -> None:
     """Finalise span attributes / status from a ``ToolResult``."""
     span.set_attribute("ai.tool.success", bool(result.success))
-    if result.content:
+    if result.content and content_capture_enabled():
         span.add_event(
             AIEvents.TOOL_OUTPUT,
             {AIAttributes.TOOL_OUTPUT_CONTENT: str(result.content)[:MAX_TOOL_CONTENT]},
@@ -87,9 +90,14 @@ def stamp_tool_result(span: Span, result: ToolResult) -> None:
     if result.success:
         span.set_status(Status(StatusCode.OK))
     else:
-        error_msg = str(result.error or "tool returned success=False")
         span.set_attribute(AIAttributes.ERROR_TYPE, "tool_failure")
-        span.set_status(Status(StatusCode.ERROR, error_msg))
+        # The error text is the tool's own output, so it is content; the status stays.
+        if content_capture_enabled():
+            span.set_status(
+                Status(StatusCode.ERROR, str(result.error or "tool returned success=False"))
+            )
+        else:
+            span.set_status(Status(StatusCode.ERROR))
 
 
 def stamp_tool_exception(

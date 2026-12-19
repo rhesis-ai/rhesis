@@ -2,13 +2,15 @@
 
 The ``ai.retrieval.results`` event holds a JSON list of the documents' texts, which is what
 ``Trace.context`` reads. An empty retrieval records ``[]``. The ``ai.retrieval.query`` event
-holds the query, which is the retrieval span's input.
+holds the query, which is the retrieval span's input. Neither event is recorded when
+``RHESIS_DISABLE_CONTENT_CAPTURE`` turns content capture off.
 """
 
 import inspect
 import json
 from typing import Any, Callable, Iterable, List, Optional
 
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import MAX_CONTENT_LENGTH, AIAttributes, AIEvents
 
 
@@ -68,7 +70,7 @@ def retrieval_query(func: Callable, args: tuple, kwargs: dict) -> Optional[str]:
 
 def record_query(span: Any, query: Optional[str]) -> None:
     """Add the retrieval query event, the way the integrations record it."""
-    if query:
+    if query and content_capture_enabled():
         span.add_event(
             AIEvents.RETRIEVAL_QUERY, {AIAttributes.PROMPT_CONTENT: query[:MAX_CONTENT_LENGTH]}
         )
@@ -76,6 +78,8 @@ def record_query(span: Any, query: Optional[str]) -> None:
 
 def record_documents(span: Any, documents: Optional[Iterable[Any]]) -> None:
     """Add the retrieval results event to an OpenTelemetry span."""
+    if not content_capture_enabled():
+        return
     span.add_event(
         AIEvents.RETRIEVAL_RESULTS,
         {AIAttributes.COMPLETION_CONTENT: documents_json(documents)},
