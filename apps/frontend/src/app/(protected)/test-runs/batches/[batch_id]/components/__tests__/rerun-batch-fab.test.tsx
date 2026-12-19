@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
 
 jest.mock('@/components/common/Can', () => ({
@@ -71,10 +72,15 @@ const openTheDialog = async () => {
 
 describe('RerunBatchFab', () => {
   it('says what will run again, and runs nothing until asked', async () => {
-    render(<RerunBatchFab batch={batch()} />);
+    const { baseElement } = render(<RerunBatchFab batch={batch()} />);
     const user = await openTheDialog();
 
     expect(screen.getByText(/2 test sets on Support bot/)).toBeInTheDocument();
+    // A bare component has no page landmarks to sit in.
+    expect(
+      await axe(baseElement, { rules: { region: { enabled: false } } })
+    ).toHaveNoViolations();
+
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockRerunBatch).not.toHaveBeenCalled();
   });
