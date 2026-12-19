@@ -11,6 +11,7 @@ const meta: MetaRecord = {
   "code-metrics": "Code Metrics",
   "tool-calls": "Checking Tool Calls",
   "trace-judges": "Judges That Read the Trace",
+  tuning: "Tuning a Metric",
 };
 
 export default meta;
