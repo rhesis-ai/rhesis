@@ -98,6 +98,28 @@ describe('RerunBatchFab', () => {
     );
   });
 
+  it('starts one batch, with no second way in while it is starting', async () => {
+    let release: (value: unknown) => void = () => {};
+    mockRerunBatch.mockReturnValue(
+      new Promise(resolve => {
+        release = resolve;
+      })
+    );
+    render(<RerunBatchFab batch={batch()} />);
+    const user = await openTheDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled();
+    // The dialog holds the screen until the request answers, so the FAB
+    // behind it cannot be reached to ask a second time.
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    release({ batch_id: 'b2', members: [{ test_run_id: 'r1' }] });
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+    expect(mockRerunBatch).toHaveBeenCalledTimes(1);
+  });
+
   it('says a tag runs the sets carrying it now', async () => {
     render(<RerunBatchFab batch={batch({ test_set_tag: 'nightly' })} />);
     await openTheDialog();
