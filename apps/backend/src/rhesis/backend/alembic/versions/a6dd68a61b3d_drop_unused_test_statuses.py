@@ -1,7 +1,8 @@
 """Drop the test statuses nothing uses
 
-Tests no longer carry a status, so the ``Test``, ``New`` and ``Review`` statuses of the
-``Test`` entity type are left over. Each is deleted unless some row still points at it.
+Tests no longer carry a status, so every status of the ``Test`` entity type is left over:
+the seeded ``Test``, ``New`` and ``Review`` and any an organization added. Each is deleted
+unless some row still points at it.
 
 Downgrade leaves them deleted: nothing reads them.
 
