@@ -50,6 +50,12 @@ import InsightsRequirementFilterSection from './InsightsRequirementFilterSection
 import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
+import {
+  FACET_OPTIONS,
+  sortedTurnCounts,
+  turnCountLabel,
+} from '@/constants/test-facets';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type InsightsDrawerFilters = Pick<
   InsightsFilters,
@@ -57,6 +63,8 @@ export type InsightsDrawerFilters = Pick<
   | 'requirementIds'
   | 'impactIds'
   | 'statusIds'
+  | 'facets'
+  | 'sentTurns'
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
@@ -68,6 +76,8 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   requirementIds: null,
   impactIds: null,
   statusIds: null,
+  facets: null,
+  sentTurns: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
@@ -92,6 +102,12 @@ function countRequirementOnlyFilters(f: InsightsDrawerFilters): number {
     count += 1;
   }
   if (isOptionalFilterActive(f.statusIds)) {
+    count += 1;
+  }
+  if (isOptionalFilterActive(f.facets)) {
+    count += 1;
+  }
+  if (isOptionalFilterActive(f.sentTurns)) {
     count += 1;
   }
   if (f.includeExperiments) {
@@ -126,6 +142,12 @@ export function hasActiveInsightsDrawerFilters(
 
 const selectSx = filterDrawerSelectSx;
 
+const FACET_FILTER_OPTIONS = FACET_OPTIONS.map(option => ({
+  id: option.value,
+  name: option.label,
+}));
+const ALL_FACET_IDS = FACET_FILTER_OPTIONS.map(option => option.id);
+
 const experimentCheckboxSx = {
   p: '9px',
   mr: 0,
@@ -141,6 +163,8 @@ interface InsightsFilterDrawerProps {
   projectEndpoints: Endpoint[];
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
+  /** Every count of written turns sent in the runs. */
+  turnOptions?: number[];
   onApply: (filters: InsightsDrawerFilters) => void;
   /** Which sections apply to the view behind the drawer. */
   scope?: InsightsFilterScope;
@@ -153,6 +177,7 @@ export default function InsightsFilterDrawer({
   projectEndpoints,
   endpointsLoading,
   requirementOptions,
+  turnOptions = [],
   onApply,
   scope = 'requirements',
 }: InsightsFilterDrawerProps) {
@@ -199,6 +224,31 @@ export default function InsightsFilterDrawer({
   const allStatusIds = React.useMemo(
     () => statuses.map(option => option.id),
     [statuses]
+  );
+
+  // A count the applied filter keeps stays on offer, so it can be unchecked.
+  const turnCheckboxOptions = React.useMemo(
+    () =>
+      sortedTurnCounts([
+        ...turnOptions,
+        ...(filters.sentTurns ?? []).map(Number).filter(Number.isInteger),
+      ]).map(count => ({ id: String(count), name: turnCountLabel(count) })),
+    [turnOptions, filters.sentTurns]
+  );
+
+  const allTurnIds = React.useMemo(
+    () => turnCheckboxOptions.map(option => option.id),
+    [turnCheckboxOptions]
+  );
+
+  const checkedFacetIds = React.useMemo(
+    () => checkedIdsFromOptionalFilter(ALL_FACET_IDS, draft.facets),
+    [draft.facets]
+  );
+
+  const checkedTurnIds = React.useMemo(
+    () => checkedIdsFromOptionalFilter(allTurnIds, draft.sentTurns),
+    [allTurnIds, draft.sentTurns]
   );
 
   const checkedRequirementIds = React.useMemo(
@@ -330,6 +380,26 @@ export default function InsightsFilterDrawer({
     [allImpactIds, setDraft]
   );
 
+  const handleCheckedFacetIdsChange = React.useCallback(
+    (checkedIds: string[]) => {
+      setDraft(prev => ({
+        ...prev,
+        facets: idsFromCheckedSelectionOptional(ALL_FACET_IDS, checkedIds),
+      }));
+    },
+    [setDraft]
+  );
+
+  const handleCheckedTurnIdsChange = React.useCallback(
+    (checkedIds: string[]) => {
+      setDraft(prev => ({
+        ...prev,
+        sentTurns: idsFromCheckedSelectionOptional(allTurnIds, checkedIds),
+      }));
+    },
+    [allTurnIds, setDraft]
+  );
+
   const handleIncludeExperimentsChange = React.useCallback(
     (includeExperiments: boolean) => {
       setDraft(prev => ({ ...prev, includeExperiments }));
@@ -441,6 +511,25 @@ export default function InsightsFilterDrawer({
             options={statuses}
             checkedIds={checkedStatusIds}
             onCheckedIdsChange={handleCheckedStatusIdsChange}
+          />
+
+          <InsightsStatusFilterSection
+            title={SPEC_COPY.RUNS_AS}
+            options={FACET_FILTER_OPTIONS}
+            checkedIds={checkedFacetIds}
+            onCheckedIdsChange={handleCheckedFacetIdsChange}
+          />
+
+          <InsightsStatusFilterSection
+            title={SPEC_COPY.WRITTEN_TURNS_SENT}
+            // One count is no choice, unless a filter on it needs undoing.
+            options={
+              turnCheckboxOptions.length > 1 || filters.sentTurns !== null
+                ? turnCheckboxOptions
+                : []
+            }
+            checkedIds={checkedTurnIds}
+            onCheckedIdsChange={handleCheckedTurnIdsChange}
           />
         </>
       )}

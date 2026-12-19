@@ -38,7 +38,6 @@ const generateTypeScriptFile = templates => {
   const templatesCode = templates
     .map(template => {
       const topics = JSON.stringify(template.topics);
-      const category = JSON.stringify(template.category);
 
       return `  {
     id: '${template.id}',
@@ -48,7 +47,6 @@ const generateTypeScriptFile = templates => {
     color: '${template.color}',
     prompt: '${template.prompt}',
     topics: ${topics},
-    category: ${category},
     popularity: '${template.popularity}',
   }`;
     })

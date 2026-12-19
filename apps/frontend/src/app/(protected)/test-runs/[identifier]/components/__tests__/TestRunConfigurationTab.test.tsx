@@ -70,9 +70,8 @@ describe('TestRunConfigurationTab left-out metrics', () => {
     left_out_metrics: [
       {
         id: 'm-6',
-        name: 'Conversation resolved',
-        reason:
-          'It judges a whole conversation, and these tests are single-turn.',
+        name: 'Answer correctness',
+        reason: 'These tests have no expected response to compare with.',
       },
     ],
   };
@@ -82,7 +81,7 @@ describe('TestRunConfigurationTab left-out metrics', () => {
 
     const item = screen.getByRole('listitem');
     expect(item).toHaveTextContent(
-      'Conversation resolved: It judges a whole conversation, and these tests are single-turn.'
+      'Answer correctness: These tests have no expected response to compare with.'
     );
   });
 

@@ -1781,7 +1781,7 @@ class TestBulkWritersDescribeTheTestShapes:
 
     def test_conversation_tests_are_simulations_not_written_replies(self):
         doc = self._tests_doc("add_tests_bulk")
-        assert "For conversation tests, use a simulation and a goal" in doc
+        assert "Use this for conversation, multi-turn or dialogue tests" in doc
         assert "Never write replies yourself" in doc
 
     def test_update_test_says_the_same_about_replies(self):

@@ -21,6 +21,7 @@ import TestToTestSet from './components/TestToTestSet';
 import TestDetailTabs from './components/TestDetailTabs';
 import ArrowOutwardIcon from '@mui/icons-material/ArrowOutward';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { askOf } from '@/utils/test-spec';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 
 interface PageProps {
@@ -63,8 +64,7 @@ export default async function TestDetailPage({ params }: PageProps) {
     throw error;
   }
 
-  const spec = specOfTest(test);
-  const content = spec.turns[0]?.input || spec.expect.goal || '';
+  const content = askOf(specOfTest(test));
 
   const [linkedTestSetsPage, tasksPage, comments, executionHistory] =
     await tabsPromise;

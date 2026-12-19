@@ -7,6 +7,8 @@ import {
   resultAsk,
   resultExpectedResponse,
   resultFacet,
+  resultRunsAs,
+  resultSentTurns,
 } from '@/utils/result-summary';
 
 function result(fields: Partial<TestResultDetail>): TestResultDetail {
@@ -138,5 +140,33 @@ describe('result-summary', () => {
       },
     });
     expect(resultExpectedResponse(r)).toBe('Yes');
+  });
+
+  it('counts only the written turns a test sends', () => {
+    const r = result({
+      test_spec: {
+        turns: [
+          { input: 'Hi', reply: 'Hello' },
+          { input: 'Refund?' },
+          { input: 'Thanks' },
+        ],
+        expect: {},
+        metrics: [],
+      },
+    });
+    expect(resultSentTurns(r)).toBe(2);
+    expect(resultRunsAs(r)).toBe('Scripted, 2 turns');
+  });
+
+  it('words how a test runs as the test page does', () => {
+    expect(resultRunsAs(result({ test_spec: simulated }))).toBe('Simulated');
+    expect(
+      resultRunsAs(
+        result({ test_spec: { ...simulated, turns: [{ input: 'Hi' }] } })
+      )
+    ).toBe('Simulated, 1 turn');
+    expect(resultRunsAs(result({ test_spec: exchange }))).toBe(
+      'Scripted, 1 turn'
+    );
   });
 });

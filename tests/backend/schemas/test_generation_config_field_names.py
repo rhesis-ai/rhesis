@@ -7,7 +7,7 @@ does not line up used to be dropped by pydantic's default `extra="ignore"`, leav
 the ones requested, and nothing raised.
 
 `requirements` being required on `GenerationConfig` makes a typo there loud, but
-`categories` and `topics` are optional, so `extra="forbid"` is what catches those.
+`topics` is optional, so `extra="forbid"` is what catches that.
 
 The older singular spellings stay accepted as aliases so existing clients keep
 working.
@@ -34,7 +34,6 @@ class TestGenerationConfig:
         assert set(config.model_dump()) == {
             "generation_prompt",
             "requirements",
-            "categories",
             "topics",
             "additional_context",
             "requirement_descriptions",
@@ -52,10 +51,16 @@ class TestGenerationConfig:
         with pytest.raises(ValidationError):
             GenerationConfig(generation_prompt="x", requirements=[])
 
-    @pytest.mark.parametrize("field", ["requirementz", "categoriez", "topicz"])
+    @pytest.mark.parametrize("field", ["requirementz", "topicz"])
     def test_unknown_field_raises_rather_than_being_dropped(self, field):
         with pytest.raises(ValidationError):
             GenerationConfig(generation_prompt="x", requirements=["A"], **{field: ["B"]})
+
+    @pytest.mark.parametrize("field", ["categories", "category"])
+    def test_categories_are_refused_naming_topics(self, field):
+        """A category is a topic path's first level now, so the field is gone."""
+        with pytest.raises(ValidationError, match=f"{field} was replaced by topics"):
+            GenerationConfig(generation_prompt="x", requirements=["A"], **{field: ["Safety"]})
 
 
 @pytest.mark.unit

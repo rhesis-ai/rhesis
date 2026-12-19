@@ -139,7 +139,6 @@ def create_pending_test_set(
             attributes={
                 "metadata": {
                     "total_tests": 0,
-                    "categories": [],
                     REQUIREMENT_LIST_KEY: [],
                     "topics": [],
                     "license_type": defaults["test_set"]["license_type"],
@@ -204,10 +203,6 @@ def generate_test_set_attributes(
     # Get all unique names for metadata (skip tests with None relationships)
     topic_names = list(set(test.topic.name for test in tests if test.topic))
     requirement_names = list(set(test.requirement.name for test in tests if test.requirement))
-    # A category is a topic path's first level.
-    category_names = list(
-        {test.topic.levels[0] for test in tests if test.topic and test.topic.levels}
-    )
 
     # What a random test says or aims for, as the set's sample.
     contents = [test.content for test in tests if test.content]
@@ -229,7 +224,6 @@ def generate_test_set_attributes(
         "sample": sample,
         "topics": topic_names,
         REQUIREMENT_LIST_KEY: requirement_names,
-        "categories": category_names,
         "license_type": license_type.type_value,
         "total_tests": len(tests),
     }

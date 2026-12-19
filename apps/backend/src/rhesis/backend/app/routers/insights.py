@@ -65,6 +65,10 @@ def insights_filters(
     agents: Optional[List[str]] = Query(
         None, description="Filter judged units by the agent they ran inside"
     ),
+    facet: Optional[List[str]] = Query(None, description="Filter to scripted or simulated tests"),
+    sent_turns: Optional[List[int]] = Query(
+        None, description="Filter by the number of written turns the test sends"
+    ),
 ) -> dict:
     """Shared registry filter query params for GET /insights and GET /insights/ids."""
     filters = {
@@ -87,6 +91,8 @@ def insights_filters(
         "environments": environments,
         "sources": sources,
         "targets": targets,
+        "facet": facet,
+        "sent_turns": sent_turns,
         "span_kinds": span_kinds,
         "span_names": span_names,
         "agents": agents,

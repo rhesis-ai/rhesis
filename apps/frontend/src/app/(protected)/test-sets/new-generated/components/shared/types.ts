@@ -27,12 +27,11 @@ export interface ChipConfig {
 }
 
 /**
- * Configuration chips grouped by category
+ * Configuration chips grouped by kind
  */
 export interface ConfigChips {
   requirement: ChipConfig[];
   topics: ChipConfig[];
-  category: ChipConfig[];
 }
 
 /**
@@ -42,7 +41,7 @@ export interface ChipState {
   label: string;
   description: string;
   active: boolean;
-  category: 'requirement' | 'topic' | 'category' | 'scenario';
+  category: 'requirement' | 'topic' | 'scenario';
 }
 
 /** A source a sample drew on. */
@@ -128,7 +127,6 @@ export interface TestTemplate {
   color: string;
   prompt: string;
   topics: string[];
-  category: string[];
   popularity?: 'high' | 'medium' | 'low';
 }
 

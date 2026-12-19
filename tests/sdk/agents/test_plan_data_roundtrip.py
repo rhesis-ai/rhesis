@@ -39,7 +39,6 @@ _STORED_PLAN_DATA = {
             "content": "questions",
             "generation_prompt": "",
             "requirements": ["Refuses Harmful Requests"],
-            "categories": [],
             "topics": [],
             "completed": False,
             "actual_tests": None,
@@ -118,16 +117,6 @@ class TestStoredPlanDataParsesFully:
         assert len(plan.requirement_metric_mappings) == 1
         assert plan.requirement_metric_mappings[0].requirement == "Refuses Harmful Requests"
         assert plan.requirement_metric_mappings[0].metrics == ["Safety Compliance"]
-
-    def test_a_test_type_saved_before_content_still_reads(self):
-        """Plans saved before ``content`` say ``test_type``; Multi-Turn meant conversations."""
-        [test_set] = _STORED_PLAN_DATA["test_sets"]
-        legacy = {k: v for k, v in test_set.items() if k != "content"}
-        payload = {**_STORED_PLAN_DATA, "test_sets": [{**legacy, "test_type": "Multi-Turn"}]}
-
-        plan = ArchitectPlan.model_validate(payload)
-
-        assert plan.test_sets[0].content == "conversations"
 
 
 @pytest.mark.unit

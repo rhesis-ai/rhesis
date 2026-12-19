@@ -132,6 +132,7 @@ export default function InsightsPage({
     summary,
     columns,
     requirementOptions,
+    turnOptions,
     loading: insightsLoading,
     error,
     noRuns,
@@ -171,6 +172,8 @@ export default function InsightsPage({
     filters.requirementIds,
     filters.impactIds,
     filters.statusIds,
+    filters.facets,
+    filters.sentTurns,
     expandableRowIndices,
   ]);
 
@@ -326,6 +329,7 @@ export default function InsightsPage({
     projectEndpoints,
     endpointsLoading,
     requirementOptions,
+    turnOptions,
     searchQuery,
     onSearchChange: setSearchQuery,
     filterDrawerOpen,

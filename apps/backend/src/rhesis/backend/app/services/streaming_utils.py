@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["ndjson", "EventFanout", "IncrementalJsonArrayParser", "IncrementalConfigParser"]
 
-_CONFIG_ARRAY_KEYS = (REQUIREMENT_LIST_KEY, "topics", "categories")
+_CONFIG_ARRAY_KEYS = (REQUIREMENT_LIST_KEY, "topics")
 
 _FANOUT_DONE = object()
 
@@ -84,7 +84,7 @@ class IncrementalConfigParser:
     """Parse a streaming config response with multiple named arrays.
 
     Wraps ``IncrementalJsonArrayParser`` and tracks which top-level key
-    (``requirements``, ``topics``, ``categories``) each object belongs to by
+    (``requirements``, ``topics``) each object belongs to by
     detecting when the inner parser enters each successive array.
 
     Yields ``(category, obj)`` tuples.

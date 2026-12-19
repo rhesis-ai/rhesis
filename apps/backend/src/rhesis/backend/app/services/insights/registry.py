@@ -205,6 +205,26 @@ def _requirement_filters(view) -> Dict[str, Filter]:
     }
 
 
+def _facet(view):
+    return case((view.simulate.is_(None), None), (view.simulate, "simulated"), else_="scripted")
+
+
+def _shape_dimensions(view) -> Dict[str, Dimension]:
+    return {
+        "facet": Dimension(_facet(view), "Whether the test is scripted or simulated, as it ran"),
+        "sent_turns": Dimension(
+            view.sent_turns, "Written turns the test sends, not counting given history"
+        ),
+    }
+
+
+def _shape_filters(view) -> Dict[str, Filter]:
+    return {
+        "facet": Filter(_facet(view), "Scripted or simulated tests"),
+        "sent_turns": Filter(view.sent_turns, "Tests that send these numbers of written turns"),
+    }
+
+
 def _trace_rate(c):
     rate = case((func.count() == 0, 0), else_=func.sum(c.error_flag) * 100.0 / func.count())
     return cast(func.round(cast(rate, Numeric), 2), Float)
@@ -241,6 +261,7 @@ REGISTRY: Dict[str, Entity] = {
         apply_outcome=_overall_result_outcome,
         dimensions={
             **_requirement_dimensions(TR),
+            **_shape_dimensions(TR),
             "category": Dimension(TR.category_name, "First level of the test's topic path"),
             "topic": Dimension(TR.topic_name, "Test topic", TR.topic_id),
             "test_run": Dimension(TR.test_run_name, "Test run (by name)", TR.test_run_id),
@@ -269,6 +290,7 @@ REGISTRY: Dict[str, Entity] = {
         },
         filters={
             **_requirement_filters(TR),
+            **_shape_filters(TR),
             "categories": Filter(TR.category_name, "First levels of the topic path"),
             "topic_ids": Filter(TR.topic_id, "Topic IDs"),
             "test_run_ids": Filter(TR.test_run_id, "Test run IDs"),
@@ -297,6 +319,7 @@ REGISTRY: Dict[str, Entity] = {
         dimensions={
             "metric": Dimension(ME.metric_name, "Metric name"),
             **_requirement_dimensions(ME),
+            **_shape_dimensions(ME),
             "category": Dimension(ME.category_name, "First level of the test's topic path"),
             "topic": Dimension(ME.topic_name, "Test topic", ME.topic_id),
             "test_run": Dimension(ME.test_run_name, "Test run (by name)", ME.test_run_id),
@@ -350,6 +373,7 @@ REGISTRY: Dict[str, Entity] = {
         filters={
             "metric_names": Filter(ME.metric_name, "Metric names"),
             **_requirement_filters(ME),
+            **_shape_filters(ME),
             "categories": Filter(ME.category_name, "First levels of the topic path"),
             "topic_ids": Filter(ME.topic_id, "Topic IDs"),
             "test_run_ids": Filter(ME.test_run_id, "Test run IDs"),
@@ -491,6 +515,7 @@ REGISTRY: Dict[str, Entity] = {
         id_column=TS.test_id,
         dimensions={
             **_requirement_dimensions(TS),
+            **_shape_dimensions(TS),
             "category": Dimension(TS.category_name, "First level of the test's topic path"),
             "topic": Dimension(TS.topic_name, "Test topic", TS.topic_id),
             "is_unrun": Dimension(TS.is_unrun, "True for tests with no results yet"),
@@ -517,6 +542,7 @@ REGISTRY: Dict[str, Entity] = {
         },
         filters={
             **_requirement_filters(TS),
+            **_shape_filters(TS),
             "categories": Filter(TS.category_name, "First levels of the topic path"),
             "topic_ids": Filter(TS.topic_id, "Topic IDs"),
             "test_ids": Filter(TS.test_id, "Test IDs"),

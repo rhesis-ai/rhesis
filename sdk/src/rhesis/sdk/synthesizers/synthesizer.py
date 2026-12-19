@@ -22,7 +22,6 @@ class Synthesizer(TestSetSynthesizer):
         self,
         prompt: str,
         requirements: Optional[List[str]] = None,
-        categories: Optional[List[str]] = None,
         topics: Optional[List[str]] = None,
         sources: Optional[List[SourceSpecification]] = None,
         batch_size: int = 20,
@@ -36,7 +35,6 @@ class Synthesizer(TestSetSynthesizer):
         Args:
             prompt: The generation prompt to use
             requirements: List of requirements to test
-            categories: List of categories to test
             topics: List of topics to test
             sources: List of source specifications to use
             batch_size: Maximum number of tests to generate in a single LLM call
@@ -56,7 +54,6 @@ class Synthesizer(TestSetSynthesizer):
         )
         self.prompt = prompt
         self.requirements = requirements
-        self.categories = categories
         self.topics = topics
 
     def _requested_requirements(self) -> Optional[List[str]]:
@@ -66,7 +63,7 @@ class Synthesizer(TestSetSynthesizer):
         """
         Prepare template context for _generate_batch() call.
 
-        Combines instance state (self.prompt, requirements, categories, topics)
+        Combines instance state (self.prompt, requirements, topics)
         with runtime parameters.
 
         Args:
@@ -78,7 +75,6 @@ class Synthesizer(TestSetSynthesizer):
         return {
             "generation_prompt": self.prompt,
             "requirements": self.requirements,
-            "categories": self.categories,
             "topics": self.topics,
             **generate_kwargs,
         }

@@ -84,7 +84,6 @@ function mapRows(testSets: TestSet[]): GridRowModel[] {
     id: testSet.id,
     name: testSet.name,
     requirements: testSet.attributes?.metadata?.requirements || [],
-    categories: testSet.attributes?.metadata?.categories || [],
     totalTests: testSet.attributes?.metadata?.total_tests || 0,
     creator: testSet.user,
     counts: testSet.counts,
@@ -163,16 +162,6 @@ export default function TestSetsGrid({
         sortable: false,
         renderCell: params => (
           <ChipContainer items={params.row.requirements || []} />
-        ),
-      },
-      {
-        field: 'categories',
-        headerName: 'Categories',
-        flex: 1.5,
-        minWidth: 100,
-        sortable: false,
-        renderCell: params => (
-          <ChipContainer items={params.row.categories || []} />
         ),
       },
       {

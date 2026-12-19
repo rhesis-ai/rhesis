@@ -140,7 +140,7 @@ Only the stakeholder prose is split and named. The FR rows already have IDs, so 
 | Test set | content | Requirement | Linked metric | Runs on these tests? |
 |---|---|---|---|---|
 | Policy Guardrails | questions | Internal Review Material Secrecy | Internal Material Non-Disclosure | ✓ |
-| Policy Guardrails | questions | FR-3.2: Maintain booth location context for ≥ 3 follow-up turns without re-asking zone or address | Location Context Retention Rate | ✗ — metric targets `conversation`, so it never runs on questions; requirement **not** in this set |
+| Policy Guardrails | questions | FR-3.2: Maintain booth location context for ≥ 3 follow-up turns without re-asking zone or address | Location Context Retention Rate | ✗ — requirement **not** in this set |
 | Vendor Conversation | conversations | FR-3.2: Maintain booth location context for ≥ 3 follow-up turns without re-asking zone or address | Location Context Retention Rate | ✓ |
 | Vendor Conversation | conversations | FR-2.2: If exempt, response is one sentence citing Appendix C item; no application link | Exempt Citation Format | ✗ — not in set requirements |
 

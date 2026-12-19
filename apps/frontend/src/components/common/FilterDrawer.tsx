@@ -327,6 +327,29 @@ export function filterChipSx(active: boolean): SxProps<Theme> {
   });
 }
 
+/** A toggle-chip button styled with `filterChipSx`. */
+export function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      sx={filterChipSx(active)}
+    >
+      {children}
+    </Box>
+  );
+}
+
 /** Shared Select styling for filter drawer dropdowns (Figma Input/Dropdown). */
 export const filterDrawerSelectSx: SxProps<Theme> = theme => ({
   borderRadius: BORDER_RADIUS.sm,

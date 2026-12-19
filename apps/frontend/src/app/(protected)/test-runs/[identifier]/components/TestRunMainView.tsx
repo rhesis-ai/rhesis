@@ -58,7 +58,12 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { runTestsTagged } from '@/utils/test-run-utils';
-import { resultAsk } from '@/utils/result-summary';
+import { sortedTurnCounts } from '@/constants/test-facets';
+import {
+  resultAsk,
+  resultFacet,
+  resultSentTurns,
+} from '@/utils/result-summary';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -196,6 +201,8 @@ export default function TestRunMainView({
     commentCountRange: { min: 0, max: 20 },
     taskFilter: 'all',
     taskCountRange: { min: 0, max: 10 },
+    facet: '',
+    turnCounts: [],
   });
 
   const testResults = useMemo(() => {
@@ -210,6 +217,11 @@ export default function TestRunMainView({
       testResults.some(
         test => getEffectiveTestResultStatus(test) === 'Inconclusive'
       ),
+    [testResults]
+  );
+
+  const availableTurnCounts = useMemo(
+    () => sortedTurnCounts(testResults.map(resultSentTurns)),
     [testResults]
   );
 
@@ -308,6 +320,16 @@ export default function TestRunMainView({
         }
         return true;
       });
+    }
+
+    if (filter.facet) {
+      const facet = filter.facet;
+      filtered = filtered.filter(test => resultFacet(test) === facet);
+    }
+
+    if (filter.turnCounts.length > 0) {
+      const turnCounts = new Set(filter.turnCounts);
+      filtered = filtered.filter(test => turnCounts.has(resultSentTurns(test)));
     }
 
     return filtered;
@@ -625,6 +647,7 @@ export default function TestRunMainView({
           onFilterChange={handleFilterChange}
           availableRequirements={requirements}
           availableMetrics={availableMetrics}
+          availableTurnCounts={availableTurnCounts}
           isDownloading={isDownloading}
           onDownload={handleDownload}
           onCompare={handleCompare}

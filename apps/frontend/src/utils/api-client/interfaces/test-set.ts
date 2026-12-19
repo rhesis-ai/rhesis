@@ -47,7 +47,6 @@ export interface TestSet {
   attributes?: {
     metadata?: {
       total_tests?: number;
-      categories?: string[];
       requirements?: string[];
       topics?: string[];
       sources?: Array<{ document: string; name: string; description: string }>;
@@ -117,7 +116,6 @@ export interface TestSetBulkDeleteResponse {
 export interface GenerationConfig {
   generation_prompt?: string;
   requirements?: string[];
-  categories?: string[];
   topics?: string[];
   additional_context?: string;
 }
@@ -229,7 +227,6 @@ export interface IterationMessage {
 export interface TestPipelineConfig {
   requirements: Array<{ name: string; description: string; active: boolean }>;
   topics: Array<{ name: string; description: string; active: boolean }>;
-  categories: Array<{ name: string; description: string; active: boolean }>;
 }
 
 export interface TestPipelineRequest {
@@ -246,7 +243,7 @@ export interface TestPipelineRequest {
 export type TestPipelineEvent =
   | {
       type: 'config_item';
-      category: 'requirements' | 'topics' | 'categories';
+      category: 'requirements' | 'topics';
       name: string;
       description: string;
       active: boolean;

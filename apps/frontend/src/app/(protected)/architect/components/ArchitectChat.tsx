@@ -50,17 +50,15 @@ interface PlanSpec {
   reuse_status?: string;
   num_tests?: number;
   content?: string;
-  test_type?: string;
   requirements?: string[];
   requirement?: string;
   metrics?: string[];
 }
 
-/** A planned set's content; plans saved before it existed say test_type. */
+/** A planned set's content, questions when the plan doesn't say. */
 function planContent(ts: PlanSpec): GenerationContent {
-  if (ts.content) return normalizeGenerationContent(ts.content);
-  return ts.test_type?.toLowerCase().startsWith('multi')
-    ? GenerationContent.CONVERSATIONS
+  return ts.content
+    ? normalizeGenerationContent(ts.content)
     : GenerationContent.QUESTIONS;
 }
 

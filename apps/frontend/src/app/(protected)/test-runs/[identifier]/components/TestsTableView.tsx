@@ -56,7 +56,8 @@ import {
   truncateText,
 } from './test-run-results-grid-utils';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
-import { resultAsk } from '@/utils/result-summary';
+import { resultAsk, resultRunsAs } from '@/utils/result-summary';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
 
@@ -343,6 +344,20 @@ export default function TestsTableView({
               {truncateText(String(params.value ?? ''), 150)}
             </Typography>
           </Tooltip>
+        ),
+      },
+      {
+        field: 'runsAs',
+        headerName: SPEC_COPY.RUNS_AS,
+        width: 150,
+        flex: 0,
+        sortable: false,
+        disableColumnMenu: true,
+        valueGetter: (_, row) => resultRunsAs(row),
+        renderCell: params => (
+          <Typography variant="body2" color="text.secondary" noWrap>
+            {String(params.value ?? '')}
+          </Typography>
         ),
       },
       {

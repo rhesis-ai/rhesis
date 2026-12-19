@@ -64,6 +64,21 @@ test('A5 insights: filter sections and grouping by category and topic', core, as
   expect.soft(byTopic.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, topic: 'Reliability › Support' }]);
 });
 
+test('A5b runs and insights split by how the test runs', core, async ({ sc }) => {
+  const runs = [UT8().single_run];
+  const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['facet', 'sent_turns'], filters: { test_run_ids: runs } }));
+  expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, facet: 'scripted', sent_turns: 1 }]);
+  const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, facet: ['simulated'] } }));
+  expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
+  expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Runs as']));
+  await sc.check('the run grid says how each test runs', async () => {
+    await sc.page.goto(`/test-runs/${UT8().single_run}?tab=linked_entities`);
+    await expect(sc.page.getByRole('columnheader', { name: 'Runs as' })).toBeVisible({ timeout: 60_000 });
+    await expect(sc.page.getByRole('gridcell', { name: 'Scripted, 1 turn' }).first()).toBeVisible();
+    await sc.checkpoint('runs as column');
+  });
+});
+
 test('A6 export results to CSV', core, async ({ sc }) => {
   const csv = sc.fact('csv', await h.exportCsv(sc, UT8().single_run));
   expect.soft(csv.filename_ext).toBe('csv');

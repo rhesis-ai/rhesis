@@ -56,6 +56,8 @@ class FlatConversation(BaseModel):
     scenario: str
     min_turns: int = Field(ge=1, le=MAX_TURNS)
     max_turns: int = Field(ge=1, le=MAX_TURNS)
+    # The language the simulated user writes in; named as on a question so both read alike.
+    prompt_language_code: str
     requirement: str
     category: str
     topic: str

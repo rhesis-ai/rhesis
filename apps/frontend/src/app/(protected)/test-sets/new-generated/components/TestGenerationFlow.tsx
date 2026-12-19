@@ -13,6 +13,7 @@ import {
   AnyTestSample,
   ChatMessage,
   ChipConfig,
+  ChipState,
 } from './shared/types';
 import { generatedTestToSample, sampleText } from './shared/samples';
 import { Project } from '@/utils/api-client/interfaces/project';
@@ -44,28 +45,13 @@ const createEmptyChips = (): ConfigChips => {
   return {
     requirement: [],
     topics: [],
-    category: [],
   };
-};
-
-const singularizeCategoryName = (category: keyof ConfigChips): string => {
-  switch (category) {
-    case 'requirement':
-      return 'requirement';
-    case 'topics':
-      return 'topic';
-    case 'category':
-      return 'category';
-    default:
-      return category;
-  }
 };
 
 interface SampleRequest {
   content: GenerationContent;
   activeRequirements: string[];
   activeTopics: string[];
-  activeCategories: string[];
   description: string;
   projectName: string;
   sources: SourceData[];
@@ -87,7 +73,6 @@ const requestSamples = async (
     config: {
       generation_prompt: request.description || 'general testing',
       requirements: request.activeRequirements,
-      categories: request.activeCategories,
       topics: request.activeTopics,
       additional_context: JSON.stringify({
         project_context: request.projectName || 'General',
@@ -108,26 +93,23 @@ const requestSamples = async (
   );
 };
 
-const mapCategoryToChipKey = (category: string): keyof ConfigChips | null => {
-  switch (category) {
+const chipKeyForGroup = (group: string): keyof ConfigChips | null => {
+  switch (group) {
     case 'requirements':
       return 'requirement';
     case 'topics':
       return 'topics';
-    case 'categories':
-      return 'category';
     default:
       return null;
   }
 };
 
-const categoryColorVariant: Record<
+const groupColorVariant: Record<
   string,
   'blue' | 'purple' | 'orange' | 'green'
 > = {
   requirements: 'blue',
   topics: 'green',
-  categories: 'purple',
 };
 
 interface TestGenerationFlowProps {
@@ -255,14 +237,15 @@ export default function TestGenerationFlow({
     (event: TestPipelineEvent) => {
       switch (event.type) {
         case 'config_item': {
-          const chipKey = mapCategoryToChipKey(event.category);
+          const group = event.category;
+          const chipKey = chipKeyForGroup(group);
           if (!chipKey) break;
           const chip: ChipConfig = {
             id: event.name.toLowerCase().replace(/\s+/g, '-'),
             label: event.name,
             description: event.description,
             active: event.active,
-            colorVariant: categoryColorVariant[event.category] || 'blue',
+            colorVariant: groupColorVariant[group] || 'blue',
           };
           setConfigChips(prev => ({
             ...prev,
@@ -467,11 +450,6 @@ export default function TestGenerationFlow({
           description: c.description || '',
           active: c.active,
         })),
-        categories: configChips.category.map(c => ({
-          name: c.label,
-          description: c.description || '',
-          active: c.active,
-        })),
       };
 
       await servicesClient.generateTestPipelineStream(
@@ -533,16 +511,12 @@ export default function TestGenerationFlow({
         const activeTopics = configChips.topics
           .filter(c => c.active)
           .map(c => c.label);
-        const activeCategories = configChips.category
-          .filter(c => c.active)
-          .map(c => c.label);
 
         // Regenerate one sample of the same kind, guided by the rating.
         const newSamples = await requestSamples(servicesClient, {
           content: sample.content,
           activeRequirements,
           activeTopics,
-          activeCategories,
           description: `${description}\n\nGenerate an improved test case based on this feedback: ${feedback}`,
           projectName: project?.name || 'General',
           sources: selectedSources,
@@ -591,18 +565,18 @@ export default function TestGenerationFlow({
 
   // Interface Handlers
   const handleChipToggle = useCallback(
-    (category: keyof ConfigChips, chipId: string) => {
+    (group: keyof ConfigChips, chipId: string) => {
       setConfigChips(prev => {
-        const categoryChips = prev[category];
-        const chipToToggle = categoryChips.find(c => c.id === chipId);
+        const groupChips = prev[group];
+        const chipToToggle = groupChips.find(c => c.id === chipId);
 
-        // Prevent deselecting if this is the last active chip in the category
+        // Prevent deselecting if this is the last active chip in the group
         if (chipToToggle?.active) {
-          const activeCount = categoryChips.filter(c => c.active).length;
+          const activeCount = groupChips.filter(c => c.active).length;
           if (activeCount === 1) {
             // Don't allow deselecting the last active chip
-            const categoryNameSingular = singularizeCategoryName(category);
-            show(`At least one ${categoryNameSingular} must be selected`, {
+            const groupNameSingular = group === 'topics' ? 'topic' : group;
+            show(`At least one ${groupNameSingular} must be selected`, {
               severity: 'warning',
             });
             return prev;
@@ -611,7 +585,7 @@ export default function TestGenerationFlow({
 
         return {
           ...prev,
-          [category]: categoryChips.map(chip =>
+          [group]: groupChips.map(chip =>
             chip.id === chipId ? { ...chip, active: !chip.active } : chip
           ),
         };
@@ -626,12 +600,7 @@ export default function TestGenerationFlow({
         show(generationQuota.message, { severity: 'error' });
         return;
       }
-      const chipStates: Array<{
-        label: string;
-        description: string;
-        active: boolean;
-        category: 'requirement' | 'topic' | 'category' | 'scenario';
-      }> = [
+      const chipStates: ChipState[] = [
         ...configChips.requirement.map(chip => ({
           label: chip.label,
           description: chip.description || '',
@@ -643,12 +612,6 @@ export default function TestGenerationFlow({
           description: chip.description || '',
           active: chip.active,
           category: 'topic' as const,
-        })),
-        ...configChips.category.map(chip => ({
-          label: chip.label,
-          description: chip.description || '',
-          active: chip.active,
-          category: 'category' as const,
         })),
       ];
 
@@ -771,15 +734,11 @@ export default function TestGenerationFlow({
       const activeTopics = configChips.topics
         .filter(c => c.active)
         .map(c => c.label);
-      const activeCategories = configChips.category
-        .filter(c => c.active)
-        .map(c => c.label);
 
       const newSamples = await requestSamples(servicesClient, {
         content,
         activeRequirements,
         activeTopics,
-        activeCategories,
         description,
         projectName: project?.name || 'General',
         sources: selectedSources,
@@ -836,9 +795,6 @@ export default function TestGenerationFlow({
       const activeTopics = configChips.topics
         .filter(c => c.active)
         .map(c => c.label);
-      const activeCategories = configChips.category
-        .filter(c => c.active)
-        .map(c => c.label);
 
       const clampedNumTests = Math.min(Math.max(numTests, 1), 200);
       const testCoverage =
@@ -869,7 +825,6 @@ export default function TestGenerationFlow({
       const config: GenerationConfig = {
         generation_prompt: description,
         requirements: activeRequirements,
-        categories: activeCategories,
         topics: activeTopics,
         additional_context: JSON.stringify(additionalContext),
       };
@@ -911,7 +866,6 @@ export default function TestGenerationFlow({
     generationQuota.message,
     configChips.requirement,
     configChips.topics,
-    configChips.category,
     description,
     testSamples,
     numTests,

@@ -424,7 +424,7 @@ class TestGenerateHandlersKeepTheSessionOffTheLoop:
         from rhesis.backend.app.routers import services as services_router
         from rhesis.backend.app.schemas.services import TestConfigRequest, TestConfigResponse
 
-        expected = TestConfigResponse(requirements=[], topics=[], categories=[])
+        expected = TestConfigResponse(requirements=[], topics=[])
         threads: list = []
         service = MagicMock()
         service.generate_config = AsyncMock(return_value=expected)

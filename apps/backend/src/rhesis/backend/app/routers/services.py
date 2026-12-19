@@ -501,7 +501,7 @@ async def generate_test_config(
     2. Optionally fetches project details if project_id is provided
     3. Sends the requirements and project context to the LLM and asks it to select
        relevant ones based on the prompt
-    4. LLM generates topics and test categories
+    4. LLM generates topics
 
     Args:
         request: Contains prompt (description) for test configuration generation,
@@ -512,7 +512,7 @@ async def generate_test_config(
 
     Returns:
         TestConfigResponse: JSON containing LLM-selected requirements (from database), and
-            LLM-generated topics and test categories, each with name and description fields
+            LLM-generated topics, each with name and description fields
     """
     try:
         organization_id, user_id = tenant_context

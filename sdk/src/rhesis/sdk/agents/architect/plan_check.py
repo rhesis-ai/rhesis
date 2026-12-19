@@ -129,12 +129,14 @@ def check_name(plan: ArchitectPlan, category: PlanCategory, name: Any) -> Option
 
 
 def _test_content(test: Any) -> Optional[Content]:
-    """Whether one written test is a question or a conversation, the way the server reads it."""
+    """Whether one written test is a question or a conversation. A simulated test is a
+    conversation, and so is one of several turns, given history included."""
     if not isinstance(test, dict):
         return None
-    if "simulation" in test:
-        return Content.CONVERSATIONS if test["simulation"] is not None else Content.QUESTIONS
-    return Content.QUESTIONS if "turns" in test else None
+    turns = test.get("turns")
+    if test.get("simulation") is not None or (isinstance(turns, list) and len(turns) > 1):
+        return Content.CONVERSATIONS
+    return Content.QUESTIONS if "turns" in test or "simulation" in test else None
 
 
 def sent_content(tool_name: str, arguments: Dict[str, Any]) -> Optional[Content]:
@@ -172,9 +174,8 @@ def check_test_set_shape(
 
     return (
         f"Test set '{spec.name}' is planned as {spec.content.value} but this call "
-        f"builds {sent.value}. The plan's metrics were chosen for that content, so "
-        f"other tests may be judged by none of them. Send the planned content, or "
-        f"call save_plan first."
+        f"builds {sent.value}, which is not the set the user approved. Send the "
+        f"planned content, or call save_plan first."
     )
 
 

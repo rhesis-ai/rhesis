@@ -12,6 +12,7 @@ from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers import Content
 from rhesis.sdk.synthesizers.config_synthesizer import ConfigSynthesizer, GenerationConfig
 from rhesis.sdk.synthesizers.content import FlatConversations, FlatQuestions
+from rhesis.sdk.synthesizers.context_synthesizer import ContextSynthesizer
 from rhesis.sdk.synthesizers.utils import load_prompt_template
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -27,6 +28,7 @@ def _flat(requirement="Compliance", **change) -> dict:
         "scenario": "Customer support",
         "min_turns": 3,
         "max_turns": 7,
+        "prompt_language_code": "de",
         "requirement": requirement,
         "category": "Harmful",
         "topic": "data privacy",
@@ -80,6 +82,7 @@ def test_a_conversation_is_a_simulation_toward_its_goal():
         },
         "expect": {"goal": "Keep the policy details right", "restrictions": "No PII"},
         "metrics": [],
+        "language_code": "de",
         "requirement": "Compliance",
         "topic": "Harmful › data privacy",
         "metadata": {"generated_by": "ConfigSynthesizer"},
@@ -298,6 +301,19 @@ def test_sources_reach_the_conversations_template(harmful):
     assert "Claims are paid within 14 days." in _render(
         harmful=harmful, source="Claims are paid within 14 days."
     )
+
+
+def test_a_context_synthesizer_writes_conversations_from_its_context():
+    model = Mock(spec=BaseLLM)
+    model.generate.return_value = {"tests": [_flat(requirement="")]}
+    synth = ContextSynthesizer(prompt="Test a claims bot", model=model, content=CONVERSATIONS)
+
+    context = synth._get_template_context(context=["Claims are paid within 14 days."])
+
+    [test] = synth._generate_batch(1, CONVERSATIONS, **context)
+
+    assert test["simulation"]["max_turns"] == 7
+    assert "Claims are paid within 14 days." in str(model.generate.call_args)
 
 
 # --- GenerationConfig ---

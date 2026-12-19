@@ -47,18 +47,17 @@ def _make_project(name="TestProject", description="A test project"):
     return SimpleNamespace(name=name, description=description)
 
 
-def _streaming_llm(requirements=None, topics=None, categories=None):
+def _streaming_llm(requirements=None, topics=None):
     """Return a mock LLM whose generate_stream yields a single combined JSON.
 
-    The response is a JSON object with ``requirements``, ``topics``, and
-    ``categories`` arrays, streamed character-by-character so the
+    The response is a JSON object with ``requirements`` and ``topics``
+    arrays, streamed character-by-character so the
     ``IncrementalConfigParser`` can parse items incrementally.
     """
     response = json.dumps(
         {
             "requirements": requirements or [],
             "topics": topics or [],
-            "categories": categories or [],
         }
     )
 
@@ -227,9 +226,6 @@ class TestStreamConfig:
             topics=[
                 {"name": "Auth", "description": "Authentication", "active": True},
             ],
-            categories=[
-                {"name": "Security", "description": "Security tests", "active": False},
-            ],
         )
 
         events = []
@@ -239,8 +235,8 @@ class TestStreamConfig:
         config_items = [e for e in events if e["type"] == "config_item"]
         categories_seen = {e["category"] for e in config_items}
 
-        assert categories_seen == {"requirements", "topics", "categories"}
-        assert len(config_items) == 3
+        assert categories_seen == {"requirements", "topics"}
+        assert len(config_items) == 2
 
     async def test_yields_config_done_with_total(self):
         llm = _streaming_llm(
@@ -251,7 +247,6 @@ class TestStreamConfig:
             topics=[
                 {"name": "T1", "description": "d", "active": True},
             ],
-            categories=[],
         )
 
         events = []
@@ -270,9 +265,6 @@ class TestStreamConfig:
             topics=[
                 {"name": "T1", "description": "d", "active": False},
             ],
-            categories=[
-                {"name": "C1", "description": "d", "active": True},
-            ],
         )
 
         collected = None
@@ -284,7 +276,6 @@ class TestStreamConfig:
         assert isinstance(collected, TestConfigResponse)
         assert len(collected.requirements) == 1
         assert len(collected.topics) == 1
-        assert len(collected.categories) == 1
 
     async def test_skips_items_without_name(self):
         llm = _streaming_llm(
@@ -293,7 +284,6 @@ class TestStreamConfig:
                 {"name": "Valid", "description": "ok", "active": True},
             ],
             topics=[],
-            categories=[],
         )
 
         events = []
@@ -342,10 +332,6 @@ def _config_response_json(**overrides):
             {"name": "Claim Process", "description": "d", "active": True},
             {"name": "Insurance Policy", "description": "d", "active": False},
         ],
-        "categories": [
-            {"name": "Functional Testing", "description": "d", "active": True},
-            {"name": "Security Testing", "description": "d", "active": False},
-        ],
     }
     payload.update(overrides)
     return json.dumps(payload)
@@ -365,8 +351,6 @@ class TestIncrementalConfigParser:
             "requirements",
             "topics",
             "topics",
-            "categories",
-            "categories",
         ]
 
     def test_char_stream_attributes_each_array(self):
@@ -377,8 +361,8 @@ class TestIncrementalConfigParser:
         for ch in _config_response_json():
             parsed.extend(parser.feed(ch))
 
-        assert {cat for cat, _ in parsed} == {"requirements", "topics", "categories"}
-        assert len(parsed) == 6
+        assert {cat for cat, _ in parsed} == {"requirements", "topics"}
+        assert len(parsed) == 4
 
     def test_empty_array_does_not_shift_later_keys(self):
         from rhesis.backend.app.services.streaming_utils import IncrementalConfigParser
@@ -388,13 +372,11 @@ class TestIncrementalConfigParser:
             _config_response_json(
                 requirements=[],
                 topics=[{"name": "Auth", "description": "d", "active": True}],
-                categories=[{"name": "Security", "description": "d", "active": True}],
             )
         )
 
         assert parsed == [
             ("topics", {"name": "Auth", "description": "d", "active": True}),
-            ("categories", {"name": "Security", "description": "d", "active": True}),
         ]
 
 
@@ -467,9 +449,6 @@ class TestPipelineStream:
             topics=[
                 {"name": "Auth", "description": "d", "active": True},
             ],
-            categories=[
-                {"name": "Functional", "description": "d", "active": True},
-            ],
         )
 
         fake_tests = [
@@ -534,9 +513,6 @@ class TestPipelineStream:
             ],
             topics=[
                 {"name": "T", "description": "d", "active": True},
-            ],
-            categories=[
-                {"name": "C", "description": "d", "active": True},
             ],
         )
 
@@ -730,9 +706,6 @@ class TestPipelineStream:
             topics=[
                 {"name": "T", "description": "d", "active": True},
             ],
-            categories=[
-                {"name": "C", "description": "d", "active": True},
-            ],
         )
 
         async def _failing_stream(**kwargs):
@@ -781,9 +754,6 @@ class TestPipelineStream:
             topics=[
                 {"name": "T", "description": "d", "active": True},
             ],
-            categories=[
-                {"name": "C", "description": "d", "active": True},
-            ],
         )
 
         async def _empty_stream(**kwargs):
@@ -825,7 +795,6 @@ class TestPipelineStream:
         config = TestConfigResponse(
             requirements=[{"name": "B1", "description": "d", "active": True}],
             topics=[{"name": "T1", "description": "d", "active": True}],
-            categories=[{"name": "C1", "description": "d", "active": True}],
         )
 
         async def _fake_stream(**kwargs):

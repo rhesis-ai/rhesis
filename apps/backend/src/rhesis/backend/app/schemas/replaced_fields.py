@@ -16,6 +16,8 @@ REPLACED_TEST_FIELDS: Mapping[str, str] = {
         "restrictions, tool_calls)"
     ),
     "category": "topic: the category is the topic path's first level",
+    "priority": "tags: tag the test, such as priority:high",
+    "status_id": "tags: tag the test, such as needs-review",
 }
 
 

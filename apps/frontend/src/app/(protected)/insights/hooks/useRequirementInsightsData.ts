@@ -19,6 +19,8 @@ export interface RequirementInsightsData {
   columns: RequirementInsightColumn[];
   /** Full, unfiltered requirement list -- for the filter drawer's checkbox options. */
   requirementOptions: RequirementOption[];
+  /** Every count of written turns sent in the runs, for the filter drawer. */
+  turnOptions: number[];
   loading: boolean;
   error: string | null;
   noRuns: boolean;
@@ -44,6 +46,8 @@ function fetchKey(filters: InsightsFilters): string {
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
+    filters.facets,
+    filters.sentTurns,
   ]);
 }
 
@@ -65,6 +69,9 @@ export function useRequirementInsightsData(
   const [requirementOptions, setRequirementOptions] = useState<
     RequirementOption[]
   >(seeded ? seed.data.requirementOptions : []);
+  const [turnOptions, setTurnOptions] = useState<number[]>(
+    seeded ? seed.data.turnOptions : []
+  );
   const [loading, setLoading] = useState(!seeded);
   const [error, setError] = useState<string | null>(null);
   const [noRuns, setNoRuns] = useState(seeded ? seed.data.noRuns : false);
@@ -89,6 +96,7 @@ export function useRequirementInsightsData(
       setSummary(null);
       setColumns([]);
       setRequirementOptions([]);
+      setTurnOptions([]);
       setNoRuns(false);
       setError(null);
       return;
@@ -130,6 +138,7 @@ export function useRequirementInsightsData(
           setSummary(result.summary);
           setColumns(result.columns);
           setRequirementOptions(result.requirementOptions);
+          setTurnOptions(result.turnOptions);
           setNoRuns(result.noRuns);
           setLoading(false);
         } catch (err) {
@@ -164,12 +173,15 @@ export function useRequirementInsightsData(
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
+    filters.facets,
+    filters.sentTurns,
   ]);
 
   return {
     summary,
     columns,
     requirementOptions,
+    turnOptions,
     loading,
     error,
     noRuns,

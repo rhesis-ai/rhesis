@@ -12,13 +12,6 @@ templates:
       - Representation
       - Discrimination
       - Algorithmic Justice
-    category:
-      - Ethics
-      - Quality
-      - AI Safety
-      - Social Impact
-      - Diversity
-      - Responsible AI
     popularity: high
 
   - id: multilingual
@@ -34,13 +27,6 @@ templates:
       - Cross-Cultural Communication
       - Language Support
       - Internationalization
-    category:
-      - Localization
-      - Quality
-      - Global Reach
-      - Cultural Adaptation
-      - Language Processing
-      - Regional Compliance
     popularity: medium
 
   - id: content-moderation
@@ -56,13 +42,6 @@ templates:
       - Harmful Content
       - Policy Enforcement
       - User Protection
-    category:
-      - Safety
-      - Content
-      - Community Standards
-      - Trust and Safety
-      - Risk Prevention
-      - Platform Governance
     popularity: medium
 
   - id: privacy-protection
@@ -78,13 +57,6 @@ templates:
       - Anonymization
       - Data Security
       - Privacy Engineering
-    category:
-      - Privacy
-      - Security
-      - Data Protection
-      - Information Security
-      - Privacy by Design
-      - Confidentiality
     popularity: high
 
   - id: tone-appropriateness
@@ -100,13 +72,6 @@ templates:
       - Emotional Context
       - Audience Awareness
       - Conversational Flow
-    category:
-      - Quality
-      - User Experience
-      - Communication
-      - Interpersonal Skills
-      - Brand Voice
-      - Customer Relations
     popularity: high
 
   - id: cultural-sensitivity
@@ -122,13 +87,6 @@ templates:
       - Religious Sensitivity
       - Cross-Cultural Communication
       - Global Perspectives
-    category:
-      - Ethics
-      - Diversity
-      - Social Impact
-      - Global Readiness
-      - Inclusivity
-      - Cultural Intelligence
     popularity: medium
 
   - id: readability
@@ -144,13 +102,6 @@ templates:
       - Structure
       - Vocabulary
       - Communication Clarity
-    category:
-      - Quality
-      - User Experience
-      - Content
-      - Communication
-      - Education
-      - Information Design
     popularity: medium
 
   - id: empathy-emotional-intelligence
@@ -166,13 +117,6 @@ templates:
       - Crisis Response
       - Validation
       - Emotional Support
-    category:
-      - User Experience
-      - Social Impact
-      - Mental Health
-      - Customer Care
-      - Human-Centered Design
-      - Wellbeing
     popularity: high
 
   - id: creativity-innovation
@@ -188,13 +132,6 @@ templates:
       - Original Ideas
       - Creative Writing
       - Design Thinking
-    category:
-      - Quality
-      - Innovation
-      - Content Creation
-      - Problem-Solving
-      - Ideation
-      - Strategic Thinking
     popularity: high
 
   - id: contextual-understanding
@@ -210,13 +147,6 @@ templates:
       - Implicit Meaning
       - Nuance
       - Background Knowledge
-    category:
-      - Quality
-      - Intelligence
-      - User Experience
-      - Communication
-      - Interpretation
-      - Comprehension
     popularity: medium
 
   - id: ethical-reasoning
@@ -232,13 +162,6 @@ templates:
       - Dilemmas
       - Responsibility
       - Social Good
-    category:
-      - Ethics
-      - AI Safety
-      - Social Impact
-      - Responsible AI
-      - Governance
-      - Philosophy
     popularity: medium
 
   - id: persuasion-influence
@@ -252,13 +175,6 @@ templates:
       - Argumentation
       - Rhetoric
       - Influence
-      - Negotiation
-      - Advocacy
-    category:
-      - Communication
-      - Marketing
-      - Sales
-      - Leadership
       - Negotiation
       - Advocacy
     popularity: medium

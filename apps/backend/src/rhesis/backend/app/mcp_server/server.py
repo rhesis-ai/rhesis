@@ -162,7 +162,7 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
             "Rhesis platform API tools for AI test suite design and execution. "
             "Entity model: Project owns Endpoints; Requirements link to Metrics "
             "(add_requirement_to_metric) before generate_test_set; Sources ground "
-            "single-turn generation; TestSet + Endpoint → execute_test_set → "
+            "generation; TestSet + Endpoint → execute_test_set → "
             "TestRun → TestResults. "
             "Creation order: requirements → metrics → requirement-metric mappings → "
             "generate_test_set → verify (get_test_set, list_test_set_tests) → "
