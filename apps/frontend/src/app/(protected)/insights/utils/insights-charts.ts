@@ -139,6 +139,8 @@ export function buildTestRunsSpecs(rows: InsightsRow[]): ArchitectChartSpec[] {
   ];
 }
 
+// Project-scoped server-side (X-Project-Id -> trace project_isolation RLS). No
+// time range or endpoint: it asks whether the project has any traces at all.
 export function buildTraceEnvironmentsQuery(): InsightsQuery {
   return { entity: 'trace', group_by: ['environment'], measures: ['count'] };
 }
