@@ -162,14 +162,10 @@ class TestUnitExpectations:
         assert [call.name for call in unit.tool_calls] == ["lookup_order"]
         assert unit.response == "Done."
 
-    def test_unplaced_calls_hold_every_turn_as_the_answer_does(self):
+    def test_unplaced_calls_hold_no_turn_of_a_conversation(self):
         trace = conversation([LOOKUP], [REFUND])
 
-        held = held_to(trace, Expectations(tool_calls=[LOOKUP]))
-        assert [[call.name for call in unit.tool_calls] for unit in held] == [
-            ["lookup_order"],
-            ["lookup_order"],
-        ]
+        assert held_to(trace, Expectations(tool_calls=[LOOKUP]))[0].tool_calls is None
 
 
 def test_the_turn_that_misses_its_calls_fails_the_conversation():

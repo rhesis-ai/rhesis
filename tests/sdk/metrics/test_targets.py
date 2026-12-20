@@ -11,7 +11,6 @@ from rhesis.sdk.metrics import NumericJudge, ToolCallTrajectory
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
-from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.sdk.metrics.targets import (
     MAX_JUDGED_SPANS,
     TARGETS,
@@ -490,9 +489,8 @@ def test_a_span_is_held_to_the_goal_but_not_the_whole_tests_answer_or_calls():
     assert (seen.goal, seen.response, seen.tool_calls) == ("Refund the order", None, None)
 
 
-def test_a_turn_is_held_to_the_tests_own_answer_and_calls():
+def test_a_turn_keeps_the_expected_answer_but_not_the_conversations_calls():
     metric = SeesExpectations()
-    refund = ExpectedToolCall(name="issue_refund")
 
     metric.evaluate(
         conversation=CONVERSATION,
@@ -500,9 +498,7 @@ def test_a_turn_is_held_to_the_tests_own_answer_and_calls():
         expectations={"response": "Done.", "tool_calls": [{"name": "issue_refund"}]},
     )
 
-    assert {(seen.response, tuple(seen.tool_calls)) for seen in metric.calls} == {
-        ("Done.", (refund,))
-    }
+    assert {(seen.response, seen.tool_calls) for seen in metric.calls} == {("Done.", None)}
 
 
 def test_metrics_comparing_whole_test_expectations_take_no_per_span_target():

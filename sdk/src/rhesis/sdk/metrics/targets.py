@@ -1380,7 +1380,12 @@ def unit_expectations(
     if expectations.turns is not None:
         own = expectations.turn(unit.place if unit is not None else None)
     elif target.on is TargetKind.TURN:
-        own = TurnExpectations(response=expectations.response, tool_calls=expectations.tool_calls)
+        # The test's own list of calls covers every turn, so it holds a turn that is the test.
+        whole_test = unit is not None and unit.turns == 1
+        own = TurnExpectations(
+            response=expectations.response,
+            tool_calls=expectations.tool_calls if whole_test else None,
+        )
     else:
         own = TurnExpectations()
     return expectations.model_copy(
