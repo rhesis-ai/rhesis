@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { ThemeProvider, createTheme, type Theme } from '@mui/material/styles';
 import userEvent from '@testing-library/user-event';
 import type { TestNode } from '@/utils/api-client/interfaces/explorer';
 
@@ -82,14 +83,24 @@ beforeEach(() => {
   explorer.evaluate.mockResolvedValue({});
 });
 
+// The dialog's open and close animations are about a quarter of the running
+// time here, and nothing in these tests asserts on them. Keep the app's own
+// theme and drop only that wait.
+const withoutDialogAnimation = (outer: Theme) =>
+  createTheme(outer, {
+    components: { MuiDialog: { defaultProps: { transitionDuration: 0 } } },
+  });
+
 const renderDetail = () =>
   render(
-    <ExplorerDetail
-      tests={[node('t-1', 'An older test', 'What is the deal?')]}
-      topics={[]}
-      testSetName="This is a new session"
-      testSetId="ts-1"
-    />
+    <ThemeProvider theme={withoutDialogAnimation}>
+      <ExplorerDetail
+        tests={[node('t-1', 'An older test', 'What is the deal?')]}
+        topics={[]}
+        testSetName="This is a new session"
+        testSetId="ts-1"
+      />
+    </ThemeProvider>
   );
 
 const addATest = async (input: string) => {
@@ -100,6 +111,11 @@ const addATest = async (input: string) => {
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
   return user;
 };
+
+// ExplorerDetail is large and these tests drive whole journeys through it, so
+// a CI runner takes several times longer than a laptop. The endpoint form
+// tests raise the 5s default for the same reason.
+jest.setTimeout(15000);
 
 describe('adding a test', () => {
   it('names the box\u2019s button apart from the one that opens the form', () => {
