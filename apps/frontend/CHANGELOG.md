@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Comparing Batches**: A tag's first batch showed a "Compare with" control whose only entry was "None". It appears once there is an earlier batch of that tag or schedule.
 - **The Batch Caption**: The runs list cut "In batch: Sets tagged nightly · 2 of 3" down to "In batch: Set…". The Name column has room for the caption it carries.
 
+### Removed
+
+- **Swagger Import Page**: The unfinished Import Swagger Endpoint page, which imported nothing, is removed, along with the unused endpoint tour that pointed at it.
+
 ### Added
 
 - **Insights by Run Tag**: the Insights filter has a Run Tag picker at the bottom. Picking one or more tags, such as a release, counts only the test runs carrying any of them, and the Test Runs list shows only those runs. Include experiment runs moves below the Test Runs list. The tags carry over to the failed tests a column links to.
