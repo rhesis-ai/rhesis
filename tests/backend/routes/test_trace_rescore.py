@@ -47,9 +47,10 @@ def _trace(db, org_id, project_id, turns=1, **kwargs):
     return trace_id
 
 
-def _metric(db, org_id, user_id, name="Relevance"):
+def _metric(db, org_id, user_id, name="Relevance", ground_truth_required=False):
     metric = models.Metric(
         name=name,
+        ground_truth_required=ground_truth_required,
         class_name="NumericJudge",
         evaluation_prompt="p",
         score_type="numeric",
@@ -319,6 +320,38 @@ class TestAnyMetric:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [m["name"] for m in response.json()["metrics"]] == ["Stray"]
 
+    def test_a_metric_needing_a_reference_answer_is_warned_about(
+        self,
+        authenticated_client,
+        test_db,
+        test_org_id,
+        authenticated_user_id,
+        db_project,
+        project_metrics,
+    ):
+        """A trace carries no reference answer, so such a metric would judge against an
+        empty one. The dry run says so; it does not refuse the choice."""
+        strict = _metric(
+            test_db, test_org_id, authenticated_user_id, "Exactness", ground_truth_required=True
+        )
+        test_db.commit()
+
+        response = _post(
+            authenticated_client, db_project, metric_ids=[str(strict.id)], dry_run=True
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [m["name"] for m in response.json()["metrics"]] == ["Exactness"]
+        assert "Exactness needs a reference answer" in " ".join(response.json()["warnings"])
+
+    def test_the_ordinary_metrics_carry_no_warning(
+        self, authenticated_client, db_project, project_metrics
+    ):
+        response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["warnings"] == []
+
     def test_a_metric_of_another_organization_is_not_found(
         self, authenticated_client, db_project, project_metrics
     ):
@@ -332,15 +365,44 @@ class TestAnyMetric:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert "Metrics not found" in response.json()["detail"]
 
+    def test_a_project_with_no_trace_metrics_of_its_own_still_counts_its_traces(
+        self, authenticated_client, test_db, test_org_id, db_project
+    ):
+        """So the drawer can show the traces and offer a metric to add, rather than refuse
+        a project that has never judged traces the one feature that would let it start."""
+        _trace(test_db, test_org_id, db_project.id)
+
+        response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["traces"] == 1
+        assert response.json()["metrics"] == []
+
+    def test_such_a_project_re_scores_with_a_metric_it_is_given(
+        self, authenticated_client, test_db, test_org_id, authenticated_user_id, db_project
+    ):
+        _trace(test_db, test_org_id, db_project.id)
+        stray = _metric(test_db, test_org_id, authenticated_user_id, "Stray")
+        test_db.commit()
+
+        response = _post(authenticated_client, db_project, metric_ids=[str(stray.id)], dry_run=True)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [m["name"] for m in response.json()["metrics"]] == ["Stray"]
+
 
 @pytest.mark.integration
 class TestRefused:
-    def test_a_project_without_trace_metrics_and_no_metrics_asked_for(
-        self, authenticated_client, db_project
+    def test_starting_with_no_metric_to_judge_with(
+        self, authenticated_client, test_db, test_org_id, db_project
     ):
-        response = _post(authenticated_client, db_project, dry_run=True)
+        """The dry run counts the traces; only the start needs a metric."""
+        trace_id = _trace(test_db, test_org_id, db_project.id)
+
+        response = _post(authenticated_client, db_project, trace_ids=[trace_id])
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "Choose the metrics" in response.json()["detail"]
 
     def test_trace_ids_and_filters_together(self, authenticated_client, db_project):
         response = _post(

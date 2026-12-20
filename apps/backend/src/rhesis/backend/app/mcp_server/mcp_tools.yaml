@@ -2888,6 +2888,8 @@ tools:
       (409 while one runs). CHAIN: call with dry_run true first and tell the
       user the counts (traces, and matched when more traces match than are
       re-scored; turns, conversations, metrics), then call again without it.
+      Report every line of warnings as it stands before re-scoring: each names
+      a chosen metric a stored trace cannot feed, and re-scoring still runs.
       The response has task_id: poll get_job_status with it. Report the
       re-scored results with list_traces or get_trace once it succeeds.
     parameters:

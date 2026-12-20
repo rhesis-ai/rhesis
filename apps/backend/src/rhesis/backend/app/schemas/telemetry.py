@@ -636,3 +636,7 @@ class TraceRescoreResponse(BaseModel):
         default=None,
         description="A re-score of this project still queued or running, on a dry run",
     )
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="One line per chosen metric a stored trace cannot feed",
+    )

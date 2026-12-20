@@ -7,7 +7,7 @@ when it is asked for, and a project runs one at a time. The work is the
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -66,6 +66,7 @@ class RescorePlan:
     turns: int
     conversations: int
     metrics: List[RescoredMetric]
+    warnings: List[str] = field(default_factory=list)
 
     def response(
         self,
@@ -82,30 +83,47 @@ class RescorePlan:
             job_id=job_id,
             task_id=task_id,
             running_job_id=running_job_id,
+            warnings=self.warnings,
         )
 
 
-def _rescored_metrics(
+def _rescored_metric_rows(
     db: Session, organization_id: str, project: models.Project, request: TraceRescoreRequest
-) -> List[RescoredMetric]:
+) -> List[models.Metric]:
     """The metrics the re-score judges: those asked for, else the project's own trace metrics.
 
     Any of the organization's metrics may be asked for. Judging one here does not add it to
     the project, so the traces it stores results on keep being judged by the project's own
     metrics afterwards.
+
+    Empty when a project with no trace metrics of its own is asked for none: the plan still
+    counts the traces, so the drawer can show them and offer a metric to add. ``start_rescore``
+    is what refuses to queue a job with nothing to judge with.
     """
     assigned = [str(i) for i in trace_metrics_config(project).get("metric_ids") or []]
     wanted = [str(i) for i in request.metric_ids] if request.metric_ids else assigned
     if not wanted:
-        raise InvalidRescore(
-            "Choose the metrics to re-score with: this project has no trace metrics of its own."
-        )
+        return []
     found = {str(m.id): m for m in get_metrics_by_ids(db, organization_id, wanted)}
     missing = [i for i in wanted if i not in found]
     if missing:
         raise InvalidRescore(f"Metrics not found: {', '.join(missing)}")
+    return [found[i] for i in wanted]
+
+
+def _metric_warnings(rows: List[models.Metric]) -> List[str]:
+    """One line per chosen metric a stored trace cannot feed, as preflight does for a run.
+
+    A trace carries no reference answer, and trace evaluation builds no expectations, so a
+    metric that needs one is judged against an empty answer instead of being refused. The
+    verdict it returns means nothing, which is worth saying before the judging is paid for.
+    These are warnings, not refusals: the person picked the metric and may know better.
+    """
     return [
-        RescoredMetric(id=found[i].id, name=found[i].name or found[i].class_name) for i in wanted
+        f"{row.name or row.class_name} needs a reference answer to compare against, which a "
+        "stored trace does not carry. It would be judged against an empty one."
+        for row in rows
+        if row.ground_truth_required
     ]
 
 
@@ -113,13 +131,14 @@ def plan_rescore(db: Session, organization_id: str, request: TraceRescoreRequest
     """What ``request`` would re-score. ``db`` is scoped to its project.
 
     Raises:
-        InvalidRescore: the project is missing, or a metric isn't one of its trace metrics.
+        InvalidRescore: the project is missing, or a metric was not found.
     """
     project_id = str(request.project_id)
     project = find_project(db, project_id)
     if project is None:
         raise InvalidRescore(f"Project {project_id} not found")
-    metrics = _rescored_metrics(db, organization_id, project, request)
+    rows = _rescored_metric_rows(db, organization_id, project, request)
+    metrics = [RescoredMetric(id=row.id, name=row.name or row.class_name) for row in rows]
     trace_ids, matched = newest_trace_ids(
         db,
         project_id,
@@ -131,7 +150,9 @@ def plan_rescore(db: Session, organization_id: str, request: TraceRescoreRequest
         test_run_id=request.test_run_id,
     )
     turns, conversations = root_span_counts(db, project_id, trace_ids)
-    return RescorePlan(project_id, trace_ids, matched, turns, conversations, metrics)
+    return RescorePlan(
+        project_id, trace_ids, matched, turns, conversations, metrics, _metric_warnings(rows)
+    )
 
 
 def _windows(now: datetime) -> Tuple[datetime, Dict[str, datetime]]:
@@ -147,7 +168,7 @@ def _running(db: Session, organization_id: str, project_id: str) -> bool:
     )
 
 
-def running_rescore(db: Session, organization_id: str, project_id: str) -> Optional[Any]:
+def running_rescore(db: Session, organization_id: str, project_id: str) -> Optional[models.Job]:
     """The project's re-score that is still queued or running, if it has one.
 
     A job outlives the drawer that started it, so reopening the drawer finds it here
@@ -163,7 +184,7 @@ def start_rescore(db: Session, user: Any, plan: RescorePlan) -> Tuple[Any, str]:
     """Queue the re-score job; returns ``(job id, task id)``.
 
     Raises:
-        InvalidRescore: no stored trace matches.
+        InvalidRescore: no stored trace matches, or no metric to judge with.
         RescoreRunning: the project has a re-score queued or running.
     """
     from rhesis.backend.jobs import launch_job
@@ -171,6 +192,10 @@ def start_rescore(db: Session, user: Any, plan: RescorePlan) -> Tuple[Any, str]:
 
     if not plan.trace_ids:
         raise InvalidRescore("No stored traces match.")
+    if not plan.metrics:
+        raise InvalidRescore(
+            "This project has no trace metrics of its own. Choose the metrics to re-score with."
+        )
     organization_id = str(user.organization_id)
     # Here rather than on the route, so a dry run doesn't count against the cap.
     enforce_job_capacity(db, organization_id, str(user.id))
