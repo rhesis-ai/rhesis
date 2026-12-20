@@ -481,21 +481,21 @@ export default function FileImportDrawer({
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
         <Typography variant="body2">
-          Each row is one test, and one file can mix the kinds below. Give every
+          Each row is one test: written turns, a simulation, or both. Give every
           row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
-          • <strong>Question:</strong> what the user says (
-          <strong>input</strong>), optionally with expected_response and
+          • <strong>Turns:</strong> a <strong>turns</strong> column holding the
+          turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>. Each turn is what
+          the user says. For a test of one turn, an <strong>input</strong>{' '}
+          column is the shorthand, optionally with expected_response and
           language_code
-          <br />• <strong>Written turns:</strong> a <strong>turns</strong>{' '}
-          column holding the turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>
-          <br />• <strong>Simulated conversation:</strong> set{' '}
-          <strong>simulate</strong> to true, or fill instructions (how the
-          simulated user should act), scenario (the setting), min_turns or
-          max_turns. With an input or turns, the simulated user carries on after
-          them. A goal alone simulates too; next to an input or turns it&apos;s
-          what the conversation should achieve, and nothing simulates.
+          <br />• <strong>Simulation:</strong> set <strong>simulate</strong> to
+          true, or fill instructions (how the simulated user should act),
+          scenario (the setting), min_turns or max_turns. With turns, the
+          simulated user carries on after them. A goal alone simulates too; next
+          to turns it&apos;s what the conversation should achieve, and nothing
+          simulates.
         </Typography>
       </Alert>
 

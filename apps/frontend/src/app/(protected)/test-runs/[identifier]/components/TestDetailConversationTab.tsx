@@ -33,7 +33,6 @@ import { loadConversationTurns } from '@/utils/conversation-traces';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { isConversationResult } from '@/utils/result-summary';
 import { ownMetricNamesOf } from '@/utils/result-checks';
 
 interface TestDetailConversationTabProps {
@@ -124,7 +123,6 @@ export default function TestDetailConversationTab({
 
   const spec = useMemo(() => specOfResult(test), [test]);
   const ownNames = useMemo(() => ownMetricNamesOf(test), [test]);
-  const singleExchange = !isConversationResult(test);
 
   // Fetch traces, trace detail, and span files in one chain.
   useEffect(() => {
@@ -187,7 +185,6 @@ export default function TestDetailConversationTab({
   );
 
   const hasConversation = conversationSummary.length > 0;
-  const shownAsExchange = singleExchange && conversationSummary.length === 1;
 
   const turnTraceMap = useMemo(() => {
     const map = new Map<number, TurnTraceTarget>();
@@ -256,7 +253,6 @@ export default function TestDetailConversationTab({
       <SimulationSetup spec={spec} />
       <ConversationHistory
         disableGutters
-        singleExchange={shownAsExchange}
         conversationSummary={conversationSummary}
         metrics={test.test_metrics?.metrics}
         metricResults={test.metric_results}
@@ -266,8 +262,7 @@ export default function TestDetailConversationTab({
         onResponseClick={
           turnTargets.length > 0 ? handleResponseClick : undefined
         }
-        // One exchange is annotated as the whole result.
-        onAnnotateTurn={shownAsExchange ? undefined : onAnnotateTurn}
+        onAnnotateTurn={onAnnotateTurn}
         onConfirmAutomatedAnnotation={onConfirmAutomatedAnnotation}
         hasExistingAnnotation={!!test.last_annotation}
         annotationMatchesAutomated={test.matches_annotation === true}

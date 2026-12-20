@@ -291,27 +291,23 @@ describe('turn checks', () => {
     expect(turnVerdict(byTurn, 3)).toBeUndefined();
   });
 
-  it("takes a one-turn conversation's turn metric as that turn's check", () => {
-    const single = metric({ is_successful: false, target: 'turn' });
-    expect(
-      turnVerdict(
-        buildTurnChecks({ metrics: { Tone: single }, sentTurns: [1] }),
-        1
-      )
-    ).toBe('Fail');
-    expect(
-      buildTurnChecks({ metrics: { Tone: single }, sentTurns: [1, 2] }).size
-    ).toBe(0);
-  });
-
-  it('places a turn metric without units on the only sent turn, after given history', () => {
-    const single = metric({ is_successful: false, target: 'turn' });
-    const byTurn = buildTurnChecks({
-      metrics: { Tone: single },
-      sentTurns: [2],
+  it('places a one-turn run by its single unit, after given history', () => {
+    const single = metric({
+      is_successful: false,
+      target: 'turn',
+      label: 'turns',
+      passed: 0,
+      matched: 1,
+      spans: [{ span_id: 'a', turn: 1, is_successful: false }],
     });
+    const byTurn = buildTurnChecks({ metrics: { Tone: single } });
     expect(turnVerdict(byTurn, 2)).toBe('Fail');
     expect(turnVerdict(byTurn, 1)).toBeUndefined();
+  });
+
+  it('places nothing for a turn metric with no units', () => {
+    const bare = metric({ is_successful: false, target: 'turn' });
+    expect(buildTurnChecks({ metrics: { Tone: bare } }).size).toBe(0);
   });
 
   it('clears the red turns of a per-turn metric a reviewer passed', () => {

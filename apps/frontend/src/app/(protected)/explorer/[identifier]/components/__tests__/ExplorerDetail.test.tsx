@@ -179,7 +179,7 @@ function result(overrides: Partial<ExplorerResult> = {}): ExplorerResult {
 }
 
 const QUESTION: TestNode = {
-  id: 'question',
+  id: 'one-turn',
   topic: 'Billing',
   is_topic_marker: false,
   spec: {
@@ -257,17 +257,18 @@ describe('ExplorerDetail', () => {
     mockGetTopics.mockResolvedValue(TOPICS);
   });
 
-  it('shows a question, a conversation and a simulated test with their results', async () => {
+  it('shows a one-turn, a longer and a simulated test with their results', async () => {
     const { container } = renderDetail();
 
-    const question = screen.getByText('How do I get a refund?').closest('tr');
+    const oneTurn = screen.getByText('How do I get a refund?').closest('tr');
     const conversation = screen.getByText('I was charged twice').closest('tr');
     const simulated = screen.getByText('Cancel a booking').closest('tr');
-    if (!question || !conversation || !simulated) throw new Error('no rows');
+    if (!oneTurn || !conversation || !simulated) throw new Error('no rows');
 
     expect(
-      within(question).getByText('Open the Billing page.')
+      within(oneTurn).getByText('1 turn · Open the Billing page.')
     ).toBeInTheDocument();
+    expect(within(oneTurn).getByText('1 turn')).toBeInTheDocument();
     expect(within(conversation).getByText('2 turns')).toBeInTheDocument();
     expect(within(conversation).getByText('Given history')).toBeInTheDocument();
     expect(within(conversation).getByText('2 turns · No.')).toBeInTheDocument();
@@ -289,7 +290,7 @@ describe('ExplorerDetail', () => {
 
     await waitFor(() =>
       expect(mockExecuteTestSet).toHaveBeenCalledWith('set-1', 'endpoint-1', {
-        test_ids: ['question', 'conversation'],
+        test_ids: ['one-turn', 'conversation'],
       })
     );
     expect(await screen.findByTestId('watching')).toHaveTextContent('run-1');
@@ -308,7 +309,7 @@ describe('ExplorerDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() =>
       expect(mockExecuteTestSet).toHaveBeenCalledWith('set-1', 'endpoint-1', {
-        test_ids: ['question', 'conversation', 'simulated'],
+        test_ids: ['one-turn', 'conversation', 'simulated'],
       })
     );
   });

@@ -85,7 +85,7 @@ export default function EndpointCaptures({ endpoint }: { endpoint: Endpoint }) {
         tooltip={
           multiTurn
             ? 'the endpoint keeps a conversation, so tests with several turns or a simulated user can run.'
-            : 'no conversation id or message history is mapped, so only one-turn tests can run.'
+            : 'no conversation id or message history is mapped, so tests stop after their first turn.'
         }
       />
       <CaptureIcon

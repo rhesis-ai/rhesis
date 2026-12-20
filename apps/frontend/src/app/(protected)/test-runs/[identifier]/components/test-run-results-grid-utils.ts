@@ -161,7 +161,7 @@ export function getExecutionErrorTooltip(
   if (!status.hasExecutionError) return '';
 
   // Was a local reimplementation that only matched failures carrying an HTTP status and
-  // only read the flat shape, so SDK/connector errors and every multi-turn failure fell
+  // only read the flat shape, so SDK/connector errors and every failure past turn one fell
   // through to the generic message.
   const failure = endpointFailureOf(test.test_output);
   if (failure) return failure.summary;

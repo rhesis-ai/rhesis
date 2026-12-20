@@ -14,7 +14,6 @@ import {
   InputLabel,
   Dialog,
   DialogContent,
-  Collapse,
   LinearProgress,
   Chip,
   Grid,
@@ -23,12 +22,8 @@ import {
   alpha,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CancelIcon from '@mui/icons-material/Cancel';
-import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import Link from 'next/link';
@@ -45,20 +40,11 @@ import { PrimarySegmentedPills } from '@/components/common/GridToolbar';
 import { BiotechIcon } from '@/components/icons';
 import { shortVersion } from '@/utils/api-client/interfaces/parameters';
 import { formatDate } from '@/utils/date';
-import {
-  BORDER_RADIUS,
-  BACKDROP_COLORS,
-  ELEVATION,
-  rem,
-} from '@/styles/theme-constants';
+import { BORDER_RADIUS, BACKDROP_COLORS, rem } from '@/styles/theme-constants';
 import { scaledVh } from '@/styles/viewport-scaling';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { applicableMetrics, resultsPassRate } from '@/constants/outcomes';
-import {
-  isConversationResult,
-  resultAnswer,
-  resultAsk,
-} from '@/utils/result-summary';
+import { resultAnswer, resultAsk } from '@/utils/result-summary';
 import { turnsOfResult } from '@/utils/test-output';
 import { annotationsByTurn } from '@/components/annotations/annotation-summary';
 import RunUsageLines from './RunUsageLines';
@@ -68,6 +54,7 @@ import {
   countChanges,
   runsLabel,
   type ComparisonTest,
+  type TestChange,
 } from './comparison-tests';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
 import { useRunComparison } from '../hooks/useRunComparison';
@@ -98,12 +85,6 @@ interface ComparisonViewProps {
   >;
   onClose: () => void;
   onLoadBaseline: (testRunId: string) => Promise<TestResultDetail[]>;
-  requirements: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    metrics: Array<{ name: string; description?: string }>;
-  }>;
   project?: { icon?: string; useCase?: string; name?: string };
   projectName?: string;
   initialBaselineId?: string;
@@ -170,222 +151,104 @@ export function metricCounts(metrics?: Record<string, MetricResult> | null): {
   };
 }
 
-// Individual metric result row matching Figma "Testrun Comparison" component
-export function MetricRow({
-  metricName,
+/** One run's side of the compare dialog: its status, then the conversation it had. */
+function RunConversationColumn({
+  label,
   result,
+  run,
+  change,
+  project,
+  projectName,
 }: {
-  metricName: string;
-  result?: MetricResult;
+  label: string;
+  result?: TestResultDetail;
+  run?: RunExperimentInfo;
+  change?: TestChange;
+  project?: ComparisonViewProps['project'];
+  projectName?: string;
 }) {
-  const isPassed = result?.is_successful ?? false;
-  const notApplicable = result?.not_applicable === true;
-  return (
-    <Paper
-      variant="outlined"
-      sx={{ borderRadius: '4px', pt: '30px', pb: '20px', px: '30px' }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-        {notApplicable ? (
-          <RemoveCircleOutlineIcon
-            aria-label="Not applicable"
-            sx={{
-              color: 'text.disabled',
-              fontSize: rem(24),
-              flexShrink: 0,
-              mt: '2px',
-            }}
-          />
-        ) : isPassed ? (
-          <CheckCircleIcon
-            sx={{
-              color: 'success.main',
-              fontSize: rem(24),
-              flexShrink: 0,
-              mt: '2px',
-            }}
-          />
-        ) : (
-          <CancelIcon
-            sx={{
-              color: 'error.main',
-              fontSize: rem(24),
-              flexShrink: 0,
-              mt: '2px',
-            }}
-          />
-        )}
-        <Box sx={{ flex: 1 }}>
-          <Typography
-            sx={{ fontWeight: 700, fontSize: rem(16), lineHeight: rem(24) }}
-          >
-            {metricName}
-          </Typography>
-          {notApplicable && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Not applicable{result?.reason ? `: ${result.reason}` : ''}
-            </Typography>
-          )}
-          {result != null && result.score != null && (
-            <Box sx={{ mt: 1 }}>
-              <Box
-                sx={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  mb: 0.5,
-                }}
-              >
-                <Typography sx={{ fontSize: rem(14), lineHeight: rem(22) }}>
-                  Score: {Number(result.score).toFixed(2)}
-                </Typography>
-                {result.threshold != null && (
-                  <Typography
-                    sx={{
-                      fontSize: rem(14),
-                      lineHeight: rem(22),
-                      color: 'text.secondary',
-                    }}
-                  >
-                    Threshold: ≥{Number(result.threshold).toFixed(2)}
-                  </Typography>
-                )}
-              </Box>
-              <LinearProgress
-                aria-label={`${metricName} score`}
-                variant="determinate"
-                value={Math.min(Number(result.score) * 100, 100)}
-                color={isPassed ? 'success' : 'error'}
-                sx={{
-                  height: 8,
-                  borderRadius: BORDER_RADIUS.pill,
-                  bgcolor: theme => theme.palette.background.light2,
-                }}
-              />
-              {result.reason && (
-                <Typography
-                  sx={{
-                    mt: 1,
-                    fontSize: rem(14),
-                    lineHeight: rem(22),
-                    color: theme => theme.palette.greyscale.body,
-                  }}
-                >
-                  {result.reason}
-                </Typography>
-              )}
-            </Box>
-          )}
-        </Box>
-      </Box>
-    </Paper>
-  );
-}
-
-// Collapsible requirement section card matching Figma "section 1" component
-function RequirementSection({
-  requirementName,
-  passedCount,
-  totalCount,
-  children,
-}: {
-  requirementName: string;
-  passedCount: number;
-  totalCount: number;
-  children: React.ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(true);
+  const counts = metricCounts(result?.test_metrics?.metrics);
   return (
     <Box
       sx={{
-        border: theme => `1px solid ${theme.palette.greyscale.border}`,
-        borderRadius: BORDER_RADIUS.md,
-        boxShadow: ELEVATION.xs,
-        bgcolor: 'background.paper',
-        overflow: 'hidden',
+        height: '100%',
+        overflow: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
       <Box
         sx={{
+          p: 2,
+          borderBottom: 1,
+          borderColor: 'divider',
+          bgcolor: 'background.default',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          px: '30px',
-          pt: '30px',
-          pb: '30px',
+          gap: 1,
+          flexWrap: 'wrap',
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-          <Typography
-            sx={{
-              fontSize: rem(20),
-              fontWeight: 600,
-              lineHeight: rem(24),
-              color: theme => theme.palette.greyscale.title,
-            }}
-          >
-            {requirementName}
-          </Typography>
-          <Chip
-            label={`${passedCount}/${totalCount}`}
+        <Typography
+          variant="overline"
+          color="text.secondary"
+          sx={{ fontWeight: 600 }}
+        >
+          {label}
+        </Typography>
+        {result ? (
+          <MetricStatusChip
+            status={getEffectiveTestResultStatus(result)}
+            passedCount={counts.passed}
+            totalCount={counts.total}
             size="small"
-            color={passedCount === totalCount ? 'success' : 'error'}
+            variant="filled"
+          />
+        ) : (
+          <Chip label="No data" size="small" color="default" />
+        )}
+        {change === 'improved' && (
+          <TrendingUpIcon fontSize="small" sx={{ color: 'success.main' }} />
+        )}
+        {change === 'regressed' && (
+          <TrendingDownIcon fontSize="small" sx={{ color: 'error.main' }} />
+        )}
+        <ExperimentRunLink
+          experimentId={run?.experiment_id}
+          parameterVersion={run?.parameter_version}
+          experimentName={run?.experiment_name}
+        />
+      </Box>
+      {result?.test_output?.turns?.length ? (
+        <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
+          <ConversationHistory
+            conversationSummary={turnsOfResult(result)}
+            metricResults={result.metric_results}
+            turnAnnotationMap={annotationsByTurn(result.annotation_summary)}
+            metrics={result.test_metrics?.metrics}
+            project={project}
+            projectName={projectName}
+            hasExistingAnnotation={!!result.last_annotation}
+            annotationMatchesAutomated={result.matches_annotation === true}
+            maxHeight="100%"
           />
         </Box>
-        <IconButton
-          aria-label={
-            expanded
-              ? `Collapse ${requirementName}`
-              : `Expand ${requirementName}`
-          }
-          onClick={() => setExpanded(prev => !prev)}
-          size="small"
-          sx={{
-            transform: expanded ? 'rotate(0deg)' : 'rotate(180deg)',
-            transition: 'transform 0.2s',
-          }}
-        >
-          <KeyboardArrowUpIcon />
-        </IconButton>
-      </Box>
-      <Collapse in={expanded}>
+      ) : (
         <Box
           sx={{
-            px: '30px',
-            pb: '30px',
+            flex: 1,
             display: 'flex',
-            flexDirection: 'column',
-            gap: '20px',
+            alignItems: 'center',
+            justifyContent: 'center',
+            p: 3,
           }}
         >
-          {children}
+          <Typography variant="body2" color="text.secondary">
+            No conversation data available
+          </Typography>
         </Box>
-      </Collapse>
+      )}
     </Box>
-  );
-}
-
-// Response text box for a single run
-function RunResponseBox({ response }: { response: string }) {
-  return (
-    <Paper
-      variant="outlined"
-      sx={{
-        bgcolor: theme => theme.palette.background.light1,
-        borderRadius: '4px',
-        p: '30px',
-        borderColor: theme => theme.palette.greyscale.border,
-      }}
-    >
-      <Typography
-        sx={{
-          fontSize: rem(14),
-          lineHeight: rem(22),
-          color: theme => theme.palette.greyscale.body,
-        }}
-      >
-        {response}
-      </Typography>
-    </Paper>
   );
 }
 
@@ -395,7 +258,6 @@ export default function ComparisonView({
   availableTestRuns,
   onClose,
   onLoadBaseline,
-  requirements,
   project,
   projectName,
   initialBaselineId,
@@ -1195,463 +1057,30 @@ export default function ComparisonView({
         >
           {selectedTest && (
             <Box>
-              {isConversationResult(selectedTest.current) ? (
-                /* A conversation: side-by-side ConversationHistory */
+              <Grid container spacing={0} sx={{ height: 'calc(90vh - 200px)' }}>
                 <Grid
-                  container
-                  spacing={0}
-                  sx={{ height: 'calc(90vh - 200px)' }}
+                  sx={{ borderRight: { md: 1 }, borderColor: 'divider' }}
+                  size={{ xs: 12, md: 6 }}
                 >
-                  {/* Baseline Conversation Column */}
-                  <Grid
-                    sx={{
-                      borderRight: { md: 1 },
-                      borderColor: 'divider',
-                    }}
-                    size={{ xs: 12, md: 6 }}
-                  >
-                    <Box
-                      sx={{
-                        height: '100%',
-                        overflow: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          p: 2,
-                          borderBottom: 1,
-                          borderColor: 'divider',
-                          bgcolor: theme.palette.background.default,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 1,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <Typography
-                          variant="overline"
-                          color="text.secondary"
-                          sx={{ fontWeight: 600 }}
-                        >
-                          Baseline Run
-                        </Typography>
-                        {selectedTest.baseline ? (
-                          <MetricStatusChip
-                            status={getEffectiveTestResultStatus(
-                              selectedTest.baseline
-                            )}
-                            passedCount={
-                              metricCounts(
-                                selectedTest.baseline.test_metrics?.metrics
-                              ).passed
-                            }
-                            totalCount={
-                              metricCounts(
-                                selectedTest.baseline.test_metrics?.metrics
-                              ).total
-                            }
-                            size="small"
-                            variant="filled"
-                          />
-                        ) : (
-                          <Chip label="No data" size="small" color="default" />
-                        )}
-                        <ExperimentRunLink
-                          experimentId={baselineRun?.experiment_id}
-                          parameterVersion={baselineRun?.parameter_version}
-                          experimentName={baselineRun?.experiment_name}
-                        />
-                      </Box>
-                      {selectedTest.baseline?.test_output?.turns?.length ? (
-                        <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
-                          <ConversationHistory
-                            conversationSummary={turnsOfResult(
-                              selectedTest.baseline
-                            )}
-                            metricResults={selectedTest.baseline.metric_results}
-                            turnAnnotationMap={annotationsByTurn(
-                              selectedTest.baseline.annotation_summary
-                            )}
-                            metrics={
-                              selectedTest.baseline.test_metrics?.metrics
-                            }
-                            project={project}
-                            projectName={projectName}
-                            hasExistingAnnotation={
-                              !!selectedTest.baseline.last_annotation
-                            }
-                            annotationMatchesAutomated={
-                              selectedTest.baseline.matches_annotation === true
-                            }
-                            maxHeight="100%"
-                          />
-                        </Box>
-                      ) : (
-                        <Box
-                          sx={{
-                            flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            p: 3,
-                          }}
-                        >
-                          <Typography variant="body2" color="text.secondary">
-                            No conversation data available
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
-                  </Grid>
-                  {/* Current Conversation Column */}
-                  <Grid size={{ xs: 12, md: 6 }}>
-                    <Box
-                      sx={{
-                        height: '100%',
-                        overflow: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          p: 2,
-                          borderBottom: 1,
-                          borderColor: 'divider',
-                          bgcolor: theme.palette.background.default,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 1,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <Typography
-                          variant="overline"
-                          color="text.secondary"
-                          sx={{ fontWeight: 600 }}
-                        >
-                          Current Run
-                        </Typography>
-                        <MetricStatusChip
-                          status={getEffectiveTestResultStatus(
-                            selectedTest.current
-                          )}
-                          passedCount={
-                            metricCounts(
-                              selectedTest.current.test_metrics?.metrics
-                            ).passed
-                          }
-                          totalCount={
-                            metricCounts(
-                              selectedTest.current.test_metrics?.metrics
-                            ).total
-                          }
-                          size="small"
-                          variant="filled"
-                        />
-                        {selectedTest.change === 'improved' && (
-                          <TrendingUpIcon
-                            fontSize="small"
-                            sx={{ color: theme.palette.success.main }}
-                          />
-                        )}
-                        {selectedTest.change === 'regressed' && (
-                          <TrendingDownIcon
-                            fontSize="small"
-                            sx={{ color: theme.palette.error.main }}
-                          />
-                        )}
-                        <ExperimentRunLink
-                          experimentId={currentTestRun.experiment_id}
-                          parameterVersion={currentTestRun.parameter_version}
-                          experimentName={currentTestRun.experiment_name}
-                        />
-                      </Box>
-                      {selectedTest.current.test_output?.turns?.length ? (
-                        <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
-                          <ConversationHistory
-                            conversationSummary={turnsOfResult(
-                              selectedTest.current
-                            )}
-                            metricResults={selectedTest.current.metric_results}
-                            turnAnnotationMap={annotationsByTurn(
-                              selectedTest.current.annotation_summary
-                            )}
-                            metrics={selectedTest.current.test_metrics?.metrics}
-                            project={project}
-                            projectName={projectName}
-                            hasExistingAnnotation={
-                              !!selectedTest.current.last_annotation
-                            }
-                            annotationMatchesAutomated={
-                              selectedTest.current.matches_annotation === true
-                            }
-                            maxHeight="100%"
-                          />
-                        </Box>
-                      ) : (
-                        <Box
-                          sx={{
-                            flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            p: 3,
-                          }}
-                        >
-                          <Typography variant="body2" color="text.secondary">
-                            No conversation data available
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
-                  </Grid>
+                  <RunConversationColumn
+                    label="Baseline Run"
+                    result={selectedTest.baseline}
+                    run={baselineRun}
+                    project={project}
+                    projectName={projectName}
+                  />
                 </Grid>
-              ) : (
-                /* One exchange: the ask and each run's reply side by side */
-                <Box
-                  sx={{ display: 'flex', flexDirection: 'column', gap: '40px' }}
-                >
-                  {/* Row 1: Run headers with pass/fail badge */}
-                  <Box sx={{ display: 'flex', gap: '40px' }}>
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        gap: '10px',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Typography
-                        sx={{
-                          fontSize: rem(23),
-                          fontWeight: 700,
-                          lineHeight: rem(27.6),
-                          color: theme.palette.greyscale.title,
-                        }}
-                      >
-                        Baseline Run
-                      </Typography>
-                      {selectedTest.baseline ? (
-                        <MetricStatusChip
-                          status={getEffectiveTestResultStatus(
-                            selectedTest.baseline
-                          )}
-                          passedCount={
-                            metricCounts(
-                              selectedTest.baseline.test_metrics?.metrics
-                            ).passed
-                          }
-                          totalCount={
-                            metricCounts(
-                              selectedTest.baseline.test_metrics?.metrics
-                            ).total
-                          }
-                          size="small"
-                          variant="filled"
-                        />
-                      ) : (
-                        <Chip label="No data" size="small" />
-                      )}
-                    </Box>
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        gap: '10px',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Typography
-                        sx={{
-                          fontSize: rem(23),
-                          fontWeight: 700,
-                          lineHeight: rem(27.6),
-                          color: theme.palette.greyscale.title,
-                        }}
-                      >
-                        Current Run
-                      </Typography>
-                      <MetricStatusChip
-                        status={getEffectiveTestResultStatus(
-                          selectedTest.current
-                        )}
-                        passedCount={
-                          metricCounts(
-                            selectedTest.current.test_metrics?.metrics
-                          ).passed
-                        }
-                        totalCount={
-                          metricCounts(
-                            selectedTest.current.test_metrics?.metrics
-                          ).total
-                        }
-                        size="small"
-                        variant="filled"
-                      />
-                    </Box>
-                  </Box>
-
-                  {/* Row 2: Response boxes */}
-                  <Box sx={{ display: 'flex', gap: '40px' }}>
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '20px',
-                      }}
-                    >
-                      <Typography
-                        sx={{
-                          fontWeight: 700,
-                          fontSize: rem(16),
-                          lineHeight: rem(24),
-                          color: theme.palette.greyscale.title,
-                        }}
-                      >
-                        Response
-                      </Typography>
-                      <RunResponseBox
-                        response={
-                          (selectedTest.baseline &&
-                            resultAnswer(selectedTest.baseline)) ||
-                          NO_RESPONSE
-                        }
-                      />
-                    </Box>
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '20px',
-                      }}
-                    >
-                      <Typography
-                        sx={{
-                          fontWeight: 700,
-                          fontSize: rem(16),
-                          lineHeight: rem(24),
-                          color: theme.palette.greyscale.title,
-                        }}
-                      >
-                        Response
-                      </Typography>
-                      <RunResponseBox
-                        response={
-                          resultAnswer(selectedTest.current) || NO_RESPONSE
-                        }
-                      />
-                    </Box>
-                  </Box>
-
-                  {/* Row 3: Requirement sections — baseline left, current right */}
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      gap: '40px',
-                      alignItems: 'flex-start',
-                    }}
-                  >
-                    {/* Baseline column */}
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '40px',
-                      }}
-                    >
-                      {requirements.map(requirement => {
-                        const bMetrics = requirement.metrics
-                          .map(metric => ({
-                            name: metric.name,
-                            result:
-                              selectedTest.baseline?.test_metrics?.metrics?.[
-                                metric.name
-                              ],
-                          }))
-                          .filter(
-                            (m): m is { name: string; result: MetricResult } =>
-                              m.result !== undefined
-                          );
-                        if (bMetrics.length === 0) return null;
-                        const counts = metricCounts(
-                          Object.fromEntries(
-                            bMetrics.map(m => [m.name, m.result])
-                          )
-                        );
-                        return (
-                          <RequirementSection
-                            key={requirement.id}
-                            requirementName={requirement.name}
-                            passedCount={counts.passed}
-                            totalCount={counts.total}
-                          >
-                            {bMetrics.map(m => (
-                              <MetricRow
-                                key={m.name}
-                                metricName={m.name}
-                                result={m.result}
-                              />
-                            ))}
-                          </RequirementSection>
-                        );
-                      })}
-                    </Box>
-
-                    {/* Current column */}
-                    <Box
-                      sx={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '40px',
-                      }}
-                    >
-                      {requirements.map(requirement => {
-                        const bMetrics = requirement.metrics
-                          .map(metric => ({
-                            name: metric.name,
-                            result:
-                              selectedTest.current.test_metrics?.metrics?.[
-                                metric.name
-                              ],
-                          }))
-                          .filter(
-                            (m): m is { name: string; result: MetricResult } =>
-                              m.result !== undefined
-                          );
-                        if (bMetrics.length === 0) return null;
-                        const counts = metricCounts(
-                          Object.fromEntries(
-                            bMetrics.map(m => [m.name, m.result])
-                          )
-                        );
-                        return (
-                          <RequirementSection
-                            key={requirement.id}
-                            requirementName={requirement.name}
-                            passedCount={counts.passed}
-                            totalCount={counts.total}
-                          >
-                            {bMetrics.map(m => (
-                              <MetricRow
-                                key={m.name}
-                                metricName={m.name}
-                                result={m.result}
-                              />
-                            ))}
-                          </RequirementSection>
-                        );
-                      })}
-                    </Box>
-                  </Box>
-                </Box>
-              )}
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <RunConversationColumn
+                    label="Current Run"
+                    result={selectedTest.current}
+                    run={currentTestRun}
+                    change={selectedTest.change}
+                    project={project}
+                    projectName={projectName}
+                  />
+                </Grid>
+              </Grid>
             </Box>
           )}
         </DialogContent>

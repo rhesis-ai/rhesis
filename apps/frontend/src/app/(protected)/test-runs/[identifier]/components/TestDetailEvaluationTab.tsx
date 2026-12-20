@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   ANNOTATION_TARGET_TYPES,
   type AnnotationSummaryEntry,
@@ -21,6 +21,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import {
   ERROR_KIND,
+  type ConversationTurn,
   type MetricResult,
   type RunError,
   type TestResultDetail,
@@ -58,12 +59,9 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
-import {
-  isConversationResult,
-  resultExpectedResponse,
-  resultGoal,
-} from '@/utils/result-summary';
-import { isSingleReply, sentTurnCount } from '@/utils/test-output';
+import { resultGoal } from '@/utils/result-summary';
+import { isSentTurn, sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -226,25 +224,74 @@ function groupIntro(
   );
 }
 
-/** One exchange is judged against these; the question and reply are the conversation. */
-function JudgedAgainst({
-  test,
-  expectedResponse,
-}: {
-  test: TestResultDetail;
-  expectedResponse?: string;
-}) {
-  const turn = isSingleReply(test.test_output)
-    ? test.test_output?.turns[0]
-    : undefined;
-  const contextItems = (turn?.context ?? [])
+interface TurnBasis {
+  turn: number;
+  expectedResponse?: string | null;
+  contextItems: string[];
+  metadata?: Record<string, unknown> | null;
+}
+
+/** What a turn's reply was judged against, or null when it carries none of it. */
+function basisOf(turn: ConversationTurn): TurnBasis | null {
+  const expectedResponse = turn.expected?.response;
+  const contextItems = (turn.context ?? [])
     .map(item => (typeof item === 'string' ? item : JSON.stringify(item)))
     .filter(item => item.trim());
-  const metadata = turn?.metadata;
-  const hasMetadata = !!metadata && Object.keys(metadata).length > 0;
-  if (!expectedResponse && contextItems.length === 0 && !hasMetadata) {
-    return null;
-  }
+  const metadata =
+    turn.metadata && Object.keys(turn.metadata).length > 0
+      ? turn.metadata
+      : null;
+  if (!expectedResponse && contextItems.length === 0 && !metadata) return null;
+  return { turn: turn.turn, expectedResponse, contextItems, metadata };
+}
+
+function TurnJudgedAgainst({ basis }: { basis: TurnBasis }) {
+  const { turn, expectedResponse, contextItems, metadata } = basis;
+  const headingId = useId();
+  return (
+    <Box
+      component="section"
+      aria-labelledby={headingId}
+      sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+    >
+      <Typography
+        id={headingId}
+        variant="subtitle2"
+        component="h4"
+        fontWeight={600}
+      >
+        {SPEC_COPY.TURN(turn - 1)}
+      </Typography>
+      {expectedResponse && (
+        <SectionField label={SPEC_COPY.EXPECTED_RESPONSE}>
+          <TextContent text={expectedResponse} />
+        </SectionField>
+      )}
+      {contextItems.length > 0 && (
+        <SectionField label={`Context (${contextItems.length})`}>
+          {renderFormattedText(contextItems.map(c => `- ${c}`).join('\n'))}
+        </SectionField>
+      )}
+      {metadata && (
+        <SectionField label="Metadata">
+          <Box
+            component="pre"
+            sx={{ ...testPreviewSx, minHeight: 'unset', m: 0 }}
+          >
+            <JsonPreview value={metadata} />
+          </Box>
+        </SectionField>
+      )}
+    </Box>
+  );
+}
+
+/** Each sent turn's expected response, context and metadata, which its reply was judged against. */
+function JudgedAgainst({ test }: { test: TestResultDetail }) {
+  const bases = turnsOfResult(test)
+    .filter(isSentTurn)
+    .flatMap(turn => basisOf(turn) ?? []);
+  if (bases.length === 0) return null;
   return (
     <Paper
       variant="outlined"
@@ -262,26 +309,9 @@ function JudgedAgainst({
       <Typography variant="subtitle1" component="h3" fontWeight={600}>
         Judged against
       </Typography>
-      {expectedResponse && (
-        <SectionField label="Expected response">
-          <TextContent text={expectedResponse} />
-        </SectionField>
-      )}
-      {contextItems.length > 0 && (
-        <SectionField label={`Context (${contextItems.length})`}>
-          {renderFormattedText(contextItems.map(c => `- ${c}`).join('\n'))}
-        </SectionField>
-      )}
-      {hasMetadata && (
-        <SectionField label="Metadata">
-          <Box
-            component="pre"
-            sx={{ ...testPreviewSx, minHeight: 'unset', m: 0 }}
-          >
-            <JsonPreview value={metadata} />
-          </Box>
-        </SectionField>
-      )}
+      {bases.map(basis => (
+        <TurnJudgedAgainst key={basis.turn} basis={basis} />
+      ))}
     </Paper>
   );
 }
@@ -400,11 +430,11 @@ export default function TestDetailEvaluationTab({
   projectId,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
-  // One exchange has one trace, so a unit or citation without its own sits in
-  // it, and one without a span id opens it at its root. A conversation's other turns may
-  // have traces of their own, so there nothing is guessed.
-  const singleTrace = isConversationResult(test) ? undefined : test.trace_id;
-  const traceOf = (unit: UnitCheck) => unit.traceId ?? singleTrace ?? undefined;
+  // A unit stored without its trace sits in its turn's trace. With one sent turn that is
+  // the result's own; with more, the result's trace may be another turn's, so none is guessed.
+  const sentTurns = sentTurnCount(test.test_output);
+  const ownTrace = sentTurns <= 1 ? test.trace_id : undefined;
+  const traceOf = (unit: UnitCheck) => unit.traceId ?? ownTrace ?? undefined;
   const canOpenUnit = (unit: UnitCheck) => !!traceOf(unit);
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
@@ -428,10 +458,7 @@ export default function TestDetailEvaluationTab({
   );
 
   // The sent turns shown in the conversation view, so "All turns" means those.
-  const turnCount = useMemo(
-    () => sentTurnCount(test.test_output) || undefined,
-    [test]
-  );
+  const turnCount = sentTurns || undefined;
 
   // metric name -> the annotation on that metric. The summary is already
   // reduced to the newest per target, so there is no comparison to make.
@@ -504,10 +531,7 @@ export default function TestDetailEvaluationTab({
         ))
       )}
       {/* After the verdicts, which are what the reader opened the tab for. */}
-      <JudgedAgainst
-        test={test}
-        expectedResponse={resultExpectedResponse(test)}
-      />
+      <JudgedAgainst test={test} />
       {projectId && (
         <TraceDrawer
           open={openSpan !== null}

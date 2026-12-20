@@ -138,12 +138,13 @@ async function runTrial(spec: TestSpec, output: TestOutput) {
 describe('TrialDrawer', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('shows the reply of a one-turn test', async () => {
+  it('shows a one-turn test as a conversation of one turn', async () => {
     await runTrial(
       { turns: [{ input: 'Capital of France?' }], expect: {}, metrics: [] },
       OUTPUTS.one_turn_output
     );
-    expect(await screen.findByText('Paris.')).toBeInTheDocument();
+    expect(await screen.findByTestId('turns')).toHaveTextContent('1:script');
+    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
   });
 
   it('marks given history and counts only the sent turns', async () => {
@@ -151,7 +152,7 @@ describe('TrialDrawer', () => {
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:given 2:given 3:script'
     );
-    expect(screen.getByText(/1 turns completed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
   });
 
   it("shows a simulation's turns", async () => {

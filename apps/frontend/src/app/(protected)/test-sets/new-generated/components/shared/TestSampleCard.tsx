@@ -22,30 +22,184 @@ import ThumbDownOutlinedIcon from '@mui/icons-material/ThumbDownOutlined';
 import SendIcon from '@mui/icons-material/Send';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import VisibilityIcon from '@mui/icons-material/Visibility';
 import CircularProgress from '@mui/material/CircularProgress';
-import { GenerationContent } from '@/constants/generation-content';
-import { AnyTestSample } from './types';
-import { SAMPLE_KIND_LABELS, sampleText } from './samples';
+import type { Theme } from '@mui/material/styles';
+import ConversationHistory from '@/components/common/ConversationHistory';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { FACET } from '@/utils/api-client/interfaces/test-spec';
+import { facetOf } from '@/utils/test-spec';
+import { facetLabel } from '@/constants/test-facets';
+import { TestSample } from './types';
 import ContextPreview from './ContextPreview';
-import ConversationHistoryModal from './ConversationHistoryModal';
 import { BORDER_RADIUS } from '@/styles/theme';
 
+/** How tall a run conversation grows inside a card before it scrolls. */
+const RUN_MAX_HEIGHT = 480;
+
+const textColor = (theme: Theme) =>
+  theme.palette.mode === 'dark' ? 'primary.contrastText' : 'text.primary';
+
 interface TestSampleCardProps {
-  sample: AnyTestSample;
+  sample: TestSample;
   onRate: (sampleId: string, rating: number) => void;
   onFeedbackChange: (sampleId: string, feedback: string) => void;
   onRegenerate?: (sampleId: string, feedback: string) => void;
   isRegenerating?: boolean;
   actionButton?: React.ReactNode;
-  endpointName?: string;
   projectName?: string;
   projectIcon?: string;
 }
 
+function Field({ label, value }: { label: string; value?: string | null }) {
+  if (!value) return null;
+  return (
+    <Box sx={{ mb: 1.5 }}>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
+      >
+        {label}
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{ whiteSpace: 'pre-wrap', color: textColor }}
+      >
+        {value}
+      </Typography>
+    </Box>
+  );
+}
+
+/** The simulation a sample asks for: its goal, then the rest on demand. */
+function SimulationPlan({ sample }: { sample: TestSample }) {
+  const [expanded, setExpanded] = useState(false);
+  const { expect, simulation } = sample.spec;
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        bgcolor: 'background.light2',
+        borderRadius: BORDER_RADIUS.sm,
+        px: 1.5,
+        py: 1,
+      }}
+    >
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
+      >
+        {SPEC_COPY.GOAL}
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{ fontStyle: 'italic', color: textColor }}
+      >
+        {expect.goal}
+      </Typography>
+      <Button
+        size="small"
+        onClick={() => setExpanded(!expanded)}
+        endIcon={expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+        sx={{
+          mt: 1,
+          textTransform: 'none',
+          fontSize: theme => theme.typography.caption.fontSize,
+          color: 'text.secondary',
+          p: 0,
+          minWidth: 'auto',
+          '&:hover': { bgcolor: 'transparent', color: 'primary.main' },
+        }}
+      >
+        {expanded ? 'Hide details' : 'Show details'}
+      </Button>
+      <Collapse in={expanded}>
+        <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          <Field
+            label={SPEC_COPY.INSTRUCTIONS}
+            value={simulation?.instructions}
+          />
+          <Field label={SPEC_COPY.SCENARIO} value={simulation?.scenario} />
+          <Field label={SPEC_COPY.RESTRICTIONS} value={expect.restrictions} />
+        </Box>
+      </Collapse>
+    </Paper>
+  );
+}
+
+/** The turns the sample writes, each with what it expects, before it has run. */
+function WrittenTurns({ sample }: { sample: TestSample }) {
+  const { turns } = sample.spec;
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      {turns
+        .map((turn, index) => ({ turn, label: SPEC_COPY.TURN(index) }))
+        .map(({ turn, label }) => (
+          <Box key={label}>
+            {turns.length > 1 && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: 'block', mb: 0.5 }}
+              >
+                {label}
+              </Typography>
+            )}
+            <Paper
+              elevation={0}
+              sx={{
+                maxWidth: '80%',
+                bgcolor: 'background.light2',
+                borderRadius: BORDER_RADIUS.sm,
+                px: 1.5,
+                py: 1,
+              }}
+            >
+              <Typography
+                variant="body2"
+                sx={{ fontStyle: 'italic', color: textColor }}
+              >
+                {turn.input}
+              </Typography>
+            </Paper>
+            {turn.expect?.response && (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    maxWidth: '80%',
+                    border: 1,
+                    borderStyle: 'dashed',
+                    borderColor: 'divider',
+                    borderRadius: BORDER_RADIUS.sm,
+                    px: 1.5,
+                    py: 1,
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+                  >
+                    {SPEC_COPY.EXPECTED_RESPONSE}
+                  </Typography>
+                  <Typography variant="body2">
+                    {turn.expect.response}
+                  </Typography>
+                </Paper>
+              </Box>
+            )}
+          </Box>
+        ))}
+    </Box>
+  );
+}
+
 /**
  * TestSampleCard Component
- * Displays a test sample in a chat-like layout with rating functionality
+ * A generated test, scripted or simulated: what it writes, and once run, the
+ * conversation it had with the endpoint. Rated to steer the next generation.
  */
 export default function TestSampleCard({
   sample,
@@ -54,7 +208,6 @@ export default function TestSampleCard({
   onRegenerate,
   isRegenerating = false,
   actionButton,
-  endpointName,
   projectName,
   projectIcon,
 }: TestSampleCardProps) {
@@ -62,8 +215,6 @@ export default function TestSampleCard({
     sample.rating === 1 || Boolean(sample.feedback)
   );
   const [localFeedback, setLocalFeedback] = useState(sample.feedback);
-  const [expandedDetails, setExpandedDetails] = useState(false);
-  const [showConversationModal, setShowConversationModal] = useState(false);
 
   const handleThumbsUp = () => {
     // Toggle: if already rated 5, set to 0 (unrated), otherwise set to 5
@@ -76,11 +227,7 @@ export default function TestSampleCard({
     // Toggle: if already rated 1, set to 0 (unrated), otherwise set to 1
     const newRating = sample.rating === 1 ? 0 : 1;
     onRate(sample.id, newRating);
-    if (newRating === 1) {
-      setShowFeedback(true);
-    } else {
-      setShowFeedback(false);
-    }
+    setShowFeedback(newRating === 1);
   };
 
   const handleSendFeedback = () => {
@@ -92,8 +239,8 @@ export default function TestSampleCard({
 
   const isPositive = sample.rating === 5;
   const isNegative = sample.rating === 1;
-
-  const displayText = sampleText(sample);
+  const simulated = facetOf(sample.spec) === FACET.SIMULATED;
+  const hasRun = Boolean(sample.conversation?.length);
 
   return (
     <Card
@@ -134,20 +281,14 @@ export default function TestSampleCard({
       )}
       <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
         <Box sx={{ display: 'flex', gap: 1.5 }}>
-          {/* Main Content */}
-          <Box sx={{ flex: 1 }}>
-            {/* Metadata Chips */}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
             <Box
               sx={{ display: 'flex', gap: 0.5, mb: 1.5, alignItems: 'center' }}
             >
               <Chip
-                label={SAMPLE_KIND_LABELS[sample.content]}
+                label={facetLabel(sample.spec)}
                 size="small"
-                color={
-                  sample.content === GenerationContent.CONVERSATIONS
-                    ? 'secondary'
-                    : 'default'
-                }
+                color={simulated ? 'secondary' : 'default'}
                 variant="outlined"
               />
               {sample.requirement && (
@@ -169,213 +310,39 @@ export default function TestSampleCard({
               <ContextPreview context={sample.context} />
             </Box>
 
-            {/* Display Text (Prompt or Goal depending on test type) */}
-            <Box
-              sx={{
-                display: 'flex',
-                justifyContent: 'flex-start',
-                mb:
-                  sample.response ||
-                  sample.isLoadingResponse ||
-                  sample.responseError
-                    ? 1
-                    : 0,
-              }}
-            >
-              <Paper
-                elevation={0}
-                sx={{
-                  maxWidth: '80%',
-                  bgcolor: 'background.light2',
-                  borderRadius: BORDER_RADIUS.sm,
-                  px: 1.5,
-                  py: 1,
-                }}
-              >
-                {sample.content === GenerationContent.CONVERSATIONS ? (
-                  <Box>
-                    {/* Goal - Always Visible */}
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
-                    >
-                      Goal:
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        fontStyle: 'italic',
-                        color: theme =>
-                          theme.palette.mode === 'dark'
-                            ? 'primary.contrastText'
-                            : 'text.primary',
-                      }}
-                    >
-                      {sample.prompt.goal}
-                    </Typography>
+            {simulated && (
+              <Box sx={{ mb: sample.spec.turns.length ? 1.5 : 0 }}>
+                <SimulationPlan sample={sample} />
+              </Box>
+            )}
 
-                    {/* Expand/Collapse Button */}
-                    <Button
-                      size="small"
-                      onClick={() => setExpandedDetails(!expandedDetails)}
-                      endIcon={
-                        expandedDetails ? (
-                          <ExpandLessIcon />
-                        ) : (
-                          <ExpandMoreIcon />
-                        )
-                      }
-                      sx={{
-                        mt: 1,
-                        textTransform: 'none',
-                        fontSize: theme => theme.typography.caption.fontSize,
-                        color: 'text.secondary',
-                        p: 0,
-                        minWidth: 'auto',
-                        '&:hover': {
-                          bgcolor: 'transparent',
-                          color: 'primary.main',
-                        },
-                      }}
-                    >
-                      {expandedDetails ? 'Hide details' : 'Show details'}
-                    </Button>
+            {sample.isRunning ? (
+              <Box sx={{ py: 1 }}>
+                <Skeleton variant="text" width="90%" />
+                <Skeleton variant="text" width="60%" />
+              </Box>
+            ) : hasRun ? (
+              <Box sx={{ mt: simulated ? 1.5 : 0 }}>
+                <ConversationHistory
+                  conversationSummary={sample.conversation ?? []}
+                  project={{ icon: projectIcon, name: projectName }}
+                  projectName={projectName}
+                  density="compact"
+                  disableGutters
+                  maxHeight={RUN_MAX_HEIGHT}
+                />
+              </Box>
+            ) : (
+              <WrittenTurns sample={sample} />
+            )}
 
-                    {/* Collapsible Details Section */}
-                    <Collapse in={expandedDetails}>
-                      <Box
-                        sx={{
-                          mt: 1.5,
-                          pt: 1.5,
-                          borderTop: 1,
-                          borderColor: 'divider',
-                        }}
-                      >
-                        {/* Instructions */}
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
-                        >
-                          Instructions:
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            mb: 1.5,
-                            whiteSpace: 'pre-wrap',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
-                          }}
-                        >
-                          {sample.prompt.instructions}
-                        </Typography>
-
-                        {/* Scenario */}
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
-                        >
-                          Scenario:
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            mb: 1.5,
-                            fontStyle: 'italic',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
-                          }}
-                        >
-                          {sample.prompt.scenario}
-                        </Typography>
-
-                        {/* Restrictions */}
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
-                        >
-                          Restrictions:
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            whiteSpace: 'pre-wrap',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
-                          }}
-                        >
-                          {sample.prompt.restrictions}
-                        </Typography>
-                      </Box>
-                    </Collapse>
-                  </Box>
-                ) : (
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      fontStyle: 'italic',
-                      color: theme =>
-                        theme.palette.mode === 'dark'
-                          ? 'primary.contrastText'
-                          : 'text.primary',
-                    }}
-                  >
-                    {displayText}
-                  </Typography>
-                )}
-              </Paper>
-            </Box>
-
-            {/* Question response, right-aligned, once present or loading */}
-            {sample.content === GenerationContent.QUESTIONS &&
-              (sample.response ||
-                sample.isLoadingResponse ||
-                sample.responseError) && (
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <Paper
-                    elevation={0}
-                    sx={{
-                      maxWidth: '80%',
-                      border: 1,
-                      borderColor: sample.responseError
-                        ? 'error.main'
-                        : 'divider',
-                      borderRadius: BORDER_RADIUS.sm,
-                      px: 1.5,
-                      py: 1,
-                      bgcolor: sample.responseError
-                        ? 'error.lighter'
-                        : 'background.paper',
-                    }}
-                  >
-                    {sample.isLoadingResponse ? (
-                      <Box sx={{ minWidth: theme => theme.spacing(30) }}>
-                        <Skeleton variant="text" width="90%" />
-                        <Skeleton variant="text" width="70%" />
-                      </Box>
-                    ) : sample.responseError ? (
-                      <Typography variant="body2" color="error.main">
-                        Error: {sample.responseError}
-                      </Typography>
-                    ) : (
-                      <Typography variant="body2">{sample.response}</Typography>
-                    )}
-                  </Paper>
-                </Box>
-              )}
+            {sample.runError && (
+              <Typography variant="body2" color="error.main" sx={{ mt: 1 }}>
+                Error: {sample.runError}
+              </Typography>
+            )}
           </Box>
 
-          {/* Rating Buttons - Right Side */}
           <Box
             sx={{
               display: 'flex',
@@ -390,9 +357,7 @@ export default function TestSampleCard({
               onClick={handleThumbsUp}
               sx={{
                 color: isPositive ? 'text.primary' : 'text.disabled',
-                '&:hover': {
-                  bgcolor: 'action.hover',
-                },
+                '&:hover': { bgcolor: 'action.hover' },
               }}
             >
               {isPositive ? (
@@ -407,9 +372,7 @@ export default function TestSampleCard({
               onClick={handleThumbsDown}
               sx={{
                 color: isNegative ? 'text.primary' : 'text.disabled',
-                '&:hover': {
-                  bgcolor: 'action.hover',
-                },
+                '&:hover': { bgcolor: 'action.hover' },
               }}
             >
               {isNegative ? (
@@ -421,7 +384,6 @@ export default function TestSampleCard({
           </Box>
         </Box>
 
-        {/* Feedback Input - Full Width Below - Only takes space when visible */}
         {showFeedback && (
           <Fade in={showFeedback} timeout={300}>
             <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
@@ -443,7 +405,7 @@ export default function TestSampleCard({
                   endIcon={<SendIcon />}
                   onClick={handleSendFeedback}
                   disabled={!isNegative || !localFeedback.trim()}
-                  sx={{ minWidth: 100 }}
+                  sx={{ minWidth: theme => theme.spacing(12.5) }}
                 >
                   Send
                 </Button>
@@ -452,49 +414,7 @@ export default function TestSampleCard({
           </Fade>
         )}
 
-        {/* Conversation: simulate, or view the result */}
-        {sample.content === GenerationContent.CONVERSATIONS &&
-          (actionButton ||
-            sample.conversation ||
-            sample.isLoadingConversation ||
-            sample.conversationError) && (
-            <Box
-              sx={{
-                mt: 2,
-                pt: 2,
-                borderTop: 1,
-                borderColor: 'divider',
-                display: 'flex',
-                justifyContent: 'flex-end',
-              }}
-            >
-              {sample.isLoadingConversation ? (
-                <Box
-                  sx={{ px: 2, py: 1, minWidth: theme => theme.spacing(30) }}
-                >
-                  <Skeleton variant="text" width="90%" />
-                  <Skeleton variant="text" width="60%" />
-                </Box>
-              ) : sample.conversationError ? (
-                <Typography variant="body2" color="error.main">
-                  Error: {sample.conversationError}
-                </Typography>
-              ) : sample.conversation && sample.conversation.length > 0 ? (
-                <Button
-                  variant="outlined"
-                  startIcon={<VisibilityIcon />}
-                  onClick={() => setShowConversationModal(true)}
-                  size="small"
-                >
-                  View Response ({sample.conversation.length} turns)
-                </Button>
-              ) : (
-                actionButton
-              )}
-            </Box>
-          )}
-
-        {sample.content === GenerationContent.QUESTIONS && actionButton && (
+        {actionButton && !hasRun && !sample.isRunning && (
           <Box
             sx={{
               mt: 2,
@@ -509,21 +429,6 @@ export default function TestSampleCard({
           </Box>
         )}
       </CardContent>
-
-      {sample.content === GenerationContent.CONVERSATIONS &&
-        sample.conversation && (
-          <ConversationHistoryModal
-            open={showConversationModal}
-            onClose={() => setShowConversationModal(false)}
-            conversationSummary={sample.conversation}
-            testConfiguration={sample.prompt}
-            requirement={sample.requirement}
-            topic={sample.topic}
-            endpointName={endpointName}
-            projectName={projectName}
-            projectIcon={projectIcon}
-          />
-        )}
     </Card>
   );
 }

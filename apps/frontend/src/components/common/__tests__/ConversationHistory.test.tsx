@@ -151,16 +151,14 @@ describe('ConversationHistory', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a one-turn test as one exchange, without a turn count', async () => {
+  it('shows a one-turn test as Turn 1 of a conversation', async () => {
     const { container } = renderConversation({
       conversationSummary: [makeTurn(1)],
-      singleExchange: true,
     });
-    expect(screen.getByText('Exchange')).toBeInTheDocument();
-    expect(screen.queryByText('Turn 1')).not.toBeInTheDocument();
+    expect(screen.getByText('Turn 1')).toBeInTheDocument();
     expect(
-      screen.queryByText(/Conversation ended after/)
-    ).not.toBeInTheDocument();
+      screen.getByText('Conversation ended after 1 turn')
+    ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 

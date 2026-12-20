@@ -245,8 +245,8 @@ function SimulationCell({
 }
 
 /**
- * Writes tests in bulk, one per row. A row is a question with its expected answer, a goal
- * for a simulated user, or a written opening that a simulated user carries on.
+ * Writes tests in bulk, one per row. A row is a first turn with its expected response, a goal
+ * for a simulated user, or both, with the simulated user carrying on after the turn.
  */
 export default function ManualTestWriter({
   initialData,

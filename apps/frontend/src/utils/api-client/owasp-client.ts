@@ -1,5 +1,5 @@
 import { BaseApiClient } from './base-client';
-import type { GenerationContent } from '@/constants/generation-content';
+import type { GenerationFacet } from '@/constants/generation-facet';
 
 /** Which OWASP Top 10 report to generate attacks from */
 export type OwaspFramework = 'llm' | 'agentic';
@@ -34,9 +34,9 @@ export interface OwaspGenerateRequest {
   name?: string;
   batch_size?: number;
   model_id?: string;
-  /** Questions (default) are one-shot attack prompts; conversations are
-   * attacks a simulated user carries out over several turns. */
-  content?: GenerationContent;
+  /** Scripted (default) attacks are written turns, usually one; simulated ones are a
+   * simulated attacker over several turns. */
+  facet?: GenerationFacet;
 }
 
 /**

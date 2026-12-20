@@ -1,5 +1,4 @@
 import {
-  isSingleReply,
   lastReply,
   sentTurnCount,
   sentTurnNumbers,
@@ -69,12 +68,6 @@ describe("a result's stored turns", () => {
     expect(
       sentTurnNumbers(turnsOfResult(result(OUTPUTS.given_history_output)))
     ).toEqual([3]);
-  });
-
-  it('reads one sent turn as a single reply', () => {
-    expect(isSingleReply(OUTPUTS.one_turn_output)).toBe(true);
-    expect(isSingleReply(OUTPUTS.script_output)).toBe(false);
-    expect(isSingleReply(OUTPUTS.not_run_output)).toBe(false);
   });
 
   it("answers with the last sent turn's reply", () => {

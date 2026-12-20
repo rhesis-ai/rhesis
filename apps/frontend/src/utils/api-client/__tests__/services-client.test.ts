@@ -1,6 +1,6 @@
 import { ServicesClient } from '../services-client';
 import type { TestPipelineRequest } from '../interfaces/test-set';
-import { GenerationContent } from '@/constants/generation-content';
+import { GenerationFacet } from '@/constants/generation-facet';
 
 const BASE_URL = 'http://localhost/api/backend';
 
@@ -129,30 +129,31 @@ describe('ServicesClient', () => {
     });
   });
 
-  it('sends content to /services/generate/tests', async () => {
+  it('sends facet to /services/generate/tests', async () => {
     fetchMock.mockResolvedValue(makeFetch({ tests: [] }));
     await client.generateTests({
       config: { generation_prompt: 'support bot' },
       num_tests: 2,
-      content: GenerationContent.BOTH,
+      facet: GenerationFacet.BOTH,
     });
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toContain('/services/generate/tests');
     const body = JSON.parse(opts.body);
-    expect(body.content).toBe('both');
+    expect(body.facet).toBe('both');
+    expect(body).not.toHaveProperty('content');
   });
 
   describe('generateTestPipelineStream', () => {
     const request: TestPipelineRequest = { prompt: 'Test the login flow' };
 
-    it('sends content in the pipeline request body', async () => {
+    it('sends facet in the pipeline request body', async () => {
       fetchMock.mockResolvedValue(makeNdjsonStream(['{"type":"done"}']));
       await client.generateTestPipelineStream(
-        { ...request, content: GenerationContent.CONVERSATIONS },
+        { ...request, facet: GenerationFacet.SIMULATED },
         { onEvent: jest.fn() }
       );
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(body.content).toBe('conversations');
+      expect(body.facet).toBe('simulated');
     });
 
     it('parses each NDJSON line as an event', async () => {

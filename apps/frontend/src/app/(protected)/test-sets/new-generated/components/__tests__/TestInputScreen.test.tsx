@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import TestInputScreen from '../TestInputScreen';
 import {
-  GENERATION_CONTENT_DESCRIPTIONS,
-  GenerationContent,
-} from '@/constants/generation-content';
+  GENERATION_FACET_DESCRIPTIONS,
+  GenerationFacet,
+} from '@/constants/generation-facet';
 
 jest.mock('../shared/SourceSelector', () => ({
   __esModule: true,
@@ -33,50 +33,51 @@ function renderScreen(
   );
 }
 
-describe('TestInputScreen content choice', () => {
-  it('offers questions, conversations and both', () => {
-    renderScreen({ onContentChange: jest.fn() });
+describe('TestInputScreen facet choice', () => {
+  it('offers scripted, simulated and both', () => {
+    renderScreen({ onFacetChange: jest.fn() });
     const group = screen.getByRole('group', { name: 'What to generate' });
     expect(group).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Questions' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Scripted' })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
     expect(
-      screen.getByRole('button', { name: 'Conversations' })
+      screen.getByRole('button', { name: 'Simulated' })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Both' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /single-turn|multi-turn/i })
+      screen.queryByRole('button', {
+        name: /single-turn|multi-turn|questions|conversations/i,
+      })
     ).not.toBeInTheDocument();
   });
 
-  it('reports the chosen content', async () => {
-    const onContentChange = jest.fn();
-    renderScreen({ onContentChange });
+  it('reports the chosen facet', async () => {
+    const onFacetChange = jest.fn();
+    renderScreen({ onFacetChange });
     await userEvent.click(screen.getByRole('button', { name: 'Both' }));
-    expect(onContentChange).toHaveBeenCalledWith(GenerationContent.BOTH);
+    expect(onFacetChange).toHaveBeenCalledWith(GenerationFacet.BOTH);
   });
 
   it('describes the current choice', () => {
     renderScreen({
-      content: GenerationContent.CONVERSATIONS,
-      onContentChange: jest.fn(),
+      facet: GenerationFacet.SIMULATED,
+      onFacetChange: jest.fn(),
     });
     expect(
-      screen.getByText(
-        GENERATION_CONTENT_DESCRIPTIONS[GenerationContent.CONVERSATIONS]
-      )
+      screen.getByText(GENERATION_FACET_DESCRIPTIONS[GenerationFacet.SIMULATED])
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Conversations' })
-    ).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Simulated' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
   });
 
   it('ignores a click on the already selected option', async () => {
-    const onContentChange = jest.fn();
-    renderScreen({ content: GenerationContent.QUESTIONS, onContentChange });
-    await userEvent.click(screen.getByRole('button', { name: 'Questions' }));
-    expect(onContentChange).not.toHaveBeenCalled();
+    const onFacetChange = jest.fn();
+    renderScreen({ facet: GenerationFacet.SCRIPTED, onFacetChange });
+    await userEvent.click(screen.getByRole('button', { name: 'Scripted' }));
+    expect(onFacetChange).not.toHaveBeenCalled();
   });
 });

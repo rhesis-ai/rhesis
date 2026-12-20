@@ -442,7 +442,7 @@ export default function TestsTable({
           card
           icon={ScienceIcon}
           title="No test yet"
-          description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across single exchanges and full conversations."
+          description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across conversations of any length."
           actionLabel={canCreate ? 'Create test' : undefined}
           onAction={canCreate ? onNewTest : undefined}
           actionDisabled={disableAddButton}

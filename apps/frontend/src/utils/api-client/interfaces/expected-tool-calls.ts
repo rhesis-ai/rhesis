@@ -13,8 +13,8 @@ export interface ExpectedToolCall {
 export interface TraceToolCalls {
   /** The whole run's calls. */
   tool_calls: ExpectedToolCall[];
-  /** Each turn's calls; null on a trace that isn't a conversation. */
-  per_turn: ExpectedToolCall[][] | null;
+  /** Each turn's calls. */
+  per_turn: ExpectedToolCall[][];
   turns: number;
 }
 

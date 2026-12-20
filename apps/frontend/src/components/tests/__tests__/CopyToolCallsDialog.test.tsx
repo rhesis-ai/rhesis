@@ -74,7 +74,7 @@ describe('CopyToolCallsDialog', () => {
   it('shows the trace calls next to the test calls and saves them', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP, REFUND],
-      per_turn: null,
+      per_turn: [[LOOKUP, REFUND]],
       turns: 1,
     });
     mockGetTest.mockResolvedValue({
@@ -129,7 +129,7 @@ describe('CopyToolCallsDialog', () => {
   it('reads the test again each time it opens, so a later edit is not undone', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP],
-      per_turn: null,
+      per_turn: [[LOOKUP]],
       turns: 1,
     });
     mockGetTest
@@ -177,7 +177,7 @@ describe('CopyToolCallsDialog', () => {
   it('can drop the arguments', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP],
-      per_turn: null,
+      per_turn: [[LOOKUP]],
       turns: 1,
     });
     mockGetTest.mockResolvedValue({
@@ -300,7 +300,7 @@ describe('CopyToolCallsDialog', () => {
   it('hides the button on a trace with no tool calls', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [],
-      per_turn: null,
+      per_turn: [[]],
       turns: 1,
     });
 

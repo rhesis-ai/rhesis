@@ -200,7 +200,7 @@ export interface TraceListResponse {
  */
 export type TraceSource = 'all' | 'test' | 'operation';
 
-/** Trace types the telemetry API filters by: one exchange or a conversation. */
+/** Trace types the telemetry API filters by: one turn or several. */
 export const TRACE_TYPES = ['Single-Turn', 'Multi-Turn'] as const;
 export type TraceType = 'all' | (typeof TRACE_TYPES)[number];
 

@@ -25,7 +25,7 @@ interface FirstTrace {
 
 /**
  * The trace a test result produced, in the same explorer as the trace drawer.
- * A multi-turn result spread over several traces opens on the first; the
+ * A result whose turns spread over several traces opens on the first; the
  * explorer's turn switcher walks the rest.
  */
 export default function TestDetailTracesTab({

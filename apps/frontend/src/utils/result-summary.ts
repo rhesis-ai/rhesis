@@ -5,13 +5,8 @@ import {
   type Facet,
 } from '@/utils/api-client/interfaces/test-spec';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
-import {
-  askOf,
-  facetOf,
-  isSingleExchange,
-  writtenTurnCount,
-} from '@/utils/test-spec';
-import { isSingleReply, lastReply } from '@/utils/test-output';
+import { askOf, facetOf, writtenTurnCount } from '@/utils/test-spec';
+import { lastReply } from '@/utils/test-output';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { runsAsLabel } from '@/constants/test-facets';
 
@@ -41,14 +36,6 @@ export function resultRunsAs(result: TestResultDetail): string {
   return runsAsLabel(resultFacet(result), resultSentTurns(result));
 }
 
-/** Whether the result is a conversation, not one question and its reply. */
-export function isConversationResult(result: TestResultDetail): boolean {
-  // A run that sent nothing is read from its test.
-  return result.test_output?.turns?.length
-    ? !isSingleReply(result.test_output)
-    : !isSingleExchange(specOfResult(result));
-}
-
 /** What the result's test asked, labelled as a goal or as what the user said. */
 export function resultAsk(result: TestResultDetail): {
   label: string;
@@ -66,16 +53,6 @@ export function resultGoal(result: TestResultDetail): {
   restrictions?: string | null;
 } {
   return result.test_spec?.expect ?? {};
-}
-
-/** The reply the last written turn expected, as the test ran. */
-export function resultExpectedResponse(
-  result: TestResultDetail
-): string | undefined {
-  const written = (result.test_spec?.turns ?? []).filter(
-    turn => turn.reply == null
-  );
-  return written.at(-1)?.expect?.response ?? undefined;
 }
 
 /** What came back: the last sent turn's reply. */
