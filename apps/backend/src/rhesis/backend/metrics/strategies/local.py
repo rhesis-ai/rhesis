@@ -240,7 +240,6 @@ class LocalStrategy:
             for (cn, m, mc, b), key in zip(metric_tasks, metric_keys, strict=True)
         ]
 
-
         try:
             eval_results = await asyncio.wait_for(
                 asyncio.gather(*coros, return_exceptions=True),
@@ -492,7 +491,6 @@ class LocalStrategy:
     ) -> int:
         incomplete_metrics = [key for key, val in results.items() if val is None]
 
-
         if incomplete_metrics:
             logger.error(f"⚠ {len(incomplete_metrics)} metrics incomplete: {incomplete_metrics}")
 
@@ -510,7 +508,7 @@ class LocalStrategy:
                     threshold=metric_config.threshold
                     if metric_config.threshold is not None
                     else 0.0,
-                    timeout_seconds=self.evaluation_timeout
+                    timeout_seconds=self.evaluation_timeout,
                 )
 
         return len(incomplete_metrics)

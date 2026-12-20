@@ -297,14 +297,11 @@ class SingleTurnRunner(BaseRunner):
             ep_project_id, ep_environment = _get_endpoint_routing(db, endpoint_id, organization_id)
 
             evaluation_project_id = (
-                test_configuration.project_id
-                if test_configuration is not None
-                else ep_project_id
+                test_configuration.project_id if test_configuration is not None else ep_project_id
             )
 
             evaluation_timeout = resolve_project_evaluation_timeout(
-                db,
-                str(evaluation_project_id) if evaluation_project_id else None
+                db, str(evaluation_project_id) if evaluation_project_id else None
             )
 
             from rhesis.backend.app.utils.user_model_utils import text_model_for
@@ -319,7 +316,7 @@ class SingleTurnRunner(BaseRunner):
                 ),
                 require_model=True,
                 unreported_targets=unreported_targets_of(db, endpoint_id, organization_id),
-                evaluation_timeout=evaluation_timeout
+                evaluation_timeout=evaluation_timeout,
             )
 
             if model:

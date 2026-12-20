@@ -55,7 +55,7 @@ class MetricEvaluator:
         require_model: bool = False,
         text_model: Optional[Any] = None,
         unreported_targets: Optional[Mapping[str, str]] = None,
-        evaluation_timeout: Optional[int] = None
+        evaluation_timeout: Optional[int] = None,
     ) -> None:
         """
         Initialize evaluator with optional backend strategy overrides.
@@ -94,7 +94,7 @@ class MetricEvaluator:
             metric_models=metric_models,
             require_model=require_model,
             text_model=text_model,
-            evaluation_timeout=evaluation_timeout
+            evaluation_timeout=evaluation_timeout,
         )
 
         self._connector_strategy: MetricStrategy = ConnectorStrategy(

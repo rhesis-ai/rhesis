@@ -406,9 +406,7 @@ def evaluate_multi_turn_metrics(
     )
 
     evaluation_project_id = (
-    test_configuration.project_id
-    if test_configuration is not None
-    else project_id
+        test_configuration.project_id if test_configuration is not None else project_id
     )
 
     evaluation_timeout = resolve_project_evaluation_timeout(
@@ -426,7 +424,7 @@ def evaluate_multi_turn_metrics(
         ),
         require_model=True,
         unreported_targets=unreported_targets,
-        evaluation_timeout=evaluation_timeout
+        evaluation_timeout=evaluation_timeout,
     )
 
     trace = conversation_trace(stored_output, organization_id, project_id, user_id)

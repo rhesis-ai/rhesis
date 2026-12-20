@@ -44,9 +44,7 @@ class ProjectWriteBase(ProjectBase):
         maximum = get_job_limit_settings().max_evaluation_timeout
 
         if timeout > maximum:
-            raise ValueError(
-                f"Evaluation timeout must not exceed {maximum} seconds"
-            )
+            raise ValueError(f"Evaluation timeout must not exceed {maximum} seconds")
 
         return attributes
 

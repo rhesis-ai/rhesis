@@ -418,8 +418,8 @@ def prefetch_execution_context(
     bind_scope_to_session(session, organization_id, user_id or "", project_id)
 
     evaluation_timeout = resolve_project_evaluation_timeout(
-    session,
-    project_id or None,
+        session,
+        project_id or None,
     )
 
     # get_test_set/get_endpoint raise ItemDeletedException for a soft-deleted
