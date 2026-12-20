@@ -341,11 +341,46 @@ class TestEvaluateTurnTraceMetrics:
             mock_eval_cls.return_value.evaluate.return_value = eval_results
             evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
 
-        mock_load.assert_called_once()
-        assert mock_load.call_args.kwargs["phase"] == "turn"
+        # The conversation phase is read first, to see whether anything waits on it.
+        assert [c.kwargs["phase"] for c in mock_load.call_args_list] == [
+            "conversation",
+            "turn",
+        ]
         mock_schedule.assert_called_once_with(
             TRACE_ID, PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
         )
+
+    def test_no_conversation_metric_schedules_nothing(self):
+        """A project whose metrics all judge a turn has nothing to run once the
+        conversation goes quiet, so the trace must not be left saying it waits."""
+        project = _mock_project()
+        root = _mock_root_span(conversation_id="conv-1")
+        status = _mock_status_row()
+        db = _db_mock_turn(project, root, status)
+
+        def by_phase(*_args, **kwargs):
+            return [] if kwargs.get("phase") == "conversation" else [_mock_metric_model()]
+
+        with (
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
+                return_value=db,
+            ),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, side_effect=by_phase),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval",
+            ) as mock_schedule,
+        ):
+            mock_eval_cls.return_value.evaluate.return_value = {"m1": {"is_successful": True}}
+            result = evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        # The turn itself is still judged; only the wait is dropped.
+        assert result["status"] == "success"
+        mock_schedule.assert_not_called()
 
     def test_project_disabled(self):
         project = _mock_project({"enabled": False, "metric_ids": ["m1-id"]})
