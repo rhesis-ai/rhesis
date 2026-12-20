@@ -12,7 +12,8 @@ LLM providers use different key names for the same concepts:
 
 OpenAI includes cached prompt tokens in ``prompt_tokens``, and LangChain's
 ``usage_metadata`` includes them in ``input_tokens`` (its ``UsageMetadata`` contract,
-reported under ``input_token_details``). When those cache details are present, input
+reported under ``input_token_details``). OpenAI's Responses API also includes them in
+``input_tokens``, under ``input_tokens_details``. When those cache details are present, input
 tokens are normalized to exclude them and the cache count is returned separately.
 Anthropic's own ``input_tokens`` already excludes cached tokens.
 
@@ -123,6 +124,7 @@ _NESTED_CONTAINERS = (
     "token_usage",
     "prompt_tokens_details",
     "input_token_details",
+    "input_tokens_details",  # OpenAI Responses API
 )
 
 
@@ -300,13 +302,14 @@ def extract_token_usage(usage: Union[Dict, Any]) -> Tuple[int, int, int]:
     cache_creation_tokens, cache_read_tokens = _cache_counts(usage)
 
     # OpenAI, LiteLLM, Gemini and LangChain's usage_metadata include their cache
-    # counts in the input count. Anthropic's own input_tokens does not, and has no
-    # input_token_details.
+    # counts in the input count. Anthropic's own input_tokens does not, and has neither
+    # input_token_details nor input_tokens_details.
     openai_shape = "prompt_tokens" in usage and "input_tokens" not in usage
     gemini_shape = (
         "prompt_token_count" in usage or "promptTokenCount" in usage
     ) and "input_tokens" not in usage
-    if openai_shape or gemini_shape or "input_token_details" in usage:
+    cache_in_input = "input_token_details" in usage or "input_tokens_details" in usage
+    if openai_shape or gemini_shape or cache_in_input:
         input_tokens = max(0, input_tokens - cache_creation_tokens - cache_read_tokens)
 
     # Extract output tokens (try all common key names)
