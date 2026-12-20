@@ -14,6 +14,7 @@ from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.models.enums import JobStatus
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
+from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.fixtures.rls import as_project
 
 URL = "/telemetry/rescore"
@@ -363,6 +364,40 @@ class TestAnyMetric:
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "Metrics not found" in response.json()["detail"]
+
+    def test_a_metric_held_by_another_project_is_not_found(
+        self,
+        authenticated_client,
+        test_db,
+        test_org_id,
+        authenticated_user_id,
+        db_project,
+        project_metrics,
+    ):
+        """The choice is what the project can see, which is its own metrics and the
+        organization's unscoped ones, not another project's."""
+        other = models.Project(
+            name=f"Other Project {uuid.uuid4().hex[:8]}",
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        test_db.add(other)
+        test_db.flush()
+        # RLS refuses another project's row under this project's scope, so write it
+        # from that project's own scope and come back.
+        scope_to_project(test_db, other.id)
+        elsewhere = _metric(test_db, test_org_id, authenticated_user_id, "Elsewhere")
+        elsewhere.project_id = other.id
+        test_db.flush()
+        scope_to_project(test_db, db_project.id)
+        test_db.commit()
+
+        response = _post(
+            authenticated_client, db_project, metric_ids=[str(elsewhere.id)], dry_run=True
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, response.text
         assert "Metrics not found" in response.json()["detail"]
 
     def test_a_project_with_no_trace_metrics_of_its_own_still_counts_its_traces(
