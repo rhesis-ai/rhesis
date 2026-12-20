@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from rhesis.backend.app.constants import JobType, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
+from rhesis.backend.app.schemas.rescore_metadata import parse_rescore_metadata
 from rhesis.backend.app.services.job_deadlines import job_time_limits
 from rhesis.backend.app.utils.deadline import JobTimeLimitExceeded
 from rhesis.backend.celery.queues import TASK_ROUTES
@@ -31,7 +32,7 @@ def _judged(outcomes):
     return [o if isinstance(o, tuple) else (o, {}) for o in outcomes]
 
 
-def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False):
+def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False, revoked=None):
     progress = MagicMock()
     deadline = MagicMock()
     deadline.return_value.expired.return_value = expired
@@ -44,6 +45,7 @@ def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False):
             side_effect=lambda p, o, ids: [i for i in ids if i in assigned],
         ),
         patch(f"{MODULE}.Deadline", deadline),
+        patch(f"{MODULE}.is_task_revoked", side_effect=revoked or (lambda _id: False)),
         patch(f"{MODULE}.rescore_trace", side_effect=_judged(outcomes)) as judged,
     ):
         return rescore_traces.run(trace_ids, ["m1", "m2"]), progress, judged
@@ -89,6 +91,41 @@ class TestTheJob:
             "Tone": {"passed": 1, "failed": 1},
             "Grounded": {"passed": 0, "failed": 1},
         }
+
+    def test_stopping_it_ends_the_job_cancelled_and_judges_no_more(self):
+        """Cancelling is cooperative. Without a check the job would keep judging, which is
+        a bill the person asked us not to run up."""
+        asked = []
+
+        def revoked(_task_id):
+            # Not asked at first, then asked from the second check onwards.
+            asked.append(1)
+            return len(asked) > 1
+
+        # More traces than are ever in flight at once, so the ones never submitted are
+        # what the check saves.
+        traces = [f"t{i}" for i in range(30)]
+        result, _progress, judged = _run_job(traces, [TraceOutcome.RESCORED] * 30, revoked=revoked)
+
+        assert result["status"] == "cancelled"
+        assert result["traces"] == 30
+        # The traces already under way finish; the rest are never judged.
+        assert judged.call_count <= rescore.RESCORE_IN_FLIGHT
+
+    def test_the_counts_it_writes_parse_back_as_the_metadata_schema(self):
+        """The drawer reads this JSONB, so one schema defines what goes in and comes out."""
+        outcomes = [
+            (TraceOutcome.RESCORED, {"Tone": True}),
+            (TraceOutcome.RESCORED, {"Tone": False}),
+        ]
+        _, progress, _ = _run_job(["a", "b"], outcomes)
+
+        parsed = parse_rescore_metadata(progress.metadata.call_args.args[0])
+
+        assert parsed.rescored == 2
+        assert parsed.failed == 0
+        assert parsed.metric_counts["Tone"].passed == 1
+        assert parsed.metric_counts["Tone"].failed == 1
 
     def test_a_metric_deleted_meanwhile_stops_the_job(self):
         with pytest.raises(RescoreStopped, match="None of the chosen metrics"):

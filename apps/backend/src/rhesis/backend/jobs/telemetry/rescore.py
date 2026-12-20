@@ -29,6 +29,7 @@ from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.telemetry import NotFirstRootError, root_span_rows
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
+from rhesis.backend.app.schemas.rescore_metadata import RescoreMetadata, RescoreMetricCount
 from rhesis.backend.app.services.job_deadlines import TRACE_RESCORE_TIME_LIMIT
 from rhesis.backend.app.services.telemetry.evaluation_context import build_evaluator
 from rhesis.backend.app.services.telemetry.evaluation_results import (
@@ -46,6 +47,7 @@ from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.deadline import Deadline, JobTimeLimitExceeded
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import BaseJob
+from rhesis.backend.jobs.execution.shared import is_task_revoked
 from rhesis.backend.jobs.telemetry.evaluate import (
     evaluate_conversation_trace_metrics,
     evaluate_turn_trace_metrics,
@@ -54,6 +56,9 @@ from rhesis.backend.jobs.telemetry.evaluate import (
 logger = logging.getLogger(__name__)
 
 SUCCESS = "success"
+#: Returned when the person asked the job to stop. BaseJob reads it and marks the job
+#: cancelled rather than failed.
+CANCELLED = "cancelled"
 
 
 class TraceOutcome(StrEnum):
@@ -64,15 +69,6 @@ class TraceOutcome(StrEnum):
     NOT_STARTED = "not_started"
 
 
-class RescoreCount(StrEnum):
-    """Keys of the job's ``job_metadata`` counting traces so far."""
-
-    RESCORED = "rescored"
-    FAILED = "failed"
-    #: Each metric's own passed/failed tally, keyed by metric name.
-    METRICS = "metric_counts"
-
-
 @dataclass
 class Tally:
     """What the job has judged so far: traces by outcome, and each metric's verdicts."""
@@ -80,13 +76,16 @@ class Tally:
     counts: Dict[TraceOutcome, int] = field(
         default_factory=lambda: {outcome: 0 for outcome in TraceOutcome}
     )
-    metrics: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    metrics: Dict[str, RescoreMetricCount] = field(default_factory=dict)
 
     def add(self, outcome: TraceOutcome, verdicts: Dict[str, bool]) -> None:
         self.counts[outcome] += 1
         for name, passed in verdicts.items():
-            row = self.metrics.setdefault(name, {"passed": 0, "failed": 0})
-            row["passed" if passed else "failed"] += 1
+            row = self.metrics.setdefault(name, RescoreMetricCount())
+            if passed:
+                row.passed += 1
+            else:
+                row.failed += 1
 
     @property
     def done(self) -> int:
@@ -94,11 +93,13 @@ class Tally:
         return self.counts[TraceOutcome.RESCORED] + self.counts[TraceOutcome.FAILED]
 
     def metadata(self) -> Dict[str, Any]:
-        return {
-            RescoreCount.RESCORED.value: self.counts[TraceOutcome.RESCORED],
-            RescoreCount.FAILED.value: self.counts[TraceOutcome.FAILED],
-            RescoreCount.METRICS.value: self.metrics,
-        }
+        """The counts as the job row stores them. Only the keys this job owns are sent,
+        so ``traces`` and ``metrics``, written when it was queued, are left alone."""
+        return RescoreMetadata(
+            rescored=self.counts[TraceOutcome.RESCORED],
+            failed=self.counts[TraceOutcome.FAILED],
+            metric_counts=self.metrics,
+        ).model_dump(mode="json", include={"rescored", "failed", "metric_counts"})
 
 
 class RescoreStopped(Exception):
@@ -274,7 +275,10 @@ def _stop_reason(counts: Dict[TraceOutcome, int], total: int) -> str | None:
 
 
 def _as_judged(
-    pool: Executor, trace_ids: List[str], args: Tuple[Any, ...]
+    pool: Executor,
+    trace_ids: List[str],
+    args: Tuple[Any, ...],
+    stopping: Callable[[], bool],
 ) -> Iterator[Tuple[TraceOutcome, Dict[str, bool]]]:
     """Judge every trace, yielding each result the moment it lands rather than in the order
     the traces were submitted.
@@ -283,6 +287,9 @@ def _as_judged(
     finishes, so the pool keeps judging while traces remain. Waiting for a whole batch
     instead would leave workers idle behind its slowest trace, and reading the futures in
     order would hold progress back behind a slow trace that later ones have already passed.
+
+    Once ``stopping`` says so, no further trace is submitted. The ones already under way
+    still finish, since a judged trace cannot be half written.
     """
     feed = iter(trace_ids)
 
@@ -294,7 +301,8 @@ def _as_judged(
         landed, pending = wait(pending, return_when=FIRST_COMPLETED)
         for future in landed:
             yield future.result()
-        pending |= {submit(trace_id) for trace_id in islice(feed, len(landed))}
+        wanted = 0 if stopping() else len(landed)
+        pending |= {submit(trace_id) for trace_id in islice(feed, wanted)}
 
 
 def _stop(reason: str, counts: Dict[TraceOutcome, int]) -> Exception:
@@ -322,6 +330,15 @@ def rescore_traces(self, trace_ids: List[str], metric_ids: List[str]) -> Dict[st
     self.set_progress(0, total)
     deadline = Deadline(TRACE_RESCORE_TIME_LIMIT, "Re-scoring traces")
     tally = Tally()
+    # Cancelling is cooperative: the cancel endpoint revokes the task and moves the row to
+    # cancelling, and a running job is expected to notice. Checked as each trace lands,
+    # which is the only point this loop is not inside a judge call.
+    task_id = getattr(self.request, "id", None)
+
+    def stopping() -> bool:
+        return is_task_revoked(task_id)
+
+    cancelled = False
     with ExitStack() as pools:
         # Two pools, never one: a trace waits on its own turns, and a thread waiting for
         # work queued behind it in the same pool would wait for ever. The traces pool is
@@ -329,17 +346,27 @@ def rescore_traces(self, trace_ids: List[str], metric_ids: List[str]) -> Dict[st
         turns = pools.enter_context(ThreadPoolExecutor(max_workers=RESCORE_TURN_CONCURRENCY))
         pool = pools.enter_context(ThreadPoolExecutor(max_workers=RESCORE_CONCURRENCY))
         args = (deadline, project_id, organization_id, kept, turns)
-        for outcome, verdicts in _as_judged(pool, trace_ids, args):
+        for outcome, verdicts in _as_judged(pool, trace_ids, args, stopping):
             tally.add(outcome, verdicts)
             # Progress counts judged and failed together; the drawer shows them apart.
             self.set_progress(tally.done, total)
             if tally.done % RESCORE_REPORT_EVERY == 0:
                 self.merge_job_metadata(tally.metadata())
+            if stopping():
+                cancelled = True
+                break
             reason = _stop_reason(tally.counts, total)
             if reason:
                 self.merge_job_metadata(tally.metadata())
                 raise _stop(reason, tally.counts)
     self.merge_job_metadata(tally.metadata())
+    if cancelled:
+        return {
+            "status": CANCELLED,
+            "traces": total,
+            "rescored": tally.counts[TraceOutcome.RESCORED],
+            "failed": tally.counts[TraceOutcome.FAILED],
+        }
     if tally.counts[TraceOutcome.FAILED] and not tally.counts[TraceOutcome.RESCORED]:
         raise RescoreStopped(f"Re-scoring failed on all {total} traces.")
     return {
