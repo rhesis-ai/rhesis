@@ -1,12 +1,13 @@
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
 from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.providers.litellm import LiteLLM
+from rhesis.sdk.models.providers.openai import ReasoningOffForTemperatureMixin
 
 DEFAULT_MODEL = DEFAULT_LANGUAGE_MODELS["openrouter"]
 DEFAULT_MODEL_NAME = model_name_from_id(DEFAULT_MODEL)
 
 
-class OpenRouterLLM(LiteLLM):
+class OpenRouterLLM(ReasoningOffForTemperatureMixin, LiteLLM):
     PROVIDER = "openrouter"
 
     def __init__(self, model_name: str = DEFAULT_MODEL_NAME, api_key=None, **kwargs):
@@ -33,3 +34,8 @@ class OpenRouterLLM(LiteLLM):
         """
         api_key = resolve_api_key(api_key, "OPENROUTER_API_KEY")
         super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
+
+    def _reasoning_model_id(self) -> str:
+        # litellm's map has no entries for OpenRouter routes, so look up the model behind the
+        # route: openrouter/openai/gpt-6-luna is openai/gpt-6-luna.
+        return self.model_name.removeprefix(self.PROVIDER + "/")

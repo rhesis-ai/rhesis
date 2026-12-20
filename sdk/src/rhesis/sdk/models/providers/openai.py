@@ -24,12 +24,18 @@ def _supports_reasoning_effort_none(model_name: str) -> bool:
         return False
 
 
-class OpenAILLM(LiteLLM):
-    PROVIDER = "openai"
+class ReasoningOffForTemperatureMixin:
+    """Adds reasoning_effort="none" to a call that sets a temperature other than 1.
 
-    def __init__(self, model_name=DEFAULT_MODEL_NAME, api_key=None, **kwargs):
-        api_key = resolve_api_key(api_key, "OPENAI_API_KEY")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
+    GPT-5.x and GPT-6 models take a temperature other than 1 only with reasoning_effort "none";
+    litellm refuses the call otherwise. The metric judges send temperature=0.0.
+    """
+
+    model_name: str
+
+    def _reasoning_model_id(self) -> str:
+        """The id litellm's model map knows the model by."""
+        return self.model_name
 
     async def a_generate(self, *args, **kwargs):
         return await super().a_generate(*args, **self._reasoning_off_for_temperature(kwargs))
@@ -38,17 +44,23 @@ class OpenAILLM(LiteLLM):
         return super().generate_batch(*args, **self._reasoning_off_for_temperature(kwargs))
 
     def _reasoning_off_for_temperature(self, kwargs: dict) -> dict:
-        # GPT-5.x and GPT-6 models take a temperature other than 1 only with reasoning_effort
-        # "none"; litellm refuses the call otherwise. The metric judges send temperature=0.0.
         temperature = kwargs.get("temperature")
         if (
             temperature is not None
             and temperature != 1
             and kwargs.get("reasoning_effort") is None
-            and _supports_reasoning_effort_none(self.model_name)
+            and _supports_reasoning_effort_none(self._reasoning_model_id())
         ):
             return {**kwargs, "reasoning_effort": "none"}
         return kwargs
+
+
+class OpenAILLM(ReasoningOffForTemperatureMixin, LiteLLM):
+    PROVIDER = "openai"
+
+    def __init__(self, model_name=DEFAULT_MODEL_NAME, api_key=None, **kwargs):
+        api_key = resolve_api_key(api_key, "OPENAI_API_KEY")
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
 
 
 class OpenAIEmbedder(LiteLLMEmbedder):
