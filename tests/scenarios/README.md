@@ -124,7 +124,7 @@ a verdict present, the asked kind of test), never text.
 | R9 | core | Cancel a run in flight |
 | R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
 | R11 | full | Run on a real agent over the SDK connector (the travel agent) |
-| A1 | core | Result view for a question and for a scripted three-turn conversation |
+| A1 | core | Result view for a one-turn and a three-turn scripted test: both read as conversations, the first as Turn 1 |
 | A2 | core | Run grid status filter and pagination |
 | A3 | core | Compare a run with its "Run again" |
 | A4 | core | Override a verdict in the drawer and annotate from the grid |

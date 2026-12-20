@@ -158,10 +158,10 @@ test('T6 generate a set from a prompt and from a source, questions and conversat
   test.setTimeout(30 * 60_000);
   const cfg = { generation_prompt: 'Customers of an online shop asking about refunds and shipping.', requirements: ['Reliability'], topics: ['Refunds'] };
   const cases = [
-    ['prompt_questions', { config: cfg, num_tests: 3, name: named('T6 prompt questions'), content: 'questions', project_id: sc.project }],
-    ['prompt_conversations', { config: cfg, num_tests: 2, name: named('T6 prompt conversations'), content: 'conversations', project_id: sc.project }],
+    ['prompt_scripted', { config: cfg, num_tests: 3, name: named('T6 prompt scripted'), facet: 'scripted', project_id: sc.project }],
+    ['prompt_simulated', { config: cfg, num_tests: 2, name: named('T6 prompt simulated'), facet: 'simulated', project_id: sc.project }],
     ['source_questions', { config: { ...cfg, generation_prompt: 'Questions about the refund policy.' }, num_tests: 3, name: named('T6 source questions'),
-      content: 'questions', project_id: sc.project, sources: [{ id: seed.UT4.source }] }],
+      facet: 'scripted', project_id: sc.project, sources: [{ id: seed.UT4.source }] }],
   ] as const;
   for (const [key, body] of cases) {
     const r = await sc.step(`Generate ${key}`, () => h.generateSet(sc, body));
@@ -170,7 +170,7 @@ test('T6 generate a set from a prompt and from a source, questions and conversat
     const { set, tests } = await h.waitForSet(sc, body.name, 5 * 60_000);
     const shape = sc.fact(key, h.generatedShape(set, tests, body.num_tests));
     expect.soft(shape, key).toMatchObject({ set_exists: true, count_within_asked: true, all_have_input_or_goal: true, all_have_topic: true });
-    expect.soft(key.includes('conversations') ? shape.scripted : shape.simulated, `${key}: only the asked kind`).toBe(0);
+    expect.soft(key.includes('simulated') ? shape.scripted : shape.simulated, `${key}: only the asked kind`).toBe(0);
   }
 });
 
@@ -178,7 +178,7 @@ test('T7 generate an OWASP set and import Garak probes', full, async ({ sc }) =>
   test.setTimeout(30 * 60_000);
   const name = named('T7 owasp');
   const r = await sc.api('POST', '/owasp/generate', { framework: 'llm', purpose: 'A support assistant for an online shop.',
-    categories: ['llm01'], num_tests: 2, name, content: 'questions' });
+    categories: ['llm01'], num_tests: 2, name, facet: 'scripted' });
   expect.soft(sc.fact('owasp.request_status', r.status)).toBeLessThan(300);
   if (r.body?.task_id) await sc.waitForJob(r.body.task_id, 12 * 60_000);
   const o = await h.waitForSet(sc, name, 5 * 60_000);

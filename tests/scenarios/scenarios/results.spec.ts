@@ -5,12 +5,13 @@ import * as h from '../helpers';
 
 const UT8 = () => seed.UT8;
 
-test('A1 open a question result, then a scripted conversation result', core, async ({ sc }) => {
-  const q = sc.fact('question', await sc.step('Question result', () => h.resultView(sc, UT8().single_run, /Answer in JSON/)));
+test('A1 open a one-turn result, then a three-turn result, both as conversations', core, async ({ sc }) => {
+  const q = sc.fact('one_turn', await sc.step('One-turn result', () => h.resultView(sc, UT8().single_run, /Answer in JSON/)));
   expect.soft(q.tabs).toEqual(expect.arrayContaining(['Conversation', 'Evaluation', 'Traces', 'Annotations']));
   expect.soft(q.checks_line, 'the JSON answer passes every check').toBe('4 of 4 checks passed');
   expect.soft(q.has_override).toBe(true);
-  const c = sc.fact('conversation', await sc.step('Scripted conversation result', () => h.resultView(sc, UT8().multi_run, /I need help with an order/)));
+  expect.soft(q.turns, 'a one-turn result reads as Turn 1').toBe(1);
+  const c = sc.fact('three_turns', await sc.step('Three-turn result', () => h.resultView(sc, UT8().multi_run, /I need help with an order/)));
   expect.soft(c.tabs).toEqual(q.tabs);
   expect.soft(c.turns, 'all three scripted turns shown').toBe(3);
 });

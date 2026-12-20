@@ -43,7 +43,7 @@ test('W2 generate tests from an uploaded source', full, async ({ sc }) => {
     config: { requirements: ['Reliability'], generation_prompt: 'Questions a customer asks about returning a parcel.' },
     num_tests: 3,
     sources: [{ id: source.id }],
-    content: 'questions',
+    facet: 'scripted',
     project_id: sc.project,
   });
   const status = await sc.waitForJob(job.task_id ?? job.job_id ?? job.id);
