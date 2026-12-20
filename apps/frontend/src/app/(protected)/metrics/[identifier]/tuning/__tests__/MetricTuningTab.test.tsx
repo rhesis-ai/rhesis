@@ -587,10 +587,12 @@ describe('MetricTuningTab — annotating', () => {
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
     const select = async (name: string) => {
-      fireEvent.mouseDown(
-        await screen.findByRole('combobox', { name: 'Case outcome' })
-      );
-      fireEvent.click(await screen.findByRole('option', { name }));
+      const filters = await screen.findByRole('group', {
+        name: 'Case outcome',
+      });
+      const button = within(filters).getByRole('button', { name });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
     };
 
     expect(await screen.findByText('Accepted sample')).toBeInTheDocument();

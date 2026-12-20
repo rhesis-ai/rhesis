@@ -13,8 +13,6 @@ import {
   Button,
   CircularProgress,
   Grid,
-  MenuItem,
-  TextField,
   IconButton,
   Tooltip,
   Typography,
@@ -27,6 +25,7 @@ import {
   GridRowModel,
 } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
+import { PrimarySegmentedPills } from '@/components/common/GridToolbar';
 import SectionCard from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import GridBadge from '@/components/common/GridBadge';
@@ -1153,23 +1152,20 @@ export default function MetricTuningTab({
                 then goes away again when the metric turns out to have no cases
                 is worse than one that arrives with the rows it acts on. */}
             {cases.length > 0 && actions}
-            <TextField
-              select
-              label="Case outcome"
-              value={caseFilter}
-              onChange={event => {
-                setCaseFilter(event.target.value as keyof typeof CASE_FILTERS);
-                setPaginationModel(current => ({ ...current, page: 0 }));
-              }}
-              size="small"
-              sx={{ minWidth: 220, mb: 2 }}
-            >
-              {Object.entries(CASE_FILTERS).map(([value, label]) => (
-                <MenuItem key={value} value={value}>
-                  {label}
-                </MenuItem>
-              ))}
-            </TextField>
+            <Box role="group" aria-label="Case outcome" sx={{ mb: 2 }}>
+              <PrimarySegmentedPills
+                mode="single"
+                tabs={Object.entries(CASE_FILTERS).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                activeValue={caseFilter}
+                onSingleChange={value => {
+                  setCaseFilter(value as keyof typeof CASE_FILTERS);
+                  setPaginationModel(current => ({ ...current, page: 0 }));
+                }}
+              />
+            </Box>
             <BaseDataGrid
               rows={filteredCases as unknown as GridRowModel[]}
               columns={columns}
