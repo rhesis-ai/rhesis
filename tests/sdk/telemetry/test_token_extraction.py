@@ -488,3 +488,33 @@ class TestGeminiCachedAndThinkingTokens:
         }
 
         assert extract_token_usage(usage) == (100, 50, 150)
+
+
+class TestOpenAIResponsesCachedTokens:
+    """The Responses API counts cached tokens inside ``input_tokens``."""
+
+    def test_cached_tokens_are_taken_out_of_input(self):
+        usage = {
+            "input_tokens": 1000,
+            "input_tokens_details": {"cached_tokens": 800},
+            "output_tokens": 50,
+        }
+
+        assert extract_token_usage(usage) == (200, 50, 1050)
+        assert extract_cache_tokens(usage) == (0, 800)
+
+    def test_real_response_usage_object(self):
+        from openai.types.responses import ResponseUsage
+
+        usage = ResponseUsage.model_validate(
+            {
+                "input_tokens": 1000,
+                "input_tokens_details": {"cached_tokens": 800, "cache_write_tokens": 0},
+                "output_tokens": 50,
+                "output_tokens_details": {"reasoning_tokens": 10},
+                "total_tokens": 1050,
+            }
+        )
+
+        assert extract_token_usage(usage) == (200, 50, 1050)
+        assert extract_cache_tokens(usage) == (0, 800)
