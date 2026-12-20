@@ -504,7 +504,10 @@ export default function InsightsPage({
                   />
                 </BreakdownInsightsSection>
                 <TestRunsInsightsSection filters={filters} />
-                <TracesInsightsSection filters={filters} discovery={discovery} />
+                <TracesInsightsSection
+                  filters={filters}
+                  discovery={discovery}
+                />
               </>
             )}
 

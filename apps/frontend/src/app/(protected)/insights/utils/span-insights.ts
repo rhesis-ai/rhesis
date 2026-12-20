@@ -45,7 +45,10 @@ export const NO_VALUE_LABEL: Record<SpanGroup, string> = {
   span_kind: 'Unknown kind',
 };
 
-type SpanFilters = Pick<InsightsFilters, 'endpointId' | 'testRunIds' | 'timeRange'> &
+type SpanFilters = Pick<
+  InsightsFilters,
+  'endpointId' | 'testRunIds' | 'timeRange'
+> &
   Partial<Pick<InsightsFilters, 'testSetIds' | 'environments'>>;
 
 /**

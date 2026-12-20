@@ -115,7 +115,9 @@ it('discovers traces independently of environment names and window', () => {
     environmentOptions: [],
   });
   const row = { count: 1, environment: 'qa' };
-  expect(extractTraceEnvironments([row, row]).environmentOptions).toEqual(['qa']);
+  expect(extractTraceEnvironments([row, row]).environmentOptions).toEqual([
+    'qa',
+  ]);
 });
 
 it('keeps production traces and separates latency, cost and error rates', () => {

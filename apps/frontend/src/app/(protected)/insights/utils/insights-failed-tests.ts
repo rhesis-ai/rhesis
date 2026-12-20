@@ -68,7 +68,8 @@ export type InsightsRunContextFilters = Pick<
   | 'testRunIds'
   | 'includeExperiments'
   | 'runTags'
->;
+> &
+  Partial<Pick<InsightsFilters, 'testSetIds'>>;
 
 export function buildInsightsFailedTestsUrl(
   filters: InsightsRunContextFilters,
