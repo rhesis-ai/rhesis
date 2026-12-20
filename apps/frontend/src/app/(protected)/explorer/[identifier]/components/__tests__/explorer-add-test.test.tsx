@@ -159,6 +159,50 @@ describe('adding a test', () => {
     expect(explorer.createTest).toHaveBeenCalledTimes(1);
   });
 
+  it('adds one test however fast the inline box is pressed twice', async () => {
+    explorer.createTest.mockResolvedValue(node('t-2', 'Inline'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'Inline', 'An answer')]);
+    renderDetail();
+    const user = userEvent.setup();
+
+    // The box beside the grid adds a test without opening the dialog, and it
+    // has the same race to lose.
+    await user.type(
+      screen.getByPlaceholderText('Type test input and press Enter'),
+      'Inline'
+    );
+    const add = screen.getByRole('button', { name: 'Add this test' });
+    await act(async () => {
+      add.click();
+      add.click();
+    });
+
+    expect(await screen.findByText('Inline')).toBeInTheDocument();
+    await waitFor(() => expect(explorer.getTree).toHaveBeenCalled());
+    expect(explorer.createTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the inline box add again after the first add', async () => {
+    explorer.createTest
+      .mockResolvedValueOnce(node('t-2', 'First'))
+      .mockResolvedValueOnce(node('t-3', 'Second'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'First', 'An answer')]);
+    renderDetail();
+    const user = userEvent.setup();
+
+    const field = screen.getByPlaceholderText(
+      'Type test input and press Enter'
+    );
+    await user.type(field, 'First');
+    await user.click(screen.getByRole('button', { name: 'Add this test' }));
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(1));
+
+    // Whatever stops the second press has to let go once the add is done.
+    await user.type(field, 'Second');
+    await user.click(screen.getByRole('button', { name: 'Add this test' }));
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(2));
+  });
+
   it('lets another test be added after one already was', async () => {
     explorer.createTest
       .mockResolvedValueOnce(node('t-2', 'First'))
