@@ -1,9 +1,8 @@
 """Asking a judge which conversation turns its verdict rests on.
 
-Multi-turn transcripts reach judges as numbered turns (``ConversationHistory.format_conversation``),
-so a judge can name the turns it based its verdict on. The UI marks those turns with the
-metric's verdict. Only asked for when the judge is scoring a conversation, so single-turn
-prompts stay unchanged.
+Conversations reach judges as numbered turns ("Turn 1 of N", ...), so a judge can name the
+turns it based its verdict on. The UI marks those turns with the metric's verdict. Asked for
+whenever the judge scores a whole conversation, however many turns it has.
 """
 
 from typing import List
@@ -15,7 +14,7 @@ from pydantic import BaseModel, Field
 # of them unchanged.
 TURN_REFERENCE_INSTRUCTION = (
     "\n\nAfter you have chosen your score, also return `relevant_turns`: the numbers of the "
-    'turns ("Turn 1:", "Turn 2:", ...) your score is based on. This is a record of your '
+    'turns ("Turn 1 of N", "Turn 2 of N", ...) your score is based on. This is a record of your '
     "reasoning; it must not change the score."
 )
 

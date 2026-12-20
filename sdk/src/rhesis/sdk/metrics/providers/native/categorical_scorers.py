@@ -8,7 +8,7 @@ model kind means adding a scorer here and listing it in ``_SCORERS``.
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Dict, Literal, Optional
 
 from pydantic import create_model
 
@@ -33,11 +33,8 @@ class Evidence:
 
     input: str
     output: str
-    expected_output: str
-    context: List[str]
-    metadata_text: Optional[str] = None
-    tool_calls_text: Optional[str] = None
-    # ``output`` is a numbered multi-turn transcript, so ask which turns the verdict rests on.
+    conversation_turns: int
+    # ``output`` is a whole conversation, so ask which turns the verdict rests on.
     cite_turns: bool = False
     # The unit's trace as numbered spans, for a judge reading the trace; it cites spans.
     trace_text: Optional[str] = None
@@ -79,10 +76,7 @@ class TextCategoricalScorer(CategoricalScorer):
         prompt = self.judge._get_prompt_template(
             evidence.input,
             evidence.output,
-            evidence.expected_output,
-            evidence.context,
-            metadata_text=evidence.metadata_text,
-            tool_calls_text=evidence.tool_calls_text,
+            conversation_turns=evidence.conversation_turns,
             trace_text=evidence.trace_text,
             span=evidence.span,
         )
@@ -121,17 +115,12 @@ class DecisionCategoricalScorer(CategoricalScorer):
     QUESTION_ID = "score"
 
     def prepare(self, evidence: Evidence) -> Request:
-        optional = {
-            "context": "\n".join(evidence.context) if evidence.context else None,
-            "metadata": evidence.metadata_text,
-            "tool_calls": evidence.tool_calls_text,
-            "trace": evidence.trace_text,
-            "expected_output": evidence.expected_output,
-        }
-        # Input and output are always sent: an empty reply is evidence, not a missing field.
+        # The input is the goal and the output the conversation, whose turns carry their
+        # context, metadata, tool calls and expected responses. Both are always sent: an
+        # empty reply is evidence, not a missing field.
         state = {
             "input": evidence.input,
-            **{k: v for k, v in optional.items() if v},
+            **({"trace": evidence.trace_text} if evidence.trace_text else {}),
             "output_to_evaluate": evidence.output,
         }
         judge = self.judge

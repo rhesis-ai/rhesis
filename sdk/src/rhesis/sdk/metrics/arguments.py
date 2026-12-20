@@ -11,9 +11,9 @@ import inspect
 import json
 from contextvars import ContextVar
 from functools import wraps
-from typing import Any, Callable, Dict, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
-from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.entities.trace import Trace, TraceTurn
 from rhesis.sdk.metrics.expectations import Expectations
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -34,18 +34,69 @@ REPLACED_PARAMETERS = {
 }
 
 
+def judged_turns(trace: Trace, input: Any = None, output: Any = None) -> List[TraceTurn]:
+    """The turns a judge reads. A unit a target picked (a turn, a span) is one turn of its own
+    input and output, which a target's ``read`` may have changed; a whole trace is every turn."""
+    turns = trace.turns()
+    if not trace._is_unit:
+        return turns
+    own = turns[0] if turns else TraceTurn(place=0)
+    return [own.model_copy(update={"input": _text(input), "reply": _text(output) or None})]
+
+
+def expected_responses(
+    turns: Sequence[TraceTurn], expectations: Optional[Expectations]
+) -> List[Optional[str]]:
+    """Each turn's expected response: by its place when the test says per turn, else the
+    test's own response on the last turn."""
+    if expectations is None:
+        return [None] * len(turns)
+    if expectations.turns is not None:
+        return [expectations.turn(turn.place).response for turn in turns]
+    expected: List[Optional[str]] = [None] * len(turns)
+    if turns and expectations.response is not None:
+        expected[-1] = expectations.response
+    return expected
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, indent=2, default=str)
+
+
+def render_turns(
+    turns: Sequence[TraceTurn], expected: Sequence[Optional[str]], details: bool = True
+) -> str:
+    """The turns as a judge reads them, each "Turn i of N" with its input, reply and expected
+    response, and with ``details`` its context, metadata and tool calls."""
+    blocks = []
+    for number, (turn, response) in enumerate(zip(turns, expected, strict=True), start=1):
+        given = " (given history, not sent)" if turn.given else ""
+        lines = [f"Turn {number} of {len(turns)}{given}:"]
+        if turn.input:
+            lines.append(f"  User: {turn.input}")
+        lines.append(f"  Assistant: {turn.reply if turn.reply is not None else '(no reply)'}")
+        if response and response.strip():
+            lines.append(f"  Expected Response: {response}")
+        if details and turn.context:
+            lines.append(f"  Context: {_json(turn.context)}")
+        if details and turn.metadata:
+            lines.append(f"  Metadata: {_json(turn.metadata)}")
+        if details and turn.tool_calls:
+            lines.append(f"  Tool Calls: {_json(turn.tool_calls)}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def judged_input_output(
     trace: Trace, expectations: Optional[Expectations] = None
 ) -> Tuple[str, str]:
-    """The input and output of what a metric judges on this trace.
-
-    For one turn, the turn's input and output. For a conversation, the goal and the
-    transcript with each turn's tool calls, context and metadata.
-    """
-    if trace.is_conversation:
-        goal = expectations.goal if expectations else None
-        return goal or "", trace.messages().format_conversation().strip()
-    return _text(trace.input), _text(trace.output)
+    """The input and output of what a metric judges on this trace: the goal, if any, and
+    every turn as "Turn i of N" with its tool calls, context and metadata. One turn is a
+    conversation of one turn. Expected responses stay in the expectations, so a metric
+    comparing with them never finds them in what it judges."""
+    turns = trace.turns()
+    goal = expectations.goal if expectations else None
+    return goal or "", render_turns(turns, [None] * len(turns))
 
 
 def _text(value: Any) -> str:

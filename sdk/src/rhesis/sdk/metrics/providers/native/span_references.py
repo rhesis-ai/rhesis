@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.base import MetricResult
+from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.targets import ResultKey
 from rhesis.sdk.metrics.trace_text import TraceText, turns_of
 
@@ -73,13 +74,13 @@ def cited_spans(numbers: Any, rendered: TraceText) -> List[RelevantSpan]:
 
 
 def with_citations(result: MetricResult, rendered: TraceText, trace: Trace) -> MetricResult:
-    """``result`` with the judge's span numbers as ``RelevantSpan`` rows. On a conversation,
-    ``relevant_turns`` are the turns the cited spans sit in."""
+    """``result`` with the judge's span numbers as ``RelevantSpan`` rows. On a whole
+    conversation, ``relevant_turns`` are the turns the cited spans sit in."""
     details: Dict[str, Any] = result.details
     if ResultKey.RELEVANT_SPANS not in details:
         return result
     cited = cited_spans(details[ResultKey.RELEVANT_SPANS], rendered)
     details[ResultKey.RELEVANT_SPANS] = [span.model_dump() for span in cited]
-    if trace.is_conversation:
+    if JudgeBase.cites_turns(trace):
         details[RELEVANT_TURNS_KEY] = turns_of(trace, [span.index for span in cited])
     return result

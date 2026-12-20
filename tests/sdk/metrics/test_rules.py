@@ -425,7 +425,6 @@ def reported(kind, name=None, attributes=None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", ["turn", "run"])
 @pytest.mark.parametrize(
     "rule",
     [
@@ -435,12 +434,10 @@ def reported(kind, name=None, attributes=None):
     ],
     ids=["exists", "length", "response"],
 )
-async def test_an_output_never_recorded_is_missing(rule, on):
+async def test_a_reply_never_recorded_is_missing(rule):
     t = Trace.from_response("hi", None)
     expectations = Expectations(response="Hello")
-    if isinstance(rule, ResponseRule) and on == "run":
-        pytest.skip("A response rule judges each turn only.")
-    kwargs = {"trace": t, "target": on}
+    kwargs = {"trace": t, "target": "turn"}
     if isinstance(rule, ResponseRule):
         kwargs["expectations"] = expectations
 
@@ -452,6 +449,14 @@ async def test_an_output_never_recorded_is_missing(rule, on):
             assert verdict(result) is False
         else:
             assert result.details["not_applicable"] is True
+
+
+def test_the_run_reads_the_conversation_even_of_one_turn():
+    result = FieldRule(field="output", op="contains", value="Turn 1 of 1").evaluate(
+        trace=Trace.from_response("hi", None), target="run"
+    )
+
+    assert verdict(result) is True
 
 
 @pytest.mark.parametrize("blank", ["", "   "])

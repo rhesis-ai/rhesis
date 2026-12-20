@@ -107,34 +107,11 @@ class CategoricalJudge(JudgeBase):
         # Set up Jinja environment
         self._setup_jinja_environment()
 
-    def _get_prompt_template(
-        self,
-        input: str,
-        output: str,
-        expected_output: str,
-        context: Optional[List[str]] = None,
-        **additional_template_vars,
-    ) -> str:
-        """
-        Generate the prompt to be sent to the LLM using a Jinja template.
-
-        This method uses the base class implementation with categorical-specific template variables.
-
-        Args:
-            input (str): The input query/question
-            output (str): The system output/response
-            expected_output (str): The expected or reference output
-            context (Optional[List[str]], optional): List of context chunks used for the response.
-                Defaults to None.
-
-        Returns:
-            str: The rendered prompt template ready to be sent to the LLM
-        """
+    def _get_prompt_template(self, input: str, output: str, **additional_template_vars) -> str:
+        """The base prompt with the categories."""
         return super()._get_prompt_template(
             input=input,
             output=output,
-            expected_output=expected_output,
-            context=context,
             categories=self.categories,
             passing_categories=self.passing_categories,
             **additional_template_vars,
@@ -177,8 +154,8 @@ class CategoricalJudge(JudgeBase):
             expectations: What should have happened; ``response`` is the reference answer.
                 A string is read as the reference answer.
 
-        On a conversation a text judge also returns ``relevant_turns``. A text judge reading
-        the trace returns ``relevant_spans`` instead.
+        Judging a whole conversation, of one turn or more, a text judge also returns
+        ``relevant_turns``. A text judge reading the trace returns ``relevant_spans`` instead.
 
         Returns:
             MetricResult: The evaluation result containing:
@@ -207,21 +184,16 @@ class CategoricalJudge(JudgeBase):
             with detailed information rather than raising exceptions for LLM-related issues.
             Only input validation errors are raised as exceptions.
         """
-        expected = expectations.response if expectations else None
-        input, output, template_vars, rendered = self._judge_vars(trace, input, output)
-        context = template_vars["context"]
-        self._validate_evaluate_inputs(input, output, expected, context)
-
+        input, output, template_vars, rendered = self._judge_vars(
+            trace, input, output, expectations
+        )
         scorer = scorer_for(self)
         request = scorer.prepare(
             Evidence(
                 input=input,
                 output=output,
-                expected_output=expected or "",
-                context=context,
-                metadata_text=template_vars["metadata_text"],
-                tool_calls_text=template_vars["tool_calls_text"],
-                cite_turns=trace.is_conversation and rendered is None,
+                conversation_turns=template_vars["conversation_turns"],
+                cite_turns=self.cites_turns(trace) and rendered is None,
                 trace_text=template_vars.get("trace_text"),
                 span=template_vars.get("span"),
             )

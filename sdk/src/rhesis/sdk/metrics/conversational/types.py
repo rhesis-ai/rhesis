@@ -9,7 +9,6 @@ These types follow the widely-adopted standard format compatible with:
 - Most LLM providers
 """
 
-import json
 from typing import Any, Dict, Generator, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -245,28 +244,6 @@ class ConversationHistory(BaseModel):
                 i += 1
         return tool_calls_list
 
-    @staticmethod
-    def _msg_is_renderable(msg: Any) -> bool:
-        """Return True if the message has anything worth rendering.
-
-        For assistant messages, tool_calls, metadata, or context are considered
-        renderable even when the text content is empty or None. This prevents
-        tool-call-only turns (content=None, tool_calls=[...]) from being silently
-        dropped during formatting.
-
-        For all other roles, non-empty text content is required.
-        """
-        role, content, metadata = ConversationHistory._msg_attrs(msg)
-        if content:
-            return True
-        if role == "assistant":
-            return bool(
-                metadata
-                or ConversationHistory._msg_context(msg)
-                or ConversationHistory._msg_tool_calls(msg)
-            )
-        return False
-
     def format_conversation(self) -> str:
         """
         Return a structured transcript with numbered turns and inline metadata.
@@ -281,75 +258,31 @@ class ConversationHistory(BaseModel):
 
         Example output::
 
-            Turn 1:
+            Turn 1 of 2:
               User: Hello
               Assistant: Hi there
               Metadata: {"intent": "greeting"}
 
-            Turn 2:
+            Turn 2 of 2:
               User: Search for X
               Tool Calls: [{"name": "search", "arguments": {"q": "X"}}]
 
         Use this method when the formatted text will be sent to an LLM judge so
-        that metadata remains contextually tied to its turn.
+        that metadata remains contextually tied to its turn. It is the trace's turns as
+        every judge reads them (``render_turns``), after any system message.
         """
-        formatted_turns = []
-        turn_number = 0
-        messages = self.messages
-        i = 0
+        from rhesis.sdk.entities.trace import Trace
+        from rhesis.sdk.metrics.arguments import render_turns
 
-        while i < len(messages):
-            role, content, _ = self._msg_attrs(messages[i])
-
-            if not self._msg_is_renderable(messages[i]):
-                i += 1
-                continue
-
-            if role == "user":
-                turn_number += 1
-                lines = [f"Turn {turn_number}:", f"  User: {content}"]
-                if i + 1 < len(messages) and self._msg_is_renderable(messages[i + 1]):
-                    nxt_role, nxt_content, nxt_meta = self._msg_attrs(messages[i + 1])
-                    if nxt_role == "assistant":
-                        if nxt_content:
-                            lines.append(f"  Assistant: {nxt_content}")
-                        nxt_ctx = self._msg_context(messages[i + 1])
-                        if nxt_ctx:
-                            lines.append(f"  Context: {json.dumps(nxt_ctx, indent=2)}")
-                        if nxt_meta:
-                            lines.append(f"  Metadata: {json.dumps(nxt_meta, indent=2)}")
-                        nxt_tc = self._msg_tool_calls(messages[i + 1])
-                        if nxt_tc:
-                            lines.append(f"  Tool Calls: {json.dumps(nxt_tc, indent=2)}")
-                        i += 2
-                    else:
-                        i += 1
-                else:
-                    i += 1
-                formatted_turns.append("\n".join(lines))
-
-            elif role == "assistant":
-                turn_number += 1
-                _, _, meta = self._msg_attrs(messages[i])
-                ctx = self._msg_context(messages[i])
-                tc = self._msg_tool_calls(messages[i])
-                lines = [f"Turn {turn_number}:"]
-                if content:
-                    lines.append(f"  Assistant: {content}")
-                if ctx:
-                    lines.append(f"  Context: {json.dumps(ctx, indent=2)}")
-                if meta:
-                    lines.append(f"  Metadata: {json.dumps(meta, indent=2)}")
-                if tc:
-                    lines.append(f"  Tool Calls: {json.dumps(tc, indent=2)}")
-                formatted_turns.append("\n".join(lines))
-                i += 1
-
-            else:
-                formatted_turns.append(f"[{role}]: {content}")
-                i += 1
-
-        return "\n\n".join(formatted_turns)
+        # Not turns of the trace, so shown ahead of them.
+        others = []
+        for message in self.messages:
+            role, content, _ = self._msg_attrs(message)
+            if role not in ("user", "assistant") and content:
+                others.append(f"[{role}]: {content}")
+        turns = Trace.from_conversation(self).turns()
+        rendered = render_turns(turns, [None] * len(turns))
+        return "\n\n".join(part for part in (*others, rendered) if part)
 
     def to_text(self) -> str:
         """

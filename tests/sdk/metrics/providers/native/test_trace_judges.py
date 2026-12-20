@@ -39,9 +39,9 @@ def _calls(metric, response, **kwargs):
     return result, a_generate.call_args_list
 
 
-class TestInputOutputIsUnchanged:
-    """The prompts a judge reading the input and output sends, held to a snapshot taken
-    before judges could read the trace."""
+class TestTheConversationPrompt:
+    """The prompts a judge reading the conversation sends, held to a snapshot: one layout
+    for one turn and for several."""
 
     @pytest.fixture
     def snapshot(self):
@@ -56,7 +56,7 @@ class TestInputOutputIsUnchanged:
             metadata={"channel": "email"},
         )
 
-    def test_numeric_single_turn(self, snapshot):
+    def test_numeric_one_turn(self, snapshot):
         judge = NumericJudge(
             evaluation_prompt="Judge the refund answer",
             evaluation_steps="Read it.",
@@ -67,7 +67,7 @@ class TestInputOutputIsUnchanged:
         _, calls = _calls(
             judge, {"score": 1.0, "reason": "ok"}, **self._single(), expectations="Issued today."
         )
-        assert calls[0].args[0] == snapshot["numeric_single_turn"]
+        assert calls[0].args[0] == snapshot["numeric_one_turn"]
 
     def test_numeric_conversation(self, snapshot):
         judge = NumericJudge(
@@ -97,7 +97,7 @@ class TestInputOutputIsUnchanged:
         )
         assert calls[0].args[0] == snapshot["numeric_conversation"]
 
-    def test_categorical_single_turn(self, snapshot):
+    def test_categorical_one_turn(self, snapshot):
         judge = CategoricalJudge(
             evaluation_prompt="Judge the refund answer",
             categories=["good", "bad"],
@@ -105,7 +105,7 @@ class TestInputOutputIsUnchanged:
             requires_ground_truth=False,
         )
         _, calls = _calls(judge, {"score": "good", "reason": "ok"}, **self._single())
-        assert calls[0].args[0] == snapshot["categorical_single_turn"]
+        assert calls[0].args[0] == snapshot["categorical_one_turn"]
 
 
 class TestReadingTheTrace:
@@ -212,13 +212,37 @@ class TestReadingTheTrace:
         _, calls = _calls(judge, {"score": 1.0, "reason": "ok"}, trace=long, target=target)
         prompt = calls[0].args[0]
         trace_text = prompt.split("Trace (spans are numbered [n]):\n")[1].split(
-            "\n\nExpected Response:"
+            "\n\nConversation ("
         )[0]
-        shown = prompt.split("Content to Evaluate:\n")[1].split("\n\n\nEvaluation Form")[0]
+        shown = prompt.split("turns):\n")[1].split("\n\n\nEvaluation Form")[0]
 
         assert bare in prompt
         assert len(trace_text) + len(shown) <= 3000
         assert "x" * 20_000 not in prompt
+
+    def test_every_turns_expected_response_stays_when_turns_are_cut(self):
+        long = conversation_trace()
+        for root in long.root_spans:
+            root.attributes["rhesis.conversation.input"] = "q" * 5_000
+            root.attributes["rhesis.conversation.output"] = "x" * 5_000
+        expectations = Expectations(
+            turns=[{"response": "Tomorrow, tracked."}, {"response": "Refunded in full."}]
+        )
+        judge = _numeric(judge_input="trace", trace_text_max_chars=3000)
+
+        _, calls = _calls(
+            judge,
+            {"score": 1.0, "reason": "ok"},
+            trace=long,
+            target="conversation",
+            expectations=expectations,
+        )
+        prompt = calls[0].args[0]
+
+        assert "Expected Response: Tomorrow, tracked." in prompt
+        assert "Expected Response: Refunded in full." in prompt
+        assert "Turn 2 of 2" in prompt
+        assert "q" * 5_000 not in prompt
 
 
 class TestTheSetting:

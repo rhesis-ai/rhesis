@@ -1,9 +1,10 @@
-import json
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, TypeVar, Union
 
-from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.entities.trace import Trace, TraceTurn
+from rhesis.sdk.metrics.arguments import expected_responses, judged_turns, render_turns
 from rhesis.sdk.metrics.base import BaseMetric, MetricResult
+from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.providers.native.configs import (
     BaseJudgeConfig,
     JudgeInput,
@@ -27,6 +28,9 @@ from rhesis.sdk.models.base import BaseLLM
 
 # Type variable for generic return types
 T = TypeVar("T", bound="JudgeBase")
+
+#: The fewest characters of a turn's input or reply a judge reading the trace keeps.
+MIN_TURN_FIELD_CHARS = 100
 
 
 class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
@@ -64,69 +68,72 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         """The most characters of trace text, with the request and answer beside it."""
         return self.trace_text_max_chars or TRACE_TEXT_MAX_CHARS
 
+    @property
+    def _focus_limit(self) -> int:
+        return min(FIELD_MAX_CHARS, self.trace_text_limit // 4)
+
     def _focus(self, text: Any) -> Any:
-        """The request or answer of a judge reading the trace, cut so the two take at most
-        half the limit: the trace already holds them."""
+        """The goal of a judge reading the trace, cut so it and the turns take about half the
+        limit: the trace already holds them."""
         if not isinstance(text, str):
             return text
-        return cut_text(text, min(FIELD_MAX_CHARS, self.trace_text_limit // 4))[0]
+        return cut_text(text, self._focus_limit)[0]
+
+    def _focus_turns(self, turns: List[TraceTurn]) -> List[TraceTurn]:
+        """Each turn's input and reply cut to its share of the room, so every turn and its
+        expected response stay whole in what the judge reads."""
+        share = max(self._focus_limit // (2 * max(len(turns), 1)), MIN_TURN_FIELD_CHARS)
+        return [
+            turn.model_copy(
+                update={
+                    "input": cut_text(turn.input, share)[0],
+                    "reply": None if turn.reply is None else cut_text(turn.reply, share)[0],
+                }
+            )
+            for turn in turns
+        ]
 
     def _render_trace(self, trace: Trace, used: int = 0) -> TraceText:
-        """The trace text within the limit, less the ``used`` characters of request and
-        answer, so the setting bounds the whole prompt."""
+        """The trace text within the limit, less the ``used`` characters of goal and
+        conversation, so the setting bounds the whole prompt."""
         return render_trace(trace, self.trace_text_limit - used)
 
-    @staticmethod
-    def _trace_text_vars(trace: Trace, rendered: TraceText) -> Dict[str, Any]:
-        """What the judge templates render for a judge reading the trace. The trace holds the
-        context, metadata and tool calls, so their own sections are left out."""
-        return {
-            "context": trace.context,
-            "metadata_text": None,
-            "tool_calls_text": None,
-            "trace_text": rendered.text,
-            "span": unit_span(trace),
-            "span_index": trace._span_index_base,
-        }
-
     def _judge_vars(
-        self, trace: Trace, input: Any, output: Any
-    ) -> tuple[Any, Any, Dict[str, Any], Optional[TraceText]]:
-        """The input and output to show, the template variables for ``trace``, and its text
-        when the judge reads it."""
+        self,
+        trace: Trace,
+        input: Any,
+        output: Any,
+        expectations: Optional[Expectations],
+    ) -> tuple[str, str, Dict[str, Any], Optional[TraceText]]:
+        """What the judge reads, once checked against the metric's needs: the goal, if any,
+        and the unit as a conversation of one or more turns, each with its expected response;
+        the template variables; and the trace text when the judge reads the trace.
+
+        A judge reading the trace sees each turn's context, metadata and tool calls there, so
+        the turns leave them out."""
+        turns = judged_turns(trace, input, output)
+        expected = expected_responses(turns, expectations)
+        goal = (expectations.goal if expectations else None) or ""
+        given = next((response for response in expected if response is not None), None)
+        template_vars: Dict[str, Any] = {"conversation_turns": len(turns)}
         if not self.reads_trace:
-            return input, output, self._trace_template_vars(trace), None
-        input, output = self._focus(input), self._focus(output)
-        used = sum(len(text) for text in (input, output) if isinstance(text, str))
-        rendered = self._render_trace(trace, used)
-        return input, output, self._trace_text_vars(trace, rendered), rendered
+            conversation = render_turns(turns, expected)
+            self._validate_evaluate_inputs(goal, conversation, given, trace.context)
+            return goal, conversation, template_vars, None
+        goal = self._focus(goal)
+        conversation = render_turns(self._focus_turns(turns), expected, details=False)
+        self._validate_evaluate_inputs(goal, conversation, given, trace.context)
+        rendered = self._render_trace(trace, len(goal) + len(conversation))
+        template_vars.update(
+            trace_text=rendered.text, span=unit_span(trace), span_index=trace._span_index_base
+        )
+        return goal, conversation, template_vars, rendered
 
     @staticmethod
-    def _trace_template_vars(trace: Trace) -> Dict[str, Any]:
-        """The trace's context, metadata and tool calls as the judge templates render them.
-
-        A conversation's transcript already shows each turn's metadata and tool calls, so
-        only its context is passed beside it.
-        """
-        if trace.is_conversation:
-            return {
-                "context": trace.context,
-                "metadata_text": None,
-                "tool_calls_text": None,
-                "conversation_turns": len(trace._turn_roots()),
-            }
-        metadata, tool_calls = trace.metadata, trace.tool_calls
-        return {
-            "context": trace.context,
-            "metadata_text": (
-                metadata
-                if isinstance(metadata, str)
-                else json.dumps(metadata, indent=2, default=str)
-                if metadata
-                else None
-            ),
-            "tool_calls_text": json.dumps(tool_calls, indent=2) if tool_calls else None,
-        }
+    def cites_turns(trace: Trace) -> bool:
+        """Whether the judge is asked which turns its score rests on: on a whole conversation,
+        not on one turn or span a target picked."""
+        return not trace._is_unit
 
     def _validate_evaluate_inputs(
         self,
@@ -205,41 +212,13 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         templates_dir = Path(__file__).resolve().parent / "templates"
         self.jinja_env = setup_jinja_environment(templates_dir)
 
-    def _get_prompt_template(
-        self,
-        input: str,
-        output: str,
-        expected_output: str,
-        context: Optional[List[str]] = None,
-        **additional_template_vars,
-    ) -> str:
-        """
-        Generate the prompt to be sent to the LLM using a Jinja template.
-
-        This method renders the Jinja2 template with all necessary variables to create
-        a comprehensive evaluation prompt for the LLM.
-
-        Args:
-            input (str): The input query/question
-            output (str): The system output/response
-            expected_output (str): The expected or reference output
-            context (Optional[List[str]], optional): List of context chunks used for the response.
-                Defaults to None.
-            **additional_template_vars: Additional template variables specific to the metric type
-
-        Returns:
-            str: The rendered prompt template ready to be sent to the LLM
+    def _get_prompt_template(self, input: str, output: str, **additional_template_vars) -> str:
+        """The prompt sent to the LLM: ``input`` is the goal, ``output`` the conversation, and
+        ``additional_template_vars`` the metric type's own variables and ``conversation_turns``.
 
         Raises:
-            ValueError: If context format is invalid
-            ValueError: If template loading fails
-            ValueError: If template rendering fails
+            ValueError: If the template fails to load or render
         """
-        try:
-            context_text = "\n".join(context) if context else "No context provided."
-        except (TypeError, AttributeError) as e:
-            raise ValueError(f"Invalid context format: {e}") from e
-
         try:
             # Load the template
             template = self.jinja_env.get_template("prompt_metric.jinja")
@@ -256,8 +235,6 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
             "reasoning": self.reasoning,
             "evaluation_examples": self.evaluation_examples,
             "input": input,
-            "context_text": context_text,
-            "expected_output": expected_output,
             "output": output,
             "score_type": self.score_type.value,
         }

@@ -135,11 +135,6 @@ RESPONSE_METADATA_ATTRIBUTE = "endpoint.response.metadata"
 # Marks spans the platform made from tool calls and context the response reported.
 _SPAN_SOURCE = "rhesis.span.source"
 _REPORTED = "reported"
-# Marks a trace built from a response or a conversation rather than recorded. The platform
-# marks the recorded turns of a multi-turn test as a conversation too, so one turn reads as one.
-TRACE_SOURCE_ATTRIBUTE = "rhesis.trace.source"
-FROM_RESPONSE = "response"
-FROM_CONVERSATION = "conversation"
 TURN_INDEX_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_INDEX
 TURN_SOURCE_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_SOURCE
 # TurnSource.GIVEN; rhesis.sdk.spec imports this module, so it can't be imported here.
@@ -418,6 +413,21 @@ class ConversationTurn(BaseModel):
         return messages
 
 
+class TraceTurn(BaseModel):
+    """One turn of a trace as metrics read it: what went in, what came back, and what the
+    endpoint did to answer."""
+
+    place: int
+    """Its place in the test, 0 for the first; by position on an unstamped trace."""
+    input: str = ""
+    reply: Optional[str] = None
+    given: bool = False
+    """Written into the test as history, never sent."""
+    context: List[str] = Field(default_factory=list)
+    metadata: Any = None
+    tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 class Trace(BaseEntity):
     """One trace: what an instrumented application did to serve a request.
 
@@ -569,9 +579,8 @@ class Trace(BaseEntity):
 
     def copied_tool_calls(
         self,
-    ) -> Tuple[List[ExpectedToolCall], Optional[List[List[ExpectedToolCall]]]]:
-        """The whole run's calls and each turn's (None when not a conversation), to copy
-        into a test.
+    ) -> Tuple[List[ExpectedToolCall], List[List[ExpectedToolCall]]]:
+        """The whole run's calls and each turn's, to copy into a test.
 
         A stored trace (one with a trace and project id) is read by the platform, which also
         leaves out a failed turn its multi-turn test retried, as evaluation does. A trace
@@ -585,12 +594,12 @@ class Trace(BaseEntity):
             url_params=f"{self.trace_id}/tool_calls",
             params={"project_id": self.project_id},
         )
-        per_turn = found.get("per_turn")
         return (
             [ExpectedToolCall.model_validate(call) for call in found.get("tool_calls") or []],
-            None
-            if per_turn is None
-            else [[ExpectedToolCall.model_validate(c) for c in turn] for turn in per_turn],
+            [
+                [ExpectedToolCall.model_validate(c) for c in turn]
+                for turn in found.get("per_turn") or []
+            ],
         )
 
     def _ensure_detail(self) -> None:
@@ -739,14 +748,12 @@ class Trace(BaseEntity):
         The tool-calls rule compares a whole run with exactly these."""
         return [ExpectedToolCall.from_call(call) for call in self.tool_calls]
 
-    def tool_calls_per_turn(self) -> Optional[List[List[ExpectedToolCall]]]:
+    def tool_calls_per_turn(self) -> List[List[ExpectedToolCall]]:
         """Each turn's tool calls as expectations, read the way the tool-calls rule reads a
-        turn on "Each turn". None when the trace isn't a conversation."""
-        if not self.is_conversation:
-            return None
+        turn on "Each turn"."""
         return [
-            [ExpectedToolCall.from_call(call) for call in _tool_calls(_subtree(root))]
-            for root in self._turn_roots()
+            [ExpectedToolCall.from_call(call) for call in _tool_calls(spans)]
+            for _, _, spans in self._turn_spans()
         ]
 
     @property
@@ -791,14 +798,36 @@ class Trace(BaseEntity):
         """The root span of each turn, in order; see ``_turn_places``."""
         return [root for _, root in self._turn_places()]
 
-    @property
-    def is_conversation(self) -> bool:
-        """Whether the trace records a conversation: several turns, or built from one. A single
-        turn of a longer conversation is judged as that turn."""
-        turns = self._turn_roots()
-        return len(turns) > 1 or any(
-            span.attributes.get(TRACE_SOURCE_ATTRIBUTE) == FROM_CONVERSATION for span in turns
-        )
+    def _turn_spans(self) -> List[Tuple[int, List[Span], List[Span]]]:
+        """Each turn's place, roots and spans. A turn has one root, except on a trace where
+        no root marks a turn: there every root is the one turn's."""
+        places = self._turn_places()
+        if len(places) == 1 and not self.turns_stamped and not _carries_turn(places[0][1]):
+            return [(0, list(self.root_spans), self.spans())]
+        return [(place, [root], _subtree(root)) for place, root in places]
+
+    def turns(self) -> List[TraceTurn]:
+        """Every turn, in order: a conversation of one or more turns. A lone response is a
+        conversation of one turn."""
+        found = []
+        for place, roots, spans in self._turn_spans():
+            inputs = [root.attributes.get(_CONVERSATION_INPUT) or root.input for root in roots]
+            replies = [root.attributes.get(_CONVERSATION_OUTPUT) or root.output for root in roots]
+            user = next((value for value in inputs if value not in (None, "")), None)
+            reply = next((value for value in reversed(replies) if value not in (None, "")), None)
+            metadata = next((_metadata(root) for root in roots if _metadata(root)), None)
+            found.append(
+                TraceTurn(
+                    place=place,
+                    input="" if user is None else _as_text(user),
+                    reply=None if reply is None else _as_text(reply),
+                    given=is_given_turn(roots[0]),
+                    context=_context(spans),
+                    metadata=metadata,
+                    tool_calls=_tool_calls(spans),
+                )
+            )
+        return found
 
     def messages(self) -> "ConversationHistory":
         """The trace as a conversation of messages, for conversational metrics.
@@ -810,20 +839,14 @@ class Trace(BaseEntity):
         from rhesis.sdk.metrics.conversational.types import ConversationHistory
 
         messages: List[Dict[str, Any]] = []
-        for root in self._turn_roots():
-            spans = _subtree(root)
-            user = root.attributes.get(_CONVERSATION_INPUT) or root.input
-            if user not in (None, ""):
-                messages.append({"role": "user", "content": _as_text(user)})
-            assistant = root.attributes.get(_CONVERSATION_OUTPUT) or root.output
-            reply: Dict[str, Any] = {
-                "role": "assistant",
-                "content": None if assistant in (None, "") else _as_text(assistant),
-            }
+        for turn in self.turns():
+            if turn.input:
+                messages.append({"role": "user", "content": turn.input})
+            reply: Dict[str, Any] = {"role": "assistant", "content": turn.reply}
             for key, value in (
-                ("context", _context(spans)),
-                ("metadata", _metadata(root)),
-                ("tool_calls", _tool_calls(spans)),
+                ("context", turn.context),
+                ("metadata", turn.metadata),
+                ("tool_calls", turn.tool_calls),
             ):
                 if value:
                     reply[key] = value

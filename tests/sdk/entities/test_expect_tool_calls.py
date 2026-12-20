@@ -98,7 +98,7 @@ class TestTraceHelpers:
         trace = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
 
         assert written(trace.expected_tool_calls()) == [LOOKUP, REFUND]
-        assert trace.tool_calls_per_turn() is None
+        assert [written(turn) for turn in trace.tool_calls_per_turn()] == [[LOOKUP, REFUND]]
 
     def test_each_turn_has_its_own_calls(self):
         trace = conversation([LOOKUP], [], [REFUND])

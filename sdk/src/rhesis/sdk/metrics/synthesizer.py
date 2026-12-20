@@ -81,10 +81,10 @@ class GeneratedMetric(BaseModel):
             "a reader could point at in the output, then one bullet per "
             "testable clause, then score bands tied to conditions rather "
             "than adverbs. The evaluation engine injects runtime context "
-            "automatically. For single-turn metrics, focus on "
+            "automatically. For metrics judging each turn, focus on "
             "response-level criteria (accuracy, relevance, safety). For "
-            "multi-turn metrics, focus on conversation-level criteria "
-            "(goal achievement, turn progression, coherence across turns)."
+            "metrics judging the whole conversation, focus on conversation-level "
+            "criteria (goal achievement, turn progression, coherence across turns)."
         )
     )
     evaluation_steps: str = Field(
@@ -200,7 +200,7 @@ class ImprovedMetric(GeneratedMetric):
         description=(
             'What the metric judges. "turn" judges one request and its response, and '
             'every turn of a conversation. "conversation" judges a whole conversation '
-            "at once and does not run on single-turn tests."
+            "at once; on a one-turn test that is the one turn."
         ),
     )
 

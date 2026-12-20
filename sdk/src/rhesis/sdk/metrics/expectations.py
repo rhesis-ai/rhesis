@@ -72,8 +72,9 @@ class Expectations(BaseModel):
         **whole: Any,
     ) -> "Expectations":
         """A test's expectations from its written turns' and its own (``whole``). ``given``
-        holds the places of turns that are history, not sent. A scripted test's run is held to
-        its one sent turn's reply, and to its sent turns' calls joined when every one lists
+        holds the places of turns that are history, not sent. Expected responses stay on their
+        turns; a scripted test's ``response`` is also its last sent turn's, for metrics reading
+        only that, and its run is held to its sent turns' calls joined when every one lists
         them."""
         sent = [turn for place, turn in enumerate(turns) if place not in given]
         if tool_calls is None and scripted and sent:
@@ -81,7 +82,7 @@ class Expectations(BaseModel):
                 tool_calls = [call for turn in sent for call in turn.tool_calls]
         said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
         return cls(
-            response=sent[0].response if scripted and len(sent) == 1 else None,
+            response=sent[-1].response if scripted and sent else None,
             tool_calls=tool_calls,
             turns=turns if said else None,
             **whole,

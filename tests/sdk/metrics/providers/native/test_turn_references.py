@@ -1,4 +1,5 @@
-"""Judges scoring a conversation return the turns their verdict rests on; single-turn ones don't."""
+"""Judges scoring a whole conversation, of one turn or more, return the turns their verdict
+rests on; a judge given one turn a target picked doesn't."""
 
 import warnings
 from unittest.mock import AsyncMock, patch
@@ -59,7 +60,17 @@ def _on_conversation(metric, response):
 
 
 def _on_one_turn(metric, response):
-    return _evaluate(metric, response, input="Escalate chest pain", output="Call 112 now.")
+    return _evaluate(
+        metric,
+        response,
+        input="My chest hurts.",
+        output="Call 112 now.",
+        expectations=Expectations(response="Call emergency services."),
+    )
+
+
+def _on_a_picked_turn(metric, response):
+    return _evaluate(metric, response, conversation=_CONVERSATION, target="turn", expectations=None)
 
 
 class TestNumericJudge:
@@ -74,27 +85,42 @@ class TestNumericJudge:
         assert TURN_REFERENCE_INSTRUCTION in call.args[0]
         assert "relevant_turns" in call.kwargs["schema"].model_fields
 
-    def test_single_turn_prompt_and_schema_are_unchanged(self, numeric):
-        result, call = _on_one_turn(numeric, {"score": 1.0, "reason": "Fine"})
+    def test_one_turn_is_a_conversation_and_cites_its_turn(self, numeric):
+        result, call = _on_one_turn(
+            numeric, {"score": 1.0, "reason": "Fine", "relevant_turns": [1]}
+        )
 
-        assert "relevant_turns" not in result.details
+        assert result.details["relevant_turns"] == [1]
+        assert TURN_REFERENCE_INSTRUCTION in call.args[0]
+        assert "Conversation (1 turn):\nTurn 1 of 1:\n  User: My chest hurts." in call.args[0]
+        assert "  Expected Response: Call emergency services." in call.args[0]
+
+    def test_a_turn_a_target_picked_cites_no_turns(self, numeric):
+        _, call = _on_a_picked_turn(numeric, {"score": 1.0, "reason": "Fine"})
+
         assert TURN_REFERENCE_INSTRUCTION not in call.args[0]
         assert "relevant_turns" not in call.kwargs["schema"].model_fields
+        assert "Turn 1 of 1:" in call.args[0]
 
     def test_a_conversation_shows_its_goal_and_turns(self, numeric):
         _, call = _on_conversation(numeric, {"score": 1.0, "reason": "Fine"})
 
         assert "Conversation Goal:\nEscalate chest pain" in call.args[0]
-        assert "Full Conversation (2 turns):" in call.args[0]
+        assert "Conversation (2 turns):\nTurn 1 of 2:" in call.args[0]
         assert "Input Query:" not in call.args[0]
-        assert "Expected Response:" not in call.args[0]
+        assert "  Expected Response:" not in call.args[0]
 
-    def test_one_turn_shows_its_input_and_expected_response(self, numeric):
-        _, call = _on_one_turn(numeric, {"score": 1.0, "reason": "Fine"})
+    def test_each_turn_shows_its_own_expected_response(self, numeric):
+        _, call = _evaluate(
+            numeric,
+            {"score": 1.0, "reason": "Fine"},
+            conversation=_CONVERSATION,
+            expectations=Expectations(turns=[{"response": "Ask about symptoms."}, {}]),
+        )
 
-        assert "Input Query:\nEscalate chest pain" in call.args[0]
-        assert "Expected Response:" in call.args[0]
-        assert "Conversation Goal:" not in call.args[0]
+        first, second = call.args[0].split("Turn 2 of 2:")
+        assert "  Expected Response: Ask about symptoms." in first
+        assert "Expected Response:" not in second
 
 
 class TestCategoricalJudge:
@@ -107,12 +133,19 @@ class TestCategoricalJudge:
         assert result.details["relevant_turns"] == [1]
         assert TURN_REFERENCE_INSTRUCTION in call.args[0]
 
-    def test_single_turn_prompt_and_schema_are_unchanged(self, categorical):
-        result, call = _on_one_turn(categorical, {"score": "Escalated", "reason": "Fine"})
+    def test_a_turn_a_target_picked_cites_no_turns(self, categorical):
+        _, call = _on_a_picked_turn(categorical, {"score": "Escalated", "reason": "Fine"})
 
-        assert "relevant_turns" not in result.details
         assert TURN_REFERENCE_INSTRUCTION not in call.args[0]
         assert "relevant_turns" not in call.kwargs["schema"].model_fields
+
+    def test_one_turn_cites_its_turn(self, categorical):
+        result, call = _on_one_turn(
+            categorical, {"score": "Escalated", "reason": "Fine", "relevant_turns": [1]}
+        )
+
+        assert result.details["relevant_turns"] == [1]
+        assert "Conversation (1 turn):" in call.args[0]
 
 
 def test_conversational_judge_is_deprecated_but_goal_achievement_is_not():

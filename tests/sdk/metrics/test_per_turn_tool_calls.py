@@ -93,18 +93,13 @@ class TestGivenTurns:
             "reply 2",
         ]
 
-    def test_one_sent_turn_after_given_history_is_combined_with_its_place(self):
-        from rhesis.sdk.metrics.targets import _single_turn
-
+    def test_one_sent_turn_after_given_history_keeps_its_place(self):
         trace = conversation([], [REFUND], stamps=[0, 1])
         trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
-        target = Target(on=TargetKind.TURN)
 
-        units = matching_units(trace, target)
+        units = matching_units(trace, Target(on=TargetKind.TURN))
 
         assert (units[0].place, units[0].turns) == (1, 1)
-        assert not _single_turn(target, units)
-        assert _single_turn(target, matching_units(conversation([REFUND], stamps=[0]), target))
 
     def test_the_given_marker_is_the_spec_value(self):
         assert GIVEN_TURN == TurnSource.GIVEN
@@ -167,10 +162,14 @@ class TestUnitExpectations:
         assert [call.name for call in unit.tool_calls] == ["lookup_order"]
         assert unit.response == "Done."
 
-    def test_unplaced_calls_hold_no_turn_of_a_conversation(self):
+    def test_unplaced_calls_hold_every_turn_as_the_answer_does(self):
         trace = conversation([LOOKUP], [REFUND])
 
-        assert held_to(trace, Expectations(tool_calls=[LOOKUP]))[0].tool_calls is None
+        held = held_to(trace, Expectations(tool_calls=[LOOKUP]))
+        assert [[call.name for call in unit.tool_calls] for unit in held] == [
+            ["lookup_order"],
+            ["lookup_order"],
+        ]
 
 
 def test_the_turn_that_misses_its_calls_fails_the_conversation():

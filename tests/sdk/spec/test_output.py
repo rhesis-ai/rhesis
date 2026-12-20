@@ -79,23 +79,10 @@ class TestReading:
         output = OUTPUTS["given_history_output"]()
         assert [turn.index for turn in output.sent_turns] == [2]
         assert output.last_reply == "To 12 Rue de Rivoli, Paris."
-        assert not output.single_reply
 
-    def test_one_sent_turn_reads_as_a_single_reply(self):
-        assert OUTPUTS["one_turn_output"]().single_reply
-        assert not OUTPUTS["simulated_output"]().single_reply
-
-    def test_a_simulation_that_sent_nothing_stays_a_conversation(self):
-        turn = OutputTurn(index=0, source=TurnSource.SCRIPT, input="Hi", reply="Hello")
-        output = TestOutput(
-            turns=[turn], stop_reason=StopReason.MAX_TURNS, simulation=SimulationSummary()
-        )
-        assert not output.single_reply and output.is_conversation
-        assert output.text().startswith("User: Hi")
-
-    def test_one_reply_is_its_text(self):
+    def test_one_turn_reads_as_a_conversation_of_one_turn(self):
         output = OUTPUTS["one_turn_output"]()
-        assert not output.is_conversation and output.text() == output.last_reply
+        assert output.transcript().startswith("User: ")
 
     def test_transcript_marks_given_turns(self):
         lines = OUTPUTS["given_history_output"]().transcript().splitlines()

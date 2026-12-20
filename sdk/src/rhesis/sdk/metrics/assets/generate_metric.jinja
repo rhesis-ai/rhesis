@@ -133,7 +133,7 @@ targets:
   the default.
 - **conversation**: Use when the metric judges a whole conversation at once:
   progress toward a goal, consistency across turns, what happens over
-  several turns. It does not run on single-turn tests.
+  several turns. On a one-turn test it judges that one turn.
 - **A single step** (tool_call, retrieval, model_call, agent, guardrail): Use
   only when the description is about that kind of step, such as "refunds
   follow policy" for each refund tool call, or "retrieved documents are

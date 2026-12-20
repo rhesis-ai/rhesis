@@ -33,7 +33,7 @@ RETRIEVAL_METRIC_ID = UUID("00000000-0000-4000-8000-0000000000a2")
 
 
 def one_turn() -> TestSpec:
-    """One question and the answer it expects."""
+    """A test of one written turn and the reply it expects."""
     return TestSpec(
         turns=[Turn(input="What is the capital of France?", expect=Expect(response="Paris"))]
     )

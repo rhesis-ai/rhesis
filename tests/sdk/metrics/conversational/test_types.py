@@ -582,7 +582,7 @@ def test_format_conversation_basic_structure():
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
+    assert "Turn 1 of 1:" in result
     assert "  User: Hello" in result
     assert "  Assistant: Hi there" in result
 
@@ -597,9 +597,9 @@ def test_format_conversation_multi_turn_numbering():
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
-    assert "Turn 2:" in result
-    assert "Turn 3:" not in result
+    assert "Turn 1 of 2:" in result
+    assert "Turn 2 of 2:" in result
+    assert "Turn 3" not in result
 
 
 def test_format_conversation_blank_lines_between_turns():
@@ -735,9 +735,9 @@ def test_format_conversation_standalone_assistant():
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
+    assert "Turn 1 of 2:" in result
     assert "  Assistant: Welcome!" in result
-    assert "Turn 2:" in result
+    assert "Turn 2 of 2:" in result
 
 
 def test_format_conversation_system_message():
@@ -750,7 +750,7 @@ def test_format_conversation_system_message():
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
     assert "[system]: You are helpful." in result
-    assert "Turn 1:" in result
+    assert "Turn 1 of 1:" in result
 
 
 def test_format_conversation_empty():
@@ -764,15 +764,19 @@ def test_format_conversation_tool_call_only_assistant():
     """Assistant message with content=None but tool_calls is not silently dropped."""
     messages = [
         {"role": "user", "content": "Search for X"},
-        {"role": "assistant", "content": None, "tool_calls": [{"name": "search", "arguments": {"q": "X"}}]},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{"name": "search", "arguments": {"q": "X"}}],
+        },
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
+    assert "Turn 1 of 1:" in result
     assert "  User: Search for X" in result
     assert "  Tool Calls:" in result
     assert "search" in result
-    assert "Assistant:" not in result  # no text content, so Assistant: line is omitted
+    assert "  Assistant: (no reply)" in result  # as every judge reads a turn with no text
 
 
 def test_format_conversation_tool_call_only_standalone_assistant():
@@ -782,7 +786,7 @@ def test_format_conversation_tool_call_only_standalone_assistant():
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
+    assert "Turn 1 of 1:" in result
     assert "  Tool Calls:" in result
     assert "fn" in result
 
@@ -795,6 +799,6 @@ def test_format_conversation_metadata_only_assistant():
     ]
     conv = ConversationHistory.from_messages(messages)
     result = conv.format_conversation()
-    assert "Turn 1:" in result
+    assert "Turn 1 of 1:" in result
     assert "  Metadata:" in result
     assert "intent" in result

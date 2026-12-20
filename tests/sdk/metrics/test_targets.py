@@ -11,6 +11,7 @@ from rhesis.sdk.metrics import NumericJudge, ToolCallTrajectory
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
+from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.sdk.metrics.targets import (
     MAX_JUDGED_SPANS,
     TARGETS,
@@ -489,8 +490,9 @@ def test_a_span_is_held_to_the_goal_but_not_the_whole_tests_answer_or_calls():
     assert (seen.goal, seen.response, seen.tool_calls) == ("Refund the order", None, None)
 
 
-def test_a_turn_keeps_the_expected_answer_but_not_the_conversations_calls():
+def test_a_turn_is_held_to_the_tests_own_answer_and_calls():
     metric = SeesExpectations()
+    refund = ExpectedToolCall(name="issue_refund")
 
     metric.evaluate(
         conversation=CONVERSATION,
@@ -498,7 +500,9 @@ def test_a_turn_keeps_the_expected_answer_but_not_the_conversations_calls():
         expectations={"response": "Done.", "tool_calls": [{"name": "issue_refund"}]},
     )
 
-    assert {(seen.response, seen.tool_calls) for seen in metric.calls} == {("Done.", None)}
+    assert {(seen.response, tuple(seen.tool_calls)) for seen in metric.calls} == {
+        ("Done.", (refund,))
+    }
 
 
 def test_metrics_comparing_whole_test_expectations_take_no_per_span_target():
@@ -550,26 +554,24 @@ def test_each_turn_of_a_conversation_is_judged():
     assert result.details[ResultKey.LABEL] == "turns"
 
 
-def test_a_turn_reads_as_a_turn_and_not_a_conversation():
+def test_each_turn_reads_its_own_spans():
     metric = ReadsTrace()
 
     metric.evaluate(conversation=CONVERSATION, target="turn")
 
     first, second = metric.traces
-    assert not first.is_conversation
+    assert len(first.turns()) == 1
     assert [call["name"] for call in first.tool_calls] == ["issue_refund"]
     assert second.tool_calls == []
 
 
-def test_a_single_turn_gives_the_metrics_own_result():
+def test_one_turn_is_judged_as_1_of_1():
     result = Longer().evaluate(input="Hi", output="Hello", target="turn")
 
-    # Its own result, named like a combined one so "1 of 1 turns" can be said of it.
-    assert result.details == {
-        ResultKey.REASON: "5 chars",
-        ResultKey.LABEL: "turns",
-        ResultKey.TARGET: "turn",
-    }
+    assert result.score == 5.0
+    assert result.details[ResultKey.REASON] == "1 of 1 turn passed."
+    assert result.details[ResultKey.LABEL] == "turns"
+    assert [row[ResultKey.REASON] for row in result.details[ResultKey.SPANS]] == ["5 chars"]
 
 
 def test_the_whole_run_is_judged_once():
@@ -641,13 +643,18 @@ def test_a_pass_does_not_name_the_spans_that_failed():
     assert result.details["reason"] == "1 of 3 tool calls passed."
 
 
-def test_a_reference_answer_rules_out_the_conversation():
-    """A conversation has no expected response to compare with."""
-    from rhesis.sdk.metrics.providers.deepeval.metrics import DeepEvalContextualRecall
+def test_a_reference_answer_leaves_the_conversation_open():
+    """A conversation shows each turn's expected response beside its reply."""
+    judge = NumericJudge(
+        evaluation_prompt="Matches the reference?",
+        min_score=0,
+        max_score=1,
+        threshold=0.5,
+        requires_ground_truth=True,
+    )
 
-    assert TargetKind.CONVERSATION not in supported_targets(Longer, compares=["response"])
-    assert TargetKind.CONVERSATION not in supported_targets(DeepEvalContextualRecall)
-    assert TargetKind.TURN in supported_targets(DeepEvalContextualRecall)
+    assert TargetKind.CONVERSATION in supported_targets(judge)
+    assert TargetKind.TURN in supported_targets(judge)
 
 
 @pytest.mark.parametrize("on", ["conversation", "run"])

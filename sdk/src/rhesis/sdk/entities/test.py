@@ -192,10 +192,9 @@ class Test(BaseEntity):
             self.turns = [turn if turn.is_given else _with_calls(turn, None) for turn in self.turns]
             self.expect = self.expect.model_copy(update={"tool_calls": _kept(whole, arguments)})
             return self
-        by_place = per_turn if per_turn is not None else [whole]
         unsent = [
             place + 1
-            for place, calls in enumerate(by_place)
+            for place, calls in enumerate(per_turn)
             if calls and (place >= len(self.turns) or self.turns[place].is_given)
         ]
         if unsent:
@@ -207,7 +206,7 @@ class Test(BaseEntity):
             turn
             if turn.is_given
             else _with_calls(
-                turn, _kept(by_place[place], arguments) if place < len(by_place) else None
+                turn, _kept(per_turn[place], arguments) if place < len(per_turn) else None
             )
             for place, turn in enumerate(self.turns)
         ]

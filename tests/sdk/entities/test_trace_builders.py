@@ -21,7 +21,7 @@ def test_a_response_reads_back_through_the_trace():
         {"name": "lookup_order", "arguments": {"order": 42}, "output": "found"}
     ]
     assert trace.metadata == {"intent": "refund"}
-    assert not trace.is_conversation
+    assert len(trace.turns()) == 1
 
 
 def test_openai_shaped_tool_calls_read_back_flat():
@@ -89,7 +89,7 @@ def test_a_conversation_has_one_turn_per_user_message_and_reply():
         ]
     )
 
-    assert trace.is_conversation
+    assert len(trace.turns()) == 2
     assert [(t.user_message, t.assistant_response) for t in trace.conversation()] == [
         ("Book Paris.", "Which dates?"),
         ("Friday.", "Booked."),
@@ -135,12 +135,14 @@ def test_a_conversation_keeps_its_id_or_gets_one():
     assert Trace.from_conversation([{"role": "user", "content": "Hi"}]).conversation_id
 
 
-def test_a_one_turn_conversation_is_still_a_conversation():
-    trace = Trace.from_conversation(
+def test_a_response_and_a_one_turn_conversation_read_the_same():
+    built = Trace.from_conversation(
         [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
     )
+    response = Trace.from_response("Hi", "Hello")
 
-    assert trace.is_conversation
+    assert [(t.input, t.reply) for t in built.turns()] == [("Hi", "Hello")]
+    assert [(t.input, t.reply) for t in response.turns()] == [("Hi", "Hello")]
 
 
 def test_messages_reproduce_the_transcript_a_judge_sees():
@@ -195,8 +197,68 @@ def test_metadata_that_is_not_a_dict_still_reads_back():
     assert trace.metadata == ["source:kb", "lang:en"]
 
 
-def test_one_turn_of_a_longer_conversation_is_judged_as_that_turn():
-    trace = Trace.from_response("Hi", "Hello")
-    trace.conversation_id = "conv-1"
+def test_each_turn_carries_its_own_calls_context_and_metadata():
+    trace = Trace.from_conversation(
+        [
+            {"role": "user", "content": "Refund 42"},
+            {
+                "role": "assistant",
+                "content": "Done.",
+                "tool_calls": [{"name": "refund", "arguments": {"order": 42}}],
+                "context": ["Refund policy"],
+                "metadata": {"intent": "refund"},
+            },
+            {"role": "user", "content": "Thanks"},
+            {"role": "assistant", "content": "Anytime."},
+        ]
+    )
 
-    assert not trace.is_conversation
+    first, second = trace.turns()
+    assert (first.place, first.tool_calls[0]["name"]) == (0, "refund")
+    assert (first.context, first.metadata) == (["Refund policy"], {"intent": "refund"})
+    assert (second.place, second.tool_calls, second.metadata) == (1, [], None)
+
+
+def test_a_lone_response_is_one_turn_with_its_calls_and_context():
+    trace = Trace.from_response(
+        "Refund order 42",
+        "Done.",
+        context=["Refunds take 5 days."],
+        tool_calls=[{"name": "lookup_order", "arguments": {"order": 42}}],
+        metadata={"intent": "refund"},
+    )
+
+    (only,) = trace.turns()
+
+    assert (only.place, only.input, only.reply) == (0, "Refund order 42", "Done.")
+    assert only.context == ["Refunds take 5 days."]
+    assert [call["name"] for call in only.tool_calls] == ["lookup_order"]
+    assert only.metadata == {"intent": "refund"}
+    assert [[call.name for call in turn] for turn in trace.tool_calls_per_turn()] == [
+        ["lookup_order"]
+    ]
+
+
+def _unmarked(trace: Trace) -> list:
+    for root in trace.root_spans:
+        root.attributes.pop("rhesis.conversation.input", None)
+        root.attributes.pop("rhesis.conversation.output", None)
+    return trace.root_spans
+
+
+def test_roots_with_no_turn_marked_are_one_turn():
+    first = Trace.from_response(
+        "Refund order 42", "Looking.", tool_calls=[{"name": "lookup_order"}]
+    )
+    second = Trace.from_response(
+        "", "Done.", context=["Refunds take 5 days."], tool_calls=[{"name": "issue_refund"}]
+    )
+    trace = Trace(root_spans=_unmarked(first) + _unmarked(second))
+
+    (only,) = trace.turns()
+
+    assert [call["name"] for call in only.tool_calls] == ["lookup_order", "issue_refund"]
+    assert only.context == ["Refunds take 5 days."]
+    assert [[call.name for call in turn] for turn in trace.tool_calls_per_turn()] == [
+        ["lookup_order", "issue_refund"]
+    ]
