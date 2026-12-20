@@ -15,6 +15,7 @@ with requires_full_sdk("The LiteLLM proxy model provider"):
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ class LiteLLMProxy(BaseLLM):
 
         # Pop the request timeout before building the payload so it configures the
         # HTTP call rather than leaking into the JSON body sent to the proxy.
-        timeout = kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT))
 
         payload: Dict[str, Any] = {
             "model": self.model_name,

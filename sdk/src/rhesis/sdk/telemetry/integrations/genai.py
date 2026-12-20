@@ -23,7 +23,6 @@ stays in each integration's own ``mapping.py`` / ``translator.py``.
 from __future__ import annotations
 
 import logging
-import os
 from threading import Lock
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
@@ -31,6 +30,11 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor
 from opentelemetry.sdk.trace.export import SpanExporter
 from opentelemetry.trace import SpanContext
 
+from rhesis.sdk.telemetry.content_capture import (  # noqa: F401 - re-exported for integrations
+    DISABLE_CONTENT_CAPTURE_ENV,
+    TRUTHY_ENV_VALUES,
+    content_capture_enabled,
+)
 from rhesis.telemetry.conversation import anchor_conversation, get_conversation_anchor
 from rhesis.telemetry.genai import (  # noqa: F401 - re-exported for integrations
     EVENT_ASSISTANT_MESSAGE,
@@ -617,31 +621,3 @@ def set_processor_exporter(processor: SpanProcessor, exporter: SpanExporter) -> 
     # Older OTEL Batch SDK or SimpleSpanProcessor: span_exporter is a plain
     # attribute we can set directly.
     processor.span_exporter = exporter
-
-
-# ---------------------------------------------------------------------------
-# Content-capture opt-out (shared env var across integrations)
-# ---------------------------------------------------------------------------
-
-# Opt-out env var for message/tool content capture. When truthy, integrations
-# disable their framework's sensitive-data capture so prompts, completions,
-# and tool arguments/results are NOT captured into spans.
-DISABLE_CONTENT_CAPTURE_ENV = "RHESIS_DISABLE_CONTENT_CAPTURE"
-
-# Truthy string values for opt-in/out env vars.
-TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
-
-
-def content_capture_enabled() -> bool:
-    """Return whether frameworks should capture message/tool content into spans.
-
-    Defaults to ``True`` because the whole point of the Rhesis integration is
-    to ship prompts/completions/tool I/O to the backend so they render in the
-    trace UI. Privacy-sensitive deployments can opt out by setting
-    ``RHESIS_DISABLE_CONTENT_CAPTURE`` to a truthy value (``1``/``true``/
-    ``yes``/``on``).
-    """
-    raw = os.getenv(DISABLE_CONTENT_CAPTURE_ENV)
-    if raw is None:
-        return True
-    return raw.strip().lower() not in TRUTHY_ENV_VALUES

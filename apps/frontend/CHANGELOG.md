@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project-level evaluation timeouts**: The project's Traces tab includes a Metric Evaluation setting where users can configure an evaluation timeout, see the deployment default and maximum, or clear the override to restore the default.
+
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
 
 ### Changed
@@ -39,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Buttons Named "Account" Show in Quick Start**: In Quick Start mode, a button whose label contains "account", such as the edit button of an Explorer topic named "Account deletion", is no longer hidden, and neither is an avatar button in a toolbar.
 - **Run Warnings For Every Metric Source**: The run drawer warned that a metric can't be judged on the chosen endpoint only for custom metrics. It now warns for the test set's metrics and for its tests' requirement metrics too, naming each metric and the fix.
 - **Not Applicable in the Result Column**: A test whose every metric was not applicable showed a pass or fail chip in a run's results. It reads Not applicable, in grey, with the reason in its tooltip.
 - **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.

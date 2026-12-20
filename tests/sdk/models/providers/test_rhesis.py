@@ -8,8 +8,10 @@ from pydantic import BaseModel
 
 from rhesis.sdk.models.providers.native import (
     DEFAULT_LANGUAGE_MODEL_NAME,
+    DEFAULT_REQUEST_TIMEOUT,
     RhesisLLM,
 )
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 
 class Capital(BaseModel):
@@ -448,6 +450,98 @@ class TestRhesisLLM:
         for call_kwargs in post_calls:
             assert "_session" not in call_kwargs["json"]
 
+    @patch("aiohttp.ClientSession")
+    def test_generate_uses_default_timeout(self, mock_session_class, service):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service.load_model()
+        service.generate(prompt="Test")
+
+        assert mock_session.post.call_args.kwargs["timeout"].total == DEFAULT_REQUEST_TIMEOUT
+
+    @patch("aiohttp.ClientSession")
+    def test_generate_uses_configured_timeout(self, mock_session_class, mock_client):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service = RhesisLLM(api_key="test_key", timeout=150.0)
+        service.load_model()
+        service.generate(prompt="Test")
+
+        assert mock_session.post.call_args.kwargs["timeout"].total == 150.0
+
+    @patch("aiohttp.ClientSession")
+    def test_generate_uses_explicit_timeout(self, mock_session_class, service):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service.load_model()
+        service.generate(prompt="Test", timeout=120.0)
+
+        call_kwargs = mock_session.post.call_args.kwargs
+
+        assert call_kwargs["timeout"].total == 120.0
+        assert "timeout" not in call_kwargs["json"]
+
+    @patch("aiohttp.ClientSession")
+    def test_generate_respects_scoped_timeout(self, mock_session_class, service):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service.load_model()
+
+        with scoped_request_timeout(lambda: 75.0):
+            service.generate(prompt="Test")
+
+        assert mock_session.post.call_args.kwargs["timeout"].total == 75.0
+
+    @pytest.mark.asyncio
+    @patch("aiohttp.ClientSession")
+    async def test_async_generate_respects_scoped_timeout(
+        self, mock_session_class, service
+    ):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service.load_model()
+
+        with scoped_request_timeout(lambda: 60.0):
+            await service.a_generate(prompt="Test")
+
+        assert mock_session.post.call_args.kwargs["timeout"].total == 60.0
+
+    @patch("aiohttp.ClientSession")
+    def test_generate_batch_respects_scoped_timeout(
+        self, mock_session_class, service
+    ):
+        session_ctx, mock_session, _ = _mock_aiohttp_session(
+            response_json={"content": "Test"},
+        )
+        mock_session_class.return_value = session_ctx
+
+        service.load_model()
+
+        with scoped_request_timeout(lambda: 45.0):
+            results = service.generate_batch(["Prompt A", "Prompt B"])
+
+        assert len(results) == 2
+        assert mock_session.post.call_count == 2
+        mock_session_class.assert_called_once()
+
+        for call in mock_session.post.call_args_list:
+            assert call.kwargs["timeout"].total == 45.0
+            assert "timeout" not in call.kwargs["json"]
 
 class TestRhesisLLMUsageHeaderForwarding:
     """`X-Rhesis-Usage` response header -- see

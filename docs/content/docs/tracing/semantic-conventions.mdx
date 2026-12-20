@@ -209,7 +209,7 @@ whichever provider produced it.
 |----------|-----------|------------|----------------------|
 | OpenAI | `prompt_tokens` | `completion_tokens` | `prompt_tokens_details.cached_tokens` |
 | Anthropic | `input_tokens` | `output_tokens` | `cache_creation_input_tokens`, `cache_read_input_tokens` |
-| Google | `prompt_token_count` | `candidates_token_count` | `gen_ai.usage.cache_read.input_tokens` |
+| Google | `prompt_token_count` | `candidates_token_count` + `thoughts_token_count` | `cached_content_token_count`, `gen_ai.usage.cache_read.input_tokens` |
 | Mistral | `prompt_tokens` | `completion_tokens` | not reported |
 | Cohere | `billed_units.input_tokens` | `billed_units.output_tokens` | not reported |
 
@@ -222,6 +222,11 @@ OpenAI includes cached tokens in `prompt_tokens`. Rhesis subtracts
 the total still includes every prompt token and cached calls use the cache-read rate.
 Anthropic's `input_tokens` already excludes cached tokens; its cache counts stay separate
 and are included when Rhesis derives a total.
+
+Google also counts cached tokens inside `prompt_token_count`, so Rhesis subtracts
+`cached_content_token_count` the same way. Google reports thinking tokens in
+`thoughts_token_count`, apart from `candidates_token_count`; Rhesis adds them to the output
+count, as they are billed as output.
 
 LangChain's `usage_metadata`, the only usage a streamed LangChain call carries, counts
 cached tokens inside `input_tokens` for every provider and reports them under

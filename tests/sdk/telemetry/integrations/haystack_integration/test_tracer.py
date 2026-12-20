@@ -180,6 +180,21 @@ class TestSanitizeUsageData:
             AIAttributes.LLM_TOKENS_CACHE_READ: 800,
         }
 
+    def test_normalizes_responses_api_cached_tokens_for_pricing(self):
+        assert _sanitize_usage_data(
+            {
+                "input_tokens": 1000,
+                "input_tokens_details": {"cached_tokens": 800},
+                "output_tokens": 50,
+                "total_tokens": 1050,
+            }
+        ) == {
+            AIAttributes.LLM_TOKENS_INPUT: 200,
+            AIAttributes.LLM_TOKENS_OUTPUT: 50,
+            AIAttributes.LLM_TOKENS_TOTAL: 1050,
+            AIAttributes.LLM_TOKENS_CACHE_READ: 800,
+        }
+
     def test_preserves_anthropic_cache_creation_tokens_for_pricing(self):
         assert _sanitize_usage_data(
             {

@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterator, List
 
 from opentelemetry import trace
 
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.token_extraction import extract_cache_tokens, extract_token_usage
 
@@ -41,7 +42,7 @@ def add_chat_prompt_event(span: trace.Span, messages: List[List[Any]]) -> None:
     Emitting only the first message would record the system prompt and lose the
     user's actual question, which is the part worth reading back.
     """
-    if not messages or not messages[0]:
+    if not messages or not messages[0] or not content_capture_enabled():
         return
 
     for message in messages[0]:
@@ -158,12 +159,14 @@ def _process_generations(
     if not completion_content and tool_calls_extracted:
         completion_content = f"[Tool calls: {', '.join(tool_calls_extracted)}]"
 
-    # Always add completion event
-    content = completion_content[:MAX_CONTENT_LENGTH] if completion_content else "[No content]"
-    span.add_event(
-        AIEvents.COMPLETION,
-        {AIAttributes.COMPLETION_CONTENT: content},
-    )
+    # Add the completion event, with a placeholder when there is no text. Skipped when
+    # content capture is off.
+    if content_capture_enabled():
+        content = completion_content[:MAX_CONTENT_LENGTH] if completion_content else "[No content]"
+        span.add_event(
+            AIEvents.COMPLETION,
+            {AIAttributes.COMPLETION_CONTENT: content},
+        )
 
     # Source 6: generation.usage_metadata (fallback)
     if not total_tokens and hasattr(gen, "usage_metadata"):

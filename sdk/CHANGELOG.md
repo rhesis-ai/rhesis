@@ -15,12 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
+- Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
+- A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
+- An empty or whitespace-only provider API key now counts as unset. The next environment variable is tried (a blank `GEMINI_API_KEY` falls back to `GOOGLE_API_KEY`), surrounding whitespace is stripped, and with no key left the model raises `ValueError` when it is created instead of failing on its first call.
 - `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
 - Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
+- When a model refuses (`message.content` empty, `message.refusal` set), `LiteLLM.generate`, `a_generate` and `generate_batch` return the refusal text instead of `None`, and with a `schema` raise a `ValueError` carrying it instead of a `TypeError` from `json.loads`.
 
 ### Changed
 
 - The default `openai` language model is `gpt-6-luna` instead of `gpt-4o`, and the default `openrouter` model is `openai/gpt-6-luna` instead of `openai/gpt-4o-mini`. OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 14 January 2027 and lists `gpt-6-luna` as the replacement for both. `OpenAILLM` adds `reasoning_effort="none"` to a call that sets a temperature other than 1 and no `reasoning_effort` when litellm's model map says the model supports `"none"`, so the judges' `temperature=0.0` still works on the new default. The `all` extra now needs `litellm>=1.103.7`, the first release whose model map lists `gpt-6-luna`.
+- `RHESIS_DISABLE_CONTENT_CAPTURE` now also applies to `@observe` and `@endpoint`, LangChain and LangGraph, and the SDK's own agents. If you set it, those spans no longer carry arguments, results, prompts, completions, tool input and output, or retrieved documents, and metrics that read tool arguments or a turn's input and output have nothing to judge. Names, timing, status and token counts stay. So do exceptions, whose message can quote the input. The error text a tool returns, such as an MCP error reply, is the tool's output and is left out, though the call still shows as failed.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
@@ -39,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
 
 ### Added
+
+- `scoped_request_timeout()` in `rhesis.sdk.models.request_timeout` sets the timeout for every model call made inside it, whatever the provider, and can carry a time budget that stops `llm_retry` from retrying past it. `JevDecisionModel` and `RhesisLLM` take a `timeout` argument.
 
 - The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
 - With `RHESIS_ENVIRONMENT` unset, an agent started inside a checkout that `rhesis init` or `rhesis connect` set up registers in `local-<checkout id>`, read from `.rhesis/settings.local.json`, so a process that skipped the env file still answers this checkout's runs. The variable still wins, and a copy of the repo without that (never committed) file stays on `development`.
