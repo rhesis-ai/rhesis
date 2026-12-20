@@ -895,8 +895,8 @@ def rescore_traces(
     """Judge stored production traces again with the metrics in ``metric_ids``, each on its
     saved target, and overwrite their stored results. Reviewers' verdicts stay.
 
-    Any of the organization's metrics may be named; they need not be the project's own
-    trace metrics. Without ``metric_ids`` the project's trace metrics are used.
+    Any metric available in the project may be named; it need not be one of its trace metrics.
+    Without ``metric_ids`` the project's trace metrics are used.
 
     Pick traces with ``trace_ids`` or the filters (newest first), at most 500. ``dry_run``
     only counts what would be re-scored, and doesn't count against the job cap or the

@@ -23,9 +23,9 @@ interface RescoreMetricsProps {
 }
 
 /**
- * The metrics the re-score judges with. Any of the organization's metrics can be
- * added, the same picker the run drawer uses; a metric judged here is not added to
- * the project, so what judges new traces afterwards is unchanged.
+ * The metrics the re-score judges with. Any metric available in the project can be
+ * added, the same picker the run drawer uses; a metric judged here is not added to the
+ * project's trace metrics, so what judges new traces afterwards is unchanged.
  */
 export default function RescoreMetrics({
   metrics,

@@ -93,9 +93,9 @@ def _rescored_metric_rows(
 ) -> List[models.Metric]:
     """The metrics the re-score judges: those asked for, else the project's own trace metrics.
 
-    Any of the organization's metrics may be asked for. Judging one here does not add it to
-    the project, so the traces it stores results on keep being judged by the project's own
-    metrics afterwards.
+    Any metric available in the project may be asked for: its own, plus the organization's
+    that belong to no project. Judging one here does not add it to the project's trace
+    metrics, so what judges new traces afterwards is unchanged.
 
     Empty when a project with no trace metrics of its own is asked for none: the plan still
     counts the traces, so the drawer can show them and offer a metric to add. ``start_rescore``

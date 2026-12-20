@@ -1170,11 +1170,11 @@ class Traces(BaseCollection):
         the metric's target first. A re-scored metric's old results are removed from every
         turn and the conversation, and a reviewer's verdict stays. Pick traces with
         ``trace_ids`` or the filters (newest first); at most 500, and ``matched`` says how
-        many matched. ``metrics`` takes a list of names or ids of any of the
-        organization's metrics, and judging one here does not add it to the project; the
-        project's own trace metrics are used when it is left out. ``dry_run`` only counts,
-        and ``warnings`` names any chosen metric a stored trace cannot feed, such as one
-        needing a reference answer. A project runs one re-score at a time.
+        many matched. ``metrics`` takes a list of names or ids of any metric available in
+        the project, and judging one here does not add it to its trace metrics, which are
+        used when ``metrics`` is left out. ``dry_run`` only counts, and ``warnings`` names
+        any chosen metric a stored trace cannot feed, such as one needing a reference
+        answer. A project runs one re-score at a time.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])

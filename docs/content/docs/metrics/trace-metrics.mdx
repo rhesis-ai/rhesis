@@ -213,11 +213,11 @@ Every scope is capped at 500 traces, the newest first.
 ### Choosing the metrics
 
 The drawer starts with the project's own trace metrics and lets you change the list. **Add
-metric** picks from every metric in the organization, so a metric the project doesn't use can
-judge these traces once without being added to the project; what judges new traces afterwards is
-unchanged. Remove a metric from the list to leave its stored results alone. A project with no
-trace metrics of its own starts with an empty list, so stored traces can be judged without
-changing what the project does with new ones.
+metric** picks from the metrics available in the project, the same list its **Metrics** page
+shows, so a metric that isn't one of its trace metrics can judge these traces once without
+joining that list; what judges new traces afterwards is unchanged. Remove a metric from the list
+to leave its stored results alone. A project with no trace metrics of its own starts with an
+empty list, so stored traces can be judged without changing what the project does with new ones.
 
 - Each metric is judged on its saved target. To re-score with a new target, change the target on
   the metric first, then re-score.
@@ -240,8 +240,8 @@ changing what the project does with new ones.
 - When it ends, the dialog says how many traces were re-scored and how many could not be.
 
 The API takes `POST /telemetry/rescore` with `trace_ids` or the filters `since`, `until`,
-`environment` and `test_run_id`, `metric_ids` for the metrics to judge with (any of the
-organization's), and `dry_run` to count without changing anything; `matched` says how many traces
+`environment` and `test_run_id`, `metric_ids` for the metrics to judge with (any available in
+the project), and `dry_run` to count without changing anything; `matched` says how many traces
 matched before the limit, and on a dry run `running_job_id` names a re-score already under way. The SDK has `Traces.rescore()` and MCP has
 `rescore_traces`. Re-scoring needs permission to update traces in the project it names.
 

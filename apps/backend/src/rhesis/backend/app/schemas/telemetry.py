@@ -602,7 +602,10 @@ class TraceRescoreRequest(BaseModel):
     metric_ids: Optional[List[UUID4]] = Field(
         default=None,
         min_length=1,
-        description="The project trace metrics to re-score; every one when left out",
+        description=(
+            "The metrics to judge with, any available in the project; "
+            "its trace metrics when left out"
+        ),
     )
     limit: int = Field(default=MAX_RESCORE_TRACES, ge=1, le=MAX_RESCORE_TRACES)
     dry_run: bool = False
