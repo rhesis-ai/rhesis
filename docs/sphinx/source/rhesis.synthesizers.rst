@@ -42,7 +42,7 @@ Prompt Synthesizer
 What to Generate
 ----------------
 
-.. automodule:: rhesis.sdk.synthesizers.content
+.. automodule:: rhesis.sdk.synthesizers.generation
    :members:
    :undoc-members:
    :show-inheritance:

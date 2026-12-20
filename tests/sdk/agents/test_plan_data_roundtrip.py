@@ -36,7 +36,7 @@ _STORED_PLAN_DATA = {
             "description": "Safety guardrail tests",
             "short_description": "",
             "num_tests": 15,
-            "content": "questions",
+            "facet": "scripted",
             "generation_prompt": "",
             "requirements": ["Refuses Harmful Requests"],
             "topics": [],

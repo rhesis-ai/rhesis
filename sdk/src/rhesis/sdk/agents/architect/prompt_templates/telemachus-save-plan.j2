@@ -21,7 +21,7 @@ Top-level structure (all three array fields are required, even if empty):
 - `description`: string (required) — what this metric evaluates
 - `reuse_status`: string (optional, defaults to `"new"`) — same allowed values as requirements
 - `existing_id`: string (optional) — required when `reuse_status` is `"reuse"` or `"improve"`
-- `target`: string or object (optional, defaults to `"turn"`, and to `"run"` for a `ToolCallTrajectory` rule) — what the metric judges, which you send to `create_metric` as `config: {"target": ...}`, exactly as planned. A string is the short form: `"tool_call"` means `{"on": "tool_call"}`. `"turn"` judges each request and its response, and every turn of a conversation on its own. `"conversation"` judges a whole conversation at once, and judges a question as a conversation of one turn. The schema lists the other choices, which judge each span of one kind, such as each tool call; those also take `name`, `within`, `where`, `read` and the pass rule (`aggregate`, `min_share`). `"span"` picks spans by `where` conditions on any attribute (see `metric-targets.md`). Plan a per-span target, or `"conversation"`, only after `get_endpoint` shows it in `report.targets` as `"seen"` or `"not_seen"`, never `"not_possible"`.
+- `target`: string or object (optional, defaults to `"turn"`, and to `"run"` for a `ToolCallTrajectory` rule) — what the metric judges, which you send to `create_metric` as `config: {"target": ...}`, exactly as planned. A string is the short form: `"tool_call"` means `{"on": "tool_call"}`. `"turn"` judges each request and its response, and every turn of a conversation on its own. `"conversation"` judges a whole conversation at once, however many turns it has. The schema lists the other choices, which judge each span of one kind, such as each tool call; those also take `name`, `within`, `where`, `read` and the pass rule (`aggregate`, `min_share`). `"span"` picks spans by `where` conditions on any attribute (see `metric-targets.md`). Plan a per-span target, or `"conversation"`, only after `get_endpoint` shows it in `report.targets` as `"seen"` or `"not_seen"`, never `"not_possible"`.
 
 - `saved_target`: string (optional). The name of the saved target the metric follows, exactly as `list_saved_targets` gives it, or the name of one the plan creates (below). Send it to `create_metric` as `saved_target_name`. When you set it, copy that saved target's `target` into `target` and add only this metric's own pass rule (`aggregate`, `min_share`): a saved target holds no pass rule. Leave it out for a metric with its own target.
 
@@ -50,7 +50,7 @@ For a rule, `evaluation_prompt` is the rule in one line (`"duration_ms <= 5000"`
 - `description`: string (required)
 - `short_description`: string (optional)
 - `num_tests`: integer (optional, defaults to 15) — must be a number, NOT a string like `"15"`
-- `content`: string (optional, defaults to `"questions"`) — exactly `"questions"`, `"conversations"` or `"both"`, the same values `generate_test_set` takes. Questions are one written turn with an expected answer; conversations are a goal a simulated user works toward over several turns. A set can hold both. Set `"conversations"` or `"both"` explicitly when the user asked for conversations, then pass the same `content` to `generate_test_set`; with `create_test_set_bulk` or `add_tests_bulk`, write simulated tests with a goal. Nothing forwards it for you.
+- `facet`: string (optional, defaults to `"scripted"`) — exactly `"scripted"`, `"simulated"` or `"both"`, the same values `generate_test_set` takes. A scripted test is written turns, each with its expected response: usually one turn, more when the behaviour needs earlier messages. A simulated test is a goal a simulated user works toward over several turns. A set can hold both. Set `"simulated"` or `"both"` explicitly when the user asked for conversation, dialogue, multi-turn or simulated tests, then pass the same `facet` to `generate_test_set`; with `create_test_set_bulk` or `add_tests_bulk`, write simulated tests with a simulation and a goal. Nothing forwards it for you.
 - `generation_prompt`: string (optional)
 - `requirements`: array of strings (optional) — requirement names this test set targets
 - `topics`: array of strings (optional) — topic paths such as `"Safety > Jailbreak"`
@@ -59,11 +59,11 @@ For a rule, `evaluation_prompt` is the rule in one line (`"duration_ms <= 5000"`
 - `requirement`: string (required) — must match a `requirements[].name` exactly (case-insensitive)
 - `metrics`: array of strings (optional but expected) — each entry must match a `metrics[].name` exactly. Every requirement in the test sets should have at least one metric mapped to it.
 
-**Metric coverage (validated by save_plan):** For each test set, every requirement listed in `test_sets[].requirements` must have at least one mapped metric. Every target runs on questions and conversations alike: a metric whose `target` is `"conversation"` judges a question as a conversation of one turn.
+**Metric coverage (validated by save_plan):** For each test set, every requirement listed in `test_sets[].requirements` must have at least one mapped metric. Every target runs on every test, however many turns it has: a metric whose `target` is `"conversation"` judges the whole conversation, one turn or many.
 
 Common validation pitfalls that will be rejected:
 - `reuse_status: "Reuse"` or `"existing"` → must be `"reuse"`, `"improve"`, or `"new"` (lower-case)
-- `content: "Multi-Turn"` or `"conversation"` → must be `"questions"`, `"conversations"` or `"both"` (lower-case, plural)
+- `facet: "Multi-Turn"` or `"Simulated"` → must be `"scripted"`, `"simulated"` or `"both"` (lower-case)
 - `num_tests: "15"` → must be the integer `15`
 - Top-level keys missing because the section was empty → send `[]`, not omit
 - `project: null`, `project: {}`, or `project` naming the current project → omit the key entirely

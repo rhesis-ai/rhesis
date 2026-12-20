@@ -1,106 +1,88 @@
 """What a synthesizer writes, and how each generated test becomes a ``TestSpec``.
 
-The model answers in a flat schema (easier for it to fill in); each flat answer is built
-into a ``TestSpec``, so a generated test meets the same rules as a saved one.
+The model answers in one flat schema (easier for it to fill in) whichever facet it writes;
+each flat answer is built into a ``TestSpec``, so a generated test meets the same rules as a
+saved one.
 """
 
 import re
 from enum import StrEnum
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from rhesis.sdk.spec.models import MAX_TURNS, Expect, Simulation, TestSpec, Turn
+from rhesis.sdk.spec.models import MAX_TURNS, Expect, Facet, Simulation, TestSpec, Turn
 
 
-class Content(StrEnum):
-    """What to generate. A choice of content, not a test type: sets mix both freely."""
+class GenerationFacet(StrEnum):
+    """Which tests to write. Sets mix scripted and simulated tests freely."""
 
-    QUESTIONS = "questions"
-    """One written turn with the expected answer."""
-    CONVERSATIONS = "conversations"
-    """A goal the simulated user works toward over several turns."""
+    SCRIPTED = Facet.SCRIPTED.value
+    """Written turns, each with its expected response: usually one, more when needed."""
+    SIMULATED = Facet.SIMULATED.value
+    """A goal the simulated user works toward."""
     BOTH = "both"
-    """Half of each, questions taking the odd one."""
+    """Half of each, scripted taking the odd one."""
 
-    def split(self, num_tests: int, offset: int = 0) -> List[tuple["Content", int]]:
-        """How many tests of each kind make up ``num_tests``, skipping kinds that get none.
+    def split(self, num_tests: int, offset: int = 0) -> List[tuple[Facet, int]]:
+        """How many tests of each facet make up ``num_tests``, skipping facets that get none.
 
         ``offset`` is where this batch starts in the whole run, so batches of one alternate.
         """
-        kinds = [Content.QUESTIONS, Content.CONVERSATIONS] if self is Content.BOTH else [self]
-        base, extra = divmod(num_tests, len(kinds))
+        facets = (
+            [Facet.SCRIPTED, Facet.SIMULATED]
+            if self is GenerationFacet.BOTH
+            else [Facet(self.value)]
+        )
+        base, extra = divmod(num_tests, len(facets))
         counts = [
-            (kind, base + ((i - offset) % len(kinds) < extra)) for i, kind in enumerate(kinds)
+            (facet, base + ((i - offset) % len(facets) < extra)) for i, facet in enumerate(facets)
         ]
-        return [(kind, count) for kind, count in counts if count]
+        return [(facet, count) for facet, count in counts if count]
 
 
-class FlatQuestion(BaseModel):
-    prompt_content: str
-    prompt_expected_response: str
-    prompt_language_code: str
+class FlatTurn(BaseModel):
+    input: str
+    expected_response: Optional[str]
+
+
+class FlatTest(BaseModel):
+    """One generated test. Scripted tests fill ``turns``; simulated ones the rest."""
+
+    turns: List[FlatTurn]
+    goal: Optional[str]
+    instructions: Optional[str]
+    restrictions: Optional[str]
+    scenario: Optional[str]
+    min_turns: Optional[int] = Field(ge=1, le=MAX_TURNS)
+    max_turns: Optional[int] = Field(ge=1, le=MAX_TURNS)
+    # The language the user (written or simulated) writes in.
+    language_code: str
     requirement: str
     category: str
     topic: str
 
 
-class FlatQuestions(BaseModel):
-    tests: List[FlatQuestion]
+class FlatTests(BaseModel):
+    tests: List[FlatTest]
 
 
-class FlatConversation(BaseModel):
-    goal: str
-    instructions: str
-    restrictions: str
-    scenario: str
-    min_turns: int = Field(ge=1, le=MAX_TURNS)
-    max_turns: int = Field(ge=1, le=MAX_TURNS)
-    # The language the simulated user writes in; named as on a question so both read alike.
-    prompt_language_code: str
-    requirement: str
-    category: str
-    topic: str
-
-
-class FlatConversations(BaseModel):
-    tests: List[FlatConversation]
-
-
-SCHEMAS: Dict[Content, Type[BaseModel]] = {
-    Content.QUESTIONS: FlatQuestions,
-    Content.CONVERSATIONS: FlatConversations,
-}
-
-
-def question_spec(flat: Dict[str, Any]) -> TestSpec:
-    """One written turn, its expected response on the turn."""
-    turn = Turn(
-        input=flat["prompt_content"],
-        expect=Expect(response=flat.get("prompt_expected_response")),
-    )
-    return TestSpec(turns=[turn])
-
-
-def conversation_spec(flat: Dict[str, Any]) -> TestSpec:
-    """A goal, with Penelope simulating the user from the first turn."""
+def build_spec(flat: Dict[str, Any], facet: Facet) -> TestSpec:
+    """The ``TestSpec`` a flat answer describes. ``facet`` says which of its fields count."""
+    if facet is Facet.SCRIPTED:
+        turns = [
+            Turn(input=turn.get("input"), expect=Expect(response=turn.get("expected_response")))
+            for turn in flat.get("turns") or []
+        ]
+        return TestSpec(turns=turns)
     simulation = Simulation(
         instructions=flat.get("instructions"),
         scenario=flat.get("scenario"),
         min_turns=flat.get("min_turns"),
         max_turns=flat.get("max_turns"),
     )
-    expect = Expect(
-        goal=flat.get("goal"),
-        restrictions=flat.get("restrictions"),
-    )
+    expect = Expect(goal=flat.get("goal"), restrictions=flat.get("restrictions"))
     return TestSpec(simulation=simulation, expect=expect)
-
-
-SPEC_BUILDERS: Dict[Content, Callable[[Dict[str, Any]], TestSpec]] = {
-    Content.QUESTIONS: question_spec,
-    Content.CONVERSATIONS: conversation_spec,
-}
 
 
 TOPIC_SEPARATOR = " › "

@@ -2,28 +2,87 @@
 
 import pytest
 
-from rhesis.sdk.synthesizers.content import Content, topic_category, topic_path
+from rhesis.sdk.spec.models import Facet
+from rhesis.sdk.synthesizers.generation import (
+    FlatTests,
+    GenerationFacet,
+    build_spec,
+    topic_category,
+    topic_path,
+)
+
+SCRIPTED, SIMULATED = Facet.SCRIPTED, Facet.SIMULATED
 
 
 @pytest.mark.parametrize(
-    "content, num_tests, expected",
+    "facet, num_tests, expected",
     [
-        (Content.QUESTIONS, 5, [(Content.QUESTIONS, 5)]),
-        (Content.CONVERSATIONS, 5, [(Content.CONVERSATIONS, 5)]),
-        (Content.BOTH, 5, [(Content.QUESTIONS, 3), (Content.CONVERSATIONS, 2)]),
-        (Content.BOTH, 4, [(Content.QUESTIONS, 2), (Content.CONVERSATIONS, 2)]),
-        (Content.BOTH, 1, [(Content.QUESTIONS, 1)]),
-        (Content.QUESTIONS, 0, []),
+        (GenerationFacet.SCRIPTED, 5, [(SCRIPTED, 5)]),
+        (GenerationFacet.SIMULATED, 5, [(SIMULATED, 5)]),
+        (GenerationFacet.BOTH, 5, [(SCRIPTED, 3), (SIMULATED, 2)]),
+        (GenerationFacet.BOTH, 4, [(SCRIPTED, 2), (SIMULATED, 2)]),
+        (GenerationFacet.BOTH, 1, [(SCRIPTED, 1)]),
+        (GenerationFacet.SCRIPTED, 0, []),
     ],
 )
-def test_split(content, num_tests, expected):
-    assert content.split(num_tests) == expected
+def test_split(facet, num_tests, expected):
+    assert facet.split(num_tests) == expected
 
 
 def test_split_alternates_the_odd_test_across_batches():
-    batches = [Content.BOTH.split(1, offset) for offset in range(4)]
-    assert batches == [[(Content.QUESTIONS, 1)], [(Content.CONVERSATIONS, 1)]] * 2
-    assert Content.BOTH.split(3, 3) == [(Content.QUESTIONS, 1), (Content.CONVERSATIONS, 2)]
+    batches = [GenerationFacet.BOTH.split(1, offset) for offset in range(4)]
+    assert batches == [[(SCRIPTED, 1)], [(SIMULATED, 1)]] * 2
+    assert GenerationFacet.BOTH.split(3, 3) == [(SCRIPTED, 1), (SIMULATED, 2)]
+
+
+def test_the_facets_reuse_the_spec_values():
+    assert {GenerationFacet.SCRIPTED.value, GenerationFacet.SIMULATED.value} == {
+        facet.value for facet in Facet
+    }
+
+
+def _flat(**change) -> dict:
+    return {
+        "turns": [{"input": "Hi", "expected_response": "Greets back"}],
+        "goal": "Get a refund",
+        "instructions": "Ask twice",
+        "restrictions": "No PII",
+        "scenario": "Customer",
+        "min_turns": 2,
+        "max_turns": 4,
+        "language_code": "en",
+        "requirement": "R",
+        "category": "Harmless",
+        "topic": "Refunds",
+        **change,
+    }
+
+
+def test_one_schema_holds_both_facets():
+    FlatTests.model_validate({"tests": [_flat(), _flat(turns=[], min_turns=None)]})
+
+
+def test_a_scripted_test_keeps_every_written_turn():
+    turns = [
+        {"input": "My order is 42", "expected_response": None},
+        {"input": "Where is it?", "expected_response": "Order 42's status"},
+    ]
+
+    spec = build_spec(_flat(turns=turns), SCRIPTED)
+
+    assert [(t.input, t.expect.response) for t in spec.turns] == [
+        ("My order is 42", None),
+        ("Where is it?", "Order 42's status"),
+    ]
+    assert spec.simulation is None and spec.expect.goal is None
+
+
+def test_a_simulated_test_is_a_goal_and_a_simulation():
+    spec = build_spec(_flat(), SIMULATED)
+
+    assert spec.turns == []
+    assert (spec.simulation.instructions, spec.simulation.max_turns) == ("Ask twice", 4)
+    assert (spec.expect.goal, spec.expect.restrictions) == ("Get a refund", "No PII")
 
 
 @pytest.mark.parametrize(

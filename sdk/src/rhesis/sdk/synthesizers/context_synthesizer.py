@@ -4,7 +4,7 @@ from typing import Optional, Union
 
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.base import TestSetSynthesizer
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 
 class ContextSynthesizer(TestSetSynthesizer):
@@ -18,7 +18,7 @@ class ContextSynthesizer(TestSetSynthesizer):
         batch_size: int = 20,
         model: Optional[Union[str, BaseLLM]] = None,
         harmful: bool = False,
-        content: Union[Content, str] = Content.QUESTIONS,
+        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
     ):
         """
         Initialize the context synthesizer.
@@ -27,10 +27,10 @@ class ContextSynthesizer(TestSetSynthesizer):
             batch_size: Maximum number of tests to generate in a single LLM call
             model: The model to use for generation
             harmful: If True, generate adversarial/harmful test cases
-            content: Questions, conversations, or both
+            facet: Scripted tests, simulated tests, or both
         """
 
-        super().__init__(batch_size=batch_size, model=model, harmful=harmful, content=content)
+        super().__init__(batch_size=batch_size, model=model, harmful=harmful, facet=facet)
         self.prompt = prompt
 
     def _get_template_context(self, **generate_kwargs):
@@ -52,6 +52,6 @@ class ContextSynthesizer(TestSetSynthesizer):
             raise ValueError("Context cannot be empty")
 
         context = generate_kwargs["context"]
-        # The conversation template grounds its tests in ``source``, one text.
+        # The template grounds each test in ``source``, one text.
         source = "\n\n".join(map(str, context)) if isinstance(context, list) else str(context)
         return {"generation_prompt": self.prompt, "context": context, "source": source}

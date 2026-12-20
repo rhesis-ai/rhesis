@@ -6,7 +6,7 @@ import pytest
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.spec.models import Facet
 from rhesis.sdk.synthesizers.prompt_synthesizer import PromptSynthesizer
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -99,25 +99,23 @@ def test_get_synthesizer_name():
 def test_generate_batch_returns_nested_structure():
     """Test that _generate_batch returns list of dicts with nested prompt structure.
 
-    The LLM is given a flat schema (prompt_content, prompt_expected_response, etc.);
-    the synthesizer repacks the response into the nested structure (prompt.content, etc.).
+    The LLM is given a flat schema (turns with input and expected_response, etc.);
+    the synthesizer builds each answer into a TestSpec.
     """
     mock_model = Mock(spec=BaseLLM)
     # Simulate LLM returning flat structure (FlatTests schema)
     mock_model.generate.return_value = {
         "tests": [
             {
-                "prompt_content": "User query A",
-                "prompt_expected_response": "Expected A",
-                "prompt_language_code": "en",
+                "turns": [{"input": "User query A", "expected_response": "Expected A"}],
+                "language_code": "en",
                 "requirement": "requirement one",
                 "category": "category one",
                 "topic": "topic one",
             },
             {
-                "prompt_content": "User query B",
-                "prompt_expected_response": "Expected B",
-                "prompt_language_code": "pl",
+                "turns": [{"input": "User query B", "expected_response": "Expected B"}],
+                "language_code": "pl",
                 "requirement": "requirement two",
                 "category": "category two",
                 "topic": "topic two",
@@ -126,7 +124,7 @@ def test_generate_batch_returns_nested_structure():
     }
 
     synthesizer = PromptSynthesizer(prompt="Generate tests", model=mock_model)
-    result = synthesizer._generate_batch(2, Content.QUESTIONS, generation_prompt="Generate tests")
+    result = synthesizer._generate_batch(2, Facet.SCRIPTED, generation_prompt="Generate tests")
 
     assert len(result) == 2
     # One written turn with its expected answer
@@ -155,9 +153,10 @@ def test_generate_without_sources_small_batch():
         {
             "tests": [
                 {
-                    "prompt_content": f"Test prompt {i + 1}",
-                    "prompt_expected_response": f"Response {i + 1}",
-                    "prompt_language_code": "en",
+                    "turns": [
+                        {"input": f"Test prompt {i + 1}", "expected_response": f"Response {i + 1}"}
+                    ],
+                    "language_code": "en",
                     "requirement": f"test requirement {i + 1}",
                     "category": f"test category {i + 1}",
                     "topic": f"test topic {i + 1}",
@@ -187,9 +186,8 @@ def test_generate_without_sources_large_batch():
     batch_response = {
         "tests": [
             {
-                "prompt_content": f"Test {i}",
-                "prompt_expected_response": f"Response {i}",
-                "prompt_language_code": "en",
+                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
                 "topic": "topic",
@@ -212,9 +210,8 @@ def test_generate_without_sources_large_batch_with_remainder():
     full_batch = {
         "tests": [
             {
-                "prompt_content": f"Test {i}",
-                "prompt_expected_response": f"Response {i}",
-                "prompt_language_code": "en",
+                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
                 "topic": "topic",
@@ -225,9 +222,8 @@ def test_generate_without_sources_large_batch_with_remainder():
     remainder_batch = {
         "tests": [
             {
-                "prompt_content": f"Test r{i}",
-                "prompt_expected_response": f"Response r{i}",
-                "prompt_language_code": "en",
+                "turns": [{"input": f"Test r{i}", "expected_response": f"Response r{i}"}],
+                "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
                 "topic": "topic",
@@ -254,9 +250,8 @@ def test_large_batch_partial_failure_falls_back():
     flat_tests_5 = {
         "tests": [
             {
-                "prompt_content": f"Test {i}",
-                "prompt_expected_response": f"Response {i}",
-                "prompt_language_code": "en",
+                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
                 "topic": "topic",
@@ -284,9 +279,8 @@ def test_large_batch_exception_falls_back():
     flat_tests_5 = {
         "tests": [
             {
-                "prompt_content": f"Test {i}",
-                "prompt_expected_response": f"Response {i}",
-                "prompt_language_code": "en",
+                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
                 "topic": "topic",
