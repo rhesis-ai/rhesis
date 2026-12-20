@@ -427,7 +427,7 @@ def _has_conversation_metrics(
     organization_id: str,
     project_id: str,
     config: Dict[str, Any],
-    metric_ids: Optional[Collection[str]] = None,
+    metric_ids: Optional[Collection[str]],
 ) -> bool:
     """Whether any of the project's metrics wait for the conversation to go quiet.
 
@@ -439,7 +439,7 @@ def _has_conversation_metrics(
             db, organization_id, project_id, config, CONVERSATION_PHASE, metric_ids
         )
     except Exception:
-        # Reading them is not worth losing the evaluation over: schedule, as before.
+        # An extra wait costs less than an evaluation that never runs, so schedule.
         logger.warning(
             f"Could not read conversation metrics for project {project_id}; scheduling anyway",
             exc_info=True,

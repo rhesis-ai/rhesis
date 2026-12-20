@@ -30,8 +30,8 @@ import TracesToolbar from './TracesToolbar';
 import ConversationQuietBadge from './ConversationQuietBadge';
 
 /** Appended to a verdict the pending conversation metrics could still change. */
-export const PROVISIONAL_VERDICT_SUFFIX = 'so far';
-export const PROVISIONAL_VERDICT_HINT =
+const PROVISIONAL_VERDICT_SUFFIX = 'so far';
+const PROVISIONAL_VERDICT_HINT =
   'The turn metrics have run. The conversation metrics have not, and can still change this.';
 
 /**
@@ -407,7 +407,7 @@ export default function TracesTable({
           // which a reader who cannot see the difference would miss.
           const verdict = quiet ? (
             <Tooltip describeChild title={PROVISIONAL_VERDICT_HINT}>
-              <Box component="span" tabIndex={0}>
+              <Box component="span" tabIndex={0} data-testid="verdict-so-far">
                 <GridBadge
                   label={`${evalStatus} ${PROVISIONAL_VERDICT_SUFFIX}`}
                 />

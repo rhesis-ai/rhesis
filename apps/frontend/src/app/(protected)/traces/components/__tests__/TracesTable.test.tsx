@@ -144,8 +144,10 @@ describe('TracesTable conversation waiting to go quiet', () => {
     renderTable({}, [waiting]);
 
     // In words, not in styling: a reader who cannot see the difference still gets it.
-    expect(await screen.findByText('Pass so far')).toBeInTheDocument();
+    const badge = await screen.findByTestId('verdict-so-far');
+    expect(badge).toHaveTextContent('Pass so far');
     expect(screen.queryByText('Pass')).not.toBeInTheDocument();
+    expect(await axe(badge)).toHaveNoViolations();
   });
 
   it('states the verdict plainly once nothing is pending', async () => {
