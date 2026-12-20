@@ -36,15 +36,28 @@ export interface TraceRescoreResponse {
   warnings?: string[];
 }
 
-/** Keys of the re-score job's `job_metadata`. */
+/** The trace counts on the re-score job's `job_metadata`. */
 export const RESCORE_COUNT = {
   RESCORED: 'rescored',
   FAILED: 'failed',
-  METRICS: 'metric_counts',
 } as const;
 
 /** One metric's verdicts so far, as the job reports them. */
 export interface RescoreMetricCount {
   passed: number;
   failed: number;
+}
+
+/**
+ * The re-score job's `job_metadata`, mirroring the backend's `RescoreMetadata`.
+ *
+ * `metrics` holds metric names, not ids, because that is what the stored results on a
+ * span are keyed by and what `metric_counts` is keyed by.
+ */
+export interface RescoreJobMetadata {
+  rescored?: number;
+  failed?: number;
+  traces?: number;
+  metrics?: string[];
+  metric_counts?: Record<string, RescoreMetricCount>;
 }

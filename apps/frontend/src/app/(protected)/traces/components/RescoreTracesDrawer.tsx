@@ -19,7 +19,7 @@ import { getApiErrorMessage } from '@/utils/error-utils';
 import {
   MAX_RESCORE_TRACES,
   RESCORE_COUNT,
-  type RescoreMetricCount,
+  type RescoreJobMetadata,
   type RescoredMetric,
   type TraceRescoreRequest,
   type TraceRescoreResponse,
@@ -85,9 +85,15 @@ function WholeProjectWarning({ preview }: { preview: TraceRescoreResponse }) {
   );
 }
 
-function counted(job: Job, key: string): number {
-  const value = job.job_metadata?.[key];
+function counted(job: Job, key: 'rescored' | 'failed'): number {
+  const value = metadataOf(job)[key];
   return typeof value === 'number' ? value : 0;
+}
+
+/** The job's own metadata, read through the shape the backend's schema writes. */
+function metadataOf(job: Job | undefined): RescoreJobMetadata {
+  const raw = job?.job_metadata;
+  return raw && typeof raw === 'object' ? (raw as RescoreJobMetadata) : {};
 }
 
 /**
@@ -95,21 +101,22 @@ function counted(job: Job, key: string): number {
  *
  * A re-score picked up after the drawer was closed was not necessarily started with the
  * metrics the project has now, so its strips come from the job rather than the dry run.
+ * The backend writes names here, never ids, which is why a name is both label and key.
  */
 function metricsOf(job: Job | undefined): RescoredMetric[] | null {
-  const names = job?.job_metadata?.metrics;
+  const names = metadataOf(job).metrics;
   if (!Array.isArray(names)) return null;
-  return names.map(name => ({ id: String(name), name: String(name) }));
+  return names
+    .filter(name => typeof name === 'string' && name.length > 0)
+    .map(name => ({ id: name, name }));
 }
 
 /** Each metric's verdicts so far, as the job records them under its name. */
 function metricCounts(job: Job | undefined): Record<string, MetricProgress> {
-  const raw = job?.job_metadata?.[RESCORE_COUNT.METRICS];
+  const raw = metadataOf(job).metric_counts;
   if (!raw || typeof raw !== 'object') return {};
   const out: Record<string, MetricProgress> = {};
-  for (const [name, value] of Object.entries(
-    raw as Record<string, RescoreMetricCount>
-  )) {
+  for (const [name, value] of Object.entries(raw)) {
     if (value && typeof value === 'object') {
       out[name] = {
         name,

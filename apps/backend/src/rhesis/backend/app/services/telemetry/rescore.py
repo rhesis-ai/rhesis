@@ -24,6 +24,7 @@ from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import newest_trace_ids, root_span_counts
 from rhesis.backend.app.database import advisory_xact_lock
+from rhesis.backend.app.schemas.rescore_metadata import RescoreMetadata
 from rhesis.backend.app.schemas.telemetry import (
     RescoredMetric,
     TraceRescoreRequest,
@@ -213,7 +214,11 @@ def start_rescore(db: Session, user: Any, plan: RescorePlan) -> Tuple[Any, str]:
         current_user=user,
         db=db,
         celery_task_id=task_id,
-        job_metadata={"traces": len(plan.trace_ids), "metrics": [m.name for m in plan.metrics]},
+        # Through the schema, so what the job writes later and what the drawer reads
+        # back have one definition.
+        job_metadata=RescoreMetadata(
+            traces=len(plan.trace_ids), metrics=[m.name for m in plan.metrics]
+        ).model_dump(mode="json", include={"traces", "metrics"}),
     )
     job = get_job_by_celery_task_id(db, task_id, organization_id)
     return (job.id if job else None), task_id
