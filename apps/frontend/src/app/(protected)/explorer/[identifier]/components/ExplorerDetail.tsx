@@ -800,17 +800,29 @@ function AddTestDialog({
   const errorId = useId();
   const inputInvalid = !!error && !input.trim();
 
+  // A fast double press runs both handlers before React re-renders, so each
+  // reads the same state, and a flag kept in state would still be false for
+  // the second. A ref changes the moment the first press runs.
+  const submitted = useRef(false);
+  // The latch has to clear before the next press, or the dialog would only
+  // ever add one test, so it follows `open` rather than the open handler.
+  useEffect(() => {
+    if (open) submitted.current = false;
+  }, [open]);
+
   // Sync default topic when dialog opens with a new topic
   const handleOpen = () => {
     setSelectedTopic(topic || '');
   };
 
   const handleSubmit = () => {
+    if (submitted.current) return;
     const trimmedInput = input.trim();
     if (!trimmedInput) {
       setError('Test input is required');
       return;
     }
+    submitted.current = true;
 
     const data: TestNodeCreate = {
       ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
@@ -1956,6 +1968,8 @@ export default function ExplorerDetail({
   const [topics, setTopics] = useState<Topic[]>(initialTopics);
   const [newTestInput, setNewTestInput] = useState('');
   const [newTestProcessing, setNewTestProcessing] = useState(false);
+  // Guards the inline add against a double press, as the dialog's ref does.
+  const inlineAdding = useRef(false);
   const [pendingTestIds, setPendingTestIds] = useState<Set<string>>(new Set());
   const [addTestDialogOpen, setAddTestDialogOpen] = useState(false);
   const [editTestDialogOpen, setEditTestDialogOpen] = useState(false);
@@ -2414,7 +2428,10 @@ export default function ExplorerDetail({
 
   const handleInlineAddTest = async (input: string) => {
     const trimmedInput = input.trim();
-    if (!trimmedInput || newTestProcessing) return;
+    // newTestProcessing drives the spinner, but a second press in the same
+    // batch reads it before React has set it, so the ref is what holds here.
+    if (!trimmedInput || newTestProcessing || inlineAdding.current) return;
+    inlineAdding.current = true;
 
     const tempId = optimisticId();
     const optimisticTest: TestNode = {
@@ -2488,6 +2505,7 @@ export default function ExplorerDetail({
       );
     } finally {
       setNewTestProcessing(false);
+      inlineAdding.current = false;
     }
   };
 

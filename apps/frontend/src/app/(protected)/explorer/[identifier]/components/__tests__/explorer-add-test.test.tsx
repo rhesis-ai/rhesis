@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, act } from '@testing-library/react';
+import { ThemeProvider, createTheme, type Theme } from '@mui/material/styles';
 import userEvent from '@testing-library/user-event';
 import type { TestNode } from '@/utils/api-client/interfaces/explorer';
 
@@ -82,14 +83,24 @@ beforeEach(() => {
   explorer.evaluate.mockResolvedValue({});
 });
 
+// The dialog's open and close animations are about a quarter of the running
+// time here, and nothing in these tests asserts on them. Keep the app's own
+// theme and drop only that wait.
+const withoutDialogAnimation = (outer: Theme) =>
+  createTheme(outer, {
+    components: { MuiDialog: { defaultProps: { transitionDuration: 0 } } },
+  });
+
 const renderDetail = () =>
   render(
-    <ExplorerDetail
-      tests={[node('t-1', 'An older test', 'What is the deal?')]}
-      topics={[]}
-      testSetName="This is a new session"
-      testSetId="ts-1"
-    />
+    <ThemeProvider theme={withoutDialogAnimation}>
+      <ExplorerDetail
+        tests={[node('t-1', 'An older test', 'What is the deal?')]}
+        topics={[]}
+        testSetName="This is a new session"
+        testSetId="ts-1"
+      />
+    </ThemeProvider>
   );
 
 const addATest = async (input: string) => {
@@ -100,6 +111,11 @@ const addATest = async (input: string) => {
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
   return user;
 };
+
+// ExplorerDetail is large and these tests drive whole journeys through it, so
+// a CI runner takes several times longer than a laptop. The endpoint form
+// tests raise the 5s default for the same reason.
+jest.setTimeout(15000);
 
 describe('adding a test', () => {
   it('names the box\u2019s button apart from the one that opens the form', () => {
@@ -126,12 +142,80 @@ describe('adding a test', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Input'), 'Only once');
     const create = within(dialog).getByRole('button', { name: 'Create' });
-    await user.click(create);
-    // The closing dialog already refuses pointer events. Press through that
-    // guard anyway, so this tests the handler rather than the CSS.
-    await userEvent.setup({ pointerEventsCheck: 0 }).click(create);
 
+    // Both presses have to land before React re-renders, which is what
+    // "however fast" means. Driving them through userEvent re-renders in
+    // between, and the second press then finds the dialog already closing,
+    // which tests nothing.
+    await act(async () => {
+      create.click();
+      create.click();
+    });
+
+    // Wait until the add has run its course before counting. Waiting for the
+    // count to reach one would pass before a second call could arrive.
+    expect(await screen.findByText('Only once')).toBeInTheDocument();
+    await waitFor(() => expect(explorer.getTree).toHaveBeenCalled());
+    expect(explorer.createTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds one test however fast the inline box is pressed twice', async () => {
+    explorer.createTest.mockResolvedValue(node('t-2', 'Inline'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'Inline', 'An answer')]);
+    renderDetail();
+    const user = userEvent.setup();
+
+    // The box beside the grid adds a test without opening the dialog, and it
+    // has the same race to lose.
+    await user.type(
+      screen.getByPlaceholderText('Type test input and press Enter'),
+      'Inline'
+    );
+    const add = screen.getByRole('button', { name: 'Add this test' });
+    await act(async () => {
+      add.click();
+      add.click();
+    });
+
+    expect(await screen.findByText('Inline')).toBeInTheDocument();
+    await waitFor(() => expect(explorer.getTree).toHaveBeenCalled());
+    expect(explorer.createTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the inline box add again after the first add', async () => {
+    explorer.createTest
+      .mockResolvedValueOnce(node('t-2', 'First'))
+      .mockResolvedValueOnce(node('t-3', 'Second'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'First', 'An answer')]);
+    renderDetail();
+    const user = userEvent.setup();
+
+    const field = screen.getByPlaceholderText(
+      'Type test input and press Enter'
+    );
+    await user.type(field, 'First');
+    await user.click(screen.getByRole('button', { name: 'Add this test' }));
     await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(1));
+
+    // Whatever stops the second press has to let go once the add is done.
+    await user.type(field, 'Second');
+    await user.click(screen.getByRole('button', { name: 'Add this test' }));
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(2));
+  });
+
+  it('lets another test be added after one already was', async () => {
+    explorer.createTest
+      .mockResolvedValueOnce(node('t-2', 'First'))
+      .mockResolvedValueOnce(node('t-3', 'Second'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'First', 'An answer')]);
+    renderDetail();
+
+    await addATest('First');
+    await addATest('Second');
+
+    // Whatever stops a second press must not outlast the dialog it closed,
+    // or the next test could never be added.
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(2));
   });
 
   it('keeps a test still being added when another one refreshes the list', async () => {
