@@ -84,21 +84,24 @@ Projects can be marked active or inactive from the project edit drawer. The stat
 
 ### Metric Evaluation Timeout
 
-Open **Project Settings** and find the **Metric Evaluation** section to
-configure the time budget for local metric evaluation, including judge
-requests and retries.
+Open the project's **Traces** tab and find the **Metric Evaluation** section to
+configure the time budget for metric evaluation in this project.
 
-- **Default:** 600 seconds (10 minutes).
-- **Maximum:** 3600 seconds (60 minutes).
-- **Reset:** Clear the field to inherit the deployment default.
+The timeout applies to metric evaluation during test runs and trace evaluation,
+including judge model requests and retries.
 
-The default and maximum can vary on self-hosted deployments.
+- Leave the setting empty to inherit the deployment default (600 seconds by default).
+- Enter a positive whole number of seconds to configure a project-specific timeout.
+- The effective project override is capped by the deployment's maximum
+  evaluation timeout (3600 seconds by default).
+- Clear the setting to restore the deployment default.
 
-Individual judge requests remain subject to the deployment's judge-call
+If the deployment maximum is lowered, existing overrides are preserved but
+their effective timeout is capped at the new maximum.
+
+Individual judge requests remain limited by the deployment's judge-call
 timeout and the remaining evaluation budget. The server's overall
 test-run execution limit still applies.
-
-### Deleting Projects
 
 ### Deleting Projects
 

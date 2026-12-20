@@ -3,7 +3,6 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import UUID4, field_validator
 
-from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.constants import ProjectAttributeKey
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
 from rhesis.backend.app.schemas.tag import TagRead
@@ -29,7 +28,7 @@ class ProjectWriteBase(ProjectBase):
     def validate_evaluation_timeout(
         cls, attributes: Optional[Dict[str, Any]]
     ) -> Optional[Dict[str, Any]]:
-        """Validate project-level evaluation timeout overrides."""
+        """Validate the shape of project-level evaluation timeout overrides."""
         if attributes is None:
             return attributes
 
@@ -40,11 +39,6 @@ class ProjectWriteBase(ProjectBase):
 
         if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
             raise ValueError("Evaluation timeout must be a positive integer")
-
-        maximum = get_job_limit_settings().max_evaluation_timeout
-
-        if timeout > maximum:
-            raise ValueError(f"Evaluation timeout must not exceed {maximum} seconds")
 
         return attributes
 

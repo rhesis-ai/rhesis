@@ -402,9 +402,11 @@ above the effective execution time limit plus 300 seconds.
 
 Projects may override the deployment's evaluation timeout in their project
 settings. Leaving the setting empty inherits `EVALUATION_TIMEOUT`.
-Project-level overrides must be positive whole numbers and may not exceed
-`MAX_EVALUATION_TIMEOUT`. This ceiling applies to project overrides, not the
-deployment default.
+
+Project-level overrides must be positive whole numbers. The effective override
+is capped by `MAX_EVALUATION_TIMEOUT`. If the ceiling is lowered, existing
+stored overrides are preserved, but evaluations use the lower ceiling.
+This ceiling applies to project overrides, not the deployment default.
 
 The project evaluation timeout does not override the server's overall
 `EXECUTION_TIME_LIMIT`. Deployments supporting extended evaluation timeouts

@@ -1,23 +1,16 @@
-from unittest.mock import patch
-
 import pytest
 from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.project import ProjectCreate, ProjectUpdate
 
-SCHEMA_MODULE = "rhesis.backend.app.schemas.project"
-
 
 @pytest.mark.parametrize("schema", [ProjectCreate, ProjectUpdate])
-@pytest.mark.parametrize("timeout", [1, 600, 1200, 3600])
+@pytest.mark.parametrize("timeout", [1, 600, 1200, 3600, 3601, 7200])
 def test_valid_evaluation_timeout(schema, timeout):
-    with patch(f"{SCHEMA_MODULE}.get_job_limit_settings") as settings:
-        settings.return_value.max_evaluation_timeout = 3600
-
-        project = schema(
-            name="Test project",
-            attributes={"evaluation_timeout": timeout},
-        )
+    project = schema(
+        name="Test project",
+        attributes={"evaluation_timeout": timeout},
+    )
 
     assert project.attributes == {"evaluation_timeout": timeout}
 
@@ -30,18 +23,6 @@ def test_invalid_evaluation_timeout(schema, timeout):
             name="Test project",
             attributes={"evaluation_timeout": timeout},
         )
-
-
-@pytest.mark.parametrize("schema", [ProjectCreate, ProjectUpdate])
-def test_evaluation_timeout_above_maximum(schema):
-    with patch(f"{SCHEMA_MODULE}.get_job_limit_settings") as settings:
-        settings.return_value.max_evaluation_timeout = 3600
-
-        with pytest.raises(ValidationError, match="must not exceed"):
-            schema(
-                name="Test project",
-                attributes={"evaluation_timeout": 3601},
-            )
 
 
 @pytest.mark.parametrize("schema", [ProjectCreate, ProjectUpdate])
@@ -65,9 +46,6 @@ def test_preserves_other_project_attributes():
         "conversation_quiet_seconds": 300,
     }
 
-    with patch(f"{SCHEMA_MODULE}.get_job_limit_settings") as settings:
-        settings.return_value.max_evaluation_timeout = 3600
-
-        project = ProjectUpdate(attributes=attributes)
+    project = ProjectUpdate(attributes=attributes)
 
     assert project.attributes == attributes
