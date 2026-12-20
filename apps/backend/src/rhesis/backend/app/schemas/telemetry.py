@@ -602,7 +602,10 @@ class TraceRescoreRequest(BaseModel):
     metric_ids: Optional[List[UUID4]] = Field(
         default=None,
         min_length=1,
-        description="The project trace metrics to re-score; every one when left out",
+        description=(
+            "The metrics to judge with, any available in the project; "
+            "its trace metrics when left out"
+        ),
     )
     limit: int = Field(default=MAX_RESCORE_TRACES, ge=1, le=MAX_RESCORE_TRACES)
     dry_run: bool = False
@@ -632,3 +635,11 @@ class TraceRescoreResponse(BaseModel):
     metrics: List[RescoredMetric]
     job_id: Optional[UUID4] = Field(default=None, description="The job row, for its progress")
     task_id: Optional[str] = Field(default=None, description="For get_job_status")
+    running_job_id: Optional[UUID4] = Field(
+        default=None,
+        description="A re-score of this project still queued or running, on a dry run",
+    )
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="One line per chosen metric a stored trace cannot feed",
+    )

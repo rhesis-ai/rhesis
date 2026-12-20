@@ -150,7 +150,7 @@ def test_the_limit_partway_through_a_trace_loses_no_result(conversation):
         patch(f"{JOBS}.evaluate.build_evaluator", side_effect=_limit_after_one_turn(metric_id)),
         patch(f"{JOBS}.evaluate._schedule_debounced_conversation_eval"),
     ):
-        outcome = rescore_trace(trace_id, project_id, org_id, [metric_id])
+        outcome, _verdicts = rescore_trace(trace_id, project_id, org_id, [metric_id])
 
     assert outcome is TraceOutcome.QUOTA_EXCEEDED
     # The first turn was judged again and holds the new result.
@@ -172,7 +172,7 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
         patch(f"{JOBS}.rescore.build_evaluator"),
         patch(f"{JOBS}.evaluate.build_evaluator", return_value=judge),
     ):
-        outcome = rescore_trace(trace_id, project_id, org_id, [metric_id])
+        outcome, _verdicts = rescore_trace(trace_id, project_id, org_id, [metric_id])
 
     assert outcome is TraceOutcome.RESCORED
     for root in roots:

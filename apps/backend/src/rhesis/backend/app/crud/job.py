@@ -188,28 +188,63 @@ def count_active_jobs(
     from rhesis.backend.app.scope import bypass_tenant_filter
 
     job = models.Job
+    with bypass_tenant_filter():
+        return (
+            db.query(func.count(job.id))
+            .filter(*_active_job_filters(organization_id, project_id, queued_since, started_since))
+            .scalar()
+        ) or 0
+
+
+def _active_job_filters(
+    organization_id: str,
+    project_id: Optional[UUID],
+    queued_since: datetime,
+    started_since: Dict[str, datetime],
+) -> list:
+    """What makes a job queued or running, shared by the count and the lookup so they agree."""
+    job = models.Job
     project_filter = (
         job.project_id.is_(None) if project_id is None else job.project_id == project_id
     )
     running = [JobStatus.RUNNING.value, JobStatus.CANCELLING.value]
     started = func.coalesce(job.started_at, job.queued_at)
+    return [
+        job.organization_id == UUID(str(organization_id)),
+        project_filter,
+        job.job_type.in_(list(started_since)),
+        or_(
+            and_(job.status == JobStatus.QUEUED.value, job.queued_at >= queued_since),
+            *(
+                and_(job.job_type == job_type, job.status.in_(running), started >= since)
+                for job_type, since in started_since.items()
+            ),
+        ),
+    ]
+
+
+def newest_active_job(
+    db: Session,
+    organization_id: str,
+    project_id: Optional[UUID],
+    queued_since: datetime,
+    started_since: Dict[str, datetime],
+) -> Optional[models.Job]:
+    """The most recently queued job of those types still queued or running, if any.
+
+    Counted the same way as ``count_active_jobs``: a screen that is refused a second job
+    shows this one instead of leaving the person with nothing to look at.
+    """
+    from rhesis.backend.app.scope import bypass_tenant_filter
+
+    job = models.Job
     with bypass_tenant_filter():
         return (
-            db.query(func.count(job.id))
-            .filter(
-                job.organization_id == UUID(str(organization_id)),
-                project_filter,
-                job.job_type.in_(list(started_since)),
-                or_(
-                    and_(job.status == JobStatus.QUEUED.value, job.queued_at >= queued_since),
-                    *(
-                        and_(job.job_type == job_type, job.status.in_(running), started >= since)
-                        for job_type, since in started_since.items()
-                    ),
-                ),
-            )
-            .scalar()
-        ) or 0
+            db.query(job)
+            .filter(*_active_job_filters(organization_id, project_id, queued_since, started_since))
+            .order_by(job.queued_at.desc())
+            .first()
+        )
 
 
 # A row failed at its time limit, by the sweep or by the job itself, has had its quota

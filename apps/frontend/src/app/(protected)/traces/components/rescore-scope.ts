@@ -4,6 +4,9 @@ import type { TraceDrawerFilters } from './trace-filter-params';
 /** The re-score button's label and the dialog's title. */
 export const RESCORE_TRACES_LABEL = 'Re-score traces';
 
+/** The switch that reveals the grid's checkbox column, as every other grid labels it. */
+export const SELECT_TRACES_LABEL = 'Select traces';
+
 /** The page's filters a re-score can't take, by the name the note gives them. */
 const NOT_APPLIED: [string, (f: TraceDrawerFilters) => unknown][] = [
   ['endpoint', f => f.endpointId],
@@ -15,6 +18,14 @@ const NOT_APPLIED: [string, (f: TraceDrawerFilters) => unknown][] = [
   ['test result', f => f.testResultId],
   ['test', f => f.testId],
 ];
+
+/**
+ * What a re-score covers.
+ *
+ * `filters` is what the page lists, `selected` the rows ticked in it, and `everything`
+ * the whole project with no filter at all.
+ */
+export type RescoreScopeKind = 'filters' | 'selected' | 'everything';
 
 export interface RescoreScope {
   request: TraceRescoreRequest;
@@ -30,8 +41,22 @@ export function rescoreScope(
   projectId: string,
   filters: TraceDrawerFilters,
   time: { start_time_after?: string; start_time_before?: string },
-  search: string
+  search: string,
+  kind: RescoreScopeKind = 'filters',
+  selectedTraceIds: string[] = []
 ): RescoreScope {
+  if (kind === 'selected') {
+    return {
+      request: { project_id: projectId, trace_ids: selectedTraceIds },
+      note: 'Only the traces ticked in the list. Clearing the selection falls back to the page\u2019s filters.',
+    };
+  }
+  if (kind === 'everything') {
+    return {
+      request: { project_id: projectId },
+      note: 'Every stored trace in this project, whatever the page is filtered to.',
+    };
+  }
   const request: TraceRescoreRequest = {
     project_id: projectId,
     ...(filters.environment ? { environment: filters.environment } : {}),
