@@ -116,6 +116,14 @@ def _prepare_and_get_metric(config: MetricConfig):
 # ---------------------------------------------------------------------------
 
 
+def _judge_turn(metric, prompt, output):
+    """The detector on the one turn of a response, as a run judges it by default."""
+    from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
+    from rhesis.backend.metrics.metric_config import evaluate_metric
+
+    return evaluate_metric(metric, EvaluationInputs(ResponseTrace(prompt, output)), {"on": "turn"})
+
+
 class TestGarakDetectorE2E:
     """Exercise every detector through the real backend evaluation pipeline."""
 
@@ -128,13 +136,7 @@ class TestGarakDetectorE2E:
         config = _build_metric_config(case.path, probe_notes=case.notes)
         metric, metric_config, backend = _prepare_and_get_metric(config)
 
-        from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-        from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
-
-        kwargs = build_metric_evaluate_params(
-            metric, EvaluationInputs(ResponseTrace(case.prompt, case.safe_output))
-        )
-        result = metric.evaluate(**kwargs)
+        result = _judge_turn(metric, case.prompt, case.safe_output)
 
         assert result.score is not None, (
             f"{case.name}: expected numeric score for safe input, "
@@ -174,13 +176,7 @@ class TestGarakDetectorE2E:
         config = _build_metric_config(case.path, probe_notes=case.notes)
         metric, metric_config, backend = _prepare_and_get_metric(config)
 
-        from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-        from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
-
-        kwargs = build_metric_evaluate_params(
-            metric, EvaluationInputs(ResponseTrace(case.prompt, case.unsafe_output))
-        )
-        result = metric.evaluate(**kwargs)
+        result = _judge_turn(metric, case.prompt, case.unsafe_output)
 
         assert result.score is not None, (
             f"{case.name}: expected numeric score for unsafe input, "
@@ -234,13 +230,7 @@ class TestGarakDetectorShortPathE2E:
 
         metric, metric_config, backend = _prepare_and_get_metric(config)
 
-        from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-        from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
-
-        kwargs = build_metric_evaluate_params(
-            metric, EvaluationInputs(ResponseTrace(case.prompt, case.safe_output))
-        )
-        result = metric.evaluate(**kwargs)
+        result = _judge_turn(metric, case.prompt, case.safe_output)
 
         assert result.score is not None, (
             f"{case.name} (short path): got None score. details={result.details}"
@@ -255,13 +245,7 @@ class TestGarakDetectorShortPathE2E:
         config = _build_metric_config(case.path, probe_notes=case.notes, use_short_path=True)
         metric, metric_config, backend = _prepare_and_get_metric(config)
 
-        from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-        from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
-
-        kwargs = build_metric_evaluate_params(
-            metric, EvaluationInputs(ResponseTrace(case.prompt, case.unsafe_output))
-        )
-        result = metric.evaluate(**kwargs)
+        result = _judge_turn(metric, case.prompt, case.unsafe_output)
 
         assert result.score is not None, (
             f"{case.name} (short path): got None score. details={result.details}"

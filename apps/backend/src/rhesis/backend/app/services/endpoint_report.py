@@ -248,12 +248,6 @@ def endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS)
 # Which targets an endpoint can give
 # ---------------------------------------------------------------------------
 
-_CONVERSATION_HINT = (
-    "Map a conversation id in the response mapping, or send the message history in the "
-    "request mapping."
-)
-
-
 CONTRADICTION_HINT = (
     "Its conditions on kind or name allow no value at all, so it matches no span. "
     "Use in to allow several."
@@ -335,11 +329,8 @@ def _traced_fix(capabilities: EndpointCapabilities) -> str:
 
 
 def _not_possible_hint(capabilities: EndpointCapabilities, target: Any) -> Optional[str]:
-    """How to make the target possible, or None when the settings allow it."""
-    from rhesis.sdk.metrics.targets import TargetKind
-
-    if target.on is TargetKind.CONVERSATION:
-        return None if capabilities.multi_turn else _CONVERSATION_HINT
+    """How to make the target possible, or None when the settings allow it. Every endpoint
+    holds a conversation, if only of one turn."""
     if required_span_kinds(target) is None or gets_traced_spans(capabilities):
         return None
     fields = sorted(mapping_fields(target))
@@ -462,10 +453,6 @@ def _no_spans_reason(capabilities: EndpointCapabilities) -> str:
 
 
 def _not_possible_reason(capabilities: EndpointCapabilities, target: Any) -> str:
-    from rhesis.sdk.metrics.targets import TargetKind
-
-    if target.on is TargetKind.CONVERSATION:
-        return "it can't hold a conversation"
     if contradicts(target):
         return "no span can meet its conditions"
     fields = sorted(mapping_fields(target))

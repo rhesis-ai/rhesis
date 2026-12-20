@@ -89,7 +89,7 @@ def _write(
 
         if deferred_traces:
             signal_conversation_done(
-                output, deferred_traces[0].trace_id, ctx.project_id, ctx.organization_id
+                db, output, deferred_traces[0].trace_id, ctx.project_id, ctx.organization_id
             )
     except Exception:
         db.rollback()

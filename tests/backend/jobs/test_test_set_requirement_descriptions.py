@@ -11,7 +11,8 @@ import pytest
 
 from rhesis.backend.jobs.test_set import generate_and_save_test_set
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.synthesizers import ConfigSynthesizer, Content
+from rhesis.sdk.spec import Facet
+from rhesis.sdk.synthesizers import ConfigSynthesizer
 
 NAME = "R3: Escalates genuine red flags immediately"
 CRITERIA = "Chest pain with arm numbness gets the fixed escalation reply."
@@ -25,7 +26,7 @@ def _fake_db_test_set():
     return row
 
 
-def _config_passed_to_synthesizer(content: Content):
+def _config_passed_to_synthesizer(facet: Facet):
     synthesizer = MagicMock()
     synthesizer.generate.return_value.tests = []
 
@@ -53,26 +54,26 @@ def _config_passed_to_synthesizer(content: Content):
                 "requirement_descriptions": {NAME: CRITERIA},
             },
             num_tests=1,
-            content=content.value,
+            facet=facet.value,
         )
 
-    assert synth_cls.call_args.kwargs["content"] == content
+    assert synth_cls.call_args.kwargs["facet"] == facet
     return synth_cls.call_args.kwargs["config"]
 
 
-def _prompt(content: Content, config) -> str:
+def _prompt(facet: Facet, config) -> str:
     model = Mock(spec=BaseLLM)
     model.generate.return_value = {"tests": []}
-    synth = ConfigSynthesizer(config=config, model=model, content=content)
-    synth._generate_batch(1, content, **synth._get_template_context())
+    synth = ConfigSynthesizer(config=config, model=model, facet=facet)
+    synth._generate_batch(1, facet, **synth._get_template_context())
     call = model.generate.call_args
     return call.args[0] if call.args else call.kwargs["prompt"]
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("content", [Content.QUESTIONS, Content.CONVERSATIONS])
-def test_descriptions_reach_the_generation_prompt(content):
-    config = _config_passed_to_synthesizer(content)
+@pytest.mark.parametrize("facet", list(Facet))
+def test_descriptions_reach_the_generation_prompt(facet):
+    config = _config_passed_to_synthesizer(facet)
 
     assert config.requirement_descriptions == {NAME: CRITERIA}
-    assert CRITERIA in _prompt(content, config)
+    assert CRITERIA in _prompt(facet, config)

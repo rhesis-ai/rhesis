@@ -107,18 +107,6 @@ def _loader(
     )
 
 
-def turn_trace(turn: OutputTurn, trace_loader: Optional[TraceLoader] = None) -> ResponseTrace:
-    """The trace of one sent turn and its reply."""
-    return ResponseTrace(
-        input=turn.input,
-        output=turn.reply or "",
-        context=turn.context or [],
-        tool_calls=turn.tool_calls,
-        metadata=turn.metadata,
-        loader=trace_loader,
-    )
-
-
 def stored_contract_for_rescore(test: Test) -> Optional[Dict[str, Any]]:
     """The test's stored evaluation contract for scoring a stored conversation; None when the
     test has none, which falls back to goal-based scoring.
@@ -190,12 +178,8 @@ def _judgeable(
     reason: str,
 ) -> Tuple[List[Any], Dict[str, Any]]:
     """The metrics to judge, and not-judged results for those a test run's conversation
-    can't place its turns for. One response is one turn, so it is never checked."""
-    if (
-        not (in_run and isinstance(trace, Trace))
-        or trace.turns_stamped
-        or not trace.is_conversation
-    ):
+    can't place its turns for. A lone turn has only one place, so it is never checked."""
+    if not in_run or trace.turns_stamped or len(trace.turns()) < 2:
         return metrics, {}
     return without_turn_stamps(metrics, expectations, reason)
 
@@ -236,22 +220,6 @@ async def a_evaluate_trace(
     return {**not_judged, **results}
 
 
-def test_trace(
-    output: TestOutput,
-    organization_id: Optional[str],
-    project_id: Optional[str],
-    user_id: Optional[str],
-    unsaved_spans: Sequence[Any] = (),
-) -> Optional[Union[Trace, ResponseTrace]]:
-    """The trace a test's metrics read, or None when no turn ran. A conversation's spans are
-    read here, with each turn's full texts. A lone reply is a conversation of one turn, whose
-    stored spans are read only if a metric asks for the trace."""
-    if output.single_reply:
-        loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
-        return turn_trace(output.turns[0], loader)
-    return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
-
-
 async def a_evaluate_test(
     evaluator: MetricEvaluator,
     metrics: List[Any],
@@ -286,7 +254,7 @@ async def a_evaluate_test(
         contract = stored_contract_for_rescore(test)
     # The read blocks, so it runs off the event loop.
     trace = await asyncio.to_thread(
-        test_trace, output, organization_id, project_id, user_id, unsaved_spans
+        conversation_trace, output, organization_id, project_id, user_id, unsaved_spans
     )
     if trace is None:
         return {}

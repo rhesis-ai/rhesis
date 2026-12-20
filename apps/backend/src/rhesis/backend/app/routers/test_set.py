@@ -134,7 +134,7 @@ def generate_test_set(
     _job_capacity: None = Depends(require_job_capacity),
 ):
     """
-    Generate a test set of questions, conversations or both (``content``).
+    Generate a test set of scripted tests, simulated tests or both (``facet``).
 
     - Small requests (num_tests ≤ 10): Could run synchronously (currently all async)
     - Large requests (num_tests > 10): Run as background task
@@ -229,7 +229,7 @@ def generate_test_set(
                     batch_size=request.batch_size,
                     sources=[s.model_dump(mode="json") for s in sources] or None,
                     name=name,
-                    content=request.content.value,
+                    facet=request.facet.value,
                     model_id=str(request.model_id) if request.model_id else None,
                     test_set_id=str(db_test_set.id),
                     quota_reservation=reservation.to_wire(),
@@ -312,7 +312,7 @@ def create_test_set_bulk(
         "short_description": "Optional short description",
         "tests": [
             {
-                "turns": [{"input": "Question text", "expect": {"response": "Optional"}}],
+                "turns": [{"input": "What the user says", "expect": {"response": "Optional"}}],
                 "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
                 "expect": {},  # Test-level: goal, restrictions, tool_calls
                 "requirement": "Requirement name",

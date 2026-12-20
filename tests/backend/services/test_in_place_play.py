@@ -24,6 +24,7 @@ _INTERPRETATION_SERVICE = "rhesis.backend.app.services.test_interpretation"
 # The real one would resolve a default model and make a live LLM call.
 _RESOLVE_CONTRACT = "rhesis.backend.app.services.test_execution.resolve_contract"
 _SIGNAL = "rhesis.backend.app.services.telemetry.trace_metrics_cache.signal_conversation_complete"
+_JUDGES = "rhesis.backend.app.services.telemetry.evaluation_context.judges_conversations"
 
 
 def _test(spec: TestSpec, test_parameters=None) -> SimpleNamespace:
@@ -87,7 +88,7 @@ class TestConverse:
         with _endpoint_answers({"output": "hello world"}) as service:
             conversation = await _converse(_one_turn())
 
-        assert conversation.output.single_reply
+        assert len(conversation.output.turns) == 1
         assert conversation.output.last_reply == "hello world"
         assert conversation.output.scoreable is True
         assert service.invoke_endpoint.await_args.kwargs["input_data"]["input"] == "What is 2+2?"
@@ -267,23 +268,35 @@ class TestJudge:
 class TestConversationDoneSignal:
     """The engine and an in-place run tell the trace-metrics cache a conversation is done."""
 
+    @pytest.fixture(autouse=True)
+    def judges(self):
+        with patch(_JUDGES, return_value=True) as judges:
+            yield judges
+
     def test_a_conversation_signals_its_trace_complete(self):
         output = conversation([("Hi", "Hey"), ("Bye", "Bye")], trace_id="a" * 32)
         with patch(_SIGNAL) as signal:
-            signal_conversation_done(output, "a" * 32, "proj", "org-1")
+            signal_conversation_done(MagicMock(), output, "a" * 32, "proj", "org-1")
 
         signal.assert_called_once_with("a" * 32, "proj", "org-1")
 
-    def test_a_lone_reply_signals_nothing(self):
+    def test_a_lone_reply_signals_its_conversation_of_one_turn(self):
         with patch(_SIGNAL) as signal:
-            signal_conversation_done(reply("4"), "a" * 32, "proj", "org-1")
+            signal_conversation_done(MagicMock(), reply("4"), "a" * 32, "proj", "org-1")
+
+        signal.assert_called_once_with("a" * 32, "proj", "org-1")
+
+    def test_nothing_is_signalled_without_conversation_metrics(self, judges):
+        judges.return_value = False
+        with patch(_SIGNAL) as signal:
+            signal_conversation_done(MagicMock(), reply("4"), "a" * 32, "proj", "org-1")
 
         signal.assert_not_called()
 
     def test_a_signal_failure_does_not_propagate(self):
         output = conversation([("Hi", "Hey"), ("Bye", "Bye")])
         with patch(_SIGNAL, side_effect=RuntimeError("redis down")):
-            signal_conversation_done(output, "a" * 32, "proj", "org-1")
+            signal_conversation_done(MagicMock(), output, "a" * 32, "proj", "org-1")
 
 
 @pytest.mark.asyncio

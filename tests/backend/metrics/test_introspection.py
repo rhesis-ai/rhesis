@@ -24,6 +24,10 @@ def _metric(evaluate, a_evaluate=None):
     return metric
 
 
+#: What a metric judging the whole trace reads of one response: no goal, and its one turn.
+TURN = "Turn 1 of 1:\n  User: test input\n  Assistant: test output"
+
+
 def _inputs(loader=None, expectations=None, **response):
     response = {"input": "test input", "output": "test output", **response}
     return EvaluationInputs(
@@ -44,7 +48,8 @@ class TestBuildMetricEvaluateParams:
         )
 
         assert set(kwargs) == {"input", "output", "trace", "expectations"}
-        assert (kwargs["input"], kwargs["output"]) == ("test input", "test output")
+        assert kwargs["input"] == ""
+        assert kwargs["output"].startswith(TURN + "\n  Context:")
         assert kwargs["expectations"] is expectations
         assert kwargs["trace"].context == ["context1"]
 
@@ -60,7 +65,7 @@ class TestBuildMetricEvaluateParams:
         def evaluate(input):
             return MetricResult(score=0.5)
 
-        assert build_metric_evaluate_params(_metric(evaluate), _inputs()) == {"input": "test input"}
+        assert build_metric_evaluate_params(_metric(evaluate), _inputs()) == {"input": ""}
 
     def test_expectations_are_none_in_production(self):
         def evaluate(output, expectations):
@@ -68,7 +73,7 @@ class TestBuildMetricEvaluateParams:
 
         kwargs = build_metric_evaluate_params(_metric(evaluate), _inputs())
 
-        assert kwargs == {"output": "test output", "expectations": None}
+        assert kwargs == {"output": TURN, "expectations": None}
 
     def test_old_parameter_names_are_not_filled(self):
         """A metric that still declares a removed name gets nothing for it."""
@@ -80,7 +85,7 @@ class TestBuildMetricEvaluateParams:
             _metric(evaluate), _inputs(expectations=Expectations(response="x"))
         )
 
-        assert kwargs == {"input": "test input", "output": "test output"}
+        assert kwargs == {"input": "", "output": TURN}
 
     def test_response_parts_reach_the_trace(self):
         def evaluate(trace):
@@ -102,7 +107,8 @@ class TestBuildMetricEvaluateParams:
 
 
 class TestConversationInputs:
-    """A metric judging a whole conversation reads its goal and transcript."""
+    """A metric judging a whole conversation reads its goal and transcript, of one turn or
+    more."""
 
     def test_conversation_input_output(self):
         trace = Trace.from_conversation(
@@ -148,7 +154,7 @@ class TestSignatureChoice:
 
         kwargs = build_metric_evaluate_params(_metric(evaluate_impl, a_evaluate_varargs), _inputs())
 
-        assert kwargs == {"input": "test input", "output": "test output"}
+        assert kwargs == {"input": "", "output": TURN}
 
 
 class TestTraceParam:

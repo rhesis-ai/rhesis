@@ -530,16 +530,28 @@ class TestSyncGenerationAccrual:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert _generation_used(test_db, test_org_id) == before + 4
 
-    def test_a_request_with_test_type_is_a_422(
-        self, authenticated_client: TestClient, _bypass_model_validation, fake_generation
+    @pytest.mark.parametrize(
+        "old, message",
+        [
+            ({"test_type": "Multi-Turn"}, "test_type was replaced by facet"),
+            ({"content": "conversations"}, "content was replaced by facet"),
+        ],
+    )
+    def test_a_request_with_a_replaced_field_is_a_422(
+        self,
+        authenticated_client: TestClient,
+        _bypass_model_validation,
+        fake_generation,
+        old,
+        message,
     ):
         response = authenticated_client.post(
             "/services/generate/tests",
-            json={"config": {"requirements": ["Accuracy"]}, "test_type": "Multi-Turn"},
+            json={"config": {"requirements": ["Accuracy"]}, **old},
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
-        assert "test_type was replaced by content" in response.text
+        assert message in response.text
 
     def test_gives_back_what_was_not_generated(
         self,

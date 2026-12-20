@@ -35,7 +35,7 @@ from rhesis.backend.app.utils.uuid_utils import (
     validate_uuid_parameters,
 )
 from rhesis.sdk.spec import Facet
-from rhesis.sdk.synthesizers.content import topic_path
+from rhesis.sdk.synthesizers.generation import topic_path
 
 logger = logging.getLogger(__name__)
 
@@ -924,8 +924,9 @@ def _extract_simulated_test(
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Extract a conversation test from a chat with the synthesizer's conversation mode."""
-    from rhesis.sdk.synthesizers import ConfigSynthesizer, Content, GenerationConfig
+    """Extract a simulated test from a chat with the synthesizer's simulated facet."""
+    from rhesis.sdk.spec import Facet
+    from rhesis.sdk.synthesizers import ConfigSynthesizer, GenerationConfig
 
     if len(messages) < 2:
         raise ValueError(
@@ -940,7 +941,7 @@ def _extract_simulated_test(
         generation_prompt=(
             "Based on the following real conversation between a user and "
             "an AI assistant (provided in the additional context), create "
-            "a multi-turn test case that captures the interaction pattern, "
+            "a simulated test case that captures the interaction pattern, "
             "intent, and requirement being demonstrated. The test should "
             "reproduce the scenario observed in the conversation."
         ),
@@ -950,7 +951,7 @@ def _extract_simulated_test(
     synthesizer = ConfigSynthesizer(config=config, model=model, batch_size=1)
 
     generated_tests = synthesizer._generate_batch(
-        1, Content.CONVERSATIONS, **synthesizer._get_template_context()
+        1, Facet.SIMULATED, **synthesizer._get_template_context()
     )
 
     if not generated_tests:

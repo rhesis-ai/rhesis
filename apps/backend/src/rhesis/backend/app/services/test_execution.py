@@ -215,7 +215,7 @@ async def _converse(
     )
     persist_deferred_traces(db, deferred_traces)
     output = conversation.output
-    signal_conversation_done(output, output.trace_id, project_id, organization_id)
+    signal_conversation_done(db, output, output.trace_id, project_id, organization_id)
     return conversation
 
 

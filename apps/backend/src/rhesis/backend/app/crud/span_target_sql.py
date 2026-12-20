@@ -7,8 +7,8 @@ tests/backend/crud/test_span_target_sql.py holds the two together on the same tr
 - A span target (and a preset, through ``Target.expand``) keeps each span meeting every
   condition and ``within``. A span the response only reported is left out where a recorded
   span of its kind matched in the same trace, as the SDK counts a call once.
-- ``turn`` keeps each turn's root span, ``run`` each trace's first root, and ``conversation``
-  the first root of each trace the platform judges as a conversation (``Trace.is_conversation``).
+- ``turn`` keeps each turn's root span, and ``run`` and ``conversation`` each trace's first
+  root, as every trace holds a conversation of one or more turns.
   Roots are read from ``trace.is_root``, which ingest keeps.
 
 A condition reads a value as ``conditions.field_value`` does, and compares it as
@@ -37,7 +37,6 @@ from sqlalchemy import (
     literal,
     not_,
     or_,
-    select,
     true,
     tuple_,
 )
@@ -52,9 +51,7 @@ from rhesis.backend.app.crud.span_sql import (
     span_name_field_expr,
 )
 from rhesis.sdk.entities.trace import (
-    FROM_CONVERSATION,
     GIVEN_TURN,
-    TRACE_SOURCE_ATTRIBUTE,
     TURN_SOURCE_ATTRIBUTE,
 )
 from rhesis.sdk.metrics.conditions import (
@@ -369,29 +366,10 @@ def _turn_units(target: Target) -> Any:
     return and_(is_turn, not_(given), *_conditions(trace, target.where))
 
 
-def _from_conversation(trace) -> Any:
-    source = _json_text(trace, TRACE_SOURCE_ATTRIBUTE)
-    return func.coalesce(source == FROM_CONVERSATION, false())
-
-
-def _conversation_units() -> Any:
-    """The first root of each trace ``Trace.is_conversation`` holds a conversation: several
-    turns, or a turn marked as built from one."""
-    trace = models.Trace
-    other, turn = _turn_roots(trace)
-    turns = select(func.count()).where(*turn).scalar_subquery()
-    marked_turn = exists().where(*turn, _from_conversation(other))
-    # Without turns, the first root stands for the one turn.
-    marked_root = and_(not_(exists().where(*turn)), _from_conversation(trace))
-    return and_(_first_root(trace), or_(turns > 1, marked_turn, marked_root))
-
-
 def target_clause(target: Target) -> Any:
     """The clause keeping the spans ``target`` picks: the root span of each of its units."""
-    if target.on is TargetKind.RUN:
+    if target.on in (TargetKind.RUN, TargetKind.CONVERSATION):
         return _first_root(models.Trace)
-    if target.on is TargetKind.CONVERSATION:
-        return _conversation_units()
     if target.on is TargetKind.TURN:
         return _turn_units(target)
     return _span_units(target)

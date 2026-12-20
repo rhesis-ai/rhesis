@@ -55,8 +55,11 @@ class TestConversation:
     def test_whole_takes_every_turn_whichever_is_named(self):
         assert len(_conversation(TWO_TURNS, 1, whole=True)) == 2
 
-    def test_single_turn_output_has_no_conversation(self):
-        assert _conversation(reply("Sure").dumped(), None, whole=False) is None
+    def test_a_lone_reply_is_a_conversation_of_one_turn(self):
+        assert _conversation(reply("Sure").dumped(), None, whole=False) == [("Hi", "Sure")]
+        assert _conversation(reply("Sure").dumped(), None, whole=True) == [("Hi", "Sure")]
+
+    def test_no_output_has_no_conversation(self):
         assert _conversation(None, 1, whole=True) is None
 
 

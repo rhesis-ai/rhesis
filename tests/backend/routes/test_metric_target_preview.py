@@ -326,9 +326,13 @@ class TestTargetPreview:
         first = body["samples"][0]
         assert first["trace_id"] == refunds
         assert first["name"] == ROOT_SPAN
-        assert (first["input"], first["output"]) == ("Refund my order", "Done")
+        # What a metric judging the whole trace reads: no goal, and the conversation of one turn.
+        assert first["input"] == ""
+        assert first["output"].startswith(
+            "Turn 1 of 1:\n  User: Refund my order\n  Assistant: Done"
+        )
 
-    def test_a_conversation_is_only_a_trace_with_several_turns(self, authenticated_client, traces):
+    def test_every_trace_is_a_conversation(self, authenticated_client, traces):
         project_id, _ = traces
         now = datetime.now(timezone.utc) + timedelta(minutes=1)
         trace_id = uuid.uuid4().hex
@@ -348,9 +352,9 @@ class TestTargetPreview:
         body = _preview(authenticated_client, project_id, {"on": TargetKind.CONVERSATION}).json()
 
         assert body["traces"] == 4
-        assert (body["matching_traces"], body["units"]) == (1, 1)
-        assert body["not_applicable_traces"] == 3
-        assert [sample["trace_id"] for sample in body["samples"]] == [trace_id]
+        assert (body["matching_traces"], body["units"]) == (4, 4)
+        assert body["not_applicable_traces"] == 0
+        assert trace_id in [sample["trace_id"] for sample in body["samples"]]
 
     def test_traces_reads_only_the_latest(self, authenticated_client, traces):
         project_id, _ = traces

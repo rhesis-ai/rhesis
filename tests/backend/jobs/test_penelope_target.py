@@ -1,12 +1,18 @@
 """Tests for BackendEndpointTarget response metadata propagation."""
 
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from rhesis.telemetry.schemas import OTELSpan, SpanKind, StatusCode
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.endpoint import Endpoint
+from rhesis.backend.app.services.invokers.tracing import (
+    DeferredConversationLink,
+    DeferredTraceData,
+)
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
 
@@ -191,6 +197,75 @@ class TestBackendEndpointTargetProjectId:
         assert target.endpoint_id == str(endpoint.id)
         assert target.target_id == str(endpoint.id)
         assert "Support bot" in target.description
+
+
+class TestPinConversation:
+    """Every test trace carries a conversation id, so it opens as a conversation."""
+
+    def _target(self):
+        endpoint = _endpoint()
+        endpoint.project_id = uuid4()
+        target = BackendEndpointTarget(endpoint=endpoint, organization_id=str(uuid4()))
+        target.trace_id = "a" * 32
+        return target
+
+    def _held(self, target):
+        span = OTELSpan(
+            trace_id=target.trace_id,
+            span_id="b" * 16,
+            project_id=str(target._endpoint.project_id),
+            span_name="function.endpoint_rest_invoke",
+            span_kind=SpanKind.CLIENT,
+            start_time=datetime.now(timezone.utc),
+            end_time=datetime.now(timezone.utc),
+            status_code=StatusCode.OK,
+        )
+        held = DeferredTraceData(
+            otel_span=span,
+            trace_id=target.trace_id,
+            project_id=span.project_id,
+            organization_id=target.organization_id,
+        )
+        target.deferred_traces.append(held)
+        return held
+
+    def test_spans_not_yet_written_get_the_id(self):
+        target = self._target()
+        held = self._held(target)
+        held.reported_spans = [held.otel_span.model_copy(update={"span_id": "c" * 16})]
+
+        target.pin_conversation()
+
+        assert target.conversation_id
+        assert held.conversation_id == target.conversation_id
+        assert {span.conversation_id for span in held.spans} == {target.conversation_id}
+        assert target.deferred_traces == [held]
+
+    def test_spans_the_app_writes_get_it_through_a_link(self):
+        target = self._target()
+
+        target.pin_conversation()
+
+        [link] = target.deferred_traces
+        assert isinstance(link, DeferredConversationLink)
+        assert (link.trace_id, link.conversation_id) == (target.trace_id, target.conversation_id)
+
+    def test_the_endpoints_own_id_is_kept(self):
+        target = self._target()
+        target.conversation_id = "conv-1"
+
+        target.pin_conversation()
+
+        assert target.conversation_id == "conv-1"
+        assert target.deferred_traces == []
+
+    def test_nothing_traced_gets_nothing(self):
+        target = self._target()
+        target.trace_id = None
+
+        target.pin_conversation()
+
+        assert target.conversation_id is None
 
 
 class TestToolDocumentation:

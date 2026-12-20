@@ -168,7 +168,7 @@ class TestConvert:
         new, shape = convert(REST_REPLY, ONE_TURN)
         output = _valid(new)
 
-        assert shape == "reply" and output.single_reply and output.scoreable
+        assert shape == "reply" and len(output.turns) == 1 and output.scoreable
         (turn,) = output.turns
         assert (turn.input, turn.reply) == ("Where is my parcel?", "It left the depot.")
         assert turn.context == ["tracking.md"]
@@ -292,7 +292,7 @@ class TestConvert:
     @pytest.mark.parametrize("old", ["plain text", 42, ["a"]])
     def test_anything_not_a_dict_is_one_reply(self, old):
         output = _valid(convert(old, ONE_TURN)[0])
-        assert output.single_reply and output.turns[0].input == "Where is my parcel?"
+        assert len(output.turns) == 1 and output.turns[0].input == "Where is my parcel?"
 
     @pytest.mark.parametrize("old", [None, {}])
     def test_nothing_recorded_stays_nothing(self, old):

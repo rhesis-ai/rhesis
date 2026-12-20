@@ -8,7 +8,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from rhesis.backend.app.schemas.services import RefusesOldGenerationFields
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 
 class OwaspFramework(str, Enum):
@@ -84,10 +84,10 @@ class OwaspGenerateRequest(RefusesOldGenerationFields):
         None,
         description="Optional model UUID to override the user's default generation model",
     )
-    content: Content = Field(
-        Content.QUESTIONS,
-        description="'questions' (default) for one-shot attacks, 'conversations' for attacks "
-        "over several turns, or 'both'.",
+    facet: GenerationFacet = Field(
+        GenerationFacet.SCRIPTED,
+        description="'scripted' (default) for attacks written as turns, usually one; "
+        "'simulated' for a simulated attacker escalating over several turns; or 'both'.",
     )
 
 

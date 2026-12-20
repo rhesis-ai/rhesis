@@ -92,7 +92,8 @@ class TestReportRoutes:
         targets = {entry["on"]: entry for entry in detail["report"]["targets"]}
         assert targets["turn"]["availability"] == "not_seen"
         assert targets["tool_call"]["availability"] == "not_seen"
-        assert targets["conversation"]["availability"] == "not_possible"
+        # Every endpoint holds a conversation, if only of one turn.
+        assert targets["conversation"]["availability"] == "not_seen"
 
 
 def _metric(target: dict) -> dict:
@@ -129,7 +130,10 @@ class TestMetricTargetsOnAnEndpoint:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         detail = response.json()["detail"]
         assert detail.startswith("Each retrieval can't be judged on Support API")
-        assert "Targets it can take: Each turn, The whole run, Each tool call" in detail
+        assert (
+            "Targets it can take: Each turn, The conversation, The whole run, Each tool call"
+            in detail
+        )
         assert "map context in the response mapping" in detail
 
     def test_create_warns_on_a_target_not_seen(self, authenticated_client, db_project):

@@ -193,7 +193,7 @@ _BARE = {"trace_context": False}
 
 @pytest.mark.unit
 class TestTargetAvailability:
-    @pytest.mark.parametrize("on", ["turn", "run"])
+    @pytest.mark.parametrize("on", ["turn", "conversation", "run"])
     def test_whole_trace_targets_are_never_ruled_out(self, on):
         none_yet = _availability(_caps(tracing=False), on, _report(traces=0))
         assert none_yet.availability == TargetAvailability.NOT_SEEN
@@ -201,13 +201,6 @@ class TestTargetAvailability:
         seen = _availability(_caps(tracing=False), on, _report())
         assert seen.availability == TargetAvailability.SEEN
         assert seen.traces == 42
-
-    def test_conversation_needs_an_endpoint_that_holds_one(self):
-        entry = _availability(_caps(), "conversation")
-        assert entry.availability == TargetAvailability.NOT_POSSIBLE
-        assert "conversation id" in entry.hint
-        held = _availability(_caps(multi_turn=True), "conversation", _report())
-        assert held.availability == TargetAvailability.SEEN
 
     @pytest.mark.parametrize(
         ("on", "field"),
@@ -334,8 +327,9 @@ class TestCheckTargetOnEndpoint:
         assert str(refused.value) == (
             "Each retrieval can't be judged on Support API: it maps no context and it sends "
             "no trace context, so its own spans can't join its traces. Targets it can take: "
-            "Each turn, The whole run, Each tool call (seen in 30 of 42 traces). To judge "
-            "retrievals, map context in the response mapping, or turn on trace context, so "
+            "Each turn, The conversation, The whole run, Each tool call (seen in 30 of 42 "
+            "traces). To judge retrievals, map context in the response mapping, or turn on "
+            "trace context, so "
             "the endpoint's own spans join its traces."
         )
 
@@ -364,7 +358,9 @@ class TestCheckTargetOnEndpoint:
                 supported=["conversation", "run", "retrieval"],
             )
 
-        assert "Targets it can take: The whole run. To judge" in str(refused.value)
+        assert "Targets it can take: The conversation, The whole run. To judge" in str(
+            refused.value
+        )
 
     def test_a_report_cut_short_says_so_instead_of_not_seen(self):
         endpoint = _endpoint(name="Support API")

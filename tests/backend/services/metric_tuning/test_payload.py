@@ -19,8 +19,7 @@ from rhesis.backend.app.services.metric_tuning.payload import (
     stored_parameters,
     stored_turns,
 )
-from rhesis.backend.metrics.inputs import ResponseTrace
-from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.metrics.targets import Target, TargetKind, matching_units
 from rhesis.sdk.spec import TurnSource
 
 TWO_TURNS = CasePayload(
@@ -36,10 +35,6 @@ def _stored(payload: CasePayload) -> SimpleNamespace:
         goal=payload.goal,
         test_parameters=stored_parameters(payload),
     )
-
-
-def _metric(target: str) -> SimpleNamespace:
-    return SimpleNamespace(target={"on": target})
 
 
 @pytest.mark.unit
@@ -82,14 +77,14 @@ class TestWhatTheMetricReads:
         assert expectations.goal == "Book a trip to Rome"
 
     def test_a_turn_metric_reads_the_last_turn(self):
-        trace = case_trace(_metric("turn"), TWO_TURNS)
+        units = matching_units(case_trace(TWO_TURNS), Target(on=TargetKind.TURN))
 
-        assert isinstance(trace, ResponseTrace)
-        assert (trace.input, trace.output) == ("Rome", "Booked.")
+        assert [(unit.input, unit.output) for unit in units] == [("Rome", "Booked.")]
 
-    @pytest.mark.parametrize("target", ["conversation", "run"])
-    def test_a_conversation_metric_reads_every_turn(self, target):
-        trace = case_trace(_metric(target), TWO_TURNS)
+    def test_a_conversation_metric_reads_every_turn_the_earlier_ones_as_history(self):
+        turns = case_trace(TWO_TURNS).turns()
 
-        assert isinstance(trace, Trace)
-        assert len(trace.root_spans) == 2
+        assert [(t.input, t.reply, t.given) for t in turns] == [
+            ("Hi", "Where to?", True),
+            ("Rome", "Booked.", False),
+        ]

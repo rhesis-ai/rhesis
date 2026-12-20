@@ -20,7 +20,7 @@ from rhesis.backend.app.services.test_generation_pipeline import (
     _stream_config,
     test_generation_pipeline_stream,
 )
-from rhesis.sdk.synthesizers import Content
+from rhesis.sdk.synthesizers import GenerationFacet
 from rhesis.sdk.synthesizers.streaming import IncrementalJsonArrayParser
 
 # ---------------------------------------------------------------------------
@@ -499,10 +499,10 @@ class TestPipelineStream:
         assert done_event["total"] == 2
 
         mock_gen.assert_called_once()
-        assert mock_gen.call_args.kwargs["content"] == Content.QUESTIONS
+        assert mock_gen.call_args.kwargs["facet"] == GenerationFacet.SCRIPTED
 
-    async def test_both_kinds_with_sources_go_through_the_stream(self):
-        """Conversations and sources take the same path as questions."""
+    async def test_both_facets_with_sources_go_through_the_stream(self):
+        """Simulated tests and sources take the same path as scripted ones."""
         user = _make_user()
         mock_db = MagicMock()
         org_id = str(uuid.uuid4())
@@ -546,7 +546,7 @@ class TestPipelineStream:
                     user=user,
                     prompt="test chatbot",
                     organization_id=org_id,
-                    content=Content.BOTH,
+                    facet=GenerationFacet.BOTH,
                     num_tests=2,
                     sources=sources,
                 )
@@ -555,7 +555,7 @@ class TestPipelineStream:
         test_events = [e for e in events if e["type"] == "test"]
         assert [e["test"] for e in test_events] == fake_tests
         mock_gen.assert_called_once()
-        assert mock_gen.call_args.kwargs["content"] == Content.BOTH
+        assert mock_gen.call_args.kwargs["facet"] == GenerationFacet.BOTH
         assert mock_gen.call_args.kwargs["sources"] == sources
 
     async def test_config_failure_aborts_pipeline(self):

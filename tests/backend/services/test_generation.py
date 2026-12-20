@@ -220,12 +220,12 @@ class TestGroundingSources:
                 user=MagicMock(),
                 config=generation.GenerationConfig(requirements=["R1"]),
                 num_tests=1,
-                content=generation.Content.BOTH,
+                facet=generation.GenerationFacet.BOTH,
             )
 
         assert loaded == [linked]
         assert synth_cls.call_args.kwargs["sources"] == ["spec"]
-        assert synth_cls.call_args.kwargs["content"] == generation.Content.BOTH
+        assert synth_cls.call_args.kwargs["facet"] == generation.GenerationFacet.BOTH
 
     @pytest.mark.asyncio
     async def test_stream_with_sources_generates_the_whole_batch_first(self):

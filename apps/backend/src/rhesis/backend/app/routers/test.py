@@ -94,7 +94,7 @@ def create_tests_bulk(
     {
         "tests": [
             {
-                "turns": [{"input": "Question text", "expect": {"response": "Optional"}}],
+                "turns": [{"input": "What the user says", "expect": {"response": "Optional"}}],
                 "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
                 "expect": {},  # Test-level: goal, restrictions, tool_calls
                 "metrics": [],  # The test's own metrics

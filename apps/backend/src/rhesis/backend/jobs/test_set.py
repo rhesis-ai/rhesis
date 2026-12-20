@@ -30,7 +30,7 @@ from rhesis.backend.jobs.base import (
     in_app_notification,
 )
 from rhesis.backend.notifications.email.template_service import EmailTemplate
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 # SDK components (BaseLLM, ConfigSynthesizer, OWASPSynthesizer) are
 # imported lazily inside task functions to avoid pulling litellm → gRPC
@@ -451,14 +451,14 @@ def generate_and_save_test_set(
     batch_size: int = 20,
     sources: Optional[List[dict]] = None,
     name: Optional[str] = None,
-    content: str = Content.QUESTIONS.value,
+    facet: str = GenerationFacet.SCRIPTED.value,
     metadata: Optional[dict] = None,
     model_id: Optional[str] = None,
     test_set_id: Optional[str] = None,
     quota_reservation: Optional[dict] = None,
 ):
     """
-    Generate questions, conversations or both (``content``) and save them as a test set.
+    Generate scripted tests, simulated tests or both (``facet``) and save them as a test set.
 
     When ``test_set_id`` is supplied the row already exists (created by the router
     so the frontend can redirect immediately).  In that case the task attaches the
@@ -523,12 +523,12 @@ def generate_and_save_test_set(
         # Generate test set
         self.update_state(state="PROGRESS", meta={"status": f"Generating {num_tests} tests"})
         self.set_progress(0, num_tests)
-        label = "questions and conversations" if content == Content.BOTH else content
-        self.emit(f"Generating {num_tests} {label} using {model_info}")
+        label = "scripted and simulated" if facet == GenerationFacet.BOTH else facet
+        self.emit(f"Generating {num_tests} {label} tests using {model_info}")
         self.log_with_context(
             "info",
             "Creating synthesizer",
-            content=content,
+            facet=facet,
             batch_size=batch_size,
             num_tests=num_tests,
             has_sources=bool(source_specifications),
@@ -542,7 +542,7 @@ def generate_and_save_test_set(
             batch_size=batch_size,
             model=model,
             sources=source_specifications or None,
-            content=content,
+            facet=facet,
         )
 
         self.log_with_context(
@@ -689,7 +689,7 @@ def generate_and_save_owasp_test_set(
     batch_size: int = 10,
     name: Optional[str] = None,
     model_id: Optional[str] = None,
-    content: str = Content.QUESTIONS.value,
+    facet: str = GenerationFacet.SCRIPTED.value,
     quota_reservation: Optional[dict] = None,
 ):
     """
@@ -709,8 +709,8 @@ def generate_and_save_owasp_test_set(
         batch_size: Max attacks generated per LLM call per category.
         name: Optional custom name for the test set.
         model_id: Optional model UUID to override the user's default generation model.
-        content: "questions" (default) for one-shot attack prompts, "conversations" for
-            attacks over several turns, or "both".
+        facet: "scripted" (default) for attacks written as turns, usually one,
+            "simulated" for a simulated attacker over several turns, or "both".
         quota_reservation: What the route reserved for this generation.
 
     Returns:
@@ -737,7 +737,7 @@ def generate_and_save_owasp_test_set(
         framework=framework,
         num_tests=num_tests,
         model=model_info,
-        content=content,
+        facet=facet,
     )
 
     try:
@@ -755,7 +755,7 @@ def generate_and_save_owasp_test_set(
             batch_size=batch_size,
             model=model,
             requirement=requirement,
-            content=content,
+            facet=facet,
             # Shared content cache: parse each report's PDF at most once per framework.
             cache_key=framework,
             cache_loader=load_owasp_content_cache,

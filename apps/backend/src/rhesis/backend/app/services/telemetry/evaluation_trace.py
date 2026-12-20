@@ -24,13 +24,7 @@ from rhesis.backend.app.services.invokers.tracing import EndpointAttributes
 from rhesis.backend.app.services.telemetry.enrichment.core import span_cost_usd
 from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
-from rhesis.sdk.entities.trace import (
-    FROM_CONVERSATION,
-    TRACE_SOURCE_ATTRIBUTE,
-    Span,
-    Trace,
-    turn_stamp,
-)
+from rhesis.sdk.entities.trace import Span, Trace, turn_stamp
 from rhesis.sdk.spec import OutputTurn
 from rhesis.sdk.telemetry.reported_spans import (
     UNSTORED_ATTRIBUTE,
@@ -219,8 +213,8 @@ def trace_from_response(
     """A trace built from the request and response alone, for an evaluation with nothing
     stored: tracing off, an older SDK, or an endpoint without a project.
 
-    One invocation span, marked ``rhesis.trace.source = "response"``, with the reported tool
-    calls and context as its children: the same shape a stored REST invocation has.
+    One invocation span with the reported tool calls and context as its children: the same
+    shape a stored REST invocation has.
     """
     return Trace.from_response(
         input_text, output_text, context=context, tool_calls=tool_calls, metadata=metadata
@@ -274,7 +268,7 @@ def with_live_values(
 
 
 def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
-    """Put each turn's full input and reply on its root, and read the trace as a conversation.
+    """Put each turn's full input and reply on its root.
 
     Turn ``index`` n goes on the root stamped n, since the stored copies are cut at
     ``MAX_IO_LENGTH``. A root no turn matches, or an unstamped one, keeps its stored texts.
@@ -296,8 +290,6 @@ def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
                 root.attributes[ConversationAttributes.CONVERSATION_INPUT] = turn.input
             if turn.reply:
                 root.attributes[ConversationAttributes.CONVERSATION_OUTPUT] = turn.reply
-        # One turn of a multi-turn test is still a conversation.
-        root.attributes[TRACE_SOURCE_ATTRIBUTE] = FROM_CONVERSATION
     return trace
 
 

@@ -8,6 +8,8 @@ If Alembic session setup fails locally (e.g. multiple heads), run with::
 
 from __future__ import annotations
 
+import uuid
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,8 +19,12 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+from rhesis.backend.app.constants import (
+    DEFAULT_CONVERSATION_DEBOUNCE_SECONDS,
+    ENDPOINT_ID_SPAN_ATTRIBUTE,
+)
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
+from rhesis.backend.app.services.telemetry.evaluation_context import may_join_conversation
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_INPUT_KEY,
@@ -346,6 +352,33 @@ class TestEvaluateTurnTraceMetrics:
         mock_schedule.assert_called_once_with(
             TRACE_ID, PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
         )
+
+    def test_a_first_turn_that_may_join_a_conversation_waits_for_it(self):
+        """A stateful endpoint's first turn has no conversation id yet: its whole-trace
+        metrics are left to the conversation's evaluation, so they're judged once."""
+        project = _mock_project()
+        root = _mock_root_span(conversation_id=None)
+        db = _db_mock_turn(project, root, _mock_status_row())
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, return_value=[_mock_metric_model()]) as mock_load,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.may_join_conversation", return_value=True
+            ),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval",
+            ) as mock_schedule,
+        ):
+            mock_eval_cls.return_value.evaluate.return_value = {"m1": {"is_successful": True}}
+            evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        assert mock_load.call_args.kwargs["phase"] == "turn"
+        mock_schedule.assert_called_once()
 
     def test_project_disabled(self):
         project = _mock_project({"enabled": False, "metric_ids": ["m1-id"]})
@@ -832,7 +865,7 @@ class TestEvaluateConversationTraceMetrics:
         metrics, trace, _ = mock_eval_cls.return_value.evaluate.call_args.args
         # Plain configs, built before the commit so no lazy load reopens a transaction.
         assert [m.id for m in metrics] == [mock_metric.id]
-        assert trace.is_conversation
+        assert len(trace.turns()) == 2
         messages = trace.messages().to_dict_list()
         assert [(m["role"], m["content"]) for m in messages] == [
             ("user", "u1"),
@@ -1181,3 +1214,24 @@ class TestEvaluationContext:
 
         assert first == (None, None)
         assert second == (model, None)
+
+
+class TestMayJoinConversation:
+    """Only a stateful endpoint's first turn waits: anything else is a lone trace."""
+
+    def _root(self, endpoint_id):
+        return _mock_root_span(attributes={ENDPOINT_ID_SPAN_ATTRIBUTE: endpoint_id})
+
+    def test_an_endpoint_that_names_a_conversation_may_link_its_first_turn(self):
+        db = MagicMock()
+        db.get.return_value = SimpleNamespace(
+            response_mapping={"conversation_id": "$.session"}, request_mapping={}
+        )
+
+        assert may_join_conversation(db, self._root(str(uuid.uuid4()))) is True
+
+    def test_a_trace_from_no_endpoint_never_joins_one(self):
+        db = MagicMock()
+
+        assert may_join_conversation(db, _mock_root_span()) is False
+        db.get.assert_not_called()

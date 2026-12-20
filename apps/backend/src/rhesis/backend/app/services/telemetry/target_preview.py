@@ -28,7 +28,7 @@ from rhesis.backend.app.services.telemetry.target_estimate import (
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.conditions import span_status, text
-from rhesis.sdk.metrics.targets import Target, TargetKind, Unit
+from rhesis.sdk.metrics.targets import Target, Unit
 from rhesis.sdk.telemetry.reported_spans import REPORTED, SOURCE_ATTRIBUTE
 
 #: Units shown as examples, and how much of each one's input and output.
@@ -72,12 +72,9 @@ def _sample(trace: Trace, unit: Unit) -> TargetPreviewSample:
 
 
 def _units(target: Target, trace: Optional[Trace]) -> List[Unit]:
-    """What evaluation judges in ``trace``: a conversation target runs only on a trace that
-    is a conversation (the evaluator checks before it runs the metric), else it's not
-    applicable."""
+    """What evaluation judges in ``trace``. A lone trace is a conversation of one turn, so
+    the conversation target matches every trace."""
     if trace is None:
-        return []
-    if target.on is TargetKind.CONVERSATION and not trace.is_conversation:
         return []
     return target.select(trace)
 

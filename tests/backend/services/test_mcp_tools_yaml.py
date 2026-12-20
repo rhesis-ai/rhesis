@@ -1200,7 +1200,7 @@ class TestToolParameterDocumentation:
         assert not {"requirement", "category", "topic"} & set(item_required)
         assert "metrics" in bulk["properties"]
 
-    def test_generation_content_exposes_its_allowed_values(self):
+    def test_generation_facet_exposes_its_allowed_values(self):
         """Bare `string` makes the model learn the values from prose."""
         by_name, _ = self._build_tools()
 
@@ -1209,7 +1209,11 @@ class TestToolParameterDocumentation:
 
         generate = by_name["generate_test_set"].inputSchema["properties"]
         assert "test_type" not in generate
-        assert self._enum_values(generate["content"]) == ["questions", "conversations", "both"]
+        assert "content" not in generate
+        assert self._enum_values(generate["facet"]) == ["scripted", "simulated", "both"]
+        owasp = by_name["generate_owasp_test_set"].inputSchema["properties"]
+        assert "content" not in owasp
+        assert self._enum_values(owasp["facet"]) == ["scripted", "simulated", "both"]
 
     def test_project_id_is_not_required_for_generation(self):
         """It resolves from the request scope, so the agent need not send it."""
@@ -1779,9 +1783,10 @@ class TestBulkWritersDescribeTheTestShapes:
     def test_both_bulk_writers_share_one_description(self):
         assert self._tests_doc("add_tests_bulk") == self._tests_doc("create_test_set_bulk")
 
-    def test_conversation_tests_are_simulations_not_written_replies(self):
+    def test_dialogue_tests_are_simulations_not_written_replies(self):
         doc = self._tests_doc("add_tests_bulk")
-        assert "Use this for conversation, multi-turn or dialogue tests" in doc
+        assert "a scripted test of one turn never satisfies such a request" in doc
+        assert "question" not in doc.lower()
         assert "Never write replies yourself" in doc
 
     def test_update_test_says_the_same_about_replies(self):

@@ -284,8 +284,8 @@ def get_test_results_with_tests(
 
 
 def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
-    """The turns of the test result a trace's first root span points at, or None when that
-    root points at no conversation's test result in the session's scope.
+    """The turns of the test result a trace's first root span points at, one or more, or None
+    when that root points at no test result with turns in the session's scope.
 
     The first root is the earliest by start time, then id, as everywhere else a trace's
     first root is picked; a later root's link is not used."""
@@ -304,6 +304,6 @@ def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
     from rhesis.backend.app.services.test_output import stored_output
 
     stored = stored_output(output)
-    if stored is None or not stored.is_conversation:
+    if stored is None or not stored.turns:
         return None
     return stored.turns

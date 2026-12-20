@@ -36,9 +36,8 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.user import get_user
 from rhesis.backend.app.schemas.metric_tuning_metadata import MetricTuningCaseResult
 from rhesis.backend.app.schemas.metric_types import ScoreType
-from rhesis.backend.app.services.metric_tuning.payload import CasePayload, judges_conversation
-from rhesis.backend.metrics.inputs import ResponseTrace
-from rhesis.sdk.entities.trace import Trace
+from rhesis.backend.app.services.metric_tuning.payload import CasePayload
+from rhesis.sdk.entities.trace import GIVEN_TURN, TURN_SOURCE_ATTRIBUTE, Trace
 
 logger = logging.getLogger(__name__)
 
@@ -239,14 +238,15 @@ def _failure_from_result(metric: models.Metric, result: dict) -> Optional[str]:
     return None
 
 
-def case_trace(metric: models.Metric, payload: CasePayload) -> Union[Trace, ResponseTrace]:
-    """What the metric reads of a case, as in a run: a metric that judges the conversation or
-    the run reads every turn; any other reads the last turn, the one being judged."""
-    from rhesis.backend.jobs.execution.evaluation import conversation_trace, turn_trace
+def case_trace(payload: CasePayload) -> Trace:
+    """What a metric reads of a case, as in a run: its conversation, the turns before the last
+    marked as given history, so a turn metric judges only the last, the one being judged."""
+    from rhesis.backend.jobs.execution.evaluation import conversation_trace
 
-    output = payload.output()
-    trace = conversation_trace(output) if judges_conversation(metric) else None
-    return trace or turn_trace(output.turns[-1])
+    trace = conversation_trace(payload.output()) or Trace.from_response("", "")
+    for root in trace.root_spans[:-1]:
+        root.attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
+    return trace
 
 
 def invoke_metric_on_case(
@@ -277,7 +277,7 @@ def invoke_metric_on_case(
         evaluator = MetricEvaluator(model=model, db=db, organization_id=organization_id)
         results = evaluator.evaluate(
             [metric],
-            case_trace(metric, payload),
+            case_trace(payload),
             # The case's own reference answer and goal, never anything a reviewer wrote.
             payload.expectations(),
         )

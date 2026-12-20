@@ -119,20 +119,27 @@ async def converse_with_endpoint(
 
 
 def signal_conversation_done(
+    db: Any,
     output: TestOutput,
     trace_id: Optional[str],
     project_id: Optional[str],
     organization_id: str,
 ) -> None:
     """Judge a finished conversation's trace metrics now, without the production debounce. A
-    lone reply is no conversation."""
-    if not output.is_conversation or not (trace_id and project_id):
+    lone reply is a conversation of one turn, and is signalled too, when the project judges
+    conversations at all."""
+    if not (output.turns and trace_id and project_id):
         return
     try:
+        from rhesis.backend.app.services.telemetry.evaluation_context import (
+            judges_conversations,
+        )
         from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
             signal_conversation_complete,
         )
 
+        if not judges_conversations(db, organization_id, project_id):
+            return
         signal_conversation_complete(trace_id, project_id, organization_id)
     except Exception as e:
         logger.warning(f"Failed to signal conversation complete for trace {trace_id}: {e}")
@@ -177,6 +184,7 @@ def _finished(
     **fields: Any,
 ) -> Conversation:
     """The turns ``target`` recorded (or ``turns``), with the trace and session they're on."""
+    target.pin_conversation()
     output = TestOutput(
         turns=list(target.turns if turns is None else turns),
         stop_reason=stop_reason,
