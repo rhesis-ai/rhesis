@@ -174,7 +174,7 @@ def _merge_verdicts(into: Dict[str, bool], phase: Dict[str, Any]) -> None:
 
 def _judged_turns(
     turns: Optional[Executor],
-    roots: List[Tuple[str, bool]],
+    root_ids: List[str],
     context: Tuple[str, str, str],
     metric_ids: List[str],
 ) -> List[Dict[str, Any]]:
@@ -190,12 +190,18 @@ def _judged_turns(
             evaluate_turn_trace_metrics.run, *context, root_span_id=root_id, metric_ids=metric_ids
         )
 
-    ids = [root_id for root_id, _ in roots]
     if turns is None:
-        return [judge(root_id) for root_id in ids]
+        return [judge(root_id) for root_id in root_ids]
     # Wrapped again: the pool's threads are not the ones the trace was attributed on.
-    submitted = [turns.submit(with_usage_attribution(judge), root_id) for root_id in ids]
-    return [future.result() for future in submitted]
+    submitted = [turns.submit(with_usage_attribution(judge), root_id) for root_id in root_ids]
+    try:
+        return [future.result() for future in submitted]
+    except Exception:
+        # The trace has failed either way; drop the turns that have not started rather
+        # than pay a judge call for each of them. One already running still finishes.
+        for future in submitted:
+            future.cancel()
+        raise
 
 
 def rescore_trace(
@@ -215,7 +221,7 @@ def rescore_trace(
     roots = _roots(trace_id, project_id, organization_id)
     context = (trace_id, project_id, organization_id)
     written: List[WrittenPhase] = []
-    judged = _judged_turns(turns, roots, context, metric_ids)
+    judged = _judged_turns(turns, [root_id for root_id, _ in roots], context, metric_ids)
     for out in judged:
         if out.get("status") == SUCCESS:
             written.append((TraceMetricsSection.TURN, out["span_id"]))

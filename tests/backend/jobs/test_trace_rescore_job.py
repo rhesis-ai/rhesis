@@ -245,6 +245,37 @@ class TestTurnsTogether:
 
         assert outcome is TraceOutcome.QUOTA_EXCEEDED
 
+    def test_a_failed_turn_drops_the_turns_that_have_not_started(self):
+        """The trace has failed either way, so the turns still queued should cost nothing."""
+        release = threading.Event()
+        seen = []
+
+        def turn(*_a, **k):
+            seen.append(k["root_span_id"])
+            if k["root_span_id"] == "r0":
+                raise RuntimeError("the judge failed")
+            # Holds the one worker, so the turns behind it stay queued and cancellable.
+            release.wait(timeout=5)
+            return {"status": "success", "span_id": f"span-{k['root_span_id']}"}
+
+        _order, patches = _phases([(f"r{i}", False) for i in range(4)], turn=turn)
+        try:
+            with (
+                patches[0],
+                patches[1],
+                patches[2],
+                patches[3],
+                patches[4],
+                ThreadPoolExecutor(max_workers=1) as turns,
+            ):
+                with pytest.raises(RuntimeError):
+                    rescore_trace("trace-1", *ARGS, turns=turns)
+                release.set()
+        finally:
+            release.set()
+
+        assert "r3" not in seen
+
     def test_without_a_pool_the_turns_run_in_order(self):
         seen = []
 
