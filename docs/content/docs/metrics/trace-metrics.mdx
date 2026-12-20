@@ -215,10 +215,15 @@ Every scope is capped at 500 traces, the newest first.
 The drawer starts with the project's own trace metrics and lets you change the list. **Add
 metric** picks from every metric in the organization, so a metric the project doesn't use can
 judge these traces once without being added to the project; what judges new traces afterwards is
-unchanged. Remove a metric from the list to leave its stored results alone.
+unchanged. Remove a metric from the list to leave its stored results alone. A project with no
+trace metrics of its own starts with an empty list, so stored traces can be judged without
+changing what the project does with new ones.
 
 - Each metric is judged on its saved target. To re-score with a new target, change the target on
   the metric first, then re-score.
+- A metric that needs a reference answer to compare against is flagged before you start. A stored
+  trace carries none, so it would be judged against an empty one. The re-score still runs if you
+  want it to.
 - Each turn and the conversation are judged first, and then their new results replace the old
   ones. Once a trace is done, a re-scored metric's results in phases that no longer judge it are
   removed, so a metric moved from **Each turn** to **The conversation** leaves no turn results

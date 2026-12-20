@@ -15,7 +15,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Added
 
-- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters.
+- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters. A project with no trace metrics of its own can re-score too, by adding the metrics to judge with. The drawer flags a chosen metric a stored trace cannot feed, such as one needing a reference answer, without refusing it.
 
 ### Changed
 
