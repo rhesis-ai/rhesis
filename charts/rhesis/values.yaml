@@ -178,7 +178,7 @@ config:
   # Metric evaluation timeouts, in seconds.
   judgeCallTimeout: 300
   evaluationTimeout: 600
-  # Reserved ceiling for future project-level overrides.
+  # Maximum project-level evaluation timeout override, in seconds.
   maxEvaluationTimeout: 3600
   defaultExecutionModel: "rhesis/rhesis"
   defaultEmbeddingModel: "vertex_ai/text-embedding-005"

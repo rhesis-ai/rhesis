@@ -25,6 +25,9 @@ from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
+from rhesis.backend.app.services.evaluation_settings import (
+    resolve_project_evaluation_timeout,
+)
 from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 from rhesis.backend.metrics.applicability import needs_model
@@ -263,6 +266,7 @@ class ExecutionContext:
     # time.monotonic() value after which the run stops starting or continuing tests.
     deadline: Optional[float] = None
     deadline_exceeded: bool = False
+    evaluation_timeout: Optional[int] = None
 
     def get_metric_configs_for_test(self, test_id: str) -> List[MetricConfig]:
         """Return metric configs for a specific test.
@@ -412,6 +416,11 @@ def prefetch_execution_context(
     project_id = str(test_config.project_id) if test_config.project_id else ""
 
     bind_scope_to_session(session, organization_id, user_id or "", project_id)
+
+    evaluation_timeout = resolve_project_evaluation_timeout(
+        session,
+        project_id or None,
+    )
 
     # get_test_set/get_endpoint raise ItemDeletedException for a soft-deleted
     # row; it's in BaseTask.dont_autoretry_for, so this fails the task
@@ -616,6 +625,7 @@ def prefetch_execution_context(
         execution_model=run_models.execution,
         evaluation_model=run_models.evaluation,
         evaluation_text_model=evaluation_text_model,
+        evaluation_timeout=evaluation_timeout,
         metric_configs=metric_configs,
         per_test_metric_configs=per_test_metric_configs,
         metric_models=metric_models,

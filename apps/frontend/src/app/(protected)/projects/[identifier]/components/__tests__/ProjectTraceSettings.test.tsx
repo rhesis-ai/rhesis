@@ -5,8 +5,11 @@ import { axe } from 'jest-axe';
 import type { Project } from '@/utils/api-client/interfaces/project';
 import ProjectTraceSettings from '../ProjectTraceSettings';
 
+let mockCanUpdate = true;
+let mockMaxEvaluationSeconds: number | null = 3600;
+
 jest.mock('@/components/common/Can', () => ({
-  useCan: () => true,
+  useCan: () => mockCanUpdate,
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   can: () => true,
@@ -25,6 +28,8 @@ jest.mock('@/components/trace-settings/useOrganizationTraceSettings', () => ({
     defaultRetentionDays: 90,
     effectiveRetentionDays: 30,
     quietDefaultMinutes: 5,
+    evaluationDefaultSeconds: 600,
+    maxEvaluationSeconds: mockMaxEvaluationSeconds,
     save: jest.fn(),
   }),
 }));
@@ -82,5 +87,210 @@ describe('ProjectTraceSettings', () => {
         },
       })
     );
+  });
+});
+
+describe('Project evaluation timeout', () => {
+  beforeEach(() => {
+    mockCanUpdate = true;
+    mockMaxEvaluationSeconds = 3600;
+  });
+
+  afterEach(() => {
+    mockCanUpdate = true;
+    mockMaxEvaluationSeconds = 3600;
+  });
+
+  it('displays the inherited default', () => {
+    render(
+      <ProjectTraceSettings project={project} onProjectUpdate={jest.fn()} />
+    );
+
+    const input = screen.getByRole('spinbutton', {
+      name: 'Evaluation timeout',
+    });
+
+    expect(input).toHaveValue(null);
+    expect(input).toHaveAttribute('placeholder', '600 (default)');
+    expect(screen.getByText('Maximum: 3600 seconds')).toBeInTheDocument();
+  });
+
+  it('displays a saved project timeout', () => {
+    const configuredProject = {
+      ...project,
+      attributes: {
+        ...project.attributes,
+        evaluation_timeout: 1200,
+      },
+    };
+
+    render(
+      <ProjectTraceSettings
+        project={configuredProject}
+        onProjectUpdate={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Evaluation timeout' })
+    ).toHaveValue(1200);
+  });
+
+  it('saves a timeout and preserves other project attributes', async () => {
+    const onProjectUpdate = jest.fn().mockResolvedValue(true);
+
+    render(
+      <ProjectTraceSettings
+        project={project}
+        onProjectUpdate={onProjectUpdate}
+      />
+    );
+
+    const input = screen.getByRole('spinbutton', {
+      name: 'Evaluation timeout',
+    });
+
+    fireEvent.change(input, { target: { value: '1200' } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(onProjectUpdate).toHaveBeenCalledWith({
+        attributes: {
+          ...project.attributes,
+          evaluation_timeout: 1200,
+        },
+      })
+    );
+  });
+
+  it('removes the override when the input is cleared', async () => {
+    const onProjectUpdate = jest.fn().mockResolvedValue(true);
+    const configuredProject = {
+      ...project,
+      attributes: {
+        ...project.attributes,
+        evaluation_timeout: 1200,
+      },
+    };
+
+    render(
+      <ProjectTraceSettings
+        project={configuredProject}
+        onProjectUpdate={onProjectUpdate}
+      />
+    );
+
+    const input = screen.getByRole('spinbutton', {
+      name: 'Evaluation timeout',
+    });
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(onProjectUpdate).toHaveBeenCalledWith({
+        attributes: project.attributes,
+      })
+    );
+  });
+
+  it.each(['0', '-1', '1.5', '3601'])(
+    'does not save an invalid timeout of %s',
+    value => {
+      const onProjectUpdate = jest.fn();
+
+      render(
+        <ProjectTraceSettings
+          project={project}
+          onProjectUpdate={onProjectUpdate}
+        />
+      );
+
+      const input = screen.getByRole('spinbutton', {
+        name: 'Evaluation timeout',
+      });
+
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+
+      expect(onProjectUpdate).not.toHaveBeenCalled();
+      expect(
+        screen.getByText('Enter a whole number between 1 and 3600 seconds.')
+      ).toBeInTheDocument();
+    }
+  );
+
+  it('restores the previous timeout when saving fails', async () => {
+    const onProjectUpdate = jest.fn().mockResolvedValue(false);
+    const configuredProject = {
+      ...project,
+      attributes: {
+        ...project.attributes,
+        evaluation_timeout: 1200,
+      },
+    };
+
+    render(
+      <ProjectTraceSettings
+        project={configuredProject}
+        onProjectUpdate={onProjectUpdate}
+      />
+    );
+
+    const input = screen.getByRole('spinbutton', {
+      name: 'Evaluation timeout',
+    });
+
+    fireEvent.change(input, { target: { value: '1800' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(input).toHaveValue(1200));
+  });
+
+  it('disables editing without update permission', () => {
+    mockCanUpdate = false;
+
+    render(
+      <ProjectTraceSettings project={project} onProjectUpdate={jest.fn()} />
+    );
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Evaluation timeout' })
+    ).toBeDisabled();
+  });
+
+  it('disables editing when the server ceiling is unavailable', () => {
+    mockMaxEvaluationSeconds = null;
+
+    render(
+      <ProjectTraceSettings project={project} onProjectUpdate={jest.fn()} />
+    );
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Evaluation timeout' })
+    ).toBeDisabled();
+  });
+
+  it('displays the effective timeout when the server ceiling is lowered', () => {
+    mockMaxEvaluationSeconds = 900;
+
+    const configuredProject = {
+      ...project,
+      attributes: {
+        ...project.attributes,
+        evaluation_timeout: 1200,
+      },
+    };
+
+    render(
+      <ProjectTraceSettings
+        project={configuredProject}
+        onProjectUpdate={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Evaluation timeout' })
+    ).toHaveValue(900);
   });
 });
