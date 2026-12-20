@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, act } from '@testing-library/react';
 import { ThemeProvider, createTheme, type Theme } from '@mui/material/styles';
 import userEvent from '@testing-library/user-event';
 import type { TestNode } from '@/utils/api-client/interfaces/explorer';
@@ -142,12 +142,36 @@ describe('adding a test', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Input'), 'Only once');
     const create = within(dialog).getByRole('button', { name: 'Create' });
-    await user.click(create);
-    // The closing dialog already refuses pointer events. Press through that
-    // guard anyway, so this tests the handler rather than the CSS.
-    await userEvent.setup({ pointerEventsCheck: 0 }).click(create);
 
-    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(1));
+    // Both presses have to land before React re-renders, which is what
+    // "however fast" means. Driving them through userEvent re-renders in
+    // between, and the second press then finds the dialog already closing,
+    // which tests nothing.
+    await act(async () => {
+      create.click();
+      create.click();
+    });
+
+    // Wait until the add has run its course before counting. Waiting for the
+    // count to reach one would pass before a second call could arrive.
+    expect(await screen.findByText('Only once')).toBeInTheDocument();
+    await waitFor(() => expect(explorer.getTree).toHaveBeenCalled());
+    expect(explorer.createTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets another test be added after one already was', async () => {
+    explorer.createTest
+      .mockResolvedValueOnce(node('t-2', 'First'))
+      .mockResolvedValueOnce(node('t-3', 'Second'));
+    explorer.getTree.mockResolvedValue([node('t-2', 'First', 'An answer')]);
+    renderDetail();
+
+    await addATest('First');
+    await addATest('Second');
+
+    // Whatever stops a second press must not outlast the dialog it closed,
+    // or the next test could never be added.
+    await waitFor(() => expect(explorer.createTest).toHaveBeenCalledTimes(2));
   });
 
   it('keeps a test still being added when another one refreshes the list', async () => {
