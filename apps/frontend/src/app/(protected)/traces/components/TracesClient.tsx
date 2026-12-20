@@ -11,7 +11,11 @@ import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
 import RescoreTracesDrawer from './RescoreTracesDrawer';
-import { rescoreScope, type RescoreScopeKind } from './rescore-scope';
+import {
+  rescoreScope,
+  SELECT_TRACES_LABEL,
+  type RescoreScopeKind,
+} from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
@@ -336,8 +340,17 @@ export default function TracesClient({
   const [rescoreOpen, setRescoreOpen] = useState(false);
   const [rescoreScopeKind, setRescoreScopeKind] =
     useState<RescoreScopeKind>('filters');
+  // Off by default, as on every other grid: the checkbox column appears only once
+  // the toolbar's switch asks for it.
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTraceIds, setSelectedTraceIds] =
     useState<GridRowSelectionModel>([]);
+  const changeSelectionMode = useCallback((on: boolean) => {
+    setSelectionMode(on);
+    // Leaving rows ticked under a hidden column would scope the next re-score to
+    // a selection nobody can see.
+    if (!on) setSelectedTraceIds([]);
+  }, []);
   const selectedIds = useMemo(
     () => (selectedTraceIds as GridRowId[]).map(String),
     [selectedTraceIds]
@@ -371,6 +384,13 @@ export default function TracesClient({
       hasActiveDrawerFilters,
       activeFilterCount,
       onRescore: offersRescore ? openRescore : undefined,
+      selection: offersRescore
+        ? {
+            checked: selectionMode,
+            onChange: changeSelectionMode,
+            label: SELECT_TRACES_LABEL,
+          }
+        : undefined,
     }),
     [
       view,
@@ -380,6 +400,8 @@ export default function TracesClient({
       activeFilterCount,
       offersRescore,
       openRescore,
+      selectionMode,
+      changeSelectionMode,
     ]
   );
 
@@ -503,7 +525,7 @@ export default function TracesClient({
                 onPageSizeChange={traces.onRowsPerPageChange}
                 sortModel={traces.sortModel}
                 onSortModelChange={traces.onSortModelChange}
-                selectable={offersRescore}
+                selectable={offersRescore && selectionMode}
                 selectedIds={selectedTraceIds}
                 onSelectedIdsChange={setSelectedTraceIds}
               />

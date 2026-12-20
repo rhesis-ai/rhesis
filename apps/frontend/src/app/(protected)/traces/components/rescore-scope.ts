@@ -4,6 +4,9 @@ import type { TraceDrawerFilters } from './trace-filter-params';
 /** The re-score button's label and the dialog's title. */
 export const RESCORE_TRACES_LABEL = 'Re-score traces';
 
+/** The switch that reveals the grid's checkbox column, as every other grid labels it. */
+export const SELECT_TRACES_LABEL = 'Select traces';
+
 /** The page's filters a re-score can't take, by the name the note gives them. */
 const NOT_APPLIED: [string, (f: TraceDrawerFilters) => unknown][] = [
   ['endpoint', f => f.endpointId],
