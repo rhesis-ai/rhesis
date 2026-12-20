@@ -136,7 +136,7 @@ all-integrations = [
 # out huggingface and the framework integrations so it never pulls torch; add
 # them as e.g. ``rhesis-sdk[all,huggingface]``.
 all = [
-    "litellm>=1.95.1",
+    "litellm>=1.103.7",
     # litellm imports it for Vertex AI but does not declare it. It used to
     # arrive through langchain-google-genai.
     "google-auth>=2.40.0",
@@ -272,7 +272,7 @@ constraint-dependencies = [
     "langchain-core>=1.6.0",
     "langchain-classic>=1.0.7",
     "langsmith>=0.12.2",
-    "litellm>=1.95.1",
+    "litellm>=1.103.7",
     "urllib3>=2.8.0",
     "idna>=3.15",
     "python-multipart>=0.0.31",
