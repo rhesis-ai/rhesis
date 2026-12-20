@@ -1,8 +1,11 @@
 from typing import Optional
 
+from sqlalchemy.orm import Session
+
 from rhesis.backend.app import models
 from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.constants import ProjectAttributeKey
+from rhesis.backend.app.crud.project import find_project
 
 
 def resolve_evaluation_timeout(project: Optional[models.Project]) -> int:
@@ -26,3 +29,13 @@ def resolve_evaluation_timeout(project: Optional[models.Project]) -> int:
         return limits.evaluation_timeout
 
     return min(override, limits.max_evaluation_timeout)
+
+
+def resolve_project_evaluation_timeout(
+    db: Session,
+    project_id: Optional[str],
+) -> int:
+    """Resolve the evaluation timeout for a project in the current session scope."""
+    project = find_project(db, str(project_id)) if project_id else None
+
+    return resolve_evaluation_timeout(project)

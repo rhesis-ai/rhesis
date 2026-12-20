@@ -18,6 +18,7 @@ Run with: python -m pytest tests/backend/routes/test_project.py -v
 
 import uuid
 from typing import Any, Dict
+from unittest.mock import patch
 
 import pytest
 from faker import Faker
@@ -341,6 +342,61 @@ class TestProjectRoutes(ProjectTestMixin, BaseEntityRouteTests):
         # Verify project is actually deleted (soft delete returns 410 GONE)
         response = project_factory.client.get(self.endpoints.get(project_id))
         assert response.status_code == status.HTTP_410_GONE
+
+    def test_evaluation_timeout_can_be_updated_and_reset(
+        self, project_factory, project_data
+    ):
+        attributes = {"trace_sampling_rate": 0.5}
+        project_data["attributes"] = attributes
+
+        created = project_factory.create(project_data)
+        project_id = created["id"]
+
+        with patch(
+            "rhesis.backend.app.schemas.project.get_job_limit_settings"
+        ) as settings:
+            settings.return_value.max_evaluation_timeout = 3600
+
+            updated = project_factory.update(
+                project_id,
+                {
+                    "attributes": {
+                        **attributes,
+                        "evaluation_timeout": 1200,
+                    }
+                },
+            )
+
+        assert updated["attributes"]["evaluation_timeout"] == 1200
+
+        retrieved = project_factory.get(project_id)
+        assert retrieved["attributes"]["evaluation_timeout"] == 1200
+
+        reset = project_factory.update(
+            project_id,
+            {"attributes": attributes},
+        )
+
+        assert "evaluation_timeout" not in reset["attributes"]
+        assert reset["attributes"]["trace_sampling_rate"] == 0.5
+
+    def test_rejects_evaluation_timeout_above_maximum(
+        self, project_factory, project_data
+    ):
+        created = project_factory.create(project_data)
+        project_id = created["id"]
+
+        with patch(
+            "rhesis.backend.app.schemas.project.get_job_limit_settings"
+        ) as settings:
+            settings.return_value.max_evaluation_timeout = 3600
+
+            response = project_factory.client.put(
+                f"/projects/{project_id}",
+                json={"attributes": {"evaluation_timeout": 3601}},
+            )
+
+        assert response.status_code == 422
 
 
 class TestProjectPerformance(ProjectTestMixin, BaseEntityTests):

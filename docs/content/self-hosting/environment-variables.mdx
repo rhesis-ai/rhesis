@@ -381,8 +381,8 @@ rejected.
 | `MAX_RECOVERY_ROUNDS` | Most extra passes over tests that failed with a transient error | `3` |
 | `EXECUTION_TIME_LIMIT` | Seconds after which a test run stops; unfinished tests are recorded as errors | `MAX_PER_TEST_TIMEOUT` + `EVALUATION_TIMEOUT` + 300 (at least `6600`) |
 | `JUDGE_CALL_TIMEOUT` | Maximum timeout for an individual judge LLM request, in seconds | `300` |
-| `EVALUATION_TIMEOUT` | Time budget for local metric evaluation, including judge requests and retries, in seconds | `600` |
-| `MAX_EVALUATION_TIMEOUT` | Reserved ceiling for future project-level evaluation timeout overrides, in seconds | `3600` |
+| `EVALUATION_TIMEOUT` | Default time budget for local metric evaluation, including judge requests and retries, in seconds | `600` |
+| `MAX_EVALUATION_TIMEOUT` | Maximum project-level evaluation timeout override, in seconds | `3600` |
 | `EXPLORATION_TIME_LIMIT` | Seconds after which an endpoint exploration stops | `3600` |
 | `GENERATION_TIME_LIMIT` | Seconds after which a test set generation stops | `7200` |
 | `METRIC_TUNING_TIME_LIMIT` | Seconds after which a metric tuning run stops; cases already judged keep their results | `3600` |
@@ -400,8 +400,16 @@ unless `EXECUTION_TIME_LIMIT` is explicitly set. Keep the Docker Compose
 `WORKER_STOP_GRACE_PERIOD` and Helm `workers[].terminationGracePeriodSeconds`
 above the effective execution time limit plus 300 seconds.
 
-`MAX_EVALUATION_TIMEOUT` is reserved for future project-level overrides and does
-not currently clamp `EVALUATION_TIMEOUT`.
+Projects may override the deployment's evaluation timeout in their project
+settings. Leaving the setting empty inherits `EVALUATION_TIMEOUT`.
+Project-level overrides must be positive whole numbers and may not exceed
+`MAX_EVALUATION_TIMEOUT`. This ceiling applies to project overrides, not the
+deployment default.
+
+The project evaluation timeout does not override the server's overall
+`EXECUTION_TIME_LIMIT`. Deployments supporting extended evaluation timeouts
+may need to increase the execution limit and corresponding worker shutdown
+grace periods.
 
 ## Scheduled test runs
 

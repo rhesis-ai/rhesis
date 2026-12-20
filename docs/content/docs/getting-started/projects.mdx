@@ -82,6 +82,24 @@ Projects can be marked active or inactive from the project edit drawer. The stat
 
 ![Projects Detail Page](/screenshots/rhesis-ai-projects-detail-view.png)
 
+### Metric Evaluation Timeout
+
+Open **Project Settings** and find the **Metric Evaluation** section to
+configure the time budget for local metric evaluation, including judge
+requests and retries.
+
+- **Default:** 600 seconds (10 minutes).
+- **Maximum:** 3600 seconds (60 minutes).
+- **Reset:** Clear the field to inherit the deployment default.
+
+The default and maximum can vary on self-hosted deployments.
+
+Individual judge requests remain subject to the deployment's judge-call
+timeout and the remaining evaluation budget. The server's overall
+test-run execution limit still applies.
+
+### Deleting Projects
+
 ### Deleting Projects
 
 <Callout type="warning">

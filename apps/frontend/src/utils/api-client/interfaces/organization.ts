@@ -80,6 +80,10 @@ export interface OrganizationSettingsRead extends OrganizationSettings {
   trace_retention_default_days?: number | null;
   /** How long a conversation is quiet before its metrics run, for a project that sets none. */
   conversation_quiet_default_seconds?: number | null;
+  /** Deployment default for metric evaluation */
+  evaluation_timeout_default_seconds?: number | null;
+  /** Maximum project-specific evaluation timeout */
+  evaluation_timeout_max_seconds?: number | null;
 }
 
 /** Writable subset. The favicon and uploaded fonts go through their own endpoints. */

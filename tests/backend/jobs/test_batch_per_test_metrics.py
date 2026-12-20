@@ -19,6 +19,22 @@ import pytest
 
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 
+
+@pytest.fixture(autouse=True)
+def mock_run_models():
+    """Keep metric resolution tests independent of model provider credentials."""
+    with (
+        patch(
+            "rhesis.backend.jobs.execution.batch.context.resolve_run_models",
+            return_value=MagicMock(execution=None, evaluation=None),
+        ),
+        patch(
+            "rhesis.backend.jobs.execution.batch.context._resolve_text_model",
+            return_value=None,
+        ),
+    ):
+        yield
+
 # ============================================================================
 # Helpers
 # ============================================================================
@@ -242,10 +258,16 @@ class TestPrefetchMetricResolution:
         assert configs_1[0].class_name == "JudgeA"
         assert configs_2[0].class_name == "JudgeB"
 
+    @pytest.mark.parametrize(
+        "has_project, expected_timeout",
+        [(False, 600), (True, 1200)],
+    )
     @patch("rhesis.backend.metrics.metric_config.metric_model_to_config")
     @patch("rhesis.backend.jobs.execution.executors.data.get_test_metrics")
-    def test_test_set_metrics_shared(self, mock_get_metrics, mock_to_config):
-        """When using test_set metrics (P2), all tests share the same configs."""
+    def test_test_set_metrics_shared(
+        self, mock_get_metrics, mock_to_config, has_project, expected_timeout
+    ):
+        """Shared metric configs use the resolved project evaluation timeout."""
         test_1, _ = self._make_test("t1", "Requirement A", "Metric A", "JudgeA")
         test_2, _ = self._make_test("t2", "Requirement B", "Metric B", "JudgeB")
 
@@ -254,8 +276,6 @@ class TestPrefetchMetricResolution:
         shared_metric.class_name = "SharedJudge"
         shared_metric.id = uuid4()
 
-        # get_test_metrics returns the shared metric (from test_set, P2); the
-        # sample-test call passes return_source=True and expects a tuple back.
         mock_get_metrics.return_value = ([shared_metric], "test_set")
 
         def to_config(m):
@@ -266,16 +286,17 @@ class TestPrefetchMetricResolution:
 
         mock_to_config.side_effect = to_config
 
-        # Test set WITH direct metrics (triggers P2)
         test_set = MagicMock()
         test_set.metrics = [shared_metric]
         test_set.id = uuid4()
+
+        project_id = uuid4() if has_project else None
 
         test_config = MagicMock()
         test_config.attributes = {}
         test_config.organization_id = uuid4()
         test_config.user_id = uuid4()
-        test_config.project_id = None
+        test_config.project_id = project_id
         test_config.test_set_id = test_set.id
         test_config.endpoint_id = uuid4()
 
@@ -284,7 +305,7 @@ class TestPrefetchMetricResolution:
 
         endpoint = MagicMock()
         endpoint.id = test_config.endpoint_id
-        endpoint.project_id = None
+        endpoint.project_id = project_id
         endpoint.environment = None
 
         session = MagicMock()
@@ -305,22 +326,40 @@ class TestPrefetchMetricResolution:
                 "rhesis.backend.jobs.execution.batch.context._prefetch_tests",
                 side_effect=_prefetched,
             ),
+            patch(
+                "rhesis.backend.app.services.evaluation_settings.find_project",
+                return_value=MagicMock(attributes={"evaluation_timeout": 1200}),
+            ) as project_lookup,
+            patch(
+                "rhesis.backend.app.services.evaluation_settings.get_job_limit_settings",
+                return_value=MagicMock(
+                    evaluation_timeout=600,
+                    max_evaluation_timeout=3600,
+                ),
+            ),
         ):
             from rhesis.backend.jobs.execution.batch.context import (
                 prefetch_execution_context,
             )
 
-            ctx = prefetch_execution_context(session, test_config, test_run, [test_1, test_2])
+            ctx = prefetch_execution_context(
+                session, test_config, test_run, [test_1, test_2]
+            )
 
-        # Shared should be populated; per-test should be empty
+        assert ctx.evaluation_timeout == expected_timeout
+
+        if has_project:
+            project_lookup.assert_called_once_with(session, str(project_id))
+        else:
+            project_lookup.assert_not_called()
+
+        # Shared metric configuration remains unchanged.
         assert len(ctx.metric_configs) == 1
         assert ctx.metric_configs[0].class_name == "SharedJudge"
         assert ctx.per_test_metric_configs == {}
 
-        # Both tests should get the same shared configs
         assert ctx.get_metric_configs_for_test(str(test_1.id)) == ctx.metric_configs
         assert ctx.get_metric_configs_for_test(str(test_2.id)) == ctx.metric_configs
-
 
 class TestPrefetchFallthroughToPerTest:
     """Regression test: a *configured* P1 (execution-time) override that
