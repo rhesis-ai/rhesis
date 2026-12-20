@@ -174,7 +174,11 @@ class TestTraceToolCallsRoute:
         response = _get(authenticated_client, trace_id, project)
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json() == {"tool_calls": [LOOKUP, REFUND], "per_turn": None, "turns": 1}
+        assert response.json() == {
+            "tool_calls": [LOOKUP, REFUND],
+            "per_turn": [[LOOKUP, REFUND]],
+            "turns": 1,
+        }
 
     def test_reported_calls(self, authenticated_client, test_db, test_org_id, db_project):
         project = str(db_project.id)

@@ -11,7 +11,7 @@ from rhesis.backend.app.schemas import test_set as test_set_schemas
 from rhesis.backend.app.services.garak.probes import GarakProbeInfo
 from rhesis.backend.app.services.garak.taxonomy import resolve_requirement
 from rhesis.backend.app.utils.garak_nul_escape import encode_prompt_and_notes
-from rhesis.sdk.synthesizers.content import topic_path
+from rhesis.sdk.synthesizers.generation import topic_path
 
 
 def build_tests_data(

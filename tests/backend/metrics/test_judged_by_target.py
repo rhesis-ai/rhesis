@@ -139,15 +139,16 @@ class TestTheDefault:
 
 @pytest.mark.unit
 class TestNativeMetrics:
-    def test_a_one_turn_test_gets_the_metrics_own_result(self):
+    def test_a_one_turn_test_is_judged_as_1_of_1(self):
         metric = ShortReply()
 
         result = evaluate_metric(metric, _one_turn(), _default(_native("NumericJudge")))
 
         own = metric.evaluate(input="What is 2+2?", output="4")
-        assert (result.score, result.details["reason"]) == (own.score, own.details["reason"])
+        assert result.score == own.score
+        assert result.details["reason"] == "1 of 1 turn passed."
         assert result.details["is_successful"] is True
-        assert not {"matched", "spans"} & set(result.details)
+        assert (result.details["matched"], result.details["passed"]) == (1, 1)
         assert result.details["target"] == "turn"
 
     def test_each_turn_of_a_conversation_is_judged_and_combined(self):
@@ -203,12 +204,12 @@ def _connector(config, inputs):
 class TestConnectorMetrics:
     """An SDK function served through the connector follows the same rule."""
 
-    def test_a_one_turn_test_is_sent_as_before(self):
+    def test_a_one_turn_test_is_sent_as_its_one_turn(self):
         sent, result = _connector(_sdk(), _one_turn())
 
         assert [(s["input"], s["output"]) for s in sent] == [("What is 2+2?", "4")]
         assert result["is_successful"] is True
-        assert "spans" not in result
+        assert (result["matched"], result["passed"]) == (1, 1)
 
     def test_each_turn_of_a_conversation_is_sent_on_its_own(self):
         sent, result = _connector(_sdk(), _conversation())

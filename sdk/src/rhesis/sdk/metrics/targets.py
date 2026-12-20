@@ -32,7 +32,6 @@ from rhesis.sdk.entities.endpoint_report import MappedField
 from rhesis.sdk.entities.trace import (
     _REPORTED,
     _SPAN_SOURCE,
-    TRACE_SOURCE_ATTRIBUTE,
     TURN_INDEX_ATTRIBUTE,
     Span,
     Trace,
@@ -822,8 +821,8 @@ def targets_for(
     the conversation or the whole run. A conversational metric judges conversations.
     ``compares`` lists the expectations the metric compares with: one that describes the
     whole test (``response``, ``tool_calls``) can't be held against a span. A turn is held
-    to its own expected tool calls (``unit_expectations``). A conversation has no expected
-    response, so a metric comparing with one can't judge it.
+    to its own expected response and tool calls (``unit_expectations``); a conversation shows
+    each turn's expected response beside its reply.
     """
     if conversational:
         return [TargetKind.CONVERSATION, TargetKind.RUN]
@@ -838,8 +837,6 @@ def targets_for(
         kinds += [kind for kind in TargetKind if kind in PER_UNIT and kind not in kinds]
     if set(compares) & set(WHOLE_TEST_EXPECTATIONS):
         kinds = [kind for kind in kinds if kind not in PER_SPAN]
-    if ExpectationName.RESPONSE in compares:
-        kinds = [kind for kind in kinds if kind is not TargetKind.CONVERSATION]
     return kinds
 
 
@@ -953,13 +950,11 @@ def _reported(span: Span) -> bool:
 
 def _subtree(trace: Trace, span: Span, number: int) -> Trace:
     """``span`` and everything under it, as a trace of its own, numbered from ``number``, the
-    span's number in the whole trace. A turn of a conversation is judged as a turn, not as a
-    conversation."""
-    attributes = {k: v for k, v in span.attributes.items() if k != TRACE_SOURCE_ATTRIBUTE}
+    span's number in the whole trace."""
     unit = Trace(
         trace_id=trace.trace_id,
         conversation_id=trace.conversation_id,
-        root_spans=[span.model_copy(update={"attributes": attributes})],
+        root_spans=[span.model_copy()],
     )
     unit._detail_loaded = True
     unit._built_in_memory = trace._built_in_memory
@@ -1340,23 +1335,6 @@ def _stamped(result: MetricResult, target: Target) -> MetricResult:
     return result
 
 
-def _labelled(result: MetricResult, target: Target) -> MetricResult:
-    """A single turn's own result, naming its units like a combined one does."""
-    result.details.setdefault(ResultKey.LABEL, _label(target))
-    return _stamped(result, target)
-
-
-def _single_turn(target: Target, units: Sequence[Unit]) -> bool:
-    # A one-turn test's turn gives the metric's own result, as it always has. One turn
-    # left by a filter, or after given history, is still counted, as "1 of 1 turns".
-    return (
-        target.on is TargetKind.TURN
-        and target.where is None
-        and len(units) == 1
-        and units[0].place in (0, None)
-    )
-
-
 #: How one unit is judged: given its input, output and trace, its result.
 JudgeUnit = Callable[[Unit], MetricResult]
 AJudgeUnit = Callable[[Unit], Awaitable[MetricResult]]
@@ -1368,8 +1346,6 @@ def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict
     units = matching_units(trace, target)
     if not units:
         return not_applicable(target)
-    if _single_turn(target, units):
-        return _labelled(judge(units[0]), target)
     judged = units[:MAX_JUDGED_SPANS]
     results = [judge(unit) for unit in judged]
     return combine(target, judged, results, [verdict(r) for r in results], len(units))
@@ -1383,8 +1359,6 @@ async def a_judge_units(
     units = matching_units(trace, target)
     if not units:
         return not_applicable(target)
-    if _single_turn(target, units):
-        return _labelled(await judge(units[0]), target)
     judged = units[:MAX_JUDGED_SPANS]
     limit = asyncio.Semaphore(MAX_CONCURRENT_SPANS)
 
@@ -1406,10 +1380,11 @@ def unit_expectations(
     if expectations.turns is not None:
         own = expectations.turn(unit.place if unit is not None else None)
     elif target.on is TargetKind.TURN:
-        one_turn = unit is not None and unit.turns == 1
+        # The test's own list of calls covers every turn, so it holds a turn that is the test.
+        whole_test = unit is not None and unit.turns == 1
         own = TurnExpectations(
             response=expectations.response,
-            tool_calls=expectations.tool_calls if one_turn else None,
+            tool_calls=expectations.tool_calls if whole_test else None,
         )
     else:
         own = TurnExpectations()

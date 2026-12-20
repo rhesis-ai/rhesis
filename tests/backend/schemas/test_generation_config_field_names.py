@@ -73,11 +73,19 @@ class TestGenerationConfig:
         ("OwaspGenerateRequest", {"purpose": "A bank chatbot"}),
     ],
 )
-def test_a_request_sending_test_type_is_refused(request_cls, fields):
-    """``content`` replaced it; ignoring it would quietly generate questions instead."""
+@pytest.mark.parametrize(
+    "old, message",
+    [
+        ({"test_type": "Multi-Turn"}, "test_type was replaced by facet"),
+        ({"content": "conversations"}, "content was replaced by facet"),
+    ],
+)
+def test_a_request_sending_a_replaced_field_is_refused(request_cls, fields, old, message):
+    """``facet`` replaced both; ignoring either would quietly generate scripted tests."""
     from rhesis.backend.app.schemas import owasp, services
 
     cls = getattr(services, request_cls, None) or getattr(owasp, request_cls)
-    cls(**fields)  # Valid without it.
-    with pytest.raises(ValidationError, match="test_type was replaced by content"):
-        cls(**fields, test_type="Multi-Turn")
+    assert cls(**fields).facet == "scripted"  # Valid without it.
+    assert cls(**fields, facet="simulated").facet == "simulated"
+    with pytest.raises(ValidationError, match=message):
+        cls(**fields, **old)

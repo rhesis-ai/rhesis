@@ -4,6 +4,7 @@ import React from 'react';
 import { Box, Chip, Tooltip, Typography } from '@mui/material';
 import type { TestNode } from '@/utils/api-client/interfaces/explorer';
 import { facetLabel } from '@/constants/test-facets';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import {
   EXPLORER_COPY,
   askText,
@@ -39,13 +40,13 @@ export function TestCell({
         variant="outlined"
         sx={KEEP}
       />
-      {spec.turns.length > 1 && (
+      {spec.turns.length > 0 && (
         <Typography
           variant="caption"
           color="text.secondary"
           sx={{ ...KEEP, whiteSpace: 'nowrap' }}
         >
-          {EXPLORER_COPY.TURNS(spec.turns.length)}
+          {SPEC_COPY.TURN_COUNT(spec.turns.length)}
         </Typography>
       )}
       {hasGivenHistory(test) && (

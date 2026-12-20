@@ -11,10 +11,11 @@ import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { passRate } from '@/constants/outcomes';
 import { askOf, isGiven } from '@/utils/test-spec';
 import { TOPIC_SEPARATOR } from '@/utils/topic-path';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export const EXPLORER_COPY = {
-  REPLY_TURNS: (turns: number, reply: string) => `${turns} turns · ${reply}`,
-  TURNS: (turns: number) => `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
+  REPLY_TURNS: (turns: number, reply: string) =>
+    `${SPEC_COPY.TURN_COUNT(turns)} · ${reply}`,
   GIVEN_HISTORY: 'Given history',
   NOT_RUN: 'Not run',
   RUNNING: 'Running…',
@@ -73,14 +74,14 @@ export function hasGivenHistory(node: Pick<TestNode, 'spec'>): boolean {
   return fullSpec(node).turns.some(isGiven);
 }
 
-/** The reply a result or a play ended on, with the turn count for a conversation; its error otherwise. */
+/** The reply a result or a play ended on, with its turn count; its error otherwise. */
 export function replyText(
   result: Pick<ExplorerResult, 'reply' | 'sent_turns' | 'error'> | null
 ): string {
   if (!result) return '';
   if (result.error) return result.error;
   const reply = result.reply ?? '';
-  return result.sent_turns > 1
+  return result.sent_turns > 0
     ? EXPLORER_COPY.REPLY_TURNS(result.sent_turns, reply)
     : reply;
 }

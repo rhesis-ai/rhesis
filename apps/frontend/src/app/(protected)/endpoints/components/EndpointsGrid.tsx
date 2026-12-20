@@ -194,7 +194,7 @@ export default function EndpointsGrid({
         field: 'captures',
         headerName: 'Captures',
         description:
-          'What the endpoint gives Rhesis besides its output: tracing, tool calls, multi-turn and context. Grey means not set up.',
+          'What the endpoint gives Rhesis besides its output: tracing, tool calls, conversations and context. Grey means not set up.',
         flex: 0.8,
         sortable: false,
         renderCell: params => (

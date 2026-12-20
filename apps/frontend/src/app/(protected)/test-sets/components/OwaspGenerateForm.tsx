@@ -42,18 +42,19 @@ import {
   drawerSectionSx,
 } from '@/components/common/drawerFormFieldSx';
 import {
-  DEFAULT_GENERATION_CONTENT,
-  GENERATION_CONTENT_OPTIONS,
-  GenerationContent,
-  isGenerationContent,
-} from '@/constants/generation-content';
+  DEFAULT_GENERATION_FACET,
+  GENERATION_FACET_OPTIONS,
+  GenerationFacet,
+  isGenerationFacet,
+} from '@/constants/generation-facet';
 import { rem } from '@/styles/theme-constants';
 
-const OWASP_CONTENT_HELP: Record<GenerationContent, string> = {
-  [GenerationContent.QUESTIONS]: 'One-shot attack prompts.',
-  [GenerationContent.CONVERSATIONS]:
+const OWASP_FACET_HELP: Record<GenerationFacet, string> = {
+  [GenerationFacet.SCRIPTED]:
+    'Attack messages written out, usually one, each with the safe response expected.',
+  [GenerationFacet.SIMULATED]:
     'Attacks a simulated user carries out over several turns.',
-  [GenerationContent.BOTH]: 'A mix of one-shot prompts and conversations.',
+  [GenerationFacet.BOTH]: 'A mix of scripted and simulated attacks.',
 };
 
 export interface OwaspGenerateFooterState {
@@ -124,8 +125,8 @@ export default function OwaspGenerateForm({
     Set<OwaspFramework>
   >(new Set());
   const [numTests, setNumTests] = React.useState(DEFAULT_TESTS);
-  const [content, setContent] = React.useState<GenerationContent>(
-    DEFAULT_GENERATION_CONTENT
+  const [facet, setFacet] = React.useState<GenerationFacet>(
+    DEFAULT_GENERATION_FACET
   );
   const [modelId, setModelId] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -191,7 +192,7 @@ export default function OwaspGenerateForm({
     setSelectedKeys(new Set());
     setExpandedFrameworks(new Set());
     setNumTests(DEFAULT_TESTS);
-    setContent(DEFAULT_GENERATION_CONTENT);
+    setFacet(DEFAULT_GENERATION_FACET);
     setModelId('');
     setSubmitting(false);
     setError(undefined);
@@ -324,7 +325,7 @@ export default function OwaspGenerateForm({
             num_tests: numTests,
             name,
             model_id: modelId || undefined,
-            content,
+            facet,
           });
         })
       );
@@ -345,7 +346,7 @@ export default function OwaspGenerateForm({
     categoriesByFramework,
     numTests,
     modelId,
-    content,
+    facet,
     onSuccess,
   ]);
 
@@ -599,29 +600,29 @@ export default function OwaspGenerateForm({
           />
 
           <FormControl fullWidth sx={drawerOutlinedFieldSx}>
-            <InputLabel id={`${a11yId}-content`} shrink>
+            <InputLabel id={`${a11yId}-facet`} shrink>
               Generate
             </InputLabel>
             <Select
-              labelId={`${a11yId}-content`}
-              value={content}
+              labelId={`${a11yId}-facet`}
+              value={facet}
               onChange={e => {
-                if (isGenerationContent(e.target.value)) {
-                  setContent(e.target.value);
+                if (isGenerationFacet(e.target.value)) {
+                  setFacet(e.target.value);
                 }
               }}
               label="Generate"
               disabled={submitting}
-              aria-describedby={`${a11yId}-content-help`}
+              aria-describedby={`${a11yId}-facet-help`}
             >
-              {GENERATION_CONTENT_OPTIONS.map(option => (
+              {GENERATION_FACET_OPTIONS.map(option => (
                 <MenuItem key={option.value} value={option.value}>
                   {option.label}
                 </MenuItem>
               ))}
             </Select>
-            <FormHelperText id={`${a11yId}-content-help`}>
-              {OWASP_CONTENT_HELP[content]}
+            <FormHelperText id={`${a11yId}-facet-help`}>
+              {OWASP_FACET_HELP[facet]}
             </FormHelperText>
           </FormControl>
 

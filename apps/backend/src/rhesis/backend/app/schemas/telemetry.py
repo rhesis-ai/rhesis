@@ -582,10 +582,8 @@ class TraceToolCalls(BaseModel):
         description="Every call in the trace, in order: the whole run's calls. A call both "
         "recorded and reported in the response counts once",
     )
-    per_turn: Optional[List[List[ExpectedToolCall]]] = Field(
-        default=None,
-        description="Each turn's calls, for each written turn's expected tool calls. "
-        "Null on a trace that isn't a conversation",
+    per_turn: List[List[ExpectedToolCall]] = Field(
+        description="Each turn's calls, for each written turn's expected tool calls",
     )
     turns: int = Field(description="How many turns the trace has")
 

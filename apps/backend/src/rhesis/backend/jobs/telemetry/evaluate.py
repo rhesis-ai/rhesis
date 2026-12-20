@@ -26,6 +26,7 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
     TRACE_PHASE,
     TURN_PHASE,
     build_evaluator,
+    may_join_conversation,
     merge_metric_results,
     project_metric_configs,
 )
@@ -48,7 +49,6 @@ from rhesis.backend.jobs.execution.evaluation import evaluate_trace
 from rhesis.backend.metrics.applicability import without_text
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.trace_text import keep_root
 from rhesis.telemetry.constants import ConversationContext
 
@@ -156,8 +156,9 @@ def evaluate_turn_trace_metrics(
     Queued once per root span, only for projects with trace metrics, by
     ``EnrichmentService.dispatch_for_spans`` (the spans were enriched when stored). In a
     conversation these are the turn and per-span targets, and the turn also schedules the
-    debounced conversation evaluation. A trace with no conversation is the whole run, so
-    every metric but ``conversation`` is judged here.
+    debounced conversation evaluation. A trace with no conversation id, from an endpoint
+    that can't hold one, is a conversation of one turn, so every metric is judged here, the
+    conversation's too (``may_join_conversation``).
 
     Args:
         root_span_id: DB primary key of the root span to evaluate.
@@ -195,7 +196,11 @@ def evaluate_turn_trace_metrics(
         input_text = (root_span.attributes or {}).get(CONVERSATION_INPUT_KEY, "")
         output_text = (root_span.attributes or {}).get(CONVERSATION_OUTPUT_KEY, "")
 
-        has_conversation = bool(root_span.conversation_id)
+        # A stateful endpoint's first turn is stored before its conversation id is known, so
+        # its whole-trace metrics wait for the conversation's evaluation, as later turns' do.
+        has_conversation = bool(root_span.conversation_id) or (
+            not rescoring and may_join_conversation(db, root_span)
+        )
         # A re-score judges the conversation itself.
         schedules_conversation = has_conversation and not rescoring
         # The app marked this turn the conversation's last (``end_conversation`` in the SDK).
@@ -243,7 +248,7 @@ def evaluate_turn_trace_metrics(
             if trace is None or not trace.root_spans:
                 logger.warning(f"No stored spans to evaluate for trace {trace_id}")
                 return {"status": "no_root_span", "trace_id": trace_id}
-            if not any(judged_input_output(trace)):
+            if not any(turn.input or turn.reply for turn in trace.turns()):
                 metric_configs, untextual = without_text(metric_configs)
                 invalid_metrics = {**invalid_metrics, **untextual}
         turn_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)

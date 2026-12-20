@@ -17,7 +17,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 
 class GenerationConfig(RefusesReplaced):
@@ -94,10 +94,13 @@ class IterationMessage(BaseModel):
 
 
 class RefusesOldGenerationFields(RefusesReplaced):
-    """A generation request: ``content`` replaced ``test_type``."""
+    """A generation request: ``facet`` replaced ``test_type`` and ``content``."""
 
-    # Ignoring it would quietly turn a request for conversations into questions.
-    replaced_fields = {"test_type": 'content: send "questions", "conversations" or "both"'}
+    # Ignoring either would quietly turn a request for simulated tests into scripted ones.
+    replaced_fields = {
+        "test_type": 'facet: send "scripted", "simulated" or "both"',
+        "content": "facet",
+    }
 
 
 class GenerateTestsRequest(RefusesOldGenerationFields):
@@ -117,8 +120,8 @@ class GenerateTestsRequest(RefusesOldGenerationFields):
     batch_size: int = 20
     sources: Optional[List[SourceData]] = None
     name: Optional[str] = None  # Used only for bulk generation to name the test set
-    # What to generate: questions, conversations, or both in one set.
-    content: Content = Content.QUESTIONS
+    # What to generate: scripted tests, simulated tests, or both in one set.
+    facet: GenerationFacet = GenerationFacet.SCRIPTED
     model_id: Optional[UUID4] = None  # Override user's default generation model for this request
     project_id: Optional[UUID4] = None  # Falls back to the request's project scope
 
@@ -153,8 +156,8 @@ class TestMetadata(BaseModel):
 
 
 class Test(TestShape):
-    """A generated test in the test's own shape: one written turn for a question, a goal and
-    a simulation for a conversation. ``topic`` is a path whose first level was the category."""
+    """A generated test in the test's own shape: written turns when scripted, a goal and a
+    simulation when simulated. ``topic`` is a path whose first level was the category."""
 
     requirement: Optional[str] = None
     topic: Optional[str] = None
@@ -231,7 +234,7 @@ class TestPipelineRequest(RefusesOldGenerationFields):
     prompt: str
     project_id: Optional[UUID4] = None
     previous_messages: Optional[List[IterationMessage]] = None
-    content: Content = Content.QUESTIONS
+    facet: GenerationFacet = GenerationFacet.SCRIPTED
     num_tests: int = Field(default=5, ge=1, le=20)
     sources: Optional[List[SourceData]] = None
     model_id: Optional[UUID4] = None

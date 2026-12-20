@@ -52,13 +52,16 @@ class TestTraceTurns:
 
         assert get_trace_turns(test_db, trace_id) is None
 
-    def test_a_lone_reply_gives_none(self, test_db, test_org_id, authenticated_user_id, db_project):
+    def test_a_lone_reply_gives_its_one_turn(
+        self, test_db, test_org_id, authenticated_user_id, db_project
+    ):
         project = str(db_project.id)
         result = _test_result(test_db, test_org_id, authenticated_user_id, db_project, reply("4"))
         trace_id = uuid.uuid4().hex
         _store(test_db, test_org_id, [_root(trace_id, project, result_id=result)])
 
-        assert get_trace_turns(test_db, trace_id) is None
+        [turn] = get_trace_turns(test_db, trace_id)
+        assert turn.reply == "4"
 
     def test_an_unknown_trace_gives_none(self, test_db):
         assert get_trace_turns(test_db, uuid.uuid4().hex) is None

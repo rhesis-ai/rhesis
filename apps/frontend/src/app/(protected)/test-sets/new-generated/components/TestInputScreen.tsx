@@ -19,18 +19,18 @@ import ModelSelector from '@/components/common/ModelSelector';
 import ActionBar from '@/components/common/ActionBar';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import {
-  DEFAULT_GENERATION_CONTENT,
-  GENERATION_CONTENT_DESCRIPTIONS,
-  GENERATION_CONTENT_OPTIONS,
-  isGenerationContent,
-  type GenerationContent,
-} from '@/constants/generation-content';
+  DEFAULT_GENERATION_FACET,
+  GENERATION_FACET_DESCRIPTIONS,
+  GENERATION_FACET_OPTIONS,
+  isGenerationFacet,
+  type GenerationFacet,
+} from '@/constants/generation-facet';
 import type { Model } from '@/utils/api-client/interfaces/model';
 import type { Source } from '@/utils/api-client/interfaces/source';
 
 interface TestInputScreenProps {
-  content?: GenerationContent;
-  onContentChange?: (content: GenerationContent) => void;
+  facet?: GenerationFacet;
+  onFacetChange?: (facet: GenerationFacet) => void;
   onContinue: (description: string, sources: SourceData[]) => void;
   initialDescription?: string;
   selectedSourceIds: string[];
@@ -136,8 +136,8 @@ const SCAFFOLD_CATEGORIES = [
  * Collects user description and optional sources for test generation
  */
 export default function TestInputScreen({
-  content = DEFAULT_GENERATION_CONTENT,
-  onContentChange,
+  facet = DEFAULT_GENERATION_FACET,
+  onFacetChange,
   onContinue,
   initialDescription = '',
   selectedSourceIds,
@@ -206,10 +206,10 @@ export default function TestInputScreen({
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {/* Test Set Configuration */}
         <SectionCard title="Test Set configuration">
-          {onContentChange && (
+          {onFacetChange && (
             <Box sx={{ mb: 3 }}>
               <Typography
-                id="generation-content-label"
+                id="generation-facet-label"
                 variant="subtitle2"
                 color="text.secondary"
                 gutterBottom
@@ -218,28 +218,28 @@ export default function TestInputScreen({
                 What to generate
               </Typography>
               <ToggleButtonGroup
-                value={content}
+                value={facet}
                 exclusive
                 onChange={(_, val: unknown) => {
-                  if (isGenerationContent(val)) onContentChange(val);
+                  if (isGenerationFacet(val)) onFacetChange(val);
                 }}
                 size="small"
-                aria-labelledby="generation-content-label"
-                aria-describedby="generation-content-help"
+                aria-labelledby="generation-facet-label"
+                aria-describedby="generation-facet-help"
               >
-                {GENERATION_CONTENT_OPTIONS.map(option => (
+                {GENERATION_FACET_OPTIONS.map(option => (
                   <ToggleButton key={option.value} value={option.value}>
                     {option.label}
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>
               <Typography
-                id="generation-content-help"
+                id="generation-facet-help"
                 variant="body2"
                 color="text.secondary"
                 sx={{ mt: 1 }}
               >
-                {GENERATION_CONTENT_DESCRIPTIONS[content]}
+                {GENERATION_FACET_DESCRIPTIONS[facet]}
               </Typography>
             </Box>
           )}

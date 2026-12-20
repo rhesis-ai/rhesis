@@ -57,13 +57,7 @@ function proposed(
   keepArguments: boolean
 ): Array<ExpectedToolCall[] | null> {
   const lists = byTurn(spec)
-    ? spec.turns.map((_, i) =>
-        found.per_turn
-          ? (found.per_turn[i] ?? null)
-          : i === 0
-            ? found.tool_calls
-            : null
-      )
+    ? spec.turns.map((_, i) => found.per_turn[i] ?? null)
     : [found.tool_calls];
   return keepArguments
     ? lists

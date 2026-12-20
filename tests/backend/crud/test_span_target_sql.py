@@ -5,9 +5,7 @@ span tree. Both run here on the same stored traces, built as evaluation builds t
 target must give the same spans, in list order, for the whole list and a page in the middle.
 
 Each unit is shown by its root span: the span for a per-span target, the turn's root for
-``turn``, and the trace's first root for ``run`` and ``conversation``. ``conversation`` keeps the
-traces the platform judges as one (``Trace.is_conversation``, which the evaluator checks before a
-conversation metric runs); ``Target.select`` alone would give one unit for any trace.
+``turn``, and the trace's first root for ``run`` and ``conversation``.
 """
 
 import uuid
@@ -30,13 +28,7 @@ from rhesis.backend.app.crud.span_target_sql import (
 from rhesis.backend.app.crud.telemetry import create_trace_spans, query_spans, span_facets
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate, SpanFilters
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_trace
-from rhesis.sdk.entities.trace import (
-    FROM_CONVERSATION,
-    GIVEN_TURN,
-    TRACE_SOURCE_ATTRIBUTE,
-    TURN_SOURCE_ATTRIBUTE,
-    Trace,
-)
+from rhesis.sdk.entities.trace import GIVEN_TURN, TURN_SOURCE_ATTRIBUTE, Trace
 from rhesis.sdk.metrics.conditions import Condition, ConditionOp, number
 from rhesis.sdk.metrics.targets import Target, TargetKind
 
@@ -182,14 +174,9 @@ def _conversations(s: Seed) -> None:
     # A root without a turn's text, after the turns: neither a turn nor the first root.
     s.add("function.cleanup", at=56, dur=0.5)
 
-    # One turn of a longer conversation, marked as such.
+    # A trace of one turn.
     s.trace()
-    r = s.add(
-        "function.turn",
-        at=60,
-        dur=2,
-        attrs={TURN_INPUT: "again", TRACE_SOURCE_ATTRIBUTE: FROM_CONVERSATION},
-    )
+    r = s.add("function.turn", at=60, dur=2, attrs={TURN_INPUT: "again"})
     s.add(
         "ai.llm.invoke",
         r,
@@ -393,8 +380,6 @@ def sdk_picks(db, project_id: str, target: Target) -> List[str]:
     """The root span of each unit the SDK picks, in list order."""
     picked: Dict[str, datetime] = {}
     for trace in _stored_traces(db, project_id):
-        if target.on is TargetKind.CONVERSATION and not trace.is_conversation:
-            continue
         for unit in target.select(trace):
             root = unit.span or trace.root_spans[0]
             picked[root.id] = root.start_time

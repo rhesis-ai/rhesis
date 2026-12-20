@@ -130,7 +130,7 @@ export interface ConversationMessage {
 export interface ConversationToTestRequest {
   messages: ConversationMessage[];
   endpoint_id?: string;
-  /** Scripted keeps the exchange as a turn; simulated drafts a goal. Default simulated. */
+  /** Scripted keeps the turns, earlier ones as history; simulated drafts a goal. Default simulated. */
   facet?: Facet;
 }
 

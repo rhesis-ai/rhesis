@@ -3,7 +3,7 @@ import { Status } from './status';
 import { Tag } from './tag';
 import type { MetricTarget } from './metric';
 import type { Expect, Simulation, Turn } from './test-spec';
-import type { GenerationContent } from '@/constants/generation-content';
+import type { GenerationFacet } from '@/constants/generation-facet';
 
 export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
 
@@ -136,12 +136,12 @@ export interface GenerateTestsRequest {
   batch_size?: number;
   sources?: SourceData[];
   name?: string; // Only used for bulk generation
-  content?: GenerationContent; // Defaults to questions on the backend
+  facet?: GenerationFacet; // Defaults to scripted on the backend
   model_id?: string; // Override user's default generation model for this request
   project_id?: string; // Required for bulk generation via POST /test_sets/generate
 }
 
-/** A source a generated question drew on, as the backend reports it. */
+/** A source a generated test drew on, as the backend reports it. */
 export interface GeneratedTestSource {
   name?: string;
   source?: string;
@@ -158,8 +158,8 @@ interface GeneratedTestBase {
 }
 
 /**
- * A generated test in the test's own shape: a question is one written turn with
- * its expected answer, a conversation a goal and a simulation.
+ * A generated test in the test's own shape: written turns, each with its
+ * expected response, and a goal and a simulation when it is simulated.
  */
 export interface GeneratedTest extends GeneratedTestBase {
   turns?: Turn[];
@@ -233,7 +233,7 @@ export interface TestPipelineRequest {
   prompt: string;
   project_id?: string;
   previous_messages?: IterationMessage[];
-  content?: GenerationContent;
+  facet?: GenerationFacet;
   num_tests?: number;
   sources?: SourceData[];
   model_id?: string;

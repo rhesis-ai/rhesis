@@ -9,7 +9,7 @@ The following are the target fields that the source columns should map to:
 
 ### Field Descriptions
 
-A file may mix questions (a row with an input), written conversations (a row with turns) and simulated conversations (a row that sets simulate, or a simulation field: instructions, scenario, min_turns, max_turns). A goal with no input or turns also simulates.
+Every row is a test: a conversation of written turns, which a simulation may continue. A row with an input is one written turn, a row with turns holds several, and a row that sets simulate or a simulation field (instructions, scenario, min_turns, max_turns) simulates. A goal with no input or turns also simulates.
 
 **Fields for every row:**
 - **topic**: The test topic (e.g., "Authentication", "Data Privacy"), or a path of levels separated by " › " or " > " (e.g., "Security › Authentication")
@@ -18,8 +18,8 @@ A file may mix questions (a row with an input), written conversations (a row wit
 - **metadata**: Additional metadata as key-value pairs
 - **metrics**: The test's own metrics, as a JSON array (optional)
 
-**Question fields:**
-- **input**: What the user says: the test prompt, question or input text
+**Written turn fields:**
+- **input**: What the user says in a one-turn test: the prompt, instruction or input text
 - **expected_response**: The expected or ideal response to the input
 - **language_code**: ISO language code (e.g., "en", "fr", "de")
 
@@ -29,7 +29,7 @@ A file may mix questions (a row with an input), written conversations (a row wit
 **Expectations:**
 - **expected_tool_calls**: Tools the endpoint should call, as a JSON array like [{"name": "book_flight"}] (optional)
 
-**Conversation fields:**
+**Simulation fields:**
 - **simulate**: true when the test agent continues the conversation after any written turns
 - **goal**: What the conversation should achieve
 - **instructions**: How the test agent should conduct the test (optional)

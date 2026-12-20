@@ -31,7 +31,7 @@ class TestJudgedInPhase:
             ("tool_call", {TURN_PHASE, TRACE_PHASE}),
             (None, {TURN_PHASE, TRACE_PHASE}),
             ("run", {TRACE_PHASE, CONVERSATION_PHASE}),
-            ("conversation", {CONVERSATION_PHASE}),
+            ("conversation", {TRACE_PHASE, CONVERSATION_PHASE}),
         ],
     )
     def test_each_target_is_judged_once_per_trace(self, target, phases):
@@ -70,12 +70,12 @@ class TestLoadProjectTraceMetrics:
         ids = self._load(test_db, test_org_id, metrics, TURN_PHASE)
         assert ids == {metrics["turn"].id, metrics["tool_call"].id}
 
-    def test_a_trace_without_a_conversation_loads_all_but_the_conversation(
-        self, test_db, test_org_id, metrics
-    ):
-        """Its one turn is the whole run; a metric judging the conversation never scores it."""
+    def test_a_lone_trace_loads_every_metric(self, test_db, test_org_id, metrics):
+        """Its one turn is the whole conversation, so the conversation's metrics judge it too."""
         ids = self._load(test_db, test_org_id, metrics, TRACE_PHASE)
-        assert ids == {metrics["turn"].id, metrics["tool_call"].id, metrics["run"].id}
+        assert ids == {
+            metrics[target].id for target in ("turn", "conversation", "tool_call", "run")
+        }
 
     def test_a_quiet_conversation_loads_whole_trace_targets(self, test_db, test_org_id, metrics):
         ids = self._load(test_db, test_org_id, metrics, CONVERSATION_PHASE)

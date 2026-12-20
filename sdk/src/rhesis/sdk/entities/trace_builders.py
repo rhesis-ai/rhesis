@@ -9,14 +9,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Union
 
-from rhesis.sdk.entities.trace import (
-    FROM_CONVERSATION,
-    FROM_RESPONSE,
-    RESPONSE_METADATA_ATTRIBUTE,
-    TRACE_SOURCE_ATTRIBUTE,
-    Span,
-    Trace,
-)
+from rhesis.sdk.entities.trace import RESPONSE_METADATA_ATTRIBUTE, Span, Trace
 from rhesis.sdk.telemetry.reported_spans import reported_attributes, reported_spans
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
@@ -50,7 +43,6 @@ def span_from_otel(span: OTELSpan, *, timed: bool = True) -> Span:
 def _turn(
     trace_id: str,
     start: datetime,
-    source: str,
     input: Any,
     output: Any,
     context: Any = None,
@@ -59,7 +51,6 @@ def _turn(
     conversation_id: Optional[str] = None,
 ) -> Span:
     attributes: Dict[str, Any] = {
-        TRACE_SOURCE_ATTRIBUTE: source,
         AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_ENDPOINT_INVOKE,
         **reported_attributes({"metadata": metadata}),
     }
@@ -112,7 +103,6 @@ def trace_from_response(
     root = _turn(
         trace_id,
         datetime.now(timezone.utc),
-        FROM_RESPONSE,
         input,
         output,
         context=context,
@@ -174,7 +164,6 @@ def trace_from_conversation(
                 trace_id,
                 # A millisecond apart, so the turns keep their order however they are sorted.
                 start + timedelta(milliseconds=index),
-                FROM_CONVERSATION,
                 turn.get("input"),
                 reply.get("content"),
                 context=reply.get("context"),

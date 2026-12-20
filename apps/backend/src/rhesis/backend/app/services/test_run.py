@@ -547,12 +547,11 @@ def get_verdict_matrix(
 
 
 def _response_text(test_output: Any) -> str:
-    """A result's reply for the CSV: its one reply, or the conversation as text, with the
-    error that stopped it."""
+    """A result's reply for the CSV: the conversation as text, with the error that stopped it."""
     output = stored_output(test_output)
     if output is None:
         return "N/A"
-    parts = [output.text()]
+    parts = [output.transcript()]
     if output.error is not None:
         parts.append(f"Error: {output.error.message}")
     return "\n".join(part for part in parts if part) or "N/A"

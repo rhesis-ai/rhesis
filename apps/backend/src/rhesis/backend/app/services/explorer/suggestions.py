@@ -27,7 +27,7 @@ from rhesis.backend.app.services.test_spec import SPEC_FIELDS, stored_spec
 from rhesis.backend.app.utils.model_errors import EmbeddingProviderNotConfigured
 from rhesis.sdk.spec import TestSpec
 from rhesis.sdk.synthesizers.config_synthesizer import GenerationConfig
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class SuggestionContext:
     project_id: str
     topic: str
     examples: List[str]
-    content: Content
+    facet: GenerationFacet
 
 
 @dataclass
@@ -87,14 +87,10 @@ def _summary(spec: TestSpec) -> str:
     return "\n".join(lines)
 
 
-def content_of(specs: List[TestSpec]) -> Content:
-    """What to generate, following the examples: questions, conversations, or both."""
-    simulated = {spec.simulation is not None for spec in specs}
-    if simulated == {True}:
-        return Content.CONVERSATIONS
-    if simulated == {False}:
-        return Content.QUESTIONS
-    return Content.BOTH
+def facet_of(specs: List[TestSpec]) -> GenerationFacet:
+    """What to generate, following the examples: scripted, simulated, or both."""
+    facets = {spec.facet.value for spec in specs}
+    return GenerationFacet(facets.pop()) if len(facets) == 1 else GenerationFacet.BOTH
 
 
 def prepare_suggestion_context(
@@ -123,7 +119,7 @@ def prepare_suggestion_context(
         project_id=project_id,
         topic=topic or "",
         examples=[_summary(spec) for spec in specs],
-        content=content_of(specs),
+        facet=facet_of(specs),
     )
 
 
@@ -221,7 +217,7 @@ async def _start(
         user,
         generation_config(ctx, user_feedback),
         num_tests=num_suggestions,
-        content=ctx.content,
+        facet=ctx.facet,
         project_id=ctx.project_id or None,
     )
     return ctx, stream

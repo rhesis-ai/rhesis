@@ -103,7 +103,11 @@ def test_the_payload_carries_expectations_and_no_old_fields():
 
     sent = sender.sent["exact_match"]
     assert sent["expectations"] == {"response": "Booked."}
-    assert (sent["input"], sent["output"]) == ("Book a room", "Booked.")
+    # The whole trace is a conversation of one turn; the expected response stays out of it.
+    assert (sent["input"], sent["output"]) == (
+        "",
+        "Turn 1 of 1:\n  User: Book a room\n  Assistant: Booked.",
+    )
     assert not {"expected_output", "context"} & set(sent)
 
 

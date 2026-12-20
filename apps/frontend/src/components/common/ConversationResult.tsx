@@ -8,6 +8,7 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import StatusChip from '@/components/common/StatusChip';
 import { STATUS_LABEL, type TestResultStatus } from '@/constants/outcomes';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import {
   checksSummary,
   citedTurns,
@@ -39,8 +40,6 @@ interface ConversationResultProps {
   isConfirming?: boolean;
   onUndo?: () => void;
   isUndoing?: boolean;
-  /** A one-turn test: one exchange, not a conversation that ended. */
-  singleExchange?: boolean;
 }
 
 function CheckLine({
@@ -231,7 +230,6 @@ export default function ConversationResult({
   isConfirming = false,
   onUndo,
   isUndoing = false,
-  singleExchange = false,
 }: ConversationResultProps) {
   const checks = groups.flatMap(g => g.checks);
   // A reviewed pass needs no more attention, so it starts as one line.
@@ -247,28 +245,20 @@ export default function ConversationResult({
 
   return (
     <Box sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-      {!singleExchange && (
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1.5,
-            color: 'text.secondary',
-          }}
-        >
-          <Box
-            aria-hidden
-            sx={{ flex: 1, height: '1px', bgcolor: 'divider' }}
-          />
-          <Typography variant="body2" color="text.secondary">
-            {`Conversation ended after ${turnCount} ${turnCount === 1 ? 'turn' : 'turns'}`}
-          </Typography>
-          <Box
-            aria-hidden
-            sx={{ flex: 1, height: '1px', bgcolor: 'divider' }}
-          />
-        </Box>
-      )}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.5,
+          color: 'text.secondary',
+        }}
+      >
+        <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
+        <Typography variant="body2" color="text.secondary">
+          {`Conversation ended after ${SPEC_COPY.TURN_COUNT(turnCount)}`}
+        </Typography>
+        <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
+      </Box>
 
       {hasCard && (
         <Paper

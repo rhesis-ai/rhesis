@@ -69,6 +69,9 @@ class FakeTarget:
         """What Penelope's turns go through."""
         return self._send(message, [], TurnSource.SIMULATED)
 
+    def pin_conversation(self) -> None:
+        self.pinned = True
+
     def write_given(self, message: str, reply: str) -> None:
         self.given.append((message, reply))
         self.conversation_id = self.conversation_id or "conv-1"
@@ -120,7 +123,7 @@ class TestScript:
         conversation = await run_conversation(test, target, [], None, _usable)
 
         output = conversation.output
-        assert output.single_reply
+        assert target.pinned
         assert output.stop_reason == StopReason.SCRIPT_ENDED
         assert (output.turns[0].input, output.turns[0].reply) == ("Capital?", "Paris")
         assert output.turns[0].context == ["doc"]
@@ -286,7 +289,6 @@ class TestGivenTurns:
         turns = conversation.output.turns
         assert [t.reply for t in turns] == ["Sure, what is it?", "Done.", "reply 1"]
         assert [t.source for t in turns] == [TurnSource.GIVEN, TurnSource.GIVEN, TurnSource.SCRIPT]
-        assert not conversation.output.single_reply
         assert conversation.output.scoreable is True
 
     async def test_stateful_target_fails_without_sending(self):
@@ -347,7 +349,7 @@ class TestSimulation:
         assert conversation.output.scoreable is True
         assert conversation.contract == ContractResolution(contract, True)
 
-    async def test_a_simulation_that_sent_nothing_stays_a_conversation(self):
+    async def test_a_simulation_whose_opening_was_all_it_sent_keeps_its_turn(self):
         target = FakeTarget(responses=[{"output": "Sorry to hear that."}])
         agent = _penelope([], status="failure")
 
@@ -355,7 +357,6 @@ class TestSimulation:
 
         output = conversation.output
         assert len(output.turns) == 1 and output.stop_reason == StopReason.GOAL_FAILED
-        assert output.is_conversation and not output.single_reply
 
     async def test_penelope_stopping_early_is_an_error(self):
         agent = _penelope(["Refund?"], status="error", findings=["Error: loop guard"])

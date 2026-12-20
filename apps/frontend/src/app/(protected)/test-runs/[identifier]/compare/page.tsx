@@ -3,7 +3,6 @@ import { entityErrorView } from '@/utils/entity-error-view';
 import { createServerApiFactory } from '@/utils/api-client/server-factory';
 import { requireSession } from '@/utils/require-session';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import type { UUID } from 'crypto';
 import ComparePageClient from './ComparePageClient';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
@@ -27,7 +26,6 @@ export default async function TestRunComparePage({
   const apiFactory = await createServerApiFactory();
   const testRunsClient = apiFactory.getTestRunsClient();
   const testResultsClient = apiFactory.getTestResultsClient();
-  const requirementClient = apiFactory.getRequirementClient();
 
   let testRun;
   try {
@@ -98,46 +96,6 @@ export default async function TestRunComparePage({
     }
   }
 
-  let requirements: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    metrics: Array<{ name: string; description?: string }>;
-  }> = [];
-
-  try {
-    const requirementsData =
-      await testRunsClient.getTestRunRequirements(identifier);
-    requirements = await Promise.all(
-      requirementsData.map(async requirement => {
-        try {
-          const requirementMetrics =
-            await requirementClient.getRequirementMetrics(
-              requirement.id as UUID
-            );
-          return {
-            id: requirement.id as string,
-            name: requirement.name,
-            description: requirement.description ?? undefined,
-            metrics: requirementMetrics.map(m => ({
-              name: m.name,
-              description: m.description ?? undefined,
-            })),
-          };
-        } catch {
-          return {
-            id: requirement.id as string,
-            name: requirement.name,
-            description: requirement.description ?? undefined,
-            metrics: [] as Array<{ name: string; description?: string }>,
-          };
-        }
-      })
-    );
-  } catch {
-    requirements = [];
-  }
-
   return (
     <Box sx={{ minHeight: scaledVh(), bgcolor: 'background.default' }}>
       <DocumentTitle
@@ -175,7 +133,6 @@ export default async function TestRunComparePage({
           }}
           currentTestResults={testResults}
           availableTestRuns={availableTestRuns}
-          requirements={requirements}
           initialBaselineId={initialBaselineId}
           project={testRun.endpoint?.project}
           projectName={testRun.endpoint?.project?.name}

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import uuid
 from typing import Any, Coroutine, Dict, List, Optional, TypeVar
 
 from rhesis.backend.app.dependencies import get_endpoint_service
@@ -15,6 +16,8 @@ from rhesis.backend.app.services.invokers.conversation import (
     get_conversation_store,
 )
 from rhesis.backend.app.services.invokers.tracing import (
+    DeferredConversationLink,
+    DeferredTraceData,
     generate_trace_id,
     given_turn_trace,
     persist_deferred_trace,
@@ -225,6 +228,31 @@ class BackendEndpointTarget(Target):
             min_wait=self._invoke_retry_min_wait,
             max_wait=self._invoke_retry_max_wait,
             label=f"{source.value}[{test_id[:8]}]",
+        )
+
+    def pin_conversation(self) -> None:
+        """Give the run's trace a conversation id when the endpoint named none, so every test
+        trace opens as a conversation, if only of one turn."""
+        project_id = self._endpoint.project_id
+        if self.conversation_id or not (self.trace_id and project_id):
+            return
+        self.conversation_id = str(uuid.uuid4())
+        held = [trace for trace in self.deferred_traces if isinstance(trace, DeferredTraceData)]
+        for trace in held:
+            trace.conversation_id = self.conversation_id
+            for span in trace.spans:
+                span.conversation_id = self.conversation_id
+        if held:
+            return
+        # Spans already written, or exported by the app itself: link them where they're stored.
+        self._keep(
+            DeferredConversationLink(
+                trace_id=self.trace_id,
+                conversation_id=self.conversation_id,
+                organization_id=self.organization_id,
+                project_id=str(project_id),
+                endpoint_id=self.endpoint_id,
+            )
         )
 
     def _keep(self, trace: Any) -> None:

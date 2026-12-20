@@ -1,6 +1,6 @@
 """The shape of a test: written turns, what it expects, and an optional simulation.
 
-One model for every test. A one-turn question, a scripted conversation, written history
+One model for every test. A test of one written turn, a test of several, written history
 followed by a simulated user, and a pure simulation are all a ``TestSpec``. The backend
 validates tests with these models, so the rules here are the rules a saved test meets.
 

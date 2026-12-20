@@ -29,14 +29,9 @@ import CloseIcon from '@mui/icons-material/Close';
 import FolderIcon from '@mui/icons-material/Folder';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
 import type { Theme } from '@mui/material/styles';
-import {
-  ConfigChips,
-  AnyTestSample,
-  ConversationSample,
-  ChatMessage,
-} from './shared/types';
+import { ConfigChips, TestSample, ChatMessage } from './shared/types';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
-import { turnsOfResult } from '@/utils/test-output';
+import { sentTurnCount, turnsOfResult } from '@/utils/test-output';
 import ChipGroup from './shared/ChipGroup';
 import TestSampleCard from './shared/TestSampleCard';
 import ActionBar from '@/components/common/ActionBar';
@@ -44,31 +39,50 @@ import BaseDrawer from '@/components/common/BaseDrawer';
 import EndpointSelector from './shared/EndpointSelector';
 import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { useEndpoint, useProject } from '@/hooks/useEndpoints';
 import {
-  useEndpoint,
-  useProject,
-  useInvokeEndpoint,
-} from '@/hooks/useEndpoints';
-import {
-  GENERATION_CONTENT_LABELS,
-  GenerationContent,
-} from '@/constants/generation-content';
+  GENERATION_FACET_LABELS,
+  GenerationFacet,
+} from '@/constants/generation-facet';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+import type { UUID } from 'crypto';
 
-function extractResponseText(response: unknown): string {
-  if (typeof response === 'string') return response;
-  const r = response as Record<string, unknown> | null;
-  if (r?.output != null) return String(r.output);
-  if (r?.text != null) return String(r.text);
-  if (r?.response != null) return String(r.response);
-  if (r?.content != null) return String(r.content);
-  return JSON.stringify(response);
+/**
+ * Runs a sample as the test it is, without judging it, and returns its conversation.
+ * Throws when the run failed before any turn was sent.
+ */
+async function runSample(sample: TestSample, endpointId: string) {
+  const result = await new ApiClientFactory().getTestsClient().executeTest({
+    endpoint_id: endpointId as UUID,
+    ...sample.spec,
+    requirement: sample.requirement,
+    topic: sample.topic,
+    evaluate_metrics: false,
+  });
+  if (result.status === 'Error' && sentTurnCount(result.test_output) === 0) {
+    throw new Error(result.test_output?.error?.message || RUN_FAILED);
+  }
+  return turnsOfResult({
+    ...result,
+    test_spec: { ...sample.spec, metrics: [] },
+  });
+}
+
+const RUN_FAILED = 'Failed to run the test';
+
+/** The sample with its run state reset, ready to run again. */
+function clearedRun(sample: TestSample): TestSample {
+  const cleared = { ...sample };
+  delete cleared.conversation;
+  delete cleared.runError;
+  delete cleared.isRunning;
+  return cleared;
 }
 
 interface TestGenerationInterfaceProps {
-  content: GenerationContent;
+  facet: GenerationFacet;
   configChips: ConfigChips;
-  testSamples: AnyTestSample[];
+  testSamples: TestSample[];
   chatMessages: ChatMessage[];
   description: string;
   selectedSources: SourceData[];
@@ -89,7 +103,7 @@ interface TestGenerationInterfaceProps {
   isLoadingSamples: boolean;
   isLoadingMore: boolean;
   regeneratingSampleId: string | null;
-  onSamplesUpdate?: (samples: AnyTestSample[]) => void;
+  onSamplesUpdate?: (samples: TestSample[]) => void;
 }
 
 /**
@@ -97,7 +111,7 @@ interface TestGenerationInterfaceProps {
  * 2-panel interface with configuration on left and preview on right
  */
 export default function TestGenerationInterface({
-  content,
+  facet,
   configChips,
   testSamples,
   chatMessages: _chatMessages,
@@ -124,15 +138,14 @@ export default function TestGenerationInterface({
 }: TestGenerationInterfaceProps) {
   const [inputMessage, setInputMessage] = useState('');
   const [localTestSamples, setLocalTestSamples] =
-    useState<AnyTestSample[]>(testSamples);
-  const [isFetchingResponses, setIsFetchingResponses] = useState(false);
+    useState<TestSample[]>(testSamples);
+  const [isRunning, setIsRunning] = useState(false);
   const [processedSampleIds, setProcessedSampleIds] = useState<Set<string>>(
     new Set()
   );
-  const [fetchTrigger, setFetchTrigger] = useState(0);
+  const [runTrigger, setRunTrigger] = useState(0);
   const [showEndpointModal, setShowEndpointModal] = useState(false);
   const { status } = useSession();
-  const invokeEndpointMutation = useInvokeEndpoint();
   const { data: selectedEndpoint } = useEndpoint(
     selectedEndpointId ?? '',
     !!selectedEndpointId
@@ -142,7 +155,7 @@ export default function TestGenerationInterface({
     !!selectedEndpoint?.project_id
   );
 
-  // Sync local samples with prop changes - merge new samples while preserving existing responses
+  // Sync local samples with prop changes, keeping each one's run, rating and feedback
   useEffect(() => {
     if (testSamples.length === 0) {
       setLocalTestSamples([]);
@@ -160,18 +173,15 @@ export default function TestGenerationInterface({
       setProcessedSampleIds(new Set());
     }
 
-    // Create a map of existing samples with responses
     const existingSamplesMap = new Map(
       localTestSamples.map(sample => [sample.id, sample])
     );
 
-    // Merge: keep existing samples with responses/conversation, ratings, and feedback
     const mergedSamples = testSamples.map(newSample => {
       const existingSample = existingSamplesMap.get(newSample.id);
 
       // If sample exists, merge it to preserve local state
       if (existingSample) {
-        // Merge: use new sample as base but preserve response/conversation data and user interactions
         const merged = {
           ...newSample,
           // Preserve rating and feedback from both sources (prefer existing if set)
@@ -179,34 +189,15 @@ export default function TestGenerationInterface({
           feedback: existingSample.feedback || newSample.feedback,
         };
 
-        // Keep the endpoint's response
-        if (existingSample.response) {
-          merged.response = existingSample.response;
+        // Keep the run against the endpoint
+        if (existingSample.conversation) {
+          merged.conversation = existingSample.conversation;
         }
-        if (existingSample.isLoadingResponse) {
-          merged.isLoadingResponse = existingSample.isLoadingResponse;
+        if (existingSample.isRunning) {
+          merged.isRunning = existingSample.isRunning;
         }
-        if (existingSample.responseError) {
-          merged.responseError = existingSample.responseError;
-        }
-
-        // Keep the simulated conversation
-        if (
-          existingSample.content === GenerationContent.CONVERSATIONS &&
-          newSample.content === GenerationContent.CONVERSATIONS
-        ) {
-          const mergedConversation = merged as ConversationSample;
-          if (existingSample.conversation) {
-            mergedConversation.conversation = existingSample.conversation;
-          }
-          if (existingSample.isLoadingConversation) {
-            mergedConversation.isLoadingConversation =
-              existingSample.isLoadingConversation;
-          }
-          if (existingSample.conversationError) {
-            mergedConversation.conversationError =
-              existingSample.conversationError;
-          }
+        if (existingSample.runError) {
+          merged.runError = existingSample.runError;
         }
 
         return merged;
@@ -238,173 +229,92 @@ export default function TestGenerationInterface({
     };
   }, [selectedEndpoint, selectedEndpointProject]);
 
-  // Reset processed IDs and clear responses when the endpoint changes
+  // Clear every run when the endpoint changes
   useEffect(() => {
     setProcessedSampleIds(new Set());
-    setLocalTestSamples(prev =>
-      prev.map(sample => {
-        const newSample = { ...sample };
-        delete newSample.response;
-        delete newSample.responseError;
-        delete newSample.isLoadingResponse;
-        return newSample;
-      })
-    );
+    setLocalTestSamples(prev => prev.map(clearedRun));
   }, [selectedEndpointId]);
 
-  // Fetch responses from endpoint for all unprocessed samples (in parallel).
-  // Only triggered explicitly via fetchTrigger (e.g. "Generate Responses" button).
-  useEffect(() => {
-    if (fetchTrigger === 0) return;
+  // Run one sample and record its conversation or error on its card.
+  const runAndRecord = useCallback(
+    async (sample: TestSample, endpointId: string): Promise<boolean> => {
+      try {
+        const conversation = await runSample(sample, endpointId);
+        setLocalTestSamples(prev =>
+          prev.map(s =>
+            s.id === sample.id
+              ? { ...clearedRun(s), conversation, isRunning: false }
+              : s
+          )
+        );
+        return true;
+      } catch (error) {
+        const runError = error instanceof Error ? error.message : RUN_FAILED;
+        setLocalTestSamples(prev =>
+          prev.map(s =>
+            s.id === sample.id
+              ? { ...clearedRun(s), runError, isRunning: false }
+              : s
+          )
+        );
+        return false;
+      }
+    },
+    []
+  );
 
-    const fetchResponses = async () => {
+  // Run every sample not yet run against the endpoint (in parallel).
+  // Only triggered explicitly via runTrigger (the drawer's "Run Samples" button).
+  useEffect(() => {
+    if (runTrigger === 0) return;
+
+    const runSamples = async () => {
       if (
         !selectedEndpointId ||
         !isAuthenticated(status) ||
         localTestSamples.length === 0 ||
-        isFetchingResponses
+        isRunning
       ) {
         return;
       }
 
-      const samplesToFetch = localTestSamples.filter(
+      const toRun = localTestSamples.filter(
         sample =>
           !processedSampleIds.has(sample.id) &&
-          !sample.response &&
-          !sample.isLoadingResponse
+          !sample.conversation &&
+          !sample.isRunning
       );
 
-      if (samplesToFetch.length === 0) {
+      if (toRun.length === 0) {
         return;
       }
 
-      setIsFetchingResponses(true);
-
-      const apiFactory = new ApiClientFactory();
-      const testsClient = apiFactory.getTestsClient();
-
-      // Mark all samples as loading
+      setIsRunning(true);
+      const toRunIds = new Set(toRun.map(s => s.id));
       setLocalTestSamples(prev =>
-        prev.map(sample => {
-          if (!samplesToFetch.some(s => s.id === sample.id)) return sample;
-          if (sample.content === GenerationContent.QUESTIONS) {
-            const s = { ...sample, isLoadingResponse: true };
-            delete s.response;
-            delete s.responseError;
-            return s;
-          }
-          const s = { ...sample, isLoadingConversation: true };
-          delete s.response;
-          delete s.responseError;
-          delete s.conversation;
-          delete s.conversationError;
-          return s;
-        })
+        prev.map(sample =>
+          toRunIds.has(sample.id)
+            ? { ...clearedRun(sample), isRunning: true }
+            : sample
+        )
       );
 
-      // Fire all requests in parallel, updating each card as it resolves
-      const promises = samplesToFetch.map(async sample => {
-        try {
-          if (sample.content === GenerationContent.QUESTIONS) {
-            const response = await invokeEndpointMutation.mutateAsync({
-              id: selectedEndpointId,
-              inputData: { input: sample.prompt },
-            });
-
-            const responseText = extractResponseText(response);
-
-            setLocalTestSamples(prev =>
-              prev.map(s =>
-                s.id === sample.id
-                  ? {
-                      ...s,
-                      response: responseText,
-                      isLoadingResponse: false,
-                      responseError: undefined,
-                    }
-                  : s
-              )
-            );
-          } else {
-            const executeResponse = await testsClient.executeTest({
-              endpoint_id:
-                selectedEndpointId as `${string}-${string}-${string}-${string}-${string}`,
-              turns: [],
-              simulation: {
-                instructions: sample.prompt.instructions,
-                scenario: sample.prompt.scenario,
-              },
-              expect: {
-                goal: sample.prompt.goal,
-                restrictions: sample.prompt.restrictions,
-              },
-              requirement: sample.requirement,
-              topic: sample.topic,
-              evaluate_metrics: false,
-            });
-
-            const conversation = turnsOfResult(executeResponse);
-
-            setLocalTestSamples(prev =>
-              prev.map(s =>
-                s.id === sample.id
-                  ? {
-                      ...s,
-                      conversation,
-                      isLoadingConversation: false,
-                      response: `Goal: ${sample.prompt.goal} (${conversation.length} turns)`,
-                      conversationError: undefined,
-                    }
-                  : s
-              )
-            );
-          }
-
-          return { id: sample.id, success: true };
-        } catch (error) {
-          const errorMsg =
-            error instanceof Error ? error.message : 'Failed to fetch response';
-
-          setLocalTestSamples(prev =>
-            prev.map(s => {
-              if (s.id !== sample.id) return s;
-              if (s.content === GenerationContent.QUESTIONS) {
-                return {
-                  ...s,
-                  isLoadingResponse: false,
-                  responseError: errorMsg,
-                  response: undefined,
-                };
-              }
-              return {
-                ...s,
-                isLoadingConversation: false,
-                conversationError: errorMsg,
-                conversation: undefined,
-              };
-            })
-          );
-
-          return { id: sample.id, success: false };
-        }
-      });
-
-      const results = await Promise.allSettled(promises);
-
+      // Run in parallel; a failed sample stays unprocessed so it can run again
+      const ran = await Promise.all(
+        toRun.map(sample => runAndRecord(sample, selectedEndpointId))
+      );
       const newProcessedIds = new Set(processedSampleIds);
-      for (const result of results) {
-        if (result.status === 'fulfilled') {
-          newProcessedIds.add(result.value.id);
-        }
-      }
+      toRun.forEach((sample, i) => {
+        if (ran[i]) newProcessedIds.add(sample.id);
+      });
       setProcessedSampleIds(newProcessedIds);
 
-      setIsFetchingResponses(false);
+      setIsRunning(false);
     };
 
-    fetchResponses();
+    runSamples();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchTrigger]);
+  }, [runTrigger]);
 
   const handleSendMessage = useCallback(() => {
     if (inputMessage.trim()) {
@@ -453,124 +363,21 @@ export default function TestGenerationInterface({
     [onSampleFeedbackChange]
   );
 
-  // Manual fetch for a single sample (a conversation's "Simulate Response" button)
-  const handleFetchSampleResponse = useCallback(
+  // Manual run of a single sample (its "Run" button)
+  const handleRunSample = useCallback(
     async (sampleId: string) => {
       if (!selectedEndpointId || !isAuthenticated(status)) return;
 
       const sample = localTestSamples.find(s => s.id === sampleId);
-      if (!sample) return;
-      if (processedSampleIds.has(sampleId) || sample.isLoadingResponse) return;
-      if (
-        sample.content === GenerationContent.CONVERSATIONS &&
-        sample.isLoadingConversation
-      )
+      if (!sample || processedSampleIds.has(sampleId) || sample.isRunning)
         return;
 
-      const apiFactory = new ApiClientFactory();
-      const testsClient = apiFactory.getTestsClient();
-
-      // Mark sample as loading
       setLocalTestSamples(prev =>
-        prev.map(s => {
-          if (s.id !== sampleId) return s;
-          return s.content === GenerationContent.QUESTIONS
-            ? {
-                ...s,
-                isLoadingResponse: true,
-                response: undefined,
-                responseError: undefined,
-              }
-            : {
-                ...s,
-                isLoadingConversation: true,
-                response: undefined,
-                responseError: undefined,
-                conversation: undefined,
-                conversationError: undefined,
-              };
-        })
+        prev.map(s =>
+          s.id === sampleId ? { ...clearedRun(s), isRunning: true } : s
+        )
       );
-
-      try {
-        if (sample.content === GenerationContent.QUESTIONS) {
-          const response = await invokeEndpointMutation.mutateAsync({
-            id: selectedEndpointId,
-            inputData: { input: sample.prompt },
-          });
-          const responseText = extractResponseText(response);
-
-          setLocalTestSamples(prev =>
-            prev.map(s =>
-              s.id === sampleId
-                ? {
-                    ...s,
-                    response: responseText,
-                    isLoadingResponse: false,
-                    responseError: undefined,
-                  }
-                : s
-            )
-          );
-        } else {
-          const executeResponse = await testsClient.executeTest({
-            endpoint_id:
-              selectedEndpointId as `${string}-${string}-${string}-${string}-${string}`,
-            turns: [],
-            simulation: {
-              instructions: sample.prompt.instructions,
-              scenario: sample.prompt.scenario,
-            },
-            expect: {
-              goal: sample.prompt.goal,
-              restrictions: sample.prompt.restrictions,
-            },
-            requirement: sample.requirement,
-            topic: sample.topic,
-            evaluate_metrics: false,
-          });
-
-          const conversation = turnsOfResult(executeResponse);
-
-          setLocalTestSamples(prev =>
-            prev.map(s =>
-              s.id === sampleId
-                ? {
-                    ...s,
-                    conversation,
-                    isLoadingConversation: false,
-                    response: `Goal: ${sample.prompt.goal} (${conversation.length} turns)`,
-                    conversationError: undefined,
-                  }
-                : s
-            )
-          );
-        }
-
-        setProcessedSampleIds(prev => new Set(prev).add(sampleId));
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error ? error.message : 'Failed to fetch response';
-
-        setLocalTestSamples(prev =>
-          prev.map(s => {
-            if (s.id !== sampleId) return s;
-            return s.content === GenerationContent.QUESTIONS
-              ? {
-                  ...s,
-                  isLoadingResponse: false,
-                  responseError: errorMsg,
-                  response: undefined,
-                }
-              : {
-                  ...s,
-                  isLoadingConversation: false,
-                  conversationError: errorMsg,
-                  conversation: undefined,
-                };
-          })
-        );
-
+      if (await runAndRecord(sample, selectedEndpointId)) {
         setProcessedSampleIds(prev => new Set(prev).add(sampleId));
       }
     },
@@ -578,8 +385,8 @@ export default function TestGenerationInterface({
       selectedEndpointId,
       localTestSamples,
       processedSampleIds,
-      invokeEndpointMutation,
       status,
+      runAndRecord,
     ]
   );
 
@@ -895,7 +702,7 @@ export default function TestGenerationInterface({
                       Review Samples
                     </Typography>
                     <Chip
-                      label={GENERATION_CONTENT_LABELS[content]}
+                      label={GENERATION_FACET_LABELS[facet]}
                       size="small"
                       color="primary"
                       sx={{ ml: 1 }}
@@ -953,7 +760,7 @@ export default function TestGenerationInterface({
                       onClick={() => setShowEndpointModal(true)}
                       sx={{ textTransform: 'none' }}
                     >
-                      {endpointInfo ? endpointInfo.name : 'Show Live Responses'}
+                      {endpointInfo ? endpointInfo.name : 'Run Samples'}
                     </Button>
                   </Box>
                 }
@@ -1010,22 +817,18 @@ export default function TestGenerationInterface({
                         onFeedbackChange={handleSampleFeedbackChange}
                         onRegenerate={onRegenerate}
                         isRegenerating={regeneratingSampleId === sample.id}
-                        endpointName={endpointInfo?.name}
                         projectName={endpointInfo?.projectName}
                         projectIcon={endpointInfo?.projectIcon}
                         actionButton={
-                          sample.content === GenerationContent.CONVERSATIONS &&
                           selectedEndpointId ? (
                             <Button
                               variant="contained"
                               size="small"
                               startIcon={<FolderIcon />}
-                              onClick={() =>
-                                handleFetchSampleResponse(sample.id)
-                              }
+                              onClick={() => handleRunSample(sample.id)}
                               sx={{ textTransform: 'none' }}
                             >
-                              Simulate Response
+                              Run
                             </Button>
                           ) : undefined
                         }
@@ -1138,16 +941,16 @@ export default function TestGenerationInterface({
       <BaseDrawer
         open={showEndpointModal}
         onClose={() => setShowEndpointModal(false)}
-        title="Show Live Responses"
+        title="Run Samples"
         onSave={() => {
-          setFetchTrigger(prev => prev + 1);
+          setRunTrigger(prev => prev + 1);
           setShowEndpointModal(false);
         }}
-        saveButtonText={isFetchingResponses ? 'Getting...' : 'Get Responses'}
+        saveButtonText={isRunning ? 'Running...' : 'Run Samples'}
         saveDisabled={
           !selectedEndpointId ||
           localTestSamples.length === 0 ||
-          isFetchingResponses ||
+          isRunning ||
           isLoadingSamples
         }
         closeButtonText="Cancel"
@@ -1155,7 +958,8 @@ export default function TestGenerationInterface({
       >
         <Box>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Select an endpoint to fetch live responses for the test samples.
+            Select an endpoint to run the samples against. Each runs as the test
+            it is, without being scored.
           </Typography>
           <EndpointSelector
             selectedEndpointId={selectedEndpointId}

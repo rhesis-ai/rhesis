@@ -1774,7 +1774,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // The panel mounts with Run, because it is what subscribes and fires the
   // request, but it only takes the drawer over once the request answers with
   // the checks it will run. Showing it earlier meant guessing how many rows to
-  // hold space for, and being one out whenever a multi-turn set was in the run.
+  // hold space for, and being one out whenever a set with several turns was in the run.
   const showChecks = preflightStarted && preflightAnswered;
   const saveButtonText = scheduleMode
     ? baseSaveButtonText

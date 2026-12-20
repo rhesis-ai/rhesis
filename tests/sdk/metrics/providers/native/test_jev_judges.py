@@ -52,7 +52,12 @@ async def test_categorical_judge_asks_one_choice_question(metric, use_async):
         )
 
     state, questions = decide.call_args.args
-    assert state == {"input": "hi", "expected_output": "A greeting", "output_to_evaluate": "Hello!"}
+    assert state == {
+        "input": "",
+        "output_to_evaluate": (
+            "Turn 1 of 1:\n  User: hi\n  Assistant: Hello!\n  Expected Response: A greeting"
+        ),
+    }
     assert questions == {
         "score": {
             "type": "choice",
@@ -69,12 +74,15 @@ async def test_categorical_judge_asks_one_choice_question(metric, use_async):
     assert json.loads(result.details["prompt"])["question"] == questions["score"]
 
 
-def test_categorical_judge_still_sends_an_empty_output(metric):
+def test_categorical_judge_still_sends_a_turn_with_no_reply(metric):
     with patch.object(metric.model, "a_decide", new_callable=AsyncMock) as decide:
         decide.return_value = {"score": {"choice": "rude"}}
         metric.evaluate(input="hi", output="", expectations="")
     state, _ = decide.call_args.args
-    assert state == {"input": "hi", "output_to_evaluate": ""}
+    assert state == {
+        "input": "",
+        "output_to_evaluate": "Turn 1 of 1:\n  User: hi\n  Assistant: (no reply)",
+    }
 
 
 @pytest.mark.asyncio

@@ -521,8 +521,7 @@ function unitsKnowTheirTurn(result: MetricResult): boolean {
 function metricTurnChecks(
   name: string,
   result: MetricResult | undefined,
-  rows: StoredMetricResult[],
-  sentTurns?: number[]
+  rows: StoredMetricResult[]
 ): [number, ResultCheck][] {
   if (result && !unitsKnowTheirTurn(result)) {
     const check = metricCheck(name, result);
@@ -534,14 +533,7 @@ function metricTurnChecks(
       return [turn, unitTurnCheck(name, turn, row.verdict, row.reason)];
     });
   }
-  if (!result) return [];
-  if (!result.spans?.length) {
-    // One sent turn stores a turn metric's own result, with no units.
-    return sentTurns?.length === 1
-      ? [[sentTurns[0], metricCheck(name, result)]]
-      : [];
-  }
-  return result.spans.map(unit => {
+  return (result?.spans ?? []).map(unit => {
     const turn = (unit.turn as number) + 1;
     return [
       turn,
@@ -580,12 +572,9 @@ function withOverride(check: ResultCheck, passed: boolean): ResultCheck {
 export function buildTurnChecks({
   metrics,
   metricResults,
-  sentTurns,
 }: {
   metrics?: Record<string, MetricResult>;
   metricResults?: StoredMetricResult[];
-  /** The sent turns' numbers; a metric judged on the only one is placed on it. */
-  sentTurns?: number[];
 }): TurnChecks {
   const rows = metricResults ?? [];
   const rowsByMetric = turnRowsByMetric(rows);
@@ -602,8 +591,7 @@ export function buildTurnChecks({
     for (const [turn, check] of metricTurnChecks(
       name,
       metrics?.[name],
-      rowsByMetric.get(name) ?? [],
-      sentTurns
+      rowsByMetric.get(name) ?? []
     )) {
       addTurnCheck(
         byTurn,

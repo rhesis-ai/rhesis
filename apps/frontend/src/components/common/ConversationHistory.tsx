@@ -154,7 +154,7 @@ interface ConversationHistoryProps {
   onResponseClick?: (turnNumber: number) => void;
   /** `turnPassed` is the status shown on the turn, or undefined when it shows none. */
   onAnnotateTurn?: (turnNumber: number, turnPassed?: boolean) => void;
-  /** Shows a per-turn button that turns that exchange into a test. */
+  /** Shows a per-turn button that makes a test from that turn. */
   onCreateTestFromTurn?: (turnNumber: number) => void;
   onConfirmAutomatedAnnotation?: () => void;
   hasExistingAnnotation?: boolean;
@@ -182,8 +182,6 @@ interface ConversationHistoryProps {
   disableGutters?: boolean;
   /** Highlights this turn, e.g. the one whose span is open beside the conversation. */
   selectedTurn?: number | null;
-  /** A one-turn test: its one exchange is shown without turn numbers. */
-  singleExchange?: boolean;
 }
 
 /** "Findings · 1 failed", or how many passed when none failed. */
@@ -227,7 +225,6 @@ export default function ConversationHistory({
   density = 'comfortable',
   disableGutters = false,
   selectedTurn = null,
-  singleExchange = false,
 }: ConversationHistoryProps) {
   const theme = useTheme();
   const compact = density === 'compact';
@@ -331,17 +328,10 @@ export default function ConversationHistory({
     resultStatus ?? checksStatus(checkGroups);
   // Only checks about a turn colour it; conversation checks link to the turns they cite.
   const sentTurns = sentTurnNumbers(actualConversationTurns);
-  const sentKey = sentTurns.join(',');
   const builtTurnChecks = useMemo(
     () =>
-      turnChecks
-        ? undefined
-        : buildTurnChecks({
-            metrics,
-            metricResults,
-            sentTurns: sentKey ? sentKey.split(',').map(Number) : [],
-          }),
-    [turnChecks, metrics, metricResults, sentKey]
+      turnChecks ? undefined : buildTurnChecks({ metrics, metricResults }),
+    [turnChecks, metrics, metricResults]
   );
   const checksByTurn = turnChecks ?? builtTurnChecks ?? new Map();
   const renderedTurns = actualConversationTurns.map(turn => turn.turn);
@@ -494,7 +484,7 @@ export default function ConversationHistory({
                         : 'text.secondary',
                   }}
                 >
-                  {singleExchange ? 'Exchange' : `Turn ${turn.turn}`}
+                  {SPEC_COPY.TURN(turn.turn - 1)}
                 </Typography>
               </Tooltip>
 
@@ -982,7 +972,6 @@ export default function ConversationHistory({
         judgedTurnCount={sentTurns.length}
         onTurnLink={goToTurn}
         renderedTurns={renderedTurns}
-        singleExchange={singleExchange}
         onShowEvaluation={onShowEvaluation}
         reviewed={hasExistingAnnotation}
         reviewMatches={annotationMatchesAutomated}

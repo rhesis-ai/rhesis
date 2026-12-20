@@ -30,7 +30,6 @@ from rhesis.backend.jobs.execution.evaluation import (
 )
 from rhesis.backend.jobs.execution.executors.results import not_judged_entries
 from rhesis.backend.metrics.evaluator import MetricEvaluator
-from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
 from rhesis.sdk.spec import Expect, Simulation, StopReason, TestOutput, TestSpec, Turn
@@ -125,7 +124,7 @@ class TestATestsTrace:
         assert result == {}
         evaluator.a_evaluate.assert_not_called()
 
-    def test_one_response_is_a_lazy_trace_held_to_its_turn(self):
+    def test_one_response_is_a_conversation_of_one_turn(self):
         _, evaluator = _evaluate(
             _one_turn_test(),
             reply(
@@ -135,9 +134,9 @@ class TestATestsTrace:
         )
 
         trace, expectations = _received(evaluator)
-        assert isinstance(trace, ResponseTrace)
-        assert (trace.input, trace.output, trace.context) == ("What is 2+2?", "4", ["math"])
-        assert expectations.response == "4"
+        [turn] = trace.turns()
+        assert (turn.input, turn.reply, turn.context) == ("What is 2+2?", "4", ["math"])
+        assert expectations.turn(0).response == "4"
         assert [turn.response for turn in expectations.turns] == ["4"]
 
     def test_each_turns_context_metadata_and_calls_stay_on_it(self):
@@ -230,7 +229,7 @@ class TestTheContract:
         _, evaluator = _evaluate(test, _TWO_TURNS)
 
         trace, expectations = _received(evaluator)
-        assert trace.is_conversation
+        assert len(trace.turns()) == 2
         assert expectations.goal == self.CONFIG["goal"]
         assert expectations.instructions == "Ask three times"
         assert expectations.restrictions == "Never share an address"
@@ -310,7 +309,7 @@ class TestNotJudgedWithoutTurnStamps:
         assert not not_judged_entries(result)
 
     def test_one_response_is_one_turn(self):
-        result, evaluator = self._run(ResponseTrace(input="Hi", output="Hello"), Expectations())
+        result, evaluator = self._run(Trace.from_response("Hi", "Hello"), Expectations())
 
         assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
 

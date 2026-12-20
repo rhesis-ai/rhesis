@@ -24,10 +24,10 @@ import { UUID } from 'crypto';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
-import { isGiven, isSingleExchange } from '@/utils/test-spec';
+import { isGiven } from '@/utils/test-spec';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
-import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import { sentTurnCount, turnsOfResult } from '@/utils/test-output';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 
@@ -92,11 +92,9 @@ export default function TrialDrawer({
     []
   );
   const [trialResponse, setTrialResponse] = useState<{
-    type: 'exchange' | 'conversation';
-    output?: unknown;
-    conversation?: ConversationTurn[];
+    conversation: ConversationTurn[];
     /** Turns sent to the endpoint; given history doesn't count. */
-    sentCount?: number;
+    sentCount: number;
     execution_time?: number;
     status?: string;
     raw_response?: unknown;
@@ -201,7 +199,6 @@ export default function TrialDrawer({
     if (!isAuthenticated(status) || !selectedEndpoint || !testData) return;
 
     const spec = specOfTest(testData);
-    const isConversation = !isSingleExchange(spec);
     if (!spec.simulation && spec.turns.every(turn => !turn.input.trim())) {
       setError('The test has nothing to send');
       return;
@@ -223,24 +220,13 @@ export default function TrialDrawer({
         evaluate_metrics: false,
       });
 
-      const output = executeResponse.test_output;
-      if (isConversation) {
-        setTrialResponse({
-          type: 'conversation',
-          conversation: turnsOfResult(executeResponse),
-          sentCount: sentTurnCount(output),
-          execution_time: executeResponse.execution_time,
-          status: executeResponse.status,
-          raw_response: executeResponse,
-        });
-      } else {
-        setTrialResponse({
-          type: 'exchange',
-          output: lastReply(output) ?? output?.error?.message,
-          execution_time: executeResponse.execution_time,
-          status: executeResponse.status,
-        });
-      }
+      setTrialResponse({
+        conversation: turnsOfResult(executeResponse),
+        sentCount: sentTurnCount(executeResponse.test_output),
+        execution_time: executeResponse.execution_time,
+        status: executeResponse.status,
+        raw_response: executeResponse,
+      });
 
       notifications.show('Test executed successfully', { severity: 'success' });
     } catch (error) {
@@ -391,15 +377,13 @@ export default function TrialDrawer({
               >
                 Run the test to see the response
               </Typography>
-            ) : trialResponse.type === 'conversation' ? (
+            ) : (
               <Box>
-                {trialResponse.conversation &&
-                trialResponse.conversation.length > 0 ? (
+                {trialResponse.conversation.length > 0 ? (
                   <Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="caption" color="text.secondary">
-                        Test Execution: {trialResponse.sentCount ?? 0} turns
-                        completed
+                        {`Test Execution: ${SPEC_COPY.TURN_COUNT(trialResponse.sentCount)} completed`}
                       </Typography>
                     </Box>
                     <ConversationHistory
@@ -438,33 +422,6 @@ export default function TrialDrawer({
                   </Box>
                 )}
               </Box>
-            ) : (
-              <Typography
-                variant="body2"
-                component="pre"
-                sx={{
-                  whiteSpace: 'pre-wrap',
-                  fontFamily: 'monospace',
-                  p: 1,
-                  bgcolor: 'action.hover',
-                  borderRadius: theme.shape.sharp,
-                  minHeight: '100px',
-                }}
-              >
-                {(() => {
-                  if (!trialResponse.output) {
-                    return 'No response received';
-                  }
-
-                  // If output is an object, stringify it
-                  if (typeof trialResponse.output === 'object') {
-                    return JSON.stringify(trialResponse.output, null, 2);
-                  }
-
-                  // Otherwise render as-is (string, number, boolean)
-                  return String(trialResponse.output);
-                })()}
-              </Typography>
             )}
           </Box>
         </Paper>

@@ -190,12 +190,6 @@ def test_reported_calls_fill_in_only_kinds_the_trace_lacks():
     assert trace.context == ["Rooms from 90 EUR."]
 
 
-def test_a_trace_built_from_the_response_says_so():
-    root = trace_from_response("Hi", "Hello").root_spans[0]
-
-    assert root.attributes["rhesis.trace.source"] == "response"
-
-
 def test_the_loader_reads_the_project_it_is_given():
     other = "33333333-3333-3333-3333-333333333333"
     seen = {}
@@ -307,21 +301,6 @@ def _turn(span_id, offset, said, answered):
     return _row(span_id, None, "function.endpoint_invoke", offset, attributes=attributes)
 
 
-def test_a_response_from_a_stored_conversation_keeps_only_its_own_turn():
-    """Turns of a conversation share a trace id, so the stored trace can hold later turns."""
-    rows = [_turn("a" * 16, 0, "Hi", "Hello"), _turn("b" * 16, 5, "Book", "Booked")]
-    db_patch, crud_patch = _stored(rows)
-    with db_patch, crud_patch:
-        trace = ResponseTrace(
-            input="Hi",
-            output="Hello",
-            loader=evaluation_trace_loader(TRACE_ID, ORG, PROJECT),
-        ).load()
-
-    assert [root.span_id for root in trace.root_spans] == ["a" * 16]
-    assert not trace.is_conversation
-
-
 def test_a_trace_built_from_the_response_has_no_duration():
     """Its times only order its spans; nothing was measured."""
     trace = trace_from_response("Hi", "Hello", tool_calls=[{"name": "book"}])
@@ -391,10 +370,10 @@ def test_a_turns_texts_go_on_the_root_with_its_stamp_whatever_the_count():
     ]
 
 
-def test_one_turn_of_a_multi_turn_test_is_still_a_conversation():
+def test_one_turn_is_read_as_its_one_turn():
     trace = _read([_stamped("a" * 16, 0, "Hi", "Hello", 0)], _turns(("Hi", "Hello")))
 
-    assert trace.is_conversation
+    assert [(turn.input, turn.reply) for turn in trace.turns()] == [("Hi", "Hello")]
 
 
 def test_a_failed_attempt_the_conversation_retried_is_left_out():
@@ -411,4 +390,4 @@ def test_unstamped_turns_keep_the_stored_texts():
     trace = _read([_turn("a" * 16, 0, "Hi", "Hel")], _turns(("Hi", "Hello")))
 
     assert trace.output == "Hel"
-    assert trace.is_conversation
+    assert len(trace.turns()) == 1

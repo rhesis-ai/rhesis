@@ -63,10 +63,12 @@ class TestDefaultTarget:
         with pytest.raises(ValidationError, match="can't judge 'turn'"):
             MetricCreate(**_payload(class_name="ConversationalJudge", config={"target": "turn"}))
 
-    def test_a_reference_answer_rules_out_the_conversation(self):
-        """A conversation has no expected response, so such a metric would never run."""
-        with pytest.raises(ValidationError, match="can't judge 'conversation'"):
-            MetricCreate(**_payload(ground_truth_required=True, config={"target": "conversation"}))
+    def test_a_reference_answer_can_judge_the_conversation(self):
+        """Each turn shows its expected response beside its reply."""
+        created = MetricCreate(
+            **_payload(ground_truth_required=True, config={"target": "conversation"})
+        )
+        assert created.config["target"] == {"on": "conversation"}
 
     def test_an_update_without_one_changes_nothing(self):
         assert MetricUpdate(name="Renamed").config is None
@@ -96,7 +98,7 @@ class TestSupportedTargets:
 
     def test_a_reference_answer_rules_out_spans(self):
         supported = self._metric(ground_truth_required=True).supported_targets
-        assert supported == ["turn", "run"]
+        assert supported == ["turn", "conversation", "run"]
 
     def test_a_conversational_metric(self):
         assert self._metric(class_name="GoalAchievementJudge").supported_targets == [

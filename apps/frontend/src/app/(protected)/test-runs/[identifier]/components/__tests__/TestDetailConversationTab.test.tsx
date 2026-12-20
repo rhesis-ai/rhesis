@@ -12,6 +12,7 @@ import type { UUID } from 'crypto';
 
 let lastSummary: ConversationTurn[] = [];
 let lastOnResponseClick: ((turnNumber: number) => void) | undefined;
+let lastOnAnnotateTurn: ((turnNumber: number) => void) | undefined;
 let lastDrawerProps: {
   open?: boolean;
   traceId?: string | null;
@@ -24,12 +25,15 @@ jest.mock('@/components/common/ConversationHistory', () => ({
   default: ({
     conversationSummary,
     onResponseClick,
+    onAnnotateTurn,
   }: {
     conversationSummary: ConversationTurn[];
     onResponseClick?: (turnNumber: number) => void;
+    onAnnotateTurn?: (turnNumber: number) => void;
   }) => {
     lastSummary = conversationSummary;
     lastOnResponseClick = onResponseClick;
+    lastOnAnnotateTurn = onAnnotateTurn;
     return null;
   },
 }));
@@ -67,8 +71,8 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 const u = (n: number): UUID =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}` as UUID;
 
-// Single-turn result with a passing metric.
-const makeSingleTurnResult = (
+// One-turn result with a passing metric.
+const makeOneTurnResult = (
   overrides: Partial<TestResultDetail> = {}
 ): TestResultDetail =>
   ({
@@ -110,15 +114,15 @@ const makeSingleTurnResult = (
 
 // ---- Tests ----
 
-describe('TestDetailConversationTab — one exchange', () => {
+describe('TestDetailConversationTab — one turn', () => {
   beforeEach(() => {
     lastSummary = [];
     mockSessionStatus = 'unauthenticated';
     mockListTraces.mockResolvedValue({ traces: [] });
   });
 
-  it('shows the stored question and its full reply', () => {
-    render(<TestDetailConversationTab test={makeSingleTurnResult()} />);
+  it('shows the stored turn and its full reply', () => {
+    render(<TestDetailConversationTab test={makeOneTurnResult()} />);
 
     expect(lastSummary).toHaveLength(1);
     expect(lastSummary[0]).toMatchObject({
@@ -130,7 +134,7 @@ describe('TestDetailConversationTab — one exchange', () => {
   });
 
   it("keeps the endpoint's failure on the turn whose call failed", () => {
-    const test = makeSingleTurnResult({
+    const test = makeOneTurnResult({
       execution: 'error',
       verdict: null,
       test_output: {
@@ -156,6 +160,16 @@ describe('TestDetailConversationTab — one exchange', () => {
     render(<TestDetailConversationTab test={test} />);
 
     expect(lastSummary[0].error?.status_code).toBe(500);
+  });
+  it.each([
+    ['one turn', () => makeOneTurnResult()],
+    ['three turns', () => makeMultiTurnResult()],
+  ])('annotates each turn of a conversation of %s', (_label, make) => {
+    render(
+      <TestDetailConversationTab test={make()} onAnnotateTurn={jest.fn()} />
+    );
+    expect(lastSummary[0].turn).toBe(1);
+    expect(lastOnAnnotateTurn).toBeDefined();
   });
 });
 

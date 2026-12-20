@@ -173,20 +173,6 @@ class TestOutput(BaseModel):
         replies = [turn.reply for turn in self.sent_turns if turn.reply]
         return replies[-1] if replies else None
 
-    @property
-    def single_reply(self) -> bool:
-        """One turn, sent, and nothing simulated: read as one question and its answer."""
-        return (
-            len(self.turns) == 1
-            and self.turns[0].source == TurnSource.SCRIPT
-            and self.simulation is None
-        )
-
-    @property
-    def is_conversation(self) -> bool:
-        """Turns to read as a conversation, not one question and its answer."""
-        return bool(self.turns) and not self.single_reply
-
     def endpoint_failure(self) -> Optional[EndpointFailure]:
         """The endpoint failure that made this an Error, if one did."""
         if self.error is None or self.error.kind != ErrorKind.ENDPOINT:
@@ -204,10 +190,6 @@ class TestOutput(BaseModel):
             if turn.reply:
                 lines.append(f"Assistant{given}: {turn.reply}")
         return "\n".join(lines)
-
-    def text(self) -> str:
-        """The one reply, or the whole conversation as text."""
-        return (self.last_reply or "") if self.single_reply else self.transcript()
 
     def dumped(self) -> Dict[str, Any]:
         """The JSON ``test_result.test_output`` holds."""

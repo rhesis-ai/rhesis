@@ -76,12 +76,6 @@ export function sentTurnCount(output: TestOutput | null | undefined): number {
   return (output?.turns ?? []).filter(isSentTurn).length;
 }
 
-/** One question and its reply, sent, with nothing simulated: shown as an exchange. */
-export function isSingleReply(output: TestOutput | null | undefined): boolean {
-  const turns = output?.turns ?? [];
-  return turns.length === 1 && turns[0].source === TURN_SOURCE.SCRIPT;
-}
-
 /** The last sent turn's reply. */
 export function lastReply(
   output: TestOutput | null | undefined

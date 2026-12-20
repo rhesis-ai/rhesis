@@ -13,7 +13,7 @@ from rhesis.backend.app.services.explorer import suggestions
 from rhesis.backend.app.services.explorer.suggestions import (
     SuggestionContext,
     _summary,
-    content_of,
+    facet_of,
     generation_config,
     prepare_suggestion_context,
     suggestion_of,
@@ -27,7 +27,7 @@ from rhesis.sdk.spec.examples import (
     one_turn,
     simulation_only,
 )
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 from tests.backend.fixtures.outputs import conversation, reply
 from tests.backend.services.explorer.conftest import _associate_tests_with_test_set, _create_topic
 
@@ -85,15 +85,15 @@ class TestSummary:
         assert f"Goal: {spec.expect.goal}" in summary
 
 
-class TestContentOf:
-    def test_questions_only(self):
-        assert content_of([one_turn(), given_history()]) == Content.QUESTIONS
+class TestFacetOf:
+    def test_scripted_only_whatever_the_turn_count(self):
+        assert facet_of([one_turn(), given_history()]) == GenerationFacet.SCRIPTED
 
-    def test_conversations_only(self):
-        assert content_of([simulation_only()]) == Content.CONVERSATIONS
+    def test_simulated_only(self):
+        assert facet_of([simulation_only()]) == GenerationFacet.SIMULATED
 
     def test_a_mix_asks_for_both(self):
-        assert content_of([one_turn(), simulation_only()]) == Content.BOTH
+        assert facet_of([one_turn(), simulation_only()]) == GenerationFacet.BOTH
 
 
 class TestSuggestionOf:
@@ -113,7 +113,9 @@ class TestSuggestionOf:
 
 class TestGenerationConfig:
     def test_asks_for_new_tests_like_the_examples(self):
-        ctx = SuggestionContext("set", "", "Billing", ["User: Hi", "Goal: Refund"], Content.BOTH)
+        ctx = SuggestionContext(
+            "set", "", "Billing", ["User: Hi", "Goal: Refund"], GenerationFacet.BOTH
+        )
 
         config = generation_config(ctx, "  More edge cases ")
 
@@ -124,7 +126,7 @@ class TestGenerationConfig:
         assert "not paraphrases" in config.additional_context
 
     def test_no_feedback_still_gives_a_prompt(self):
-        ctx = SuggestionContext("set", "", "", ["User: Hi"], Content.QUESTIONS)
+        ctx = SuggestionContext("set", "", "", ["User: Hi"], GenerationFacet.SCRIPTED)
 
         config = generation_config(ctx, None)
 
@@ -190,10 +192,10 @@ class TestPrepareSuggestionContext:
         assert len(ctx.examples) == 3
         assert any("Assistant (given):" in text for text in ctx.examples)
         assert any("Goal: Cancel the plan" in text for text in ctx.examples)
-        assert ctx.content == Content.BOTH
+        assert ctx.facet == GenerationFacet.BOTH
         assert ctx.test_set_id == str(mixed_session.id)
 
-    def test_a_topic_takes_its_subtopics_and_sets_the_content(
+    def test_a_topic_takes_its_subtopics_and_sets_the_facet(
         self, test_db, test_org_id, authenticated_user_id, mixed_session
     ):
         ctx = prepare_suggestion_context(
@@ -202,7 +204,7 @@ class TestPrepareSuggestionContext:
 
         assert len(ctx.examples) == 2
         assert ctx.topic == "Billing"
-        assert ctx.content == Content.QUESTIONS
+        assert ctx.facet == GenerationFacet.SCRIPTED
 
     def test_no_tests_under_the_topic_is_no_context(
         self, test_db, test_org_id, authenticated_user_id, mixed_session
@@ -234,7 +236,7 @@ def _ctx(topic="Billing"):
         project_id="project-1",
         topic=topic,
         examples=["User: Hi"],
-        content=Content.BOTH,
+        facet=GenerationFacet.BOTH,
     )
 
 

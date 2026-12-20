@@ -1,5 +1,5 @@
 from dataclasses import fields
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -131,34 +131,11 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
         # Set up Jinja environment
         self._setup_jinja_environment()
 
-    def _get_prompt_template(
-        self,
-        input: str,
-        output: str,
-        expected_output: str,
-        context: Optional[List[str]] = None,
-        **additional_template_vars,
-    ) -> str:
-        """
-        Generate the prompt to be sent to the LLM using a Jinja template.
-
-        This method uses the base class implementation with numeric-specific template variables.
-
-        Args:
-            input (str): The input query/question
-            output (str): The system output/response
-            expected_output (str): The expected or reference output
-            context (Optional[List[str]], optional): List of context chunks used for the response.
-                Defaults to None.
-
-        Returns:
-            str: The rendered prompt template ready to be sent to the LLM
-        """
+    def _get_prompt_template(self, input: str, output: str, **additional_template_vars) -> str:
+        """The base prompt with the score range."""
         return super()._get_prompt_template(
             input=input,
             output=output,
-            expected_output=expected_output,
-            context=context,
             min_score=self.min_score,
             max_score=self.max_score,
             **additional_template_vars,
@@ -201,8 +178,9 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             expectations: What should have happened; ``response`` is the reference answer.
                 A string is read as the reference answer.
 
-        On a conversation the judge also returns ``relevant_turns``. A judge reading the trace
-        returns ``relevant_spans`` instead, and on a conversation the turns those spans sit in.
+        Judging a whole conversation, of one turn or more, the judge also returns
+        ``relevant_turns``. A judge reading the trace returns ``relevant_spans`` instead, and
+        the turns those spans sit in.
 
         Returns:
             MetricResult: The evaluation result containing:
@@ -230,12 +208,10 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             with detailed information rather than raising exceptions for LLM-related issues.
             Only ground truth validation errors are raised as exceptions.
         """
-        expected = expectations.response if expectations else None
-        input, output, template_vars, rendered = self._judge_vars(trace, input, output)
-        context = template_vars.pop("context")
-        self._validate_evaluate_inputs(input, output, expected, context)
-
-        prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)
+        input, output, template_vars, rendered = self._judge_vars(
+            trace, input, output, expectations
+        )
+        prompt = self._get_prompt_template(input, output, **template_vars)
 
         if rendered is not None:
             result = await self._a_execute_numeric_evaluation(
@@ -243,7 +219,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                 response_schema=NumericSpanScoreResponse,
             )
             return with_citations(result, rendered, trace)
-        if not trace.is_conversation:
+        if not self.cites_turns(trace):
             return await self._a_execute_numeric_evaluation(
                 prompt=prompt, response_schema=NumericScoreResponse
             )

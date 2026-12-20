@@ -28,12 +28,6 @@ interface ComparePageClientProps {
     parameter_version?: string;
     experiment_name?: string;
   }>;
-  requirements: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    metrics: Array<{ name: string; description?: string }>;
-  }>;
   initialBaselineId?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectName?: string;
@@ -43,7 +37,6 @@ export default function ComparePageClient({
   currentTestRun,
   currentTestResults,
   availableTestRuns,
-  requirements,
   initialBaselineId,
   project,
   projectName,
@@ -145,7 +138,6 @@ export default function ComparePageClient({
       initialBaselineId={selectedBaselineId}
       onClose={handleClose}
       onLoadBaseline={handleLoadBaseline}
-      requirements={requirements}
       project={project}
       projectName={projectName}
       closeButtonLabel="Close Comparison"

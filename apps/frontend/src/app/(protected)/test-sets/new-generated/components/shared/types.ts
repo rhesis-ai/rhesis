@@ -2,18 +2,8 @@
  * Shared type definitions for the Test Generation feature
  */
 
-import type { GenerationContent } from '@/constants/generation-content';
-import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
-
-/**
- * What a generated conversation asks the simulated user to do
- */
-export interface ConversationPrompt {
-  goal: string;
-  instructions: string;
-  restrictions: string;
-  scenario: string;
-}
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 
 /**
  * Individual chip configuration
@@ -52,48 +42,23 @@ export interface SampleContext {
 }
 
 /**
- * A generated question (one turn) with rating and feedback
+ * A generated test with rating and feedback. Scripted or simulated, it is the
+ * test as it is saved and run: its written turns, and a simulation if it has one.
  */
-export interface QuestionSample {
+export interface TestSample {
   id: string;
-  content: typeof GenerationContent.QUESTIONS;
-  prompt: string;
-  response?: string;
+  spec: Pick<TestSpec, 'turns' | 'simulation' | 'expect'>;
   requirement: string;
   // Full topic path; its first level is the category.
   topic: string;
   rating: number | null; // 1-5 or null
   feedback: string;
-  isLoadingResponse?: boolean;
-  responseError?: string;
   context?: SampleContext[];
-}
-
-/**
- * A generated conversation with rating and feedback
- */
-export interface ConversationSample {
-  id: string;
-  content: typeof GenerationContent.CONVERSATIONS;
-  prompt: ConversationPrompt;
-  response?: string;
-  requirement: string;
-  topic: string;
-  rating: number | null; // 1-5 or null
-  feedback: string;
-  isLoadingResponse?: boolean;
-  responseError?: string;
-  context?: SampleContext[];
-  // Set once the conversation is simulated against the endpoint
+  /** The conversation from running the test against the endpoint. */
   conversation?: ConversationTurn[];
-  conversationError?: string;
-  isLoadingConversation?: boolean;
+  isRunning?: boolean;
+  runError?: string;
 }
-
-/**
- * Union type for all test samples
- */
-export type AnyTestSample = QuestionSample | ConversationSample;
 
 /**
  * Chat message in the refinement interface

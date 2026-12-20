@@ -82,7 +82,7 @@ class TestConversationTrace:
     def test_without_spans_the_trace_is_built_from_the_turns_with_no_timing(self):
         trace = conversation_trace(_output(), ORG, PROJECT)
 
-        assert trace.is_conversation
+        assert len(trace.turns()) == 2
         assert [m.content for m in trace.messages().messages][-1] == "Booked for two."
         assert {span.duration_ms for span in trace.spans()} == {None}
 

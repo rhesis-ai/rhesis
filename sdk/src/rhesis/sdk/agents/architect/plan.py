@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 #: The classes of the metrics that check with no model, sent to create_metric as class_name.
 RuleClass = Literal["FieldRule", "ResponseRule", "ToolCallTrajectory"]
@@ -81,14 +81,15 @@ class TestSetSpec(BaseModel):
     description: str = Field(description="Detailed test set description")
     short_description: str = Field(default="", description="Brief one-line summary")
     num_tests: int = Field(default=15, description="Number of tests to generate")
-    content: Content = Field(
-        default=Content.QUESTIONS,
+    facet: GenerationFacet = Field(
+        default=GenerationFacet.SCRIPTED,
         description=(
-            '"questions", "conversations" or "both", as generate_test_set takes it. '
-            "Questions are one written turn with an expected answer; conversations are "
-            "a goal a simulated user works toward over several turns (context retention, "
-            "multi-step tasks, pressure over several turns). If the user asked for "
-            "conversations, set this to conversations: it does not default to it."
+            '"scripted", "simulated" or "both", as generate_test_set takes it. A scripted '
+            "test is written turns, each with its expected response: usually one turn, "
+            "more when the behaviour needs earlier messages. A simulated test is a goal a "
+            "simulated user works toward over several turns (context retention, multi-step "
+            "tasks, pressure over several turns). If the user asked for simulated tests, "
+            "set this to simulated: it does not default to it."
         ),
     )
     generation_prompt: str = Field(
@@ -195,8 +196,8 @@ class MetricSpec(BaseModel):
             f'{{"on": "{TargetKind.TOOL_CALL.value}"}}. '
             '"turn" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
             "every turn of a conversation too; "
-            '"conversation" judges a whole conversation, and a question as a conversation '
-            f"of one turn. Choices: {_TARGET_CHOICES}. A per-span target also takes "
+            '"conversation" judges the whole conversation, however many turns it has. '
+            f"Choices: {_TARGET_CHOICES}. A per-span target also takes "
             'name, within, where, read, aggregate and min_share; "span" picks spans by '
             "where conditions on any attribute (see metric-targets.md)."
         ),
@@ -365,7 +366,7 @@ class ArchitectPlan(BaseModel):
             for requirement in test_set.requirements:
                 if not requirement_to_metrics.get(requirement.lower()):
                     errors.append(
-                        f"Test set '{test_set.name}' ({test_set.content.value}): "
+                        f"Test set '{test_set.name}' ({test_set.facet.value}): "
                         f"requirement '{requirement}' has no requirement_metric_mappings entry; "
                         f'add {{"requirement": "{requirement}", "metrics": [...]}}, even '
                         "when the link already exists"
@@ -405,7 +406,7 @@ class ArchitectPlan(BaseModel):
             lines.append("")
             for ts in self.test_sets:
                 box = "[x]" if ts.completed else "[ ]"
-                lines.append(f"- {box} **{ts.name}** — {ts.num_tests} tests ({ts.content.value})")
+                lines.append(f"- {box} **{ts.name}** — {ts.num_tests} tests ({ts.facet.value})")
                 if ts.requirements:
                     lines.append(f"  Requirements: {', '.join(ts.requirements)}")
                 shortfall = ts.shortfall()

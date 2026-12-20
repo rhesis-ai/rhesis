@@ -151,7 +151,7 @@ def test_goal_achievement_judge_prompt_generation(mock_model, sample_conversatio
     assert "evaluate whether the conversation successfully achieved its stated goal" in prompt
     assert "Customer finds suitable auto insurance" in prompt
     assert "3 turns" in prompt  # Sample conversation has 3 turns (3 user-assistant pairs)
-    assert "Turn 1:" in prompt
+    assert "Turn 1 of 3:" in prompt
     assert "User:" in prompt
     assert "Assistant:" in prompt
     # Verify goal-achievement-specific defaults are rendered
@@ -171,10 +171,10 @@ def test_goal_achievement_judge_format_conversation(mock_model, sample_conversat
     formatted = judge._format_conversation(sample_conversation)
 
     # Check that formatting groups messages into paired turns
-    assert "Turn 1:" in formatted
-    assert "Turn 2:" in formatted
-    assert "Turn 3:" in formatted
-    assert "Turn 4:" not in formatted  # Only 3 pairs, not 6 individual messages
+    assert "Turn 1 of 3:" in formatted
+    assert "Turn 2 of 3:" in formatted
+    assert "Turn 3 of 3:" in formatted
+    assert "Turn 4" not in formatted  # Only 3 pairs, not 6 individual messages
     assert "  User:" in formatted
     assert "  Assistant:" in formatted
     assert "I need help finding a new insurance policy" in formatted
@@ -323,7 +323,7 @@ def test_format_conversation_with_metadata(mock_model):
     judge = GoalAchievementJudge(model=mock_model)
     formatted = judge._format_conversation(conv)
 
-    assert "Turn 1:" in formatted
+    assert "Turn 1 of 1:" in formatted
     assert "  User: What is the weather?" in formatted
     assert "  Assistant: It is sunny." in formatted
     assert "  Metadata:" in formatted
@@ -346,9 +346,9 @@ def test_format_conversation_metadata_partial(mock_model):
     judge = GoalAchievementJudge(model=mock_model)
     formatted = judge._format_conversation(conv)
 
-    assert "Turn 1:" in formatted
-    assert "Turn 2:" in formatted
-    assert "Turn 3:" in formatted
+    assert "Turn 1 of 3:" in formatted
+    assert "Turn 2 of 3:" in formatted
+    assert "Turn 3 of 3:" in formatted
     # Only one metadata block
     assert formatted.count("Metadata:") == 1
     assert "ref" in formatted
@@ -376,7 +376,7 @@ def test_format_conversation_with_context(mock_model):
     judge = GoalAchievementJudge(model=mock_model)
     formatted = judge._format_conversation(conv)
 
-    assert "Turn 1:" in formatted
+    assert "Turn 1 of 1:" in formatted
     assert "  User: What does policy X cover?" in formatted
     assert "  Assistant: Policy X covers accidents." in formatted
     assert "  Context:" in formatted

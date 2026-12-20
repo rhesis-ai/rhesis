@@ -13,22 +13,6 @@ logger = logging.getLogger(__name__)
 
 TraceLoader = Callable[[], Optional[Trace]]
 
-_CONVERSATION_INPUT = "rhesis.conversation.input"
-
-
-def _one_turn(trace: Trace) -> Trace:
-    """The trace of the response's own turn. The turns of a conversation share a trace id, so a
-    stored trace can hold others; the first turn is the one the response's output came from,
-    and of a retried turn, the attempt that answered."""
-    if trace.turns_stamped:
-        trace.root_spans = trace._turn_roots()[:1]
-        return trace
-    turns = [root for root in trace.root_spans if root.attributes.get(_CONVERSATION_INPUT)]
-    if len(turns) > 1:
-        others = {id(root) for root in turns[1:]}
-        trace.root_spans = [root for root in trace.root_spans if id(root) not in others]
-    return trace
-
 
 @dataclass
 class ResponseTrace:
@@ -70,9 +54,7 @@ class ResponseTrace:
                     "metadata": self.metadata,
                 }
                 if stored is not None and stored.root_spans:
-                    self._trace = with_live_values(
-                        _one_turn(stored), self.input, self.output, **parts
-                    )
+                    self._trace = with_live_values(stored, self.input, self.output, **parts)
                 else:
                     if self.loader is not None:
                         logger.info("No stored trace to evaluate; building one from the response")
@@ -101,12 +83,10 @@ class EvaluationInputs:
         return self.trace.load() if isinstance(self.trace, ResponseTrace) else self.trace
 
     def texts(self) -> Tuple[str, str]:
-        """The input and output a metric judging the whole trace reads: a response's own, or
-        a conversation's goal and transcript."""
-        if isinstance(self.trace, ResponseTrace):
-            return self.trace.input, self.trace.output
+        """The input and output a metric judging the whole trace reads: the goal and the
+        conversation, of one turn or more."""
         if self._judged is None:
-            self._judged = judged_input_output(self.trace, self.expectations)
+            self._judged = judged_input_output(self.load_trace(), self.expectations)
         return self._judged
 
     def trace_json(self) -> Dict[str, Any]:

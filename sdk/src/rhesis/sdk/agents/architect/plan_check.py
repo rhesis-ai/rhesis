@@ -5,8 +5,8 @@ execution phase is meant to carry it out. Two things go wrong with that, and
 they need different answers.
 
 A *substitution* is a call whose arguments contradict the plan: a metric
-created under a name nobody agreed to, a set of conversations generated as
-questions. The plan and the arguments are both in hand at that moment, so
+created under a name nobody agreed to, a set of simulated tests generated as
+scripted ones. The plan and the arguments are both in hand at that moment, so
 it is caught before the write lands.
 
 A *shortfall* is a set that ends up smaller than planned. It can only be seen
@@ -41,7 +41,8 @@ from rhesis.sdk.metrics.targets import (
     TargetKind,
     UnsupportedTarget,
 )
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.spec.models import Facet
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 # The writers that build a test set out of tests written in the call.
 BULK_WRITERS = ("create_test_set_bulk", "add_tests_bulk")
@@ -128,30 +129,26 @@ def check_name(plan: ArchitectPlan, category: PlanCategory, name: Any) -> Option
     )
 
 
-def _test_content(test: Any) -> Optional[Content]:
-    """Whether one written test is a question or a conversation. A simulated test is a
-    conversation, and so is one of several turns, given history included."""
-    if not isinstance(test, dict):
+def _test_facet(test: Any) -> Optional[Facet]:
+    """Whether one written test is simulated. Its number of turns doesn't matter."""
+    if not isinstance(test, dict) or not ("turns" in test or "simulation" in test):
         return None
-    turns = test.get("turns")
-    if test.get("simulation") is not None or (isinstance(turns, list) and len(turns) > 1):
-        return Content.CONVERSATIONS
-    return Content.QUESTIONS if "turns" in test or "simulation" in test else None
+    return Facet.SIMULATED if test.get("simulation") is not None else Facet.SCRIPTED
 
 
-def sent_content(tool_name: str, arguments: Dict[str, Any]) -> Optional[Content]:
-    """What a test-set write builds: its ``content``, or what its written tests are."""
+def sent_facet(tool_name: str, arguments: Dict[str, Any]) -> Optional[GenerationFacet]:
+    """What a test-set write builds: its ``facet``, or what its written tests are."""
     if tool_name == "generate_test_set":
         try:
-            return Content(arguments.get("content", Content.QUESTIONS))
+            return GenerationFacet(arguments.get("facet", GenerationFacet.SCRIPTED))
         except ValueError:
             return None
     if tool_name not in BULK_WRITERS or not isinstance(arguments.get("tests"), list):
         return None
-    kinds = {kind for kind in map(_test_content, arguments["tests"]) if kind is not None}
-    if len(kinds) > 1:
-        return Content.BOTH
-    return next(iter(kinds), None)
+    facets = {facet for facet in map(_test_facet, arguments["tests"]) if facet is not None}
+    if len(facets) > 1:
+        return GenerationFacet.BOTH
+    return next((GenerationFacet(facet.value) for facet in facets), None)
 
 
 def check_test_set_shape(
@@ -160,22 +157,22 @@ def check_test_set_shape(
     arguments: Dict[str, Any],
     name: Optional[str] = None,
 ) -> Optional[str]:
-    """Reject a test set being built with other content than the plan called for.
+    """Reject a test set being built with another facet than the plan called for.
 
     ``name`` is the set's planned name, for ``add_tests_bulk``, which names only its id.
     """
     spec = find_by_name(plan.test_sets, name or arguments.get("name"))
-    sent = sent_content(tool_name, arguments)
-    if spec is None or sent is None or sent is spec.content:
+    sent = sent_facet(tool_name, arguments)
+    if spec is None or sent is None or sent is spec.facet:
         return None
-    # A set of both is built in batches, and a batch may hold only one kind.
-    if spec.content is Content.BOTH and tool_name in BULK_WRITERS:
+    # A set of both is built in batches, and a batch may hold only one facet.
+    if spec.facet is GenerationFacet.BOTH and tool_name in BULK_WRITERS:
         return None
 
     return (
-        f"Test set '{spec.name}' is planned as {spec.content.value} but this call "
+        f"Test set '{spec.name}' is planned as {spec.facet.value} but this call "
         f"builds {sent.value}, which is not the set the user approved. Send the "
-        f"planned content, or call save_plan first."
+        f"planned facet, or call save_plan first."
     )
 
 
@@ -448,7 +445,7 @@ __all__ = [
     "check_test_set_shape",
     "find_by_name",
     "planned_names",
-    "sent_content",
+    "sent_facet",
     "shortfall_lines",
     "tests_written",
 ]

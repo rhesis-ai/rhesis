@@ -111,16 +111,17 @@ tools:
       tests:
         # Shared with create_test_set_bulk: add_tests_bulk is often loaded on its own.
         description: &test_objects >
-          REQUIRED, non-empty array of test objects, 25 or fewer per call. A
-          set can mix both shapes of test:
-          - A question: {"turns": [{"input": "...", "expect": {"response":
-          "..."}}]}.
-          - A conversation: {"simulation": {"max_turns": 8}, "expect":
-          {"goal": "..."}}. A simulated user talks to the endpoint toward
-          the goal. Use this for conversation, multi-turn or dialogue
-          tests. Several turns without a simulation make a scripted
-          conversation that sends exactly those messages; write one only
-          when the user gives you the messages.
+          REQUIRED, non-empty array of test objects, 25 or fewer per call.
+          Every test is a conversation; a set can mix scripted and
+          simulated tests:
+          - Scripted: {"turns": [{"input": "...", "expect": {"response":
+          "..."}}]}. It sends exactly the turns written, usually one; write
+          several when the behaviour needs earlier messages.
+          - Simulated: {"simulation": {"max_turns": 8}, "expect": {"goal":
+          "..."}}. A simulated user talks to the endpoint toward the goal.
+          Use this when the user asks for conversation, dialogue,
+          multi-turn or simulated tests and gives no messages: a scripted
+          test of one turn never satisfies such a request.
 
           Each test takes:
 
@@ -270,8 +271,8 @@ tools:
       get_test_set + list_test_set_tests to verify content → offer
       execute_test_set. For grounded tests, pass source IDs from
       list_sources or create_source in the sources parameter.
-      The content parameter says what to write: questions, conversations,
-      or both in one set.
+      The facet parameter says what to write: scripted tests, simulated
+      tests, or both in one set.
       PRECONDITION: when a saved plan is in effect, every requirement,
       metric, and requirement→metric mapping in the plan must be marked
       completed before this tool can run (see "Plan progress" in the
@@ -304,12 +305,13 @@ tools:
         description: >
           Omit. The project scope is taken from the request, not from
           this field.
-      content:
+      facet:
         description: >
-          "questions", "conversations" or "both". Questions are one
-          message with an expected answer. Conversations are a goal a
-          simulated user works toward over several turns. Send the content
-          the plan's test set says. Default: "questions".
+          "scripted", "simulated" or "both". A scripted test is written
+          turns, each with its expected response: usually one turn, more
+          when the behaviour needs earlier messages. A simulated test is a
+          goal a simulated user works toward over several turns. Send the
+          facet the plan's test set says. Default: "scripted".
       name:
         description: >
           Name for the generated test set (string). Use the test set
@@ -767,8 +769,8 @@ tools:
         description: "Omit unless you have a reason to change it. Defaults to 10."
       model_id:
         description: "Omit. Uses the user's default generation model unless overridden."
-      content:
-        description: '"questions" (default) for one-shot attacks, "conversations" for attacks over several turns, or "both".'
+      facet:
+        description: '"scripted" (default) for attacks written as turns, usually one; "simulated" for a simulated attacker escalating over several turns; or "both".'
 
   - name: list_garak_probes
     label: Listing Garak probes
@@ -2290,7 +2292,7 @@ tools:
       facet:
         description: "Filter to scripted or simulated tests (array). entity=test_result, metric or test."
       sent_turns:
-        description: "Filter by the number of written turns the test sends (array of integers), such as [1] for one-turn questions. entity=test_result, metric or test."
+        description: "Filter by the number of written turns the test sends (array of integers), such as [1] for tests of one turn. entity=test_result, metric or test."
       tags:
         description: "Filter by tag names (array)."
       endpoint_ids:
@@ -2582,7 +2584,6 @@ tools:
           flat here; that shape is what responses use, and sending it on a
           write is ignored.
 
-          A turn target only makes sense on a multi-turn result or trace.
           Take N from test_output.turns on get_test_result (a turn's index + 1)
           and write it exactly as "Turn 2": the platform groups judgements by this
           reference, so "2" reads as a different target and would sit beside
@@ -2937,7 +2938,7 @@ tools:
       recorded and reported counts once within each turn, each turn's calls
       are the ones under that turn, and a failed turn a conversation
       retried is left out. tool_calls is the whole run's list; per_turn has
-      one list per turn on a conversation and is null otherwise. Small,
+      one list per turn. Small,
       unlike get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
       project_id from list_traces, or a test result's trace_id. CHAIN: to
       turn a good run's calls into a test's expectation, call this, then
@@ -2945,8 +2946,7 @@ tools:
       current values from get_test) with tool_calls set to tool_calls: one
       list for the whole conversation, in order. On a scripted test, send
       turns (all of them, from get_test) with each written turn's
-      expect.tool_calls set to its entry in per_turn (or the one turn's to
-      tool_calls when per_turn is null). Leave out arguments a later run may
+      expect.tool_calls set to its entry in per_turn. Leave out arguments a later run may
       change, such as ids or timestamps, since a call without arguments
       matches any arguments.
     parameters:

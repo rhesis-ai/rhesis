@@ -7,8 +7,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, NumericJudge
-from rhesis.sdk.metrics.arguments import evaluation_arguments, judged_input_output
+from rhesis.sdk.metrics import Expectations, NumericJudge, TurnExpectations
+from rhesis.sdk.metrics.arguments import (
+    evaluation_arguments,
+    expected_responses,
+    judged_input_output,
+)
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 
 CONVERSATION = [
@@ -17,6 +21,9 @@ CONVERSATION = [
     {"role": "user", "content": "Next Friday."},
     {"role": "assistant", "content": "Booked for Friday."},
 ]
+
+
+ONE_TURN = "Turn 1 of 1:\n  User: Hi\n  Assistant: Hello"
 
 
 class Recorder(BaseMetric):
@@ -69,7 +76,7 @@ def test_a_trace_is_built_from_input_and_output():
     trace = metric.received["trace"]
     assert isinstance(trace, Trace)
     assert (trace.input, trace.output) == ("Hi", "Hello")
-    assert not trace.is_conversation
+    assert len(trace.turns()) == 1
 
 
 def test_shortcuts_become_part_of_the_trace():
@@ -97,7 +104,7 @@ def test_conversation_builds_a_conversation_trace():
     metric.evaluate(conversation=CONVERSATION)
 
     trace = metric.received["trace"]
-    assert trace.is_conversation
+    assert len(trace.turns()) == 2
     assert len(trace.root_spans) == 2
 
 
@@ -108,7 +115,7 @@ def test_a_dict_trace_is_validated_into_a_trace():
     metric.evaluate(trace=payload)
 
     assert isinstance(metric.received["trace"], Trace)
-    assert metric.received["output"] == "Hello"
+    assert metric.received["output"] == ONE_TURN
 
 
 def test_a_trace_passed_in_is_used_as_it_is():
@@ -125,12 +132,29 @@ def test_a_trace_passed_in_is_used_as_it_is():
 # ---------------------------------------------------------------------------
 
 
-def test_input_and_output_are_read_from_a_single_turn_trace():
+def test_one_turn_is_judged_as_a_conversation_of_one_turn():
     metric = Recorder()
 
-    metric.evaluate(trace=Trace.from_response("Hi", "Hello"))
+    metric.evaluate(trace=Trace.from_response("Hi", "Hello"), expectations={"goal": "Greet"})
 
-    assert (metric.received["input"], metric.received["output"]) == ("Hi", "Hello")
+    assert (metric.received["input"], metric.received["output"]) == ("Greet", ONE_TURN)
+
+
+def test_expected_responses_stay_out_of_what_a_metric_judges():
+    trace = Trace.from_conversation(CONVERSATION)
+    expectations = Expectations(response="Booked.", turns=[{"response": "Dates?"}])
+
+    assert "Expected" not in judged_input_output(trace, expectations)[1]
+
+
+def test_a_scripted_tests_response_shows_once_on_its_last_turn():
+    trace = Trace.from_conversation(CONVERSATION)
+    expectations = Expectations.of_test(
+        [TurnExpectations(), TurnExpectations(response="Booked for Friday.")], scripted=True
+    )
+
+    assert expectations.response == "Booked for Friday."
+    assert expected_responses(trace.turns(), expectations) == [None, "Booked for Friday."]
 
 
 def test_a_conversation_is_judged_as_its_goal_and_transcript():

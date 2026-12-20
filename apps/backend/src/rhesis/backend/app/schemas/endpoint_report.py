@@ -20,7 +20,8 @@ class EndpointCapabilities(BaseModel):
     mapped: List[MappedField]
     """Response mapping fields that put something in the trace."""
     multi_turn: bool
-    """The endpoint can hold a conversation."""
+    """The endpoint carries a conversation past its first turn. Shown, never a gate: every
+    endpoint holds a conversation, if only of one turn."""
     takes_history: bool
     """The request mapping sends ``{{ messages }}``, so given turns reach the endpoint."""
 

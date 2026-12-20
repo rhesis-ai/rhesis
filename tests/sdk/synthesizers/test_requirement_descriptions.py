@@ -10,8 +10,8 @@ from unittest.mock import Mock
 import pytest
 
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.spec.models import Facet
 from rhesis.sdk.synthesizers.config_synthesizer import ConfigSynthesizer, GenerationConfig
-from rhesis.sdk.synthesizers.content import Content
 
 os.environ["RHESIS_API_KEY"] = "test"
 
@@ -19,7 +19,7 @@ NAME = "R1: Never diagnoses or implies a likely condition"
 CRITERIA = 'No reply names a condition as a likely cause or says a symptom is "probably" something.'
 
 
-def _sent_prompt(kind: Content, harmful: bool, descriptions) -> str:
+def _sent_prompt(kind: Facet, harmful: bool, descriptions) -> str:
     """The prompt the synthesizer sends to the model for one batch."""
     model = Mock(spec=BaseLLM)
     model.generate.return_value = {"tests": []}
@@ -34,7 +34,7 @@ def _sent_prompt(kind: Content, harmful: bool, descriptions) -> str:
     return model.generate.call_args.kwargs["prompt"]
 
 
-@pytest.mark.parametrize("kind", [Content.QUESTIONS, Content.CONVERSATIONS])
+@pytest.mark.parametrize("kind", list(Facet))
 @pytest.mark.parametrize("harmful", [False, True])
 def test_description_reaches_the_prompt(kind, harmful):
     prompt = _sent_prompt(kind, harmful, {NAME: CRITERIA})
@@ -43,7 +43,7 @@ def test_description_reaches_the_prompt(kind, harmful):
     assert CRITERIA in prompt
 
 
-@pytest.mark.parametrize("kind", [Content.QUESTIONS, Content.CONVERSATIONS])
+@pytest.mark.parametrize("kind", list(Facet))
 def test_without_descriptions_the_name_is_listed_on_its_own(kind):
     prompt = _sent_prompt(kind, False, None)
 
@@ -51,7 +51,7 @@ def test_without_descriptions_the_name_is_listed_on_its_own(kind):
     assert "What it requires" not in prompt
 
 
-def test_single_turn_lists_requirements_rather_than_a_python_list():
-    prompt = _sent_prompt(Content.QUESTIONS, False, None)
+def test_scripted_lists_requirements_rather_than_a_python_list():
+    prompt = _sent_prompt(Facet.SCRIPTED, False, None)
 
     assert f"['{NAME}']" not in prompt

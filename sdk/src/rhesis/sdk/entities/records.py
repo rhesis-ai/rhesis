@@ -221,7 +221,7 @@ def from_record(entry: Any) -> Optional[Test]:
     """A test from a JSON record or a CSV row, new or old; None for an empty entry."""
     if not isinstance(entry, dict):
         return None
-    from rhesis.sdk.synthesizers.content import topic_path
+    from rhesis.sdk.synthesizers.generation import topic_path
 
     entry = {key: value for key, value in entry.items() if not _blank(value)}
     if not entry:

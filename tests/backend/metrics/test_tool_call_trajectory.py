@@ -279,8 +279,8 @@ class TestTheGridReadsExpectedResponses:
             for t in test_db.query(models.Test).filter(models.Test.id.in_([with_answer, empty]))
         }
 
-        assert expectations[with_answer].response == "4"
-        assert expectations[empty].response is None
+        assert expectations[with_answer].turn(0).response == "4"
+        assert expectations[empty].turn(0).response is None
         assert applicable([row], expectations[with_answer]) == [row]
         assert applicable([row], expectations[empty]) == []
 

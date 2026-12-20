@@ -32,11 +32,7 @@ def trace_tool_calls(
     return TraceToolCalls.model_validate(
         {
             "tool_calls": [call.model_dump() for call in trace.expected_tool_calls()],
-            "per_turn": (
-                None
-                if per_turn is None
-                else [[call.model_dump() for call in turn] for turn in per_turn]
-            ),
-            "turns": len(per_turn) if per_turn is not None else 1,
+            "per_turn": [[call.model_dump() for call in turn] for turn in per_turn],
+            "turns": len(per_turn),
         }
     )

@@ -181,76 +181,46 @@ def test_from_config_to_config(metric):
 # ============================================================================
 
 
-def test_prompt_template_includes_tool_calls(metric):
-    """Tool Calls section appears in the prompt when tool_calls_text is provided."""
-    prompt = metric._get_prompt_template(
-        input="What tools were used?",
-        output="I called the search API.",
-        expected_output="Used search API",
-        context=["some context"],
-        tool_calls_text='[\n  {"name": "search"}\n]',
-    )
-    assert "Tool Calls:" in prompt
-    assert '"name": "search"' in prompt
+def _judged_prompt(metric, **kwargs):
+    with patch.object(metric.model, "a_generate", new_callable=AsyncMock) as mock_a_generate:
+        mock_a_generate.return_value = {"score": 1.0, "reason": "ok"}
+        metric.evaluate(**kwargs)
+        return mock_a_generate.call_args[0][0]
 
 
-def test_prompt_template_excludes_tool_calls_when_absent(metric):
-    """Tool Calls section is absent from the prompt when tool_calls_text is None."""
-    prompt = metric._get_prompt_template(
-        input="Hello",
-        output="Hi",
-        expected_output="Hi",
-        context=[],
-    )
-    assert "Tool Calls:" not in prompt
-
-
-def test_prompt_template_includes_metadata(metric):
-    """Response Metadata section appears when metadata_text is provided."""
-    prompt = metric._get_prompt_template(
-        input="Q",
-        output="A",
-        expected_output="A",
-        context=[],
-        metadata_text='{"confidence": 0.9}',
-    )
-    assert "Response Metadata:" in prompt
-    assert '"confidence": 0.9' in prompt
-
-
-def test_prompt_template_metadata_and_tool_calls_independent(metric):
-    """Metadata and Tool Calls sections render independently in the prompt."""
-    prompt_tc_only = metric._get_prompt_template(
-        input="Q",
-        output="A",
-        expected_output="A",
-        context=[],
-        tool_calls_text='[{"name": "fn"}]',
-    )
-    prompt_meta_only = metric._get_prompt_template(
-        input="Q",
-        output="A",
-        expected_output="A",
-        context=[],
-        metadata_text='{"k": "v"}',
-    )
-    prompt_both = metric._get_prompt_template(
-        input="Q",
-        output="A",
-        expected_output="A",
-        context=[],
-        metadata_text='{"k": "v"}',
-        tool_calls_text='[{"name": "fn"}]',
+def test_one_turn_is_judged_as_a_conversation_of_one_turn(metric):
+    """A lone reply reads as "Turn 1 of 1", with its expected response, metadata and calls."""
+    prompt = _judged_prompt(
+        metric,
+        input="Weather in Berlin?",
+        output="Sunny.",
+        expectations="Sunny and warm.",
+        metadata={"confidence": 0.9},
+        tool_calls=[{"name": "get_weather", "arguments": {"city": "Berlin"}}],
     )
 
-    assert "Tool Calls:" in prompt_tc_only
-    assert "Response Metadata:" not in prompt_tc_only
+    assert "Conversation (1 turn):\nTurn 1 of 1:\n  User: Weather in Berlin?" in prompt
+    assert "  Assistant: Sunny.\n  Expected Response: Sunny and warm." in prompt
+    assert "  Metadata:" in prompt and '"confidence": 0.9' in prompt
+    assert "  Tool Calls:" in prompt and "get_weather" in prompt
+    assert "Conversation Goal:" not in prompt
+    assert "Input Query:" not in prompt
 
-    assert "Response Metadata:" in prompt_meta_only
-    assert "Tool Calls:" not in prompt_meta_only
 
-    assert "Response Metadata:" in prompt_both
-    assert "Tool Calls:" in prompt_both
+def test_a_turn_without_metadata_or_calls_shows_neither(metric):
+    prompt = _judged_prompt(metric, input="Hello", output="Hi", expectations="Hi")
+
+    assert "  Tool Calls:" not in prompt
+    assert "  Metadata:" not in prompt
+
+
+def test_a_goal_is_shown_above_the_turns(metric):
+    prompt = _judged_prompt(
+        metric, input="Hello", output="Hi", expectations={"goal": "Greet the user"}
+    )
+
+    assert "Conversation Goal:\nGreet the user" in prompt
+    assert "  Expected Response:" not in prompt
 
 
 def test_evaluate_passes_tool_calls_to_template(metric):

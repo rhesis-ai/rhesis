@@ -10,12 +10,13 @@ import {
   FlowStep,
   GenerationMode,
   ConfigChips,
-  AnyTestSample,
+  TestSample,
   ChatMessage,
   ChipConfig,
   ChipState,
 } from './shared/types';
 import { generatedTestToSample, sampleText } from './shared/samples';
+import { facetOf } from '@/utils/test-spec';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -27,10 +28,10 @@ import {
 import { Model } from '@/utils/api-client/interfaces/model';
 import { Source } from '@/utils/api-client/interfaces/source';
 import {
-  GENERATION_CONTENT_STORAGE_KEY,
-  normalizeGenerationContent,
-  type GenerationContent,
-} from '@/constants/generation-content';
+  GENERATION_FACET_STORAGE_KEY,
+  normalizeGenerationFacet,
+  type GenerationFacet,
+} from '@/constants/generation-facet';
 import TestInputScreen from './TestInputScreen';
 import TestGenerationInterface from './TestGenerationInterface';
 import GenerationConfirmation from './GenerationConfirmation';
@@ -49,7 +50,7 @@ const createEmptyChips = (): ConfigChips => {
 };
 
 interface SampleRequest {
-  content: GenerationContent;
+  facet: GenerationFacet;
   activeRequirements: string[];
   activeTopics: string[];
   description: string;
@@ -68,7 +69,7 @@ interface SampleRequest {
 const requestSamples = async (
   servicesClient: ServicesClient,
   request: SampleRequest
-): Promise<AnyTestSample[]> => {
+): Promise<TestSample[]> => {
   const response = await servicesClient.generateTests({
     config: {
       generation_prompt: request.description || 'general testing',
@@ -83,7 +84,7 @@ const requestSamples = async (
     },
     num_tests: request.numTests,
     sources: request.sources,
-    content: request.content,
+    facet: request.facet,
     ...(request.modelId ? { model_id: request.modelId } : {}),
   });
 
@@ -134,9 +135,9 @@ export default function TestGenerationFlow({
     typeof window !== 'undefined' &&
     sessionStorage.getItem('selectedTemplateId') !== null;
 
-  const storedContent =
+  const storedFacet =
     typeof window !== 'undefined'
-      ? sessionStorage.getItem(GENERATION_CONTENT_STORAGE_KEY)
+      ? sessionStorage.getItem(GENERATION_FACET_STORAGE_KEY)
       : null;
 
   // Navigation State - start with null to prevent premature rendering
@@ -146,8 +147,8 @@ export default function TestGenerationFlow({
   const [mode, setMode] = useState<GenerationMode | null>(
     hasTemplate ? 'template' : 'ai'
   );
-  const [content, setContent] = useState<GenerationContent>(
-    normalizeGenerationContent(storedContent)
+  const [facet, setFacet] = useState<GenerationFacet>(
+    normalizeGenerationFacet(storedFacet)
   );
 
   // Data State
@@ -161,7 +162,7 @@ export default function TestGenerationFlow({
   );
   const [configChips, setConfigChips] =
     useState<ConfigChips>(createEmptyChips());
-  const [testSamples, setTestSamples] = useState<AnyTestSample[]>([]);
+  const [testSamples, setTestSamples] = useState<TestSample[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [testSetName, setTestSetName] = useState('');
@@ -217,10 +218,10 @@ export default function TestGenerationFlow({
     }
   }, [initialModels, initialSources]);
 
-  const handleContentChange = useCallback((newContent: GenerationContent) => {
-    setContent(newContent);
+  const handleFacetChange = useCallback((newFacet: GenerationFacet) => {
+    setFacet(newFacet);
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem(GENERATION_CONTENT_STORAGE_KEY, newContent);
+      sessionStorage.setItem(GENERATION_FACET_STORAGE_KEY, newFacet);
     }
     // Reset flow so the user configures fresh for the new choice
     setCurrentScreen('input');
@@ -322,7 +323,7 @@ export default function TestGenerationFlow({
           {
             prompt: template.prompt,
             project_id: selectedProjectId || undefined,
-            content,
+            facet,
             num_tests: 5,
             sources: selectedSources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -344,7 +345,7 @@ export default function TestGenerationFlow({
     };
 
     initializeFromTemplate();
-    // selectedProjectId, selectedSources, content, selectedModelId intentionally excluded - template init runs once on mount
+    // selectedProjectId, selectedSources, facet, selectedModelId intentionally excluded - template init runs once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, handlePipelineEvent, asQuotaError, generationQuota.message]);
 
@@ -397,7 +398,7 @@ export default function TestGenerationFlow({
           {
             prompt: desc,
             project_id: selectedProjectId || undefined,
-            content,
+            facet,
             num_tests: 5,
             sources: sources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -417,7 +418,7 @@ export default function TestGenerationFlow({
     },
     [
       show,
-      content,
+      facet,
       selectedProjectId,
       selectedModelId,
       handlePipelineEvent,
@@ -456,7 +457,7 @@ export default function TestGenerationFlow({
         {
           prompt: description,
           project_id: selectedProjectId || undefined,
-          content,
+          facet,
           num_tests: 5,
           sources: selectedSources.length > 0 ? selectedSources : undefined,
           model_id: selectedModelId || undefined,
@@ -478,7 +479,7 @@ export default function TestGenerationFlow({
     selectedProjectId,
     selectedSources,
     configChips,
-    content,
+    facet,
     selectedModelId,
     handlePipelineEvent,
     show,
@@ -512,9 +513,9 @@ export default function TestGenerationFlow({
           .filter(c => c.active)
           .map(c => c.label);
 
-        // Regenerate one sample of the same kind, guided by the rating.
+        // Regenerate one sample of the same facet, guided by the rating.
         const newSamples = await requestSamples(servicesClient, {
-          content: sample.content,
+          facet: facetOf(sample.spec),
           activeRequirements,
           activeTopics,
           description: `${description}\n\nGenerate an improved test case based on this feedback: ${feedback}`,
@@ -525,7 +526,7 @@ export default function TestGenerationFlow({
           ratedSamples: [
             {
               prompt: sampleText(sample),
-              response: sample.response || '',
+              response: sample.conversation?.at(-1)?.reply || '',
               rating: sample.rating || 1,
               feedback,
             },
@@ -654,7 +655,7 @@ export default function TestGenerationFlow({
                 chip_states: chipStates,
               },
             ],
-            content,
+            facet,
             num_tests: 5,
             sources: selectedSources.length > 0 ? selectedSources : undefined,
             model_id: selectedModelId || undefined,
@@ -691,7 +692,7 @@ export default function TestGenerationFlow({
       show,
       configChips,
       chatMessages,
-      content,
+      facet,
       handlePipelineEvent,
       asQuotaError,
       generationQuota.message,
@@ -736,7 +737,7 @@ export default function TestGenerationFlow({
         .map(c => c.label);
 
       const newSamples = await requestSamples(servicesClient, {
-        content,
+        facet,
         activeRequirements,
         activeTopics,
         description,
@@ -763,7 +764,7 @@ export default function TestGenerationFlow({
     selectedSources,
     selectedModelId,
     project,
-    content,
+    facet,
     show,
     asQuotaError,
     generationQuota.message,
@@ -809,7 +810,7 @@ export default function TestGenerationFlow({
         project_name: project?.name,
         requirements: activeRequirements,
         purposes: activeTopics,
-        content,
+        facet,
         response_generation: 'prompt_only',
         test_coverage: testCoverage,
         samples: testSamples.map(sample => ({
@@ -836,7 +837,7 @@ export default function TestGenerationFlow({
         batch_size: 20,
         sources: selectedSources,
         name: testSetName.trim(),
-        content,
+        facet,
         project_id: selectedProjectId,
         ...(selectedModelId ? { model_id: selectedModelId } : {}),
       };
@@ -845,7 +846,7 @@ export default function TestGenerationFlow({
 
       // Clean up sessionStorage
       if (typeof window !== 'undefined') {
-        sessionStorage.removeItem(GENERATION_CONTENT_STORAGE_KEY);
+        sessionStorage.removeItem(GENERATION_FACET_STORAGE_KEY);
         sessionStorage.removeItem('selectedTemplateId');
       }
 
@@ -874,7 +875,7 @@ export default function TestGenerationFlow({
     selectedModelId,
     selectedProjectId,
     project,
-    content,
+    facet,
     router,
     show,
   ]);
@@ -883,7 +884,7 @@ export default function TestGenerationFlow({
   const handleBackToTests = useCallback(() => {
     // Clean up sessionStorage when navigating away
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(GENERATION_CONTENT_STORAGE_KEY);
+      sessionStorage.removeItem(GENERATION_FACET_STORAGE_KEY);
       sessionStorage.removeItem('selectedTemplateId');
     }
     router.push('/test-sets');
@@ -936,8 +937,8 @@ export default function TestGenerationFlow({
       case 'input':
         return (
           <TestInputScreen
-            content={content}
-            onContentChange={handleContentChange}
+            facet={facet}
+            onFacetChange={handleFacetChange}
             onContinue={handleContinueFromInput}
             initialDescription={description}
             selectedSourceIds={selectedSourceIds}
@@ -959,7 +960,7 @@ export default function TestGenerationFlow({
       case 'interface':
         return (
           <TestGenerationInterface
-            content={content}
+            facet={facet}
             configChips={configChips}
             testSamples={testSamples}
             chatMessages={chatMessages}
@@ -988,7 +989,7 @@ export default function TestGenerationFlow({
       case 'confirmation':
         return (
           <GenerationConfirmation
-            content={content}
+            facet={facet}
             configChips={configChips}
             testSetName={testSetName}
             numTests={numTests}

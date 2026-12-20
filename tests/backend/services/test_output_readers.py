@@ -18,8 +18,8 @@ TWO = conversation([("Hi", "Hello"), ("Book a room", "Booked")]).dumped()
 
 @pytest.mark.unit
 class TestTheCsvResponse:
-    def test_one_reply_is_the_reply(self):
-        assert _response_text(ONE) == "Paris"
+    def test_one_turn_is_its_transcript_too(self):
+        assert _response_text(ONE) == "User: Capital of France?\nAssistant: Paris"
 
     def test_a_conversation_is_its_transcript(self):
         text = _response_text(TWO)

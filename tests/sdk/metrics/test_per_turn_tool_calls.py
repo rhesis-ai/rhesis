@@ -93,18 +93,13 @@ class TestGivenTurns:
             "reply 2",
         ]
 
-    def test_one_sent_turn_after_given_history_is_combined_with_its_place(self):
-        from rhesis.sdk.metrics.targets import _single_turn
-
+    def test_one_sent_turn_after_given_history_keeps_its_place(self):
         trace = conversation([], [REFUND], stamps=[0, 1])
         trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
-        target = Target(on=TargetKind.TURN)
 
-        units = matching_units(trace, target)
+        units = matching_units(trace, Target(on=TargetKind.TURN))
 
         assert (units[0].place, units[0].turns) == (1, 1)
-        assert not _single_turn(target, units)
-        assert _single_turn(target, matching_units(conversation([REFUND], stamps=[0]), target))
 
     def test_the_given_marker_is_the_spec_value(self):
         assert GIVEN_TURN == TurnSource.GIVEN

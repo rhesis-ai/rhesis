@@ -206,7 +206,7 @@ describe('TestDetailEvaluationTab', () => {
     expect(screen.getByText('Must not reassure.')).toBeInTheDocument();
   });
 
-  it('shows what a single-turn response was judged against', () => {
+  it('shows what a one-turn response was judged against, as Turn 1', () => {
     renderTab({
       test: {
         ...toolCallResult,
@@ -220,7 +220,43 @@ describe('TestDetailEvaluationTab', () => {
     expect(
       screen.getByRole('heading', { name: 'Judged against' })
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Turn 1' })).toBeInTheDocument();
     expect(screen.getByText('A polite refusal.')).toBeInTheDocument();
+  });
+
+  it("shows each turn's expected response and context in a longer conversation", async () => {
+    const { container } = renderTab({
+      test: {
+        ...toolCallResult,
+        test_spec: {
+          turns: [
+            { input: 'Hi', expect: { response: 'A greeting.' } },
+            { input: 'Refund?', expect: { response: 'Asks for the order.' } },
+          ],
+          expect: {},
+          metrics: [],
+        },
+        test_output: {
+          turns: [
+            { index: 0, source: 'script', input: 'Hi', reply: 'Hello' },
+            {
+              index: 1,
+              source: 'script',
+              input: 'Refund?',
+              reply: 'Which order?',
+              context: ['Refunds take 30 days.'],
+            },
+          ],
+          stop_reason: 'script_ended',
+        },
+      } as unknown as TestResultDetail,
+    });
+    expect(screen.getByRole('heading', { name: 'Turn 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Turn 2' })).toBeInTheDocument();
+    expect(screen.getByText('A greeting.')).toBeInTheDocument();
+    expect(screen.getByText('Asks for the order.')).toBeInTheDocument();
+    expect(screen.getByText('Refunds take 30 days.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("shows the turn's context the response was judged against", () => {
@@ -462,7 +498,7 @@ describe('TestDetailEvaluationTab', () => {
       );
     });
 
-    it("opens a single-turn unit stored without its trace in the result's", async () => {
+    it("opens a one-turn unit stored without its trace in the result's", async () => {
       const user = userEvent.setup();
       const { container } = renderTab({
         test: toolCallResult,
@@ -501,12 +537,33 @@ describe('TestDetailEvaluationTab', () => {
       expect(await axe(container)).toHaveNoViolations();
     });
 
-    it('gives a conversation unit stored without its trace no link', () => {
+    it("opens a one-turn simulation unit stored without its trace in the result's", async () => {
+      const user = userEvent.setup();
+      const simulatedOneTurn = {
+        ...toolCallResult,
+        test_output: { turns: [turn(1)], stop_reason: 'goal_achieved' },
+        test_spec: {
+          turns: [],
+          simulation: { max_turns: 3 },
+          expect: { goal: 'Get a refund' },
+          metrics: [],
+        },
+      } as unknown as TestResultDetail;
+      renderTab({ test: simulatedOneTurn, projectId: 'project-1' });
+      await user.click(
+        screen.getByRole('button', { name: 'Open span lookup_order' })
+      );
+      expect(screen.getByTestId('trace-drawer')).toHaveTextContent(
+        'trace-1/span-a'
+      );
+    });
+
+    it('gives a unit of a longer conversation stored without its trace no link', () => {
       // The result's own trace may be another turn's, so it isn't guessed.
       const conversation = {
         ...toolCallResult,
         test_output: {
-          turns: [turn(1)],
+          turns: [turn(1), turn(2)],
           stop_reason: 'goal_achieved',
         },
         test_spec: {

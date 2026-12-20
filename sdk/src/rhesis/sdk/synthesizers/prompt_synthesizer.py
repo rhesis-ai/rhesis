@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, List, Optional, Union
 
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.base import TestSetSynthesizer
-from rhesis.sdk.synthesizers.content import Content
+from rhesis.sdk.synthesizers.generation import GenerationFacet
 
 if TYPE_CHECKING:
     from rhesis.sdk.services.chunker import ChunkingStrategy
@@ -26,7 +26,7 @@ class PromptSynthesizer(TestSetSynthesizer):
         model: Optional[Union[str, BaseLLM]] = None,
         chunking_strategy: Optional[ChunkingStrategy] = None,
         harmful: bool = False,
-        content: Union[Content, str] = Content.QUESTIONS,
+        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
     ):
         """
         Initialize the prompt synthesizer.
@@ -36,7 +36,7 @@ class PromptSynthesizer(TestSetSynthesizer):
             sources: Optional list of source specifications to use
             model: The model to use for generation
             chunking_strategy: Strategy for chunking source content
-            content: Questions, conversations, or both
+            facet: Scripted tests, simulated tests, or both
         """
 
         super().__init__(
@@ -45,7 +45,7 @@ class PromptSynthesizer(TestSetSynthesizer):
             sources=sources,
             chunking_strategy=chunking_strategy,
             harmful=harmful,
-            content=content,
+            facet=facet,
         )
         self.prompt = prompt
 

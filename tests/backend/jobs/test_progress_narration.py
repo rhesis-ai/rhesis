@@ -81,7 +81,7 @@ class TestTestSetGenerationNarration:
 
         messages = [call.args[0] for call in mock_emit.call_args_list]
         assert messages == [
-            "Generating 5 questions using fake-model",
+            "Generating 5 scripted tests using fake-model",
             "Generated 3 of 5 tests",
             "Generated 5 of 5 tests",
             "Saved 5 tests to test set",

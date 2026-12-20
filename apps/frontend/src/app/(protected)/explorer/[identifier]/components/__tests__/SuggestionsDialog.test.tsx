@@ -177,7 +177,7 @@ describe('SuggestionsDialog', () => {
       await screen.findByText('How do I get a refund?')
     ).toBeInTheDocument();
     expect(screen.getByText('Cancel a booking')).toBeInTheDocument();
-    expect(screen.getByText('Open Billing.')).toBeInTheDocument();
+    expect(screen.getByText('1 turn · Open Billing.')).toBeInTheDocument();
     expect(screen.getByText('Endpoint timed out')).toBeInTheDocument();
     expect(mockSuggestionPipeline).toHaveBeenCalledWith(
       'set-1',
@@ -249,7 +249,9 @@ describe('SuggestionsDialog', () => {
     expect(
       screen.queryByText('How do I get a refund?')
     ).not.toBeInTheDocument();
-    expect(screen.queryByText('Open Billing.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('1 turn · Open Billing.')
+    ).not.toBeInTheDocument();
   });
 
   it('accepts every suggestion into one run', async () => {

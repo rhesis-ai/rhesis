@@ -18,10 +18,7 @@ import {
   ChatAttachments,
 } from '@/hooks/useArchitectChat';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import {
-  GenerationContent,
-  normalizeGenerationContent,
-} from '@/constants/generation-content';
+import { normalizeGenerationFacet } from '@/constants/generation-facet';
 import ArchitectMessageBubble from './ArchitectMessageBubble';
 import PlanDisplay from './PlanDisplay';
 import ArchitectChatInput, {
@@ -49,17 +46,10 @@ interface PlanSpec {
   completed?: boolean;
   reuse_status?: string;
   num_tests?: number;
-  content?: string;
+  facet?: string;
   requirements?: string[];
   requirement?: string;
   metrics?: string[];
-}
-
-/** A planned set's content, questions when the plan doesn't say. */
-function planContent(ts: PlanSpec): GenerationContent {
-  return ts.content
-    ? normalizeGenerationContent(ts.content)
-    : GenerationContent.QUESTIONS;
 }
 
 function planDataToMarkdown(data: Record<string, unknown>): string {
@@ -88,7 +78,7 @@ function planDataToMarkdown(data: Record<string, unknown>): string {
     for (const ts of testSets) {
       const box = ts.completed ? '[x]' : '[ ]';
       lines.push(
-        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} tests (${planContent(ts)})`
+        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} tests (${normalizeGenerationFacet(ts.facet)})`
       );
       if (ts.requirements?.length)
         lines.push(`  Requirements: ${ts.requirements.join(', ')}`);

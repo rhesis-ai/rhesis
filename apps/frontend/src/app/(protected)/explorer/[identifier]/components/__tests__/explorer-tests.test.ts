@@ -67,9 +67,12 @@ describe('explorer-tests', () => {
     expect(hasGivenHistory(node('q', 'A'))).toBe(false);
   });
 
-  it('shows a conversation reply with its turn count and an error over a reply', () => {
+  it('shows a reply with its turn count and an error over a reply', () => {
     expect(replyText(result({ sent_turns: 3, reply: 'Bye' }))).toBe(
       '3 turns · Bye'
+    );
+    expect(replyText(result({ sent_turns: 1, reply: 'Bye' }))).toBe(
+      '1 turn · Bye'
     );
     expect(replyText(result({ error: 'Timed out' }))).toBe('Timed out');
     expect(replyText(null)).toBe('');

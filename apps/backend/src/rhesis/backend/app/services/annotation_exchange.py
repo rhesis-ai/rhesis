@@ -1,9 +1,9 @@
 """The exchange an annotation judged: what went in and what came back, with the turns before it.
 
-Best effort, in a few batched reads. A test result that holds a conversation reads its turns
-through one of them: the turn a turn annotation names, the first turn a metric's judge
-pointed at, or else turn 1; or every turn, for a metric that judges the conversation. Any
-other test result reads its first sent turn and the stored output. A trace reads the
+Best effort, in a few batched reads. A test result reads its turns through one of them: the
+turn a turn annotation names, the first turn a metric's judge pointed at, or else its first
+sent turn; or every turn, for a metric that judges the conversation. A result with no turn
+reads its test's first sent turn and the stored output. A trace reads the
 conversation attributes on the annotated span, or on the first root span of its trace that
 carries them, falling back to the endpoint's result for the reply. A test reads its first
 sent turn; it has no reply of its own.
@@ -73,11 +73,11 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
 
 
 def _conversation(test_output: Any, turn: Optional[int], whole: bool) -> Optional[Conversation]:
-    """A conversation's result as its turns, through the one named by its 1-based number (the
-    first sent turn when unnamed), or every turn when ``whole``. None for a lone reply, which
-    isn't a conversation."""
+    """A result's turns, through the one named by its 1-based number (the first sent turn
+    when unnamed), or every turn when ``whole``. A lone reply is a conversation of one turn.
+    None when no turn ran."""
     output = stored_output(test_output)
-    if output is None or not output.is_conversation:
+    if output is None or not output.turns:
         return None
     turns = output.turns
     if not whole:

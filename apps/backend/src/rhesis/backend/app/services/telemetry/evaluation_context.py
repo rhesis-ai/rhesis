@@ -8,15 +8,21 @@ Failures are never cached: the next evaluation resolves again.
 
 import logging
 from typing import Any, Collection, Dict, List, Optional, Tuple
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.organization import get_organization
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, enforce_quota
-from rhesis.backend.app.services.telemetry.trace_metrics_config import context_ttl_seconds
+from rhesis.backend.app.services.telemetry.trace_metrics_config import (
+    context_ttl_seconds,
+    evaluation_enabled,
+    project_trace_metrics_config,
+)
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.backend.metrics.metric_config import MetricConfig, validate_metric_configs
@@ -28,7 +34,7 @@ _judge_models = TTLCache(context_ttl_seconds)
 
 # When a production trace is judged. Each metric is judged once, in the phase its target needs.
 TURN_PHASE = "turn"  # Each turn of a conversation, as it arrives.
-TRACE_PHASE = "trace"  # A trace with no conversation: its one turn is the whole run.
+TRACE_PHASE = "trace"  # A trace that can't join a conversation: a conversation of one turn.
 CONVERSATION_PHASE = "conversation"  # A conversation, once it has gone quiet.
 
 _WHOLE_TRACE_TARGETS = frozenset({"conversation", "run"})
@@ -39,13 +45,14 @@ def judged_in_phase(target: Optional[str], phase: str) -> bool:
 
     ``conversation`` and ``run`` need every turn, so in a conversation they wait for it to
     go quiet. Turn and per-span targets are judged as each turn arrives. A metric whose
-    target is unknown is judged on each turn.
+    target is unknown is judged on each turn. A trace that can't join a conversation has its
+    one turn already, so every metric is judged on it at once, the conversation's too.
     """
     if phase == CONVERSATION_PHASE:
         return target in _WHOLE_TRACE_TARGETS
     if phase == TURN_PHASE:
         return target not in _WHOLE_TRACE_TARGETS
-    return target != "conversation"
+    return True
 
 
 def load_project_trace_metrics(
@@ -93,6 +100,34 @@ def project_metric_configs(
         return load_metric_configs(db, organization_id, metric_ids, phase)
     key = (str(organization_id), str(project_id), phase, tuple(config.get("metric_ids") or ()))
     return _metric_configs.get_or_load(key, load)
+
+
+def may_join_conversation(db: Session, root_span: Any) -> bool:
+    """Whether a root with no conversation id may still be linked as a conversation's first
+    turn: it came through an endpoint that holds conversations (``EndpointCapabilities``)."""
+    from rhesis.backend.app.models.endpoint import Endpoint
+    from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
+
+    endpoint_id = (root_span.attributes or {}).get(ENDPOINT_ID_SPAN_ATTRIBUTE)
+    try:
+        endpoint = db.get(Endpoint, UUID(str(endpoint_id))) if endpoint_id else None
+    except ValueError:
+        return False
+    if endpoint is None:
+        return False
+    capabilities = endpoint_capabilities(endpoint)
+    return capabilities.multi_turn or capabilities.takes_history
+
+
+def judges_conversations(db: Session, organization_id: str, project_id: str) -> bool:
+    """Whether the project judges any trace metric on the conversation or run target."""
+    config = project_trace_metrics_config(db, organization_id, project_id)
+    if not evaluation_enabled(config):
+        return False
+    configs, invalid = project_metric_configs(
+        db, organization_id, project_id, config, CONVERSATION_PHASE
+    )
+    return bool(configs or invalid)
 
 
 def project_judge_principal(db: Session, project_id: str) -> Any:
