@@ -14,9 +14,12 @@ jest.mock('@/hooks/useLookups', () => ({
   useStatuses: () => ({ data: [] }),
   useTags: () => ({ data: [] }),
 }));
-jest.mock('@/app/(protected)/requirements/components/requirement-lookups', () => ({
-  useRequirementImpacts: () => ({ data: [] }),
-}));
+jest.mock(
+  '@/app/(protected)/requirements/components/requirement-lookups',
+  () => ({
+    useRequirementImpacts: () => ({ data: [] }),
+  })
+);
 
 it('applies test sets and discovered environments as two filters', async () => {
   const user = userEvent.setup();
@@ -36,7 +39,9 @@ it('applies test sets and discovered environments as two filters', async () => {
   await user.click(screen.getByRole('combobox', { name: 'Test sets' }));
   await user.click(await screen.findByRole('option', { name: 'Safety' }));
   await user.click(screen.getByRole('combobox', { name: 'Environments' }));
-  expect(screen.getByRole('option', { name: 'production' })).toBeInTheDocument();
+  expect(
+    screen.getByRole('option', { name: 'production' })
+  ).toBeInTheDocument();
   await user.click(screen.getByRole('option', { name: 'qa' }));
   await user.click(screen.getByRole('button', { name: 'Apply' }));
   const applied = onApply.mock.calls[0][0];

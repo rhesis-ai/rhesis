@@ -118,6 +118,7 @@ export function useRequirementInsightsData(
             runFilterMode: filters.runFilterMode,
             timeRange: resolveInsightsTimeRange(filters.timeRange),
             testRunIds: filters.testRunIds,
+            testSetIds: filters.testSetIds,
             includeExperiments: filters.includeExperiments,
             runTags: filters.runTags,
           });

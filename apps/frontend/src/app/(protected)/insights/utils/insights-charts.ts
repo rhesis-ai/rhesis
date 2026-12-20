@@ -105,9 +105,7 @@ const runMeasures: ChartMeasure[] = [
   { key: 'p95_duration_ms', kind: 'duration' },
 ];
 
-export function buildTestRunsQuery(
-  filters: InsightsFilters
-): InsightsQuery {
+export function buildTestRunsQuery(filters: InsightsFilters): InsightsQuery {
   const scope = runFilters(filters, filters.testRunIds);
   if (filters.endpointId) scope.endpoint_ids = [filters.endpointId];
   return {

@@ -31,6 +31,9 @@ export default function TestRunsInsightsSection({
     queryFn: () => fetchChartRows('testRuns', buildTestRunsQuery(filters)),
   });
   return (
-    <InsightsCharts query={query} specs={buildTestRunsSpecs(query.data ?? [])} />
+    <InsightsCharts
+      query={query}
+      specs={buildTestRunsSpecs(query.data ?? [])}
+    />
   );
 }

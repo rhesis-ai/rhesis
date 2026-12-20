@@ -178,6 +178,7 @@ export const insightsTestRunIdsKeys = {
     runFilterMode: string;
     timeRange: string;
     testRunIds: readonly string[];
+    testSetIds?: readonly string[];
   }) => [...insightsTestRunIdsKeys.all(), filters] as const,
 };
 
@@ -245,8 +246,11 @@ export const insightsTestRunKeys = {
 export const insightsTraceKeys = {
   environments: (projectId?: string) =>
     ['insights-traces', projectId, 'environments'] as const,
-  byDay: (projectId: string | undefined, range: string, environments: string[]) =>
-    ['insights-traces', projectId, 'day', range, environments] as const,
+  byDay: (
+    projectId: string | undefined,
+    range: string,
+    environments: string[]
+  ) => ['insights-traces', projectId, 'day', range, environments] as const,
 };
 
 export const insightsFailedTestIdsKeys = {
@@ -256,6 +260,7 @@ export const insightsFailedTestIdsKeys = {
     runFilterMode: string;
     timeRange: string;
     testRunIds: readonly string[];
+    testSetIds?: readonly string[];
     requirementId?: string;
     metricName?: string;
     topicName?: string;

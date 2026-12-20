@@ -36,7 +36,9 @@ function BreakdownChart({
   );
   const search = searchQuery.trim().toLowerCase();
   const rows = (query.data ?? []).filter(row =>
-    String(row[dimension] ?? '').toLowerCase().includes(search)
+    String(row[dimension] ?? '')
+      .toLowerCase()
+      .includes(search)
   );
   return (
     <InsightsCharts

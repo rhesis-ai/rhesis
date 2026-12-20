@@ -168,6 +168,37 @@ describe('useRequirementInsightsData', () => {
       runFilterMode: 'timeRange',
       timeRange: 'always',
       testRunIds: [],
+      testSetIds: [],
+      includeExperiments: false,
+      runTags: [],
+    });
+  });
+
+  it('forwards testSetIds when resolving test run ids', async () => {
+    mockResolveTestRunIds.mockResolvedValue(['run-1']);
+
+    const filters = {
+      ...DEFAULT_INSIGHTS_FILTERS,
+      endpointId: 'ep-1',
+      testSetIds: ['ts-2', 'ts-1'],
+    };
+
+    const { result } = renderHook(() => useRequirementInsightsData(filters), {
+      wrapper: createWrapper(),
+    });
+
+    jest.advanceTimersByTime(300);
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(mockResolveTestRunIds).toHaveBeenCalledWith({
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: 'always',
+      testRunIds: [],
+      testSetIds: ['ts-1', 'ts-2'],
       includeExperiments: false,
       runTags: [],
     });
