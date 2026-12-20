@@ -49,7 +49,7 @@ class OpenAILLM(LiteLLM):
             and kwargs.get("reasoning_effort") is None
             and _supports_reasoning_effort_none(self.model_name)
         ):
-            kwargs["reasoning_effort"] = "none"
+            return {**kwargs, "reasoning_effort": "none"}
         return kwargs
 
 

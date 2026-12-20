@@ -68,6 +68,7 @@ class TestReasoningOffForTemperature:
 
         sent = mock_completion.call_args.kwargs
         assert {k: sent[k] for k in ("temperature", "reasoning_effort") if k in sent} == kwargs
+        assert sent.get("reasoning_effort") == kwargs.get("reasoning_effort")
 
     @patch("rhesis.sdk.models.providers.litellm.acompletion")
     def test_model_without_reasoning_effort_none_is_left_as_it_is(self, mock_completion):
