@@ -29,6 +29,11 @@ import UsageCell from '@/components/common/UsageCell';
 import TracesToolbar from './TracesToolbar';
 import ConversationQuietBadge from './ConversationQuietBadge';
 
+/** Appended to a verdict the pending conversation metrics could still change. */
+export const PROVISIONAL_VERDICT_SUFFIX = 'so far';
+export const PROVISIONAL_VERDICT_HINT =
+  'The turn metrics have run. The conversation metrics have not, and can still change this.';
+
 /**
  * Hidden until the user asks for them. The four split figures are for reconciling a
  * number, not for scanning a list, and turning them all on makes the grid unreadable --
@@ -397,9 +402,24 @@ export default function TracesTable({
             isPassedStatusName(lastAnnotation.status.name) !==
               (evalStatus === TRACE_METRICS_STATUS.PASS);
 
+          // While the conversation metrics are still to run, the verdict covers only
+          // the turns judged so far, so it is said in words rather than by styling,
+          // which a reader who cannot see the difference would miss.
+          const verdict = quiet ? (
+            <Tooltip describeChild title={PROVISIONAL_VERDICT_HINT}>
+              <Box component="span" tabIndex={0}>
+                <GridBadge
+                  label={`${evalStatus} ${PROVISIONAL_VERDICT_SUFFIX}`}
+                />
+              </Box>
+            </Tooltip>
+          ) : (
+            <GridBadge label={evalStatus} />
+          );
+
           return (
             <Stack direction="row" spacing={0.5} alignItems="center">
-              <GridBadge label={evalStatus} />
+              {verdict}
               {quiet}
               {hasAnnotation && (
                 <Tooltip
