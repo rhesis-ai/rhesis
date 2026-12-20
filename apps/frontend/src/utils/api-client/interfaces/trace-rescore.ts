@@ -32,6 +32,8 @@ export interface TraceRescoreResponse {
   task_id: string | null;
   /** A re-score of this project still queued or running, reported on a dry run. */
   running_job_id?: string | null;
+  /** One line per chosen metric a stored trace cannot feed. */
+  warnings?: string[];
 }
 
 /** Keys of the re-score job's `job_metadata`. */

@@ -116,6 +116,74 @@ async function confirm() {
 }
 
 describe('RescoreTracesDrawer', () => {
+  it("warns about a metric the person adds, not only the project's own", async () => {
+    // The warning has to follow the chosen list, or it answers a question nobody asked.
+    mockRescore.mockImplementation(
+      async (request: { metric_ids?: string[] }) =>
+        request.metric_ids?.includes('m-3')
+          ? {
+              ...COUNTS,
+              warnings: [
+                'Groundedness needs a reference answer to compare against.',
+              ],
+            }
+          : COUNTS
+    );
+    render();
+
+    expect(await screen.findByText('Tone')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/needs a reference answer/i)
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add metric' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Groundedness' }));
+
+    expect(
+      await screen.findByText(/Groundedness needs a reference answer/i)
+    ).toBeInTheDocument();
+  });
+
+  it('warns when a metric cannot be fed by a stored trace, without refusing it', async () => {
+    mockRescore.mockResolvedValue({
+      ...COUNTS,
+      warnings: ['Exactness needs a reference answer to compare against.'],
+    });
+    render();
+
+    expect(
+      await screen.findByText(/Exactness needs a reference answer/i)
+    ).toBeInTheDocument();
+    // A warning, not a refusal.
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeEnabled();
+  });
+
+  it('shows no warning banner when every metric fits', async () => {
+    mockRescore.mockResolvedValue(COUNTS);
+    render();
+
+    expect(await screen.findByText('Tone')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/may not judge much here/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets a project with no trace metrics of its own add one', async () => {
+    // Such a project counts its traces and offers the picker: refusing the dry run would
+    // shut the one feature that lets it judge traces it has never scored.
+    mockRescore.mockResolvedValue({ ...COUNTS, metrics: [] });
+    render();
+
+    expect(await screen.findByText(/No metrics chosen/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add metric' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Groundedness' }));
+
+    expect(screen.queryByText(/No metrics chosen/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeEnabled();
+  });
+
   it('shows the dry run counts first and changes nothing', async () => {
     mockRescore.mockResolvedValue(COUNTS);
     const { container } = render();

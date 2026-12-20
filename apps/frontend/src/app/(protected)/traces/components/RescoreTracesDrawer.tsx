@@ -144,6 +144,24 @@ function Finished({ job }: { job: Job }) {
   );
 }
 
+/**
+ * What the chosen metrics cannot get from a stored trace, as the run preflight warns for a
+ * test run. A warning, not a refusal: the person picked the metric and may know better.
+ */
+function MetricWarnings({ warnings }: { warnings?: string[] }) {
+  if (!warnings?.length) return null;
+  return (
+    <Alert severity="warning">
+      <AlertTitle>These metrics may not judge much here</AlertTitle>
+      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+        {warnings.map(warning => (
+          <li key={warning}>{warning}</li>
+        ))}
+      </Box>
+    </Alert>
+  );
+}
+
 /** The dry run's counts and metrics, then the job's strips. */
 export default function RescoreTracesDrawer({
   open,
@@ -156,9 +174,16 @@ export default function RescoreTracesDrawer({
   onFinished,
 }: RescoreTracesDrawerProps) {
   const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
-  // Null until the dry run lands, then the metrics to judge with, freely edited.
+  // Null until the person edits the list; until then the dry run's own metrics stand.
   const [chosen, setChosen] = React.useState<RescoredMetric[] | null>(null);
-  const preview = useRescorePreview(request, open && !queued);
+  // Once edited, the dry run is asked about the chosen metrics, so its warnings are about
+  // those rather than about the project's own.
+  const previewRequest = React.useMemo(
+    () =>
+      chosen ? { ...request, metric_ids: chosen.map(m => m.id) } : request,
+    [request, chosen]
+  );
+  const preview = useRescorePreview(previewRequest, open && !queued);
   const start = useStartRescore();
   const stop = useStopRescore();
 
@@ -175,13 +200,7 @@ export default function RescoreTracesDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished]);
 
-  const offered = preview.data?.metrics;
-  React.useEffect(() => {
-    // The project's own metrics start chosen; what the person does next is theirs.
-    if (offered && chosen === null) setChosen(offered);
-  }, [offered, chosen]);
-
-  const metrics = chosen ?? offered ?? [];
+  const metrics = chosen ?? preview.data?.metrics ?? [];
 
   const close = () => {
     setQueued(null);
@@ -287,6 +306,10 @@ export default function RescoreTracesDrawer({
               onAdd={metric => setChosen([...metrics, metric])}
               onRemove={id => setChosen(metrics.filter(m => m.id !== id))}
             />
+            {/* Nothing chosen means nothing to warn about, whatever the project lists. */}
+            {metrics.length > 0 && (
+              <MetricWarnings warnings={preview.data.warnings} />
+            )}
           </>
         )}
         {queued && !queued.job_id && (

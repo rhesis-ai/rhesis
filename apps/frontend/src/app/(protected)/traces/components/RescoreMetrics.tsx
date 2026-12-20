@@ -72,6 +72,12 @@ export default function RescoreMetrics({
         </Paper>
       ))}
 
+      {metrics.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          No metrics chosen. Add at least one to re-score with.
+        </Typography>
+      )}
+
       <Button
         variant="outlined"
         startIcon={<AddIcon />}
