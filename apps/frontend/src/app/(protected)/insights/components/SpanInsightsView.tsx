@@ -22,6 +22,7 @@ import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { AccountTreeIcon } from '@/components/icons';
 import { insightsSpanKeys } from '@/constants/query-keys';
 import { getReviewBand } from '@/constants/outcomes';
+import { INSIGHTS_GRID_COLUMNS } from './insights-grid';
 import type { InsightsFilters } from '../types';
 import {
   SPAN_GROUP_OPTIONS,
@@ -44,12 +45,6 @@ interface SpanInsightsViewProps {
   /** Narrows the listed groups by name, as the requirement view's search does. */
   searchQuery?: string;
 }
-
-/** Three across, as the requirement cards are, and one across on a narrow screen. */
-const SPAN_GRID_COLUMNS = {
-  xs: '1fr',
-  md: '1fr 1fr 1fr',
-} as const;
 
 /** One group's card, laid out like a requirement's: name, counts, then the band. */
 function BreakdownCard({ item }: { item: SpanBreakdownItem }) {
@@ -252,7 +247,6 @@ export default function SpanInsightsView({
         </Box>
       ) : metrics.length === 0 ? (
         <SectionEmptyState
-          inset={false}
           icon={AccountTreeIcon}
           title="No metric judged single spans or turns"
           description="A metric judges a trace as a whole until its target says otherwise. Point one at each tool call, retrieval or turn, and its verdicts appear here once it has run."
@@ -261,7 +255,6 @@ export default function SpanInsightsView({
         />
       ) : items.length === 0 ? (
         <SectionEmptyState
-          inset={false}
           icon={AccountTreeIcon}
           title={
             allItems.length > 0
@@ -283,7 +276,7 @@ export default function SpanInsightsView({
             m: 0,
             p: 0,
             display: 'grid',
-            gridTemplateColumns: SPAN_GRID_COLUMNS,
+            gridTemplateColumns: INSIGHTS_GRID_COLUMNS,
             gap: 1.25,
             alignItems: 'stretch',
           }}
