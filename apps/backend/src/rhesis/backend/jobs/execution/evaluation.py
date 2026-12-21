@@ -18,6 +18,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tupl
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.services.evaluation_settings import (
+    resolve_project_evaluation_timeout,
+)
 from rhesis.backend.app.utils.response_extractor import extract_response_with_fallback
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
@@ -402,6 +405,15 @@ def evaluate_multi_turn_metrics(
         _build_connector_metric_sender,
     )
 
+    evaluation_project_id = (
+        test_configuration.project_id if test_configuration is not None else project_id
+    )
+
+    evaluation_timeout = resolve_project_evaluation_timeout(
+        db,
+        str(evaluation_project_id) if evaluation_project_id else None,
+    )
+
     metrics_evaluator = MetricEvaluator(
         model=model,
         text_model=text_model_for(db, user_id, model),
@@ -412,6 +424,7 @@ def evaluate_multi_turn_metrics(
         ),
         require_model=True,
         unreported_targets=unreported_targets,
+        evaluation_timeout=evaluation_timeout,
     )
 
     trace = conversation_trace(stored_output, organization_id, project_id, user_id)

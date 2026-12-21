@@ -48,6 +48,8 @@ export function useOrganizationTraceSettings() {
     /** Quiet period of a project that sets none, in minutes. */
     quietDefaultMinutes:
       quietSeconds === null ? null : Math.round(quietSeconds / 60),
+    evaluationDefaultSeconds: data?.evaluation_timeout_default_seconds ?? null,
+    maxEvaluationSeconds: data?.evaluation_timeout_max_seconds ?? null,
     save,
   };
 }

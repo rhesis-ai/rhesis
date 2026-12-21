@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
 - Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
 - A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
 - An empty or whitespace-only provider API key now counts as unset. The next environment variable is tried (a blank `GEMINI_API_KEY` falls back to `GOOGLE_API_KEY`), surrounding whitespace is stripped, and with no key left the model raises `ValueError` when it is created instead of failing on its first call.

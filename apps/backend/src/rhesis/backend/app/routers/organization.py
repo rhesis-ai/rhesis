@@ -23,7 +23,7 @@ from rhesis.backend.app.auth.user_utils import (
     require_current_user_or_token,
     require_current_user_or_token_without_context,
 )
-from rhesis.backend.app.config.settings import get_application_settings
+from rhesis.backend.app.config.settings import get_application_settings, get_job_limit_settings
 from rhesis.backend.app.crud import organization as organization_crud
 from rhesis.backend.app.database import set_session_variables
 from rhesis.backend.app.dependencies import (
@@ -269,12 +269,15 @@ def get_organization_settings(
     """Get the calling user's organization settings (branding, and future sections)."""
     organization_id, _ = tenant_context
     org = _current_organization(db, organization_id)
+    limits = get_job_limit_settings()
 
     return {
         **(org.organization_settings or {"version": 1, "branding": {}}),
         "permitted_actions": _settings_permitted_actions(request, current_user, db),
         **trace_settings.retention_limits(org),
         "conversation_quiet_default_seconds": default_conversation_quiet_seconds(),
+        "evaluation_timeout_default_seconds": limits.evaluation_timeout,
+        "evaluation_timeout_max_seconds": limits.max_evaluation_timeout,
     }
 
 

@@ -25,6 +25,7 @@ import {
   GridRowModel,
 } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
+import { PrimarySegmentedPills } from '@/components/common/GridToolbar';
 import SectionCard from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import GridBadge from '@/components/common/GridBadge';
@@ -63,6 +64,7 @@ import type {
   MetricTuningCase,
   MetricTuningCaseCreate,
   MetricTuningImprovement,
+  MetricTuningOutcome,
   MetricTuningRun,
 } from '@/utils/api-client/interfaces/metric-tuning';
 import MetricTuningCaseDialog from './MetricTuningCaseDialog';
@@ -71,6 +73,14 @@ import MetricTuningRejectDialog from './MetricTuningRejectDialog';
 
 /** How often to re-read a run that is still going. */
 const RUN_POLL_INTERVAL_MS = 3000;
+
+const CASE_FILTERS: Record<'all' | MetricTuningOutcome, string> = {
+  all: 'All cases',
+  rejected: 'Rejected by reviewer',
+  errored: 'Metric error',
+  unannotated: 'Unannotated',
+  accepted: 'Accepted by reviewer',
+};
 
 const ACCEPTED_HINT = 'You accepted this verdict. Press again to re-accept it.';
 
@@ -570,6 +580,8 @@ export default function MetricTuningTab({
   const [cases, setCases] = useState<MetricTuningCase[]>(
     initialData?.cases ?? []
   );
+  const [caseFilter, setCaseFilter] =
+    useState<keyof typeof CASE_FILTERS>('all');
   // The whole metric, because the Improve dialog shows the current fields beside
   // the proposed ones and the grid needs the score type to render a verdict.
   const [metric, setMetric] = useState<Metric | null>(
@@ -1004,6 +1016,9 @@ export default function MetricTuningTab({
     c => c.outcome === 'unannotated' && Boolean(c.result?.verdict)
   );
 
+  const filteredCases =
+    caseFilter === 'all' ? cases : cases.filter(c => c.outcome === caseFilter);
+
   const isRunning = run?.status === 'running';
   // Improve reads the comments on rejections, so without one there is nothing
   // for it to read. Only rejections that still stand count — the API refuses on
@@ -1067,7 +1082,7 @@ export default function MetricTuningTab({
             {isRunning ? 'Running…' : 'Run metric'}
           </Button>
         )}
-        {canEdit && (
+        {canEdit && caseFilter === 'all' && (
           <Button
             variant="outlined"
             startIcon={<CheckIcon />}
@@ -1137,8 +1152,24 @@ export default function MetricTuningTab({
                 then goes away again when the metric turns out to have no cases
                 is worse than one that arrives with the rows it acts on. */}
             {cases.length > 0 && actions}
+            {cases.length > 0 && (
+              <Box role="group" aria-label="Case outcome" sx={{ mb: 2 }}>
+                <PrimarySegmentedPills
+                  mode="single"
+                  tabs={Object.entries(CASE_FILTERS).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                  activeValue={caseFilter}
+                  onSingleChange={value => {
+                    setCaseFilter(value as keyof typeof CASE_FILTERS);
+                    setPaginationModel(current => ({ ...current, page: 0 }));
+                  }}
+                />
+              </Box>
+            )}
             <BaseDataGrid
-              rows={cases as unknown as GridRowModel[]}
+              rows={filteredCases as unknown as GridRowModel[]}
               columns={columns}
               columnGroupingModel={columnGroupingModel}
               loading={loading}

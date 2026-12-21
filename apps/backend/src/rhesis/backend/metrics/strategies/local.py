@@ -91,12 +91,13 @@ _EXTRA_DETAIL_KEYS = (
 )
 
 
-def evaluation_deadline() -> float:
-    limits = get_job_limit_settings()
+def evaluation_deadline(evaluation_timeout: Optional[int] = None) -> float:
+    """Create a monotonic deadline using resolved evaluation budget."""
 
-    deadline = limits.evaluation_timeout + time.monotonic()
+    if evaluation_timeout is None:
+        evaluation_timeout = get_job_limit_settings().evaluation_timeout
 
-    return deadline
+    return time.monotonic() + evaluation_timeout
 
 
 def effective_judge_timeout(deadline: float) -> float:
@@ -132,6 +133,7 @@ class LocalStrategy:
         metric_models: Optional[Dict[str, Any]] = None,
         require_model: bool = False,
         text_model: Optional[Any] = None,
+        evaluation_timeout: Optional[int] = None,
     ) -> None:
         self._require_model = require_model
         self._model = model
@@ -140,6 +142,15 @@ class LocalStrategy:
         self._organization_id = organization_id
         self._score_evaluator = score_evaluator or ScoreEvaluator()
         self._metric_models = metric_models
+        self._evaluation_timeout = evaluation_timeout
+
+    @property
+    def evaluation_timeout(self) -> int:
+        """The resolved evaluation budget, falling back to deployment settings."""
+        if self._evaluation_timeout is not None:
+            return self._evaluation_timeout
+
+        return get_job_limit_settings().evaluation_timeout
 
     def backend_value(self) -> str:
         return "__local__"
@@ -152,7 +163,7 @@ class LocalStrategy:
         max_workers: int = 5,
     ) -> Dict[str, Any]:
         """Evaluate all local strategy configs in parallel."""
-        deadline = evaluation_deadline()
+        deadline = evaluation_deadline(self.evaluation_timeout)
 
         refused: List[Dict[str, Any]] = []
         metric_tasks = prepare_metrics(
@@ -182,7 +193,7 @@ class LocalStrategy:
         Mirrors the sync path's resilience: bounded concurrency via semaphore,
         per-metric retry for transient failures, and an overall timeout.
         """
-        deadline = evaluation_deadline()
+        deadline = evaluation_deadline(self.evaluation_timeout)
 
         refused: List[Dict[str, Any]] = []
         metric_tasks = prepare_metrics(
@@ -229,15 +240,13 @@ class LocalStrategy:
             for (cn, m, mc, b), key in zip(metric_tasks, metric_keys, strict=True)
         ]
 
-        limits = get_job_limit_settings()
-
         try:
             eval_results = await asyncio.wait_for(
                 asyncio.gather(*coros, return_exceptions=True),
                 timeout=max(0.0, deadline - time.monotonic()),
             )
         except asyncio.TimeoutError:
-            logger.error(f"Overall async metric timeout ({limits.evaluation_timeout}s) reached")
+            logger.error(f"Overall async metric timeout ({self.evaluation_timeout}s) reached")
             eval_results = []
 
         for item in eval_results:
@@ -482,8 +491,6 @@ class LocalStrategy:
     ) -> int:
         incomplete_metrics = [key for key, val in results.items() if val is None]
 
-        limits = get_job_limit_settings()
-
         if incomplete_metrics:
             logger.error(f"⚠ {len(incomplete_metrics)} metrics incomplete: {incomplete_metrics}")
 
@@ -501,7 +508,7 @@ class LocalStrategy:
                     threshold=metric_config.threshold
                     if metric_config.threshold is not None
                     else 0.0,
-                    timeout_seconds=limits.evaluation_timeout,
+                    timeout_seconds=self.evaluation_timeout,
                 )
 
         return len(incomplete_metrics)

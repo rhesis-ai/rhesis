@@ -118,6 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project-level evaluation timeouts**: Projects can configure their own metric evaluation time budget through `attributes.evaluation_timeout`, covering test runs and trace evaluations. Projects without an override inherit `EVALUATION_TIMEOUT`, and configured overrides are capped at `MAX_EVALUATION_TIMEOUT` when evaluated. The organization settings API exposes the deployment default and maximum.
+
 - **Configurable Evaluation Timeouts**: `JUDGE_CALL_TIMEOUT` (default 300s) caps one judge call and `EVALUATION_TIMEOUT` (default 600s, formerly fixed) caps all metric evaluation for one test. Each judge call gets the shorter of `JUDGE_CALL_TIMEOUT` and the time left, and retries stop when the budget runs out. The defaults match the old fixed limits, and `EXECUTION_TIME_LIMIT`'s default now follows `EVALUATION_TIMEOUT`.
 - **Browser sign-in (OAuth 2.1 with PKCE)**: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` (and `/mcp`), `POST /oauth/authorize/preview` and `/decision` for the consent page, `POST /oauth/token`, `POST /oauth/revoke`, `GET /oauth/grants` and `DELETE /oauth/grants/{id}`, the first-party client documents `/oauth/clients/cli.json` and `/oauth/clients/local-instance.json`, and `/platform/cloud_link/start` and `/callback`. One `oauth_grant` row per consent, checked on every request so a revoked grant stops at once. The issuer is `RHESIS_PUBLIC_API_URL`.
 - **Coding-agent work grouped by checkout and branch**: `dev_work` and `dev_work_item` tables with row-level security. A call that sends `X-Rhesis-Checkout`, `X-Rhesis-Branch`, `X-Rhesis-Remote` and `X-Rhesis-Repo-Name` (the `rhesis` CLI does, on every call) is scoped to the repository's project, found by its remote, then its name. Only a write makes a missing project (with `project:create`) or links one found by name to the remote (with `project:update`), and joins the caller's group for that checkout and branch and records what it creates. `POST /dev_work/discard` moves what the group created to the recycle bin. It needs `dev_work:update` and, for each kind of row it would delete, that kind's delete permission, or it deletes nothing; a metric or tag the group made that something outside it now uses is kept and reported under `kept`. The development cycle runs on the CLI: the MCP server forwards these headers when `rhesis tool` sends them and has no tools to connect, check, run or discard.
@@ -565,7 +567,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Experiment Parameters Alias**: Added `experiment_parameters` as the preferred field name for parameter injection, deprecating the older `params` alias while maintaining backward compatibility.
 
 ### Changed
-- **Event Loop Performance Optimizations**: 
+- **Event Loop Performance Optimizations**:
   - Moved heavy synchronous operations off the ASGI event loop into a worker threadpool, including authentication lookups, route handlers, password hashing, and preflight connectivity checks.
   - Relocated endpoint services, explorer routes, generation tasks, and source/tool operations to worker threads to prevent event loop starvation under load.
 - **Database Performance & RLS Tuning**:

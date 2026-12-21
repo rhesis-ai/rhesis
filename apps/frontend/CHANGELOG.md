@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project-level evaluation timeouts**: The project's Traces tab includes a Metric Evaluation setting where users can configure an evaluation timeout, see the deployment default and maximum, or clear the override to restore the default.
+
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+- **Filter Tuning Cases by Outcome**: Pills above the cases on a metric's Tuning tab show all cases or only those rejected by the reviewer, with a metric error, unannotated, or accepted by the reviewer.
 
 ### Changed
 
@@ -53,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One Test Set**: The test sets field read "1 test sets, so 1 test runs".
 - **Comparing Batches**: A tag's first batch showed a "Compare with" control whose only entry was "None". It appears once there is an earlier batch of that tag or schedule.
 - **The Batch Caption**: The runs list cut "In batch: Sets tagged nightly · 2 of 3" down to "In batch: Set…". The Name column has room for the caption it carries.
+
+### Removed
+
+- **Swagger Import Page**: The unfinished Import Swagger Endpoint page, which imported nothing, is removed, along with the unused endpoint tour that pointed at it.
 
 ## [0.24.0] - 2026-12-18
 

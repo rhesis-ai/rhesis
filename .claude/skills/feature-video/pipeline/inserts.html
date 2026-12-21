@@ -1,0 +1,215 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* The real files the docs site serves, so the inserts carry the brand
+         typeface rather than a lookalike. */
+      @font-face {
+        font-family: 'Sora';
+        src: url('FONTS/Sora-800.woff2') format('woff2');
+        font-weight: 800;
+      }
+      @font-face {
+        font-family: 'Sora';
+        src: url('FONTS/Sora-600.woff2') format('woff2');
+        font-weight: 600;
+      }
+      @font-face {
+        font-family: 'Geist';
+        src: url('FONTS/Geist-VariableFont_wght.woff2') format('woff2');
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('FONTS/GeistMono-VariableFont_wght.woff2') format('woff2');
+        font-weight: 100 900;
+      }
+
+      :root {
+        /* PALETTE */
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        width: 1280px;
+        height: 800px;
+        background: transparent;
+      }
+
+      /* ---- Full-frame card, for the open and the close ---- */
+      .card {
+        width: 1280px;
+        height: 800px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 26px;
+        background: linear-gradient(135deg, var(--blue-dark) 0%, var(--blue) 58%, var(--blue-light) 100%);
+        position: relative;
+        overflow: hidden;
+      }
+      .card::after {
+        /* A soft wash so the flat gradient does not read as a slide. */
+        content: '';
+        position: absolute;
+        inset: -40% -10% auto auto;
+        width: 780px;
+        height: 780px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(255, 255, 255, 0.14) 0%,
+          rgba(255, 255, 255, 0) 68%
+        );
+      }
+      .card h1 {
+        font-family: 'Sora', sans-serif;
+        font-weight: 800;
+        font-size: 78px;
+        letter-spacing: -1.6px;
+        color: #fff;
+        z-index: 1;
+      }
+      .card p {
+        font-family: 'Geist', sans-serif;
+        font-weight: 400;
+        font-size: 29px;
+        color: rgba(255, 255, 255, 0.86);
+        z-index: 1;
+      }
+      .rule {
+        width: 112px;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--orange);
+        z-index: 1;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        margin-bottom: 14px;
+        z-index: 1;
+      }
+      .brand img {
+        height: 74px;
+      }
+      .brand span {
+        font-family: 'Sora', sans-serif;
+        font-weight: 600;
+        font-size: 38px;
+        letter-spacing: -0.6px;
+        color: #fff;
+      }
+
+      /* ---- Talking-points slide, revealed a line at a time ---- */
+      .slide {
+        width: 1280px;
+        height: 800px;
+        background: var(--surface);
+        padding: 108px 128px;
+        display: flex;
+        flex-direction: column;
+      }
+      .slide h2 {
+        font-family: 'Sora', sans-serif;
+        font-weight: 600;
+        font-size: 54px;
+        line-height: 1.18;
+        letter-spacing: -1px;
+        color: var(--ink);
+        max-width: 900px;
+      }
+      .slide .rule {
+        margin: 36px 0 54px;
+      }
+      .slide ul {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 30px;
+      }
+      .slide li {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        font-family: 'Geist', sans-serif;
+        font-weight: 400;
+        font-size: 37px;
+        color: var(--ink);
+      }
+      .slide li::before {
+        content: '';
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: var(--orange);
+        flex: none;
+      }
+      .slide .closer {
+        margin-top: auto;
+        font-family: 'Sora', sans-serif;
+        font-weight: 600;
+        font-size: 35px;
+        letter-spacing: -0.4px;
+        color: var(--blue);
+        max-width: 960px;
+        line-height: 1.3;
+      }
+      .slide.bare {
+        background: transparent;
+      }
+      /* Hidden rather than removed, so every layer shares one layout. */
+      .ghost {
+        visibility: hidden;
+      }
+
+      /* ---- Lower third, laid over the app ---- */
+      .lower {
+        position: absolute;
+        left: 64px;
+        bottom: 72px;
+        display: flex;
+        align-items: stretch;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow:
+          0 18px 44px rgba(26, 26, 26, 0.26),
+          0 2px 6px rgba(26, 26, 26, 0.14);
+      }
+      .lower .bar {
+        width: 9px;
+        background: var(--orange);
+      }
+      .lower .body {
+        background: rgba(255, 255, 255, 0.975);
+        padding: 19px 32px 20px 26px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .lower .step {
+        font-family: 'Geist Mono', monospace;
+        font-weight: 500;
+        font-size: 13px;
+        letter-spacing: 2.6px;
+        text-transform: uppercase;
+        color: var(--blue);
+      }
+      .lower .label {
+        font-family: 'Sora', sans-serif;
+        font-weight: 600;
+        font-size: 33px;
+        letter-spacing: -0.5px;
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body></body>
+</html>
