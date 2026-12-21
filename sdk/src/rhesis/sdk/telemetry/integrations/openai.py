@@ -44,15 +44,16 @@ def _text(content: Any) -> str:
 def _already_traced(kwargs: dict, caller: str) -> bool:
     """Whether something else records this call, or it cannot be recorded here.
 
-    ``caller`` is the module that called ``create``.
+    ``caller`` is the module that made the call, from :func:`_caller_module`.
     """
     if is_tracing_disabled() or is_llm_observation_active():
         return True
 
     # LangChain has its own integration, and recording its calls here as well would count
-    # their tokens twice. It streams by calling ``create`` directly, and otherwise asks
-    # for a raw response. A raw response is unparsed, so there would be nothing to read
-    # tokens from anyway. The calling module is the only signal for the streamed case:
+    # their tokens twice. It streams by calling ``create`` or the ``stream()`` helper, and
+    # otherwise asks for a raw response. A raw response is unparsed, so there would be
+    # nothing to read tokens from anyway. The calling module is the only signal for the
+    # streamed case:
     # LangChain puts no marker on the request, and its callbacks can run in another
     # context, so a ContextVar set there would not reliably be visible here.
     if caller.startswith("langchain_openai"):
@@ -67,6 +68,18 @@ def _already_traced(kwargs: dict, caller: str) -> bool:
         attributes.get(GEN_AI_OPERATION_NAME) == OP_CHAT
         or attributes.get(AIAttributes.OPERATION_TYPE) == AIAttributes.OPERATION_LLM_INVOKE
     )
+
+
+def _caller_module() -> str:
+    """Name the module that called the patched method.
+
+    Frames of the ``openai`` package are passed over: its ``stream()`` helper calls
+    ``create`` itself, and the caller that matters is whoever called the helper.
+    """
+    frame = sys._getframe(2)
+    while frame and frame.f_globals.get("__name__", "").startswith("openai."):
+        frame = frame.f_back
+    return frame.f_globals.get("__name__", "") if frame else ""
 
 
 def _provider(resource: Any, model: str) -> Optional[str]:
@@ -178,8 +191,8 @@ class _Call:
             span.end()
 
 
-class _TracedStream:
-    """Hands a sync stream through unchanged, ending the span when it is done.
+class _TracedStreamBase:
+    """Hands a stream through unchanged, ending the span when it is done.
 
     A stream has no result until it has been read, so the span stays open across the
     caller's loop and closes on exhaustion, on ``close()``, or when the stream is dropped.
@@ -196,6 +209,14 @@ class _TracedStream:
         if name == "_stream":  # not yet set: do not recurse looking for it
             raise AttributeError(name)
         return getattr(self._stream, name)
+
+    def __del__(self) -> None:
+        # Best effort only: a stream dropped unread may never be finalized.
+        self._call.end()
+
+
+class _TracedStream(_TracedStreamBase):
+    """Sync stream: iteration and ``close()``."""
 
     def __iter__(self) -> "_TracedStream":
         return self
@@ -222,25 +243,9 @@ class _TracedStream:
         self._call.end()
         self._stream.close()
 
-    def __del__(self) -> None:
-        # Best effort only: a stream dropped unread may never be finalized.
-        self._call.end()
 
-
-class _TracedAsyncStream:
+class _TracedAsyncStream(_TracedStreamBase):
     """Async counterpart of :class:`_TracedStream`."""
-
-    def __init__(self, stream: Any, call: _Call) -> None:
-        self._stream = stream
-        self._call = call
-
-    # Callers check ``isinstance(stream, openai.Stream)``; answer as the stream would.
-    __class__ = property(lambda self: type(self._stream))  # type: ignore[assignment]
-
-    def __getattr__(self, name: str) -> Any:
-        if name == "_stream":  # not yet set: do not recurse looking for it
-            raise AttributeError(name)
-        return getattr(self._stream, name)
 
     def __aiter__(self) -> "_TracedAsyncStream":
         return self
@@ -267,10 +272,6 @@ class _TracedAsyncStream:
         self._call.end()
         await self._stream.close()
 
-    def __del__(self) -> None:
-        # Best effort only: a stream dropped unread may never be finalized.
-        self._call.end()
-
 
 def _begin(resource: Any, kwargs: dict, caller: str) -> Optional[_Call]:
     """Open a span for this call, or None when it should go through untraced."""
@@ -293,7 +294,7 @@ def _finish(call: _Call, kwargs: dict, result: Any, stream_wrapper: type) -> Any
 def _trace_create(original: Callable) -> Callable:
     @functools.wraps(original)
     def create(self: Any, *args: Any, **kwargs: Any) -> Any:
-        call = _begin(self, kwargs, sys._getframe(1).f_globals.get("__name__", ""))
+        call = _begin(self, kwargs, _caller_module())
         if call is None:
             return original(self, *args, **kwargs)
         try:
@@ -309,7 +310,7 @@ def _trace_create(original: Callable) -> Callable:
 def _trace_async_create(original: Callable) -> Callable:
     @functools.wraps(original)
     async def create(self: Any, *args: Any, **kwargs: Any) -> Any:
-        call = _begin(self, kwargs, sys._getframe(1).f_globals.get("__name__", ""))
+        call = _begin(self, kwargs, _caller_module())
         if call is None:
             return await original(self, *args, **kwargs)
         try:

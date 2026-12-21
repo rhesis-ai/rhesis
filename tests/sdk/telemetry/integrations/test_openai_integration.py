@@ -297,6 +297,57 @@ def test_calls_from_langchain_are_left_to_its_integration(spans):
     assert spans.get_finished_spans() == ()
 
 
+JSON_STREAM = (
+    _chunk({"role": "assistant", "content": '{"greeting": '})
+    + _chunk({"content": '"Hello"}'})
+    + _chunk(finish_reason="stop")
+    + "data: [DONE]\n\n"
+)
+
+GREETING_SCHEMA = {
+    "title": "Greeting",
+    "type": "object",
+    "properties": {"greeting": {"type": "string"}},
+    "required": ["greeting"],
+}
+
+
+def _respond_json(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200, content=JSON_STREAM.encode(), headers={"content-type": "text/event-stream"}
+    )
+
+
+def test_structured_output_streams_from_langchain_are_left_to_its_integration(spans):
+    """With a response format, LangChain streams through the SDK's ``stream()`` helper."""
+    chat_openai = pytest.importorskip("langchain_openai").ChatOpenAI
+    transport = httpx.MockTransport(_respond_json)
+    llm = chat_openai(
+        model="gpt-4o-mini",
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=transport),
+        http_async_client=httpx.AsyncClient(transport=transport),
+    ).with_structured_output(GREETING_SCHEMA, method="json_schema")
+
+    async def run() -> list:
+        return [chunk async for chunk in llm.astream("Say hello")]
+
+    assert list(llm.stream("Say hello"))[-1] == {"greeting": "Hello"}
+    assert asyncio.run(run())[-1] == {"greeting": "Hello"}
+
+    assert spans.get_finished_spans() == ()
+
+
+def test_stream_helper_is_traced(spans):
+    with _client().chat.completions.stream(model="gpt-4o-mini", messages=MESSAGES) as stream:
+        for _ in stream:
+            pass
+
+    span = _only(spans)
+    assert _events(span, AIEvents.COMPLETION) == [{AIAttributes.COMPLETION_CONTENT: "Hello"}]
+
+
 def test_parse_is_traced(spans):
     _client().chat.completions.parse(model="gpt-4o-mini", messages=MESSAGES)
 
