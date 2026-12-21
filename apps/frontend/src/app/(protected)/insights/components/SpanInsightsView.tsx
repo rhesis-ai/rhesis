@@ -93,7 +93,7 @@ function BreakdownCard({ item }: { item: SpanBreakdownItem }) {
         </Box>
 
         <Chip
-          label={passRate === null ? 'None' : `${passRate.toFixed(1)}%`}
+          label={passRate === null ? 'None' : `${passRate.toFixed(0)}%`}
           size="small"
           color={
             passRate === null ? 'default' : getReviewBand(passRate).colorKey
