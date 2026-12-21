@@ -206,6 +206,7 @@ response = openai_client.chat.completions.create(
 - The model, the provider, the finish reason, and one `ai.prompt` event per message sent
 - Token counts, with cached prompt tokens reported apart
 - Streaming responses: the span closes when the stream has been read or closed. OpenAI only reports token counts for a stream when the call passes `stream_options={"include_usage": True}`.
+- The `chat.completions.stream()` helper, which calls `create()` itself. If you leave its `with` block before the stream has been read, the span closes only when the stream is garbage-collected.
 - Errors and exceptions
 
 Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI or Microsoft Agent Framework run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response`, and the Responses API (`client.responses.create()`), are not traced; wrap those with [`@observe.llm`](/docs/tracing/decorators).
