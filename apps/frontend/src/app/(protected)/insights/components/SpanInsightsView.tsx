@@ -4,6 +4,7 @@ import React, { useId, useState } from 'react';
 import {
   Alert,
   Box,
+  Chip,
   CircularProgress,
   FormControl,
   InputLabel,
@@ -20,8 +21,8 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { AccountTreeIcon } from '@/components/icons';
 import { insightsSpanKeys } from '@/constants/query-keys';
-import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
-import BandChip from '@/app/(protected)/test-runs/[identifier]/components/summary/BandChip';
+import { getReviewBand } from '@/constants/outcomes';
+import { INSIGHTS_GRID_COLUMNS } from './insights-grid';
 import type { InsightsFilters } from '../types';
 import {
   SPAN_GROUP_OPTIONS,
@@ -45,48 +46,62 @@ interface SpanInsightsViewProps {
   searchQuery?: string;
 }
 
-function BreakdownRow({ item }: { item: SpanBreakdownItem }) {
+/** One group's card, laid out like a requirement's: name, counts, then the band. */
+function BreakdownCard({ item }: { item: SpanBreakdownItem }) {
   const decided = item.passed + item.failed;
+  const passRate = item.passRate;
+  const counts =
+    decided > 0 ? `${item.passed} of ${decided} passed` : 'None judged';
+
   return (
-    <Box
-      component="li"
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 1.5,
-        py: 0.75,
-        borderBottom: 1,
-        borderColor: 'divider',
-        '&:last-of-type': { borderBottom: 0 },
-      }}
-    >
-      <Typography
-        variant="body2"
-        noWrap
-        title={item.name}
-        sx={theme => ({
-          flex: 1,
-          minWidth: 0,
-          fontFamily: theme.typography.fontFamilyCode,
-        })}
+    <Box component="li" sx={{ display: 'flex', minWidth: 0 }}>
+      <Paper
+        variant="outlined"
+        sx={{
+          borderRadius: 2,
+          width: '100%',
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 0.5,
+          p: 2,
+        }}
       >
-        {item.name}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" noWrap>
-        {decided > 0 ? `${item.passed} of ${decided} passed` : 'None judged'}
-        {item.notApplicable > 0 && ` · ${item.notApplicable} not applicable`}
-      </Typography>
-      <Typography
-        variant="body2"
-        fontWeight={600}
-        noWrap
-        sx={{ minWidth: theme => theme.spacing(6.5), textAlign: 'right' }}
-      >
-        {item.passRate === null ? '–' : `${item.passRate.toFixed(1)}%`}
-      </Typography>
-      <Box sx={{ minWidth: theme => theme.spacing(13.5) }}>
-        <BandChip passRate={item.passRate} />
-      </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            variant="subtitle1"
+            fontWeight={700}
+            title={item.name}
+            sx={theme => ({
+              lineHeight: 1.3,
+              fontFamily: theme.typography.fontFamilyCode,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              // Span names run together without spaces, so let one break anywhere
+              // rather than drive the card wider than its column.
+              overflowWrap: 'anywhere',
+            })}
+          >
+            {item.name}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {counts}
+            {item.notApplicable > 0 &&
+              ` · ${item.notApplicable} not applicable`}
+          </Typography>
+        </Box>
+
+        <Chip
+          label={passRate === null ? 'None' : `${passRate.toFixed(0)}%`}
+          size="small"
+          color={
+            passRate === null ? 'default' : getReviewBand(passRate).colorKey
+          }
+          variant={passRate === null ? 'outlined' : 'filled'}
+          sx={{ fontWeight: 600, flexShrink: 0, cursor: 'default' }}
+        />
+      </Paper>
     </Box>
   );
 }
@@ -163,17 +178,12 @@ export default function SpanInsightsView({
     metricsQuery.isLoading || (!!metric && breakdownQuery.isLoading);
 
   return (
-    <Paper
+    <Box
       component="section"
       // The tab is the section's visible name, so there is no heading to point at.
       aria-label="By span"
-      variant="outlined"
       sx={{
         mt: 3,
-        p: 2.5,
-        borderRadius: BORDER_RADIUS.md,
-        borderColor: 'divider',
-        boxShadow: ELEVATION.xs,
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
@@ -237,7 +247,6 @@ export default function SpanInsightsView({
         </Box>
       ) : metrics.length === 0 ? (
         <SectionEmptyState
-          inset={false}
           icon={AccountTreeIcon}
           title="No metric judged single spans or turns"
           description="A metric judges a trace as a whole until its target says otherwise. Point one at each tool call, retrieval or turn, and its verdicts appear here once it has run."
@@ -246,7 +255,6 @@ export default function SpanInsightsView({
         />
       ) : items.length === 0 ? (
         <SectionEmptyState
-          inset={false}
           icon={AccountTreeIcon}
           title={
             allItems.length > 0
@@ -263,13 +271,21 @@ export default function SpanInsightsView({
         <Box
           component="ul"
           aria-label={`${metric} by ${SPAN_GROUP_OPTIONS.find(o => o.value === groupBy)?.label.toLowerCase()}`}
-          sx={{ listStyle: 'none', m: 0, p: 0 }}
+          sx={{
+            listStyle: 'none',
+            m: 0,
+            p: 0,
+            display: 'grid',
+            gridTemplateColumns: INSIGHTS_GRID_COLUMNS,
+            gap: 1.25,
+            alignItems: 'stretch',
+          }}
         >
           {items.map(item => (
-            <BreakdownRow key={item.name} item={item} />
+            <BreakdownCard key={item.name} item={item} />
           ))}
         </Box>
       )}
-    </Paper>
+    </Box>
   );
 }
