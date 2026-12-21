@@ -42,7 +42,7 @@ def test_provider_template_renders_valid_config(provider: str, credentials: dict
     assert factory.config_dict is not None
     server = factory.config_dict["mcpServers"][provider]
     assert server["command"] == "uvx"
-    assert server["args"] == [MCP_ATLASSIAN_SPEC]
+    assert server["args"][-1] == MCP_ATLASSIAN_SPEC
     assert "@latest" not in " ".join(server["args"])
 
     for name, value in credentials.items():
@@ -58,3 +58,14 @@ def test_confluence_server_starts_read_only():
     factory = MCPClientFactory.from_provider("confluence", dict(PROVIDERS[1].values[1]))
 
     assert factory.config_dict["mcpServers"]["confluence"]["env"]["READ_ONLY_MODE"] == "true"
+
+
+def test_confluence_pins_the_markdown_converter():
+    """0.23.1 imports a name that markdown-to-confluence 0.6.7 removed, so it cannot start."""
+    factory = MCPClientFactory.from_provider("confluence", dict(PROVIDERS[1].values[1]))
+
+    assert factory.config_dict["mcpServers"]["confluence"]["args"] == [
+        "--with",
+        "markdown-to-confluence==0.6.6",
+        MCP_ATLASSIAN_SPEC,
+    ]
