@@ -57,34 +57,6 @@ export const projectTourSteps: DriveStep[] = [
 ];
 
 /**
- * Tour for setting up an endpoint
- */
-export const endpointTourSteps: DriveStep[] = [
-  {
-    element: '[data-tour="create-endpoint-button"]',
-    popover: {
-      title: 'Set Up an Endpoint',
-      description:
-        "Endpoints are the AI services you want to test. Use the 'Next' button below to continue the tour.",
-      side: 'left',
-      align: 'start',
-    },
-    disableActiveInteraction: true,
-  },
-  {
-    element: '[data-tour="import-swagger-button"]',
-    popover: {
-      title: 'Import from Swagger',
-      description:
-        "You can quickly import endpoints from a Swagger/OpenAPI spec, or create them manually. Click 'Got it!' below to finish and start creating endpoints.",
-      side: 'left',
-      align: 'start',
-    },
-    disableActiveInteraction: true,
-  },
-];
-
-/**
  * Tour for inviting users
  */
 export const inviteUsersTourSteps: DriveStep[] = [
