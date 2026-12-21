@@ -91,12 +91,11 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 ### Self-Hosting
 
 - PostgreSQL 15 or later is required. If running an external database on version 14 or earlier, upgrade PostgreSQL before applying backend migrations to prevent `metric_result` table migration failures.
-- Connected applications using the Rhesis SDK must be updated so multi-turn conversations link to the correct platform endpoint.
+- Connected applications using the Rhesis SDK must be updated so multi-turn conversations link to the correct platform endpoint, and each must connect with an API key that has a project.
 - Do not roll back to a release prior to 0.24.0 if using the "Keep forever" audit log retention setting, as earlier versions interpret this value as 90 days and will prune older events.
 - Set `RHESIS_PUBLIC_API_URL` to the public address of your API endpoint to enable OAuth browser sign-in for CLI tools and coding agents.
 - API keys configured with explicit `scopes` now enforce those permissions across all deployment editions.
 - Users of the Rhesis plugin for Claude Code must update the plugin address to `RHESIS_PUBLIC_API_URL` and authenticate via the `/mcp` browser sign-in flow. Remove legacy `RHESIS_MCP_URL` environment variables from local client profiles.
-- SDK connectors must authenticate with an API key that has a project selected. An organization-level key is closed as soon as it connects.
 - Metric evaluation timeouts can be set with `JUDGE_CALL_TIMEOUT`, `EVALUATION_TIMEOUT` and `MAX_EVALUATION_TIMEOUT`. The defaults apply when they are unset.
 
 Read the upgrade steps in the [0.24.0 release notes](https://github.com/rhesis-ai/rhesis/blob/main/CHANGELOG.md) before upgrading. See [Upgrading](/self-hosting/upgrading).
