@@ -12,9 +12,10 @@ from rhesis.sdk.agents.mcp import client as mcp_client
 TEMPLATE_DIR = Path(mcp_client.__file__).parent / "provider_templates"
 
 # Flags and template placeholders that sit alongside the package spec in "args".
-NON_PACKAGE_ARGS = {"-y", "--authentication", "pat"}
+NON_PACKAGE_ARGS = {"-y", "--with", "--authentication", "pat"}
 
-PINNED_SPEC = re.compile(r"^(?:@[^@/]+/)?[^@/]+@\d+\.\d+\.\d+$")
+# "name@version" for the server, or "name==version" for a uvx "--with" dependency.
+PINNED_SPEC = re.compile(r"^(?:@[^@/]+/)?[^@/=]+(?:@|==)\d+\.\d+\.\d+$")
 
 
 def _stdio_templates():

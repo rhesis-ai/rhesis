@@ -55,6 +55,18 @@ Scope all Azure DevOps tool calls to project "{{ azure_context.project }}".
 Do not access content outside this project!
 {% endif %}
 {% endif %}
+{% if provider == "confluence" %}
+Use Confluence tools to retrieve the full page content, including the page body and
+comments when available. If the item is a page URL, take the page ID from it; if it
+is a title, search for the page first.
+{% if space_context and space_context.space_key %}
+You are restricted to the following Confluence space:
+- Space key: {{ space_context.space_key }}
+
+Scope all Confluence tool calls to space key "{{ space_context.space_key }}".
+Do not access content outside this space!
+{% endif %}
+{% endif %}
 Return ONLY a JSON array. Each element is an object with these fields:
 - id: a stable identifier for the item (page id, file path, issue key, ...)
 - title: the item's title or name

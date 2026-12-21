@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Confluence in Tools**: Confluence shows in the provider grid on the Tools page and can be picked when importing Knowledge from a tool. (#2045)
 - **Insights by Run Tag**: the Insights filter has a Run Tag picker at the bottom. Picking one or more tags, such as a release, counts only the test runs carrying any of them, and the Test Runs list shows only those runs. Include experiment runs moves below the Test Runs list. The tags carry over to the failed tests a column links to.
 - **Signed-In Apps**: the Tokens page lists the apps signed in with your account, such as the `rhesis` command line, with their access and last use. Signing one out stops it at once.
 - **Browser Sign-In for Coding Agents**: `/oauth/authorize` is the consent page a coding agent or the `rhesis` CLI opens to sign in, naming the app and where it will send you back. A new user finishing onboarding returns to it, and so does someone signing in again after their session expired, so a CLI or MCP sign-in started then no longer hangs.
