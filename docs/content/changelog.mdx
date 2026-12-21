@@ -21,6 +21,16 @@ This release includes the following component versions:
 
 Metric targets replace metric scopes, allowing metrics and rules to evaluate specific spans, turns, conversations, or custom conditions across traces. Evaluators can define model-free field and response rules, preview target costs and matches, track metric insights by span, and re-score production traces. Coding agents and CLI tools gain browser-based OAuth 2.1 sign-in with local agent scoping, while SDK connectors now register strictly within their API key's project.
 
+### How Evaluation Changed
+
+Before this release a metric judged the response an endpoint returned, and nothing else. A metric now judges a **target**, which says what to read. A target can pick the whole conversation, a single turn, or each step the application took along the way, such as a tool call, a retrieval or a model call, narrowed by conditions on a span's kind, name, duration, status or any attribute.
+
+The same metric works in both places. Give it to a test set and it scores that run. Add it to a project's trace metrics and it scores production traffic as it arrives, with no test set involved.
+
+Results are kept per unit judged rather than one per test, so a test result reads "3 of 4 tool calls passed" and the insights page breaks a metric down by span name, kind or agent. Because a target is a definition rather than a fixed scope, changing it does not mean running anything against your application again. Re-scoring judges stored traces with the metric's current target.
+
+Metric scopes are gone, and the breaking changes below say what replaces them. See [Core Concepts](/docs/concepts) for the model and [Metric Targets](/docs/metrics/targets) for the conditions a target takes.
+
 ### Breaking Changes
 
 - **Metric scope replaced by targets**: `metric_scope` has been removed from backend APIs, stored data, MCP tools, and the SDK, replaced by `config.target`. Metrics now define their target scope (such as turn, conversation, or custom span conditions), and single-turn/multi-turn filtering is derived automatically.
