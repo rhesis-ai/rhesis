@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from pydantic import BaseModel
 
 from rhesis.sdk.models.providers.openai import DEFAULT_MODEL, DEFAULT_MODEL_NAME, OpenAILLM
 
@@ -78,13 +77,19 @@ class TestReasoningOffForTemperature:
 
         assert "reasoning_effort" not in mock_completion.call_args.kwargs
 
-    def test_judge_call_passes_litellm_parameter_check(self):
-        class Verdict(BaseModel):
-            score: float
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_judge_call_passes_litellm_parameter_check(self, mock_completion):
+        from litellm.utils import get_optional_params
 
-        # litellm checks the parameters before it answers with mock_response, so nothing is sent
-        result = OpenAILLM(api_key="test_key").generate(
-            "Rate this answer", schema=Verdict, temperature=0.0, mock_response='{"score": 1.0}'
+        mock_completion.return_value = _response()
+        OpenAILLM(api_key="test_key").generate("Rate this answer", temperature=0.0)
+        sent = mock_completion.call_args.kwargs
+
+        # litellm's own check, without making a call: it raises UnsupportedParamsError
+        # for temperature=0.0 unless reasoning_effort="none" comes with it.
+        get_optional_params(
+            model=DEFAULT_MODEL_NAME,
+            custom_llm_provider="openai",
+            temperature=sent["temperature"],
+            reasoning_effort=sent["reasoning_effort"],
         )
-
-        assert result == {"score": 1.0}
