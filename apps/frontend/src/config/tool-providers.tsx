@@ -55,8 +55,7 @@ export const TOOL_PROVIDER_DESCRIPTIONS: Record<string, string> = {
   notion: 'Pull pages and databases into your knowledge base as test context',
   github: 'Pull files and docs from your repositories into your knowledge base',
   jira: 'Create Jira issues directly from Rhesis tasks',
-  confluence:
-    'Import spaces and pages from Confluence into your knowledge base',
+  confluence: 'Import Confluence pages into your knowledge base',
   gitlab: 'Import issues, merge requests, and wiki pages from GitLab projects',
   shortcut: 'Import stories and epics from Shortcut into your knowledge base',
   asana: 'Import tasks and projects from Asana into your knowledge base',
