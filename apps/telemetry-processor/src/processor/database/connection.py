@@ -89,15 +89,14 @@ class DatabaseManager:
 
     def _mask_url(self, url: str) -> str:
         """Mask password in database URL for logging."""
-        if "@" in url and ":" in url:
-            parts = url.split("@")
-            if len(parts) == 2:
-                credentials = parts[0].split("://")
-                if len(credentials) == 2:
-                    protocol = credentials[0]
-                    user_pass = credentials[1].split(":")
-                    if len(user_pass) == 2:
-                        return f"{protocol}://{user_pass[0]}:***@{parts[1]}"
+        if "://" in url:
+            protocol, rest = url.split("://", 1)
+            authority, sep, path = rest.partition("/")
+            if "@" in authority:
+                credentials, host = authority.rsplit("@", 1)
+                if ":" in credentials:
+                    user, _ = credentials.split(":", 1)
+                    return f"{protocol}://{user}:***@{host}{sep}{path}"
         return url
 
     def get_session(self) -> Session:
