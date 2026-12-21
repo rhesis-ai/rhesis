@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+- **Filter Tuning Cases by Outcome**: Pills above the cases on a metric's Tuning tab show all cases or only those rejected by the reviewer, with a metric error, unannotated, or accepted by the reviewer.
 
 ### Changed
 

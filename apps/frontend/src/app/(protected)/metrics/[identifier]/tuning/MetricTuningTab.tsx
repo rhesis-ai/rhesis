@@ -1152,20 +1152,22 @@ export default function MetricTuningTab({
                 then goes away again when the metric turns out to have no cases
                 is worse than one that arrives with the rows it acts on. */}
             {cases.length > 0 && actions}
-            <Box role="group" aria-label="Case outcome" sx={{ mb: 2 }}>
-              <PrimarySegmentedPills
-                mode="single"
-                tabs={Object.entries(CASE_FILTERS).map(([value, label]) => ({
-                  value,
-                  label,
-                }))}
-                activeValue={caseFilter}
-                onSingleChange={value => {
-                  setCaseFilter(value as keyof typeof CASE_FILTERS);
-                  setPaginationModel(current => ({ ...current, page: 0 }));
-                }}
-              />
-            </Box>
+            {cases.length > 0 && (
+              <Box role="group" aria-label="Case outcome" sx={{ mb: 2 }}>
+                <PrimarySegmentedPills
+                  mode="single"
+                  tabs={Object.entries(CASE_FILTERS).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                  activeValue={caseFilter}
+                  onSingleChange={value => {
+                    setCaseFilter(value as keyof typeof CASE_FILTERS);
+                    setPaginationModel(current => ({ ...current, page: 0 }));
+                  }}
+                />
+              </Box>
+            )}
             <BaseDataGrid
               rows={filteredCases as unknown as GridRowModel[]}
               columns={columns}

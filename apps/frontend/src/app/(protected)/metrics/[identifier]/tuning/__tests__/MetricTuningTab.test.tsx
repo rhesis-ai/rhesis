@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -612,6 +613,27 @@ describe('MetricTuningTab — annotating', () => {
     expect(screen.getByText('Accepted sample')).toBeInTheDocument();
     expect(screen.getByText('Rejected sample')).toBeInTheDocument();
     expect(screen.getByText('Errored sample')).toBeInTheDocument();
+  });
+
+  it('shows the outcome filter only once there are cases', async () => {
+    let resolveCases: (cases: unknown[]) => void = () => {};
+    mockGetTuningCases.mockReturnValue(
+      new Promise(resolve => {
+        resolveCases = resolve;
+      })
+    );
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    // The grid is up and still loading, with no case to filter yet.
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Case outcome' })
+    ).not.toBeInTheDocument();
+
+    await act(async () => resolveCases([JUDGEABLE_CASE]));
+    expect(
+      await screen.findByRole('group', { name: 'Case outcome' })
+    ).toBeInTheDocument();
   });
 
   it('leaves both marks unpressed while nobody has judged the verdict', async () => {
