@@ -1,7 +1,7 @@
 """Add monday.com ToolProviderType.
 
 Revision ID: a7c4e9d2b6f1
-Revises: d8e2a4c6f1b9
+Revises: b77fefdf5475
 Create Date: 2026-12-11
 """
 
@@ -15,7 +15,7 @@ from rhesis.backend.alembic.utils.template_loader import (
 )
 
 revision: str = "a7c4e9d2b6f1"
-down_revision: Union[str, None] = "d8e2a4c6f1b9"
+down_revision: Union[str, None] = "b77fefdf5475"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
