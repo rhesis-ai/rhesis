@@ -100,35 +100,35 @@ class TestParsing:
 _OPS = "rhesis.backend.app.services.tool.mcp.operations"
 
 
+def _render(template: str, provider: str, scope: dict | None) -> str:
+    from rhesis.backend.app.services.tool.mcp.operations import (
+        _mcp_template_scope_kwargs,
+        jinja_env,
+    )
+
+    return jinja_env.get_template(template).render(
+        provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
+    )
+
+
 class TestConfluenceScopePrompts:
     """The optional ``space_key`` has to reach the prompt, or extract runs unscoped."""
-
-    @staticmethod
-    def _render(template: str, provider: str, scope: dict | None) -> str:
-        from rhesis.backend.app.services.tool.mcp.operations import (
-            _mcp_template_scope_kwargs,
-            jinja_env,
-        )
-
-        return jinja_env.get_template(template).render(
-            provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
-        )
 
     @pytest.mark.parametrize(
         "template", ["mcp_extract_prompt.jinja2", "mcp_default_query_prompt.jinja2"]
     )
     def test_space_key_scopes_the_prompt(self, template):
-        prompt = self._render(template, "confluence", {"space_key": "ENG"})
+        prompt = _render(template, "confluence", {"space_key": "ENG"})
         assert "Confluence" in prompt
         assert '"ENG"' in prompt
 
     def test_extract_without_space_key_is_unrestricted(self):
-        prompt = self._render("mcp_extract_prompt.jinja2", "confluence", None)
+        prompt = _render("mcp_extract_prompt.jinja2", "confluence", None)
         assert "Use Confluence tools" in prompt
         assert "restricted" not in prompt
 
     def test_space_key_does_not_leak_into_other_providers(self):
-        prompt = self._render("mcp_extract_prompt.jinja2", "jira", {"space_key": "ENG"})
+        prompt = _render("mcp_extract_prompt.jinja2", "jira", {"space_key": "ENG"})
         assert "ENG" not in prompt
 
 
@@ -306,17 +306,6 @@ class TestMcpAuthResponse:
 class TestMondayScopePrompts:
     """The optional ``board_id`` has to reach every prompt, or the agent runs unscoped."""
 
-    @staticmethod
-    def _render(template: str, provider: str, scope: dict | None) -> str:
-        from rhesis.backend.app.services.tool.mcp.operations import (
-            _mcp_template_scope_kwargs,
-            jinja_env,
-        )
-
-        return jinja_env.get_template(template).render(
-            provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
-        )
-
     @pytest.mark.parametrize(
         "template",
         [
@@ -326,14 +315,14 @@ class TestMondayScopePrompts:
         ],
     )
     def test_board_id_scopes_the_prompt(self, template):
-        prompt = self._render(template, "monday", {"board_id": "1234567890"})
+        prompt = _render(template, "monday", {"board_id": "1234567890"})
         assert 'board ID "1234567890"' in prompt
 
     def test_extract_without_board_id_is_unrestricted(self):
-        prompt = self._render("mcp_extract_prompt.jinja2", "monday", None)
+        prompt = _render("mcp_extract_prompt.jinja2", "monday", None)
         assert "Use monday.com tools" in prompt
         assert "restricted" not in prompt
 
     def test_board_id_does_not_leak_into_other_providers(self):
-        prompt = self._render("mcp_extract_prompt.jinja2", "asana", {"board_id": "1234567890"})
+        prompt = _render("mcp_extract_prompt.jinja2", "asana", {"board_id": "1234567890"})
         assert "1234567890" not in prompt
