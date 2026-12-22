@@ -21,6 +21,16 @@ This release includes the following component versions:
 
 Metric targets replace metric scopes, allowing metrics and rules to evaluate specific spans, turns, conversations, or custom conditions across traces. Evaluators can define model-free field and response rules, preview target costs and matches, track metric insights by span, and re-score production traces. Coding agents and CLI tools gain browser-based OAuth 2.1 sign-in with local agent scoping, while SDK connectors now register strictly within their API key's project.
 
+### How Evaluation Changed
+
+Before this release a metric judged the response an endpoint returned, and nothing else. A metric now judges a **target**, which says what to read. A target can pick the whole conversation, a single turn, or each step the application took along the way, such as a tool call, a retrieval or a model call, narrowed by conditions on a span's kind, name, duration, status or any attribute.
+
+The same metric works in both places. Give it to a test set and it scores that run. Add it to a project's trace metrics and it scores production traffic as it arrives, with no test set involved.
+
+Results are kept per unit judged rather than one per test, so a test result reads "3 of 4 tool calls passed" and the insights page breaks a metric down by span name, kind or agent. Because a target is a definition rather than a fixed scope, changing it does not mean running anything against your application again. Re-scoring judges stored traces with the metric's current target.
+
+Metric scopes are gone, and the breaking changes below say what replaces them. See [Core Concepts](/docs/concepts) for the model and [Metric Targets](/docs/metrics/targets) for the conditions a target takes.
+
 ### Breaking Changes
 
 - **Metric scope replaced by targets**: `metric_scope` has been removed from backend APIs, stored data, MCP tools, and the SDK, replaced by `config.target`. Metrics now define their target scope (such as turn, conversation, or custom span conditions), and single-turn/multi-turn filtering is derived automatically.
@@ -81,11 +91,12 @@ Metric targets replace metric scopes, allowing metrics and rules to evaluate spe
 ### Self-Hosting
 
 - PostgreSQL 15 or later is required. If running an external database on version 14 or earlier, upgrade PostgreSQL before applying backend migrations to prevent `metric_result` table migration failures.
-- Connected applications using the Rhesis SDK must be updated so multi-turn conversations link to the correct platform endpoint.
+- Connected applications using the Rhesis SDK must be updated so multi-turn conversations link to the correct platform endpoint, and each must connect with an API key that has a project.
 - Do not roll back to a release prior to 0.24.0 if using the "Keep forever" audit log retention setting, as earlier versions interpret this value as 90 days and will prune older events.
 - Set `RHESIS_PUBLIC_API_URL` to the public address of your API endpoint to enable OAuth browser sign-in for CLI tools and coding agents.
 - API keys configured with explicit `scopes` now enforce those permissions across all deployment editions.
 - Users of the Rhesis plugin for Claude Code must update the plugin address to `RHESIS_PUBLIC_API_URL` and authenticate via the `/mcp` browser sign-in flow. Remove legacy `RHESIS_MCP_URL` environment variables from local client profiles.
+- Metric evaluation timeouts can be set with `JUDGE_CALL_TIMEOUT`, `EVALUATION_TIMEOUT` and `MAX_EVALUATION_TIMEOUT`. The defaults apply when they are unset.
 
 Read the upgrade steps in the [0.24.0 release notes](https://github.com/rhesis-ai/rhesis/blob/main/CHANGELOG.md) before upgrading. See [Upgrading](/self-hosting/upgrading).
 

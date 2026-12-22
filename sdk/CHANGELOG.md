@@ -65,6 +65,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.24.0] - 2026-12-18
 
+A metric no longer judges only the reply. It judges a **target**, which says what to read. A
+target can pick the whole conversation, a single turn, or each span that meets its conditions,
+such as a tool call or a retrieval. `Target.spans(...)` and `Condition(...)` build one,
+`MetricScope` is gone, and `Traces.rescore(...)` judges stored traces again with a metric's
+current target.
+
+### Breaking Changes
+
+- The connector behind `@endpoint` and `@metric` runs in the project of its API key, so
+  `RhesisClient` needs only an API key. An organization-level key (one without a project) can no
+  longer register a connector: the backend closes the socket and the SDK logs why. Create an API
+  key with a project selected. A `project_id` passed to `RhesisClient` or set in
+  `RHESIS_PROJECT_ID` is still sent and must match the key's project. `from_environment()` no
+  longer needs `RHESIS_PROJECT_ID`, `@endpoint` no longer raises without a project, and a failed
+  lookup of the key's project is logged as a warning.
+- `MetricScope` and `MetricConfig.metric_scope` are removed. A metric's `target` says what it
+  judges and so which tests it runs on: judges take `target=` (such as `"conversation"` or `{"on":
+  "tool_call", "name": "issue_refund"}`), `MetricConfig.target` holds it, and `push()` and
+  `pull()` carry it in the metric's `config`. A metric pushed without one is stored with its
+  default: each turn for a judge, the conversation for a conversational metric. Earlier SDK
+  releases send `metric_scope`, which the platform now refuses.
+- The Architect's plan gives each metric a `target` (default `"turn"`) instead of `metric_scope`.
+  `save_plan` refuses a Single-Turn test set whose requirement is linked only to metrics judging
+  the conversation, and a `create_metric` call whose target differs from the planned one.
+- The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
+- `matches`, in `FieldRule` and in target conditions, accepts only regular expressions that mean the same in Python and Postgres and can't take exponential time. Refused are `\d`, `\w`, `\s` and their negations (inside classes too), `\b`, `\B`, `\A`, `\Z`, `\z`, `\G`, `\N{...}`, `\x` followed by a third hex digit, a named group or backreference, a lookbehind, an atomic group, a comment, a conditional group, inline flags such as `(?i)`, a possessive quantifier, `{,n}`, a repeat count over 255, a POSIX class, collating element or equivalence class, and a repeated group whose body repeats something or whose alternatives can start with the same character, such as `(a+)+` (`check_backtracking`). The error gives the portable form where there is one, such as `[0-9]` for `\d`, `[A-Za-z0-9_]` for `\w`, `{0,n}` for `{,n}` and `[Rr]efund` for `(?i)refund`. These checks apply when a rule or target is saved. A stored rule that fails them still loads and runs with Python's meaning, and is refused on its next save until the pattern is rewritten. The same goes for an empty list under `in` or `not_in`, and a list under `==`, `!=` or `contains`, which compare with one value.
+- A target's `where` is a list of conditions. Attribute values by key are refused.
+- A metric dict's `"scope"` is no longer sent. Give the metric a `target` instead.
+
 ### Added
 
 - Span targets. `{"on": "span", "where": [...]}` judges each span that meets its conditions, built in Python with `Target.spans(kind=, name=, where=, within=, read=)`. A `Condition(field, op, value)` reads `kind`, `name`, `span_name`, `duration_ms`, `status` or any span attribute, with the rule operators plus `not_exists`. A span without the field passes only `!=`, `not_in` and `not_exists`.
@@ -72,7 +101,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Target.expand()` writes a preset as the span target it stands for, and matching uses that form. `Target.describe()` and `describe(short=True)` give the target in words, and `Target.select(trace)` returns the units it picks, as the platform matches them.
 - `Project.trace_attributes(kind=None, days=7)` returns the attribute keys the project's recent spans carry, by span kind, and `target.preview(project, traces=50)` returns what a target picks in the project's latest traces. Both return the API's response as a dict.
 - The Architect's `MetricSpec.target` holds a full `Target`, and a plan with a bare kind string still loads. `plan_check` compares expanded targets, so a preset and its span form are equal. Before planning a span target, the Architect reads the project's attribute keys and previews the target.
-- `TestSet.rescore()`, `execute()` and `preflight()` take a metric as a dict with `"id"` or `"name"` and an optional `"target"` (a preset name, a target dict or a `Target`) that judges the metric on another target in that run only. `Traces.rescore(project_id=..., trace_ids=... or since/until/environment/test_run_id, metrics=[...], dry_run=...)` re-scores stored production traces with each metric's saved target and returns a `TraceRescore` with the counts (`matched` is how many traces matched before the limit) and, once queued, `job_id` and `task_id`. A metric dict's `"scope"` is no longer sent.
+- `TestSet.rescore()`, `execute()` and `preflight()` take a metric as a dict with `"id"` or `"name"` and an optional `"target"` (a preset name, a target dict or a `Target`) that judges the metric on another target in that run only. `Traces.rescore(project_id=..., trace_ids=... or since/until/environment/test_run_id, metrics=[...], dry_run=...)` re-scores stored production traces with each metric's saved target and returns a `TraceRescore` with the counts (`matched` is how many traces matched before the limit) and, once queued, `job_id` and `task_id`.
 - `Endpoint.capabilities` and `Endpoint.report(days=7)`, which returns an `EndpointReport`: what the endpoint's newest traces hold and which metric targets it can give (`report.target("tool_call").availability`). `TargetPreset.mapping_field` names the response mapping field that reports a preset's spans. `MetricSynthesizer.generate()` proposes any preset target, with an optional `name`, and takes a `report` to choose one the endpoint reports. The Architect reads an endpoint's report before planning a single-step target.
 - An `@endpoint` function's span carries `endpoint.id`, the platform endpoint it belongs to, once the connector has registered and the backend has sent the id. Its traces then show in the endpoint's report. Without a connector nothing is added. Upgrade the SDK so its multi-turn conversations link to the right endpoint: the platform continues a conversation's trace only for the endpoint its root span names.
 - `Test.expect_tool_calls(trace, arguments=True)` sets a test's expected tool calls from a trace: `expected_tool_calls` on a single-turn test, `expected_tool_calls_per_turn` on a multi-turn one (whose whole-conversation list is cleared). A stored trace is read by the platform (`Trace.copied_tool_calls()`), which reads it the way evaluation does and leaves out a failed turn the conversation retried. `Trace.expected_tool_calls()` and `Trace.tool_calls_per_turn()` return a trace's calls as `ExpectedToolCall`s, read the way `ToolCallTrajectory` reads them, and `ExpectedToolCall.from_call()` turns one call into an expectation.
@@ -93,29 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MetricSynthesizer**: the structured-output schema asks for every field, so models that leave optional ones out (such as Gemini with `max_score` or the target) answer each one, with null where it doesn't apply. With an endpoint report, the prompt picks the step the description is about, by name, and still proposes it when the endpoint marks it `not_possible`, so the platform can say what to map. The Architect reads the endpoint report before creating or reusing a metric, and reuses a metric only when its target fits.
 - `Target.describe()` states a pass rule other than "all must pass": "each turn (at least 90% of turns must pass)", "each tool call (at least one tool call must pass)". Two conditions on `kind` are both said instead of the second reading as the noun. A bad condition in `where` is named by its place: "Condition 2: ...".
 - `Target.preview()` takes `endpoint` (an `Endpoint` or its id) to read only that endpoint's latest traces.
-
-- **BREAKING:** The connector behind `@endpoint` and `@metric` runs in the project of its API
-  key, so `RhesisClient` needs only an API key. An organization-level key (one without a project)
-  can no longer register a connector: the backend closes the socket and the SDK logs why. Create
-  an API key with a project selected. A `project_id` passed to `RhesisClient` or set in
-  `RHESIS_PROJECT_ID` is still sent and must match the key's project. `from_environment()` no
-  longer needs `RHESIS_PROJECT_ID`, `@endpoint` no longer raises without a project, and a failed
-  lookup of the key's project is logged as a warning.
 - `Trace.tool_calls` on a conversation prefers recorded over reported calls turn by turn, so a turn that only reported its calls keeps them when another turn recorded its own. The whole conversation's calls are now its turns' calls joined, and `ToolCallTrajectory` on "The conversation" or "The whole run" sees those reported-only calls where it used to drop them. A result on such a conversation can change.
-- **BREAKING:** `MetricScope` and `MetricConfig.metric_scope` are removed. A metric's
-  `target` says what it judges and so which tests it runs on: judges take `target=` (such as
-  `"conversation"` or `{"on": "tool_call", "name": "issue_refund"}`), `MetricConfig.target`
-  holds it, and `push()` and `pull()` carry it in the metric's `config`. A metric pushed without
-  one is stored with its default: each turn for a judge, the conversation for a conversational
-  metric. Earlier SDK releases send `metric_scope`, which the platform now refuses.
-- **BREAKING:** The Architect's plan gives each metric a `target` (default `"turn"`) instead of
-  `metric_scope`. `save_plan` refuses a Single-Turn test set whose requirement is linked only to
-  metrics judging the conversation, and a `create_metric` call whose target differs from the
-  planned one.
-- **BREAKING:** The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
 - `MetricSynthesizer` proposes a `target` (`"turn"` or `"conversation"`) instead of a scope.
-- **BREAKING:** `matches`, in `FieldRule` and in target conditions, accepts only regular expressions that mean the same in Python and Postgres and can't take exponential time. Refused are `\d`, `\w`, `\s` and their negations (inside classes too), `\b`, `\B`, `\A`, `\Z`, `\z`, `\G`, `\N{...}`, `\x` followed by a third hex digit, a named group or backreference, a lookbehind, an atomic group, a comment, a conditional group, inline flags such as `(?i)`, a possessive quantifier, `{,n}`, a repeat count over 255, a POSIX class, collating element or equivalence class, and a repeated group whose body repeats something or whose alternatives can start with the same character, such as `(a+)+` (`check_backtracking`). The error gives the portable form where there is one, such as `[0-9]` for `\d`, `[A-Za-z0-9_]` for `\w`, `{0,n}` for `{,n}` and `[Rr]efund` for `(?i)refund`. These checks apply when a rule or target is saved. A stored rule that fails them still loads and runs with Python's meaning, and is refused on its next save until the pattern is rewritten. The same goes for an empty list under `in` or `not_in`, and a list under `==`, `!=` or `contains`, which compare with one value.
-- **BREAKING:** A target's `where` is a list of conditions. Attribute values by key are refused.
 - Upgrade rhesis-sdk together with the platform: older SDKs can't read targets that use `where`, `read` or `on: span`.
 - Each unit a target picks is judged as its own trace: the span and everything under it. Targets take `where`, attributes a unit's root span must have (a list means any of its values). A metric reading `trace` can take every target.
 - `Span.duration_ms` is `None` when timing is unknown, for reported spans and for traces built with `Trace.from_response` or `Trace.from_conversation`, instead of 0.
