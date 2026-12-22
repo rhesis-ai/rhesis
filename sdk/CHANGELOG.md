@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.
 - Gemini's tool-use prompt tokens (`tool_use_prompt_token_count`) count as input. They sit outside `prompt_token_count` and inside `total_token_count`, so input counts and computed totals match what Google bills.
 - `PolyphemusLLM` strips trailing slashes from `base_url` (including `DEFAULT_POLYPHEMUS_URL`), so requests no longer go to `//generate` and `//generate_batch`.
+- `rhesis tool` and `rhesis mcp` no longer fail with a JSON error when an event-stream reply contains U+2028, U+2029 or U+0085.
 - `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
 - `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
 - In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.
