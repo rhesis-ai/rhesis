@@ -28,6 +28,8 @@ class OpenAIEmbedder(LiteLLMEmbedder):
         model_name: The embedding model name (default: "text-embedding-3-small").
         api_key: OpenAI API key. If not provided, uses OPENAI_API_KEY env variable.
         dimensions: Optional embedding dimensions (supported by text-embedding-3-*).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Usage:
         >>> embedder = OpenAIEmbedder()
@@ -49,4 +51,5 @@ class OpenAIEmbedder(LiteLLMEmbedder):
             model_name=self.PROVIDER + "/" + model_name,
             api_key=api_key,
             dimensions=dimensions,
+            **kwargs,
         )

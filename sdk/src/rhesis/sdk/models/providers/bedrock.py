@@ -96,6 +96,8 @@ class BedrockEmbedder(LiteLLMEmbedder):
             (e.g. ``"amazon.titan-embed-text-v2:0"``).
         api_key: Bedrock API key. Falls back to ``AWS_BEARER_TOKEN_BEDROCK``.
         dimensions: Output vector size (Titan V2: 256, 512, or 1024).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Raises:
         ValueError: If neither ``api_key`` nor ``AWS_BEARER_TOKEN_BEDROCK`` is set.
@@ -112,6 +114,8 @@ class BedrockEmbedder(LiteLLMEmbedder):
         model_name: str = DEFAULT_EMBEDDING_MODEL_NAME,
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
+        api_base: Optional[str] = None,
+        **kwargs,
     ):
         api_key = resolve_api_key(api_key, "AWS_BEARER_TOKEN_BEDROCK")
 
@@ -119,6 +123,8 @@ class BedrockEmbedder(LiteLLMEmbedder):
             model_name=self.PROVIDER + "/" + model_name,
             api_key=api_key,
             dimensions=dimensions,
+            api_base=api_base,
+            **kwargs,
         )
 
     @classmethod
