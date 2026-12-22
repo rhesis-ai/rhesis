@@ -324,6 +324,7 @@ class RhesisEmbedder(BaseEmbedder):
         model_name: str = DEFAULT_EMBEDDING_MODEL_NAME,
         api_key=None,
         base_url=None,
+        timeout: Optional[float] = None,
         **kwargs,
     ):
         """Initialize the Rhesis embedder.
@@ -333,6 +334,8 @@ class RhesisEmbedder(BaseEmbedder):
             api_key: API key for Rhesis. If not provided, will use RHESIS_API_KEY from environment.
             base_url: Base URL for the Rhesis API. If not provided, will use RHESIS_BASE_URL
                 from environment.
+            timeout (Optional[float]): Per-request timeout in seconds.
+                Defaults to DEFAULT_REQUEST_TIMEOUT.
             **kwargs: Additional parameters passed to the underlying client.
 
         Raises:
@@ -340,6 +343,7 @@ class RhesisEmbedder(BaseEmbedder):
         """
         super().__init__(model_name, **kwargs)
         self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
+        self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         self.base_url = base_url or os.getenv("RHESIS_BASE_URL")
 
         self.client = APIClient(api_key=self.api_key, base_url=self.base_url)
@@ -352,7 +356,9 @@ class RhesisEmbedder(BaseEmbedder):
         """Generate embedding for a single text via async HTTP."""
         url = self.client.get_url("services/generate/embedding")
         try:
-            timeout = aiohttp.ClientTimeout(total=DEFAULT_REQUEST_TIMEOUT)
+            timeout = aiohttp.ClientTimeout(
+                total=resolve_request_timeout(kwargs.pop("timeout", self.timeout))
+            )
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.post(url, headers=self.headers, json={"text": text}) as response:
                     if response.status >= 400:
