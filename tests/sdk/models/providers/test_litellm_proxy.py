@@ -282,6 +282,7 @@ class TestLiteLLMProxyGenerate:
         assert mock_post.call_args.kwargs["timeout"] == 150.0
         assert "timeout" not in mock_post.call_args.kwargs["json"]
 
+
 class TestLiteLLMProxyGenerateBatch:
     @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
     def test_generate_batch_without_schema(self, mock_post):
@@ -563,9 +564,7 @@ class TestLiteLLMProxyAsync:
         started = time.monotonic()
 
         try:
-            llm = LiteLLMProxy(
-                model_name="gemini", api_base=str(server.make_url(""))
-            )
+            llm = LiteLLMProxy(model_name="gemini", api_base=str(server.make_url("")))
 
             # Verify that the scoped timeout terminates the request.
             with scoped_request_timeout(lambda: 0.1):
@@ -607,3 +606,30 @@ class TestLiteLLMProxyAsync:
 
         assert results == ["ok"] * calls
         assert in_flight["peak"] == calls
+
+
+class TestLiteLLMProxyRefusal:
+    @pytest.mark.parametrize("content", [None, ""])
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_refusal_returned_without_schema(self, mock_post, content):
+        response = _mock_openai_response(content)
+        response.json.return_value["choices"][0]["message"]["refusal"] = "I can't help with that."
+        mock_post.return_value = response
+
+        llm = LiteLLMProxy(model_name="gpt")
+
+        assert llm.generate("hi") == "I can't help with that."
+
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_refusal_raises_with_schema(self, mock_post):
+        class Answer(BaseModel):
+            answer: str
+
+        response = _mock_openai_response(None)
+        response.json.return_value["choices"][0]["message"]["refusal"] = "I can't help with that."
+        mock_post.return_value = response
+
+        llm = LiteLLMProxy(model_name="gpt")
+
+        with pytest.raises(ValueError, match="Model refused structured output request"):
+            llm.generate("hi", schema=Answer)

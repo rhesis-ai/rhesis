@@ -15,6 +15,7 @@ with requires_full_sdk("The LiteLLM proxy model provider"):
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.models.providers.litellm import _extract_message_content
 from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
@@ -122,7 +123,7 @@ class LiteLLMProxy(BaseLLM):
         # alongside the content. `generate_batch` loops over `generate`, so
         # emitting here covers the batch path too.
         self._emit_usage(data.get("usage"))
-        content = data["choices"][0]["message"]["content"]
+        content = _extract_message_content(data["choices"][0]["message"], has_schema=bool(schema))
 
         if schema:
             content = json.loads(content)
