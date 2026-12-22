@@ -13,14 +13,6 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
-### Added
-
-- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters. A project with no trace metrics of its own can re-score too, by adding the metrics to judge with. The drawer flags a chosen metric a stored trace cannot feed, such as one needing a reference answer, without refusing it.
-
-### Changed
-
-- A re-score keeps judging while traces remain rather than waiting for each batch to finish, judges a conversation's turns together instead of one after another, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
-
 ## [0.24.0] - 2026-12-18
 
 ### Platform Release
@@ -73,6 +65,7 @@ This release includes the following component versions:
 
 - Trace retention and evaluation sampling, set per organization and per project. **Organization Settings → Traces** sets how long traces are kept and the share of traces trace metrics judge for every project, and lists the projects that set their own. A project's **Traces** tab now holds its evaluation sampling, conversation quiet period and retention below its trace metrics. Retention can't be longer than the organization's or the plan's, and choosing a shorter window first says how many traces the next nightly run will delete. See Metrics → Trace Metrics → Sampling and retention.
 - Trace retention keeps annotated traces. The nightly sweep skips a trace with an annotation on any of its spans, whatever its age, and the count shown before a shorter window is saved leaves them out.
+- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters. A project with no trace metrics of its own can re-score too, by adding the metrics to judge with. The drawer flags a chosen metric a stored trace cannot feed, such as one needing a reference answer, without refusing it.
 
 ### Changed
 
@@ -100,6 +93,7 @@ This release includes the following component versions:
 - A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
 - The Tool Call Trajectory rule reads a conversation's tool calls turn by turn. When one turn's endpoint recorded its calls and another turn only reported them in its response, the reported calls now count for the whole conversation instead of being dropped, so results on such conversations can change.
 - The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
+- A re-score keeps judging while traces remain rather than waiting for each batch to finish, judges a conversation's turns together instead of one after another, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
 
 ### Fixed
 
@@ -143,8 +137,6 @@ See individual component changelogs for detailed changes:
 - [Backend Changelog](apps/backend/CHANGELOG.md)
 - [Frontend Changelog](apps/frontend/CHANGELOG.md)
 - [SDK Changelog](sdk/CHANGELOG.md)
-
-
 
 ## [0.23.1] - 2026-11-28
 
