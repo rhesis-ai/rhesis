@@ -188,9 +188,7 @@ export const insightsSpanKeys = {
     timeRange: string;
     testRunIds: readonly string[];
     source: string;
-    /** Absent for the metric list, which every breakdown shares. */
-    groupBy?: string;
-    metric: string | null;
+    groupBy: string;
   }) => [...insightsSpanKeys.all(), scope] as const,
 };
 

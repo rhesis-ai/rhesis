@@ -5,7 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
 import SpanInsightsView from '../SpanInsightsView';
 import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
-import { SPAN_GROUP, type SpanGroup } from '../../utils/span-insights';
+import {
+  SPAN_GROUP,
+  SPAN_SOURCE,
+  type SpanGroup,
+  type SpanSource,
+} from '../../utils/span-insights';
 import type { InsightsQueryRequest } from '@/utils/api-client/interfaces/insights';
 
 const mockGetInsightsQuery = jest.fn();
@@ -21,18 +26,21 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+/** The three queries the view now sends together. */
 function answer(request: InsightsQueryRequest) {
-  if (request.metrics) {
-    return {
-      metrics: { rows: [{ metric: 'Refund Policy' }, { metric: 'Grounded' }] },
-    };
-  }
   const by = request.breakdown?.group_by?.[0] ?? 'span_name';
   return {
+    summary: { rows: [{ passed: 5, failed: 3, not_applicable: 2 }] },
     breakdown: {
       rows: [
         { [by]: `${by}-a`, passed: 1, failed: 3, not_applicable: 0 },
         { [by]: `${by}-b`, passed: 4, failed: 0, not_applicable: 2 },
+      ],
+    },
+    metrics: {
+      rows: [
+        { [by]: `${by}-a`, metric: 'Refund Policy', passed: 1, failed: 3 },
+        { [by]: `${by}-b`, metric: 'Grounded', passed: 4, failed: 0 },
       ],
     },
   };
@@ -40,9 +48,11 @@ function answer(request: InsightsQueryRequest) {
 
 function renderView({
   groupBy = SPAN_GROUP.SPAN_NAME,
+  source = SPAN_SOURCE.TESTS,
   searchQuery = '',
 }: {
   groupBy?: SpanGroup;
+  source?: SpanSource;
   searchQuery?: string;
 } = {}) {
   const client = new QueryClient({
@@ -53,6 +63,7 @@ function renderView({
       <SpanInsightsView
         filters={{ ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'endpoint-1' }}
         groupBy={groupBy}
+        source={source}
         searchQuery={searchQuery}
       />
     </QueryClientProvider>
@@ -67,22 +78,45 @@ describe('SpanInsightsView', () => {
     );
   });
 
-  it('breaks the first per-unit metric down by span name, worst first', async () => {
+  it('shows the pass rate across every unit above the groups', async () => {
     renderView();
-    const list = await screen.findByRole('list', {
-      name: 'Refund Policy by span name',
-    });
+    await screen.findByRole('list', { name: 'By span name' });
+    // 5 passed of the 8 that reached a verdict; the 2 not applicable don't count.
+    expect(await screen.findByText('62.5%')).toBeInTheDocument();
+  });
+
+  it('breaks down by span name, worst first, with the metrics in each', async () => {
+    renderView();
+    const list = await screen.findByRole('list', { name: 'By span name' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('span_name-a');
     expect(rows[0]).toHaveTextContent('1 of 4 passed');
+    // Metric is a breakdown inside the card, not a filter above it.
+    expect(rows[0]).toHaveTextContent('Metrics');
+    expect(rows[0]).toHaveTextContent('Refund Policy');
     expect(rows[1]).toHaveTextContent('2 not applicable');
+    expect(rows[1]).toHaveTextContent('Grounded');
+  });
+
+  it('has no metric picker, because metric is a breakdown', async () => {
+    renderView();
+    await screen.findByRole('list', { name: 'By span name' });
+    expect(screen.queryByLabelText('Metric')).not.toBeInTheDocument();
+  });
+
+  it('leaves the source to the page, and queries with the one it is given', async () => {
+    renderView({ source: SPAN_SOURCE.PRODUCTION });
+    await screen.findByRole('list', { name: 'By span name' });
+    expect(
+      screen.queryByRole('group', { name: 'Results from' })
+    ).not.toBeInTheDocument();
+    const sent = mockGetInsightsQuery.mock.calls.at(-1)?.[0];
+    expect(sent.summary?.filters).toMatchObject({ sources: ['trace'] });
   });
 
   it('breaks down by the dimension the toolbar picked', async () => {
     renderView({ groupBy: SPAN_GROUP.AGENT });
-    const list = await screen.findByRole('list', {
-      name: 'Refund Policy by agent',
-    });
+    const list = await screen.findByRole('list', { name: 'By agent' });
     expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
       'agent-a'
     );
@@ -90,38 +124,22 @@ describe('SpanInsightsView', () => {
 
   it('narrows the listed groups by the search query', async () => {
     renderView({ searchQuery: 'name-b' });
-    const list = await screen.findByRole('list', {
-      name: 'Refund Policy by span name',
-    });
+    const list = await screen.findByRole('list', { name: 'By span name' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('span_name-b');
   });
 
-  it('switches the source', async () => {
-    const user = userEvent.setup();
-    renderView();
-    await screen.findByRole('list', { name: 'Refund Policy by span name' });
-
-    await user.click(screen.getByRole('button', { name: 'Production' }));
-    await screen.findByText(/only the time range narrows them/);
-    const last = mockGetInsightsQuery.mock.calls.at(-1)?.[0];
-    expect(last.breakdown?.filters ?? last.metrics?.filters).toMatchObject({
-      sources: ['trace'],
+  it('explains an empty scope, with a way out', async () => {
+    mockGetInsightsQuery.mockResolvedValue({
+      summary: { rows: [] },
+      breakdown: { rows: [] },
+      metrics: { rows: [] },
     });
-  });
-
-  it('explains an empty scope, with a way out and no dead metric picker', async () => {
-    mockGetInsightsQuery.mockResolvedValue({ metrics: { rows: [] } });
     const { container } = renderView();
 
     expect(
       await screen.findByText(/No metric judged single spans or turns/)
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText('Metric')).not.toBeInTheDocument();
-    // The source switch stays: production results are only reachable through it.
-    expect(
-      screen.getByRole('group', { name: 'Results from' })
     ).toBeInTheDocument();
 
     await userEvent
@@ -140,7 +158,7 @@ describe('SpanInsightsView', () => {
 
   it('has no axe violations', async () => {
     const { container } = renderView();
-    await screen.findByRole('list', { name: 'Refund Policy by span name' });
+    await screen.findByRole('list', { name: 'By span name' });
     expect(await axe(container)).toHaveNoViolations();
   });
 });

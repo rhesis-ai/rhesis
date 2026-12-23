@@ -4,6 +4,7 @@ import type {
   InsightsRow,
 } from '@/utils/api-client/interfaces/insights';
 import { passRate } from '@/constants/outcomes';
+import type { PassFailStats } from '@/utils/api-client/interfaces/test-results';
 import { RESULT_SOURCE } from '@/constants/metric-results';
 import { timeRangeToStatsParams, type InsightsFilters } from '../types';
 
@@ -21,7 +22,7 @@ export const SPAN_SOURCE_OPTIONS: { value: SpanSource; label: string }[] = [
   { value: SPAN_SOURCE.BOTH, label: 'Both' },
 ];
 
-/** The `metric_unit` dimensions the view breaks a metric down by. */
+/** The `metric_unit` dimensions the view groups the units by. */
 export const SPAN_GROUP = {
   SPAN_NAME: 'span_name',
   AGENT: 'agent',
@@ -67,19 +68,18 @@ function sourceFilters(
 }
 
 /**
- * Two `metric_unit` queries: the per-unit metrics with results in scope, for the metric
- * picker, and the chosen metric's units broken down by the chosen dimension.
+ * Three `metric_unit` queries, the same shape the requirement view uses: the totals in
+ * scope, the chosen dimension's groups, and each group's metrics. Metric is a breakdown
+ * here rather than a filter, so one view answers "which tool fails" and "which metric".
  */
 export function buildSpanInsightsQueries({
   filters,
   source,
   groupBy,
-  metric,
 }: {
   filters: Pick<InsightsFilters, 'endpointId' | 'testRunIds' | 'timeRange'>;
   source: SpanSource;
   groupBy: SpanGroup;
-  metric: string | null;
 }): InsightsQueryRequest {
   const scope: Pick<
     InsightsQuery,
@@ -89,24 +89,24 @@ export function buildSpanInsightsQueries({
     ...timeRangeToStatsParams(filters.timeRange),
   };
   return {
-    metrics: {
+    summary: {
       entity: 'metric_unit',
-      group_by: ['metric'],
-      measures: ['count'],
-      order_by: ['metric'],
+      group_by: [],
+      measures: MEASURES,
       ...scope,
     },
-    ...(metric
-      ? {
-          breakdown: {
-            entity: 'metric_unit',
-            group_by: [groupBy],
-            measures: MEASURES,
-            ...scope,
-            filters: { ...scope.filters, metric_names: [metric] },
-          },
-        }
-      : {}),
+    breakdown: {
+      entity: 'metric_unit',
+      group_by: [groupBy],
+      measures: MEASURES,
+      ...scope,
+    },
+    metrics: {
+      entity: 'metric_unit',
+      group_by: [groupBy, 'metric'],
+      measures: MEASURES,
+      ...scope,
+    },
   };
 }
 
@@ -119,26 +119,17 @@ export interface SpanBreakdownItem {
   passRate: number | null;
 }
 
-/** The metric names the picker offers, in the order the query returned them. */
-export function spanMetricNames(rows: InsightsRow[]): string[] {
-  return rows.flatMap(row =>
-    typeof row.metric === 'string' && row.metric ? [row.metric] : []
-  );
-}
-
-/** One item per group, worst pass rate first; groups with no verdict at all go last. */
-export function spanBreakdownItems(
+/** Rows to items, worst pass rate first; those with no verdict at all go last. */
+function toItems(
   rows: InsightsRow[],
-  groupBy: SpanGroup
+  nameOf: (row: InsightsRow) => string
 ): SpanBreakdownItem[] {
   return rows
     .map(row => {
-      const value = row[groupBy];
       const passed = Number(row.passed ?? 0);
       const failed = Number(row.failed ?? 0);
       return {
-        name:
-          typeof value === 'string' && value ? value : NO_VALUE_LABEL[groupBy],
+        name: nameOf(row),
         passed,
         failed,
         notApplicable: Number(row.not_applicable ?? 0),
@@ -151,4 +142,57 @@ export function spanBreakdownItems(
       }
       return (a.passRate ?? 0) - (b.passRate ?? 0);
     });
+}
+
+/** The totals across every unit in scope, for the bar above the groups. */
+export function spanSummaryStats(rows: InsightsRow[]): PassFailStats | null {
+  const row = rows[0];
+  if (!row) return null;
+  const passed = Number(row.passed ?? 0);
+  const failed = Number(row.failed ?? 0);
+  return {
+    // Only the units that reached a verdict, as each card counts them.
+    total: passed + failed,
+    passed,
+    failed,
+    pass_rate: passRate(passed, failed) ?? 0,
+  };
+}
+
+/** A row's group, falling back to the label for an empty dimension. */
+function groupName(row: InsightsRow, groupBy: SpanGroup): string {
+  const value = row[groupBy];
+  return typeof value === 'string' && value ? value : NO_VALUE_LABEL[groupBy];
+}
+
+/** Each group's metrics, keyed by the group's name, worst pass rate first. */
+export function spanMetricsByGroup(
+  rows: InsightsRow[],
+  groupBy: SpanGroup
+): Map<string, SpanBreakdownItem[]> {
+  const byGroup = new Map<string, InsightsRow[]>();
+  for (const row of rows) {
+    const name = groupName(row, groupBy);
+    const group = byGroup.get(name);
+    if (group) group.push(row);
+    else byGroup.set(name, [row]);
+  }
+  return new Map(
+    [...byGroup].map(([name, groupRows]) => [
+      name,
+      toItems(groupRows, row =>
+        typeof row.metric === 'string' && row.metric
+          ? row.metric
+          : 'Unnamed metric'
+      ),
+    ])
+  );
+}
+
+/** One item per group, worst pass rate first; groups with no verdict at all go last. */
+export function spanBreakdownItems(
+  rows: InsightsRow[],
+  groupBy: SpanGroup
+): SpanBreakdownItem[] {
+  return toItems(rows, row => groupName(row, groupBy));
 }
