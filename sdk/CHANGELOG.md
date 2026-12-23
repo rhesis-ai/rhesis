@@ -124,6 +124,8 @@ current target.
 
 ### Fixed
 
+- `BaseEntity.from_csv` reads CSV files that start with a UTF-8 byte order mark, as Excel's "CSV UTF-8" saves them, and `to_csv` always writes UTF-8.
+- `VertexAILLM` accepts the LiteLLM constructor arguments the other providers take, such as `on_usage` and `api_base`, instead of raising `TypeError`.
 - The Jira MCP server starts again. Its template pins `markdown-to-confluence==0.6.6`, as the Confluence template does, because `mcp-atlassian` fails to import with 0.6.7.
 - Embedders accept and forward `api_base` (and `timeout` where it was dropped): `LiteLLMEmbedder` now stores `api_base` and passes it to LiteLLM's `embedding`/`aembedding` calls, and `OpenAIEmbedder`, `GeminiEmbedder`, `BedrockEmbedder` and `VertexAIEmbedder` forward it instead of raising `TypeError` or silently ignoring a custom endpoint. `scoped_request_timeout` now applies to their requests too.
 - OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.

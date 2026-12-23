@@ -240,6 +240,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
         location: Optional[str] = None,
         project: Optional[str] = None,
         timeout: Optional[float] = None,
+        **kwargs,
     ):
         """
         VertexAILLM: Google Vertex AI LLM Provider
@@ -262,6 +263,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
             timeout (Optional[float]): Per-request timeout in seconds passed through to LiteLLM.
                 Defaults to ``DEFAULT_LLM_TIMEOUT`` so a hung Vertex AI call fails loudly
                 instead of blocking the worker thread indefinitely.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., ``on_usage``).
 
         Environment Variables (used as fallback):
             GOOGLE_APPLICATION_CREDENTIALS: Service account credentials
@@ -290,7 +292,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
 
         # Initialize parent LiteLLM with vertex_ai prefix
         # Don't pass api_key as Vertex AI uses credentials
-        super().__init__(f"{self.PROVIDER}/{model_name}", api_key=None, timeout=timeout)
+        super().__init__(f"{self.PROVIDER}/{model_name}", api_key=None, timeout=timeout, **kwargs)
 
     def load_model(self) -> dict:
         """
