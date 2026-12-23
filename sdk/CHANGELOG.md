@@ -83,6 +83,8 @@ current target.
 - `@probe(name, partitioned, description)` registers a function that reads the state a test may change; Rhesis calls it before and after each test with a `ProbeContext`. Targets take `on="effect"` for the changes it finds. A probe request with a bad phase or repeat index gets an error answer.
 - `@endpoint` and `@observe` spans carry `code.function.name`, `code.file.path` (relative to the git root) and `code.line.number`.
 - `render_trace(trace, max_chars, marks=None)` marks failing spans and shows code locations and effects when given `marks`; without them the judges' text is unchanged.
+- `auto_instrument("openai")` traces direct OpenAI SDK calls: `chat.completions.create()` and `.parse()` on the sync and async clients, streamed or not, as an `ai.llm.invoke` span with the messages, model, provider, token counts and errors. A plain `auto_instrument()` enables it too. Calls made by LangChain, or inside a Pydantic AI or Microsoft Agent Framework model span, are left to those integrations.
+- `MCPClientFactory.from_provider("monday", ...)` builds a client for monday.com from a `MONDAY_TOKEN`, running the official `@mondaydotcomorg/monday-api-mcp` server pinned and in read-only mode. (#2044)
 - `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
 - The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
 - `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.
@@ -122,6 +124,10 @@ current target.
 
 ### Fixed
 
+- The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
+- `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
+- `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
+- In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.
 - A sync generator traced with `@observe` records its span when the stream is read: status OK and `function.output_chunks` when it finishes, status ERROR and an exception event when it raises. The next direct call then starts a trace of its own. A normal call that raises records that exception once.
 - `MCPClient.list_tools` and `MCPClient.list_resources` follow `nextCursor`, so they return every tool and resource of a server that paginates its lists, not only the first page.
 - **Generated metrics name the steps they read**: `MetricSynthesizer.generate()` asks the model which steps the description is about. With a report that marks one of them `not_possible`, the proposed target is that step, not the turn or the conversation, so the platform answers with what to map. The Architect's `save_plan` takes a metric's `requirement` as its mapping, which it used to drop and then refuse the plan on every retry.

@@ -12,9 +12,10 @@ from rhesis.sdk.agents.mcp import client as mcp_client
 TEMPLATE_DIR = Path(mcp_client.__file__).parent / "provider_templates"
 
 # Flags and template placeholders that sit alongside the package spec in "args".
-NON_PACKAGE_ARGS = {"-y", "--authentication", "pat"}
+NON_PACKAGE_ARGS = {"-y", "-p", "--with", "--authentication", "pat"}
 
-PINNED_SPEC = re.compile(r"^(?:@[^@/]+/)?[^@/]+@\d+\.\d+\.\d+$")
+# "name@version" for the server, or "name==version" for a uvx "--with" dependency.
+PINNED_SPEC = re.compile(r"^(?:@[^@/]+/)?[^@/=]+(?:@|==)\d+\.\d+\.\d+$")
 
 
 def _stdio_templates():
@@ -30,7 +31,11 @@ def test_stdio_provider_pins_an_exact_server_version(template_path: Path):
     rendered = re.sub(r"\{\{.*?\}\}", "null", template_path.read_text())
     server = next(iter(json.loads(rendered)["mcpServers"].values()))
 
-    specs = [arg for arg in server["args"] if isinstance(arg, str) and arg not in NON_PACKAGE_ARGS]
+    args = server["args"]
+    if "-p" in args:
+        # With "-p" the packages are named by flag, and the last argument is the command.
+        args = args[:-1]
+    specs = [arg for arg in args if isinstance(arg, str) and arg not in NON_PACKAGE_ARGS]
     assert specs, f"{template_path.name} declares no package to run"
     for spec in specs:
         assert PINNED_SPEC.match(spec), (
