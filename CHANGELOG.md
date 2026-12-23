@@ -101,6 +101,10 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
 - The run drawer now opens with the test set already named. It showed "Loading..." first, even when the page that opened it already knew the name.
 
+### Security
+
+- The backend and worker images no longer install `transformers`. It arrived only as a declared dependency of garak, which imports it lazily and solely in its HuggingFace generators and detectors, none of which Rhesis runs. `torch` was already skipped for the same reason.
+
 ## [0.23.1] - 2026-11-28
 
 ### Platform Release
