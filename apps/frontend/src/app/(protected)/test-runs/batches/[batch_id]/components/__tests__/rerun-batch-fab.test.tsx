@@ -120,6 +120,30 @@ describe('RerunBatchFab', () => {
     expect(mockRerunBatch).toHaveBeenCalledTimes(1);
   });
 
+  it('stays open when clicked away from while it is starting', async () => {
+    let release: (value: unknown) => void = () => {};
+    mockRerunBatch.mockReturnValue(
+      new Promise(resolve => {
+        release = resolve;
+      })
+    );
+    const { baseElement } = render(<RerunBatchFab batch={batch()} />);
+    const user = await openTheDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    const backdrop = baseElement.querySelector('.MuiBackdrop-root');
+    if (!backdrop) throw new Error('the dialog has no backdrop to click');
+    await user.click(backdrop);
+
+    // A closing dialog leaves the DOM only once its exit transition ends, so
+    // wait that window out before taking the dialog's presence as proof.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    release({ batch_id: 'b2', members: [{ test_run_id: 'r1' }] });
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+  });
+
   it('says a tag runs the sets carrying it now', async () => {
     render(<RerunBatchFab batch={batch({ test_set_tag: 'nightly' })} />);
     await openTheDialog();

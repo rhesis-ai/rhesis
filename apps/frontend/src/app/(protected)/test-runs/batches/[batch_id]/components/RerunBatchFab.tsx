@@ -88,7 +88,13 @@ export default function RerunBatchFab({
           aria-label="Run this batch again"
         />
       </FabGroup>
-      <Dialog open={asking} onClose={() => setAsking(false)}>
+      {/* Not dismissible while the request is in flight, matching the Cancel beside it. */}
+      <Dialog
+        open={asking}
+        onClose={() => {
+          if (!starting) setAsking(false);
+        }}
+      >
         <DialogTitle>Run this batch again?</DialogTitle>
         <DialogContent>
           <DialogContentText>
