@@ -77,7 +77,11 @@ Encrypted columns:
 
 Ciphertext is useless without `DB_ENCRYPTION_KEY`, which limits exposure from DB
 dumps, backups, and many SQL-injection reads. Passwords are a separate case:
-they are one-way hashed with bcrypt (via passlib), never encrypted.
+they are one-way hashed with Argon2id (via passlib), never encrypted. The cost
+is OWASP's minimum: 19 MiB of memory, 2 iterations and 1 lane. Hashes stored as
+bcrypt by earlier releases still verify, and are replaced at the next password
+login. A password over 72 bytes keeps its bcrypt hash until it is changed, because
+bcrypt only checks the first 72.
 
 See [Database Field Encryption](/contribute/backend/database-field-encryption)
 and [Encryption Troubleshooting](/contribute/backend/encryption-troubleshooting)

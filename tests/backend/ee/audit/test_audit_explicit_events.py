@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.routing import APIRoute
+from passlib.hash import bcrypt
 from sqlalchemy import text
 
 from rhesis.backend.app import models
@@ -150,6 +151,26 @@ class TestSignIn:
         assert member.email in row["actor_label"]
         assert row["channel"] == "web"
         assert row["resource_id"] == member.id
+
+    def test_upgrading_a_bcrypt_hash_is_not_recorded_as_a_change(self, client, test_db, member):
+        request_id = _request_id()
+        member.password_hash = bcrypt.using(rounds=4).hash(PASSWORD)
+        test_db.flush()
+
+        response = client.post(
+            "/auth/login/email",
+            json={"email": member.email, "password": PASSWORD},
+            headers=_headers(request_id),
+        )
+
+        assert response.status_code == 200, response.text
+        test_db.refresh(member)
+        assert member.password_hash.startswith("$argon2id$")
+        changes = test_db.execute(
+            text("SELECT changes::text FROM audit_event WHERE request_id = :request"),
+            {"request": request_id},
+        ).scalars()
+        assert not [c for c in changes if c and "password_hash" in c]
 
     def test_a_failed_audit_write_does_not_block_the_sign_in(self, client, member, monkeypatch):
         from rhesis.backend.ee.audit import sink
