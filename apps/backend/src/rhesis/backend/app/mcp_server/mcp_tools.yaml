@@ -2092,7 +2092,9 @@ tools:
       max_score). Group by source for production versus tests, and by target
       for what the metric judged. count leaves out not applicable results
       (nothing to judge); the not_applicable measure counts them. Report them
-      apart from failures, never as failures. Production rows have no
+      apart from failures, never as failures. Errored results (such as a judge
+      that timed out) are in count but in neither passed nor failed, so read
+      failures from failed, never from count - passed. Production rows have no
       requirement, topic, test_run, test_set or endpoint.
       entity="metric_unit" -- one row per span or turn a per-span or per-turn
       metric judged, such as each tool call, retrieval, model call, agent run,
