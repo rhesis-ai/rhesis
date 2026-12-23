@@ -22,6 +22,7 @@ from rhesis.backend.app.services.tool.providers import (
     gitlab,
     jira,
     linear,
+    monday,
     notion,
     shortcut,
     trello,
@@ -56,6 +57,7 @@ _MODULES = (
     clickup,
     linear,
     trello,
+    monday,
 )
 
 MANIFESTS: Dict[str, ProviderManifest] = {
