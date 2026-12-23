@@ -71,6 +71,10 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - **Connect a checkout**: `rhesis connect` writes the env file, sends the code a run was made on (commit, branch and changed file hashes, never their contents), and `--otlp` writes a bridge for an agent not written in Python.
 - **Probes and effects**: `@probe` registers a function that reads the state a test may change, called before and after each test, and a target takes `on: effect` to judge what changed.
 
+**Knowledge from Confluence and monday.com**
+- **Confluence**: Confluence joins the provider grid on the Tools page and serves its extract action through the `mcp-atlassian` MCP server, so pages import into Knowledge. An optional space key points searches at one space, and the server runs read-only.
+- **monday.com**: monday.com joins the provider grid with an API token and an optional board ID, running the official `@mondaydotcomorg/monday-api-mcp` server read-only.
+
 ### Backend Highlights
 
 - Trace telemetry queries use new expression indexes (`ix_trace_endpoint_id`, `ix_trace_agent_name`, `ix_trace_project_root_time`) and sample span catalogs to improve search performance.
@@ -99,6 +103,8 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - The run drawer asks what to run by when rather than by how many, folds away the tests to run until tags are picked, and holds Run when every chosen set would be left out.
 - Batches are called batches throughout, compare against earlier batches that ran the same sets, and name the model a default points at.
 - An accessibility pass on trace evaluations, span JSON and the theme's primary, helper and error colours brings them to WCAG AA.
+- The Tools page shows Confluence and monday.com in the provider grid, each selectable when importing Knowledge from a tool.
+- Insights by span opens with the pass rate across the spans in scope and lists the metrics that judged each span, so it reads like Insights by requirement. Its choice between test and production results moved into the filter drawer.
 
 ### SDK Highlights
 
@@ -114,6 +120,13 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - `scoped_request_timeout()` sets the timeout for every model call made inside it, whatever the provider, and can carry a time budget.
 - Cached prompt tokens from the OpenAI Responses API and Gemini are recorded as cache reads rather than full-price input, and Gemini's thinking tokens count as output.
 - `RHESIS_DISABLE_CONTENT_CAPTURE` also applies to `@observe` and `@endpoint`, LangChain, LangGraph and the SDK's own agents.
+- `auto_instrument("openai")` traces direct OpenAI SDK calls as `ai.llm.invoke` spans, streamed or not, carrying the messages, model, token counts and errors, and records a refusal where the content is empty.
+- `MCPClientFactory.from_provider("monday", ...)` builds a read-only monday.com client from a `MONDAY_TOKEN`, and the Jira and Confluence templates pin the markdown converter so `mcp-atlassian` starts.
+- `VertexAILLM` takes the LiteLLM constructor arguments the other providers do, embedders accept and forward `api_base`, and a `timeout` applies through `RhesisEmbedder`, `PolyphemusLLM` and the LiteLLM proxy.
+- A model's refusal comes back as text rather than nothing, through LiteLLM and the LiteLLM proxy, which raises a `ValueError` naming it when a schema was requested.
+- Gemini's tool-use prompt tokens count as input, so totals and costs match what Google bills.
+- `PolyphemusLLM` strips trailing slashes from its base URL, `BaseEntity.from_csv` reads CSV files saved with a byte order mark, and `rhesis tool` and `rhesis mcp` no longer fail on an event stream containing U+2028, U+2029 or U+0085.
+- In contract scoring, a criterion the judge skipped no longer counts as met.
 
 ### Self-Hosting
 
