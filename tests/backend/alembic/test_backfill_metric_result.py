@@ -6,6 +6,7 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -13,8 +14,13 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.crud.metric_result import SubjectKey
+from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
+from rhesis.backend.app.outcomes import Execution, classify_metrics
+from rhesis.backend.app.services.dev_run.summary import _metric_counts
 from rhesis.backend.app.services.metric_results import Subject, build_rows
+from rhesis.backend.app.services.report.metric_results import _verdicts
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
 pytestmark = pytest.mark.skipif(
@@ -179,8 +185,8 @@ class TestBackfill:
         tone = by[("Tone", "metric", None)]
         assert tone["not_applicable"] is True and tone["is_successful"] is None
 
-    def test_an_errored_metric_reads_as_the_write_path_reads_it(
-        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    def test_every_path_reads_the_same_metrics_as_errored(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id, db_endpoint
     ):
         failed = {"is_successful": False, "score": 0.0}
         reviewed = {"original_value": False, "original_error": "rate limited"}
@@ -200,7 +206,11 @@ class TestBackfill:
             ),
             **{
                 f"No error {value!r}": ({**failed, "error": value}, (False, False, False, 0.0))
-                for value in (None, "", False, 0, [], {})
+                for value in (None, "", False, 0, 0.0, [], {})
+            },
+            **{
+                f"Error {value!r}": ({**failed, "error": value}, (None, None, False, None))
+                for value in ("0", "false", "null", "[]", "{}", True, 1, [0], {"code": 429})
             },
         }
         metrics = {name: entry for name, (entry, _) in cases.items()}
@@ -209,6 +219,14 @@ class TestBackfill:
         scope_to_project(test_db, project_id)
         result_id = _insert_result(
             conn, test_org_id, authenticated_user_id, project_id, {"metrics": metrics}
+        )
+        config = models.TestConfiguration(endpoint_id=db_endpoint.id, organization_id=test_org_id)
+        run = models.TestRun(test_configuration=config, organization_id=test_org_id)
+        test_db.add(run)
+        test_db.flush()
+        conn.execute(
+            sa.text("UPDATE test_result SET test_run_id = :run WHERE id = :id"),
+            {"run": run.id, "id": result_id},
         )
 
         backfill.upgrade()
@@ -226,6 +244,18 @@ class TestBackfill:
         )
         assert read(_rows(test_db, project_id, test_result_id=result_id)) == expected
         assert read(build_rows(subject, metrics, {}, {})) == expected
+
+        judged = {name: row[0] for name, row in expected.items() if row[0] is not None}
+        errored = set(cases) - set(judged)
+        assert {
+            name for name in cases if classify_metrics({name: metrics[name]})[0] == Execution.ERROR
+        } == errored
+        assert get_unjudged_metrics_for_run(test_db, run.id) == {
+            (str(result_id), name): MetricEntryKey.ERROR for name in errored
+        }
+        assert _verdicts({"metrics": metrics}) == judged
+        result = SimpleNamespace(execution=Execution.OK.value, test_metrics={"metrics": metrics})
+        assert {row["name"]: row["passed"] for row in _metric_counts([result])} == judged
 
     def test_production_turns_and_one_copy_of_the_conversation(
         self, test_db, migration_ops, test_org_id, project_id

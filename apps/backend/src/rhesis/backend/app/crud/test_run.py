@@ -850,8 +850,8 @@ def get_unjudged_metrics_for_run(
         .lateral("m")
     )
     not_applicable = metric.c.value["not_applicable"].astext == "true"
-    # The values Python reads as false are no error, as in classify_metrics.
-    errored = metric.c.value["error"].astext.notin_(["", "false", "0", "[]", "{}"])
+    # The JSON values Python reads as false are no error, as in classify_metrics.
+    errored = metric.c.value["error"].notin_([None, "", False, 0, [], {}])
     query = (
         db.query(models.TestResult.id, metric.c.key, not_applicable)
         .join(metric, sa_true())
