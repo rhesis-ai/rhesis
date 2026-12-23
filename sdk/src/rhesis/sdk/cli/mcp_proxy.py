@@ -222,10 +222,10 @@ class McpProxy:
             if response.status_code == 202:
                 return
             if content_type.startswith("text/event-stream"):
-                # Event streams are UTF-8; with no charset, requests would read them as Latin-1.
-                response.encoding = "utf-8"
-                lines = response.iter_lines(decode_unicode=True)
-                for payload in iter_sse_messages(line or "" for line in lines):
+                # Split the bytes: str.splitlines() also breaks at U+2028, which JSON leaves
+                # unescaped. Event streams are UTF-8, whatever the charset.
+                lines = (line.decode("utf-8", "replace") for line in response.iter_lines())
+                for payload in iter_sse_messages(lines):
                     self._emit(message, payload)
                 return
             body = response.content

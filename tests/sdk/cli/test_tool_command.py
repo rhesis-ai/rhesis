@@ -121,3 +121,14 @@ def test_lists_tools_stops_on_repeated_cursor(api, api_key, repo, capsys):
     assert main(["tool"]) == 0
     assert capsys.readouterr().out.split() == ["only_tool"]
     assert len(api.calls("POST", "/mcp/")) == 2
+
+
+def test_an_event_stream_splits_lines_only_at_cr_and_lf(api, api_key, repo, capsys):
+    # The server writes U+2028 and U+0085 unescaped inside JSON strings.
+    text = "a\u2028b\u2029c\x85d"
+    payload = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}}
+    stream = f"data: {json.dumps(payload, ensure_ascii=False)}\r\n\r\n".encode()
+    api.route("POST", "/mcp/", Reply(raw=stream, headers={"Content-Type": "text/event-stream"}))
+
+    assert main(["tool", "get_metric"]) == 0
+    assert capsys.readouterr().out == text + "\n"

@@ -98,6 +98,14 @@ def test_sse_is_read_as_utf8(api, api_key):
     assert run_proxy(LIST)[0]["result"]["text"] == text
 
 
+def test_sse_splits_lines_only_at_cr_and_lf(api, api_key):
+    # The server writes U+2028 and U+0085 unescaped inside JSON strings.
+    answer = {"jsonrpc": "2.0", "id": 1, "result": {"text": "a\u2028b\u2029c\x85d"}}
+    raw = f"data: {json.dumps(answer, ensure_ascii=False)}\r\n\r\n".encode()
+    api.route("POST", "/mcp/", Reply(raw=raw, headers={"Content-Type": "text/event-stream"}))
+    assert run_proxy(LIST) == [answer]
+
+
 def test_sse_parser_joins_multiline_data():
     lines = ['data: {"a":', "data: 1}", "", ": comment", 'data:{"b":2}']
     assert list(iter_sse_messages(lines)) == [{"a": 1}, {"b": 2}]
