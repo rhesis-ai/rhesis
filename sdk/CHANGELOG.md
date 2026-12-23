@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
 - Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
 - When a model refuses (`message.content` empty, `message.refusal` set), `LiteLLM.generate`, `a_generate` and `generate_batch` return the refusal text instead of `None`, and with a `schema` raise a `ValueError` carrying it instead of a `TypeError` from `json.loads`.
+- `VertexAILLM` accepts the LiteLLM constructor arguments the other providers take, such as `on_usage` and `api_base`, instead of raising `TypeError`.
 
 ### Changed
 
