@@ -6,7 +6,6 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -18,9 +17,7 @@ from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
 from rhesis.backend.app.outcomes import Execution, classify_metrics
-from rhesis.backend.app.services.dev_run.summary import _metric_counts
-from rhesis.backend.app.services.metric_results import Subject, build_rows
-from rhesis.backend.app.services.report.metric_results import _verdicts
+from rhesis.backend.app.services.metric_results import Subject, build_rows, effective_verdict
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
 pytestmark = pytest.mark.skipif(
@@ -245,17 +242,15 @@ class TestBackfill:
         assert read(_rows(test_db, project_id, test_result_id=result_id)) == expected
         assert read(build_rows(subject, metrics, {}, {})) == expected
 
-        judged = {name: row[0] for name, row in expected.items() if row[0] is not None}
-        errored = set(cases) - set(judged)
+        verdicts = {name: row[0] for name, row in expected.items()}
+        assert {name: effective_verdict(entry) for name, entry in metrics.items()} == verdicts
+        errored = {name for name, verdict in verdicts.items() if verdict is None}
         assert {
             name for name in cases if classify_metrics({name: metrics[name]})[0] == Execution.ERROR
         } == errored
         assert get_unjudged_metrics_for_run(test_db, run.id) == {
             (str(result_id), name): MetricEntryKey.ERROR for name in errored
         }
-        assert _verdicts({"metrics": metrics}) == judged
-        result = SimpleNamespace(execution=Execution.OK.value, test_metrics={"metrics": metrics})
-        assert {row["name"]: row["passed"] for row in _metric_counts([result])} == judged
 
     def test_production_turns_and_one_copy_of_the_conversation(
         self, test_db, migration_ops, test_org_id, project_id

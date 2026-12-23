@@ -269,6 +269,10 @@ class TestFailureGroups:
         errored = {"is_successful": False, "score": 0.0, "reason": "Error: rate limited"}
         metrics = {
             "Tone": {**errored, "error": "rate limited"},
+            "Reviewed": {
+                "is_successful": True,
+                "override": {"original_value": False, "original_error": "rate limited"},
+            },
             "Format": {"is_successful": True},
             "Length": {"is_successful": None, "score": 0.4},
         }
@@ -281,7 +285,8 @@ class TestFailureGroups:
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
 
         assert (group["metric"], group["what"]) == ("Tone", "Error: rate limited")
-        assert [row["name"] for row in summary["metrics"]] == ["Format"]
+        # The reviewer's verdict on an error counts.
+        assert [row["name"] for row in summary["metrics"]] == ["Format", "Reviewed"]
 
     def test_the_summary_carries_the_top_groups(self, authenticated_client, world):
         run = world.run(BROKEN)

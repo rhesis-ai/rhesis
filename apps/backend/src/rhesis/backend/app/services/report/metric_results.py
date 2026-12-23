@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import report as report_crud
 from rhesis.backend.app.outcomes import Execution
+from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.report.counting import CountedResult, pass_rate
 
 KIND_LLM = "llm"
@@ -27,17 +28,14 @@ def kind_of(metric_type: Any, provider: Any) -> str:
 
 
 def _verdicts(test_metrics: Any) -> Dict[str, bool]:
-    """``{metric name: passed}`` for the metrics that reached a verdict; one that errored
-    didn't, whatever its entry holds."""
+    """``{metric name: passed}`` for the metrics that reached a verdict."""
     metrics = test_metrics.get("metrics") if isinstance(test_metrics, dict) else None
     if not isinstance(metrics, dict):
         return {}
     return {
-        name: value["is_successful"]
+        name: verdict
         for name, value in metrics.items()
-        if isinstance(value, dict)
-        and isinstance(value.get("is_successful"), bool)
-        and not value.get("error")
+        if isinstance(value, dict) and (verdict := effective_verdict(value)) is not None
     }
 
 

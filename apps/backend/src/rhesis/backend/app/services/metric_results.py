@@ -164,7 +164,7 @@ def entry_error(entry: Mapping[str, Any]) -> Any:
     return entry.get(MetricEntryKey.ERROR) or kept
 
 
-def _effective_verdict(entry: Mapping[str, Any]) -> Optional[bool]:
+def effective_verdict(entry: Mapping[str, Any]) -> Optional[bool]:
     """The entry's verdict: none for a metric that errored, unless a reviewer gave one."""
     _, has_override = override_state(entry)
     if entry_error(entry) and not has_override:
@@ -221,7 +221,7 @@ def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id
     return {
         **_base(subject, name, metric_id),
         **values,
-        "is_successful": _effective_verdict(entry),
+        "is_successful": effective_verdict(entry),
         "level": MetricResultLevel.METRIC.value,
         "target": _target(entry),
         "trace_id": subject.trace_id,
@@ -455,7 +455,7 @@ def mirror_override(
         db,
         key,
         metric_name,
-        _effective_verdict(entry),
+        effective_verdict(entry),
         automated,
         has_override,
     )

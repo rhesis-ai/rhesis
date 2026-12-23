@@ -44,9 +44,6 @@ from rhesis.backend.app.services.test_result_status import test_result_status_id
 
 logger = logging.getLogger(__name__)
 
-#: Key of a metric entry's error.
-ERROR_KEY = "error"
-
 
 def _status_id(db: Session, organization_id: Any, name: str) -> Optional[str]:
     """The org's TestResult status *name*, created if missing, without committing: callers
@@ -165,7 +162,7 @@ def _override_entry(
         "overridden_by": user_id,
         "overridden_at": now,
     }
-    metric.pop("error", None)
+    metric.pop(MetricEntryKey.ERROR, None)
     if original_error:
         override_data["original_error"] = original_error
     metric["override"] = override_data
@@ -306,7 +303,7 @@ def _revert_metric_override(
             metric["is_successful"] = original_val
             metric.pop("override", None)
             if original_error is not None:
-                metric["error"] = original_error
+                metric[MetricEntryKey.ERROR.value] = original_error
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
@@ -495,7 +492,7 @@ def _automated_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
         return entry
     automated = {**entry, MetricEntryKey.IS_SUCCESSFUL.value: override[ORIGINAL_VALUE_KEY]}
     if override.get(ORIGINAL_ERROR_KEY) is not None:
-        automated[ERROR_KEY] = override[ORIGINAL_ERROR_KEY]
+        automated[MetricEntryKey.ERROR.value] = override[ORIGINAL_ERROR_KEY]
     return automated
 
 

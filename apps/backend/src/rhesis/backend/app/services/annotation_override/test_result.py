@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.constants import AnnotationTarget, MetricEntryKey
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
@@ -140,7 +140,7 @@ def _apply_metric_override(
             "overridden_by": user_id,
             "overridden_at": now,
         }
-        metric.pop("error", None)
+        metric.pop(MetricEntryKey.ERROR, None)
         if original_error:
             override_data["original_error"] = original_error
         metric["override"] = override_data
@@ -268,7 +268,7 @@ def _revert_metric_override(
         metric["is_successful"] = original_val
         metric.pop("override", None)
         if original_error is not None:
-            metric["error"] = original_error
+            metric[MetricEntryKey.ERROR.value] = original_error
 
     flag_modified(db_test_result, "test_metrics")
     _mirror(db_test_result, metric_key, metric)
