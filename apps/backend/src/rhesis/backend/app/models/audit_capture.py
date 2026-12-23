@@ -557,13 +557,21 @@ def _returning_columns(plan, table, op: str, statement) -> list[str]:
     return [n for n in dict.fromkeys(names) if n and n in table.c]
 
 
-def _statement_rows(recorder: _Recorder, plan, op: str, rows: list[dict]) -> None:
+def _statement_rows(recorder: _Recorder, plan, op: str, statement, rows: list[dict]) -> None:
+    changed = None
+    if op == "update" and not isinstance(plan, AuditLink):
+        # The row also holds the label and project, which the UPDATE may not have set.
+        changed = _updated_columns(plan, statement)
     for row in rows:
         if isinstance(plan, AuditLink):
             if op != "update":
                 recorder.link(plan, row, added=op == "create")
             continue
-        diffs = {f.name: (None, row[f.name]) for f in plan.fields if f.name in row}
+        diffs = {
+            f.name: (None, row[f.name])
+            for f in plan.fields
+            if f.name in row and (changed is None or f.name in changed)
+        }
         recorder.change(
             plan,
             op,
@@ -606,7 +614,7 @@ def _on_execute(orm_execute_state):
         for row in frozen().mappings()
     ]
     recorder = _Recorder(ctx)
-    _statement_rows(recorder, plan, op, rows)
+    _statement_rows(recorder, plan, op, statement, rows)
     recorder.emit()
     return frozen()
 
