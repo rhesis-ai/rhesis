@@ -29,7 +29,12 @@ class PolyphemusLLM(BaseLLM):
     """Service for interacting with the Polyphemus API endpoints."""
 
     def __init__(
-        self, model_name: str = DEFAULT_MODEL_NAME, api_key=None, base_url=None, **kwargs
+        self,
+        model_name: str = DEFAULT_MODEL_NAME,
+        api_key=None,
+        base_url=None,
+        timeout: Optional[float] = None,
+        **kwargs,
     ) -> None:
         """
         PolyphemusLLM: Polyphemus LLM Provider
@@ -44,6 +49,8 @@ class PolyphemusLLM(BaseLLM):
                 will use RHESIS_API_KEY from environment.
             base_url (str, optional): Base URL for the Polyphemus API.
                 If not provided, will use DEFAULT_POLYPHEMUS_URL.
+            timeout (Optional[float]): Per-request timeout in seconds.
+                Defaults to DEFAULT_REQUEST_TIMEOUT.
             **kwargs: Additional parameters passed to the underlying client.
 
         Usage:
@@ -63,6 +70,7 @@ class PolyphemusLLM(BaseLLM):
             model_name = DEFAULT_MODEL_NAME
         else:
             model_name = mn
+        self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         super().__init__(model_name, **kwargs)
 
     def load_model(self) -> Any:
@@ -378,7 +386,7 @@ class PolyphemusLLM(BaseLLM):
             requests.exceptions.HTTPError: If the API request fails
             ValueError: If the response cannot be parsed
         """
-        timeout = resolve_request_timeout(kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT))
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         request_data = {
             "messages": messages,
@@ -463,7 +471,7 @@ class PolyphemusLLM(BaseLLM):
         url = f"{self.base_url}/generate_batch"
         timeout = kwargs.get("timeout")
         if timeout is None:
-            timeout = DEFAULT_REQUEST_TIMEOUT
+            timeout = self.timeout
 
         timeout = resolve_request_timeout(timeout)
 

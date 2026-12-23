@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from rhesis.sdk.models.factory import get_model
 from rhesis.sdk.models.providers.polyphemus import (
     DEFAULT_POLYPHEMUS_URL,
     PolyphemusLLM,
@@ -809,6 +810,20 @@ class TestGenerateBatch:
 
         called_url = mock_post.call_args.args[0]
         assert called_url == f"{custom_url}/generate_batch"
+
+    @pytest.mark.parametrize("method", ["generate", "generate_batch"])
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_get_model_timeout_reaches_request(self, mock_post, method):
+        """A timeout given to get_model applies to the HTTP requests."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_post.return_value = mock_response
+
+        llm = get_model(provider="polyphemus", api_key="test_key", timeout=120)
+        getattr(llm, method)("hi" if method == "generate" else ["hi"])
+
+        assert mock_post.call_args.kwargs["timeout"] == 120
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_respects_scoped_timeout(self, mock_post):

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
+- `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
+- `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
 - Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
 - Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
 - A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
@@ -64,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@endpoint` and `@observe` spans carry `code.function.name`, `code.file.path` (relative to the git root) and `code.line.number`.
 - `render_trace(trace, max_chars, marks=None)` marks failing spans and shows code locations and effects when given `marks`; without them the judges' text is unchanged.
 - `auto_instrument("openai")` traces direct OpenAI SDK calls: `chat.completions.create()` and `.parse()` on the sync and async clients, streamed or not, as an `ai.llm.invoke` span with the messages, model, provider, token counts and errors. A plain `auto_instrument()` enables it too. Calls made by LangChain, or inside a Pydantic AI or Microsoft Agent Framework model span, are left to those integrations.
+- `MCPClientFactory.from_provider("monday", ...)` builds a client for monday.com from a `MONDAY_TOKEN`, running the official `@mondaydotcomorg/monday-api-mcp` server pinned and in read-only mode. (#2044)
 - `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
 - The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
 - `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.

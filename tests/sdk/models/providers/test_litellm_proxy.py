@@ -5,6 +5,7 @@ import pytest
 import requests
 from pydantic import BaseModel, ValidationError
 
+from rhesis.sdk.models.factory import get_model
 from rhesis.sdk.models.providers.litellm_proxy import (
     DEFAULT_API_BASE,
     LiteLLMProxy,
@@ -282,6 +283,16 @@ class TestLiteLLMProxyGenerate:
         assert mock_post.call_args.kwargs["timeout"] == 150.0
         assert "timeout" not in mock_post.call_args.kwargs["json"]
 
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_get_model_timeout_reaches_request(self, mock_post):
+        mock_post.return_value = _mock_openai_response("ok")
+        llm = get_model("litellm_proxy", "gemini", timeout=120)
+
+        llm.generate("hi")
+
+        assert mock_post.call_args.kwargs["timeout"] == 120
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
+
 
 class TestLiteLLMProxyGenerateBatch:
     @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
@@ -543,6 +554,28 @@ class TestLiteLLMProxyAsync:
 
         # Four attempts of 0.1 s each, far short of the handler's 5 s.
         assert time.monotonic() - started < 3
+
+    @pytest.mark.asyncio
+    async def test_get_model_timeout_ends_a_call(self, monkeypatch):
+        import asyncio
+
+        from aiohttp import web
+
+        monkeypatch.setattr("rhesis.sdk.models.utils._backoff", lambda _state: 0)
+
+        async def handler(request):
+            await asyncio.sleep(1)
+            return web.json_response(self._completion("late"))
+
+        server = await self._proxy(handler)
+        try:
+            llm = get_model(
+                "litellm_proxy", "gemini", api_base=str(server.make_url("")), timeout=0.1
+            )
+            with pytest.raises(asyncio.TimeoutError):
+                await llm.a_generate("q")
+        finally:
+            await server.close()
 
     @pytest.mark.asyncio
     async def test_scoped_timeout_ends_a_call(self, monkeypatch):
