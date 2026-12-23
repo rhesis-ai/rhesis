@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
 - `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
 - `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
 - In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.

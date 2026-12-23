@@ -36,11 +36,15 @@ def _unique_ordered_model_ids(models: List[str]) -> List[str]:
 
 
 def _extract_message_content(message: object, *, has_schema: bool = False) -> Optional[str]:
-    """Return message text, falling back to ``refusal`` when content is empty."""
-    content = getattr(message, "content", None)
+    """Return message text, falling back to ``refusal`` when content is empty.
+
+    ``message`` is a LiteLLM message object, or the plain dict of a raw HTTP response.
+    """
+    fields = message if isinstance(message, dict) else None
+    content = fields.get("content") if fields is not None else getattr(message, "content", None)
     if content:
         return content
-    refusal = getattr(message, "refusal", None)
+    refusal = fields.get("refusal") if fields is not None else getattr(message, "refusal", None)
     if isinstance(refusal, str) and refusal:
         if has_schema:
             raise ValueError(f"Model refused structured output request: {refusal}")
