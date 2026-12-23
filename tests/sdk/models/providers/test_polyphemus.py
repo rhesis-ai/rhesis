@@ -477,6 +477,20 @@ class TestPolyphemusLLM:
         assert call_args.args[0] == f"{custom_url}/generate"
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_trailing_slash_in_base_url_is_stripped(self, mock_post):
+        """A trailing slash in base_url must not produce a double slash"""
+        mock_post.return_value = Mock()
+        mock_post.return_value.json.return_value = {}
+
+        llm = PolyphemusLLM(api_key="test_key", base_url="https://custom.url/")
+
+        llm.create_completion(messages=[{"role": "user", "content": "Test"}])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate"
+
+        llm.create_batch_completion(requests_list=[])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate_batch"
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_create_completion_includes_headers(self, mock_post):
         """Test create_completion includes authorization headers"""
         mock_response = Mock()

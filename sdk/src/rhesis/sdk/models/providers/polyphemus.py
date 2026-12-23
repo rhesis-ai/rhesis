@@ -62,7 +62,7 @@ class PolyphemusLLM(BaseLLM):
             ValueError: If the API key is not set.
         """
         self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
-        self.base_url = base_url or DEFAULT_POLYPHEMUS_URL
+        self.base_url = (base_url or DEFAULT_POLYPHEMUS_URL).rstrip("/")
 
         # Backend/DB may pass "default" or whitespace; use canonical default
         mn = (model_name or "").strip()
