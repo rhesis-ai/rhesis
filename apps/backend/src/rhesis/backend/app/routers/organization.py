@@ -642,9 +642,7 @@ def initialize_organization_data(
             logger.warning("Initial test execution failed: %s", test_exec_error)
             test_execution_summary = {
                 "status": "error",
-                "message": (
-                    f"Test execution failed but onboarding completed: {str(test_exec_error)}"
-                ),
+                "message": "Test execution failed but onboarding completed.",
                 "submitted": 0,
                 "failed": 0,
                 "test_set_count": 0,

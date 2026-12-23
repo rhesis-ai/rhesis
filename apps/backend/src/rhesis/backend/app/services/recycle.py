@@ -19,6 +19,7 @@ from uuid import UUID
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.utils.crud_utils import restore_item
 from rhesis.backend.app.utils.encryption import EncryptedString
 
@@ -122,6 +123,6 @@ def bulk_restore_with_cascade(
                 results["not_found"].append(str(item_id))
         except Exception as e:
             logger.error(f"Error restoring {model.__name__} {item_id}: {e}")
-            results["failed"].append({"id": str(item_id), "error": str(e)})
+            results["failed"].append({"id": str(item_id), "error": stream_error_message(e)})
 
     return results

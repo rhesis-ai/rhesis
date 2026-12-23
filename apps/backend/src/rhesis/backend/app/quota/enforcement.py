@@ -24,9 +24,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.database import advisory_xact_lock
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.usage import Usage
 from rhesis.backend.app.quota import QuotaRegistry, QuotaResource, resource_label
@@ -153,8 +155,8 @@ def stream_error_message(e: Exception) -> str:
     frontend, which reads as a request that hangs forever with no
     explanation. Wrapping that setup code in one try/except per
     generator and yielding an event built from this function's return
-    value is the fix; see ``test_generation_pipeline_stream`` and
-    ``suggestion_pipeline_stream`` for the two current call sites.
+    value is the fix. Also used for errors reported inside a normal response
+    body and for the reason stored on a failed generation.
 
     A :class:`QuotaExceededError` gets the same organization-subject copy
     every other quota surface uses instead of its own technical
@@ -162,9 +164,18 @@ def stream_error_message(e: Exception) -> str:
     falls back to its own message -- these pipelines show the underlying
     LLM/provider error verbatim by design, so a user can see *why*
     generation failed (a rate limit, an invalid key, and so on).
+
+    A database error, wrapped (``raise ... from``) or not, is the exception:
+    its text carries SQL and parameters, so the caller gets the generic
+    message. Log the original at the call site.
     """
     if isinstance(e, QuotaExceededError):
         return quota_exceeded_response_body(e.verdict)["message"]
+    cause: Optional[BaseException] = e
+    while cause is not None:
+        if isinstance(cause, SQLAlchemyError):
+            return public_message(500)
+        cause = cause.__cause__
     return str(e)
 
 

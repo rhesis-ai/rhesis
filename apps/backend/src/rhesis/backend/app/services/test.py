@@ -951,7 +951,7 @@ def bulk_create_tests(
             else:
                 error_msg = f"Invalid UUID format in test data: {error_msg}"
 
-        raise Exception(f"Failed to create tests: {error_msg}")
+        raise Exception(f"Failed to create tests: {error_msg}") from e
 
 
 def create_test_set_associations(
@@ -1016,10 +1016,11 @@ def create_test_set_associations(
         return result
 
     except IntegrityError as e:
+        logger.warning("Associating tests with test set %s failed: %s", test_set_id, e)
         return {
             "success": False,
             "total_tests": 0,
-            "message": f"One or more tests are already associated with this test set: {str(e)}",
+            "message": "One or more tests are already associated with this test set.",
             "metadata": {
                 "new_associations": 0,
                 "existing_associations": 0,
@@ -1028,11 +1029,12 @@ def create_test_set_associations(
                 "invalid_test_ids": [],
             },
         }
-    except Exception as e:
+    except Exception:
+        logger.exception("Associating tests with test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": 0,
-            "message": f"An error occurred while associating tests: {str(e)}",
+            "message": "An error occurred while associating tests.",
             "metadata": {
                 "new_associations": 0,
                 "existing_associations": 0,
@@ -1115,12 +1117,13 @@ def remove_test_set_associations(
             "message": message,
         }
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Removing tests from test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": len(test_ids),
             "removed_associations": 0,
-            "message": f"An error occurred while removing test associations: {str(e)}",
+            "message": "An error occurred while removing test associations.",
         }
 
 

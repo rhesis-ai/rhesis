@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **General messages for database errors**: test set associations and generation, bulk restore, recycle bin counts, onboarding and explorer runs answer a database error with a general message and log the details. Quota, provider and endpoint errors keep their own text. The `/import/{import_id}` routes take a UUID and answer 422 for anything else.
 - **Passwords hashed with Argon2id**: new passwords use Argon2id (19 MiB, 2 iterations, 1 lane) instead of bcrypt. Stored bcrypt hashes still verify and are replaced at the next password login.
 
 ## [0.24.0] - 2026-12-18

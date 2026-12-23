@@ -549,7 +549,7 @@ async def suggestion_pipeline_stream(
                         "index": index,
                         "input": input_text,
                         **MetricVerdict.error(metric_names).as_payload(),
-                        "error": str(e),
+                        "error": stream_error_message(e),
                     }
                 )
                 evals_failed += 1
@@ -808,7 +808,7 @@ async def evaluate_suggestions_stream(
                     result = {
                         "input": input_text,
                         **MetricVerdict.error(metric_names).as_payload(),
-                        "error": str(e),
+                        "error": stream_error_message(e),
                     }
 
         if result.get("label") in ("pass", "fail"):

@@ -12,7 +12,10 @@ from typing import Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.error_handlers import public_message
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.services.endpoint.result_processing import process_endpoint_result
+from rhesis.backend.app.services.invokers.common.errors import INTERNAL_ERROR_TYPE
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
     is_endpoint_failure,
@@ -116,4 +119,10 @@ class EndpointInvoker:
                 )
                 return (processed.get("output") or "").strip() or NO_OUTPUT, None, loader
             except Exception as e:  # noqa: BLE001
-                return "", str(e), None
+                message = stream_error_message(e)
+                if getattr(e, "error_type", None) == INTERNAL_ERROR_TYPE:
+                    message = public_message(500)
+                if message != str(e):
+                    # Callers log the message, so the hidden reason is logged here.
+                    logger.warning("Endpoint invocation failed: %s", e, exc_info=True)
+                return "", message, None

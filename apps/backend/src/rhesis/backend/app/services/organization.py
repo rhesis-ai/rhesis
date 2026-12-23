@@ -20,6 +20,7 @@ from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.models.enums import ModelType
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.tag import EntityType
 from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.project_membership import enroll_user_in_project
@@ -879,6 +880,7 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
                     print(f"    Test Configuration ID: {detail['test_configuration_id']}")
 
                 except Exception as e:
+                    _logger.warning("Initial test run failed to submit: %s", e, exc_info=True)
                     result["failed"] += 1
                     detail = {
                         "status": "failed",
@@ -886,11 +888,9 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
                         "test_set_name": test_set.name,
                         "endpoint_id": str(endpoint.id),
                         "endpoint_name": endpoint.name,
-                        "error": str(e),
+                        "error": stream_error_message(e),
                     }
                     result["details"].append(detail)
-
-                    print(f"  ✗ Failed to submit: {str(e)}")
 
                 print()  # Blank line between executions
 
@@ -908,8 +908,8 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
         return result
 
     except Exception as e:
-        print(f"\n✗ Error during initial test execution: {str(e)}")
-        result["details"].append({"status": "error", "message": str(e)})
+        _logger.warning("Initial test execution failed: %s", e, exc_info=True)
+        result["details"].append({"status": "error", "message": stream_error_message(e)})
         return result
 
 
