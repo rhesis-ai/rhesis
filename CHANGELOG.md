@@ -113,6 +113,10 @@ This release includes the following component versions:
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
 - The run drawer now opens with the test set already named. It showed "Loading..." first, even when the page that opened it already knew the name.
 
+### Security
+
+- Security advisories in dependencies. The docs site raises `es-toolkit` and `parse5` to the patched versions, pulling `hast-util-raw` and `hast-util-from-html` up to releases that support parse5 8. The SDK drops the Sphinx toolchain from its dev group, where it duplicated `docs/sphinx/requirements.txt` and was the only thing putting `docutils` in the lockfile.
+
 ### Summary of Changes
 
 **Backend v0.24.0:**
