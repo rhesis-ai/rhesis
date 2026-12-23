@@ -391,6 +391,26 @@ class TestReportFindings:
         # Weakest metric first.
         assert groups[0]["metrics"][0]["name"] == "Tone judge"
 
+    def test_a_metric_that_errored_is_not_counted_as_failed(
+        self, authenticated_client, build, db_endpoint
+    ):
+        """The other metric fails the result, so the errored one sits in a judged result."""
+        requirement = build.requirement("Judged")
+        run = build.run()
+        failed = {"is_successful": False, "score": 0.0}
+        for tone in ({"is_successful": True}, {**failed, "error": "rate limited"}):
+            result = build.result(run, build.test(requirement), "fail")
+            result.test_metrics = {"metrics": {"Tone judge": tone, "Format check": failed}}
+        build.commit()
+        report = _create(
+            authenticated_client, db_endpoint.id, runs=[run], requirements=[requirement]
+        )
+
+        [group] = _detail(authenticated_client, report["id"])["metrics"]["metric_results"]
+
+        counts = {m["name"]: (m["passed"], m["failed"]) for m in group["metrics"]}
+        assert counts == {"Tone judge": (1, 0), "Format check": (0, 2)}
+
     def test_comparison_with_the_previous_published_report(
         self, authenticated_client, build, db_endpoint
     ):

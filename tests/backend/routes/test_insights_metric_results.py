@@ -11,6 +11,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.scope import RequestScope
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 
 WHEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 
@@ -110,6 +111,36 @@ def results(test_db, test_organization, db_user, db_project, db_status, db_endpo
         test_db.info["_scope"] = previous
 
 
+@pytest.fixture
+def judge_outage(results, test_db, test_organization, db_user, db_project, db_status):
+    """Ten more results in the run: "Helpful" scored eight of them 5.0 and errored on two."""
+    judge = {"backend": "rhesis", "name": "Helpful", "class_name": "NumericJudge"}
+    judged = MetricResultBuilder.success(score=5.0, reason="good", is_successful=True, **judge)
+    errored = MetricResultBuilder.error(reason="Error: rate limited", error="rate limited", **judge)
+    org = test_organization.id
+    for entry in [judged] * 8 + [errored] * 2:
+        test = models.Test(organization_id=org, user_id=db_user.id, status_id=db_status.id)
+        test_db.add(test)
+        test_db.flush()
+        result = models.TestResult(
+            test_id=test.id,
+            test_run_id=results["run_id"],
+            organization_id=org,
+            project_id=db_project.id,
+            user_id=db_user.id,
+        )
+        test_db.add(result)
+        test_db.flush()
+        subject = Subject(
+            key=SubjectKey.for_test_result(result.id),
+            organization_id=org,
+            project_id=db_project.id,
+            occurred_at=WHEN,
+        )
+        store_metric_results(test_db, subject, {"Helpful": entry}, {})
+    test_db.commit()
+
+
 def _rows(client, entity, group_by, measures, **params):
     response = client.get(
         "/insights/",
@@ -150,6 +181,30 @@ class TestMetricEntity:
             ("test", "turn"): 100.0,
             ("trace", "turn"): 0.0,
         }
+
+    def test_a_judge_outage_moves_neither_the_pass_rate_nor_the_scores(
+        self, authenticated_client, judge_outage
+    ):
+        """8 of the 8 judged passed, all scored 5.0. Counted as 0.0 fails, the two errors
+        would give 8 / 10 = 80% and 40 / 10 = 4.0."""
+        [row] = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            [
+                "count",
+                "passed",
+                "failed",
+                "automated_failed",
+                "pass_rate",
+                "avg_score",
+                "min_score",
+            ],
+            metric_names=["Helpful"],
+        )
+
+        assert _key(row, "count", "passed", "failed", "automated_failed") == (10, 8, 0, 0)
+        assert _key(row, "pass_rate", "avg_score", "min_score") == (100.0, 5.0, 5.0)
 
     def test_ids_come_from_test_rows_only(self, authenticated_client, results):
         response = authenticated_client.get(

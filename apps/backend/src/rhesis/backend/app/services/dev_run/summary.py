@@ -93,6 +93,8 @@ def _metric_counts(results: List[TestResult]) -> List[Dict[str, Any]]:
         for name, entry in ((result.test_metrics or {}).get("metrics") or {}).items():
             if not isinstance(entry, dict) or entry.get("is_successful") is None:
                 continue
+            if entry.get("error"):
+                continue
             judged[name] += 1
             passed[name] += 1 if entry["is_successful"] else 0
     rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]

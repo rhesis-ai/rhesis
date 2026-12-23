@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Errored Metrics Counted as Failed**: a metric result that carries an error, such as a timeout or a rate-limited judge behind an SDK metric, was counted in Insights as a failed evaluation with a score of 0.0. It now has no verdict and no score there, in report metric tables and in a run's summary, so pass rates and averages cover only what was judged. The verdict matrix shows it as an error, and a trace shows it as inconclusive with its reason. A reviewer's Fail on it is now kept as an override, as a Pass was. Rows stored before this are left as they are.
+
 ## [0.24.0] - 2026-12-18
 
 ### Changed

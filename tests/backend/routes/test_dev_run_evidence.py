@@ -18,6 +18,7 @@ from rhesis.backend.app.services.metric_results import Subject, store_metric_res
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from rhesis.backend.jobs.enums import RunStatus
+from tests.backend.fixtures.metric_results import write_metric_rows
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
 WHEN = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
@@ -261,6 +262,26 @@ class TestFailureGroups:
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
         assert response.json()["detail"]["code"] == "group_not_found"
+
+    def test_a_metric_that_errored_is_listed_but_not_counted(self, authenticated_client, world):
+        run = world.run(set())
+        result = world.db.query(models.TestResult).filter_by(test_run_id=run.id).first()
+        errored = {"is_successful": False, "score": 0.0, "reason": "Error: rate limited"}
+        metrics = {
+            "Tone": {**errored, "error": "rate limited"},
+            "Format": {"is_successful": True},
+            "Length": {"is_successful": None, "score": 0.4},
+        }
+        result.test_metrics = {"metrics": metrics}
+        write_metric_rows(world.db, result)
+        run.attributes = {**run.attributes, "status": "Completed"}
+        world.db.commit()
+
+        [group] = authenticated_client.get(f"/test_runs/{run.id}/failure_groups").json()
+        summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
+
+        assert (group["metric"], group["what"]) == ("Tone", "Error: rate limited")
+        assert [row["name"] for row in summary["metrics"]] == ["Format"]
 
     def test_the_summary_carries_the_top_groups(self, authenticated_client, world):
         run = world.run(BROKEN)

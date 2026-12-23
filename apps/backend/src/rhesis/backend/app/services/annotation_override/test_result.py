@@ -28,7 +28,11 @@ from rhesis.backend.app.services.annotation_override.common import (
     normalize_metric_name,
     parse_turn_number,
 )
-from rhesis.backend.app.services.metric_results import mirror_override, owning_session
+from rhesis.backend.app.services.metric_results import (
+    entry_error,
+    mirror_override,
+    owning_session,
+)
 from rhesis.backend.app.utils.response_extractor import is_unfinished_conversation
 
 # Kept as module-level names because the override writers and their tests read
@@ -123,8 +127,9 @@ def _apply_metric_override(
     current_val = metric.get("is_successful", False)
     existing_override = metric.get("override")
     original_val = existing_override["original_value"] if existing_override else current_val
+    original_error = entry_error(metric)
 
-    if passed == original_val:
+    if passed == original_val and not original_error:
         metric["is_successful"] = original_val
         metric.pop("override", None)
     else:
@@ -135,9 +140,9 @@ def _apply_metric_override(
             "overridden_by": user_id,
             "overridden_at": now,
         }
-        stashed_error = metric.pop("error", None)
-        if stashed_error is not None:
-            override_data["original_error"] = stashed_error
+        metric.pop("error", None)
+        if original_error:
+            override_data["original_error"] = original_error
         metric["override"] = override_data
 
     flag_modified(db_test_result, "test_metrics")
@@ -244,11 +249,9 @@ def _revert_metric_override(
 
     if replacement:
         passed = annotation_passed(db, replacement)
-        if passed == original_val:
+        if passed == original_val and not original_error:
             metric["is_successful"] = original_val
             metric.pop("override", None)
-            if original_error is not None:
-                metric["error"] = original_error
         else:
             now = datetime.now(timezone.utc).isoformat()
             metric["is_successful"] = passed

@@ -13,6 +13,8 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.metric_result import SubjectKey
+from rhesis.backend.app.services.metric_results import Subject, build_rows
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
 pytestmark = pytest.mark.skipif(
@@ -176,6 +178,54 @@ class TestBackfill:
         assert by[("Refunds", "unit", 4)]["span_row_id"] is None
         tone = by[("Tone", "metric", None)]
         assert tone["not_applicable"] is True and tone["is_successful"] is None
+
+    def test_an_errored_metric_reads_as_the_write_path_reads_it(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        failed = {"is_successful": False, "score": 0.0}
+        reviewed = {"original_value": False, "original_error": "rate limited"}
+        # name: (entry, (is_successful, automated_success, has_override, score))
+        cases = {
+            "Errored": ({**failed, "error": "rate limited"}, (None, None, False, None)),
+            "Label": ({**failed, "score": "error", "error": "x"}, (None, None, False, None)),
+            "Reviewed pass": (
+                {**failed, "is_successful": True, "override": reviewed},
+                (True, None, True, None),
+            ),
+            "Reviewed fail": ({**failed, "override": reviewed}, (False, None, True, None)),
+            "Failed": (failed, (False, False, False, 0.0)),
+            "Overridden": (
+                {**failed, "is_successful": True, "override": {"original_value": False}},
+                (True, False, True, 0.0),
+            ),
+            **{
+                f"No error {value!r}": ({**failed, "error": value}, (False, False, False, 0.0))
+                for value in (None, "", False, 0, [], {})
+            },
+        }
+        metrics = {name: entry for name, (entry, _) in cases.items()}
+        expected = {name: row for name, (_, row) in cases.items()}
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        result_id = _insert_result(
+            conn, test_org_id, authenticated_user_id, project_id, {"metrics": metrics}
+        )
+
+        backfill.upgrade()
+
+        def read(rows):
+            columns = ("is_successful", "automated_success", "has_override", "score")
+            assert all(row["score_label"] is None for row in rows)
+            return {row["metric_name"]: tuple(row[c] for c in columns) for row in rows}
+
+        subject = Subject(
+            key=SubjectKey.for_test_result(result_id),
+            organization_id=test_org_id,
+            project_id=project_id,
+            occurred_at=datetime.now(timezone.utc),
+        )
+        assert read(_rows(test_db, project_id, test_result_id=result_id)) == expected
+        assert read(build_rows(subject, metrics, {}, {})) == expected
 
     def test_production_turns_and_one_copy_of_the_conversation(
         self, test_db, migration_ops, test_org_id, project_id

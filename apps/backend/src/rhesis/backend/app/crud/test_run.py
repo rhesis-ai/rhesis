@@ -27,7 +27,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import AISpanAttributes
+from rhesis.backend.app.constants import AISpanAttributes, MetricEntryKey
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.scope import bypass_tenant_filter
@@ -838,18 +838,22 @@ def get_metric_verdicts_for_run(
     return query.all()
 
 
-def get_not_applicable_metrics_for_run(
+def get_unjudged_metrics_for_run(
     db: Session, test_run_id: uuid.UUID, organization_id: str | None = None
-) -> set[Tuple[str, str]]:
-    """``(test_result_id, metric name)`` of each metric result in the run that was not
-    applicable: it has no verdict, and isn't a score without a threshold either."""
+) -> Dict[Tuple[str, str], MetricEntryKey]:
+    """Why each metric result in the run that reached no verdict has none, by
+    ``(test_result_id, metric name)``: it was not applicable, or it errored. A score without
+    a threshold is neither, and is left out."""
     metric = (
         func.jsonb_each(models.TestResult.test_metrics["metrics"])
         .table_valued(column("key", String), column("value", JSONB))
         .lateral("m")
     )
+    not_applicable = metric.c.value["not_applicable"].astext == "true"
+    # The values Python reads as false are no error, as in classify_metrics.
+    errored = metric.c.value["error"].astext.notin_(["", "false", "0", "[]", "{}"])
     query = (
-        db.query(models.TestResult.id, metric.c.key)
+        db.query(models.TestResult.id, metric.c.key, not_applicable)
         .join(metric, sa_true())
         .filter(
             models.TestResult.test_run_id == test_run_id,
@@ -857,12 +861,15 @@ def get_not_applicable_metrics_for_run(
             # jsonb_each raises on a non-object, so skip rows without a metrics object.
             models.TestResult.test_metrics.isnot(None),
             func.jsonb_typeof(models.TestResult.test_metrics["metrics"]) == "object",
-            metric.c.value["not_applicable"].astext == "true",
+            or_(not_applicable, errored),
         )
     )
     if organization_id:
         query = query.filter(models.TestResult.organization_id == uuid.UUID(str(organization_id)))
-    return {(str(result_id), key) for result_id, key in query.all()}
+    return {
+        (str(result_id), key): MetricEntryKey.NOT_APPLICABLE if skipped else MetricEntryKey.ERROR
+        for result_id, key, skipped in query.all()
+    }
 
 
 def test_has_planned_metrics(

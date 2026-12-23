@@ -27,14 +27,17 @@ def kind_of(metric_type: Any, provider: Any) -> str:
 
 
 def _verdicts(test_metrics: Any) -> Dict[str, bool]:
-    """``{metric name: passed}`` for the metrics that reached a verdict."""
+    """``{metric name: passed}`` for the metrics that reached a verdict; one that errored
+    didn't, whatever its entry holds."""
     metrics = test_metrics.get("metrics") if isinstance(test_metrics, dict) else None
     if not isinstance(metrics, dict):
         return {}
     return {
         name: value["is_successful"]
         for name, value in metrics.items()
-        if isinstance(value, dict) and isinstance(value.get("is_successful"), bool)
+        if isinstance(value, dict)
+        and isinstance(value.get("is_successful"), bool)
+        and not value.get("error")
     }
 
 
