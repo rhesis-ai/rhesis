@@ -116,6 +116,7 @@ This release includes the following component versions:
 ### Security
 
 - Security advisories in dependencies. The docs site raises `es-toolkit` and `parse5` to the patched versions, pulling `hast-util-raw` and `hast-util-from-html` up to releases that support parse5 8. The SDK drops the Sphinx toolchain from its dev group, where it duplicated `docs/sphinx/requirements.txt` and was the only thing putting `docutils` in the lockfile.
+- The backend and worker images no longer install `transformers`. It arrived only as a declared dependency of garak, which imports it lazily and solely in its HuggingFace generators and detectors, none of which Rhesis runs. `torch` was already skipped for the same reason.
 
 ### Summary of Changes
 
