@@ -1,6 +1,6 @@
 {
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "postinstall": "patch-package --error-on-fail",
