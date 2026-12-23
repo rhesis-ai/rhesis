@@ -192,7 +192,7 @@ def _record_jira_issue_on_task(
     user_id: str,
 ) -> None:
     """Write the created issue back onto the task. Runs in a worker thread."""
-    # A new dict: SQLAlchemy misses in-place edits to a JSONB dict.
+    # A new dict: SQLAlchemy misses in-place edits to a JSON dict.
     task.task_metadata = {
         **(task.task_metadata or {}),
         "jira_issue": {
