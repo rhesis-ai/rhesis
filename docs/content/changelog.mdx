@@ -38,6 +38,9 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - **Target conditions structure**: Target `where` conditions must be formatted as a list of condition objects. Direct key-value attribute maps are refused.
 - **Portable regular expressions**: The `matches` operator in rule settings and target conditions only accepts regular expressions compatible with both Python and Postgres. Patterns with non-portable constructs (such as `\d`, `\w`, lookbehinds, or possessive quantifiers) are rejected on save.
 - **Target choices and connector status API formats**: `GET /metrics/targets` now returns an object containing targets, operators, special fields, readers, and event prefixes instead of a list. `GET /connector/status/{project_id}` updated its response structure to report connected functions per environment across backend replicas.
+- **Runs started together are batches**: what the MCP tools and SDK called a group is a batch everywhere. `execute_test_set_group` is `execute_test_set_batch` and `get_test_run_group` is `get_test_run_batch`; in the SDK, `TestSets.execute_group()` is `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()` and `TestRuns.list_groups()` is `TestRuns.list_batches()`.
+- **Conversational judges became numeric judges**: a migration turns every `ConversationalJudge` metric into a `NumericJudge` with the conversation target, so its target can be changed to a turn or a step. `ConversationalJudge` and `GoalAchievementJudge` now default to `MetricType.CUSTOM_PROMPT`.
+- **A token belongs to a project**: `POST /tokens/` refuses a request that names no project, and app (OAuth) tokens can no longer mint or refresh keys at all.
 
 ### Featured Capabilities
 
@@ -62,6 +65,16 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - **Browser sign-in**: OAuth 2.1 with PKCE authentication flow supports CLI tool and coding agent sign-in via browser authorization.
 - **Dev work tracking**: Group local test runs, code versions, agent surfaces, and checkouts by branch and repository.
 
+**The `rhesis` command line**
+- **Sign in and set up**: `rhesis login`, `logout` and `whoami` sign in through the browser, and `rhesis init` keeps the instance and project per repository in `.rhesis/settings.local.json`.
+- **Serve and run an agent**: `rhesis serve <module:function>` starts an agent for Rhesis and `rhesis run` takes the branch's test set and the function the checkout serves, runs each test three times and prints the cost and the verdict against the baseline.
+- **Connect a checkout**: `rhesis connect` writes the env file, sends the code a run was made on (commit, branch and changed file hashes, never their contents), and `--otlp` writes a bridge for an agent not written in Python.
+- **Probes and effects**: `@probe` registers a function that reads the state a test may change, called before and after each test, and a target takes `on: effect` to judge what changed.
+
+**Knowledge from Confluence and monday.com**
+- **Confluence**: Confluence joins the provider grid on the Tools page and serves its extract action through the `mcp-atlassian` MCP server, so pages import into Knowledge. An optional space key points searches at one space, and the server runs read-only.
+- **monday.com**: monday.com joins the provider grid with an API token and an optional board ID, running the official `@mondaydotcomorg/monday-api-mcp` server read-only.
+
 ### Backend Highlights
 
 - Trace telemetry queries use new expression indexes (`ix_trace_endpoint_id`, `ix_trace_agent_name`, `ix_trace_project_root_time`) and sample span catalogs to improve search performance.
@@ -69,6 +82,12 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - Trace ingest in standard deployment layouts runs on a dedicated Celery process with higher prefetch concurrency.
 - Prompt-cached tokens count at 10% toward model token usage quotas when quotas are enabled.
 - Added endpoint capability reporting (`GET /endpoints/{id}/report`), target availability lookup, and span target proposals (`GET /telemetry/spans/{id}/target_proposal`).
+- An errored test counts as failed everywhere a run's pass rate is read, including reports, schedule notifications, a test set's last run and the run's progress line.
+- Trace retention and evaluation sampling are set per organization through `PATCH /organizations/settings` and per project, and the retention sweep skips every span of a trace that carries a live annotation.
+- OTLP trace ingest, its GenAI translation and the conversation-turn join moved from the Enterprise package into core.
+- Token scopes are enforced in core as well as Enterprise, with every authorization decision intersected against the token's scopes.
+- A test set can name its judges on `POST /test_sets/bulk`, so a test needs no requirement to be judged, and `POST /metrics/targets/describe` reads a target from a description against the project's traces.
+- Trace totals read from usage rows in one statement, enrichment is stored once per trace rather than per span, and a migration drops five indexes that repeated another's columns.
 
 ### Frontend Highlights
 
@@ -78,6 +97,14 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - Insights dashboard adds a "By span" breakdown tab and a Run Tag filter.
 - Run drawer supports multi-set selection, per-metric target overrides for re-scores, and tag-based test run scheduling.
 - Tokens page lists actively signed-in applications with single-click revocation.
+- The project's Traces tab sets an evaluation timeout, showing the deployment default and maximum.
+- The comparison page opens with a verdict on the run against its baseline: better, worse, no clear change, or too few tests.
+- A metric's Tuning tab filters cases by outcome and shows a 95% interval beside the agreement count.
+- The run drawer asks what to run by when rather than by how many, folds away the tests to run until tags are picked, and holds Run when every chosen set would be left out.
+- Batches are called batches throughout, compare against earlier batches that ran the same sets, and name the model a default points at.
+- An accessibility pass on trace evaluations, span JSON and the theme's primary, helper and error colours brings them to WCAG AA.
+- The Tools page shows Confluence and monday.com in the provider grid, each selectable when importing Knowledge from a tool.
+- Insights by span opens with the pass rate across the spans in scope and lists the metrics that judged each span, so it reads like Insights by requirement. Its choice between test and production results moved into the filter drawer.
 
 ### SDK Highlights
 
@@ -87,6 +114,19 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - `TestSet.rescore()`, `execute()`, and `preflight()` accept per-metric target overrides; `Traces.rescore()` triggers background trace re-scoring.
 - `Test.expect_tool_calls()` sets test tool call expectations directly from recorded trace tool calls.
 - `Span.metric_results`, `Trace.trace_results`, and `StoredMetricResults` expose structured span- and trace-level evaluation outcomes.
+- `SavedTarget` saves a target under a name in a project, loads it and lists them, and a metric's `target` takes a saved target or its name.
+- `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs, skips, updates or deletes one.
+- `current_test()` returns the test in progress, `end_conversation()` marks a conversation over, and `@endpoint` and `@observe` spans carry the function, file and line they ran at.
+- `scoped_request_timeout()` sets the timeout for every model call made inside it, whatever the provider, and can carry a time budget.
+- Cached prompt tokens from the OpenAI Responses API and Gemini are recorded as cache reads rather than full-price input, and Gemini's thinking tokens count as output.
+- `RHESIS_DISABLE_CONTENT_CAPTURE` also applies to `@observe` and `@endpoint`, LangChain, LangGraph and the SDK's own agents.
+- `auto_instrument("openai")` traces direct OpenAI SDK calls as `ai.llm.invoke` spans, streamed or not, carrying the messages, model, token counts and errors, and records a refusal where the content is empty.
+- `MCPClientFactory.from_provider("monday", ...)` builds a read-only monday.com client from a `MONDAY_TOKEN`, and the Jira and Confluence templates pin the markdown converter so `mcp-atlassian` starts.
+- `VertexAILLM` takes the LiteLLM constructor arguments the other providers do, embedders accept and forward `api_base`, and a `timeout` applies through `RhesisEmbedder`, `PolyphemusLLM` and the LiteLLM proxy.
+- A model's refusal comes back as text rather than nothing, through LiteLLM and the LiteLLM proxy, which raises a `ValueError` naming it when a schema was requested.
+- Gemini's tool-use prompt tokens count as input, so totals and costs match what Google bills.
+- `PolyphemusLLM` strips trailing slashes from its base URL, `BaseEntity.from_csv` reads CSV files saved with a byte order mark, and `rhesis tool` and `rhesis mcp` no longer fail on an event stream containing U+2028, U+2029 or U+0085.
+- In contract scoring, a criterion the judge skipped no longer counts as met.
 
 ### Self-Hosting
 
