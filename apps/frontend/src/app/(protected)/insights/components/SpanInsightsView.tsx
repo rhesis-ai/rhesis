@@ -192,12 +192,9 @@ export default function SpanInsightsView({
       component="section"
       // The tab is the section's visible name, so there is no heading to point at.
       aria-label="By span"
-      sx={{
-        mt: 3,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 2,
-      }}
+      // Spacing matches RequirementInsightsView, so both tabs sit the same way
+      // under the toolbar they share.
+      sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}
     >
       <InsightsSummaryBar
         summary={insightsQuery.data?.summary ?? null}
