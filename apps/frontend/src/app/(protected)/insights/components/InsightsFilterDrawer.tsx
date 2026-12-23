@@ -166,10 +166,10 @@ export default function InsightsFilterDrawer({
   const { status } = useSession();
   // Held as a draft, so Apply commits it and Reset drops it, like the rest.
   const [sourceDraft, setSourceDraft] = React.useState<SpanSource>(
-    spanSource ?? SPAN_SOURCE.TESTS
+    spanSource ?? SPAN_SOURCE.BOTH
   );
   React.useEffect(() => {
-    if (open) setSourceDraft(spanSource ?? SPAN_SOURCE.TESTS);
+    if (open) setSourceDraft(spanSource ?? SPAN_SOURCE.BOTH);
   }, [open, spanSource]);
 
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
@@ -376,7 +376,7 @@ export default function InsightsFilterDrawer({
       open={open}
       onClose={onClose}
       onReset={() => {
-        setSourceDraft(SPAN_SOURCE.TESTS);
+        setSourceDraft(SPAN_SOURCE.BOTH);
         handleReset();
       }}
       onApply={() => {

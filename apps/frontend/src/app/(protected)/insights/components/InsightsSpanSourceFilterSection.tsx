@@ -43,8 +43,8 @@ export default function InsightsSpanSourceFilterSection({
           color="text.secondary"
           sx={{ display: 'block', mt: 1 }}
         >
-          Production results belong to no endpoint or test run, so only the time
-          range narrows them.
+          Production results belong to no endpoint or test run, so while they
+          are counted only the time range narrows what is shown.
         </Typography>
       )}
     </FilterSection>
