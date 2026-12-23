@@ -4,8 +4,13 @@ version = "0.24.0"
 description = "Rhesis backend package"
 readme = "README.md"
 requires-python = ">=3.12"
-# Known unpatched vulnerabilities in transitive dependencies:
-# - orjson (CVE-2025-67221): no recursion limit for deeply nested JSON. No patch available.
+# Known unpatched vulnerabilities in transitive dependencies. orjson arrives via
+# accelerate, langgraph-sdk and langsmith, none of them droppable, and every
+# affected range reaches the latest release (3.13.0), so no pin escapes them:
+# - CVE-2025-67221: no recursion limit for deeply nested JSON.
+# - CVE-2026-120506: compact serializer writes past the output buffer on nested arrays.
+# - CVE-2026-111182: wrong JSON object key reused after a hash collision.
+# - CVE-2026-111189: use-after-free in loads() on a released memoryview.
 dependencies = [
     # --- Core (used by migrations, Polyphemus, and the full backend) ---
     "rhesis",
