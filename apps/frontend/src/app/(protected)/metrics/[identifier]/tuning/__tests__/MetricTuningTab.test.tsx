@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MetricTuningTab from '../MetricTuningTab';
+import { Capability } from '@/constants/capabilities';
 import type {
   ImprovedMetricFields,
   MetricTuningAgreement,
@@ -53,9 +54,11 @@ jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
 }));
 
-// Always allow editing — capability checks are not the focus of this test.
+const mockDenied = new Set<string>();
+afterEach(() => mockDenied.clear());
+
 jest.mock('@/components/common/Can', () => ({
-  useCan: () => true,
+  useCan: (capability: string) => !mockDenied.has(capability),
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   can: () => true,
@@ -141,6 +144,21 @@ describe('MetricTuningTab', () => {
 
     expect(await screen.findByText('How are you?')).toBeInTheDocument();
     expect(screen.getByText('I am fine, thanks.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [Capability.Metric.CREATE, true],
+    [Capability.Metric.UPDATE, false],
+  ])('without %s shows the case controls: %s', async (denied, shown) => {
+    mockDenied.add(denied);
+    mockGetTuningCases.mockResolvedValue([CASE]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    // The grid hides its rows from the accessible tree until it has measured itself.
+    await screen.findByRole('gridcell', { name: 'How are you?' });
+    for (const name of [/^add case$/i, /^edit/i, /^delete/i]) {
+      expect(screen.queryAllByRole('button', { name }).length > 0).toBe(shown);
+    }
   });
 
   it('creates a case from the add form', async () => {
