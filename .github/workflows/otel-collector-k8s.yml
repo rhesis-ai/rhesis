@@ -72,6 +72,9 @@ jobs:
       always() &&
       needs.validate-inputs.result == 'success' &&
       (needs.gate.result == 'success' || needs.gate.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/k8s-build-push.yml
     with:
       image: rhesis-otel-collector

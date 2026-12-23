@@ -64,7 +64,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/backend-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -76,7 +76,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/worker-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -88,7 +88,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/frontend-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -100,7 +100,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/docs-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -112,7 +112,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/polyphemus-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -124,7 +124,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/otel-collector-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -136,7 +136,7 @@ jobs:
     needs: gate
     permissions:
       contents: read
-      id-token: write  # k8s-deploy.yml logs in keylessly
+      id-token: write  # k8s-build-push.yml logs in keylessly
     uses: ./.github/workflows/telemetry-processor-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
