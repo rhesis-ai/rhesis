@@ -596,6 +596,16 @@ class TestVertexAIEmbedderLocation:
             llm = VertexAILLM()
             assert llm.model["location"] == "eu"
 
+    def test_embedder_forwards_api_base_and_timeout(self):
+        with patch.dict(
+            os.environ,
+            {"GOOGLE_APPLICATION_CREDENTIALS": self._encoded_creds(), "VERTEX_AI_LOCATION": "eu"},
+            clear=True,
+        ):
+            embedder = VertexAIEmbedder(api_base="https://example.invalid", timeout=7.0)
+            assert embedder.api_base == "https://example.invalid"
+            assert embedder.timeout == 7.0
+
 
 class TestVertexAICredentialSecurity:
     """Test credential security: error message masking, no disk writes."""
