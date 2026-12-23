@@ -441,6 +441,8 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
         project: GCP project ID (usually auto-extracted from credentials)
             - Priority: init parameter > VERTEX_AI_PROJECT env var > credentials file
         dimensions: Optional embedding dimensions (supported by text-embedding-005).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Environment Variables (used as fallback):
         GOOGLE_APPLICATION_CREDENTIALS: Service account credentials
@@ -464,6 +466,7 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
         project: Optional[str] = None,
         dimensions: Optional[int] = None,
         timeout: Optional[float] = None,
+        api_base: Optional[str] = None,
     ):
         self._init_vertex_credentials(credentials, location, project)
         self._vertex_config = self._load_vertex_config()
@@ -474,6 +477,7 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
             model_name=f"{self.PROVIDER}/{model_name}",
             api_key=None,
             dimensions=dimensions,
+            api_base=api_base,
             timeout=timeout,
         )
 

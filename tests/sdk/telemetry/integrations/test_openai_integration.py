@@ -185,6 +185,92 @@ def test_tool_calls_stand_in_for_missing_content(spans):
     assert span.attributes[AIAttributes.LLM_FINISH_REASON] == "tool_calls"
 
 
+REFUSAL = "I cannot assist with that request."
+
+
+def _refusal_completion(content) -> dict:
+    return {
+        **COMPLETION,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content, "refusal": REFUSAL},
+                "finish_reason": "stop",
+            }
+        ],
+    }
+
+
+REFUSAL_STREAM = (
+    _chunk({"role": "assistant", "refusal": "I cannot "})
+    + _chunk({"refusal": "assist with that request."})
+    + _chunk(finish_reason="stop")
+    + "data: [DONE]\n\n"
+)
+
+
+def _refusal_response(request: httpx.Request) -> httpx.Response:
+    if json.loads(request.content).get("stream"):
+        return httpx.Response(
+            200, content=REFUSAL_STREAM.encode(), headers={"content-type": "text/event-stream"}
+        )
+    return httpx.Response(200, json=_refusal_completion(None))
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_refusal_is_recorded_when_content_is_empty(spans, content):
+    client = _client(lambda request: httpx.Response(200, json=_refusal_completion(content)))
+
+    result = client.chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+
+    assert result.choices[0].message.refusal == REFUSAL
+    assert _events(_only(spans), AIEvents.COMPLETION) == [
+        {AIAttributes.COMPLETION_CONTENT: REFUSAL}
+    ]
+
+
+def test_streamed_refusal_is_recorded(spans):
+    stream = _client(_refusal_response).chat.completions.create(
+        model="gpt-4o-mini", messages=MESSAGES, stream=True
+    )
+    text = "".join(chunk.choices[0].delta.refusal or "" for chunk in stream if chunk.choices)
+
+    assert text == REFUSAL
+    assert _events(_only(spans), AIEvents.COMPLETION) == [
+        {AIAttributes.COMPLETION_CONTENT: REFUSAL}
+    ]
+
+
+def test_completion_text_wins_over_a_refusal(spans):
+    client = _client(lambda request: httpx.Response(200, json=_refusal_completion("Hello there")))
+
+    client.chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+
+    assert _events(_only(spans), AIEvents.COMPLETION) == [
+        {AIAttributes.COMPLETION_CONTENT: "Hello there"}
+    ]
+
+
+def test_async_refusal_is_recorded_on_both_paths(spans):
+    async def run() -> str:
+        client = openai.AsyncOpenAI(
+            api_key="test",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(_refusal_response)),
+            max_retries=0,
+        )
+        completion = await client.chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+        stream = await client.chat.completions.create(
+            model="gpt-4o-mini", messages=MESSAGES, stream=True
+        )
+        streamed = "".join([c.choices[0].delta.refusal or "" async for c in stream if c.choices])
+        return f"{completion.choices[0].message.refusal}|{streamed}"
+
+    assert asyncio.run(run()) == f"{REFUSAL}|{REFUSAL}"
+    completed, streamed = spans.get_finished_spans()
+    assert _events(completed, AIEvents.COMPLETION) == [{AIAttributes.COMPLETION_CONTENT: REFUSAL}]
+    assert _events(streamed, AIEvents.COMPLETION) == [{AIAttributes.COMPLETION_CONTENT: REFUSAL}]
+
+
 def test_stream_is_traced_once_read(spans):
     stream = _client().chat.completions.create(
         model="gpt-4o-mini",

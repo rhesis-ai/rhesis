@@ -41,6 +41,17 @@ def _text(content: Any) -> str:
     return str(content or "")
 
 
+def _completion_text(message: Any) -> Any:
+    """Assistant text, or ``refusal`` when content is empty (message and stream delta)."""
+    content = getattr(message, "content", None)
+    if content:
+        return content
+    refusal = getattr(message, "refusal", None)
+    if isinstance(refusal, str) and refusal:
+        return refusal
+    return content
+
+
 def _already_traced(kwargs: dict, caller: str) -> bool:
     """Whether something else records this call, or it cannot be recorded here.
 
@@ -139,7 +150,7 @@ class _Call:
                 self._usage = usage
             for choice in getattr(response, "choices", None) or []:
                 message = getattr(choice, "message", None) or getattr(choice, "delta", None)
-                content = getattr(message, "content", None)
+                content = _completion_text(message)
                 # The event is cut to MAX_CONTENT_LENGTH, so a long stream need not be kept.
                 if content and self._text_length < MAX_CONTENT_LENGTH:
                     self._text.append(str(content))

@@ -392,6 +392,8 @@ class LiteLLMEmbedder(BaseEmbedder):
         model_name: The name of the embedding model (e.g., "text-embedding-3-small").
         api_key: Optional API key. If not provided, LiteLLM uses environment variables.
         dimensions: Optional embedding dimensions (only supported by some models).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds. Defaults to ``DEFAULT_LLM_TIMEOUT``.
 
     Usage:
         >>> embedder = LiteLLMEmbedder(model_name="text-embedding-3-small")
@@ -407,12 +409,14 @@ class LiteLLMEmbedder(BaseEmbedder):
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
         timeout: Optional[float] = None,
+        api_base: Optional[str] = None,
     ):
         if not model_name or not isinstance(model_name, str) or model_name.strip() == "":
             raise ValueError(NO_MODEL_NAME_PROVIDED)
         super().__init__(model_name)
         self.api_key = api_key
         self.dimensions = dimensions
+        self.api_base = api_base
         self.timeout = timeout if timeout is not None else DEFAULT_LLM_TIMEOUT
 
     async def a_generate(self, text: str, **kwargs) -> Embedding:
@@ -421,12 +425,14 @@ class LiteLLMEmbedder(BaseEmbedder):
             raise TypeError(f"text must be a string, got {type(text).__name__}")
 
         dimensions = kwargs.pop("dimensions", self.dimensions)
-        timeout = kwargs.pop("timeout", self.timeout)
+        api_base = kwargs.pop("api_base", self.api_base)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         response = await aembedding(
             model=self.model_name,
             input=[text],
             api_key=self.api_key,
+            api_base=api_base,
             dimensions=dimensions,
             timeout=timeout,
             **kwargs,
@@ -453,12 +459,14 @@ class LiteLLMEmbedder(BaseEmbedder):
 
         # Allow overriding dimensions per call
         dimensions = kwargs.pop("dimensions", self.dimensions)
-        timeout = kwargs.pop("timeout", self.timeout)
+        api_base = kwargs.pop("api_base", self.api_base)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         response = embedding(
             model=self.model_name,
             input=texts,
             api_key=self.api_key,
+            api_base=api_base,
             dimensions=dimensions,
             timeout=timeout,
             **kwargs,
