@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Jira MCP server starts again. Its template pins `markdown-to-confluence==0.6.6`, as the Confluence template does, because `mcp-atlassian` fails to import with 0.6.7.
 - The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
 - Embedders accept and forward `api_base` (and `timeout` where it was dropped): `LiteLLMEmbedder` now stores `api_base` and passes it to LiteLLM's `embedding`/`aembedding` calls, and `OpenAIEmbedder`, `GeminiEmbedder`, `BedrockEmbedder` and `VertexAIEmbedder` forward it instead of raising `TypeError` or silently ignoring a custom endpoint. `scoped_request_timeout` now applies to their requests too.
 - OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.
