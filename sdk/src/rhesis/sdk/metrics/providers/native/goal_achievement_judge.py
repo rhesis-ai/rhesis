@@ -440,6 +440,9 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         Without that ordering, a response that skips one item shifts a later verdict onto the
         skipped criterion -- which silently reports a violated prohibition as met, on someone
         else's evidence.
+
+        A verdict whose text matches a criterion is never used for a different one by
+        position, so a copy of one verdict can't stand in for a criterion the judge skipped.
         """
         criteria = cls._contract_criteria(contract)
         normalized = [v.criterion.strip().lower() for v in verdicts]
@@ -459,11 +462,13 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
                     break
 
         # Pass 2: fall back to position only for criteria still unmatched, and only onto a
-        # same-index verdict that nothing claimed and whose kind agrees.
+        # same-index verdict that nothing claimed, whose kind agrees, and whose text doesn't
+        # name another criterion.
+        keys = {text.strip().lower() for _kind, text in criteria}
         for c_index, (kind, _text) in enumerate(criteria):
             if c_index in claimed or c_index >= len(verdicts) or c_index in used_indices:
                 continue
-            if verdicts[c_index].kind == kind:
+            if verdicts[c_index].kind == kind and normalized[c_index] not in keys:
                 claimed[c_index] = c_index
                 used_indices.add(c_index)
 
