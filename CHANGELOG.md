@@ -103,6 +103,7 @@ This release includes the following component versions:
 
 ### Fixed
 
+- Helm chart: slow requests are no longer cut off after 60 seconds, ingress-nginx's default. The ingress read timeout is now 310 seconds for the frontend and 7260 for the API. A `proxy-read-timeout` annotation in your own values file still wins.
 - The Architect no longer loses a step to an argument it had JSON-encoded. Its whole argument list is written as JSON text, which led it to write a nested setting as text too, and the server rejected the call until it sent the same thing again unquoted.
 - The Architect no longer stops partway through a test run it is waiting on. It waited on the job that starts a run, which finishes seconds after dispatch, so it was told the run had finished before any test had been scored, and the real result then reached nothing. It now waits on the run itself and is woken when the run ends, whichever id it was given.
 - Database migrations no longer fail when Postgres prints a warning on connect, such as a collation version mismatch after the Postgres image is updated. The migration took the warning for a missing app role and tried to create a role that already existed.
