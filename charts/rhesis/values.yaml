@@ -287,6 +287,9 @@ backend:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      # nginx's default is 60s. Longer than the SDK waits for a slow endpoint
+      # (MAX_ENDPOINT_TIMEOUT 7200 + 30), so the app's own timeout answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "7260"
     host: ""
     tlsSecretName: "rhesis-backend-tls"
   env: []
@@ -347,6 +350,9 @@ frontend:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # nginx's default is 60s. Just over the frontend proxy's own limit
+      # (LONG_REQUEST_LIMIT_SECONDS, 300), so its error message answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-frontend-tls"
   env: []
@@ -491,6 +497,8 @@ polyphemus:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # Just over the 300s the SDK waits for a model (DEFAULT_LLM_TIMEOUT).
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-polyphemus-tls"
   env: []
