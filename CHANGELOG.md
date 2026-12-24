@@ -19,6 +19,10 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 2. Passwords are now stored with Argon2id, and each existing one is converted the next time its owner logs in with it. Nothing needs to be done. An earlier release can't read converted or newly set passwords, so after a rollback the people affected must reset their password, which needs outgoing email to be configured. During a rolling upgrade, some password logins can fail until every backend runs the new release.
 3. Passwords are now stored with Argon2id, and each existing one is converted the next time its owner logs in with it. Nothing needs to be done. An earlier release can't read converted or newly set passwords, so after a rollback the people affected must reset their password, which needs outgoing email to be configured. During a rolling upgrade, some password logins can fail until every backend runs the new release.
 
+### Fixed
+
+- Helm chart: slow requests are no longer cut off after 60 seconds, ingress-nginx's default. The ingress read timeout is now 310 seconds for the frontend and Polyphemus, and 7260 for the API. A `proxy-read-timeout` annotation in your own values file still wins.
+
 ## [0.24.0] - 2026-12-18
 
 ### Platform Release

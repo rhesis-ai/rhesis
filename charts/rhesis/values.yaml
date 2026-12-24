@@ -497,6 +497,8 @@ polyphemus:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # Just over the 300s the SDK waits for a model (DEFAULT_LLM_TIMEOUT).
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-polyphemus-tls"
   env: []
