@@ -88,7 +88,7 @@ class _Kind:
         self.subjects = subjects
         self.conflict = conflict
         self.key = key
-        """The pending subjects' id column, which their batches are paged by."""
+        """The pending subjects' id column, which they are ordered by."""
 
 
 _TEST_CONFLICT = (
@@ -322,8 +322,10 @@ def _pending_sql(kind: _Kind, since: Optional[datetime]) -> str:
     for column in ("trs.created_at", "s.start_time"):
         sql = sql.replace(f"{{since:{column}}}", condition(column))
     sql = sql.replace("{{", "{").replace("}}", "}")
-    # One page of pending ids after the last one seen, so memory stays one batch per scope.
-    return f"{sql} AND {kind.key} > CAST(:after AS uuid) ORDER BY {kind.key} LIMIT :limit"
+    # Every pending id for the scope, in one statement. Paging this with a cursor read the
+    # whole scope back for each page: the filter has no index to seek on, so each page cost
+    # a full scan and sort of the scope rather than the batch it returned.
+    return f"{sql} ORDER BY {kind.key}"
 
 
 def _has_agent_path(conn) -> bool:
@@ -374,10 +376,6 @@ def _has_citations(conn) -> bool:
     return "relevant_spans" in {c["name"] for c in columns}
 
 
-#: Sorts before every uuid, to start paging pending ids from.
-_FIRST_ID = "00000000-0000-0000-0000-000000000000"
-
-
 def backfill_scope(
     conn,
     org_id: str,
@@ -391,6 +389,10 @@ def backfill_scope(
     """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
     a batch of subjects at a time. Then give test rows written before their spans were linked
     the trace and span rows those spans now provide. Returns the rows written or filled.
+
+    The scope's pending ids are read once and held, rather than paged: the filter has no
+    index to seek on, so a cursor made every page re-scan the whole scope. One scope's ids
+    are small next to the rows they describe.
 
     ``metric_result`` forces RLS, so ``app.current_organization`` and ``app.current_project``
     must name this scope on ``conn``'s transaction. ``backfill`` binds them through
@@ -409,18 +411,11 @@ def backfill_scope(
         pending = sa.text(_pending_sql(kind, since))
         rows = sa.text(_rows_sql(kind, agent_path, citations))
         subject = f"{kind.source}/{kind.target}"
-        after = _FIRST_ID
-        while True:
-            page = {**scope, "after": after, "limit": batch_size}
-            with clock.time(f"find {subject}"):
-                batch = [str(row[0]) for row in conn.execute(pending, page)]
-            if not batch:
-                break
+        with clock.time(f"find {subject}"):
+            ids = [str(row[0]) for row in conn.execute(pending, scope)]
+        for start in range(0, len(ids), batch_size):
             with clock.time(f"write {subject}"):
-                written += conn.execute(rows, {"ids": batch}).rowcount
-            # Paging by id, not by "still pending": a subject whose entries give no rows
-            # stays pending, and would otherwise be read again forever.
-            after = batch[-1]
+                written += conn.execute(rows, {"ids": ids[start : start + batch_size]}).rowcount
     for name, fill in (("fill traces", _FILL_TRACES), ("fill spans", _FILL_SPANS)):
         with clock.time(name):
             written += conn.execute(sa.text(_with_since(fill, since)), scope).rowcount
