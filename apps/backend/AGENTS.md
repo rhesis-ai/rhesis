@@ -151,11 +151,17 @@ client says.
 
 Set `RHESIS_DISABLE_SCOPE_LISTENER=1` to disable both listeners without redeploying.
 
+### Strict mode
+
+The backend tests run with `RHESIS_SCOPE_STRICT_MODE=1`: an ORM statement on a tenant table with no
+organization bound raises `UnboundScopeError` instead of returning no rows. Fix it by binding the
+scope; `bypass_tenant_filter()` only silences the error, and RLS still hides the rows. Ignored on
+staging and production.
+
 ### Test fixtures
 
 `tests/backend/conftest.py` provides `isolate_request_scope` (autouse, resets the `ContextVar`s
-per test) and `bound_scope` (opt-in, for tests that exercise the listeners directly). The autouse
-one is safe for existing tests because the listener no-ops when `organization_id is None`.
+per test) and `bound_scope` (opt-in, for tests that exercise the listeners directly).
 
 ### Side-channel and in-request scope binding
 

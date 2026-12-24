@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from rhesis.backend.alembic.utils.force_rls import suspend_force_rls_for_owner
 from rhesis.backend.app.config.settings import get_database_settings
 from rhesis.backend.app.models import Base
+from rhesis.backend.app.scope import bypass_tenant_filter
 
 # Eagerly import EE-owned ORM models when the EE package is installed so
 # their tables join Base.metadata before Alembic configures the migration
@@ -239,7 +240,8 @@ def run_migrations_online():
                 on_version_apply=[suspend_force_rls] if suspend_force_rls else [],
             )
 
-            with context.begin_transaction():
+            # Migrations work across organizations, which strict scope mode would refuse.
+            with context.begin_transaction(), bypass_tenant_filter():
                 context.run_migrations()
     finally:
         _release_migration_advisory_lock(lock_connection)

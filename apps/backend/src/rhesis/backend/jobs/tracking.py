@@ -173,13 +173,15 @@ def _update_by_celery_id(
     the task body's own transaction is about to roll back -- a job that failed
     is exactly when its row matters most.
     """
+    if not organization_id:
+        # Row-level security hides every job without one.
+        return
+
     from rhesis.backend.app.database import get_db_with_tenant_variables
     from rhesis.backend.app.models.job import Job
 
     try:
-        with get_db_with_tenant_variables(
-            organization_id or "", user_id or "", project_id or ""
-        ) as db:
+        with get_db_with_tenant_variables(organization_id, user_id or "", project_id or "") as db:
             job = db.query(Job).filter(Job.celery_task_id == celery_task_id).first()
             if job is None:
                 # Normal for untracked job types and for anything dispatched
