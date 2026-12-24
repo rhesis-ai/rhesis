@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Insights now shows pass-rate trends and breakdowns, run completion and duration by test set, and daily trace latency, cost, and error rates. Filter by test set (narrowing test run lookups to the selected test sets) or trace environment.
 - **Project-level evaluation timeouts**: The project's Traces tab includes a Metric Evaluation setting where users can configure an evaluation timeout, see the deployment default and maximum, or clear the override to restore the default.
 
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.

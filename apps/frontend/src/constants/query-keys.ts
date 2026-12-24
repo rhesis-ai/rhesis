@@ -178,6 +178,7 @@ export const insightsTestRunIdsKeys = {
     runFilterMode: string;
     timeRange: string;
     testRunIds: readonly string[];
+    testSetIds?: readonly string[];
   }) => [...insightsTestRunIdsKeys.all(), filters] as const,
 };
 
@@ -187,11 +188,76 @@ export const insightsSpanKeys = {
     endpointId: string;
     timeRange: string;
     testRunIds: readonly string[];
+    testSetIds?: readonly string[];
+    environments?: readonly string[];
     source: string;
     /** Absent for the metric list, which every breakdown shares. */
     groupBy?: string;
     metric: string | null;
   }) => [...insightsSpanKeys.all(), scope] as const,
+};
+
+type RunScope = {
+  endpointId: string;
+  timeRange: string;
+  testRunIds: readonly string[];
+  testSetIds: readonly string[];
+  runFilterMode: string;
+  includeExperiments: boolean;
+  runTags: readonly string[];
+};
+
+type ResultScope = RunScope & {
+  requirementIds: readonly string[] | null;
+  impactIds: readonly string[] | null;
+  statusIds: readonly string[] | null;
+};
+
+// Environment and requirement grouping changes do not affect test result charts.
+function runScope(filters: RunScope): RunScope {
+  return {
+    endpointId: filters.endpointId,
+    timeRange: filters.timeRange,
+    testRunIds: filters.testRunIds,
+    testSetIds: filters.testSetIds,
+    runFilterMode: filters.runFilterMode,
+    includeExperiments: filters.includeExperiments,
+    runTags: filters.runTags,
+  };
+}
+
+function resultScope(filters: ResultScope): ResultScope {
+  return {
+    ...runScope(filters),
+    requirementIds: filters.requirementIds,
+    impactIds: filters.impactIds,
+    statusIds: filters.statusIds,
+  };
+}
+
+export const insightsTrendKeys = {
+  scope: (filters: ResultScope, grain: string) =>
+    ['insights-trend', resultScope(filters), grain] as const,
+};
+
+export const insightsBreakdownKeys = {
+  scope: (filters: ResultScope, dimension: string) =>
+    ['insights-breakdown', resultScope(filters), dimension] as const,
+};
+
+export const insightsTestRunKeys = {
+  scope: (filters: RunScope) =>
+    ['insights-test-runs', runScope(filters)] as const,
+};
+
+export const insightsTraceKeys = {
+  environments: (projectId?: string) =>
+    ['insights-traces', projectId, 'environments'] as const,
+  byDay: (
+    projectId: string | undefined,
+    range: string,
+    environments: string[]
+  ) => ['insights-traces', projectId, 'day', range, environments] as const,
 };
 
 export const insightsFailedTestIdsKeys = {
@@ -201,6 +267,7 @@ export const insightsFailedTestIdsKeys = {
     runFilterMode: string;
     timeRange: string;
     testRunIds: readonly string[];
+    testSetIds?: readonly string[];
     requirementId?: string;
     metricName?: string;
     topicName?: string;

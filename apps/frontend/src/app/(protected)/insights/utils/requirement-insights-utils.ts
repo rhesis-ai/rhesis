@@ -196,6 +196,14 @@ export function buildRunTagFilter(tags: string[]): string {
   return `_tags_relationship/any(x: ${clauses.join(' or ')})`;
 }
 
+/** Runs belonging to any of `testSetIds`. */
+export function buildTestSetRunFilter(testSetIds: string[]): string {
+  const clauses = testSetIds.map(
+    id => `test_configuration/test_set_id eq '${escapeODataValue(id.trim())}'`
+  );
+  return clauses.length === 1 ? clauses[0] : `(${clauses.join(' or ')})`;
+}
+
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */
 const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
 
@@ -204,7 +212,8 @@ export async function fetchTestRunsForEndpoint(
   timeRange?: InsightsTimeRange,
   factory: ApiClientFactory = new ApiClientFactory(),
   includeExperiments = false,
-  runTags: string[] = []
+  runTags: string[] = [],
+  testSetIds: string[] = []
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
   const filterParts = [buildEndpointRunFilter(endpointId)];
@@ -214,6 +223,10 @@ export async function fetchTestRunsForEndpoint(
   const tags = runTags.filter(tag => tag.trim());
   if (tags.length > 0) {
     filterParts.push(buildRunTagFilter(tags));
+  }
+  const testSets = testSetIds.filter(id => id.trim());
+  if (testSets.length > 0) {
+    filterParts.push(buildTestSetRunFilter(testSets));
   }
   if (timeRange) {
     const timeFilter = buildTestRunTimeFilter(timeRange);
@@ -279,14 +292,16 @@ export async function fetchTestRunIdsForEndpoint(
   timeRange: InsightsTimeRange | undefined,
   includeExperiments: boolean,
   runTags: string[],
-  factory?: ApiClientFactory
+  factory?: ApiClientFactory,
+  testSetIds: string[] = []
 ): Promise<string[]> {
   const runs = await fetchTestRunsForEndpoint(
     endpointId,
     timeRange,
     factory,
     includeExperiments,
-    runTags
+    runTags,
+    testSetIds
   );
   return runs.map(run => run.id);
 }
@@ -321,7 +336,8 @@ export async function resolveInsightsQueryTestRunIds(
     | 'testRunIds'
     | 'includeExperiments'
     | 'runTags'
-  >,
+  > &
+    Partial<Pick<InsightsFilters, 'testSetIds'>>,
   factory?: ApiClientFactory
 ): Promise<string[]> {
   let testRunIds: string[];
@@ -332,7 +348,8 @@ export async function resolveInsightsQueryTestRunIds(
       resolveInsightsTimeRange(filters.timeRange),
       filters.includeExperiments,
       filters.runTags,
-      factory
+      factory,
+      filters.testSetIds
     );
   } else if (filters.testRunIds.length > 0) {
     testRunIds = filters.testRunIds;
@@ -342,7 +359,8 @@ export async function resolveInsightsQueryTestRunIds(
       undefined,
       filters.includeExperiments,
       filters.runTags,
-      factory
+      factory,
+      filters.testSetIds
     );
   }
 
@@ -545,8 +563,12 @@ export async function fetchRequirementInsights(
   // Unfiltered by requirementIds -- used only to populate the drawer's full
   // requirement checkbox list (with counts), independent of which
   // requirements are currently checked.
+  const runFilters = {
+    test_run_ids: testRunIds,
+    ...(filters.testSetIds.length ? { test_set_ids: filters.testSetIds } : {}),
+  };
   const optionsQuery = {
-    filters: { test_run_ids: testRunIds, ...testResultFilterExtras },
+    filters: { ...runFilters, ...testResultFilterExtras },
     ...timeParams,
   };
 
@@ -561,7 +583,7 @@ export async function fetchRequirementInsights(
   // The `metric` entity's registry filters don't include status_ids
   // (see services/insights/registry.py) -- sending it would 400.
   const metricQuery = {
-    filters: { test_run_ids: testRunIds, ...requirementFilter },
+    filters: { ...runFilters, ...requirementFilter },
     ...timeParams,
   };
 

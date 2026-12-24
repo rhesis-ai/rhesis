@@ -8,6 +8,7 @@ import {
   MAX_INSIGHTS_TEST_RUN_IDS,
   type RequirementInsightColumn,
   resolveEndpointId,
+  resolveInsightsQueryTestRunIds,
   rowToPassFailStats,
   sortRequirementColumns,
   sortByPassRateAsc,
@@ -405,6 +406,147 @@ describe('requirement-insights-utils', () => {
       ]);
       expect(getTestRuns.mock.calls[0][0].filter).toContain(
         "_tags_relationship/any(x: tolower(x/tag/name) eq tolower('Release 2.3''s') or tolower(x/tag/name) eq tolower('nightly'))"
+      );
+    });
+
+    it('leaves out the test set clause without testSetIds', async () => {
+      const { factory, getTestRuns } = fakeFactory();
+      await fetchTestRunsForEndpoint('ep-1', undefined, factory);
+      expect(getTestRuns.mock.calls[0][0].filter).not.toContain('test_set_id');
+    });
+
+    it('narrows to runs belonging to the selected test sets', async () => {
+      const { factory, getTestRuns } = fakeFactory();
+      await fetchTestRunsForEndpoint(
+        'ep-1',
+        undefined,
+        factory,
+        false,
+        [],
+        ['ts-1']
+      );
+      expect(getTestRuns.mock.calls[0][0].filter).toContain(
+        "test_configuration/test_set_id eq 'ts-1'"
+      );
+
+      await fetchTestRunsForEndpoint(
+        'ep-1',
+        undefined,
+        factory,
+        false,
+        [],
+        ['ts-1', 'ts-2']
+      );
+      expect(getTestRuns.mock.calls[1][0].filter).toContain(
+        "(test_configuration/test_set_id eq 'ts-1' or test_configuration/test_set_id eq 'ts-2')"
+      );
+    });
+  });
+
+  describe('resolveInsightsQueryTestRunIds', () => {
+    const makeRuns = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `${prefix}-${i}`,
+        name: `${prefix}-${i}`,
+        created_at: '2026-01-01T00:00:00Z',
+      }));
+
+    const fakeFactory = (
+      respond: (params: { filter?: string; skip?: number }) => {
+        data: { id: string; name: string; created_at: string }[];
+      }
+    ) => {
+      const getTestRuns = jest
+        .fn()
+        .mockImplementation(async params => respond(params));
+      const factory = {
+        getTestRunsClient: () => ({ getTestRuns }),
+      } as unknown as ApiClientFactory;
+      return { factory, getTestRuns };
+    };
+
+    it('restricts the run lookup by testSetIds before applying the 100-run cap', async () => {
+      const allRuns = makeRuns(MAX_INSIGHTS_TEST_RUN_IDS + 5, 'all');
+      const narrowedRuns = makeRuns(2, 'ts1');
+      const { factory, getTestRuns } = fakeFactory(
+        ({ filter = '', skip = 0 }) => {
+          const list = filter.includes(
+            "test_configuration/test_set_id eq 'ts-1'"
+          )
+            ? narrowedRuns
+            : allRuns;
+          return { data: list.slice(skip, skip + 100) };
+        }
+      );
+
+      const base = {
+        endpointId: 'ep-1',
+        runFilterMode: 'timeRange' as const,
+        timeRange: 'always' as const,
+        testRunIds: [] as string[],
+        includeExperiments: false,
+        runTags: [] as string[],
+      };
+
+      await expect(
+        resolveInsightsQueryTestRunIds(base, factory)
+      ).rejects.toThrow(/Too many test runs/);
+
+      const narrowed = await resolveInsightsQueryTestRunIds(
+        { ...base, testSetIds: ['ts-1'] },
+        factory
+      );
+      expect(narrowed).toEqual(['ts1-0', 'ts1-1']);
+      expect(getTestRuns).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          filter: expect.stringContaining(
+            "test_configuration/test_set_id eq 'ts-1'"
+          ),
+        })
+      );
+    });
+
+    it('keeps explicit picked testRunIds unchanged even when testSetIds is set', async () => {
+      const { factory, getTestRuns } = fakeFactory(() => ({ data: [] }));
+      const ids = await resolveInsightsQueryTestRunIds(
+        {
+          endpointId: 'ep-1',
+          runFilterMode: 'testRuns',
+          timeRange: 'always',
+          testRunIds: ['run-picked-1', 'run-picked-2'],
+          testSetIds: ['ts-1'],
+          includeExperiments: false,
+          runTags: [],
+        },
+        factory
+      );
+      expect(ids).toEqual(['run-picked-1', 'run-picked-2']);
+      expect(getTestRuns).not.toHaveBeenCalled();
+    });
+
+    it('narrows all-runs mode by testSetIds when testRunIds is empty', async () => {
+      const { factory, getTestRuns } = fakeFactory(() => ({
+        data: makeRuns(1, 'ts1'),
+      }));
+      const ids = await resolveInsightsQueryTestRunIds(
+        {
+          endpointId: 'ep-1',
+          runFilterMode: 'testRuns',
+          timeRange: 'always',
+          testRunIds: [],
+          testSetIds: ['ts-1', 'ts-2'],
+          includeExperiments: false,
+          runTags: [],
+        },
+        factory
+      );
+      expect(ids).toEqual(['ts1-0']);
+      expect(getTestRuns).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filter: expect.stringContaining(
+            "(test_configuration/test_set_id eq 'ts-1' or test_configuration/test_set_id eq 'ts-2')"
+          ),
+        })
       );
     });
   });

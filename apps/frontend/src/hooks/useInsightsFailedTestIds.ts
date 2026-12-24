@@ -31,6 +31,7 @@ export function toInsightsFailedTestIdsScope(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
+    testSetIds: [...(filters.testSetIds ?? [])].sort(),
     includeExperiments: filters.includeExperiments,
     runTags: [...filters.runTags].sort(),
     ...(filters.requirementId ? { requirementId: filters.requirementId } : {}),
@@ -44,12 +45,13 @@ export function toInsightsFailedTestIdsScope(
   };
 }
 
-function toInsightsTestRunIdsScope(filters: InsightsRunContextFilters) {
+export function toInsightsTestRunIdsScope(filters: InsightsRunContextFilters) {
   return {
     endpointId: filters.endpointId,
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
+    testSetIds: [...(filters.testSetIds ?? [])].sort(),
     includeExperiments: filters.includeExperiments,
     runTags: [...filters.runTags].sort(),
   };
@@ -64,6 +66,7 @@ export async function fetchInsightsQueryTestRunIds(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
+    testSetIds: [...(filters.testSetIds ?? [])].sort(),
     includeExperiments: filters.includeExperiments,
     runTags: filters.runTags,
   };
@@ -122,6 +125,7 @@ export function useInsightsFailedTestIds(
   // Extracted so the dependency array holds a plain value the lint rule can
   // check statically; the join keeps testRunIds compared by value, not identity.
   const testRunIdsKey = filters?.testRunIds?.join(',');
+  const testSetIdsKey = filters?.testSetIds?.join(',');
   const runTagsKey = filters?.runTags?.join('\u0000');
 
   const scope = useMemo(
@@ -132,6 +136,7 @@ export function useInsightsFailedTestIds(
       filters?.runFilterMode,
       filters?.timeRange,
       testRunIdsKey,
+      testSetIdsKey,
       filters?.includeExperiments,
       runTagsKey,
       filters?.requirementId,
@@ -171,6 +176,7 @@ export function insightsOverallFailedScope(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
+    ...(filters.testSetIds ? { testSetIds: filters.testSetIds } : {}),
     includeExperiments: filters.includeExperiments,
     runTags: filters.runTags,
     outcome,
