@@ -2634,7 +2634,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "pyjwt", extra = ["crypto"], marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "sse-starlette" },
@@ -4606,6 +4606,9 @@ llamaindex = [
     { name = "llama-index-llms-google-genai" },
     { name = "llama-index-llms-openai" },
 ]
+mcp = [
+    { name = "mcp" },
+]
 openai-sdk = [
     { name = "anthropic" },
     { name = "openai", version = "2.54.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
@@ -4633,13 +4636,14 @@ requires-dist = [
     { name = "llama-index-embeddings-openai", marker = "extra == 'llamaindex'", specifier = ">=0.3.0" },
     { name = "llama-index-llms-google-genai", marker = "extra == 'llamaindex'", specifier = ">=0.5.0" },
     { name = "llama-index-llms-openai", marker = "extra == 'llamaindex'", specifier = ">=0.3.0" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.30.0,<2" },
     { name = "openai", marker = "extra == 'openai-sdk'", specifier = ">=1.0.0" },
     { name = "pydantic-ai", marker = "extra == 'pydantic-ai'", specifier = ">=2.52.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "rhesis-sdk", editable = "../../sdk" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'fastapi'", specifier = ">=0.24.0" },
 ]
-provides-extras = ["langchain", "fastapi", "langgraph", "openai-sdk", "pydantic-ai", "llamaindex", "crewai", "google-adk", "haystack"]
+provides-extras = ["langchain", "fastapi", "langgraph", "openai-sdk", "pydantic-ai", "llamaindex", "crewai", "google-adk", "haystack", "mcp"]
 
 [[package]]
 name = "rich"

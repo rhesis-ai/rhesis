@@ -208,7 +208,7 @@ Demonstrates:
 uv run --extra mcp examples/telemetry/mcp_streamable_http_example.py \
   --url http://localhost:8000/mcp
 
-# Invoke a tool on your MCP server (or test against any public read-only endpoint, e.g. https://api.battle.training/mcp)
+# Invoke a tool on your own MCP server
 uv run --extra mcp examples/telemetry/mcp_streamable_http_example.py \
   --url http://localhost:8000/mcp \
   --tool my_tool \
