@@ -56,18 +56,19 @@ the registry's credentials, so a Job there can't mount app secrets. No Secret
 Manager access.
 
 `terraform/infrastructure/modules/deploy-ci/gcp` creates `deploy-ci-<env>`,
-the identity `.github/workflows/k8s-deploy.yml` uses to write image tags.
+the identity `.github/workflows/k8s-build-push.yml` uses to push images and
+`.github/workflows/k8s-deploy.yml` uses to write image tags.
 It is keyless. GitHub Actions exchanges its OIDC token for it through
 workload identity federation, so no key exists. It holds
 `roles/gkehub.gatewayEditor`, because writes through Connect Gateway need more
-than `gatewayReader`. On prd it can also push to the `rhesis` Artifact Registry
-repository, so a release copies the images stg tested instead of rebuilding
-them. Inside the cluster,
+than `gatewayReader`. It can also push to the `rhesis` Artifact Registry
+repository. On prd a release uses that to copy the images stg tested instead of
+rebuilding them. Inside the cluster,
 `kubernetes/clusters/<env>/argocd/rhesis-deployer-rbac.yaml` lets it get and
 patch the `rhesis` Application and nothing else.
 `.github/scripts/argocd-set-image-tags.sh` sends that patch. The workflow
 reads `WIF_PROVIDER`, `DEPLOY_CI_SA_<ENV>` and `DEPLOY_CI_GATEWAY_<ENV>` for
-this step.
+this step. The build workflow reads the first two.
 
 ```bash
 gcloud container fleet memberships get-credentials <dev|stg|prd> --project=PROJECT_ID
