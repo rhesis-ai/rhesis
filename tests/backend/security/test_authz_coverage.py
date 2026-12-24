@@ -34,6 +34,7 @@ from fastapi.routing import APIRoute
 
 from rhesis.backend.app.auth.capabilities import (
     _DERIVER_SKIP_PATHS,
+    Permission,
     get_capability_for_route,
 )
 from rhesis.backend.app.auth.public_routes import AUTHZ_EXEMPT_ROUTES, PUBLIC_ROUTES
@@ -113,6 +114,27 @@ class TestAuthzCoverage:
             f"AUTHZ_EXEMPT_ROUTES contains entries that don't match any registered route "
             f"(remove or update them):\n" + "\n".join(f"  {s}" for s in stale)
         )
+
+
+@pytest.mark.security
+def test_every_tuning_write_needs_metric_update():
+    """The UI gates every tuning action on ``metric:update``, so each write must too.
+
+    POST and DELETE otherwise default to ``metric:create`` and ``metric:delete`` (#3118).
+    """
+    writes = {
+        (method, route.path): get_capability_for_route(route)
+        for route in app.router.routes
+        if isinstance(route, APIRoute)
+        and ("/tuning/" in route.path or route.path.endswith("/tuning-case"))
+        for method in route.methods - {"GET", "HEAD"}
+    }
+
+    assert ("POST", "/metrics/{metric_id}/tuning/cases") in writes
+    assert ("DELETE", "/metrics/{metric_id}/tuning/cases/{case_id}") in writes
+    assert ("POST", "/annotations/{annotation_id}/tuning-case") in writes
+    wrong = {route: cap for route, cap in writes.items() if cap != Permission.Metric.UPDATE}
+    assert not wrong
 
 
 # ---------------------------------------------------------------------------
