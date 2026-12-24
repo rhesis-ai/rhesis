@@ -1,3 +1,4 @@
+import { insightsTestRunKeys } from '@/constants/query-keys';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -32,4 +33,14 @@ it('renders both run charts from one query even without durations', async () => 
   expectControls(2);
   await user.click(screen.getAllByRole('button', { name: 'Show data' })[1]);
   expect(screen.getByRole('table')).not.toHaveTextContent(/NaN|null|undefined/);
+});
+
+it('separates run selection changes but reuses runs for trace-only filters', () => {
+  const key = insightsTestRunKeys.scope;
+  expect(key({ ...filters, includeExperiments: true })).not.toEqual(
+    key(filters)
+  );
+  expect(key({ ...filters, runTags: ['nightly'] })).not.toEqual(key(filters));
+  const traces = { ...filters, environments: ['prod'] };
+  expect(key(traces)).toEqual(key(filters));
 });

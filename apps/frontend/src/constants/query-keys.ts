@@ -202,19 +202,19 @@ type RunScope = {
   timeRange: string;
   testRunIds: readonly string[];
   testSetIds: readonly string[];
-};
-
-type ResultScope = RunScope & {
   runFilterMode: string;
   includeExperiments: boolean;
   runTags: readonly string[];
+};
+
+type ResultScope = RunScope & {
   requirementIds: readonly string[] | null;
   impactIds: readonly string[] | null;
   statusIds: readonly string[] | null;
 };
 
 // Environment and requirement grouping changes do not affect test result charts.
-function resultScope(filters: ResultScope): ResultScope {
+function runScope(filters: RunScope): RunScope {
   return {
     endpointId: filters.endpointId,
     timeRange: filters.timeRange,
@@ -223,6 +223,12 @@ function resultScope(filters: ResultScope): ResultScope {
     runFilterMode: filters.runFilterMode,
     includeExperiments: filters.includeExperiments,
     runTags: filters.runTags,
+  };
+}
+
+function resultScope(filters: ResultScope): ResultScope {
+  return {
+    ...runScope(filters),
     requirementIds: filters.requirementIds,
     impactIds: filters.impactIds,
     statusIds: filters.statusIds,
@@ -240,8 +246,8 @@ export const insightsBreakdownKeys = {
 };
 
 export const insightsTestRunKeys = {
-  scope: (filters: ResultScope) =>
-    ['insights-test-runs', resultScope(filters)] as const,
+  scope: (filters: RunScope) =>
+    ['insights-test-runs', runScope(filters)] as const,
 };
 
 export const insightsTraceKeys = {

@@ -428,7 +428,13 @@ export default function InsightsPage({
               onSelectEndpoint={handleSelectEndpoint}
               onSwitchEndpoint={() => setFilterDrawerOpen(true)}
             />
-            <TracesInsightsSection filters={filters} discovery={discovery} />
+            <TracesInsightsSection
+              filters={filters}
+              discovery={discovery}
+              onEnvironmentsChange={environments =>
+                setFilters(prev => ({ ...prev, environments }))
+              }
+            />
           </>
         ) : (
           <>
@@ -512,12 +518,12 @@ export default function InsightsPage({
                   Test runs
                 </Typography>
                 <TestRunsInsightsSection filters={filters} />
-                <Typography component="h2" variant="h6" mt={3}>
-                  Traces
-                </Typography>
                 <TracesInsightsSection
                   filters={filters}
                   discovery={discovery}
+                  onEnvironmentsChange={environments =>
+                    setFilters(prev => ({ ...prev, environments }))
+                  }
                 />
               </>
             )}

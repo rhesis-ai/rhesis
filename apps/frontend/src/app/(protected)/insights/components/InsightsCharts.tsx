@@ -22,7 +22,7 @@ export async function fetchChartRows(name: string, query: InsightsQuery) {
 }
 
 export function useResultRows(
-  name: string,
+  name: 'trend' | 'breakdown' | 'testRuns',
   queryKey: readonly unknown[],
   filters: InsightsFilters,
   build: (ids: string[]) => InsightsQuery
@@ -40,7 +40,9 @@ export function useResultRows(
         filters.statusIds,
         filters.impactIds,
       ];
-      if (selections.some(ids => ids?.length === 0)) return [];
+      if (name !== 'testRuns' && selections.some(ids => ids?.length === 0)) {
+        return [];
+      }
       const ids = await fetchInsightsQueryTestRunIds(client, filters);
       return ids.length ? fetchChartRows(name, build(ids)) : [];
     },
