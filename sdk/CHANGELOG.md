@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- In contract scoring, `GoalAchievementJudge` still matches a verdict to its criterion when the judge copies the prompt's `R1.` / `P1.` label or changes trailing punctuation, instead of placing it by its position in the reply.
+
 ## [0.24.0] - 2026-12-18
 
 A metric no longer judges only the reply. It judges a **target**, which says what to read. A
