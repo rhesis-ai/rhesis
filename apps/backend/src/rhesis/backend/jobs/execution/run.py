@@ -223,8 +223,8 @@ def update_test_run_status(
     # Build update data
     update_data = {"status_id": new_status.id}
 
-    # Guard against nullable attributes
-    test_run.attributes = test_run.attributes or {}
+    # Copy: SQLAlchemy misses in-place edits to a JSONB dict.
+    test_run.attributes = dict(test_run.attributes or {})
 
     # Update attributes in memory before saving
     if error:
@@ -249,17 +249,21 @@ def update_test_run_status(
         # Update the status attribute consistently
         test_run.attributes["status"] = status_name
 
-    # Always update the timestamp
-    test_run.attributes["updated_at"] = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    test_run.attributes["updated_at"] = now
 
-    # If this is a final status (not Queued/Progress), add completed_at if not already present
-    # This preserves the completed_at set by collect_results while ensuring it gets set
-    # if update_test_run_status is called directly
-    if (
-        status_name not in (RunStatus.QUEUED.value, RunStatus.PROGRESS.value)
-        and "completed_at" not in test_run.attributes
+    if status_name in (
+        RunStatus.QUEUED.value,
+        RunStatus.PROGRESS.value,
+        RunStatus.CANCELLED.value,
     ):
-        test_run.attributes["completed_at"] = datetime.now(timezone.utc).isoformat()
+        # A retry, or cancelling one, drops the failed attempt's error.
+        test_run.attributes.pop("error", None)
+    if status_name in (RunStatus.QUEUED.value, RunStatus.PROGRESS.value):
+        test_run.attributes.pop("completed_at", None)
+    else:
+        # Keep the time collect_results may have set.
+        test_run.attributes.setdefault("completed_at", now)
 
     update_data["attributes"] = test_run.attributes
 

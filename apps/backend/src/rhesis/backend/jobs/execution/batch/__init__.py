@@ -317,12 +317,10 @@ def execute_tests_as_batch(
         test_run_id=str(test_run.id),
     )
 
-    # Skip results collection if the entire run was cancelled or the batch was
-    # empty — there are no persisted test results to aggregate and calling
-    # collect_results would erroneously overwrite the Cancelled status
-    # (total_tests == 0 -> FAILED).
-    was_cancelled = bool(results) and all(r.get("status") == "cancelled" for r in results)
-    skip_collection = not results or was_cancelled
+    # With no persisted results there is nothing to collect. A run stopped partway still
+    # collects those it has; collect_results leaves its Cancelled status alone.
+    was_cancelled = any(r.get("status") == "cancelled" for r in results)
+    skip_collection = all(r.get("status") == "cancelled" for r in results)
     if was_cancelled:
         # revoke() without terminate=True never fires task_revoked for a task
         # that had already started (see BaseJob docstring), so nothing else

@@ -104,8 +104,8 @@ class TestMarkTestRunCancelled:
 
 
 class TestBatchSkipsCollectionOnCancellation:
-    """execute_tests_as_batch: all-cancelled results mark the run cancelled and
-    skip collect_results; an empty batch (no cancellation) does neither."""
+    """execute_tests_as_batch: any cancelled result marks the run cancelled, and
+    collect_results is skipped when no test finished; an empty batch does neither."""
 
     def _run(self, results, tests=None):
         from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
@@ -156,7 +156,7 @@ class TestBatchSkipsCollectionOnCancellation:
         mock_trigger.assert_not_called()
         assert result["status"] == "cancelled"
 
-    def test_mixed_results_does_not_mark_cancelled(self):
+    def test_a_run_stopped_partway_is_cancelled_and_keeps_its_results(self):
         results = [
             {"test_id": "t1", "status": "succeeded", "execution_time": 10},
             {"test_id": "t2", "status": "cancelled", "execution_time": 0},
@@ -164,9 +164,9 @@ class TestBatchSkipsCollectionOnCancellation:
 
         result, mock_mark, mock_trigger = self._run(results)
 
-        mock_mark.assert_not_called()
+        mock_mark.assert_called_once()
         mock_trigger.assert_called_once()
-        assert "status" not in result
+        assert result["status"] == "cancelled"
 
     def test_empty_batch_skips_collection_without_marking_cancelled(self):
         """An empty batch is not a cancellation -- there is nothing to mark."""
