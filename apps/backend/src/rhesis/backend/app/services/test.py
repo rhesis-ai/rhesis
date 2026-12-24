@@ -13,13 +13,13 @@ from rhesis.backend.app.constants import (
     ERROR_BULK_CREATE_FAILED,
     EntityType,
 )
+from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.validators import resolve_test_type
 from rhesis.backend.app.utils.crud_utils import (
-    create_item,
     get_item_detail,
     get_or_create_entity,
     get_or_create_status,
@@ -623,10 +623,12 @@ def create_prompt(
     }
 
     if skip_duplicate_check:
-        return create_item(
+        # These callers are building a whole test set at once, so the prompt is staged
+        # for bulk_create_tests to flush with its batch. Writing it here cost two round
+        # trips per test, one to insert it and one to read it back.
+        return prompt_crud.stage_prompt(
             db=db,
-            model=models.Prompt,
-            item_data=entity_data,
+            prompt_data=entity_data,
             organization_id=organization_id,
             user_id=user_id,
         )
@@ -638,6 +640,26 @@ def create_prompt(
         organization_id=organization_id,
         user_id=user_id,
     )
+
+
+def _flush_pending(
+    db: Session,
+    pending_tests: List[models.Test],
+    pending_prompts: List[models.Prompt],
+    created_test_ids: List[str],
+) -> None:
+    """Write one batch of staged rows, collect the test ids, and free the objects.
+
+    One flush for the whole batch is one INSERT statement per table.
+    """
+    db.flush()
+    for test in pending_tests:
+        created_test_ids.append(str(test.id))
+        db.expunge(test)
+    for prompt in pending_prompts:
+        db.expunge(prompt)
+    pending_tests.clear()
+    pending_prompts.clear()
 
 
 def bulk_create_tests(
@@ -681,8 +703,10 @@ def bulk_create_tests(
         raise Exception(ERROR_BULK_CREATE_FAILED.format(entity="tests", error=error_msg))
 
     created_test_ids: List[str] = []
-    # Buffer of Test ORM objects in the current flush interval
+    # ORM objects staged in the current flush interval, written and then dropped from
+    # the session together so a large import holds one batch at a time.
     _pending_tests: List[models.Test] = []
+    _pending_prompts: List[models.Prompt] = []
     defaults = load_defaults()
 
     # When tests are created directly into an existing test set, the
@@ -769,6 +793,10 @@ def bulk_create_tests(
                     cache=cache,
                     skip_duplicate_check=skip_prompt_dedup,
                 )
+                # Only staged prompts. A deduped one is already written and may be
+                # shared with a later test, so it has to stay in the session.
+                if prompt is not None and skip_prompt_dedup:
+                    _pending_prompts.append(prompt)
 
             # Create topic, requirement, and category (with caching for bulk operations)
             topic = create_entity_with_status(
@@ -895,19 +923,11 @@ def bulk_create_tests(
             # assign IDs then expunge the Test objects to free memory.
             # The transaction is NOT committed -- full rollback on failure.
             if len(_pending_tests) >= flush_interval:
-                db.flush()
-                for t in _pending_tests:
-                    created_test_ids.append(str(t.id))
-                    db.expunge(t)
-                _pending_tests.clear()
+                _flush_pending(db, _pending_tests, _pending_prompts, created_test_ids)
 
         # Flush any remaining tests in the last partial batch
         if _pending_tests:
-            db.flush()
-            for t in _pending_tests:
-                created_test_ids.append(str(t.id))
-                db.expunge(t)
-            _pending_tests.clear()
+            _flush_pending(db, _pending_tests, _pending_prompts, created_test_ids)
 
         # Create test set associations AFTER all tests are created
         if test_set_id and created_test_ids:

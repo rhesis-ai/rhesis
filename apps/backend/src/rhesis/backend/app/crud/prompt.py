@@ -5,7 +5,7 @@ placeholders left in, so it is the same domain.
 """
 
 import uuid
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_item_detail,
     get_items,
     get_items_detail,
+    stage_item,
     update_item,
 )
 
@@ -150,3 +151,19 @@ def get_prompt_contents(db: Session, prompt_ids: List[uuid.UUID]) -> dict:
         models.Prompt.id.in_(prompt_ids)
     )
     return dict(rows.all())
+
+
+def stage_prompt(
+    db: Session,
+    prompt_data: Dict[str, Any],
+    organization_id: str,
+    user_id: str,
+) -> models.Prompt:
+    """Add a prompt to the session without flushing, for bulk creation."""
+    return stage_item(
+        db=db,
+        model=models.Prompt,
+        item_data=prompt_data,
+        organization_id=organization_id,
+        user_id=user_id,
+    )
