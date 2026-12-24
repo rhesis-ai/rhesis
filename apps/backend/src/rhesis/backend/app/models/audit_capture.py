@@ -44,6 +44,8 @@ _LABEL_COLUMNS = ("name", "title", "email", "filename")
 # Above this, a job summary keeps only the count.
 SUMMARY_ID_LIMIT = 10_000
 _RETURNING_PREFIX = "_audit_"
+# Execution option for a statement that changes how a value is stored, not the value.
+SKIP_AUDIT = "skip_audit"
 
 _ENTITLED_KEY = "_audit_entitled"
 _ACTOR_LABELS_KEY = "_audit_actor_labels"
@@ -585,6 +587,8 @@ def _statement_rows(recorder: _Recorder, plan, op: str, statement, rows: list[di
 
 def _on_execute(orm_execute_state):
     if not orm_execute_state.statement.is_dml:
+        return None
+    if orm_execute_state.execution_options.get(SKIP_AUDIT):
         return None
     statement = orm_execute_state.statement
     table = getattr(statement, "table", None)

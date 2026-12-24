@@ -3,8 +3,8 @@
 ``POST /auth/login/email`` and ``POST /auth/register`` are ``async def``
 handlers, so anything they run inline runs on the event loop and stalls every
 other request in the worker process. Both of the provider's blocking halves --
-the user lookup plus the bcrypt compare on login, and the MX lookup plus the
-uniqueness query plus the bcrypt hash on registration -- live in
+the user lookup plus the hash compare on login, and the MX lookup plus the
+uniqueness query plus the password hash on registration -- live in
 ``authenticate_sync`` / ``register_sync`` and are dispatched with
 ``anyio.to_thread.run_sync``.
 
@@ -73,7 +73,7 @@ async def test_register_runs_off_the_event_loop(monkeypatch):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_register_rejects_a_weak_password_before_any_db_work(monkeypatch):
-    """A rejected password must not cost a DNS lookup, a query or a bcrypt hash."""
+    """A rejected password must not cost a DNS lookup, a query or a password hash."""
     called: list[int] = []
 
     async def _reject(password, context=None):

@@ -16,6 +16,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 ### Upgrading a self-hosted deployment
 
 1. Adding, editing or deleting a metric's tuning cases now needs the `metric:update` permission. If a custom role or an API key created with `scopes` does this with only `metric:create` or `metric:delete`, give the role `metric:update`, or create a key that includes it.
+2. Passwords are now stored with Argon2id, and each existing one is converted the next time its owner logs in with it. Nothing needs to be done. An earlier release can't read converted or newly set passwords, so after a rollback the people affected must reset their password, which needs outgoing email to be configured. During a rolling upgrade, some password logins can fail until every backend runs the new release.
+3. Passwords are now stored with Argon2id, and each existing one is converted the next time its owner logs in with it. Nothing needs to be done. An earlier release can't read converted or newly set passwords, so after a rollback the people affected must reset their password, which needs outgoing email to be configured. During a rolling upgrade, some password logins can fail until every backend runs the new release.
 
 ## [0.24.0] - 2026-12-18
 

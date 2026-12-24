@@ -30,9 +30,11 @@ dependencies = [
     "odata-query==0.10.0",
     "email-validator>=2.0.0",
     "cryptography>=48.0.1",
-    "passlib[bcrypt]>=1.7.4",
+    "passlib[argon2,bcrypt]>=1.7.4",
     "zxcvbn>=4.4.24",
     "bcrypt>=4.0.0,<5.0.0",
+    # passlib 1.7.4 reads argon2.__version__, which argon2-cffi plans to remove.
+    "argon2-cffi>=23.1.0,<26",
     "python-json-logger>=4.0.0",
     # --- Web framework + auth + workers (small/medium, used everywhere) ---
     # Pinned <0.137: 0.137.0 refactored include_router() into a lazy
