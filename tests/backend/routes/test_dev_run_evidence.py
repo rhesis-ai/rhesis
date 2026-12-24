@@ -440,37 +440,39 @@ class TestOtherOrganizations:
         from tests.backend.fixtures.rls import scope_to_org, scope_to_project
 
         suffix = uuid4().hex[:8]
-        _, _, token = create_test_organization_and_user(
+        org, _, token = create_test_organization_and_user(
             test_db, f"Outsider {suffix}", f"out_{suffix}@rhesis-test.com", "Out"
         )
         headers = {"Authorization": f"Bearer {token.token}"}
+        org_id = str(org.id)
         # Making the org scopes the session to it; the world is built in the test's org.
         scope_to_org(test_db, test_org_id)
         scope_to_project(test_db, None)
-        return headers
+        return headers, org_id
 
     @staticmethod
-    def _unscoped(db):
-        """Drop the world's scope, so the outsider's request scopes the session itself."""
+    def _scope_to(db, org_id):
+        """Give the shared session the scope the outsider's own request would have."""
         from tests.backend.fixtures.rls import scope_to_org, scope_to_project
 
         db.info.pop("_scope", None)
-        scope_to_org(db, None)
+        scope_to_org(db, org_id)
         scope_to_project(db, None)
 
     def test_run_routes_404(self, client, outsider, world):
         before = world.run(BROKEN, created=WHEN)
         after = world.run(set(), created=WHEN + timedelta(minutes=5))
-        self._unscoped(world.db)
+        headers, org_id = outsider
+        self._scope_to(world.db, org_id)
         calls = [
-            client.get(f"/test_runs/{after.id}/summary", headers=outsider),
-            client.get(f"/test_runs/{after.id}/failure_groups", headers=outsider),
+            client.get(f"/test_runs/{after.id}/summary", headers=headers),
+            client.get(f"/test_runs/{after.id}/failure_groups", headers=headers),
             client.get(
                 f"/test_runs/{after.id}/comparisons",
                 params={"baseline": str(before.id)},
-                headers=outsider,
+                headers=headers,
             ),
-            client.post(f"/test_runs/{after.id}/comparisons", json={}, headers=outsider),
+            client.post(f"/test_runs/{after.id}/comparisons", json={}, headers=headers),
         ]
         assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 4, calls[0].text
 
@@ -481,11 +483,12 @@ class TestOtherOrganizations:
         # another organization gets the same 403 as one that does not exist.
         run = world.run(BROKEN)
         group = authenticated_client.get(f"/test_runs/{run.id}/failure_groups").json()[0]
-        self._unscoped(world.db)
+        headers, org_id = outsider
+        self._scope_to(world.db, org_id)
         path = f"/telemetry/traces/{group['samples'][0]['trace_id']}/compact"
 
-        theirs = client.get(path, params={"project_id": str(world.project.id)}, headers=outsider)
-        missing = client.get(path, params={"project_id": str(uuid4())}, headers=outsider)
+        theirs = client.get(path, params={"project_id": str(world.project.id)}, headers=headers)
+        missing = client.get(path, params={"project_id": str(uuid4())}, headers=headers)
 
         assert theirs.status_code == missing.status_code == status.HTTP_403_FORBIDDEN
         assert "span" not in theirs.text

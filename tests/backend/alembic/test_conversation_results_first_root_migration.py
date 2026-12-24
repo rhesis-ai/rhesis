@@ -15,6 +15,7 @@ from alembic.runtime.migration import MigrationContext
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
@@ -39,7 +40,11 @@ NOT_EVALUATED = (None, Execution.NOT_RUN.value, None)
 
 @pytest.fixture
 def migration_ops(test_db):
-    with Operations.context(MigrationContext.configure(test_db.connection())):
+    # alembic/env.py runs migrations under this bypass too.
+    with (
+        Operations.context(MigrationContext.configure(test_db.connection())),
+        bypass_tenant_filter(),
+    ):
         yield
 
 
