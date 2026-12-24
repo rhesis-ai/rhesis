@@ -194,6 +194,27 @@ Demonstrates:
 **Use Case**: When users rate answers in your app and you want those ratings to override the
 automated verdict on the trace.
 
+### 12. Streamable HTTP MCP Client
+**File**: `mcp_streamable_http_example.py`
+
+Demonstrates:
+- Connecting to any Streamable HTTP MCP server with the official `mcp` Python client (`streamable_http_client` + `ClientSession`)
+- Tracing the MCP session and tool calls with `@observe.agent(name="mcp_client")` and `@observe.tool(name="mcp_call", tool_type="mcp")`
+
+**Use Case**: Trace Model Context Protocol (MCP) tool discovery and calls in Rhesis with minimal boilerplate.
+
+```bash
+# List tools on a local Streamable HTTP MCP server
+uv run --extra mcp examples/telemetry/mcp_streamable_http_example.py \
+  --url http://localhost:8000/mcp
+
+# Invoke a tool on your own MCP server
+uv run --extra mcp examples/telemetry/mcp_streamable_http_example.py \
+  --url http://localhost:8000/mcp \
+  --tool my_tool \
+  --args '{"query": "hello"}'
+```
+
 ## Prerequisites
 
 This project uses `uv` for package management. Install it first:
