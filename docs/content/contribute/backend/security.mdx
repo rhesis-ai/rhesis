@@ -80,7 +80,7 @@ dumps, backups, and many SQL-injection reads. Passwords are a separate case:
 they are one-way hashed with Argon2id (via passlib), never encrypted. The cost
 is OWASP's minimum: 19 MiB of memory, 2 iterations and 1 lane. Hashes stored as
 bcrypt by earlier releases still verify, and are replaced at the next password
-login. A password over 72 bytes keeps its bcrypt hash until it is changed, because
+login. A password of 72 bytes or more keeps its bcrypt hash until it is changed, because
 bcrypt only checks the first 72.
 
 See [Database Field Encryption](/contribute/backend/database-field-encryption)

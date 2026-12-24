@@ -78,8 +78,9 @@ class TestPasswordHashUpgrade:
         user = _bcrypt_user(test_db, test_org_id, password)
         before = user.password_hash
 
-        assert _login(client, user, password[:-1] + "x") == status.HTTP_200_OK
-        assert _stored_hash(test_db, user) == before
+        for typed in (password[:-1] + "x", password[:72]):
+            assert _login(client, user, typed) == status.HTTP_200_OK
+            assert _stored_hash(test_db, user) == before
         assert _login(client, user, password) == status.HTTP_200_OK
 
     def test_wrong_password_leaves_the_hash_alone(

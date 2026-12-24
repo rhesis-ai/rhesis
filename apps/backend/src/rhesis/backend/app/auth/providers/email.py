@@ -34,8 +34,8 @@ def _upgrade_password_hash(db: Session, user: User, password: str) -> None:
     """
     from rhesis.backend.app.crud.user import replace_password_hash
 
-    # bcrypt ignores bytes past 72, so it can't confirm the end of a longer password.
-    if len(password.encode()) > 72 or not password_needs_rehash(user.password_hash):
+    # bcrypt ignores bytes past 72, so at that length the real password may be longer.
+    if len(password.encode()) >= 72 or not password_needs_rehash(user.password_hash):
         return
     try:
         with db.begin_nested():
