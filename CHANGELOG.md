@@ -13,6 +13,10 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+### Upgrading a self-hosted deployment
+
+1. Adding, editing or deleting a metric's tuning cases now needs the `metric:update` permission. If a custom role or an API key created with `scopes` does this with only `metric:create` or `metric:delete`, give the role `metric:update`, or create a key that includes it.
+
 ## [0.24.0] - 2026-12-18
 
 ### Platform Release
