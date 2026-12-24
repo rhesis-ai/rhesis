@@ -6,6 +6,7 @@ files (JSON, JSONL, CSV, Excel).
 """
 
 import logging
+import uuid
 from typing import Any, Dict
 
 import anyio
@@ -137,7 +138,7 @@ async def analyze_file(
     response_model=ParseResponse,
 )
 def parse_file(
-    import_id: str,
+    import_id: uuid.UUID,
     request: ParseRequest,
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -147,7 +148,7 @@ def parse_file(
     """
     try:
         result = ImportService.parse(
-            import_id=import_id,
+            import_id=str(import_id),
             mapping=request.mapping,
             test_type=request.test_type,
             user_id=str(current_user.id),
@@ -175,14 +176,14 @@ def parse_file(
     response_model=PreviewPage,
 )
 def preview_data(
-    import_id: str,
+    import_id: uuid.UUID,
     page: int = Query(1, ge=1, description="Page number (1-based)"),
     page_size: int = Query(50, ge=1, le=200, description="Rows per page"),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Get a page of parsed preview data with validation errors."""
     result = ImportService.preview(
-        import_id=import_id,
+        import_id=str(import_id),
         page=page,
         page_size=page_size,
         user_id=str(current_user.id),
@@ -197,7 +198,7 @@ def preview_data(
 
 @router.post("/{import_id}/confirm")
 def confirm_import(
-    import_id: str,
+    import_id: uuid.UUID,
     request: ConfirmRequest,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
@@ -212,7 +213,7 @@ def confirm_import(
 
     try:
         test_set = ImportService.confirm(
-            import_id=import_id,
+            import_id=str(import_id),
             db=db,
             organization_id=str(organization_id),
             user_id=str(user_id),
@@ -252,17 +253,17 @@ def confirm_import(
 
 @router.delete("/{import_id}")
 def cancel_import(
-    import_id: str,
+    import_id: uuid.UUID,
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Cancel and clean up an import session."""
-    deleted = ImportService.cancel(import_id, user_id=str(current_user.id))
+    deleted = ImportService.cancel(str(import_id), user_id=str(current_user.id))
     if not deleted:
         raise HTTPException(
             status_code=404,
             detail=f"Import session not found: {import_id}",
         )
-    return {"status": "cancelled", "import_id": import_id}
+    return {"status": "cancelled", "import_id": str(import_id)}
 
 
 @router.post(
@@ -270,7 +271,7 @@ def cancel_import(
     response_model=RemapResponse,
 )
 def remap_with_llm(
-    import_id: str,
+    import_id: uuid.UUID,
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -281,7 +282,7 @@ def remap_with_llm(
     """
     try:
         result = ImportService.remap_with_llm(
-            import_id=import_id,
+            import_id=str(import_id),
             db=db,
             user=current_user,
             user_id=str(current_user.id),

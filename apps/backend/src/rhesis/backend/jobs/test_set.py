@@ -11,6 +11,7 @@ from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
 from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.services.test_set import (
@@ -718,8 +719,8 @@ def generate_and_save_test_set(
         self.log_with_context("error", "Configuration error", error=error_msg)
         raise ValueError(f"Test set generation failed: {error_msg}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         if test_set_id:
             _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, error_msg)
         # The task will be automatically retried due to BaseJob settings
@@ -902,7 +903,7 @@ def generate_and_save_owasp_test_set(
                 "organization_id": org_id,
                 "user_id": user_id,
                 "save_successful": True,
-                "result_build_error": str(post_save_error),
+                "result_build_error": stream_error_message(post_save_error),
             }
 
     except JobTimeLimitExceeded as e:
@@ -913,6 +914,6 @@ def generate_and_save_owasp_test_set(
         self.log_with_context("error", "User model configuration error", error=error_msg)
         raise ValueError(f"OWASP test set generation failed: {error_msg}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         raise Exception(f"OWASP test set generation failed: {error_msg}")
