@@ -18,6 +18,18 @@ CRUD layer, and bulk updates and deletes go through `crud_utils.bulk_update`/`bu
 return the ids they touched; a legacy `Query.update()`/`.delete()` only returns a count.
 `tests/backend/test_crud_write_boundary.py` enforces both. Its allowlist only shrinks.
 
+**Creating many rows: stage them, don't call `create_item` in a loop.** `create_item` flushes and
+re-reads each row, so N rows cost 2N round trips. `crud_utils.stage_item` runs the same checks,
+assigns the id up front and leaves the flush to the caller; flush every N rows and the batch goes
+in one statement, with `validate_foreign_references` already run for you.
+`services/test.bulk_create_tests` stages its prompts this way. Prefer staging to
+`bulk_insert_mappings`, which skips `auto_stamp` and every `after_insert` listener.
+
+Two settings on `Base` are what make batching possible at all: `eager_defaults=False` and a
+Python-side `default` for `id`. A model that declares its own `__mapper_args__` replaces Base's
+rather than extending it and must repeat `eager_defaults=False`; one that redefines `id` must
+repeat the default. `tests/backend/utils/test_bulk_insert_batching.py` checks every mapper.
+
 Import the function directly — `from rhesis.backend.app.crud.explorer import
 set_explorer_test_outputs`. Reaching through the parent (`from rhesis.backend.app import crud`, then
 `crud.explorer.foo()`) raises `AttributeError` unless some other module happens to have imported the
