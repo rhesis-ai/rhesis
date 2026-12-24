@@ -5,6 +5,7 @@ Git operations for the Rhesis release tool.
 import hashlib
 import re
 import subprocess
+import sys
 from typing import Dict, List, Optional
 
 from .config import follows_platform, get_component_path
@@ -158,7 +159,7 @@ def create_release_branch(
     dry_run: bool = False,
 ) -> bool:
     """Create appropriate release branch based on components and versions"""
-    # Check if we're on main branch
+    # A release is cut from main or a hotfix/ branch
     try:
         current_branch = subprocess.run(
             ["git", "branch", "--show-current"], capture_output=True, text=True, check=True
@@ -172,10 +173,13 @@ def create_release_branch(
         info(f"Already on release branch: {current_branch}")
         return True
 
-    # If not on main, warn but continue
-    if current_branch != "main":
-        warn(f"Not on main branch (currently on: {current_branch})")
+    # Anywhere else, ask first. CI has nobody to answer, so it stops there.
+    if current_branch != "main" and not current_branch.startswith("hotfix/"):
+        warn(f"Not on main or a hotfix/ branch (currently on: {current_branch})")
         if not dry_run:
+            if not sys.stdin.isatty():
+                error("Run the release from main or a hotfix/ branch")
+                return False
             response = input("Continue anyway? (y/N): ").strip().lower()
             if response != "y":
                 info("Release cancelled")
