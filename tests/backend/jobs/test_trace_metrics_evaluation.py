@@ -25,9 +25,11 @@ from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_OUTPUT_KEY,
     _schedule_debounced_conversation_eval,
     _turn_trace_loader,
+    _verdicts,
     evaluate_conversation_trace_metrics,
     evaluate_turn_trace_metrics,
 )
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.sdk.entities.trace import Trace
 
 LOAD_METRICS = "rhesis.backend.app.services.telemetry.evaluation_context.load_project_trace_metrics"
@@ -154,6 +156,26 @@ def _mock_metric_model(name: str = "m1") -> MagicMock:
     m.ground_truth_required = False
     m.context_required = False
     return m
+
+
+@pytest.mark.unit
+def test_only_a_metric_that_judged_the_phase_has_a_verdict():
+    judge = {"backend": "rhesis", "class_name": "NumericJudge"}
+    judged = {
+        "metrics": {
+            "passed": {"is_successful": True, "score": 5.0},
+            "failed": {"is_successful": False, "score": 0.0},
+            "crashed": MetricResultBuilder.error(
+                reason="boom", error="boom", name="crashed", **judge
+            ),
+            "timed out": MetricResultBuilder.timeout(name="timed out", **judge),
+            "not applicable": {"is_successful": False, "not_applicable": True},
+            "inconclusive": {"is_successful": None, "score": 3.0},
+            "not a bool": {"is_successful": "false", "score": 0.0},
+        }
+    }
+
+    assert _verdicts(judged) == {"passed": True, "failed": False}
 
 
 @pytest.mark.unit
