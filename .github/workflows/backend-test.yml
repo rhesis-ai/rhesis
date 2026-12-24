@@ -38,6 +38,9 @@ env:
   # Only PYTHONPATH is needed here for module resolution in CI
   PYTHONPATH: ${{ github.workspace }}/apps/backend/src:${{ github.workspace }}
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Backend tests

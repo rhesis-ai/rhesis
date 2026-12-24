@@ -2,6 +2,9 @@ name: "[Release] 3. Deploy and publish"
 on:
   workflow_dispatch:  # Allows manual triggering
 
+permissions:
+  contents: read
+
 # One release, in a fixed order:
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
 #   2. promote-images      copy the images stg tested into prd's registry, same digests

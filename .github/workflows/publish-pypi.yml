@@ -10,6 +10,9 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   # Blocks both publish jobs, and the publish jobs upload exactly the files
   # tested here. #2834 shipped a wheel with no code in it and #2835 borrowed

@@ -35,6 +35,9 @@ concurrency:
   group: k8s-deploy-all-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   gate:
     runs-on: ubuntu-latest

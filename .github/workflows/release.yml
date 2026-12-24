@@ -4,6 +4,9 @@ on:
   push:
     branches: release/*
 
+permissions:
+  contents: read
+
 jobs:
   deploy-all-to-staging:
     permissions:

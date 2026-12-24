@@ -12,9 +12,16 @@ concurrency:
   # on main, and cancelling there leaves the earlier commit with no test verdict.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # paths-filter reads the PR's changed-file list from the API.
+      pull-requests: read
     outputs:
       targets: ${{ steps.resolve.outputs.targets }}
       python: ${{ steps.resolve.outputs.python }}
