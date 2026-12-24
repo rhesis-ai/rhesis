@@ -14,6 +14,14 @@ import {
 } from '../utils/insights-charts';
 import InsightsCharts, { useResultRows } from './InsightsCharts';
 
+const grainLabels: Record<InsightsTimeGrain, string> = {
+  day: 'Daily',
+  week: 'Weekly',
+  month: 'Monthly',
+  quarter: 'Quarterly',
+  year: 'Yearly',
+};
+
 export default function PassRateTrendSection({
   filters,
   timeGrain,
@@ -39,8 +47,8 @@ export default function PassRateTrendSection({
         onChange={(_, value) => value && onTimeGrainChange(value)}
       >
         {INSIGHTS_TIME_GRAIN_OPTIONS.map(value => (
-          <ToggleButton key={value} value={value} aria-label={value}>
-            {value.charAt(0).toUpperCase() + value.slice(1)}
+          <ToggleButton key={value} value={value}>
+            {grainLabels[value]}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>

@@ -37,7 +37,7 @@ it('starts weekly and requests new buckets on selection', async () => {
     }),
   });
   expectControls(1);
-  await user.click(screen.getByRole('button', { name: 'month' }));
+  await user.click(screen.getByRole('button', { name: 'Monthly' }));
   await screen.findByText('Pass rate by month');
   expect(mockQuery).toHaveBeenLastCalledWith({
     trend: expect.objectContaining({ time_grain: 'month' }),

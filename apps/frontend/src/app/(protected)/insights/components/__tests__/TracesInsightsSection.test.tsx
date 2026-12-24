@@ -17,6 +17,7 @@ function Traces({ environments = [] }: { environments?: string[] }) {
       {discovery.hasProjectTraces === false && <span>No project traces</span>}
       <TracesInsightsSection
         discovery={discovery}
+        onEnvironmentsChange={jest.fn()}
         filters={{ ...filters, environments }}
       />
     </>
@@ -58,6 +59,9 @@ it('renders all three daily charts and distinguishes an empty window', async () 
   expect(screen.getByText('LLM cost by day')).toBeInTheDocument();
   expect(screen.getByText('Trace error rate by day')).toBeInTheDocument();
   expectControls(3);
+  expect(
+    screen.getByRole('combobox', { name: 'Trace environments' })
+  ).toBeInTheDocument();
   expect(await axe(container)).toHaveNoViolations();
   rerender(<Traces environments={['qa']} />);
   await screen.findByText(/No traces in this time range/);
