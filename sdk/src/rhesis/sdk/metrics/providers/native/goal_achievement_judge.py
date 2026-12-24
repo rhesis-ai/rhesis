@@ -458,11 +458,15 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         position, so a copy of one verdict can't stand in for a criterion the judge skipped.
         """
         criteria = cls._contract_criteria(contract)
-        # Criteria that differ only by a label or trailing punctuation would share a key, so a
-        # contract that lists such a pair is matched on exact text.
+        # Only criteria that differ by just a label or trailing punctuation stay on exact text.
         texts = {cls._criterion_key(text, exact=True) for _kind, text in criteria}
-        exact = len({cls._criterion_key(text) for text in texts}) < len(texts)
-        normalized = [cls._criterion_key(v.criterion, exact) for v in verdicts]
+        loose = [cls._criterion_key(text) for text in texts]
+        twins = {key for key in loose if loose.count(key) > 1}
+
+        def names(verdict: CriterionVerdict, text: str) -> bool:
+            exact = cls._criterion_key(text) in twins
+            return cls._criterion_key(verdict.criterion, exact) == cls._criterion_key(text, exact)
+
         claimed: Dict[int, int] = {}  # criterion index -> verdict index
         # Verdict indices already claimed, by either pass. Pass 2's fallback candidate for
         # criterion c_index is always verdicts[c_index] -- positional, by definition -- so
@@ -471,9 +475,8 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
 
         # Pass 1: a verdict that echoes the criterion text is authoritative, wherever it sits.
         for c_index, (_kind, text) in enumerate(criteria):
-            key = cls._criterion_key(text, exact)
-            for v_index, v_key in enumerate(normalized):
-                if v_index not in used_indices and v_key == key:
+            for v_index, verdict in enumerate(verdicts):
+                if v_index not in used_indices and names(verdict, text):
                     claimed[c_index] = v_index
                     used_indices.add(v_index)
                     break
@@ -481,11 +484,11 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         # Pass 2: fall back to position only for criteria still unmatched, and only onto a
         # same-index verdict that nothing claimed, whose kind agrees, and whose text doesn't
         # name another criterion.
-        keys = {cls._criterion_key(text, exact) for _kind, text in criteria}
         for c_index, (kind, _text) in enumerate(criteria):
             if c_index in claimed or c_index >= len(verdicts) or c_index in used_indices:
                 continue
-            if verdicts[c_index].kind == kind and normalized[c_index] not in keys:
+            verdict = verdicts[c_index]
+            if verdict.kind == kind and not any(names(verdict, text) for _kind, text in criteria):
                 claimed[c_index] = c_index
                 used_indices.add(c_index)
 

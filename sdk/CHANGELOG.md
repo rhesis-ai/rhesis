@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - In contract scoring, `GoalAchievementJudge` still matches a verdict to its criterion when the judge copies the prompt's `R1.` / `P1.` label or changes trailing punctuation, instead of placing it by its position in the reply.
+- In contract scoring, two criteria that differ only by a label or trailing punctuation (such as `Offer a refund` and `Offer a refund?`) no longer turn that matching off for the whole contract: only those two are compared on exact text.
 
 ## [0.24.0] - 2026-12-18
 
