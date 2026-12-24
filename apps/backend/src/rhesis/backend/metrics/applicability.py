@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from sqlalchemy import inspect as sa_inspect
 
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.multi_turn_test_config import (
     EXPECTED_TOOL_CALLS_KEY,
@@ -190,7 +191,7 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
         backend=str(getattr(backend, "value", backend) or "rhesis"),
         name=name,
         class_name=getattr(metric, "class_name", None) or "",
-        extra={"not_applicable": True},
+        extra={"not_applicable": True, MetricEntryKey.TARGET.value: metric_target(metric)},
     )
 
 

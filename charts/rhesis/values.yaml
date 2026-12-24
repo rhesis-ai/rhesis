@@ -302,7 +302,11 @@ backend:
       enabled: true
       backoffLimit: 1
       # Hard cap on one run; a stuck upgrade fails the sync instead of hanging.
-      activeDeadlineSeconds: 900
+      # Must stay below SYNC_TIMEOUT in .github/scripts/argocd-sync.sh, which waits on
+      # this Job: if the sync gives up first it calls a healthy migration dead. An upgrade
+      # that crosses several releases applies every migration at once, so the cap is the
+      # worst such run, not a typical one.
+      activeDeadlineSeconds: 1800
       resources:
         requests:
           memory: "512Mi"

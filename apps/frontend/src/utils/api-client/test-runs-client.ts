@@ -127,6 +127,14 @@ export class TestRunsClient extends BaseApiClient {
     });
   }
 
+  /** Run a batch again, as a new batch: its test sets, endpoint and settings. */
+  async rerunBatch(batchId: string): Promise<TestRunBatch> {
+    return this.fetch<TestRunBatch>(
+      `${API_ENDPOINTS.testRuns}/batches/${encodeURIComponent(batchId)}/rerun`,
+      { method: 'POST' }
+    );
+  }
+
   /** Rename a batch: every run of it carries the new name. */
   async renameBatch(
     batchId: string,

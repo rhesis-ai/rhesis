@@ -33,4 +33,31 @@ describe('rescoreScope', () => {
         "It doesn't apply the search, evaluation status and agents filters."
     );
   });
+
+  it('takes only the ticked traces, filters and all ignored', () => {
+    const { request, note } = rescoreScope(
+      'p-1',
+      { timeRange: '7d', environment: 'production' },
+      { start_time_after: '2026-11-01T00:00:00Z' },
+      'refund',
+      'selected',
+      ['t-1', 't-2']
+    );
+
+    expect(request).toEqual({ project_id: 'p-1', trace_ids: ['t-1', 't-2'] });
+    expect(note).toContain('ticked in the list');
+  });
+
+  it('takes the whole project when nothing is to be filtered', () => {
+    const { request, note } = rescoreScope(
+      'p-1',
+      { timeRange: '7d', environment: 'production' },
+      { start_time_after: '2026-11-01T00:00:00Z' },
+      'refund',
+      'everything'
+    );
+
+    expect(request).toEqual({ project_id: 'p-1' });
+    expect(note).toContain('Every stored trace in this project');
+  });
 });

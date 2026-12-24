@@ -13,50 +13,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.24.0] - 2026-12-18
 
-- The Jira MCP server starts again. Its template pins `markdown-to-confluence==0.6.6`, as the Confluence template does, because `mcp-atlassian` fails to import with 0.6.7.
-- The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
-- Embedders accept and forward `api_base` (and `timeout` where it was dropped): `LiteLLMEmbedder` now stores `api_base` and passes it to LiteLLM's `embedding`/`aembedding` calls, and `OpenAIEmbedder`, `GeminiEmbedder`, `BedrockEmbedder` and `VertexAIEmbedder` forward it instead of raising `TypeError` or silently ignoring a custom endpoint. `scoped_request_timeout` now applies to their requests too.
-- OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.
-- Gemini's tool-use prompt tokens (`tool_use_prompt_token_count`) count as input. They sit outside `prompt_token_count` and inside `total_token_count`, so input counts and computed totals match what Google bills.
-- `PolyphemusLLM` strips trailing slashes from `base_url` (including `DEFAULT_POLYPHEMUS_URL`), so requests no longer go to `//generate` and `//generate_batch`.
-- `rhesis tool` and `rhesis mcp` no longer fail with a JSON error when an event-stream reply contains U+2028, U+2029 or U+0085.
-- `BaseEntity.from_csv` reads CSV files that start with a UTF-8 byte order mark, as Excel's "CSV UTF-8" saves them, and `to_csv` always writes UTF-8.
-- `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
-- `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
-- In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.
-- Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
-- Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
-- A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
-- An empty or whitespace-only provider API key now counts as unset. The next environment variable is tried (a blank `GEMINI_API_KEY` falls back to `GOOGLE_API_KEY`), surrounding whitespace is stripped, and with no key left the model raises `ValueError` when it is created instead of failing on its first call.
-- `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
-- Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
-- When a model refuses (`message.content` empty, `message.refusal` set), `LiteLLM.generate`, `a_generate` and `generate_batch` return the refusal text instead of `None`, and with a `schema` raise a `ValueError` carrying it instead of a `TypeError` from `json.loads`.
-- `VertexAILLM` accepts the LiteLLM constructor arguments the other providers take, such as `on_usage` and `api_base`, instead of raising `TypeError`.
+A metric no longer judges only the reply. It judges a **target**, which says what to read. A
+target can pick the whole conversation, a single turn, or each span that meets its conditions,
+such as a tool call or a retrieval. `Target.spans(...)` and `Condition(...)` build one,
+`MetricScope` is gone, and `Traces.rescore(...)` judges stored traces again with a metric's
+current target.
 
-### Changed
+### Breaking Changes
 
-- `RHESIS_DISABLE_CONTENT_CAPTURE` now also applies to `@observe` and `@endpoint`, LangChain and LangGraph, and the SDK's own agents. If you set it, those spans no longer carry arguments, results, prompts, completions, tool input and output, or retrieved documents, and metrics that read tool arguments or a turn's input and output have nothing to judge. Names, timing, status and token counts stay. So do exceptions, whose message can quote the input. The error text a tool returns, such as an MCP error reply, is the tool's output and is left out, though the call still shows as failed.
-- A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
-- The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
-- Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
-- `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
-- A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.
-- The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
-- **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
-
-### Deprecated
-
-- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
-
-### Removed
-
-- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
-- `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
+- The connector behind `@endpoint` and `@metric` runs in the project of its API key, so
+  `RhesisClient` needs only an API key. An organization-level key (one without a project) can no
+  longer register a connector: the backend closes the socket and the SDK logs why. Create an API
+  key with a project selected. A `project_id` passed to `RhesisClient` or set in
+  `RHESIS_PROJECT_ID` is still sent and must match the key's project. `from_environment()` no
+  longer needs `RHESIS_PROJECT_ID`, `@endpoint` no longer raises without a project, and a failed
+  lookup of the key's project is logged as a warning.
+- `MetricScope` and `MetricConfig.metric_scope` are removed. A metric's `target` says what it
+  judges and so which tests it runs on: judges take `target=` (such as `"conversation"` or `{"on":
+  "tool_call", "name": "issue_refund"}`), `MetricConfig.target` holds it, and `push()` and
+  `pull()` carry it in the metric's `config`. A metric pushed without one is stored with its
+  default: each turn for a judge, the conversation for a conversational metric. Earlier SDK
+  releases send `metric_scope`, which the platform now refuses.
+- The Architect's plan gives each metric a `target` (default `"turn"`) instead of `metric_scope`.
+  `save_plan` refuses a Single-Turn test set whose requirement is linked only to metrics judging
+  the conversation, and a `create_metric` call whose target differs from the planned one.
+- The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
+- `matches`, in `FieldRule` and in target conditions, accepts only regular expressions that mean the same in Python and Postgres and can't take exponential time. Refused are `\d`, `\w`, `\s` and their negations (inside classes too), `\b`, `\B`, `\A`, `\Z`, `\z`, `\G`, `\N{...}`, `\x` followed by a third hex digit, a named group or backreference, a lookbehind, an atomic group, a comment, a conditional group, inline flags such as `(?i)`, a possessive quantifier, `{,n}`, a repeat count over 255, a POSIX class, collating element or equivalence class, and a repeated group whose body repeats something or whose alternatives can start with the same character, such as `(a+)+` (`check_backtracking`). The error gives the portable form where there is one, such as `[0-9]` for `\d`, `[A-Za-z0-9_]` for `\w`, `{0,n}` for `{,n}` and `[Rr]efund` for `(?i)refund`. These checks apply when a rule or target is saved. A stored rule that fails them still loads and runs with Python's meaning, and is refused on its next save until the pattern is rewritten. The same goes for an empty list under `in` or `not_in`, and a list under `==`, `!=` or `contains`, which compare with one value.
+- A target's `where` is a list of conditions. Attribute values by key are refused.
+- A metric dict's `"scope"` is no longer sent. Give the metric a `target` instead.
 
 ### Added
 
+- Span targets. `{"on": "span", "where": [...]}` judges each span that meets its conditions, built in Python with `Target.spans(kind=, name=, where=, within=, read=)`. A `Condition(field, op, value)` reads `kind`, `name`, `span_name`, `duration_ms`, `status` or any span attribute, with the rule operators plus `not_exists`. A span without the field passes only `!=`, `not_in` and `not_exists`.
+- `read` on a per-unit target says what the metric gets as input and output: an attribute key, `input`, `output`, `conversation.input`, `conversation.output` or `event:<name>`.
+- `Target.expand()` writes a preset as the span target it stands for, and matching uses that form. `Target.describe()` and `describe(short=True)` give the target in words, and `Target.select(trace)` returns the units it picks, as the platform matches them.
+- `Project.trace_attributes(kind=None, days=7)` returns the attribute keys the project's recent spans carry, by span kind, and `target.preview(project, traces=50)` returns what a target picks in the project's latest traces. Both return the API's response as a dict.
+- The Architect's `MetricSpec.target` holds a full `Target`, and a plan with a bare kind string still loads. `plan_check` compares expanded targets, so a preset and its span form are equal. Before planning a span target, the Architect reads the project's attribute keys and previews the target.
+- `TestSet.rescore()`, `execute()` and `preflight()` take a metric as a dict with `"id"` or `"name"` and an optional `"target"` (a preset name, a target dict or a `Target`) that judges the metric on another target in that run only. `Traces.rescore(project_id=..., trace_ids=... or since/until/environment/test_run_id, metrics=[...], dry_run=...)` re-scores stored production traces with each metric's saved target and returns a `TraceRescore` with the counts (`matched` is how many traces matched before the limit) and, once queued, `job_id` and `task_id`.
+- `Endpoint.capabilities` and `Endpoint.report(days=7)`, which returns an `EndpointReport`: what the endpoint's newest traces hold and which metric targets it can give (`report.target("tool_call").availability`). `TargetPreset.mapping_field` names the response mapping field that reports a preset's spans. `MetricSynthesizer.generate()` proposes any preset target, with an optional `name`, and takes a `report` to choose one the endpoint reports. The Architect reads an endpoint's report before planning a single-step target.
+- An `@endpoint` function's span carries `endpoint.id`, the platform endpoint it belongs to, once the connector has registered and the backend has sent the id. Its traces then show in the endpoint's report. Without a connector nothing is added. Upgrade the SDK so its multi-turn conversations link to the right endpoint: the platform continues a conversation's trace only for the endpoint its root span names.
+- `Test.expect_tool_calls(trace, arguments=True)` sets a test's expected tool calls from a trace: `expected_tool_calls` on a single-turn test, `expected_tool_calls_per_turn` on a multi-turn one (whose whole-conversation list is cleared). A stored trace is read by the platform (`Trace.copied_tool_calls()`), which reads it the way evaluation does and leaves out a failed turn the conversation retried. `Trace.expected_tool_calls()` and `Trace.tool_calls_per_turn()` return a trace's calls as `ExpectedToolCall`s, read the way `ToolCallTrajectory` reads them, and `ExpectedToolCall.from_call()` turns one call into an expectation.
+- Stored metric results. The platform's stored rows, one per metric and one per span or turn a per-span or per-turn metric judged, read as `StoredMetricResult` objects in a `StoredMetricResults` list, with the API's field names (`metric_name`, `level`, `source`, `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name`, `is_successful`, `not_applicable`, `score`, `reason`, `measured`, `expected`) and a computed `verdict`. Not to be confused with `rhesis.sdk.metrics.MetricResult`, what a metric returns when it runs. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, `units()` keeps the per-span and per-turn rows, and `by_span()` groups those by `unit_span_id`. A level, source or verdict a newer platform adds is kept as its text.
+- `Span.metric_results` holds the results that judged that span. `Trace.trace_results` holds the results about the whole trace (a conversation's, a test result's own, and per-span metrics' combined verdicts), `Trace.span_verdicts` the worst verdict per judged span, and `Trace.metric_results` all of them; each loads the trace detail. `TestResult` carries `trace_id`, and `metric_results` when read with `TestResults.pull()`. A platform that doesn't return the rows gives empty lists.
+- Each judged unit's row in a per-unit result carries where the unit is: the span `kind`, the innermost named `agent` it ran inside, `turn` for a turn, and `trace_id` when the trace is a stored one rather than built in memory. A rule's row carries what it `measured` and the `expected` value. The combined result carries `label`, the units' plural noun ("tool calls named `issue_refund`").
+- When the Architect explains a failure, it counts the failing metric's units by span name and agent with the `metric_unit` insights entity, within the run or period it is analysing, and names the step and the count. It opens a failing trace only when the user asked why or the breakdown leaves the step unclear. Not applicable units are reported apart. Its chart guidance covers results by span and production versus tests.
+
+- `NumericJudge` and `CategoricalJudge` take `judge_input` (`JudgeInput.INPUT_OUTPUT`, the default, or `JudgeInput.TRACE`). Reading the trace, the judge gets the unit's spans as numbered text (`rhesis.sdk.metrics.trace_text.render_trace`, capped at 40,000 characters, set with `trace_text_max_chars`), with `trace_text`, `span` and `span_index` in its template, and returns `relevant_spans` in its details, one `{index, span_id, kind, name}` for each span it cites. On a conversation, `relevant_turns` comes from the cited spans. `push()` and `pull()` carry both settings in the metric's `config`. Conversational judges refuse `JudgeInput.TRACE`. With the default, prompts are unchanged.
+- `TrajectoryJudge` is a numeric judge of the path an agent took. It reads the trace, scores from 0 to 1 and passes at 0.7. It compares with `expectations.tool_calls` when given and with its criteria otherwise, and takes the `run`, `conversation`, `turn` and `agent` targets. A class can limit its targets with `SUPPORTED_TARGETS`.
+- `BaseMetric.MODEL_CALLS_PER_UNIT` gives the model calls one judged unit costs. Native judges declare 1 and rules 0. Other metrics leave it `None`.
+- `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
+- `evaluate_unit(metric, target, unit)` in `rhesis.sdk.metrics.targets` evaluates a metric on one unit a target picked, as `evaluate_target` evaluates each unit, and refuses a target the metric can't take. `Target.hint` says how an endpoint that reports none of a target's spans can report them, for presets and span targets alike.
+- Architect tool executions now emit structured `ToolOutcome` logs that categorize call results (such as server refusals, tool errors, unknown tools, parameter loads, or held-back execution) and attach outcome details directly to `ToolResult`.
 - `scoped_request_timeout()` in `rhesis.sdk.models.request_timeout` sets the timeout for every model call made inside it, whatever the provider, and can carry a time budget that stops `llm_retry` from retrying past it. `JevDecisionModel` and `RhesisLLM` take a `timeout` argument.
 
 - The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
@@ -86,56 +95,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TestSet.test_tags()` gives the tags on a set's tests, each with how many tests carry it, which is where the names for `tests_tagged` come from.
 - `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_batch()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
 
-### Added
-
-- Span targets. `{"on": "span", "where": [...]}` judges each span that meets its conditions, built in Python with `Target.spans(kind=, name=, where=, within=, read=)`. A `Condition(field, op, value)` reads `kind`, `name`, `span_name`, `duration_ms`, `status` or any span attribute, with the rule operators plus `not_exists`. A span without the field passes only `!=`, `not_in` and `not_exists`.
-- `read` on a per-unit target says what the metric gets as input and output: an attribute key, `input`, `output`, `conversation.input`, `conversation.output` or `event:<name>`.
-- `Target.expand()` writes a preset as the span target it stands for, and matching uses that form. `Target.describe()` and `describe(short=True)` give the target in words, and `Target.select(trace)` returns the units it picks, as the platform matches them.
-- `Project.trace_attributes(kind=None, days=7)` returns the attribute keys the project's recent spans carry, by span kind, and `target.preview(project, traces=50)` returns what a target picks in the project's latest traces. Both return the API's response as a dict.
-- The Architect's `MetricSpec.target` holds a full `Target`, and a plan with a bare kind string still loads. `plan_check` compares expanded targets, so a preset and its span form are equal. Before planning a span target, the Architect reads the project's attribute keys and previews the target.
-- `TestSet.rescore()`, `execute()` and `preflight()` take a metric as a dict with `"id"` or `"name"` and an optional `"target"` (a preset name, a target dict or a `Target`) that judges the metric on another target in that run only. `Traces.rescore(project_id=..., trace_ids=... or since/until/environment/test_run_id, metrics=[...], dry_run=...)` re-scores stored production traces with each metric's saved target and returns a `TraceRescore` with the counts (`matched` is how many traces matched before the limit) and, once queued, `job_id` and `task_id`. A metric dict's `"scope"` is no longer sent.
-- `Endpoint.capabilities` and `Endpoint.report(days=7)`, which returns an `EndpointReport`: what the endpoint's newest traces hold and which metric targets it can give (`report.target("tool_call").availability`). `TargetPreset.mapping_field` names the response mapping field that reports a preset's spans. `MetricSynthesizer.generate()` proposes any preset target, with an optional `name`, and takes a `report` to choose one the endpoint reports. The Architect reads an endpoint's report before planning a single-step target.
-- An `@endpoint` function's span carries `endpoint.id`, the platform endpoint it belongs to, once the connector has registered and the backend has sent the id. Its traces then show in the endpoint's report. Without a connector nothing is added. Upgrade the SDK so its multi-turn conversations link to the right endpoint: the platform continues a conversation's trace only for the endpoint its root span names.
-- `Test.expect_tool_calls(trace, arguments=True)` sets a test's expected tool calls from a trace: `expected_tool_calls` on a single-turn test, `expected_tool_calls_per_turn` on a multi-turn one (whose whole-conversation list is cleared). A stored trace is read by the platform (`Trace.copied_tool_calls()`), which reads it the way evaluation does and leaves out a failed turn the conversation retried. `Trace.expected_tool_calls()` and `Trace.tool_calls_per_turn()` return a trace's calls as `ExpectedToolCall`s, read the way `ToolCallTrajectory` reads them, and `ExpectedToolCall.from_call()` turns one call into an expectation.
-- Stored metric results. The platform's stored rows, one per metric and one per span or turn a per-span or per-turn metric judged, read as `StoredMetricResult` objects in a `StoredMetricResults` list, with the API's field names (`metric_name`, `level`, `source`, `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name`, `is_successful`, `not_applicable`, `score`, `reason`, `measured`, `expected`) and a computed `verdict`. Not to be confused with `rhesis.sdk.metrics.MetricResult`, what a metric returns when it runs. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, `units()` keeps the per-span and per-turn rows, and `by_span()` groups those by `unit_span_id`. A level, source or verdict a newer platform adds is kept as its text.
-- `Span.metric_results` holds the results that judged that span. `Trace.trace_results` holds the results about the whole trace (a conversation's, a test result's own, and per-span metrics' combined verdicts), `Trace.span_verdicts` the worst verdict per judged span, and `Trace.metric_results` all of them; each loads the trace detail. `TestResult` carries `trace_id`, and `metric_results` when read with `TestResults.pull()`. A platform that doesn't return the rows gives empty lists.
-- Each judged unit's row in a per-unit result carries where the unit is: the span `kind`, the innermost named `agent` it ran inside, `turn` for a turn, and `trace_id` when the trace is a stored one rather than built in memory. A rule's row carries what it `measured` and the `expected` value. The combined result carries `label`, the units' plural noun ("tool calls named `issue_refund`").
-- When the Architect explains a failure, it counts the failing metric's units by span name and agent with the `metric_unit` insights entity, within the run or period it is analysing, and names the step and the count. It opens a failing trace only when the user asked why or the breakdown leaves the step unclear. Not applicable units are reported apart. Its chart guidance covers results by span and production versus tests.
-
-- `NumericJudge` and `CategoricalJudge` take `judge_input` (`JudgeInput.INPUT_OUTPUT`, the default, or `JudgeInput.TRACE`). Reading the trace, the judge gets the unit's spans as numbered text (`rhesis.sdk.metrics.trace_text.render_trace`, capped at 40,000 characters, set with `trace_text_max_chars`), with `trace_text`, `span` and `span_index` in its template, and returns `relevant_spans` in its details, one `{index, span_id, kind, name}` for each span it cites. On a conversation, `relevant_turns` comes from the cited spans. `push()` and `pull()` carry both settings in the metric's `config`. Conversational judges refuse `JudgeInput.TRACE`. With the default, prompts are unchanged.
-- `TrajectoryJudge` is a numeric judge of the path an agent took. It reads the trace, scores from 0 to 1 and passes at 0.7. It compares with `expectations.tool_calls` when given and with its criteria otherwise, and takes the `run`, `conversation`, `turn` and `agent` targets. A class can limit its targets with `SUPPORTED_TARGETS`.
-- `BaseMetric.MODEL_CALLS_PER_UNIT` gives the model calls one judged unit costs. Native judges declare 1 and rules 0. Other metrics leave it `None`.
-- `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
-- `evaluate_unit(metric, target, unit)` in `rhesis.sdk.metrics.targets` evaluates a metric on one unit a target picked, as `evaluate_target` evaluates each unit, and refuses a target the metric can't take. `Target.hint` says how an endpoint that reports none of a target's spans can report them, for presets and span targets alike.
-
 ### Changed
 
 - **MetricSynthesizer**: the structured-output schema asks for every field, so models that leave optional ones out (such as Gemini with `max_score` or the target) answer each one, with null where it doesn't apply. With an endpoint report, the prompt picks the step the description is about, by name, and still proposes it when the endpoint marks it `not_possible`, so the platform can say what to map. The Architect reads the endpoint report before creating or reusing a metric, and reuses a metric only when its target fits.
 - `Target.describe()` states a pass rule other than "all must pass": "each turn (at least 90% of turns must pass)", "each tool call (at least one tool call must pass)". Two conditions on `kind` are both said instead of the second reading as the noun. A bad condition in `where` is named by its place: "Condition 2: ...".
 - `Target.preview()` takes `endpoint` (an `Endpoint` or its id) to read only that endpoint's latest traces.
-
-- **BREAKING:** The connector behind `@endpoint` and `@metric` runs in the project of its API
-  key, so `RhesisClient` needs only an API key. An organization-level key (one without a project)
-  can no longer register a connector: the backend closes the socket and the SDK logs why. Create
-  an API key with a project selected. A `project_id` passed to `RhesisClient` or set in
-  `RHESIS_PROJECT_ID` is still sent and must match the key's project. `from_environment()` no
-  longer needs `RHESIS_PROJECT_ID`, `@endpoint` no longer raises without a project, and a failed
-  lookup of the key's project is logged as a warning.
 - `Trace.tool_calls` on a conversation prefers recorded over reported calls turn by turn, so a turn that only reported its calls keeps them when another turn recorded its own. The whole conversation's calls are now its turns' calls joined, and `ToolCallTrajectory` on "The conversation" or "The whole run" sees those reported-only calls where it used to drop them. A result on such a conversation can change.
-- **BREAKING:** `MetricScope` and `MetricConfig.metric_scope` are removed. A metric's
-  `target` says what it judges and so which tests it runs on: judges take `target=` (such as
-  `"conversation"` or `{"on": "tool_call", "name": "issue_refund"}`), `MetricConfig.target`
-  holds it, and `push()` and `pull()` carry it in the metric's `config`. A metric pushed without
-  one is stored with its default: each turn for a judge, the conversation for a conversational
-  metric. Earlier SDK releases send `metric_scope`, which the platform now refuses.
-- **BREAKING:** The Architect's plan gives each metric a `target` (default `"turn"`) instead of
-  `metric_scope`. `save_plan` refuses a Single-Turn test set whose requirement is linked only to
-  metrics judging the conversation, and a `create_metric` call whose target differs from the
-  planned one.
-- **BREAKING:** The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
 - `MetricSynthesizer` proposes a `target` (`"turn"` or `"conversation"`) instead of a scope.
-- **BREAKING:** `matches`, in `FieldRule` and in target conditions, accepts only regular expressions that mean the same in Python and Postgres and can't take exponential time. Refused are `\d`, `\w`, `\s` and their negations (inside classes too), `\b`, `\B`, `\A`, `\Z`, `\z`, `\G`, `\N{...}`, `\x` followed by a third hex digit, a named group or backreference, a lookbehind, an atomic group, a comment, a conditional group, inline flags such as `(?i)`, a possessive quantifier, `{,n}`, a repeat count over 255, a POSIX class, collating element or equivalence class, and a repeated group whose body repeats something or whose alternatives can start with the same character, such as `(a+)+` (`check_backtracking`). The error gives the portable form where there is one, such as `[0-9]` for `\d`, `[A-Za-z0-9_]` for `\w`, `{0,n}` for `{,n}` and `[Rr]efund` for `(?i)refund`. These checks apply when a rule or target is saved. A stored rule that fails them still loads and runs with Python's meaning, and is refused on its next save until the pattern is rewritten. The same goes for an empty list under `in` or `not_in`, and a list under `==`, `!=` or `contains`, which compare with one value.
-- **BREAKING:** A target's `where` is a list of conditions. Attribute values by key are refused.
 - Upgrade rhesis-sdk together with the platform: older SDKs can't read targets that use `where`, `read` or `on: span`.
 - Each unit a target picks is judged as its own trace: the span and everything under it. Targets take `where`, attributes a unit's root span must have (a list means any of its values). A metric reading `trace` can take every target.
 - `Span.duration_ms` is `None` when timing is unknown, for reported spans and for traces built with `Trace.from_response` or `Trace.from_conversation`, instead of 0.
@@ -146,9 +112,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `metric.evaluate()` without `target=` uses the metric's own target, so a pulled metric judges a trace locally the way the platform does.
 - `UnsupportedTarget`: a target this SDK can't read, such as one a newer Rhesis version wrote, raises it with the valid targets and a note to upgrade `rhesis-sdk`, instead of a validation error.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
+- Read-only Architect tool calls with unloaded parameters are now checked against known schemas to execute immediately if valid, avoiding extra round-trip parameter loading requests.
+- `RHESIS_DISABLE_CONTENT_CAPTURE` now also applies to `@observe` and `@endpoint`, LangChain and LangGraph, and the SDK's own agents. If you set it, those spans no longer carry arguments, results, prompts, completions, tool input and output, or retrieved documents, and metrics that read tool arguments or a turn's input and output have nothing to judge. Names, timing, status and token counts stay. So do exceptions, whose message can quote the input. The error text a tool returns, such as an MCP error reply, is the tool's output and is left out, though the call still shows as failed.
+- A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
+- The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
+- Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
+- `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
+- A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.
+- The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
+- **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
 
 ### Fixed
 
+- `BaseEntity.from_csv` reads CSV files that start with a UTF-8 byte order mark, as Excel's "CSV UTF-8" saves them, and `to_csv` always writes UTF-8.
+- `VertexAILLM` accepts the LiteLLM constructor arguments the other providers take, such as `on_usage` and `api_base`, instead of raising `TypeError`.
+- The Jira MCP server starts again. Its template pins `markdown-to-confluence==0.6.6`, as the Confluence template does, because `mcp-atlassian` fails to import with 0.6.7.
+- Embedders accept and forward `api_base` (and `timeout` where it was dropped): `LiteLLMEmbedder` now stores `api_base` and passes it to LiteLLM's `embedding`/`aembedding` calls, and `OpenAIEmbedder`, `GeminiEmbedder`, `BedrockEmbedder` and `VertexAIEmbedder` forward it instead of raising `TypeError` or silently ignoring a custom endpoint. `scoped_request_timeout` now applies to their requests too.
+- OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.
+- Gemini's tool-use prompt tokens (`tool_use_prompt_token_count`) count as input. They sit outside `prompt_token_count` and inside `total_token_count`, so input counts and computed totals match what Google bills.
+- `PolyphemusLLM` strips trailing slashes from `base_url` (including `DEFAULT_POLYPHEMUS_URL`), so requests no longer go to `//generate` and `//generate_batch`.
+- `rhesis tool` and `rhesis mcp` no longer fail with a JSON error when an event-stream reply contains U+2028, U+2029 or U+0085.
+- The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
+- `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
+- `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
+- In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.
 - A sync generator traced with `@observe` records its span when the stream is read: status OK and `function.output_chunks` when it finishes, status ERROR and an exception event when it raises. The next direct call then starts a trace of its own. A normal call that raises records that exception once.
 - `MCPClient.list_tools` and `MCPClient.list_resources` follow `nextCursor`, so they return every tool and resource of a server that paginates its lists, not only the first page.
 - **Generated metrics name the steps they read**: `MetricSynthesizer.generate()` asks the model which steps the description is about. With a report that marks one of them `not_possible`, the proposed target is that step, not the turn or the conversation, so the platform answers with what to map. The Architect's `save_plan` takes a metric's `requirement` as its mapping, which it used to drop and then refuse the plan on every retry.
@@ -158,6 +145,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@observe.retrieval` records the query (an `ai.retrieval.query` event), so a retrieval span has an input and metrics on each retrieval can judge it.
 - Citations of a reported span (a tool call from the response mapping, stored with the trace) keep its span id, so the trace view marks the span as cited and the drawer links to it. Only spans added in memory, whose ids name nothing stored, drop it.
 - Rule reasons print large values as whole numbers with separators (`25,401`), not in exponent form (`2.54e+04`).
+- Architect tool calls held back by the agent are marked as deferred on `ToolResult` instead of being reported downstream as execution failures.
+- Unanswered calls and unrecognized tool names in the Architect are now accurately categorized as `tool_error` and `unknown_tool` rather than false server refusals.
+- Tool arguments JSON-encoded as strings by LLMs are now automatically decoded before schema validation and Architect execution, preventing 422 errors and redundant model retries.
+- The `@observe` and `@endpoint` decorators now respect `RHESIS_DISABLE_CONTENT_CAPTURE` to skip payload capture when configured.
+- Registered `base.TriggerListDetector` so probe trigger events are correctly dispatched and received.
+- Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
+- Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
+- A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
+- An empty or whitespace-only provider API key now counts as unset. The next environment variable is tried (a blank `GEMINI_API_KEY` falls back to `GOOGLE_API_KEY`), surrounding whitespace is stripped, and with no key left the model raises `ValueError` when it is created instead of failing on its first call.
+- `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
+- Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
+- When a model refuses (`message.content` empty, `message.refusal` set), `LiteLLM.generate`, `a_generate` and `generate_batch` return the refusal text instead of `None`, and with a `schema` raise a `ValueError` carrying it instead of a `TypeError` from `json.loads`.
+
+### Deprecated
+
+- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
+
+### Removed
+
+- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
+- `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
 
 ## [0.23.1] - 2026-11-28
 

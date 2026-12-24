@@ -676,6 +676,30 @@ class TargetPreview(BaseModel):
     """With a metric, what judging these traces with it would take; None without one."""
 
 
+class TargetWords(BaseModel):
+    """A target in words. Worked out from the target itself, so no traces are read."""
+
+    target_summary: str
+    """What a metric with this target judges, as ``TargetPreview.target_summary`` reads."""
+    target_summary_short: str
+    pass_rule_summary: Optional[str] = None
+    """The pass rule as a sentence; None for a target judged once."""
+    suggested_name: Optional[str] = None
+    """A name for the target if it is saved for other metrics to use."""
+
+
+#: Targets one call to POST /metrics/targets/words may ask about.
+TARGET_WORDS_LIMIT = 24
+
+
+class TargetWordsRequest(BaseModel):
+    """Body of POST /metrics/targets/words: the targets to put in words."""
+
+    targets: List[Any] = Field(..., min_length=1, max_length=TARGET_WORDS_LIMIT)
+    """Each one a target as ``config.target`` stores it, or a preset's name. An editor sends
+    the target it shows and the ones its other choices would make, and keeps the answers."""
+
+
 #: The longest description a target is read from; the SDK's ``DESCRIPTION_MAX_LENGTH``.
 TARGET_DESCRIPTION_MAX_LENGTH = 1000
 

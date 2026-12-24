@@ -137,7 +137,7 @@ export default function SaveTargetDrawer({
                 Judges <TargetSummaryText summary={summary} />.
               </>
             ) : (
-              'The summary appears with the preview.'
+              'The summary could not be read.'
             )}
           </Typography>
         </Box>

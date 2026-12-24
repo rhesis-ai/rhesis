@@ -112,6 +112,8 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
     isLoading: false,
     error: null,
   }),
+  useTargetWords: () => ({ data: undefined, error: null, pending: false }),
+  usePreloadTargetWords: () => undefined,
 }));
 
 function fillRequiredFields() {

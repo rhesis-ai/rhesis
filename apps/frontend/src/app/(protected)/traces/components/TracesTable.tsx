@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import type {
   GridCallbackDetails,
   GridColDef,
+  GridRowSelectionModel,
   GridSortModel,
 } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
@@ -27,6 +28,11 @@ import ModelLabel from '@/components/common/ModelLabel';
 import UsageCell from '@/components/common/UsageCell';
 import TracesToolbar from './TracesToolbar';
 import ConversationQuietBadge from './ConversationQuietBadge';
+
+/** Appended to a verdict the pending conversation metrics could still change. */
+const PROVISIONAL_VERDICT_SUFFIX = 'so far';
+const PROVISIONAL_VERDICT_HINT =
+  'The turn metrics have run. The conversation metrics have not, and can still change this.';
 
 /**
  * Hidden until the user asks for them. The four split figures are for reconciling a
@@ -54,6 +60,10 @@ interface TracesTableProps {
     model: GridSortModel,
     details: GridCallbackDetails
   ) => void;
+  /** Tick boxes, for picking the traces a re-score covers. */
+  selectable?: boolean;
+  selectedIds?: GridRowSelectionModel;
+  onSelectedIdsChange?: (ids: GridRowSelectionModel) => void;
 }
 
 /** Toolbar state comes from `TracesToolbarContext`, provided by `TracesClient`. */
@@ -68,6 +78,9 @@ export default function TracesTable({
   onPageSizeChange,
   sortModel,
   onSortModelChange,
+  selectable = false,
+  selectedIds,
+  onSelectedIdsChange,
 }: TracesTableProps) {
   const { format: money, alternativesTitle } = useCurrency();
 
@@ -389,9 +402,24 @@ export default function TracesTable({
             isPassedStatusName(lastAnnotation.status.name) !==
               (evalStatus === TRACE_METRICS_STATUS.PASS);
 
+          // While the conversation metrics are still to run, the verdict covers only
+          // the turns judged so far, so it is said in words rather than by styling,
+          // which a reader who cannot see the difference would miss.
+          const verdict = quiet ? (
+            <Tooltip describeChild title={PROVISIONAL_VERDICT_HINT}>
+              <Box component="span" tabIndex={0} data-testid="verdict-so-far">
+                <GridBadge
+                  label={`${evalStatus} ${PROVISIONAL_VERDICT_SUFFIX}`}
+                />
+              </Box>
+            </Tooltip>
+          ) : (
+            <GridBadge label={evalStatus} />
+          );
+
           return (
             <Stack direction="row" spacing={0.5} alignItems="center">
-              <GridBadge label={evalStatus} />
+              {verdict}
               {quiet}
               {hasAnnotation && (
                 <Tooltip
@@ -446,6 +474,11 @@ export default function TracesTable({
       loading={loading}
       getRowId={row => row.trace_id}
       onRowClick={handleRowClick}
+      checkboxSelection={selectable}
+      // A row click opens the trace; only the tick box changes the selection.
+      disableRowSelectionOnClick
+      rowSelectionModel={selectedIds}
+      onRowSelectionModelChange={onSelectedIdsChange}
       serverSidePagination
       totalRows={totalCount}
       paginationModel={{ page, pageSize }}

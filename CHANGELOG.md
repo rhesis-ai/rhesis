@@ -13,14 +13,24 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
+### Platform Release
+
+This release includes the following component versions:
+- **Backend 0.24.0**
+- **Frontend 0.24.0**
+- **SDK 0.24.0**
+
 ### Upgrading a self-hosted deployment
 
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
-2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint.
+2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint. The key each one connects with needs a project: a connector authenticating with a key that has none, which the app has not issued since projects arrived, is now refused.
 3. If you choose **Keep forever** for audit log retention, don't roll back to an earlier release afterwards: earlier releases read that setting as 90 days and delete older audit events.
 4. Set `RHESIS_PUBLIC_API_URL` to the address where people and coding agents reach your API (for example `https://rhesis-api.example.com`). It is the issuer for browser sign-in. Docker Compose sets it to `http://localhost:<BACKEND_PORT>`; with Helm it is `config.publicApiUrl`. Left unset on a host that is not localhost, browser sign-in stays off and API keys keep working as before.
 5. API keys created with `scopes` are now held to them in every edition, not only with Enterprise roles. If an integration uses such a key for more than its scopes allow, it now gets 403: create a key with the scopes it needs, or one without `scopes`.
 6. If coding agents reach this instance through the Rhesis plugin for Claude Code, the updated plugin connects to `<Rhesis address>/mcp/` and signs in through `/mcp`, so it needs the browser sign-in from step 4. Each developer sets the plugin's **Rhesis address** once to your `RHESIS_PUBLIC_API_URL` (the install asks for it; later, `/config`), then authenticates `plugin:rhesis:rhesis` in `/mcp`. The plugin no longer reads `RHESIS_MCP_URL` or an API key, so remove `RHESIS_MCP_URL` from the shell profile or `~/.claude/settings.json`. `/rhesis-update` walks them through the address and the sign-in.
+7. Metric evaluation timeouts can now be set per deployment: `JUDGE_CALL_TIMEOUT` (300 seconds) caps one judge request, `EVALUATION_TIMEOUT` (600) is the default time budget for an evaluation, and `MAX_EVALUATION_TIMEOUT` (3600) caps what a project may set as its own. The defaults apply when they are unset, so an upgrade needs no change; set them if your judges run longer than that.
 
 ### Added
 
@@ -55,6 +65,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 - Trace retention and evaluation sampling, set per organization and per project. **Organization Settings → Traces** sets how long traces are kept and the share of traces trace metrics judge for every project, and lists the projects that set their own. A project's **Traces** tab now holds its evaluation sampling, conversation quiet period and retention below its trace metrics. Retention can't be longer than the organization's or the plan's, and choosing a shorter window first says how many traces the next nightly run will delete. See Metrics → Trace Metrics → Sampling and retention.
 - Trace retention keeps annotated traces. The nightly sweep skips a trace with an annotation on any of its spans, whatever its age, and the count shown before a shorter window is saved leaves them out.
+- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters. A project with no trace metrics of its own can re-score too, by adding the metrics to judge with. The drawer flags a chosen metric a stored trace cannot feed, such as one needing a reference answer, without refusing it.
 
 ### Changed
 
@@ -82,6 +93,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
 - The Tool Call Trajectory rule reads a conversation's tool calls turn by turn. When one turn's endpoint recorded its calls and another turn only reported them in its response, the reported calls now count for the whole conversation instead of being dropped, so results on such conversations can change.
 - The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
+- A re-score keeps judging while traces remain rather than waiting for each batch to finish, judges a conversation's turns together instead of one after another, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
 
 ### Fixed
 
@@ -103,7 +115,33 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Security
 
+- Security advisories in dependencies. The docs site raises `es-toolkit` and `parse5` to the patched versions, pulling `hast-util-raw` and `hast-util-from-html` up to releases that support parse5 8. The SDK drops the Sphinx toolchain from its dev group, where it duplicated `docs/sphinx/requirements.txt` and was the only thing putting `docutils` in the lockfile.
 - The backend and worker images no longer install `transformers`. It arrived only as a declared dependency of garak, which imports it lazily and solely in its HuggingFace generators and detectors, none of which Rhesis runs. `torch` was already skipped for the same reason.
+
+### Summary of Changes
+
+**Backend v0.24.0:**
+- Introduced agent development cycle features including OAuth 2.1 authentication, MCP tools, checkout environment routing, and CLI integration for local agent testing and execution.
+- Overhauled metric targets and evaluation with support for span-level and saved targets, condition rules, trace-reading trajectory judges, and detailed per-span result reporting.
+- Added test run batch management and tag-based scheduling, allowing multi-set batch runs, consolidated reporting, and batch-level sorting and filtering.
+- Upgraded telemetry and platform administration with a dedicated trace ingest worker process, per-trace usage indexing, and configurable retention and sampling controls for traces and audit logs.
+
+**Frontend v0.24.0:**
+- Redesigned metric target authoring with natural language generation ("Describe what to judge"), condition rules, cost estimations, and span citation views.
+- Improved test run workflow with multi-set batch setup, inline preflight checks, resizable drawers, and neutral status indicators for held-back architect tool calls.
+- Enhanced trace and test run views with batched list rows, per-turn timelines, unified pass-rate calculations, and customizable trace retention settings.
+- Added OAuth authorization and consent flows along with token and application management screens for coding agent integrations.
+
+**SDK v0.24.0:**
+- Added the `rhesis` CLI toolset (`login`, `mcp`, `connect`, `serve`, `run`) to streamline local coding agent workflows, environment detection, and background process supervision.
+- Overhauled metrics and evaluation with customizable span targets, natural language target generation (`describe_target`), unit-level results by span, and new non-model rules (`FieldRule`, `ResponseRule`, `TrajectoryJudge`).
+- Improved Architect tool call handling by recording structured execution outcomes (`ToolOutcome`), distinguishing deferred tool calls from errors, and automatically parsing JSON-encoded arguments.
+- Fixed sync/async generator span lifecycles, added support for `RHESIS_DISABLE_CONTENT_CAPTURE`, and updated the default Gemini provider to `gemini-3.1-flash-lite`.
+
+See individual component changelogs for detailed changes:
+- [Backend Changelog](apps/backend/CHANGELOG.md)
+- [Frontend Changelog](apps/frontend/CHANGELOG.md)
+- [SDK Changelog](sdk/CHANGELOG.md)
 
 ## [0.23.1] - 2026-11-28
 

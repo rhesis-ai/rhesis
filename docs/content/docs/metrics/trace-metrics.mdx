@@ -191,14 +191,39 @@ Traces are judged once, when they arrive. To judge stored traces again, for exam
 changing a metric's target, click **Re-score traces** above the traces table. It is offered on
 the active project, to members who can update its traces.
 
-The re-score takes the newest traces that match the table's project, environment, time range and
-test run filters, up to 500. Search and the other filters don't narrow it, and the dialog names
-any of them that are set. It first shows what the re-score covers: how many traces, and of how
-many matching ones when there are more than 500, with their turns and conversations, and which
-metrics. Confirm to start it, and the dialog shows its progress.
+The drawer first shows what the re-score covers: how many traces, and of how many matching ones
+when there are more than 500, with their turns and conversations, and the metrics it will judge
+with. Confirm to start it, and the drawer shows one strip per metric as the verdicts land.
+
+### Choosing the traces
+
+Three scopes sit at the top of the drawer:
+
+- **These filters**, the default, takes the newest traces matching the table's project,
+  environment, time range and test run filters, up to 500. Search and the other filters don't
+  narrow it, and the drawer names any of them that are set.
+- **Selected** takes only the traces ticked in the table. Ticking a row is what the tick boxes
+  beside the traces are for; they appear for anyone who can re-score. Opening the drawer with
+  rows ticked starts on this scope, and clearing the selection falls back to the filters.
+- **Everything** takes the whole project, whatever the table is filtered to. The drawer says how
+  many traces match before you confirm, and the button reads **Re-score anyway**.
+
+Every scope is capped at 500 traces, the newest first.
+
+### Choosing the metrics
+
+The drawer starts with the project's own trace metrics and lets you change the list. **Add
+metric** picks from the metrics available in the project, the same list its **Metrics** page
+shows, so a metric that isn't one of its trace metrics can judge these traces once without
+joining that list; what judges new traces afterwards is unchanged. Remove a metric from the list
+to leave its stored results alone. A project with no trace metrics of its own starts with an
+empty list, so stored traces can be judged without changing what the project does with new ones.
 
 - Each metric is judged on its saved target. To re-score with a new target, change the target on
   the metric first, then re-score.
+- A metric that needs a reference answer to compare against is flagged before you start. A stored
+  trace carries none, so it would be judged against an empty one. The re-score still runs if you
+  want it to.
 - Each turn and the conversation are judged first, and then their new results replace the old
   ones. Once a trace is done, a re-scored metric's results in phases that no longer judge it are
   removed, so a metric moved from **Each turn** to **The conversation** leaves no turn results
@@ -207,14 +232,17 @@ metrics. Confirm to start it, and the dialog shows its progress.
   and another metric with the same name keeps its own.
 - The results of metrics you don't re-score stay as they are.
 - A reviewer's verdict on a metric or on the whole trace stays on top of the new results.
-- A project runs one re-score at a time.
+- A project runs one re-score at a time. The job runs on the worker, judging several traces at
+  once and several turns of a conversation at once, and keeps going when you close the drawer. Opening the drawer again picks the job back up,
+  and **Stop** asks it to stop where it is.
 - If the organization reaches its model token limit, the re-score stops and says how many traces
   it finished. A trace it stopped in keeps its old results wherever no new one was written.
 - When it ends, the dialog says how many traces were re-scored and how many could not be.
 
 The API takes `POST /telemetry/rescore` with `trace_ids` or the filters `since`, `until`,
-`environment` and `test_run_id`, and `dry_run` to count without changing anything; `matched` says
-how many traces matched before the limit. The SDK has `Traces.rescore()` and MCP has
+`environment` and `test_run_id`, `metric_ids` for the metrics to judge with (any available in
+the project), and `dry_run` to count without changing anything; `matched` says how many traces
+matched before the limit, and on a dry run `running_job_id` names a re-score already under way. The SDK has `Traces.rescore()` and MCP has
 `rescore_traces`. Re-scoring needs permission to update traces in the project it names.
 
 ## Using Trace Metrics with Test Metrics

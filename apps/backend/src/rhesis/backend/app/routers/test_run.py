@@ -119,6 +119,36 @@ def start_test_run_batch(
         raise handle_execution_error(e, operation="start test runs")
 
 
+@router.post(
+    "/batches/{batch_id}/rerun",
+    response_model=TestRunBatchOut,
+    **capability(Permission.TestSet.EXECUTE),
+    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
+)
+def rerun_test_run_batch(
+    batch_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_current_user_or_token),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
+    _job_capacity: None = Depends(require_job_capacity),
+):
+    """Run a batch again, as a new batch: its test sets, endpoint and settings.
+
+    A batch of a set tag runs the sets carrying that tag now. Nothing of the old batch
+    changes, and as with any batch every run is checked before the first one starts.
+    """
+    from rhesis.backend.app.services.test_run_batch import rerun_batch
+
+    try:
+        return rerun_batch(db, current_user, str(batch_id))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise handle_execution_error(e, operation="start test runs")
+
+
 @router.get("/batches", response_model=list[TestRunBatchSummary])
 def read_test_run_batches(
     test_set_tag: str | None = Query(None, description="Only batches started for this set tag."),

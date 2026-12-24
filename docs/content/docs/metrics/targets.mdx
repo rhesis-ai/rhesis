@@ -186,10 +186,11 @@ It reads "each span where `app.customer_tier` is `gold`". To judge only one kind
 
 ### Finding keys and checking a target
 
-Four endpoints help you write a target that matches what your endpoints send.
+Five endpoints help you write a target that matches what your endpoints send.
 
 - `GET /telemetry/attributes` lists the attribute keys each span kind carries.
 - `POST /metrics/targets/preview` tries a target on the project's latest traces, and with a metric, [estimates the cost](#estimating-the-cost).
+- `POST /metrics/targets/words` puts targets into words, reading nothing.
 - `GET /telemetry/spans` with `target` lists exactly the spans a target picks.
 - `GET /metrics/targets/availability` says which of the project's endpoints give the target something to judge.
 
@@ -212,6 +213,8 @@ Four endpoints help you write a target that matches what your endpoints send.
 </CodeBlock>
 
 `POST /metrics/targets/preview` takes `{"project_id": …, "target": …, "traces": 50}`. `target` is a target as `config.target` holds it, or a preset's name. It reads the project's latest `traces` traces (default 50, at most 200) and matches the target as evaluation does. It returns how many traces it read (`traces`), how many the target applies to (`matching_traces`) and doesn't (`not_applicable_traces`), how many units a metric would run on (`units`), up to 5 `samples` with each unit's name, input, output, duration and status, the target's `target_summary` without its pass rule, and the pass rule as a sentence in `pass_rule_summary` ("At least 90% of tool calls must pass.", null for the conversation and the whole run). On a large project it stops matching after a few seconds and returns `partial: true`, with `traces` counting only the traces it read; the app says so under the counts. It changes nothing, so it needs only read access to traces.
+
+`POST /metrics/targets/words` takes `{"targets": […]}`, at most 24 of them, each a target as `config.target` holds it or a preset's name. For each one, in the order asked, it returns `target_summary` and `target_summary_short` without the pass rule, `pass_rule_summary`, and a `suggested_name` for saving the target. They are the words a preview gives for the same target, worked out from the target itself: no traces, no project and no database are read, so an editor can ask for the targets its choices would make before anyone picks one and show the summary the moment one is picked. A target it can't read gets a 422.
 
 `GET /telemetry/spans` takes `target`, a target as URL-encoded JSON, and returns exactly the spans it picks, matched as evaluation matches them. For a span target or a preset, that is each matching span; for `turn`, each turn's root span; for `run`, each trace's first root span; for `conversation`, the first root span of each conversation. It applies together with every other filter. A target that isn't JSON or isn't valid gets a 422 naming the problem. The spans facets take `target` too.
 
@@ -279,7 +282,7 @@ A target that picks many units multiplies a judge's model calls. `POST /metrics/
  "sampled_units": 50, "not_applicable_units": 0, "failed_units": 0}`}
 </CodeBlock>
 
-It is worked out from the same traces the preview reads, as production evaluation would judge them.
+It is worked out from the same traces the preview reads, as production evaluation would judge them. It counts this metric's own judge and nothing else. Running the tests, the model calls your application makes inside a trace, and any other metric in the same run are not in it.
 
 - **Units per trace.** The units the target picks in each trace, averaged over every trace read. Production judges each turn of a conversation on its own, so at most 25 units count under each turn. A trace where nothing matches counts 0. `capped_traces` counts the traces where a turn held more than 25.
 - **Model calls.** The metric runs on up to 50 of those units with a model that records each prompt and calls nothing. A unit it judges without a prompt, such as a turn with no steps for the Trajectory Judge, counts no call (`not_applicable_units`). The rest count the metric's model calls per unit (see [What each kind of metric takes](#what-each-kind-of-metric-takes)). A unit whose prompt couldn't be rendered still counts as a call and is reported in `failed_units`. For a framework or code metric, whose calls aren't known ahead, the calls, tokens and cost are `null`.
@@ -327,7 +330,7 @@ In the builder, **What should this metric judge?** offers **Each turn**, **The w
 
 A grey box under the choice says what the target picks in the API's words, followed by its pass rule, such as "Judges each tool call named `issue_refund`. At least 90% of tool calls must pass." **Refine** in its corner opens the optional parts, each showing its value: **Only … where** (conditions), **Inside agent** (`within`, for spans), **What the metric reads** (`read`; left empty, the unit's own input and output) and **Pass rule** (`aggregate` and `min_share`). The button reads **Refine · 3** when three of them are set. Each condition row has a **Field**, an **Operator** and a **Value**, under one set of column headings. The field list holds the special fields and the attribute keys from the [attribute catalogue](#finding-keys-and-checking-a-target), grouped by span kind, and leaves out keys marked `unique`. The operators come from `GET /metrics/targets` and read as words, such as "is", "is not" and "is any of". The value field suggests the key's most common values. A condition on a key no recent span carries gets a warning under the choice.
 
-**Check against recent traces**, under the box, opens what the target picks in the last 50 traces: how many units match in how many traces, how many traces would be not applicable, and a few samples, read from the endpoint whose traces hold most of them (you can pick another). When nothing matches, it says what the endpoint must report for the metric to run. Beside it, **Estimated cost** shows the [cost estimate](#estimating-the-cost) for the metric you are editing, or the one the form is building, and **Reported by** lists the project's endpoints, each with whether its traces of the last 7 days hold what the target picks ("Seen in 30 of 42 recent traces"), whether its settings rule the target out, and what to map or turn on to get it. None of this is read until you open it.
+**Check against recent traces**, under the box, opens what the target picks in the last 50 traces: how many units match in how many traces, how many traces would be not applicable, and a few samples, read from the endpoint whose traces hold most of them (you can pick another). When nothing matches, it says what the endpoint must report for the metric to run. Beside it, **Estimated judging cost** shows the [cost estimate](#estimating-the-cost) for the metric you are editing, or the one the form is building, and **Reported by** lists the project's endpoints, each with whether its traces of the last 7 days hold what the target picks ("Seen in 30 of 42 recent traces"), whether its settings rule the target out, and what to map or turn on to get it. None of this is read until you open it.
 
 When a save returns `warnings`, such as a key no recent span carries, a notification shows them, and the Target card keeps them in an alert until you close it. The new metric form shows them in the notification after the metric is created.
 

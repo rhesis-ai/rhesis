@@ -12,6 +12,7 @@ import {
   MetricTargetOptions,
   MetricTargetPreview,
   MetricTargetPreviewRequest,
+  MetricTargetWords,
   TargetAvailabilityReport,
 } from './interfaces/metric';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
@@ -75,6 +76,21 @@ export class MetricsClient extends BaseApiClient {
     return this.fetch<MetricTargetPreview>(
       `${API_ENDPOINTS.metrics}/targets/preview`,
       { method: 'POST', body: JSON.stringify(request), signal }
+    );
+  }
+
+  /**
+   * Each target in words, in the order asked. The words come from the targets
+   * themselves, so this reads no traces: an editor can ask about the choices it
+   * offers before anyone picks one.
+   */
+  async getTargetWords(
+    targets: MetricTarget[],
+    signal?: AbortSignal
+  ): Promise<MetricTargetWords[]> {
+    return this.fetch<MetricTargetWords[]>(
+      `${API_ENDPOINTS.metrics}/targets/words`,
+      { method: 'POST', body: JSON.stringify({ targets }), signal }
     );
   }
 
