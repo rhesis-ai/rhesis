@@ -20,14 +20,56 @@ unit row) rather than an error that aborts the run. Subjects are found per proje
 written a batch at a time, each batch one statement.
 """
 
+import logging
+import time
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Callable, Dict, Iterator, Optional
 
 import sqlalchemy as sa
 
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
+logger = logging.getLogger(__name__)
+
 BATCH_SIZE = 500
+
+# Say where the time is going this often. A run over many organizations is long enough that
+# silence is indistinguishable from a hang, and the breakdown names the statement to fix.
+PROGRESS_EVERY_SCOPES = 100
+
+# A single scope over this is named on its own, so one heavy organization is not hidden by
+# the periodic line, which a long scope would delay past the point of being useful.
+SLOW_SCOPE_SECONDS = 10.0
+
+
+class _Clock:
+    """Cumulative seconds and call counts per statement, so a slow run names its hot spot."""
+
+    def __init__(self) -> None:
+        self.seconds: Dict[str, float] = {}
+        self.calls: Dict[str, int] = {}
+        self.started = time.monotonic()
+
+    @contextmanager
+    def time(self, step: str) -> Iterator[None]:
+        at = time.monotonic()
+        try:
+            yield
+        finally:
+            self.seconds[step] = self.seconds.get(step, 0.0) + (time.monotonic() - at)
+            self.calls[step] = self.calls.get(step, 0) + 1
+
+    def summary(self) -> str:
+        """Total elapsed, then the costliest statements. Time unaccounted for by any step is
+        the scope walk itself: binding each scope's GUCs and listing its projects."""
+        elapsed = time.monotonic() - self.started
+        steps = sorted(self.seconds.items(), key=lambda item: -item[1])
+        counted = sum(self.seconds.values())
+        parts = [f"{name} {secs:.1f}s/{self.calls[name]}" for name, secs in steps[:6]]
+        parts.append(f"scope walk {elapsed - counted:.1f}s")
+        return f"{elapsed:.1f}s elapsed [" + ", ".join(parts) + "]"
+
 
 _IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
       AND {alias}.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)"""
@@ -344,6 +386,7 @@ def backfill_scope(
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
     citations: Optional[bool] = None,
+    clock: Optional["_Clock"] = None,
 ) -> int:
     """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
     a batch of subjects at a time. Then give test rows written before their spans were linked
@@ -356,6 +399,8 @@ def backfill_scope(
         agent_path = _has_agent_path(conn)
     if citations is None:
         citations = _has_citations(conn)
+    if clock is None:
+        clock = _Clock()
     scope = {"org_id": org_id, "project_id": project_id}
     if since is not None:
         scope["since"] = since
@@ -363,18 +408,22 @@ def backfill_scope(
     for kind in KINDS:
         pending = sa.text(_pending_sql(kind, since))
         rows = sa.text(_rows_sql(kind, agent_path, citations))
+        subject = f"{kind.source}/{kind.target}"
         after = _FIRST_ID
         while True:
             page = {**scope, "after": after, "limit": batch_size}
-            batch = [str(row[0]) for row in conn.execute(pending, page)]
+            with clock.time(f"find {subject}"):
+                batch = [str(row[0]) for row in conn.execute(pending, page)]
             if not batch:
                 break
-            written += conn.execute(rows, {"ids": batch}).rowcount
+            with clock.time(f"write {subject}"):
+                written += conn.execute(rows, {"ids": batch}).rowcount
             # Paging by id, not by "still pending": a subject whose entries give no rows
             # stays pending, and would otherwise be read again forever.
             after = batch[-1]
-    for fill in (_FILL_TRACES, _FILL_SPANS):
-        written += conn.execute(sa.text(_with_since(fill, since)), scope).rowcount
+    for name, fill in (("fill traces", _FILL_TRACES), ("fill spans", _FILL_SPANS)):
+        with clock.time(name):
+            written += conn.execute(sa.text(_with_since(fill, since)), scope).rowcount
     return written
 
 
@@ -388,11 +437,20 @@ def backfill(
     each scope's GUCs (transaction-local) before yielding it, so a caller that commits in
     ``after_scope`` gets them bound again for the next scope. Returns the rows written."""
     agent_path, citations = _has_agent_path(conn), _has_citations(conn)
-    written = 0
+    clock = _Clock()
+    written = scopes = 0
     for org_id, project_id in iter_tenant_scopes(conn):
+        at = time.monotonic()
         written += backfill_scope(
-            conn, org_id, project_id, since, batch_size, agent_path, citations
+            conn, org_id, project_id, since, batch_size, agent_path, citations, clock
         )
+        took = time.monotonic() - at
+        scopes += 1
+        if took >= SLOW_SCOPE_SECONDS:
+            logger.info("backfill: scope org=%s project=%s took %.1fs", org_id, project_id, took)
+        if scopes % PROGRESS_EVERY_SCOPES == 0:
+            logger.info("backfill: %d scopes, %d rows, %s", scopes, written, clock.summary())
         if after_scope is not None:
             after_scope()
+    logger.info("backfill finished: %d scopes, %d rows, %s", scopes, written, clock.summary())
     return written
