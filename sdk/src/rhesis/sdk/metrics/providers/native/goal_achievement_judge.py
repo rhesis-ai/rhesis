@@ -197,8 +197,7 @@ class GoalAchievementScoreResponse(BaseModel):
     )
 
 
-#: The label ``goal_achievement_contract_prompt.jinja`` puts before each criterion, as a judge
-#: may copy it into a verdict: "R1. " or "P12. ". Matched after lowercasing.
+#: The label the contract prompt puts before each criterion ("R1. ", "P12. "), in lower case.
 _PROMPT_LABEL = re.compile(r"^[rp]\d+\.\s+")
 
 
@@ -427,13 +426,7 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
 
     @staticmethod
     def _criterion_key(text: str, exact: bool = False) -> str:
-        """The text a criterion and a verdict are compared on.
-
-        Case and surrounding whitespace are always ignored. Unless ``exact``, so are the label
-        the contract prompt puts before each criterion (``R1.``, ``P2.``) and trailing
-        punctuation: a judge that copies the label or adds a period is still naming that
-        criterion.
-        """
+        """Lowercased text; unless ``exact``, minus the prompt label and trailing punctuation."""
         key = text.strip().lower()
         if not exact:
             key = _PROMPT_LABEL.sub("", key).rstrip(".,;:!? ")
@@ -463,9 +456,6 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
 
         A verdict whose text matches a criterion is never used for a different one by
         position, so a copy of one verdict can't stand in for a criterion the judge skipped.
-
-        Both passes compare text through ``_criterion_key``, so a verdict that carries the
-        prompt's label or an extra trailing period still counts as naming its criterion.
         """
         criteria = cls._contract_criteria(contract)
         # Criteria that differ only by a label or trailing punctuation would share a key, so a
