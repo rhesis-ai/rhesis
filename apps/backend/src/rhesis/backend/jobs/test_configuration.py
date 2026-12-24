@@ -9,6 +9,8 @@ from uuid import UUID
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.quota.enforcement import stream_error_message
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 from rhesis.backend.app.services.usage import dispatch_accrual
 from rhesis.backend.app.usage_attribution import run_usage_attribution
 from rhesis.backend.celery.core import app
@@ -310,8 +312,10 @@ def execute_test_configuration(self, test_configuration_id: str, test_run_id: st
                 test_run = get_test_run(db, UUID(test_run_id), organization_id=org_id)
             else:
                 test_run = get_test_run_by_task_id(db, self.request.id, org_id)
-            if test_run:
-                success = update_test_run_with_error(db, test_run, str(e))
+            status = test_run.status.name if test_run and test_run.status else None
+            # A run cancelled meanwhile stays cancelled.
+            if test_run and status not in TERMINAL_RUN_STATUSES:
+                success = update_test_run_with_error(db, test_run, stream_error_message(e))
                 if not success:
                     self.log_with_context("error", "Failed to update test run status")
 
@@ -321,7 +325,7 @@ def execute_test_configuration(self, test_configuration_id: str, test_run_id: st
                 "warning", "Maximum retries reached, giving up", max_retries=self.max_retries
             )
             # Raise a specific error that should not trigger retry
-            raise TestExecutionError(f"Failed after {self.max_retries} retries: {str(e)}")
+            raise TestExecutionError(f"Failed after {self.max_retries} retries: {str(e)}") from e
 
         # Re-raise the original error to trigger retry behavior from BaseJob
         raise

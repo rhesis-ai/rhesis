@@ -385,6 +385,8 @@ def update_test_run_status(
     # Update attributes to mark completion
     completion_time_iso = completion_time.isoformat()
     updated_attributes = test_run.attributes.copy() if test_run.attributes else {}
+    # Left by a failed attempt that a retry has now got past.
+    updated_attributes.pop("error", None)
     updated_attributes.update(
         {
             "completed_at": completion_time_iso,
