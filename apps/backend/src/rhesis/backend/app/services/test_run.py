@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import test_configuration as test_configuration_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
@@ -500,8 +501,9 @@ def _encode_test_status(
 
 def _verdict_index(
     db: Session, test_run_id: Any, org_id: Optional[str]
-) -> Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]]:
-    """``(effective_success, has_override, not_applicable)`` per (test id, metric name).
+) -> Dict[Tuple[str, str], Tuple[Optional[bool], bool, Optional[MetricEntryKey]]]:
+    """``(effective_success, has_override, unjudged)`` per (test id, metric name), where
+    ``unjudged`` says why a metric reached no verdict: not applicable, or an error.
 
     Keeps the newest row per (test, metric). A test can hold more than one
     test_result in a run (a rescore, or a duplicate persist), and
@@ -512,18 +514,16 @@ def _verdict_index(
     verdict_rows = test_run_crud.get_metric_verdicts_for_run(
         db, test_run_id, organization_id=org_id
     )
-    not_applicable = test_run_crud.get_not_applicable_metrics_for_run(
-        db, test_run_id, organization_id=org_id
-    )
-    verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]] = {}
+    unjudged = test_run_crud.get_unjudged_metrics_for_run(db, test_run_id, organization_id=org_id)
+    verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, Optional[MetricEntryKey]]] = {}
     verdict_seen_at: Dict[Tuple[str, str], Any] = {}
     for row in verdict_rows:
         cell = (str(row.test_id), row.metric_name)
         if cell in verdict_seen_at and not _is_newer(row.created_at, verdict_seen_at[cell]):
             continue
         verdict_seen_at[cell] = row.created_at
-        skipped = (str(row.test_result_id), row.metric_name) in not_applicable
-        verdict_index[cell] = (row.effective_success, bool(row.has_override), skipped)
+        why = unjudged.get((str(row.test_result_id), row.metric_name))
+        verdict_index[cell] = (row.effective_success, bool(row.has_override), why)
     return verdict_index
 
 
@@ -618,12 +618,14 @@ def get_verdict_matrix(
                 verdicts_planned += 1
                 entry = verdict_index.get((test_id, actual_key))
                 if entry is not None:
-                    effective_success, has_override, skipped = entry
+                    effective_success, has_override, unjudged = entry
                     verdicts_resolved += 1
                     override_chars.append("1" if has_override else "0")
-                    # A reviewer's verdict wins over "not applicable".
-                    if skipped and effective_success is None:
+                    # A reviewer's verdict wins over "not applicable" and over an error.
+                    if effective_success is None and unjudged == MetricEntryKey.NOT_APPLICABLE:
                         chars.append(NOT_APPLICABLE_CHAR)
+                    elif effective_success is None and unjudged == MetricEntryKey.ERROR:
+                        chars.append(VERDICT_CHAR[Outcome.ERROR])
                     elif effective_success is True:
                         chars.append(VERDICT_CHAR[Outcome.PASS])
                         passed += 1

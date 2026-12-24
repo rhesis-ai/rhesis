@@ -18,6 +18,7 @@ from rhesis.backend.app.services.metric_results import (
     store_trace_rows,
 )
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from tests.backend.crud.test_metric_result_crud import make_test_result
 
 ORG, PROJECT = uuid4(), uuid4()
@@ -133,6 +134,39 @@ class TestBuildRows:
 
         assert override_state(entry) == (False, True)
         assert override_state({"is_successful": True, "override": {}}) == (True, False)
+
+
+_JUDGE = {"backend": "rhesis", "name": "Tone", "class_name": "NumericJudge"}
+RATE_LIMITED = MetricResultBuilder.error(
+    reason="Evaluation failed: rate limited", error="rate limited", **_JUDGE
+)
+
+
+class TestErroredMetrics:
+    """A metric that could not judge has no verdict and no score to count."""
+
+    @pytest.mark.parametrize(
+        ("entry", "expected"),
+        [
+            (RATE_LIMITED, (None, None, None)),
+            (MetricResultBuilder.timeout(**_JUDGE), (None, None, None)),
+            # A judge that scored 0.0 did judge.
+            ({"is_successful": False, "score": 0.0}, (False, 0.0, False)),
+            ({"is_successful": False, "score": 0.0, "error": None}, (False, 0.0, False)),
+            ({"is_successful": True, "score": 5.0, "error": ""}, (True, 5.0, True)),
+        ],
+        ids=["error", "timeout", "zero-fail", "null-error", "empty-error"],
+    )
+    def test_only_a_metric_that_judged_has_a_verdict_and_a_score(self, entry, expected):
+        [row] = build_rows(_subject(), {"Tone": entry}, {}, {})
+
+        assert (row["is_successful"], row["score"], row["automated_success"]) == expected
+        assert row["not_applicable"] is False
+
+    def test_the_reason_is_kept(self):
+        [row] = build_rows(_subject(), {"Tone": RATE_LIMITED}, {}, {})
+
+        assert row["reason"] == "Evaluation failed: rate limited"
 
 
 def _stored_rows(db, **criteria):
@@ -319,6 +353,73 @@ class TestOverrides:
 
 
 @pytest.mark.unit
+class TestOverridesOfErroredMetrics:
+    """A reviewer's verdict counts where the metric had none, a Fail as much as a Pass."""
+
+    @staticmethod
+    def _row(db, **criteria):
+        db.flush()
+        [row] = _stored_rows(db, **criteria)
+        return row.is_successful, row.automated_success, row.has_override, row.score
+
+    @pytest.mark.parametrize("passed", [True, False], ids=["pass", "fail"])
+    def test_on_a_test_result(
+        self,
+        test_db,
+        test_organization,
+        db_project,
+        db_user,
+        db_status,
+        db_endpoint,
+        passed,
+    ):
+        from rhesis.backend.app.services.annotation_override.test_result import (
+            _apply_metric_override,
+            _revert_metric_override,
+        )
+        from rhesis.backend.app.services.metric_results import (
+            store_test_result_rows,
+            test_result_subject,
+        )
+
+        result = make_test_result(
+            test_db, test_organization.id, db_project.id, db_user.id, db_status.id, db_endpoint.id
+        )
+        result.test_metrics = {"metrics": {"Tone": dict(RATE_LIMITED)}}
+        test_db.flush()
+        bind_scope_to_session(
+            test_db, str(test_organization.id), str(db_user.id), str(db_project.id)
+        )
+        subject = test_result_subject(
+            test_db, result.id, result.organization_id, result.test_run_id
+        )
+        store_test_result_rows(test_db, subject, result.test_metrics["metrics"])
+        assert self._row(test_db, test_result_id=result.id) == (None, None, False, None)
+
+        # Changing one's mind first must not bring the error back over the verdict.
+        for verdict in (not passed, passed):
+            _apply_metric_override(result, "Tone", verdict, "ann", str(db_user.id), "now")
+
+        assert self._row(test_db, test_result_id=result.id) == (passed, None, True, None)
+
+        _revert_metric_override(test_db, result, "Tone", "ann", None)
+
+        assert result.test_metrics["metrics"]["Tone"] == RATE_LIMITED
+        assert self._row(test_db, test_result_id=result.id) == (None, None, False, None)
+
+    @pytest.mark.parametrize("passed", [True, False], ids=["pass", "fail"])
+    def test_on_a_trace(self, passed):
+        from rhesis.backend.app.services.annotation_override.trace import _override_entry
+
+        entry = dict(RATE_LIMITED)
+        for verdict in (not passed, passed):
+            _override_entry(entry, verdict, "ann", "user", "now")
+
+        assert entry["is_successful"] is passed and "error" not in entry
+        assert entry["override"]["original_error"] == "rate limited"
+        assert override_state(entry) == (None, True)
+
+
 class TestMetricIdsFromTheEvaluator:
     def test_each_result_carries_the_id_of_the_metric_that_ran(self):
         from rhesis.backend.metrics.evaluator import _with_metric_ids

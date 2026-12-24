@@ -3,7 +3,8 @@
 The ``test_metrics`` and ``trace_metrics`` JSONB keep the same results for the drawer and the
 API; this table is what insights and the trace view read. Rows are replaced, never edited, by
 ``crud.metric_result.replace_results``; inconclusive is ``is_successful IS NULL AND NOT
-not_applicable``.
+not_applicable``. A metric that errored has no verdict and no score either; its ``reason`` and
+its JSONB entry's ``error`` say why.
 """
 
 from sqlalchemy import (

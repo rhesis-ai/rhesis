@@ -33,18 +33,16 @@ from rhesis.backend.app.services.annotation_override.common import (
     parse_turn_number,
 )
 from rhesis.backend.app.services.metric_results import (
+    ORIGINAL_ERROR_KEY,
     ORIGINAL_VALUE_KEY,
     OVERRIDE_KEY,
+    entry_error,
     mirror_override,
     owning_session,
 )
 from rhesis.backend.app.services.test_result_status import test_result_status_id
 
 logger = logging.getLogger(__name__)
-
-#: Keys of a metric entry's error, and of the error an override set aside.
-ERROR_KEY = "error"
-ORIGINAL_ERROR_KEY = "original_error"
 
 
 def _status_id(db: Session, organization_id: Any, name: str) -> Optional[str]:
@@ -150,13 +148,11 @@ def _override_entry(
     current_val = metric.get("is_successful", False)
     existing_override = metric.get("override")
     original_val = existing_override["original_value"] if existing_override else current_val
+    original_error = entry_error(metric)
 
-    if passed == original_val:
+    if passed == original_val and not original_error:
         metric["is_successful"] = original_val
         metric.pop("override", None)
-        original_error = (existing_override or {}).get("original_error")
-        if original_error is not None:
-            metric["error"] = original_error
         return
 
     metric["is_successful"] = passed
@@ -166,11 +162,9 @@ def _override_entry(
         "overridden_by": user_id,
         "overridden_at": now,
     }
-    stashed_error = metric.pop("error", None)
-    if stashed_error is None and existing_override:
-        stashed_error = existing_override.get("original_error")
-    if stashed_error is not None:
-        override_data["original_error"] = stashed_error
+    metric.pop(MetricEntryKey.ERROR, None)
+    if original_error:
+        override_data["original_error"] = original_error
     metric["override"] = override_data
 
 
@@ -290,11 +284,9 @@ def _revert_metric_override(
 
         if replacement:
             passed = annotation_passed(db, replacement)
-            if passed == original_val:
+            if passed == original_val and not original_error:
                 metric["is_successful"] = original_val
                 metric.pop("override", None)
-                if original_error is not None:
-                    metric["error"] = original_error
             else:
                 now = datetime.now(timezone.utc).isoformat()
                 metric["is_successful"] = passed
@@ -311,7 +303,7 @@ def _revert_metric_override(
             metric["is_successful"] = original_val
             metric.pop("override", None)
             if original_error is not None:
-                metric["error"] = original_error
+                metric[MetricEntryKey.ERROR.value] = original_error
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
@@ -500,7 +492,7 @@ def _automated_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
         return entry
     automated = {**entry, MetricEntryKey.IS_SUCCESSFUL.value: override[ORIGINAL_VALUE_KEY]}
     if override.get(ORIGINAL_ERROR_KEY) is not None:
-        automated[ERROR_KEY] = override[ORIGINAL_ERROR_KEY]
+        automated[MetricEntryKey.ERROR.value] = override[ORIGINAL_ERROR_KEY]
     return automated
 
 

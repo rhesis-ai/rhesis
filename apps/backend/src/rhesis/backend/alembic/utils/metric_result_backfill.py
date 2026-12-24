@@ -214,14 +214,30 @@ def _bool(json_value: str) -> str:
         END"""
 
 
-def _verdict(entry: str) -> str:
+def _has_error(value: str) -> str:
+    """Whether a JSON value is an error, as Python's truth test reads it."""
+    falsy = "'null', '\"\"', 'false', '0', '[]', '{}'"
+    return f"COALESCE({value} NOT IN ({falsy}), false)"
+
+
+# A metric that errored stores a placeholder score and verdict. A reviewer's override moves the
+# error inside itself, and its verdict then stands.
+_OVERRIDDEN = """COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
+             AND m.entry -> 'override' <> '{}'::jsonb, false)"""
+_ERRORED = f"""({_has_error("m.entry -> 'error'")}
+             OR {_has_error("m.entry #> '{override,original_error}'")})"""
+
+
+def _verdict(entry: str, errored: str = "false", overridden: str = "false") -> str:
     """is_successful .. expected, read from one stored entry (a metric or a unit)."""
     return f"""CASE WHEN jsonb_typeof({entry} -> 'is_successful') = 'boolean'
+            AND ({overridden} OR NOT {errored})
             THEN CAST({entry} ->> 'is_successful' AS boolean) END,
         COALESCE({entry} -> 'not_applicable' = 'true'::jsonb, false),
-        CASE WHEN jsonb_typeof({entry} -> 'score') = 'number'
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'number' AND NOT {errored}
             THEN CAST({entry} ->> 'score' AS double precision) END,
-        CASE WHEN jsonb_typeof({entry} -> 'score') = 'string' THEN {entry} ->> 'score' END,
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'string' AND NOT {errored}
+            THEN {entry} ->> 'score' END,
         left({entry} ->> 'reason', 4000),
         NULLIF({entry} -> 'measured', 'null'::jsonb),
         NULLIF({entry} -> 'expected', 'null'::jsonb)"""
@@ -281,11 +297,10 @@ INSERT INTO metric_result ({columns})
 SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metric_name,
     {target}, m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
     m.span_row_id, NULL, NULL, NULL, NULL, NULL,
-    {_verdict("m.entry")},
-    COALESCE({_bool("m.entry #> '{override,original_value}'")},
-             {_bool("m.entry -> 'is_successful'")}),
-    COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
-             AND m.entry -> 'override' <> '{{}}'::jsonb, false),
+    {_verdict("m.entry", _ERRORED, _OVERRIDDEN)},
+    CASE WHEN NOT {_ERRORED} THEN COALESCE({_bool("m.entry #> '{override,original_value}'")},
+             {_bool("m.entry -> 'is_successful'")}) END,
+    {_OVERRIDDEN},
     m.environment, m.occurred_at, m.deleted_at{metric_citations}
 FROM entries m
 UNION ALL

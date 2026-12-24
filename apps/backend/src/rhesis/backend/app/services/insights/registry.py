@@ -312,7 +312,8 @@ REGISTRY: Dict[str, Entity] = {
             "count": Measure(
                 _count_where(ME.not_applicable.is_(False)),
                 "count",
-                "Metric evaluations that applied; not applicable ones are left out",
+                "Metric evaluations that applied, errored ones included; not applicable ones "
+                "are left out",
             ),
             "not_applicable": Measure(
                 _count_where(ME.not_applicable.is_(True)), "count", _NOT_APPLICABLE_DESCRIPTION
