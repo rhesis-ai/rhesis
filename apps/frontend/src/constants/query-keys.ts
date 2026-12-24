@@ -238,7 +238,8 @@ export const insightsBreakdownKeys = {
 };
 
 export const insightsTestRunKeys = {
-  scope: (filters: RunScope) => ['insights-test-runs', filters] as const,
+  scope: (filters: ResultScope) =>
+    ['insights-test-runs', resultScope(filters)] as const,
 };
 
 export const insightsTraceKeys = {

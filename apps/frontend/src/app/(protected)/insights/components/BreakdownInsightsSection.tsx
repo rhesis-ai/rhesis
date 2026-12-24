@@ -31,8 +31,7 @@ function BreakdownChart({
     'breakdown',
     insightsBreakdownKeys.scope(filters, dimension),
     filters,
-    ids => buildBreakdownQuery(filters, ids, dimension),
-    dimension === 'endpoint'
+    ids => buildBreakdownQuery(filters, ids, dimension)
   );
   const search = searchQuery.trim().toLowerCase();
   const rows = (query.data ?? []).filter(row =>
