@@ -113,7 +113,7 @@ export function countActiveInsightsDrawerFilters(
 ): number {
   let count = f.endpointId !== '' ? 1 : 0;
   if (f.testSetIds.length) count += 1;
-  if (f.environments.length) count += 1;
+  if (scope !== 'requirements' && f.environments.length) count += 1;
   if (isRunFilterActive(f)) {
     count += 1;
   }
@@ -179,9 +179,7 @@ export default function InsightsFilterDrawer({
   const [testRunsLoading, setTestRunsLoading] = React.useState(false);
 
   const { data: testSets = [], isLoading: setsLoading } = useRunTestSets(open);
-  const environments = Array.from(
-    new Set(['development', 'staging', 'production', ...environmentOptions])
-  );
+  const environments = Array.from(new Set(environmentOptions));
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
   const { data: runTagLookups, isLoading: runTagsLoading } = useTags(
@@ -413,18 +411,22 @@ export default function InsightsFilterDrawer({
         />
       </FilterSection>
 
-      <FilterSection title="Environment">
-        <Autocomplete
-          multiple
-          size="small"
-          options={environments}
-          value={draft.environments}
-          onChange={(_, environments) =>
-            setDraft(prev => ({ ...prev, environments }))
-          }
-          renderInput={params => <TextField {...params} label="Environments" />}
-        />
-      </FilterSection>
+      {scope !== 'requirements' && environments.length > 0 && (
+        <FilterSection title="Environment">
+          <Autocomplete
+            multiple
+            size="small"
+            options={environments}
+            value={draft.environments}
+            onChange={(_, environments) =>
+              setDraft(prev => ({ ...prev, environments }))
+            }
+            renderInput={params => (
+              <TextField {...params} label="Environments" />
+            )}
+          />
+        </FilterSection>
+      )}
 
       <InsightsTimeRangeFilterSection
         timeRange={draft.timeRange}

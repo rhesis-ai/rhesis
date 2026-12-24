@@ -40,7 +40,7 @@ export default function PassRateTrendSection({
       >
         {INSIGHTS_TIME_GRAIN_OPTIONS.map(value => (
           <ToggleButton key={value} value={value} aria-label={value}>
-            {value}
+            {value.charAt(0).toUpperCase() + value.slice(1)}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>

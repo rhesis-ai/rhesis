@@ -27,6 +27,7 @@ it('applies test sets and discovered environments as two filters', async () => {
   render(
     <InsightsFilterDrawer
       open
+      scope="spans"
       onClose={jest.fn()}
       filters={EMPTY_INSIGHTS_DRAWER_FILTERS}
       projectEndpoints={[]}
@@ -46,6 +47,6 @@ it('applies test sets and discovered environments as two filters', async () => {
   await user.click(screen.getByRole('button', { name: 'Apply' }));
   const applied = onApply.mock.calls[0][0];
   expect(applied).toMatchObject({ testSetIds: ['set'], environments: ['qa'] });
-  expect(countActiveInsightsDrawerFilters(applied)).toBe(2);
+  expect(countActiveInsightsDrawerFilters(applied)).toBe(1);
   expect(countActiveInsightsDrawerFilters(applied, 'spans')).toBe(2);
 });

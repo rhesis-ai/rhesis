@@ -95,10 +95,14 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_NO_DEV=1
 
-# torch comes in via garak but isn't used at runtime; skip installing it.
+# garak declares torch and transformers but imports both lazily, only inside its
+# HuggingFace generators and HFDetector. Nothing here takes those paths: the backend
+# reads garak's probe catalogue and its string/trigger detectors, and ToxicCommentModel
+# is redirected to the Toxicity metric before it loads. Skip both.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=cache,target=/root/.cargo/registry \
-    uv sync --extra all --extra cpu --extra ee --no-install-package torch
+    uv sync --extra all --extra cpu --extra ee --no-install-package torch \
+    --no-install-package transformers
 
 COPY apps/backend/src ./src
 

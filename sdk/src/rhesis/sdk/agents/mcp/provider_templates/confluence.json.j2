@@ -3,11 +3,12 @@
     "confluence": {
       "transport": "stdio",
       "command": "uvx",
-      "args": ["mcp-atlassian@0.23.1"],
+      "args": ["--with", "markdown-to-confluence==0.6.6", "mcp-atlassian@0.23.1"],
       "env": {
         "CONFLUENCE_URL": {{ CONFLUENCE_URL | tojson }},
         "CONFLUENCE_USERNAME": {{ CONFLUENCE_USERNAME | tojson }},
-        "CONFLUENCE_API_TOKEN": {{ CONFLUENCE_API_TOKEN | tojson }}
+        "CONFLUENCE_API_TOKEN": {{ CONFLUENCE_API_TOKEN | tojson }},
+        "READ_ONLY_MODE": "true"
       }
     }
   }

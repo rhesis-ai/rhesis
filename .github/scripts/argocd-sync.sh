@@ -34,9 +34,17 @@ argo() {
 # attempts, wait on the in-flight operation itself rather than a fixed sleep:
 # run 34803006754 gave up after 5x30s while the blocking operation finished 7s
 # later.
+
+# A sync waits on the backend-migrate PreSync hook, so it has to outlast that
+# Job's own activeDeadlineSeconds (charts/rhesis/values.yaml). That cap is what
+# is meant to fail a stuck upgrade; a shorter timeout here pre-empts it and
+# calls a healthy migration dead. At 300s run 50284110404 gave up on a 343s
+# migration that went on to succeed 51s later.
+SYNC_TIMEOUT=1200
+
 for attempt in $(seq 1 5); do
   EXIT_CODE=0
-  OUTPUT=$(argo app sync "$APP" --timeout 300 "${RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
+  OUTPUT=$(argo app sync "$APP" --timeout "$SYNC_TIMEOUT" "${RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
   echo "$OUTPUT"
   [ "$EXIT_CODE" -eq 0 ] && break
   if ! grep -qiE "another operation|ComparisonError|context deadline exceeded" <<<"$OUTPUT"; then

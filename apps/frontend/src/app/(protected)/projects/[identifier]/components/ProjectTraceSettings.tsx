@@ -18,6 +18,7 @@ import {
   shortestRetention,
 } from '@/components/trace-settings/trace-settings';
 import ConversationQuietSetting from './ConversationQuietSetting';
+import ProjectEvaluationTimeoutSetting from './ProjectEvaluationTimeoutSetting';
 
 /** The project's own sampling rate, if it chose one. */
 function projectSamplingRate(project: Project): number | null {
@@ -59,6 +60,23 @@ export default function ProjectTraceSettings({
 
   return (
     <>
+      <SectionCard title="Metric Evaluation">
+        <SettingRow
+          labelId="project-evaluation-timeout-label"
+          label="Evaluation timeout"
+          description="The time budget for local metric evaluation, including judge requests and retries"
+          divider={false}
+        >
+          <ProjectEvaluationTimeoutSetting
+            project={project}
+            onProjectUpdate={onProjectUpdate}
+            disabled={org.loading || !canUpdate}
+            labelId="project-evaluation-timeout-label"
+            defaultSeconds={org.evaluationDefaultSeconds}
+            maxSeconds={org.maxEvaluationSeconds}
+          />
+        </SettingRow>
+      </SectionCard>
       <SectionCard title="Trace Evaluation">
         <SettingRow
           labelId="project-trace-sampling-label"

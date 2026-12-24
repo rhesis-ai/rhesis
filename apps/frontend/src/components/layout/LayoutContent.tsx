@@ -26,6 +26,12 @@ import { scaledVh } from '@/styles/viewport-scaling';
 import '@/ee_bootstrap';
 import '@/lib/org-settings-tabs-bootstrap';
 
+const BOX_SX = {
+  display: 'flex',
+  flexDirection: 'column',
+  minHeight: scaledVh(),
+} as const;
+
 function SessionGuard({ children }: { children: React.ReactNode }) {
   useSessionGuard();
   return <>{children}</>;
@@ -63,40 +69,6 @@ export function LayoutContent({
     }
     return qc;
   });
-  // Build sx prop conditionally
-  const boxSx = React.useMemo(() => {
-    const baseStyles = {
-      display: 'flex',
-      flexDirection: 'column',
-      minHeight: scaledVh(),
-    };
-
-    if (initialQuickStart) {
-      return {
-        ...baseStyles,
-        // Hide the account menu button when Quick Start mode is enabled
-        '& [aria-label="Account"]': {
-          display: 'none !important',
-        },
-        '& button[aria-label*="account" i]': {
-          display: 'none !important',
-        },
-        // Target the account preview/popover button
-        '& .ToolpadAccountButton, & [class*="AccountButton"]': {
-          display: 'none !important',
-        },
-        // Target any button in the toolbar that has an avatar (account button)
-        '& header button:has(.MuiAvatar-root)': {
-          display: 'none !important',
-        },
-        '& .MuiToolbar-root button:has(.MuiAvatar-root)': {
-          display: 'none !important',
-        },
-      };
-    }
-
-    return baseStyles;
-  }, [initialQuickStart]);
 
   return (
     <SessionProvider session={session} refetchOnWindowFocus={false}>
@@ -129,7 +101,7 @@ export function LayoutContent({
                           outside it so their JS-computed positions are not
                           scaled a second time. */}
                           <div data-ui-scale-root>
-                            <Box sx={boxSx}>
+                            <Box sx={BOX_SX}>
                               <Box sx={{ flex: 1 }}>
                                 <NavigationProvider
                                   navigation={navigation}

@@ -57,7 +57,7 @@ it.each(['topic', 'category', 'test_set', 'endpoint'] as const)(
       measures: ['pass_rate'],
       order_by: ['pass_rate'],
       months: 1,
-      filters: comparison ? { test_set_ids: ['set'] } : scope,
+      filters: scope,
     });
     const data = [{ [dimension]: 'Assistant', pass_rate: 45.7 }];
     expect(buildBreakdownSpec(data, dimension, 'Assistant')).toEqual({

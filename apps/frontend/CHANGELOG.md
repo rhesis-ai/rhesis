@@ -10,8 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Insights now shows pass-rate trends and breakdowns, run completion and duration by test set, and daily trace latency, cost, and error rates. Filter by test set (narrowing test run lookups to the selected test sets) or trace environment.
+- **Project-level evaluation timeouts**: The project's Traces tab includes a Metric Evaluation setting where users can configure an evaluation timeout, see the deployment default and maximum, or clear the override to restore the default.
 
 - **Verdict on the run comparison**: The comparison page opens with Rhesis's verdict on the run against the baseline: better, worse, no clear change or too few tests, the main metric before and after, whether the change is outside the noise band, and what would settle a close call.
+- **Filter Tuning Cases by Outcome**: Pills above the cases on a metric's Tuning tab show all cases or only those rejected by the reviewer, with a metric error, unannotated, or accepted by the reviewer.
 
 ### Changed
 
@@ -41,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Buttons Named "Account" Show in Quick Start**: In Quick Start mode, a button whose label contains "account", such as the edit button of an Explorer topic named "Account deletion", is no longer hidden, and neither is an avatar button in a toolbar.
 - **Run Warnings For Every Metric Source**: The run drawer warned that a metric can't be judged on the chosen endpoint only for custom metrics. It now warns for the test set's metrics and for its tests' requirement metrics too, naming each metric and the fix.
 - **Not Applicable in the Result Column**: A test whose every metric was not applicable showed a pass or fail chip in a run's results. It reads Not applicable, in grey, with the reason in its tooltip.
 - **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.
@@ -55,8 +58,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Comparing Batches**: A tag's first batch showed a "Compare with" control whose only entry was "None". It appears once there is an earlier batch of that tag or schedule.
 - **The Batch Caption**: The runs list cut "In batch: Sets tagged nightly · 2 of 3" down to "In batch: Set…". The Name column has room for the caption it carries.
 
+### Removed
+
+- **Swagger Import Page**: The unfinished Import Swagger Endpoint page, which imported nothing, is removed, along with the unused endpoint tour that pointed at it.
+
 ### Added
 
+- **Confluence in Tools**: Confluence shows in the provider grid on the Tools page and can be picked when importing Knowledge from a tool. (#2045)
+- **monday.com in Tools**: monday.com shows in the provider grid on the Tools page, with an API token and an optional board ID, and can be picked when importing Knowledge from a tool. (#2044)
 - **Insights by Run Tag**: the Insights filter has a Run Tag picker at the bottom. Picking one or more tags, such as a release, counts only the test runs carrying any of them, and the Test Runs list shows only those runs. Include experiment runs moves below the Test Runs list. The tags carry over to the failed tests a column links to.
 - **Signed-In Apps**: the Tokens page lists the apps signed in with your account, such as the `rhesis` command line, with their access and last use. Signing one out stops it at once.
 - **Browser Sign-In for Coding Agents**: `/oauth/authorize` is the consent page a coding agent or the `rhesis` CLI opens to sign in, naming the app and where it will send you back. A new user finishing onboarding returns to it, and so does someone signing in again after their session expired, so a CLI or MCP sign-in started then no longer hangs.

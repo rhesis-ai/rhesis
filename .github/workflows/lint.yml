@@ -48,13 +48,22 @@ jobs:
               - 'ruff.toml'
             migrations:
               - 'apps/backend/src/rhesis/backend/alembic/versions/**'
+              - 'scripts/check-migration-imports.py'
             skill:
               - 'skills/**'
               - 'scripts/skill/**'
+            release_notes:
+              - 'CHANGELOG.md'
+              - 'docs/content/changelog.mdx'
+              - '**/CHANGELOG.md'
+              - '.github/release_tools/**'
+              - 'scripts/check-release-notes-reviewed.py'
             kubernetes:
               - 'kubernetes/**'
               - 'charts/rhesis/**'
               - 'scripts/check-k8s-secret-overlap.sh'
+              - 'scripts/check-deploy-timeouts.sh'
+              - '.github/scripts/argocd-sync.sh'
 
       - name: Resolve lint targets
         id: resolve
@@ -121,6 +130,35 @@ jobs:
         run: scripts/check-alembic-head.sh
         env:
           BASE_REF: origin/${{ github.base_ref }}
+
+      # Replaying the chain runs every revision against an empty database, where a
+      # backfill that loops over organizations finds none. Live app code called
+      # from a migration therefore goes untested until it meets real rows.
+      - name: Check migrations stay off application code
+        run: scripts/check-migration-imports.py
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+
+  release_notes:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.targets), 'release_notes')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # The release tool writes these notes with a model and leaves a marker for a person to
+      # clear. Nothing checked that anyone did: a placeholder shipped twice unnoticed, and
+      # 0.24.0 reached review with its draft marker still in place.
+      - name: Check release notes were reviewed
+        run: scripts/check-release-notes-reviewed.py
 
   frontend:
     needs: changes
@@ -257,8 +295,14 @@ jobs:
       - name: Check ConfigMap/ExternalSecret key overlap
         run: scripts/check-k8s-secret-overlap.sh
 
+      # A sync waits on the backend-migrate Job as a PreSync hook, so a sync
+      # timeout shorter than that Job's cap fails a deploy the cluster is still
+      # running. See run 50284110404.
+      - name: Check the sync timeout outlasts the migrate Job
+        run: scripts/check-deploy-timeouts.sh
+
   lint:
-    needs: [changes, python, migrations, frontend, styles, docs, skill, kubernetes]
+    needs: [changes, python, migrations, release_notes, frontend, styles, docs, skill, kubernetes]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -269,6 +313,7 @@ jobs:
           for RESULT in "changes=${{ needs.changes.result }}" \
                         "python=${{ needs.python.result }}" \
                         "migrations=${{ needs.migrations.result }}" \
+                        "release_notes=${{ needs.release_notes.result }}" \
                         "frontend=${{ needs.frontend.result }}" \
                         "styles=${{ needs.styles.result }}" \
                         "docs=${{ needs.docs.result }}" \

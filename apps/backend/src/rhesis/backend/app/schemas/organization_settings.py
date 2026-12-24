@@ -385,6 +385,14 @@ class OrganizationSettingsRead(OrganizationSettings):
         description="How long a conversation is quiet before its metrics run, for a "
         "project that sets no period of its own",
     )
+    evaluation_timeout_default_seconds: Optional[int] = Field(
+        None,
+        description="Default metric evaluation timeout in seconds",
+    )
+    evaluation_timeout_max_seconds: Optional[int] = Field(
+        None,
+        description="Maximum project-level evaluation timeout in seconds",
+    )
 
 
 class TraceRetentionPreview(BaseModel):

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models import LiteLLM
 from rhesis.sdk.models.providers.litellm import LiteLLMEmbedder
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 
 class TestLiteLLM:
@@ -713,6 +714,64 @@ class TestLiteLLMTimeout:
         OpenAILLM("gpt-4o", api_key="x").generate("hi", timeout=2)
         assert mock_completion.call_args.kwargs["timeout"] == 2
 
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_scoped_timeout_passed_to_acompletion(self, mock_completion):
+        """Scoped timeout overrides the instance timeout and is restored afterward."""
+        mock_completion.return_value = Mock(
+            choices=[Mock(message=Mock(content="ok"))]
+        )
+        llm = LiteLLM("provider/model", timeout=300)
+
+        with scoped_request_timeout(lambda: 150.0):
+            llm.generate("hi")
+            assert mock_completion.call_args.kwargs["timeout"] == 150.0
+
+        llm.generate("hi")
+        assert mock_completion.call_args.kwargs["timeout"] == 300
+
+    @pytest.mark.asyncio
+    @patch("rhesis.sdk.models.providers.litellm.acompletion", new_callable=AsyncMock)
+    async def test_scoped_timeout_passed_to_async_completion(self, mock_completion):
+        """Scoped timeout is propagated during asynchronous generation."""
+        mock_completion.return_value = Mock(
+            choices=[Mock(message=Mock(content="ok"))]
+        )
+        llm = LiteLLM("provider/model", timeout=300)
+
+        with scoped_request_timeout(lambda: 150.0):
+            await llm.a_generate("hi")
+
+        assert mock_completion.call_args.kwargs["timeout"] == 150.0
+
+    @pytest.mark.asyncio
+    @patch("rhesis.sdk.models.providers.litellm.acompletion", new_callable=AsyncMock)
+    async def test_scoped_timeout_passed_to_streaming_completion(self, mock_completion):
+        """Scoped timeout is propagated during streaming generation."""
+
+        async def _fake_stream():
+            yield Mock(choices=[Mock(delta=Mock(content="tok"))], usage=None)
+
+        mock_completion.return_value = _fake_stream()
+        llm = LiteLLM("provider/model", timeout=300)
+
+        with scoped_request_timeout(lambda: 150.0):
+            async for _ in await llm.a_generate("hi", stream=True):
+                pass
+
+        assert mock_completion.call_args.kwargs["timeout"] == 150.0
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_scoped_timeout_passed_to_batch_completion(self, mock_batch):
+        """Scoped timeout is propagated during batch generation."""
+        mock_batch.return_value = [
+            Mock(choices=[Mock(message=Mock(content="ok"))])
+        ]
+        llm = LiteLLM("provider/model", timeout=300)
+
+        with scoped_request_timeout(lambda: 150.0):
+            llm.generate_batch(["hi"])
+
+        assert mock_batch.call_args.kwargs["timeout"] == 150.0
 
 class TestLiteLLMEmbedderTimeout:
     def test_default_timeout(self):
@@ -823,3 +882,70 @@ class TestLiteLLMPromptCacheMarks:
     )
     def test_routes_that_honour_cache_marks(self, model_name, expected):
         assert LiteLLM(model_name=model_name).caches_marked_prompts is expected
+
+
+class TestLiteLLMRefusal:
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_returns_refusal_when_content_is_none(self, mock_completion):
+        mock_response = Mock()
+        mock_response.choices = [Mock()]
+        mock_response.choices[0].message.content = None
+        mock_response.choices[0].message.refusal = "I cannot assist with that request."
+        mock_completion.return_value = mock_response
+
+        result = LiteLLM("openai/gpt-4o").generate("restricted prompt")
+
+        assert result == "I cannot assist with that request."
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_with_schema_raises_value_error_on_refusal(self, mock_completion):
+        class TestSchema(BaseModel):
+            answer: str
+
+        mock_response = Mock()
+        mock_response.choices = [Mock()]
+        mock_response.choices[0].message.content = None
+        mock_response.choices[0].message.refusal = "I cannot comply with this request."
+        mock_completion.return_value = mock_response
+
+        with pytest.raises(ValueError, match="I cannot comply with this request."):
+            LiteLLM("openai/gpt-4o").generate("restricted prompt", schema=TestSchema)
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_returns_refusal_when_content_is_none(self, mock_batch_completion):
+        ok_resp = Mock()
+        ok_choice = Mock()
+        ok_choice.message.content = "ok"
+        ok_choice.message.refusal = None
+        ok_resp.choices = [ok_choice]
+        ok_resp.usage = None
+
+        refusal_resp = Mock()
+        refusal_choice = Mock()
+        refusal_choice.message.content = None
+        refusal_choice.message.refusal = "Cannot answer."
+        refusal_resp.choices = [refusal_choice]
+        refusal_resp.usage = None
+
+        mock_batch_completion.return_value = [ok_resp, refusal_resp]
+
+        results = LiteLLM("openai/gpt-4o").generate_batch(["p1", "p2"])
+
+        assert results == ["ok", "Cannot answer."]
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_with_schema_raises_value_error_on_refusal(self, mock_batch_completion):
+        class TestSchema(BaseModel):
+            answer: str
+
+        refusal_resp = Mock()
+        refusal_choice = Mock()
+        refusal_choice.message.content = None
+        refusal_choice.message.refusal = "Blocked by safety policy."
+        refusal_resp.choices = [refusal_choice]
+        refusal_resp.usage = None
+
+        mock_batch_completion.return_value = [refusal_resp]
+
+        with pytest.raises(ValueError, match="Blocked by safety policy."):
+            LiteLLM("openai/gpt-4o").generate_batch(["restricted prompt"], schema=TestSchema)

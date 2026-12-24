@@ -569,8 +569,8 @@ class TraceIngestSettings(BaseSettings):
 # A test's time limit is at least this long, and the endpoint's timeout plus the margin.
 PER_TEST_TIMEOUT_FLOOR = 1800
 PER_TEST_TIMEOUT_MARGIN = 300
-# A run outlasts its longest test by this much: metric evaluation (up to 600s) and wrap-up.
-RUN_TIME_LIMIT_MARGIN = 900
+# Time reserved for run wrap-up after metric evaluation.
+RUN_WRAP_UP_MARGIN = 300
 # The run limit before it followed the endpoint ceiling; kept as its lowest default.
 RUN_TIME_LIMIT_FLOOR = 6600
 
@@ -587,6 +587,15 @@ class JobLimitSettings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(env_ignore_empty=True)
+
+    # Maximum duration of an individual judge LLM call, in seconds
+    judge_call_timeout: int = Field(default=300, gt=0, alias="JUDGE_CALL_TIMEOUT")
+
+    # Total time budget shared by all metrics evaluating a single test
+    evaluation_timeout: int = Field(default=600, gt=0, alias="EVALUATION_TIMEOUT")
+
+    # Upper limit on project-level evaluation timeout overrides
+    max_evaluation_timeout: int = Field(default=3600, gt=0, alias="MAX_EVALUATION_TIMEOUT")
 
     max_batch_concurrency: int = Field(default=50, alias="MAX_BATCH_CONCURRENCY", ge=1)
     # Longest timeout_seconds an endpoint may set.
@@ -617,7 +626,8 @@ class JobLimitSettings(BaseSettings):
             )
         if not self.execution_time_limit:
             self.execution_time_limit = max(
-                RUN_TIME_LIMIT_FLOOR, self.max_per_test_timeout + RUN_TIME_LIMIT_MARGIN
+                RUN_TIME_LIMIT_FLOOR,
+                self.max_per_test_timeout + self.evaluation_timeout + RUN_WRAP_UP_MARGIN,
             )
         # Explicit values can disagree; warn rather than refuse to start.
         if self.max_per_test_timeout < self.max_endpoint_timeout:

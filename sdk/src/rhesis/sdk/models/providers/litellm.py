@@ -14,6 +14,7 @@ from rhesis.sdk.async_utils import use_per_loop_litellm_logging_worker
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseEmbedder, BaseLLM, Embedding, ModelCall, UsageCallback
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 litellm.suppress_debug_info = True
@@ -32,6 +33,23 @@ _CACHE_MARK_ROUTES = ("anthropic/", "gemini/", "vertex_ai/gemini", "vertex_ai/cl
 def _unique_ordered_model_ids(models: List[str]) -> List[str]:
     """Remove repeated model ids while keeping first-seen order (LiteLLM can repeat ids)."""
     return list(dict.fromkeys(models))
+
+
+def _extract_message_content(message: object, *, has_schema: bool = False) -> Optional[str]:
+    """Return message text, falling back to ``refusal`` when content is empty.
+
+    ``message`` is a LiteLLM message object, or the plain dict of a raw HTTP response.
+    """
+    fields = message if isinstance(message, dict) else None
+    content = fields.get("content") if fields is not None else getattr(message, "content", None)
+    if content:
+        return content
+    refusal = fields.get("refusal") if fields is not None else getattr(message, "refusal", None)
+    if isinstance(refusal, str) and refusal:
+        if has_schema:
+            raise ValueError(f"Model refused structured output request: {refusal}")
+        return refusal
+    return content
 
 
 class LiteLLM(BaseLLM):
@@ -146,7 +164,7 @@ class LiteLLM(BaseLLM):
         # asyncio.run() calls (e.g. Celery tasks), which would cause
         # RuntimeError: Event loop is closed on teardown.
         extra_headers = {"Connection": "close", **(kwargs.pop("extra_headers", None) or {})}
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         try:
             response = await acompletion(
                 *args,
@@ -176,7 +194,9 @@ class LiteLLM(BaseLLM):
         # ``_emit_usage`` no-ops when no callback is wired.
         self._emit_usage(getattr(response, "usage", None))
 
-        response_content = response.choices[0].message.content  # type: ignore
+        response_content = _extract_message_content(
+            response.choices[0].message, has_schema=bool(schema)
+        )  # type: ignore
         if schema:
             response_content = json.loads(response_content)
             validate_llm_response(response_content, schema)
@@ -218,7 +238,7 @@ class LiteLLM(BaseLLM):
         # asyncio.run() calls (e.g. Celery tasks), which would cause
         # RuntimeError: Event loop is closed on teardown.
         extra_headers = {"Connection": "close", **(kwargs.pop("extra_headers", None) or {})}
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         # Without this, a streamed response never carries usage at all --
         # OpenAI-compatible streaming only includes it when explicitly
         # requested. A caller-supplied stream_options still wins.
@@ -299,7 +319,7 @@ class LiteLLM(BaseLLM):
         # Handle schema format for LiteLLM
         response_format = schema
 
-        timeout = kwargs.pop("timeout", self.timeout)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         try:
             responses = batch_completion(
                 *args,
@@ -331,7 +351,7 @@ class LiteLLM(BaseLLM):
         results: List[Union[str, dict]] = []
         for response in responses:
             for choice in response.choices:
-                content = choice.message.content
+                content = _extract_message_content(choice.message, has_schema=bool(schema))
                 if schema:
                     content = json.loads(content)
                     validate_llm_response(content, schema)
@@ -372,6 +392,8 @@ class LiteLLMEmbedder(BaseEmbedder):
         model_name: The name of the embedding model (e.g., "text-embedding-3-small").
         api_key: Optional API key. If not provided, LiteLLM uses environment variables.
         dimensions: Optional embedding dimensions (only supported by some models).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds. Defaults to ``DEFAULT_LLM_TIMEOUT``.
 
     Usage:
         >>> embedder = LiteLLMEmbedder(model_name="text-embedding-3-small")
@@ -387,12 +409,14 @@ class LiteLLMEmbedder(BaseEmbedder):
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
         timeout: Optional[float] = None,
+        api_base: Optional[str] = None,
     ):
         if not model_name or not isinstance(model_name, str) or model_name.strip() == "":
             raise ValueError(NO_MODEL_NAME_PROVIDED)
         super().__init__(model_name)
         self.api_key = api_key
         self.dimensions = dimensions
+        self.api_base = api_base
         self.timeout = timeout if timeout is not None else DEFAULT_LLM_TIMEOUT
 
     async def a_generate(self, text: str, **kwargs) -> Embedding:
@@ -401,12 +425,14 @@ class LiteLLMEmbedder(BaseEmbedder):
             raise TypeError(f"text must be a string, got {type(text).__name__}")
 
         dimensions = kwargs.pop("dimensions", self.dimensions)
-        timeout = kwargs.pop("timeout", self.timeout)
+        api_base = kwargs.pop("api_base", self.api_base)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         response = await aembedding(
             model=self.model_name,
             input=[text],
             api_key=self.api_key,
+            api_base=api_base,
             dimensions=dimensions,
             timeout=timeout,
             **kwargs,
@@ -433,12 +459,14 @@ class LiteLLMEmbedder(BaseEmbedder):
 
         # Allow overriding dimensions per call
         dimensions = kwargs.pop("dimensions", self.dimensions)
-        timeout = kwargs.pop("timeout", self.timeout)
+        api_base = kwargs.pop("api_base", self.api_base)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         response = embedding(
             model=self.model_name,
             input=texts,
             api_key=self.api_key,
+            api_base=api_base,
             dimensions=dimensions,
             timeout=timeout,
             **kwargs,

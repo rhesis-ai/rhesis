@@ -3,6 +3,7 @@ import type { MetaRecord } from "nextra";
 const meta: MetaRecord = {
   index: "Overview",
   setup: "Getting Started",
+  "content-capture": "Content Capture",
   decorators: "Decorators",
   "custom-spans": "Custom Spans",
   "semantic-conventions": "Semantic Conventions",

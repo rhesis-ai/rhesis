@@ -76,7 +76,7 @@ export function buildBreakdownQuery(
     group_by: [dimension],
     measures: [passRate.key],
     order_by: [passRate.key],
-    filters: resultFilters(filters, dimension === 'endpoint' ? [] : ids),
+    filters: resultFilters(filters, ids),
     ...timeRangeToStatsParams(filters.timeRange),
   };
 }
@@ -105,8 +105,11 @@ const runMeasures: ChartMeasure[] = [
   { key: 'p95_duration_ms', kind: 'duration' },
 ];
 
-export function buildTestRunsQuery(filters: InsightsFilters): InsightsQuery {
-  const scope = runFilters(filters, filters.testRunIds);
+export function buildTestRunsQuery(
+  filters: InsightsFilters,
+  ids = filters.testRunIds
+): InsightsQuery {
+  const scope = runFilters(filters, ids);
   if (filters.endpointId) scope.endpoint_ids = [filters.endpointId];
   return {
     entity: 'test_run',

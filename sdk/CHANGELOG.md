@@ -15,10 +15,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Jira MCP server starts again. Its template pins `markdown-to-confluence==0.6.6`, as the Confluence template does, because `mcp-atlassian` fails to import with 0.6.7.
+- The LiteLLM proxy provider returns the model's `refusal` text when `content` is empty, and raises a `ValueError` naming the refusal when a schema was requested. Before, it returned nothing or raised a `TypeError`.
+- Embedders accept and forward `api_base` (and `timeout` where it was dropped): `LiteLLMEmbedder` now stores `api_base` and passes it to LiteLLM's `embedding`/`aembedding` calls, and `OpenAIEmbedder`, `GeminiEmbedder`, `BedrockEmbedder` and `VertexAIEmbedder` forward it instead of raising `TypeError` or silently ignoring a custom endpoint. `scoped_request_timeout` now applies to their requests too.
+- OpenAI SDK traces (`chat.completions.create` and `.parse`, sync and async, streamed or not) record `message.refusal` and `delta.refusal` as the completion when `content` is empty, instead of `[No content]`.
+- Gemini's tool-use prompt tokens (`tool_use_prompt_token_count`) count as input. They sit outside `prompt_token_count` and inside `total_token_count`, so input counts and computed totals match what Google bills.
+- `PolyphemusLLM` strips trailing slashes from `base_url` (including `DEFAULT_POLYPHEMUS_URL`), so requests no longer go to `//generate` and `//generate_batch`.
+- `rhesis tool` and `rhesis mcp` no longer fail with a JSON error when an event-stream reply contains U+2028, U+2029 or U+0085.
+- `BaseEntity.from_csv` reads CSV files that start with a UTF-8 byte order mark, as Excel's "CSV UTF-8" saves them, and `to_csv` always writes UTF-8.
+- `RhesisEmbedder` now honors a `timeout` passed at construction (including via `get_model(..., model_type="embedding", timeout=...)`), on a single call, or through `scoped_request_timeout`, instead of always using the default request timeout.
+- `get_model` for `polyphemus` and `litellm_proxy`, and the `PolyphemusLLM` and `LiteLLMProxy` constructors, apply `timeout=` to requests instead of raising `TypeError`, so a metric with a judge model from either provider no longer falls back to the default judge.
+- In contract scoring, `GoalAchievementJudge` no longer counts a criterion as met when the judge skipped it and repeated another criterion's verdict in its place.
+- Cached prompt tokens in OpenAI Responses API usage (`input_tokens_details.cached_tokens`), as traced for Haystack's `OpenAIResponsesChatGenerator`, are recorded as cache reads instead of full-price input.
+- Gemini's cached prompt tokens (`cached_content_token_count`) are recorded as cache reads instead of full-price input, and its thinking tokens (`thoughts_token_count`) count as output, so totals and costs match what Google bills.
+- A metric run through the connector that reports `details["error"]`, such as a judge that can't read its model's reply, is now sent as an error instead of a success. Before, the result could fail to send, or be stored as a Fail.
+- An empty or whitespace-only provider API key now counts as unset. The next environment variable is tried (a blank `GEMINI_API_KEY` falls back to `GOOGLE_API_KEY`), surrounding whitespace is stripped, and with no key left the model raises `ValueError` when it is created instead of failing on its first call.
+- `OllamaLLM` now reads the `OLLAMA_API_BASE` env var when `api_base` is not passed, instead of always using `http://localhost:11434`.
 - Numeric rule and target comparisons preserve exact values, so distinct large IDs no longer compare equal and tiny nonzero values such as `1e-999` no longer equal zero; the existing finite-float input checks still apply.
+- When a model refuses (`message.content` empty, `message.refusal` set), `LiteLLM.generate`, `a_generate` and `generate_batch` return the refusal text instead of `None`, and with a `schema` raise a `ValueError` carrying it instead of a `TypeError` from `json.loads`.
+- `VertexAILLM` accepts the LiteLLM constructor arguments the other providers take, such as `on_usage` and `api_base`, instead of raising `TypeError`.
 
 ### Changed
 
+- `RHESIS_DISABLE_CONTENT_CAPTURE` now also applies to `@observe` and `@endpoint`, LangChain and LangGraph, and the SDK's own agents. If you set it, those spans no longer carry arguments, results, prompts, completions, tool input and output, or retrieved documents, and metrics that read tool arguments or a turn's input and output have nothing to judge. Names, timing, status and token counts stay. So do exceptions, whose message can quote the input. The error text a tool returns, such as an MCP error reply, is the tool's output and is left out, though the call still shows as failed.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
@@ -38,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scoped_request_timeout()` in `rhesis.sdk.models.request_timeout` sets the timeout for every model call made inside it, whatever the provider, and can carry a time budget that stops `llm_retry` from retrying past it. `JevDecisionModel` and `RhesisLLM` take a `timeout` argument.
+
 - The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for platform work. `connect`, `check`, `run`, `summary`, `discard`, `failures` and `trace` are the development cycle, which runs on the CLI only, and `--json` prints the JSON answer. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models. The login callback ignores a request whose `state` doesn't match, and CLI calls send the SDK's User-Agent.
 - With `RHESIS_ENVIRONMENT` unset, an agent started inside a checkout that `rhesis init` or `rhesis connect` set up registers in `local-<checkout id>`, read from `.rhesis/settings.local.json`, so a process that skipped the env file still answers this checkout's runs. The variable still wins, and a copy of the repo without that (never committed) file stays on `development`.
 - `rhesis serve <module:function>` starts the agent for Rhesis: it runs `rhesis connect` first when the env file has no key, starts a supervisor in the background that runs the agent with the project's own Python (`uv run` when there is a `pyproject.toml`) and the env file loaded, restarts it when a source file changes, and returns once the function is registered. Output goes to `.rhesis/serve.log`; `rhesis serve --stop` ends it.
@@ -53,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@probe(name, partitioned, description)` registers a function that reads the state a test may change; Rhesis calls it before and after each test with a `ProbeContext`. Targets take `on="effect"` for the changes it finds. A probe request with a bad phase or repeat index gets an error answer.
 - `@endpoint` and `@observe` spans carry `code.function.name`, `code.file.path` (relative to the git root) and `code.line.number`.
 - `render_trace(trace, max_chars, marks=None)` marks failing spans and shows code locations and effects when given `marks`; without them the judges' text is unchanged.
+- `auto_instrument("openai")` traces direct OpenAI SDK calls: `chat.completions.create()` and `.parse()` on the sync and async clients, streamed or not, as an `ai.llm.invoke` span with the messages, model, provider, token counts and errors. A plain `auto_instrument()` enables it too. Calls made by LangChain, or inside a Pydantic AI or Microsoft Agent Framework model span, are left to those integrations.
+- `MCPClientFactory.from_provider("monday", ...)` builds a client for monday.com from a `MONDAY_TOKEN`, running the official `@mondaydotcomorg/monday-api-mcp` server pinned and in read-only mode. (#2044)
 - `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
 - The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
 - `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.

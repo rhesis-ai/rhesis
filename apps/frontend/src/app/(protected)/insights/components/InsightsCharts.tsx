@@ -25,8 +25,7 @@ export function useResultRows(
   name: string,
   queryKey: readonly unknown[],
   filters: InsightsFilters,
-  build: (ids: string[]) => InsightsQuery,
-  compareEndpoints = false
+  build: (ids: string[]) => InsightsQuery
 ) {
   const authenticated = useIsAuthenticated();
   const skeleton = useSkeletonMode();
@@ -42,7 +41,6 @@ export function useResultRows(
         filters.impactIds,
       ];
       if (selections.some(ids => ids?.length === 0)) return [];
-      if (compareEndpoints) return fetchChartRows(name, build([]));
       const ids = await fetchInsightsQueryTestRunIds(client, filters);
       return ids.length ? fetchChartRows(name, build(ids)) : [];
     },

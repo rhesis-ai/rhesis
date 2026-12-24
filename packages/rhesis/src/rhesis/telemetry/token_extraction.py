@@ -12,7 +12,8 @@ LLM providers use different key names for the same concepts:
 
 OpenAI includes cached prompt tokens in ``prompt_tokens``, and LangChain's
 ``usage_metadata`` includes them in ``input_tokens`` (its ``UsageMetadata`` contract,
-reported under ``input_token_details``). When those cache details are present, input
+reported under ``input_token_details``). OpenAI's Responses API also includes them in
+``input_tokens``, under ``input_tokens_details``. When those cache details are present, input
 tokens are normalized to exclude them and the cache count is returned separately.
 Anthropic's own ``input_tokens`` already excludes cached tokens.
 
@@ -56,6 +57,13 @@ _INPUT_KEYS = [
     "promptTokenCount",  # camelCase variant
 ]
 
+# Gemini reports tool-use prompt tokens separately from prompt_token_count.
+# They are billed as input and included in total_token_count.
+_TOOL_USE_PROMPT_KEYS = [
+    "tool_use_prompt_token_count",
+    "toolUsePromptTokenCount",  # camelCase variant
+]
+
 _OUTPUT_KEYS = [
     "output_tokens",
     "completion_tokens",
@@ -63,6 +71,12 @@ _OUTPUT_KEYS = [
     "candidates_token_count",
     "candidatesTokenCount",  # camelCase variant
     "completionTokenCount",  # camelCase variant
+]
+
+# Gemini reports thinking/reasoning tokens separately from candidates_token_count.
+_THOUGHTS_KEYS = [
+    "thoughts_token_count",
+    "thoughtsTokenCount",  # camelCase variant
 ]
 
 _TOTAL_KEYS = [
@@ -90,13 +104,17 @@ _CACHE_READ_KEYS = [
     "cache_read_input_tokens",
     "cacheReadInputTokens",  # camelCase variant
     "cached_tokens",  # OpenAI prompt_tokens_details
+    "cached_content_token_count",  # Gemini usage_metadata
+    "cachedContentTokenCount",  # camelCase variant
     "cache_read_tokens",  # normalized callback payload
     "cache_read",  # LangChain input_token_details
 ]
 
 _ALL_KEYS = (
     *_INPUT_KEYS,
+    *_TOOL_USE_PROMPT_KEYS,
     *_OUTPUT_KEYS,
+    *_THOUGHTS_KEYS,
     *_TOTAL_KEYS,
     *_CACHE_CREATION_KEYS,
     *_CACHE_READ_KEYS,
@@ -114,6 +132,7 @@ _NESTED_CONTAINERS = (
     "token_usage",
     "prompt_tokens_details",
     "input_token_details",
+    "input_tokens_details",  # OpenAI Responses API
 )
 
 
@@ -290,14 +309,30 @@ def extract_token_usage(usage: Union[Dict, Any]) -> Tuple[int, int, int]:
 
     cache_creation_tokens, cache_read_tokens = _cache_counts(usage)
 
-    # OpenAI, LiteLLM and LangChain's usage_metadata include their cache counts in the
-    # input count. Anthropic's own input_tokens does not, and has no input_token_details.
+    # OpenAI, LiteLLM, Gemini and LangChain's usage_metadata include their cache
+    # counts in the input count. Anthropic's own input_tokens does not, and has neither
+    # input_token_details nor input_tokens_details.
     openai_shape = "prompt_tokens" in usage and "input_tokens" not in usage
-    if openai_shape or "input_token_details" in usage:
+    gemini_shape = (
+        "prompt_token_count" in usage or "promptTokenCount" in usage
+    ) and "input_tokens" not in usage
+    cache_in_input = "input_token_details" in usage or "input_tokens_details" in usage
+    if openai_shape or gemini_shape or cache_in_input:
         input_tokens = max(0, input_tokens - cache_creation_tokens - cache_read_tokens)
+
+    # Gemini's prompt_token_count omits tool-use prompt tokens (tool results fed
+    # back as input). They are part of total_token_count, so fold them into input.
+    # Otherwise input is short, and a total we have to compute is short by the same
+    # amount. A payload that already reports input_tokens is left alone.
+    if gemini_shape:
+        input_tokens += get_first_value(usage, _TOOL_USE_PROMPT_KEYS)
 
     # Extract output tokens (try all common key names)
     output_tokens = get_first_value(usage, _OUTPUT_KEYS)
+    # Gemini reports thinking tokens separately from candidates_token_count; fold them
+    # into output_tokens so output + input + cache reconciles with total_token_count.
+    if not ("output_tokens" in usage or "completion_tokens" in usage):
+        output_tokens += get_first_value(usage, _THOUGHTS_KEYS)
 
     # Extract total tokens (try all common key names)
     total_tokens = get_first_value(usage, _TOTAL_KEYS)

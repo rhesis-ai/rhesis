@@ -16,6 +16,9 @@ from rhesis.backend.app.crud.organization import get_organization
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, enforce_quota
+from rhesis.backend.app.services.evaluation_settings import (
+    resolve_project_evaluation_timeout,
+)
 from rhesis.backend.app.services.telemetry.trace_metrics_config import context_ttl_seconds
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 from rhesis.backend.metrics.applicability import metric_target
@@ -173,6 +176,7 @@ def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id
         db=db,
         organization_id=organization_id,
         require_model=True,
+        evaluation_timeout=resolve_project_evaluation_timeout(db, project_id),
     )
 
 

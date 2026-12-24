@@ -377,11 +377,25 @@ class TestExecutor:
                 details = {}
 
             duration_ms = (time.time() - start_time) * 1000
+            details = details if isinstance(details, dict) else {}
+
+            # A metric that reports details["error"] did not produce a verdict: native judges
+            # set it when they can't reach their model or read its reply, and fall back to a
+            # default score. Report it as an error, the same shape as a metric that raises.
+            # Those details can also hold the model object, which can't be sent as JSON.
+            if details.get("error"):
+                return {
+                    "status": TestStatus.ERROR,
+                    "score": None,
+                    "details": {},
+                    "error": str(details["error"]),
+                    "duration_ms": duration_ms,
+                }
 
             return {
                 "status": TestStatus.SUCCESS,
                 "score": score,
-                "details": details if isinstance(details, dict) else {},
+                "details": details,
                 "error": None,
                 "duration_ms": duration_ms,
             }

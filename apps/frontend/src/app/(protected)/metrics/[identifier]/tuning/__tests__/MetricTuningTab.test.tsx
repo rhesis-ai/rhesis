@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -568,6 +569,71 @@ describe('MetricTuningTab — annotating', () => {
     mockGetMetric.mockResolvedValue(BINARY_METRIC);
     mockGetTuningRun.mockResolvedValue(NEVER_RUN);
     mockGetTuningCases.mockResolvedValue([JUDGEABLE_CASE]);
+  });
+
+  it('lets reviewers isolate rejected or errored cases and return to all cases', async () => {
+    mockGetTuningCases.mockResolvedValue([
+      { ...ACCEPTED_CASE, input: 'Accepted sample' },
+      {
+        ...REJECTED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000002',
+        input: 'Rejected sample',
+      },
+      {
+        ...ERRORED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000003',
+        input: 'Errored sample',
+      },
+    ]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    const select = async (name: string) => {
+      const filters = await screen.findByRole('group', {
+        name: 'Case outcome',
+      });
+      const button = within(filters).getByRole('button', { name });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+    };
+
+    expect(await screen.findByText('Accepted sample')).toBeInTheDocument();
+    await select('Rejected by reviewer');
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.queryByText('Accepted sample')).not.toBeInTheDocument();
+    expect(screen.queryByText('Errored sample')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Accept the rest' })
+    ).not.toBeInTheDocument();
+
+    await select('Metric error');
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+    expect(screen.queryByText('Rejected sample')).not.toBeInTheDocument();
+
+    await select('All cases');
+    expect(screen.getByText('Accepted sample')).toBeInTheDocument();
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+  });
+
+  it('shows the outcome filter only once there are cases', async () => {
+    let resolveCases: (cases: unknown[]) => void = () => {};
+    mockGetTuningCases.mockReturnValue(
+      new Promise(resolve => {
+        resolveCases = resolve;
+      })
+    );
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    // The grid is up and still loading, with no case to filter yet.
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Case outcome' })
+    ).not.toBeInTheDocument();
+
+    await act(async () => resolveCases([JUDGEABLE_CASE]));
+    expect(
+      await screen.findByRole('group', { name: 'Case outcome' })
+    ).toBeInTheDocument();
   });
 
   it('leaves both marks unpressed while nobody has judged the verdict', async () => {

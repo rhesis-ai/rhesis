@@ -1,6 +1,5 @@
-import os
-
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.providers.litellm import LiteLLM
 
 DEFAULT_MODEL = DEFAULT_LANGUAGE_MODELS["replicate"]
@@ -34,7 +33,5 @@ class ReplicateLLM(LiteLLM):
         Raises:
             ValueError: If the API key is not set.
         """
-        api_key = api_key or os.getenv("REPLICATE_API_KEY")
-        if api_key is None:
-            raise ValueError("REPLICATE_API_KEY is not set")
+        api_key = resolve_api_key(api_key, "REPLICATE_API_KEY")
         super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

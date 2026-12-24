@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { Alert, Box, Button, CircularProgress } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Typography,
+} from '@mui/material';
 import DetailTabNav from '@/components/common/DetailTabNav';
 import { useDetailTabNav } from '@/hooks/useDetailTabNav';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -464,11 +470,17 @@ export default function InsightsPage({
 
             {!onSpanTab && (
               <>
+                <Typography component="h2" variant="h6" mt={3}>
+                  Pass rate over time
+                </Typography>
                 <PassRateTrendSection
                   filters={filters}
                   timeGrain={timeGrain}
                   onTimeGrainChange={setTimeGrain}
                 />
+                <Typography component="h2" variant="h6" mt={3}>
+                  Results breakdown
+                </Typography>
                 <BreakdownInsightsSection
                   filters={filters}
                   breakdown={breakdown}
@@ -496,7 +508,13 @@ export default function InsightsPage({
                     onRowToggle={handleRowToggle}
                   />
                 </BreakdownInsightsSection>
+                <Typography component="h2" variant="h6" mt={3}>
+                  Test runs
+                </Typography>
                 <TestRunsInsightsSection filters={filters} />
+                <Typography component="h2" variant="h6" mt={3}>
+                  Traces
+                </Typography>
                 <TracesInsightsSection
                   filters={filters}
                   discovery={discovery}

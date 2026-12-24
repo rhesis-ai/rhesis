@@ -1,8 +1,10 @@
 """Unit tests for telemetry-processor database URL construction."""
 
-from sqlalchemy.engine import make_url
+import logging
 
-from processor.database.connection import DRIVER, database_url
+from processor.database import connection
+from processor.database.connection import DRIVER, DatabaseManager, database_url
+from sqlalchemy.engine import make_url
 
 
 def test_database_url_encodes_special_chars_in_password(monkeypatch):
@@ -76,3 +78,38 @@ def test_database_url_defaults(monkeypatch):
     assert parsed.host == "postgres-analytics"
     assert parsed.port == 5432
     assert parsed.database == "rhesis-analytics"
+
+
+def test_mask_url_masks_passwords_with_colons_and_at_signs():
+    manager = object.__new__(DatabaseManager)
+    expected = "postgresql+psycopg://analytics-user:***@db.internal:5432/rhesis-analytics"
+
+    for secret in ("secret", "p:ss:word", "p@ss", "p@ss:word"):
+        url = f"postgresql+psycopg://analytics-user:{secret}@db.internal:5432/rhesis-analytics"
+        masked = manager._mask_url(url)
+        assert masked == expected
+        assert secret not in masked
+
+
+def test_mask_url_preserves_url_without_password():
+    manager = object.__new__(DatabaseManager)
+    url = "postgresql+psycopg://analytics-user@db.internal:5432/rhesis-analytics"
+    assert manager._mask_url(url) == url
+
+
+def test_initialize_engine_logs_masked_url(monkeypatch, caplog):
+    monkeypatch.setenv(
+        "ANALYTICS_DATABASE_URL",
+        "postgresql://analytics-user:p:ss@word"  # trufflehog:ignore
+        "@db.internal:5432/rhesis-analytics",
+    )
+    monkeypatch.setattr(connection, "create_engine", lambda *args, **kwargs: object())
+    monkeypatch.setattr(connection, "sessionmaker", lambda *args, **kwargs: object())
+
+    manager = object.__new__(DatabaseManager)
+    with caplog.at_level(logging.INFO, logger=connection.logger.name):
+        manager._initialize_engine()
+
+    expected = "postgresql+psycopg://analytics-user:***@db.internal:5432/rhesis-analytics"
+    assert "p:ss@word" not in caplog.text
+    assert expected in caplog.text

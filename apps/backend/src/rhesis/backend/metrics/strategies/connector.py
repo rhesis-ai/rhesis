@@ -247,13 +247,33 @@ def _unit_result(
     if raw.get("status") == "error" or ("error" in raw and "status" not in raw):
         raise RuntimeError(raw.get("error") or raw.get("details") or "Connector metric error")
     score = raw.get("score", 0.0)
-    passed = score_evaluator.evaluate_score(
+    details = raw.get("details") or {}
+    passed = _connector_verdict(score, details, config, score_evaluator)
+    return MetricResult(
+        score=score, details={"reason": details.get("reason"), "is_successful": passed}
+    )
+
+
+def _connector_verdict(
+    score: Any, details: Dict[str, Any], config: MetricConfig, score_evaluator: ScoreEvaluator
+) -> bool:
+    """Pass or fail for one connector result.
+
+    A numeric score is held to the stored threshold. A category is checked against the stored
+    passing categories when the metric has them; otherwise the metric's own bool
+    ``details["is_successful"]`` decides, as a CategoricalJudge sends it.
+    """
+    own = details.get("is_successful")
+    if isinstance(score, str) and not config.passing_categories and isinstance(own, bool):
+        return own
+    return score_evaluator.evaluate_score(
         score=score,
         threshold=config.threshold if config.threshold is not None else 0.0,
         threshold_operator=config.threshold_operator or ">=",
+        reference_score=config.reference_score,
+        categories=config.categories,
+        passing_categories=config.passing_categories,
     )
-    reason = (raw.get("details") or {}).get("reason")
-    return MetricResult(score=score, details={"reason": reason, "is_successful": passed})
 
 
 def _sync_judge(
@@ -415,13 +435,8 @@ def _connector_response_to_result(
         )
 
     score = raw_result.get("score", 0.0)
-    details = raw_result.get("details", {})
-    threshold_op = config.threshold_operator or ">="
-    is_successful = score_evaluator.evaluate_score(
-        score=score,
-        threshold=threshold,
-        threshold_operator=threshold_op,
-    )
+    details = raw_result.get("details") or {}
+    is_successful = _connector_verdict(score, details, config, score_evaluator)
     return MetricResultBuilder.success(
         score=score,
         reason=details.get("reason", f"Connector metric score: {score}"),
