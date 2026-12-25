@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from release_tools import changelog, changes, entries, git_ops, processor, publish
+from release_tools.breaks import Break
 from release_tools.changelog import UPGRADE_NOTES_HEADING
 from release_tools.changes import (
     DEPLOYED_PATHS,
@@ -28,6 +29,7 @@ from release_tools.entries import (
 from release_tools.git_ops import get_last_tag
 from release_tools.processor import ReleaseProcessor
 from release_tools.reviewer import (
+    BREAK_SCHEMA,
     CHOICE_SCHEMA,
     LIST_SCHEMA,
     REVIEW_SCHEMA,
@@ -94,6 +96,7 @@ def repo(tmp_path, monkeypatch) -> Repo:
     monkeypatch.setattr(changes, "_pr_description", lambda root, number: f"About #{number}")
     monkeypatch.setattr(entries, "call_gemini_api", _model)
     monkeypatch.setattr(changelog, "call_gemini_api", _docs_model)
+    monkeypatch.setattr(processor, "component_breaks", lambda *args: [])
     return repo
 
 
@@ -105,6 +108,8 @@ def _model(api_key, prompt, max_tokens=None, schema=None, model=None):
         return {"problem": "none", "explanation": "", "quote": "", "section": "Added", "text": ""}
     if schema is LIST_SCHEMA:
         return {"repeats": [], "contradictions": []}
+    if schema is BREAK_SCHEMA:
+        return None
     if schema is ENTRIES_SCHEMA:
         if "Look only for changes to behavior" in prompt:
             return {"entries": []}
@@ -291,6 +296,45 @@ def test_a_breaking_change_waits_for_an_approval_of_these_notes(repo, monkeypatc
     assert not _check(repo)
     approved.append(repo.git("rev-parse", "HEAD"))
     assert _check(repo)
+
+
+def test_a_break_only_the_code_shows_reaches_the_notes(repo, monkeypatch):
+    found = [Break("GET /runs", "API route removed")]
+    monkeypatch.setattr(processor, "component_breaks", lambda root, name, tag: found[:])
+
+    def model(api_key, prompt, max_tokens=None, schema=None, model=None):
+        if schema is BREAK_SCHEMA:
+            return {"reason": "", "affects_readers": True, "text": "`GET /runs` is gone."}
+        return _model(api_key, prompt, schema=schema)
+
+    monkeypatch.setattr(entries, "call_gemini_api", model)
+    release = _release(repo)
+
+    path = f"{BACKEND}/CHANGELOG.md"
+    assert "### Breaking Changes\n\n- `GET /runs` is gone.\n" in _entry(repo.read(path))
+    assert "`GET /runs` is gone." in release._to_read()
+
+    repo.commit("Add schedules (#3)", **{f"{BACKEND}/schedules.py": "new"})
+    _update(repo)
+    assert _entry(repo.read(path)).count("`GET /runs` is gone.") == 1
+
+
+def test_a_comparison_that_fails_is_flagged(repo, monkeypatch):
+    def fails(*args):
+        raise RuntimeError("griffe is missing")
+
+    monkeypatch.setattr(processor, "component_breaks", fails)
+    _release(repo)
+    assert "CHECK: comparing it failed" in repo.read(f"{BACKEND}/CHANGELOG.md")
+
+
+def test_a_removed_setting_gets_an_upgrade_step(repo):
+    repo.commit("Add a key (#3)", **{".env.example": "OLD_KEY=1\n"})
+    repo.git("tag", "-f", "v0.1.0")
+    repo.commit("Drop a key (#4)", **{".env.example": "\n"})
+    _release(repo)
+    steps = changelog.upgrade_notes_for(repo.read("CHANGELOG.md"), "0.2.0")
+    assert "OLD_KEY" in steps
 
 
 def test_only_team_members_can_approve(monkeypatch, tmp_path):

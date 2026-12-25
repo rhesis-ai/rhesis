@@ -7,8 +7,9 @@ It only ever sees entries the tool has just written, so text a person corrected 
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
+from release_tools.breaks import Break, untold
 from release_tools.changes import Change
 from release_tools.claims import ClaimChecker
 from release_tools.entries import (
@@ -284,3 +285,62 @@ def leave_out_repeated_steps(
         handwritten,
     )
     return [entry.text for entry in together.entries], together.log
+
+
+BREAK_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "reason": {"type": "STRING"},
+        "affects_readers": {"type": "BOOLEAN"},
+        "text": {"type": "STRING"},
+    },
+    "required": ["reason", "affects_readers", "text"],
+    "propertyOrdering": ["reason", "affects_readers", "text"],
+}
+
+
+def _removed_in(item: Break, changes: List[Change]) -> List[Change]:
+    """The changes whose diff takes the name out."""
+    name = re.escape(re.split(r"[ ./]", item.name.rstrip("/{}"))[-1])
+    return [c for c in changes if re.search(rf"(?m)^-.*(?<!\w){name}(?!\w)", c.diff)]
+
+
+def tell_breaks(api_key: str, rules: str, missing: List[Break], changes: List[Change]) -> Reviewed:
+    """An entry for each break the notes don't tell, written from the changes that caused it.
+
+    What the model can't explain is flagged, because the code shows that it happened.
+    """
+
+    def tell(item: Break) -> Tuple[Optional[Entry], str]:
+        causes = _removed_in(item, changes)
+        names = [change.name for change in causes[-3:]]
+        try:
+            answer = ask(
+                api_key,
+                f"""{rules}
+
+Comparing the code with the last release shows this, and the notes don't tell it:
+{item}
+
+Decide whether readers can have used it. They can when it is public, documented, or part of a
+request or response. They can't when it was only ever used inside Rhesis. When unsure, they can.
+If so, write its entry for Breaking Changes: what is gone or different, by its name, and what to use
+or do instead if the evidence shows it. Never make up a replacement.
+
+{chr(10).join(change.evidence() for change in causes[-3:])}""",
+                BREAK_SCHEMA,
+                model=REVIEWER_MODEL,
+            )
+        except GenerationFailed:
+            answer = {"affects_readers": True, "text": "", "reason": ""}
+        if not answer["affects_readers"]:
+            return None, f"Not told, judged to affect nobody. {item}. {answer['reason']}"
+        if untold([item], answer["text"]):
+            entry = Entry("Breaking Changes", f"`{item.name}`: {item.what}.", names)
+            entry.doubts.append("found by comparing the code, but nothing explains it")
+            return entry, f"Flagged, found by comparing the code. {item}"
+        return Entry("Breaking Changes", answer["text"], names), f"Added a break. {item}"
+
+    with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
+        told = list(pool.map(tell, missing))
+    return Reviewed([entry for entry, _ in told if entry], [note for _, note in told])

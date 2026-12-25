@@ -422,9 +422,14 @@ def release_entry(text: str, version: str) -> str:
 
 def breaking_changes(text: str, version: str) -> str:
     """The entries under Breaking Changes in a version's entry, or ""."""
+    return breaking_in(release_entry(text, version))
+
+
+def breaking_in(entry: str) -> str:
+    """The entries under Breaking Changes, or ""."""
     return "\n".join(
         "\n".join(lines).strip()
-        for heading, lines in _sections(release_entry(text, version))
+        for heading, lines in _sections(entry)
         if heading == BREAKING_HEADING
     )
 

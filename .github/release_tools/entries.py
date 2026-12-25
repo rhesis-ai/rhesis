@@ -127,7 +127,8 @@ class Entry:
 
     def line(self) -> str:
         note = f" <!-- CHECK: {'; '.join(self.doubts)} -->" if self.doubts else ""
-        return f"- {' '.join(self.text.split())} ({', '.join(self.changes)}){note}"
+        source = f" ({', '.join(self.changes)})" if self.changes else ""
+        return f"- {' '.join(self.text.split())}{source}{note}"
 
 
 @dataclass
@@ -337,6 +338,12 @@ them: say what is new instead. Name only what exists. Keep everything else as it
     return corrected
 
 
+def rules_for(component: str) -> str:
+    return RULES.format(
+        name=format_component_name(component), readers=READERS.get(component, DEFAULT_READERS)
+    )
+
+
 def write_entries(
     api_key: str,
     component: str,
@@ -350,9 +357,7 @@ def write_entries(
 
     `reviewer` is `reviewer.review`. It reads the entries written here, not `handwritten`.
     """
-    rules = RULES.format(
-        name=format_component_name(component), readers=READERS.get(component, DEFAULT_READERS)
-    )
+    rules = rules_for(component)
 
     def describe(change: Change) -> Optional[List[Entry]]:
         try:
