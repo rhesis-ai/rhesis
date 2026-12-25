@@ -256,10 +256,9 @@ describe('ruleTargetChoices', () => {
     ]);
   });
 
-  it('keeps a response rule off spans and conversations', () => {
+  it('lets a response rule judge each turn only', () => {
     expect(ons(ruleTargetChoices(RULE_CLASSES.RESPONSE, choices))).toEqual([
       'turn',
-      'run',
     ]);
   });
 });
