@@ -907,7 +907,7 @@ def bulk_create_tests(
             validate_foreign_references(db, models.Test, test_params, organization_id, user_id)
 
             try:
-                _pending_tests.append(test_crud.stage_test(db, test_params))
+                _pending_tests.append(test_crud.stage_test(db, test_params, prompt))
             except Exception as model_error:
                 logger.error(
                     "bulk_create_tests - Failed to create Test model for test %s: %s",
