@@ -143,7 +143,7 @@ describe('TargetEstimatePanel', () => {
     const { container } = renderPanel({ ...PRICED, capped_traces: 2 });
 
     expect(panel()).toHaveTextContent(
-      '2 traces have a turn with more units than a metric judges, so only its first ones count.'
+      '2 traces have a reply with more units than a metric judges, so only its first ones count.'
     );
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -221,7 +221,7 @@ describe('TargetEstimatePanel', () => {
   it("shows the API's refusal of a target the metric can't take", async () => {
     const { container } = renderPanel(undefined, {
       error: new Error(
-        "API error: 422 - This metric can't judge 'tool_call'. Choices: Each turn (turn)."
+        "API error: 422 - This metric can't judge 'tool_call'. Choices: Each reply (turn)."
       ),
     });
 

@@ -25,7 +25,7 @@ from rhesis.backend.app.services.telemetry.enrichment.core import span_cost_usd
 from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.sdk.entities.trace import Span, Trace, turn_stamp
-from rhesis.sdk.spec import OutputTurn
+from rhesis.sdk.spec import OutputMessage
 from rhesis.sdk.telemetry.reported_spans import (
     UNSTORED_ATTRIBUTE,
     reported_attributes,
@@ -267,16 +267,20 @@ def with_live_values(
     return trace
 
 
-def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
-    """Put each turn's full input and reply on its root.
+def with_turn_texts(trace: Trace, messages: Sequence[OutputMessage]) -> Trace:
+    """Put each exchange's full user message and reply on its root.
 
-    Turn ``index`` n goes on the root stamped n, since the stored copies are cut at
-    ``MAX_IO_LENGTH``. A root no turn matches, or an unstamped one, keeps its stored texts.
-    The failed attempts of a retried turn are dropped (``Trace._turn_places`` keeps one root
-    per stamp).
+    The exchange at place n goes on the root stamped n, since the stored copies are cut at
+    ``MAX_IO_LENGTH``. A root no exchange matches, or an unstamped one, keeps its stored
+    texts. The failed attempts of a retried exchange are dropped (``Trace._turn_places``
+    keeps one root per stamp).
     """
     stamped = trace.turns_stamped
-    texts = {turn.index: turn for turn in turns} if stamped else {}
+    texts: dict = {}
+    for message in messages if stamped else ():
+        texts.setdefault(message.place, {})["input" if message.is_user else "reply"] = (
+            message.content
+        )
     places = trace._turn_places()
     if stamped:
         kept = {id(root) for _, root in places}
@@ -284,12 +288,11 @@ def with_turn_texts(trace: Trace, turns: Sequence[OutputTurn]) -> Trace:
             root for root in trace.root_spans if turn_stamp(root) is None or id(root) in kept
         ]
     for place, root in places:
-        turn = texts.get(place)
-        if turn is not None:
-            if turn.input:
-                root.attributes[ConversationAttributes.CONVERSATION_INPUT] = turn.input
-            if turn.reply:
-                root.attributes[ConversationAttributes.CONVERSATION_OUTPUT] = turn.reply
+        exchange = texts.get(place) or {}
+        if exchange.get("input"):
+            root.attributes[ConversationAttributes.CONVERSATION_INPUT] = exchange["input"]
+        if exchange.get("reply"):
+            root.attributes[ConversationAttributes.CONVERSATION_OUTPUT] = exchange["reply"]
     return trace
 
 

@@ -24,7 +24,7 @@ from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics.expectations import Expectations
-from rhesis.sdk.spec import OutputTurn, TestOutput
+from rhesis.sdk.spec import OutputMessage, TestOutput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -39,20 +39,24 @@ class NotJudged(Exception):
     """A stored conversation that can't be judged again; the message says why, for the user."""
 
 
-def _build_conversation_history(turns: Sequence[OutputTurn]) -> Optional[ConversationHistory]:
-    """A ConversationHistory from a run's turns: each input as the user, each reply as the
-    assistant with the context, metadata and tool calls it came with."""
+def _build_conversation_history(
+    output_messages: Sequence[OutputMessage],
+) -> Optional[ConversationHistory]:
+    """A ConversationHistory from a run's messages: each user message, and each reply with
+    the context, metadata and tool calls it came with."""
     messages: List[Dict[str, Any]] = []
-    for turn in turns:
-        if turn.input:
-            messages.append({"role": "user", "content": turn.input})
-        if turn.reply:
-            reply: Dict[str, Any] = {"role": "assistant", "content": turn.reply}
-            for key in ("context", "metadata", "tool_calls"):
-                value = getattr(turn, key)
-                if value is not None:
-                    reply[key] = value
-            messages.append(reply)
+    for message in output_messages:
+        if not message.content:
+            continue
+        if message.is_user:
+            messages.append({"role": "user", "content": message.content})
+            continue
+        reply: Dict[str, Any] = {"role": "assistant", "content": message.content}
+        for key in ("context", "metadata", "tool_calls"):
+            value = getattr(message, key)
+            if value is not None:
+                reply[key] = value
+        messages.append(reply)
     if not messages:
         return None
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
@@ -67,12 +71,12 @@ def conversation_trace(
     user_id: Optional[str] = None,
     unsaved_spans: Sequence[Any] = (),
 ) -> Optional[Trace]:
-    """The trace of a test's conversation, or None when it has no turns.
+    """The trace of a test's conversation, or None when it has no messages.
 
-    The spans the endpoint left, read once, with each turn's full input and reply from the
-    output. Only when there are none (tracing off, a result stored before the output kept its
-    trace id) is the trace built from the turns, and then it has no timing; its turns are
-    stamped in order.
+    The spans the endpoint left, read once, with each exchange's full user message and reply
+    from the output. Only when there are none (tracing off, a result stored before the output
+    kept its trace id) is the trace built from the messages, and then it has no timing; its
+    exchanges are stamped in order.
     """
     loader = _loader(output, organization_id, project_id, user_id, unsaved_spans)
     stored = None
@@ -82,9 +86,9 @@ def conversation_trace(
         except Exception:
             logger.warning("Could not read the conversation's trace", exc_info=True)
     if stored is not None and stored.root_spans:
-        return with_turn_texts(stored, output.turns)
+        return with_turn_texts(stored, output.messages)
 
-    history = _build_conversation_history(output.turns)
+    history = _build_conversation_history(output.messages)
     if history is None:
         return None
     built = Trace.from_conversation(history)
@@ -118,7 +122,7 @@ def stored_contract_for_rescore(test: Test) -> Optional[Dict[str, Any]]:
 
     test_config = authored_fields(test) or {}
     # Never re-interpreted here, so a stale contract is an Error, not a fallback to the goal.
-    stored_contract = read_contract(getattr(test, "expect_data", None))
+    stored_contract = read_contract(getattr(test, "contract", None))
     contract_dict: Optional[Dict[str, Any]] = None
     if stored_contract.interpreted_from:
         if not stored_contract.is_current_for(test_config):
@@ -237,9 +241,9 @@ async def a_evaluate_test(
 ) -> Dict[str, Any]:
     """Judge a test's output on its trace, held to the test's expectations by place.
 
-    ``resolved`` is the contract the run resolved, if any; otherwise a simulated test's
-    stored one is read, and a stale or unusable one leaves the test unscored. A scripted test
-    has none. ``unsaved_spans`` are spans the run
+    ``resolved`` is the contract the run resolved, if any; otherwise the stored one of a test
+    with a simulation is read, and a stale or unusable one leaves the test unscored. A test
+    without a simulation has none. ``unsaved_spans`` are spans the run
     hasn't written yet, which the trace includes until it has. Raises ``NotJudged`` for a
     stale or unusable stored contract.
     """

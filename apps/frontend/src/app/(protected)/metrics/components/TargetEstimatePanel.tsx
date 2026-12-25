@@ -140,7 +140,7 @@ function Workings({ estimate }: { estimate: MetricTargetEstimate }) {
   }
   if (estimate.capped_traces > 0) {
     lines.push(
-      `${plural(estimate.capped_traces, 'trace has', 'traces have')} a turn with more units than a metric judges, so only its first ones count.`
+      `${plural(estimate.capped_traces, 'trace has', 'traces have')} a reply with more units than a metric judges, so only its first ones count.`
     );
   }
   return (

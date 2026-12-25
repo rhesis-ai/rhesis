@@ -26,14 +26,14 @@ export function annotationsByMetric(
   return map;
 }
 
-/** The annotation on each turn, keyed by turn number parsed from "Turn N". */
+/** The annotation on each reply, keyed by its number parsed from "Reply N". */
 export function annotationsByTurn(
   summary: Summary
 ): Map<number, AnnotationSummaryEntry> {
   const map = new Map<number, AnnotationSummaryEntry>();
   for (const entry of Object.values(summary ?? {})) {
     if (
-      entry.target_type !== ANNOTATION_TARGET_TYPES.TURN ||
+      entry.target_type !== ANNOTATION_TARGET_TYPES.REPLY ||
       !entry.reference
     ) {
       continue;

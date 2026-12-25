@@ -278,7 +278,8 @@ class TestMetricTarget:
             metric = NumericJudge.pull(name="Refund policy")
 
         assert metric.saved_target is None
-        assert metric.target == {"on": "turn"}
+        # Saved before targets were named after messages: read in today's name.
+        assert metric.target == {"on": "reply"}
 
     def test_an_own_target_on_update_detaches_it(self, api):
         metric = _judge("tool_call")
@@ -299,7 +300,7 @@ class TestSuggestedName:
                 "issue_refund tool calls in billing_agent",
             ),
             ("tool_call", "Tool calls"),
-            ("conversation", "The conversation"),
+            ("test", "The whole test"),
             (
                 Target.spans(
                     kind="tool_call",
@@ -313,7 +314,7 @@ class TestSuggestedName:
                 "Spans where app.channel is not internal",
             ),
         ],
-        ids=["name and within", "bare kind", "conversation", "extra conditions", "span"],
+        ids=["name and within", "bare kind", "whole test", "extra conditions", "span"],
     )
     def test_suggested_name(self, target, name):
         assert Target.coerce(target).suggested_name() == name

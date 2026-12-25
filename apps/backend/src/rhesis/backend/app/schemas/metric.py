@@ -129,14 +129,14 @@ def metric_targets(
     if accepted is not None:
         supported = targets_for(accepted, compares=compares)
         reads_turns = bool(READS_INPUT_OUTPUT & set(accepted))
-        default = TargetKind.TURN if reads_turns else TargetKind.RUN
+        default = TargetKind.REPLY if reads_turns else TargetKind.RUN
     elif cls is not None:
         supported = supported_targets(cls, compares=compares)
         default = default_target(cls)
     else:
         judge_reads = (JudgedParam.INPUT, JudgedParam.OUTPUT, JudgedParam.TRACE)
         supported = targets_for(judge_reads, compares=compares)
-        default = TargetKind.TURN
+        default = TargetKind.REPLY
     return supported, default if default in supported else None
 
 

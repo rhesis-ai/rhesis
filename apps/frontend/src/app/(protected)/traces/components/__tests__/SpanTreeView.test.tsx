@@ -99,9 +99,11 @@ describe('SpanTreeView conversation turns', () => {
       />
     );
 
-    expect(screen.getByText('Timeline per turn')).toBeInTheDocument();
-    expect(screen.getByText('Turn 2')).toBeInTheDocument();
-    expect(screen.getByText('10.00s after previous turn')).toBeInTheDocument();
+    expect(screen.getByText('Timeline per message')).toBeInTheDocument();
+    expect(screen.getByText('Message 2')).toBeInTheDocument();
+    expect(
+      screen.getByText('10.00s after previous message')
+    ).toBeInTheDocument();
 
     // The step fills the second half of its own turn, not a sliver of the trace.
     const row = container.querySelector('[data-span-id="step"]') as HTMLElement;

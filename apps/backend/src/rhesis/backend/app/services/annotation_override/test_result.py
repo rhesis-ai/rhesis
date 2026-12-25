@@ -91,7 +91,9 @@ def _has_evaluable_content(db_test_result: models.TestResult) -> bool:
     from rhesis.backend.app.services.test_output import stored_output
 
     output = stored_output(db_test_result.test_output)
-    return output is not None and any(turn.reply is not None for turn in output.turns)
+    return output is not None and any(
+        not m.is_user and m.content is not None for m in output.messages
+    )
 
 
 def apply_override(
@@ -112,7 +114,7 @@ def apply_override(
             db_test_result, target_reference, passed, annotation_id, user_id, now
         )
         recalculate_overall_status(db_test_result)
-    elif target_type == AnnotationTarget.TURN and target_reference:
+    elif target_type == AnnotationTarget.REPLY and target_reference:
         recalculate_overall_status(db_test_result)
     elif target_type == AnnotationTarget.TEST_RESULT:
         if _has_evaluable_content(db_test_result):
@@ -195,7 +197,7 @@ def _revert_metric_override(
 def turn_verdicts(
     db: Session, db_test_result: models.TestResult, ignore: Collection[str] = ()
 ) -> Dict[str, bool]:
-    """Each turn's newest reviewer verdict, passed or not, by its reference ("Turn 2"),
+    """Each turn's newest reviewer verdict, passed or not, by its reference ("Reply 2"),
     leaving out ``ignore`` (an annotation being deleted)."""
     from rhesis.backend.app.crud.annotation import get_annotations_for_entities
 
@@ -203,7 +205,7 @@ def turn_verdicts(
     latest: Dict[str, models.Annotation] = {}
     for annotation in rows.get(db_test_result.id, []):
         if (
-            annotation.target_type == AnnotationTarget.TURN
+            annotation.target_type == AnnotationTarget.REPLY
             and annotation.target_reference
             and annotation.status_id is not None
             and str(annotation.id) not in ignore

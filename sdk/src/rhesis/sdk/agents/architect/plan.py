@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 #: The classes of the metrics that check with no model, sent to create_metric as class_name.
 RuleClass = Literal["FieldRule", "ResponseRule", "ToolCallTrajectory"]
@@ -17,7 +17,7 @@ ReuseStatus = Literal["reuse", "improve", "new"]
 
 def class_default_target(class_name: Any) -> Optional[TargetKind]:
     """The target the server stores for a built-in class created without one, or None for a
-    name that isn't a built-in class (a custom judge, which judges each turn)."""
+    name that isn't a built-in class (a custom judge, which judges each reply)."""
     if not isinstance(class_name, str):
         return None
     from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
@@ -81,15 +81,16 @@ class TestSetSpec(BaseModel):
     description: str = Field(description="Detailed test set description")
     short_description: str = Field(default="", description="Brief one-line summary")
     num_tests: int = Field(default=15, description="Number of tests to generate")
-    facet: GenerationFacet = Field(
-        default=GenerationFacet.SCRIPTED,
+    simulations: Simulations = Field(
+        default=Simulations.NONE,
         description=(
-            '"scripted", "simulated" or "both", as generate_test_set takes it. A scripted '
-            "test is written turns, each with its expected response: usually one turn, "
-            "more when the behaviour needs earlier messages. A simulated test is a goal a "
-            "simulated user works toward over several turns (context retention, multi-step "
-            "tasks, pressure over several turns). If the user asked for simulated tests, "
-            "set this to simulated: it does not default to it."
+            '"none", "all" or "mixed", as generate_test_set takes it: which tests have a '
+            "simulation. A test without one is written messages, each with its expected "
+            "reply: usually one message, more when the behaviour needs earlier messages. A "
+            "test with a simulation is a goal a simulated user works toward over several "
+            "messages (context retention, multi-step tasks, pressure over several messages). "
+            'If the user asked for simulated tests, set this to "all": it does not default '
+            "to it."
         ),
     )
     generation_prompt: str = Field(
@@ -112,6 +113,15 @@ class TestSetSpec(BaseModel):
             "writes returned (internal progress tracker)"
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed_facet(cls, data: Any) -> Any:
+        # Plans saved before tests were one kind call it facet.
+        if isinstance(data, dict) and "facet" in data and "simulations" not in data:
+            data = {**data, "simulations": data["facet"]}
+            data.pop("facet")
+        return data
 
     def shortfall(self) -> Optional[int]:
         """How many planned tests are missing, or None if nothing is missing.
@@ -188,15 +198,15 @@ class MetricSpec(BaseModel):
         description="Comparison operator for threshold",
     )
     target: Target = Field(
-        default_factory=lambda: Target(on=TargetKind.TURN),
+        default_factory=lambda: Target(on=TargetKind.REPLY),
         json_schema_extra=_target_schema,
         description=(
             "What the metric judges, sent to create_metric as config.target. A kind alone "
             f'("{TargetKind.TOOL_CALL.value}") is the short form of '
             f'{{"on": "{TargetKind.TOOL_CALL.value}"}}. '
-            '"turn" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
-            "every turn of a conversation too; "
-            '"conversation" judges the whole conversation, however many turns it has. '
+            '"reply" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
+            "every reply of the test; "
+            '"test" judges the whole test once, however many messages it has. '
             f"Choices: {_TARGET_CHOICES}. A per-span target also takes "
             'name, within, where, read, aggregate and min_share; "span" picks spans by '
             "where conditions on any attribute (see metric-targets.md)."
@@ -366,7 +376,7 @@ class ArchitectPlan(BaseModel):
             for requirement in test_set.requirements:
                 if not requirement_to_metrics.get(requirement.lower()):
                     errors.append(
-                        f"Test set '{test_set.name}' ({test_set.facet.value}): "
+                        f"Test set '{test_set.name}' (simulations: {test_set.simulations.value}): "
                         f"requirement '{requirement}' has no requirement_metric_mappings entry; "
                         f'add {{"requirement": "{requirement}", "metrics": [...]}}, even '
                         "when the link already exists"
@@ -406,7 +416,10 @@ class ArchitectPlan(BaseModel):
             lines.append("")
             for ts in self.test_sets:
                 box = "[x]" if ts.completed else "[ ]"
-                lines.append(f"- {box} **{ts.name}** — {ts.num_tests} tests ({ts.facet.value})")
+                lines.append(
+                    f"- {box} **{ts.name}** — {ts.num_tests} tests "
+                    f"(simulations: {ts.simulations.value})"
+                )
                 if ts.requirements:
                     lines.append(f"  Requirements: {', '.join(ts.requirements)}")
                 shortfall = ts.shortfall()

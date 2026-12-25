@@ -231,6 +231,7 @@ def _metric_configs(
     try:
         scopes = MetricScopes(session, organization_id, user_id or None, test_set, test_run)
         scopes.load_requirement_metrics(test_data.values())
+        scopes.load_attached_metrics(test_data.values())
         for test_id, test in test_data.items():
             scoped = scopes.for_test(test)
             configs[test_id] = scopes.configs(test, scoped)

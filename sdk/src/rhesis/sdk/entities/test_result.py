@@ -66,7 +66,7 @@ class TestResult(BaseEntity):
     matches_annotation: Optional[bool] = None
     annotation_summary: Optional[Dict[str, Any]] = None
     # The trace of the result's first root span, and its stored results: one row per
-    # metric, and one per span or turn a per-span or per-turn metric judged. Read routes
+    # metric, and one per span or reply a per-span or per-reply metric judged. Read routes
     # only.
     trace_id: Optional[str] = None
     # The project the result's trace is stored in, which reading that trace needs.
@@ -122,13 +122,13 @@ class TestResult(BaseEntity):
         comment: Optional[str] = None,
         *,
         metric: Optional[str] = None,
-        turn: Optional[Union[int, str]] = None,
+        reply: Optional[Union[int, str]] = None,
     ) -> "Annotation":
         """Record a human verdict on this result, overriding the automated one.
 
         ``verdict`` is named rather than looked up: ``"pass"`` or ``"fail"``.
 
-        Target one metric by name or one turn by label to judge just that part and
+        Target one metric by name or one reply by its number to judge just that part and
         leave the rest on their automated verdicts; name neither to judge the
         result as a whole.
 
@@ -145,7 +145,7 @@ class TestResult(BaseEntity):
             verdict,
             comment,
             metric=metric,
-            turn=turn,
+            reply=reply,
         )
 
 

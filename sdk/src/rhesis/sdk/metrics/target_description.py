@@ -91,7 +91,7 @@ _SPECIAL_VALUES = frozenset(f.value for f in _SPECIAL_KEYS)
 #: The most fields of one kind, and the most kinds, the prompt lists; the busiest first.
 PROMPT_FIELDS = 60
 PROMPT_KINDS = 20
-#: What ``merged`` reads as the turn roots, which a turn target's conditions read.
+#: What ``merged`` reads as the exchange roots, which a reply target's conditions read.
 TURNS = "turn"
 
 
@@ -248,7 +248,7 @@ class TraceCatalogue:
         return {
             "traces": self.traces,
             "agents": [name for name, _ in self.agents.most_common(PROMPT_VALUES)],
-            "turns": _fields_for_prompt(self.turns),
+            "replies": _fields_for_prompt(self.turns),
             "kinds": [self._kind_for_prompt(kind, entry) for kind, entry in kinds],
         }
 
@@ -403,7 +403,7 @@ def _quoted(values: Iterable[Any], limit: int = 5) -> str:
 
 def _noun(kinds: Sequence[str], plural: bool = True) -> str:
     if list(kinds) == [TURNS]:
-        return "turns" if plural else "turn"
+        return "replies" if plural else "reply"
     nouns = {
         preset.noun[1 if plural else 0]
         for preset in TARGETS.values()
@@ -430,7 +430,7 @@ class _Reader:
     def judged_kinds(self, phrases: Sequence[DescribedPhrase]) -> List[str]:
         """The span kinds the target judges: a preset's kind, the kinds a span target's
         conditions name (all seen kinds when none does), or the kinds of turn roots."""
-        if self.on is TargetKind.TURN:
+        if self.on is TargetKind.REPLY:
             return [TURNS]
         if self.on in PER_SPAN and self.on is not TargetKind.SPAN:
             return [preset_of(self.on).span_kind]
@@ -864,7 +864,7 @@ def _words(text: str) -> set:
 def _judged_values(on: TargetKind, catalogue: TraceCatalogue) -> set:
     """The short choice values the spans a preset judges carry, lower-cased."""
     kind = preset_of(on).span_kind if on in PER_SPAN else None
-    entry = catalogue.turns if on is TargetKind.TURN else catalogue.kinds.get(kind or "")
+    entry = catalogue.turns if on is TargetKind.REPLY else catalogue.kinds.get(kind or "")
     if entry is None:
         return set()
     return {

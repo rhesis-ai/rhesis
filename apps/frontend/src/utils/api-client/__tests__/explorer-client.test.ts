@@ -251,7 +251,7 @@ describe('ExplorerClient', () => {
 
     await client.createTest(TEST_SET_ID, {
       topic: 'Billing',
-      turns: [{ input: 'Hello' }],
+      messages: [{ role: 'user', content: 'Hello' }],
     });
 
     const [url, opts] = fetchMock.mock.calls[0];
@@ -259,7 +259,7 @@ describe('ExplorerClient', () => {
     expect(opts.method).toBe('POST');
     expect(JSON.parse(opts.body)).toEqual({
       topic: 'Billing',
-      turns: [{ input: 'Hello' }],
+      messages: [{ role: 'user', content: 'Hello' }],
     });
   });
 
@@ -290,7 +290,12 @@ describe('ExplorerClient', () => {
 
   it('streams suggestion events from the pipeline', async () => {
     const lines = [
-      { type: 'suggestion', index: 0, topic: 'Billing', spec: { turns: [] } },
+      {
+        type: 'suggestion',
+        index: 0,
+        topic: 'Billing',
+        spec: { messages: [] },
+      },
       { type: 'done' },
     ]
       .map(event => JSON.stringify(event))

@@ -4,7 +4,7 @@ import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import TestMetricDialog from '../TestMetricDialog';
 import type { TestMetric } from '@/utils/api-client/interfaces/test-spec';
-import { turnTarget } from '@/utils/test-spec';
+import { replyTarget } from '@/utils/test-spec';
 
 jest.setTimeout(30000);
 
@@ -29,7 +29,7 @@ jest.mock('@/components/common/NotificationContext', () => ({
 jest.mock('@/hooks/useLookups', () => ({
   useMetricTargetOptions: () => ({
     data: {
-      targets: [{ on: 'turn', label: 'Each turn', per_span: false }],
+      targets: [{ on: 'reply', label: 'Each reply', per_span: false }],
       operators: [{ op: '==', label: 'is', takes_value: true }],
     },
   }),
@@ -51,7 +51,7 @@ function renderDialog(
     <TestMetricDialog
       open
       metric={metric}
-      defaultTarget={turnTarget(1)}
+      defaultTarget={replyTarget(1)}
       takenNames={takenNames}
       onClose={jest.fn()}
       onSave={onSave}
@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 
 describe('TestMetricDialog', () => {
-  it('adds a judge pinned to the turn it was opened from', () => {
+  it('adds a judge pinned to the reply it was opened from', () => {
     renderDialog();
     type(/^name/i, 'Friendly');
     type(/evaluation prompt/i, 'Is it friendly?');

@@ -272,7 +272,7 @@ export function isPerSpanTarget(on: string, choices: ChoiceShape[]): boolean {
  * targets and each turn. The conversation and the whole run are one unit.
  */
 export function isPerUnitTarget(on: string, choices: ChoiceShape[]): boolean {
-  return on === METRIC_TARGET.TURN || isPerSpanTarget(on, choices);
+  return on === METRIC_TARGET.REPLY || isPerSpanTarget(on, choices);
 }
 
 /** The operator a new row starts with: `==` when the API offers it, else its first. */
@@ -591,8 +591,8 @@ export function switchTarget(
       const values = kindValues(c);
       return values.length === 0 || values.some(v => implied.has(v));
     }, `${toLabel} picks only ${to.span_kind} spans, so it would match nothing.`);
-  } else if (on === METRIC_TARGET.TURN) {
-    drop(c => kindValues(c).length === 0, 'A turn is not picked by its kind.');
+  } else if (on === METRIC_TARGET.REPLY) {
+    drop(c => kindValues(c).length === 0, 'A reply is not picked by its kind.');
   }
 
   if (!isPerUnitTarget(on, registry)) {

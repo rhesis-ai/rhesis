@@ -41,15 +41,15 @@ import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useEndpoint, useProject } from '@/hooks/useEndpoints';
 import {
-  GENERATION_FACET_LABELS,
-  GenerationFacet,
-} from '@/constants/generation-facet';
+  GENERATION_SIMULATIONS_LABELS,
+  GenerationSimulations,
+} from '@/constants/generation-simulations';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { UUID } from 'crypto';
 
 /**
  * Runs a sample as the test it is, without judging it, and returns its conversation.
- * Throws when the run failed before any turn was sent.
+ * Throws when the run failed before any message was sent.
  */
 async function runSample(sample: TestSample, endpointId: string) {
   const result = await new ApiClientFactory().getTestsClient().executeTest({
@@ -80,7 +80,7 @@ function clearedRun(sample: TestSample): TestSample {
 }
 
 interface TestGenerationInterfaceProps {
-  facet: GenerationFacet;
+  simulations: GenerationSimulations;
   configChips: ConfigChips;
   testSamples: TestSample[];
   chatMessages: ChatMessage[];
@@ -111,7 +111,7 @@ interface TestGenerationInterfaceProps {
  * 2-panel interface with configuration on left and preview on right
  */
 export default function TestGenerationInterface({
-  facet,
+  simulations,
   configChips,
   testSamples,
   chatMessages: _chatMessages,
@@ -702,7 +702,7 @@ export default function TestGenerationInterface({
                       Review Samples
                     </Typography>
                     <Chip
-                      label={GENERATION_FACET_LABELS[facet]}
+                      label={GENERATION_SIMULATIONS_LABELS[simulations]}
                       size="small"
                       color="primary"
                       sx={{ ml: 1 }}

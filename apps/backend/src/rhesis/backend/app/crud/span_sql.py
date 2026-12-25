@@ -171,12 +171,12 @@ def span_is_root_expr(trace=models.Trace) -> Any:
 def not_given_turn(trace) -> Any:
     """A given turn's span is written history: no call was made, so it has no latency."""
     # Lazy: migrations import this module, and the migrate image ships without the SDK.
-    from rhesis.sdk.spec import TurnSource
+    from rhesis.sdk.spec import MessageSource
 
     source = indexed_attribute_text(
         trace.attributes, TestExecutionContext.SpanAttributes.TURN_SOURCE
     )
-    return source.is_distinct_from(TurnSource.GIVEN.value)
+    return source.is_distinct_from(MessageSource.GIVEN.value)
 
 
 def span_scope(trace, org_uuid, project_id: Optional[str]) -> list:

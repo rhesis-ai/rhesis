@@ -4,7 +4,7 @@ import type {
 } from '@/utils/api-client/interfaces/explorer';
 import {
   askText,
-  hasGivenHistory,
+  hasHistory,
   idsToRun,
   isUnder,
   matchesSearch,
@@ -32,7 +32,7 @@ function node(id: string, topic: string, overrides: Partial<TestNode> = {}) {
     id,
     topic,
     is_topic_marker: false,
-    spec: { turns: [{ input: `ask ${id}` }] },
+    spec: { messages: [{ role: 'user', content: `ask ${id}` }] },
     result: null,
     ...overrides,
   } as TestNode;
@@ -44,12 +44,12 @@ describe('explorer-tests', () => {
     expect(testsOf([marker, node('t', 'A')]).map(t => t.id)).toEqual(['t']);
   });
 
-  it('reads a simulated test by its goal and a scripted one by its first input', () => {
+  it('reads a test with a simulation by its goal, else by its first message', () => {
     const simulated = node('s', 'A', {
       spec: {
-        turns: [],
-        simulation: { max_turns: 4 },
-        expect: { goal: 'Book a flight' },
+        messages: [],
+        simulation: { goal: 'Book a flight', max_messages: 4 },
+        expect: {},
         metrics: [],
       },
     });
@@ -57,22 +57,26 @@ describe('explorer-tests', () => {
     expect(askText(node('q', 'A'))).toBe('ask q');
   });
 
-  it('marks given history', () => {
+  it('marks history', () => {
     const given = node('g', 'A', {
       spec: {
-        turns: [{ input: 'hi', reply: 'hello' }, { input: 'and?' }],
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'hello' },
+          { role: 'user', content: 'and?' },
+        ],
       } as TestNode['spec'],
     });
-    expect(hasGivenHistory(given)).toBe(true);
-    expect(hasGivenHistory(node('q', 'A'))).toBe(false);
+    expect(hasHistory(given)).toBe(true);
+    expect(hasHistory(node('q', 'A'))).toBe(false);
   });
 
-  it('shows a reply with its turn count and an error over a reply', () => {
+  it('shows a reply with its message count and an error over a reply', () => {
     expect(replyText(result({ sent_turns: 3, reply: 'Bye' }))).toBe(
-      '3 turns · Bye'
+      '3 messages · Bye'
     );
     expect(replyText(result({ sent_turns: 1, reply: 'Bye' }))).toBe(
-      '1 turn · Bye'
+      '1 message · Bye'
     );
     expect(replyText(result({ error: 'Timed out' }))).toBe('Timed out');
     expect(replyText(null)).toBe('');

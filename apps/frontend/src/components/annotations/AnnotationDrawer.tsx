@@ -103,8 +103,8 @@ export interface AnnotationDrawerProps {
 /**
  * Records one annotation on any entity, or edits one that exists.
  *
- * The target comes from the comment: an `@metric` or `@turn` mention makes this
- * a metric or turn annotation, and its absence makes it entity-level. That is
+ * The target comes from the comment: an `@metric` or `@reply` mention makes this
+ * a metric or reply annotation, and its absence makes it entity-level. That is
  * why the comment is required rather than optional.
  */
 export default function AnnotationDrawer({
@@ -161,7 +161,7 @@ export default function AnnotationDrawer({
    * Only a sub-target is ever sent. Omitting it makes a create default to the
    * parent's entity-level target and makes an update keep the target it has,
    * which is the safe half of a choice that would otherwise be silent: a
-   * metric or turn annotation whose comment never mentioned it (one the SDK,
+   * metric or reply annotation whose comment never mentioned it (one the SDK,
    * the MCP tools or metric tuning created with an explicit target) would be
    * re-derived as entity-level on any edit, and for a test result or trace
    * that reverts the old override and applies a new one, moving the parent's

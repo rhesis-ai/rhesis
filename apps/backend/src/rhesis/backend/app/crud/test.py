@@ -21,7 +21,6 @@ from rhesis.backend.app.utils.crud_utils import (
 )
 from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
 from rhesis.backend.app.utils.query_utils import include
-from rhesis.sdk.spec import Facet
 
 
 def get_test(
@@ -39,6 +38,7 @@ _TEST_RELATED_FIELDS = (
     include(models.Test.owner),
     include(models.Test.topic),
     include(models.Test.requirement),
+    include(models.Test.attached_metrics, models.Metric.backend_type),
 )
 
 # The nested references TestDetail serializes with their own counts/tags. Without this the
@@ -261,9 +261,9 @@ def get_test_facets(
     organization_id: str,
     project_id: uuid.UUID | None = None,
     test_set_id: uuid.UUID | None = None,
-) -> dict[str, list[str]]:
-    """Return the distinct requirement/topic/test-type values and
-    facets (scripted, simulated) that appear on at least one visible test.
+) -> dict[str, list]:
+    """Return the distinct requirement and topic values, and whether tests without and with a
+    simulation appear, across visible tests.
 
     When *test_set_id* is provided, only tests linked to that set are
     considered, so a filter drawer offers exactly the values its grid can match.
@@ -312,7 +312,7 @@ def get_test_facets(
 
     simulates = _in_set(db.query(Test.simulate).filter(*test_predicates)).distinct().all()
     return {
-        "facets": sorted(Facet.SIMULATED if s else Facet.SCRIPTED for (s,) in simulates),
+        "has_simulation": sorted(bool(s) for (s,) in simulates),
         "requirements": _distinct_names(Requirement, Test.requirement_id),
         "topics": _distinct_names(Topic, Test.topic_id),
     }

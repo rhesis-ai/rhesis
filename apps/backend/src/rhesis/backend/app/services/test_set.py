@@ -829,12 +829,12 @@ def execute_test_set_on_endpoint(
 def given_turns_warning(
     db: Session, test_set: models.TestSet, endpoint: models.Endpoint
 ) -> Optional[str]:
-    """Preflight's given-turns warning, for a run started without preflight."""
+    """Preflight's written-history warning, for a run started without preflight."""
     from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
     from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
     from rhesis.backend.app.services.preflight.checks import given_turns_result
 
-    counts = test_set_crud.given_turn_counts(db, [test_set.id])
+    counts = test_set_crud.history_counts(db, [test_set.id])
     if not counts:
         return None
     result = given_turns_result(

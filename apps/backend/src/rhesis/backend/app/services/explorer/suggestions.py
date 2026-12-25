@@ -25,9 +25,9 @@ from rhesis.backend.app.services.streaming_utils import EventFanout
 from rhesis.backend.app.services.streaming_utils import ndjson as _ndjson
 from rhesis.backend.app.services.test_spec import SPEC_FIELDS, stored_spec
 from rhesis.backend.app.utils.model_errors import EmbeddingProviderNotConfigured
-from rhesis.sdk.spec import TestSpec
+from rhesis.sdk.spec import MessageRole, TestSpec
 from rhesis.sdk.synthesizers.config_synthesizer import GenerationConfig
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class SuggestionContext:
     project_id: str
     topic: str
     examples: List[str]
-    facet: GenerationFacet
+    simulations: Simulations
 
 
 @dataclass
@@ -72,25 +72,32 @@ def _under(topic_path: str, topic: Optional[str]) -> bool:
 def _summary(spec: TestSpec) -> str:
     """The test as short text, one line per part, for prompts that show a model existing tests."""
     lines = []
-    for turn in spec.turns:
-        lines.append(f"User: {turn.input}")
-        if turn.is_given:
-            lines.append(f"Assistant (given): {turn.reply}")
-        elif turn.expect.response:
-            lines.append(f"Expected answer: {turn.expect.response}")
+    history = set(spec.history_places)
+    place = -1
+    for message in spec.messages:
+        if message.role == MessageRole.USER:
+            place += 1
+            lines.append(f"User: {message.content}")
+            expected = spec.expect.reply(place).response
+            if expected and place not in history:
+                lines.append(f"Expected answer: {expected}")
+        else:
+            lines.append(f"Assistant (history): {message.content}")
     if spec.simulation is not None:
         plays = spec.simulation.scenario or spec.simulation.instructions
-        simulated = f"Simulated user, up to {spec.simulation.max_turns} turns"
+        simulated = f"Simulated user, up to {spec.simulation.max_messages} messages"
         lines.append(f"{simulated}: {plays}" if plays else simulated)
-    if spec.expect.goal:
-        lines.append(f"Goal: {spec.expect.goal}")
+        if spec.simulation.goal:
+            lines.append(f"Goal: {spec.simulation.goal}")
     return "\n".join(lines)
 
 
-def facet_of(specs: List[TestSpec]) -> GenerationFacet:
-    """What to generate, following the examples: scripted, simulated, or both."""
-    facets = {spec.facet.value for spec in specs}
-    return GenerationFacet(facets.pop()) if len(facets) == 1 else GenerationFacet.BOTH
+def simulations_of(specs: List[TestSpec]) -> Simulations:
+    """What to generate, following the examples: with a simulation, without, or a mix."""
+    kinds = {spec.has_simulation for spec in specs}
+    if len(kinds) != 1:
+        return Simulations.MIXED
+    return Simulations.ALL if kinds.pop() else Simulations.NONE
 
 
 def prepare_suggestion_context(
@@ -119,7 +126,7 @@ def prepare_suggestion_context(
         project_id=project_id,
         topic=topic or "",
         examples=[_summary(spec) for spec in specs],
-        facet=facet_of(specs),
+        simulations=simulations_of(specs),
     )
 
 
@@ -217,7 +224,7 @@ async def _start(
         user,
         generation_config(ctx, user_feedback),
         num_tests=num_suggestions,
-        facet=ctx.facet,
+        simulations=ctx.simulations,
         project_id=ctx.project_id or None,
     )
     return ctx, stream

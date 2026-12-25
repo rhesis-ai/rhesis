@@ -116,7 +116,7 @@ def read_test_results(
     strip_conversation: bool = Query(
         False,
         description=(
-            "Keep only each turn's texts and failure in test_output.turns, dropping the "
+            "Keep only each message's text and failure in test_output.messages, dropping the "
             "context, metadata, tool calls and reasoning a results grid doesn't read."
         ),
     ),

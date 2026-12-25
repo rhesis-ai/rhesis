@@ -6,8 +6,6 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import column, func, or_, true
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
@@ -16,7 +14,7 @@ from rhesis.backend.app.crud.requirement import (
     get_ungrounded_requirement_ids,
 )
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
-from rhesis.backend.app.crud.test_set import given_turn_counts
+from rhesis.backend.app.crud.test_set import history_counts
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.models.metric import Metric
@@ -187,10 +185,10 @@ PROBE_WAIT_LIMIT = 60.0
 
 
 def _probe_interpretation(db: Session, user: User, model) -> tuple[bool, str]:
-    """Interpret a built-in test with the model simulated tests will be interpreted with.
+    """Interpret a built-in test with the model simulations will be interpreted with.
 
     Catches a model that answers but can't return a usable structured interpretation (too
-    small, no schema support) before every simulated test in the run errors on it.
+    small, no schema support) before every test with a simulation in the run errors on it.
     """
     from rhesis.backend.app.services.test_interpretation import (
         contract_usability,
@@ -313,7 +311,7 @@ def judge_calls_detail(estimate: JudgeCallEstimate) -> str:
         for scope, calls in estimate.by_scope.items()
     ]
     if estimate.goal_stops:
-        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on simulated turns")
+        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on her messages")
     detail = ", ".join(parts) + "."
     if MetricScope.RUN.value in estimate.by_scope:
         detail += PICKS_REPLACE
@@ -418,24 +416,27 @@ async def check_test_set_not_empty(
 def given_turns_result(
     takes_history: bool, counts: Dict[UUID, int], names: Dict[UUID, str]
 ) -> PreflightCheckResult:
-    """Warn when tests with given turns would run on an endpoint that can't take them."""
+    """Warn when tests with written history would run on an endpoint that can't take it."""
     check_id = CHECK_GIVEN_TURNS
     total = sum(counts.values())
     if not total:
-        return _make_result(check_id, PreflightCheckStatus.SKIPPED, "No test has given turns")
+        return _make_result(
+            check_id, PreflightCheckStatus.SKIPPED, "No test has assistant messages as history"
+        )
     if takes_history:
         return _make_result(
             check_id,
             PreflightCheckStatus.PASSED,
-            f"The endpoint takes the message history for {total} test(s) with given turns",
+            f"The endpoint takes the message history for {total} test(s) with written history",
         )
     where = ", ".join(f"{names.get(ts_id, ts_id)}: {n}" for ts_id, n in counts.items())
     return _make_result(
         check_id,
         PreflightCheckStatus.WARNING,
-        f"{total} test(s) with given turns will end in an error ({where})",
-        "Given turns reach the endpoint as message history, and this endpoint's request "
-        "mapping has no {{ messages }}. Add it, or run these tests on an endpoint that has it.",
+        f"{total} test(s) with written history will end in an error ({where})",
+        "Assistant messages written into a test reach the endpoint as message history, and "
+        "this endpoint's request mapping has no {{ messages }}. Add it, or run these tests on "
+        "an endpoint that has it.",
     )
 
 
@@ -448,7 +449,7 @@ async def check_given_turns(
 ) -> PreflightCheckResult:
     if publish and correlation_id:
         await _publish_check_status(correlation_id, CHECK_GIVEN_TURNS, PreflightCheckStatus.RUNNING)
-    counts = await db.run(given_turn_counts, list(test_set_names))
+    counts = await db.run(history_counts, list(test_set_names))
     result = given_turns_result(
         endpoint_capabilities(endpoint).takes_history, counts, test_set_names
     )
@@ -660,7 +661,7 @@ async def check_evaluation_model(
     publish: bool = True,
     probe_interpretation: bool = False,
 ) -> PreflightCheckResult:
-    """``probe_interpretation``: the run interprets simulated tests, so check the model can."""
+    """``probe_interpretation``: the run interprets simulations, so check the model can."""
     return await _check_purpose_model(
         db,
         user,
@@ -774,7 +775,7 @@ async def _verify_purpose_model(
         return _make_result(
             check_id,
             PreflightCheckStatus.FAILED,
-            f"{label} model can't interpret simulated tests",
+            f"{label} model can't interpret simulations",
             reason,
         )
     return _make_result(
@@ -1012,29 +1013,39 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
 
 
 def _ground_truth_counts(db: Session, test_set_id: UUID) -> tuple[int, int]:
-    """The sent turns of the set's scripted tests, and how many of them expect no response."""
-    turns = func.jsonb_array_elements(Test.turns).table_valued(column("value", JSONB))
-    turns = turns.lateral("turn")
-    turn = turns.c.value
-    expected = turn["expect"]["response"].astext
-    total, missing = (
-        db.query(
-            func.count(),
-            func.count().filter(or_(expected.is_(None), expected == "")),
-        )
-        .select_from(Test)
+    """The sent user messages of the set's tests without a simulation, and how many of them
+    expect no response."""
+    rows = (
+        db.query(Test.messages, Test.expect_data)
         .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
-        .join(turns, true())
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
             Test.deleted_at.is_(None),
             Test.simulate.is_(False),
-            # ->> reads a JSON null as SQL NULL, so a null reply counts as sent.
-            turn["reply"].astext.is_(None),
         )
-        .one()
+        .all()
     )
+    total = missing = 0
+    for messages, expect in rows:
+        sent, expected = _sent_places(messages), (expect or {}).get("replies") or []
+        total += len(sent)
+        for place in sent:
+            reply = expected[place] if place < len(expected) else None
+            missing += not (isinstance(reply, dict) and reply.get("response"))
     return total, missing
+
+
+def _sent_places(messages: Any) -> list[int]:
+    """Places of the user messages a test sends: those no assistant message follows."""
+    roles = [m.get("role") for m in messages or [] if isinstance(m, dict)]
+    places, place = [], -1
+    for index, role in enumerate(roles):
+        if role != "user":
+            continue
+        place += 1
+        if index + 1 >= len(roles) or roles[index + 1] != "assistant":
+            places.append(place)
+    return places
 
 
 def _metric_compatibility_result(
@@ -1258,11 +1269,19 @@ def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
     return text + (f" and {len(names) - 10} more" if len(names) > 10 else "")
 
 
+def _goal_needers(scopes: MetricScopes, test: Any) -> set[str]:
+    """Names of the test's metrics left out because it has no simulation goal."""
+    from rhesis.backend.metrics.applicability import lacks_what_it_needs, stated_expectations
+
+    expectations = stated_expectations(test)
+    return {s.name for s in scopes.for_test(test) if lacks_what_it_needs(s.subject, expectations)}
+
+
 def _unscored_tests(
     db: Session, test_set: TestSet, organization_id: str
-) -> tuple[List[tuple], Dict[Optional[str], int]]:
-    """The set's tests, and per requirement (None: no requirement) how many no metric of
-    any scope can score."""
+) -> tuple[List[tuple], Dict[Optional[str], int], Dict[str, int]]:
+    """The set's tests; per requirement (None: no requirement) how many no metric of any
+    scope can score; and per metric left out for want of a simulation goal, on how many."""
     ordered = get_ordered_tests_for_test_set(db, test_set.id, organization_id)
     tests = {
         str(t.id): t
@@ -1270,12 +1289,25 @@ def _unscored_tests(
     }
     scopes = MetricScopes(db, organization_id, test_set=test_set)
     unscored: Dict[Optional[str], int] = {}
+    goal_less: Dict[str, int] = {}
     with scope_kept(db):
         for test_id, requirement_id in ordered:
             test = tests.get(test_id)
             if test is not None and not scopes.applying(test):
                 unscored[requirement_id] = unscored.get(requirement_id, 0) + 1
-    return ordered, unscored
+                for name in _goal_needers(scopes, test):
+                    goal_less[name] = goal_less.get(name, 0) + 1
+    return ordered, unscored, goal_less
+
+
+def _goal_less_note(goal_less: Dict[str, int]) -> str:
+    """Why a goal metric scored none of these tests: they have no simulation goal."""
+    notes = [
+        f" {name} judges only tests with a simulation goal, and {n} of these test(s) have "
+        "no simulation."
+        for name, n in sorted(goal_less.items())
+    ]
+    return "".join(notes)
 
 
 def _scope_metric_coverage(
@@ -1288,7 +1320,7 @@ def _scope_metric_coverage(
     if not test_set:
         return _make_result(check_id, PreflightCheckStatus.FAILED, "Test set not found")
 
-    ordered, unscored = _unscored_tests(db, test_set, organization_id)
+    ordered, unscored, goal_less = _unscored_tests(db, test_set, organization_id)
     requirement_ids = [rid for rid in unscored if rid]
     requirement_map = get_requirement_names(db, requirement_ids) if requirement_ids else {}
     if unscored:
@@ -1305,7 +1337,7 @@ def _scope_metric_coverage(
             f"No metric fits {' and '.join(where) or 'some tests'}. These tests will still run "
             "but won't get a pass/fail verdict and will appear unscored in the run summary. "
             "Add a metric that fits them to the test set, "
-            "the requirement or the test.",
+            "the requirement or the test." + _goal_less_note(goal_less),
         )
 
     ungrounded = get_ungrounded_requirement_ids(db, {r for _, r in ordered if r})

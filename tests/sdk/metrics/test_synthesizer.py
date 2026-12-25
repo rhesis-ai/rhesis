@@ -354,8 +354,8 @@ def test_generate_template_contains_multi_turn_guidance():
     rendered = synth.prompt_template.render(prompt="test")
     assert "Goal achievement" in rendered
     assert "Turn progression" in rendered
-    assert "**conversation**" in rendered
-    assert "**turn**" in rendered
+    assert "**test**" in rendered
+    assert "**reply**" in rendered
 
 
 def test_generate_template_contains_single_turn_guidance():
@@ -556,7 +556,7 @@ def test_generate_lists_every_preset_target():
     MetricSynthesizer(model=mock_model).generate("refunds follow policy")
 
     prompt = mock_model.generate.call_args.args[0]
-    for on in ("turn", "conversation", "run", "tool_call", "retrieval", "guardrail"):
+    for on in ("reply", "test", "run", "tool_call", "retrieval", "guardrail"):
         assert f"**{on}**" in prompt
     assert "What the endpoint reports" not in prompt
 
@@ -643,7 +643,7 @@ def test_a_step_the_endpoint_rules_out_is_still_the_one_to_propose():
     assert 'marked "not_possible", still choose it' in " ".join(prompt.split())
 
 
-@pytest.mark.parametrize("fallback", ["turn", "conversation", "run"])
+@pytest.mark.parametrize("fallback", ["reply", "test", "run"])
 def test_a_step_the_endpoint_cant_report_replaces_a_coarser_target(fallback):
     """F01: the model judged "refunds follow our policy" on the conversation of an
     output-only endpoint. A refund is a tool call, so the step is proposed instead and the
@@ -667,7 +667,7 @@ def test_a_step_the_endpoint_reports_keeps_the_chosen_target():
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {
         **_NUMERIC_RESPONSE,
-        "target": {"on": "turn"},
+        "target": {"on": "reply"},
         "steps": ["tool_call"],
     }
 
@@ -675,25 +675,25 @@ def test_a_step_the_endpoint_reports_keeps_the_chosen_target():
         "refunds follow policy", report=_report(turn="seen", tool_call="seen")
     )
 
-    assert result["target"] == {"on": "turn", "name": None}
+    assert result["target"] == {"on": "reply", "name": None}
 
 
 def test_without_a_report_the_steps_change_nothing():
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {
         **_NUMERIC_RESPONSE,
-        "target": {"on": "turn"},
+        "target": {"on": "reply"},
         "steps": ["tool_call"],
     }
 
     result = MetricSynthesizer(model=mock_model).generate("refunds follow policy")
 
-    assert result["target"] == {"on": "turn", "name": None}
+    assert result["target"] == {"on": "reply", "name": None}
     assert "steps" not in result
 
 
 def test_steps_keep_only_the_kinds_of_step():
     metric = GeneratedMetric.model_validate(
-        {**_NUMERIC_RESPONSE, "steps": ["turn", "retrieval", "span", "tool_call"]}
+        {**_NUMERIC_RESPONSE, "steps": ["reply", "retrieval", "span", "tool_call"]}
     )
     assert [step.value for step in metric.steps] == ["retrieval", "tool_call"]

@@ -19,7 +19,7 @@ from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
-from rhesis.sdk.synthesizers import ConfigSynthesizer, GenerationFacet
+from rhesis.sdk.synthesizers import ConfigSynthesizer, Simulations
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +199,7 @@ async def _synthesizer(
     config: GenerationConfig,
     sources: Optional[List[SourceData]],
     model_id: Optional[str],
-    facet: GenerationFacet,
+    simulations: Simulations,
     project_id: Optional[str],
 ) -> ConfigSynthesizer:
     # One hop off the loop for the source content and the model resolution.
@@ -210,7 +210,7 @@ async def _synthesizer(
         config=config.model_copy(update={"requirement_descriptions": descriptions}),
         model=model,
         sources=source_specifications or None,
-        facet=facet,
+        simulations=simulations,
     )
 
 
@@ -230,7 +230,7 @@ async def generate_tests(
     num_tests: int = 5,
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
-    facet: GenerationFacet = GenerationFacet.SCRIPTED,
+    simulations: Simulations = Simulations.NONE,
     project_id: Optional[str] = None,
 ) -> List[Dict]:
     """Generate scripted tests, simulated tests or both, grounded on the sources passed and
@@ -239,7 +239,7 @@ async def generate_tests(
     Raises:
         HTTPException: a source isn't found.
     """
-    synthesizer = await _synthesizer(db, user, config, sources, model_id, facet, project_id)
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, simulations, project_id)
     return await _generate_all(synthesizer, num_tests)
 
 
@@ -250,7 +250,7 @@ async def generate_tests_stream(
     num_tests: int = 5,
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
-    facet: GenerationFacet = GenerationFacet.SCRIPTED,
+    simulations: Simulations = Simulations.NONE,
     project_id: Optional[str] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Yield tests one by one as they parse from the LLM token stream.
@@ -258,7 +258,7 @@ async def generate_tests_stream(
     Grounded generation reads its sources chunk by chunk, so with any source the whole
     batch is generated first and yielded from that.
     """
-    synthesizer = await _synthesizer(db, user, config, sources, model_id, facet, project_id)
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, simulations, project_id)
     if synthesizer.sources:
         for test in await _generate_all(synthesizer, num_tests):
             yield test

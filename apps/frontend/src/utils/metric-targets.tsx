@@ -18,8 +18,8 @@ import type {
  * of it), so the builder offers it on its own as "Custom spans".
  */
 export const METRIC_TARGET = {
-  TURN: 'turn',
-  CONVERSATION: 'conversation',
+  REPLY: 'reply',
+  TEST: 'test',
   RUN: 'run',
   TOOL_CALL: 'tool_call',
   RETRIEVAL: 'retrieval',
@@ -132,7 +132,7 @@ export function formatMetricTarget(
 /**
  * The targets an editor offers, in registry order. `supported` narrows to a
  * metric's `supported_targets` (null means unknown, so everything). A metric
- * that needs a reference answer can't judge single spans or a conversation.
+ * that needs a reference answer can't judge single spans or the whole test.
  */
 export function offeredTargets(
   choices: MetricTargetChoice[],
@@ -144,10 +144,7 @@ export function offeredTargets(
   return choices.filter(
     c =>
       (!supported || supported.includes(c.on)) &&
-      !(
-        groundTruthRequired &&
-        (c.per_span || c.on === METRIC_TARGET.CONVERSATION)
-      )
+      !(groundTruthRequired && (c.per_span || c.on === METRIC_TARGET.TEST))
   );
 }
 
@@ -214,9 +211,9 @@ export function getMetricTargetIcon(
     return <Icon fontSize={fontSize} />;
   }
   switch (on) {
-    case METRIC_TARGET.TURN:
+    case METRIC_TARGET.REPLY:
       return <ChatBubbleOutlineIcon fontSize={fontSize} />;
-    case METRIC_TARGET.CONVERSATION:
+    case METRIC_TARGET.TEST:
       return <ForumOutlinedIcon fontSize={fontSize} />;
     case METRIC_TARGET.SPAN:
       return <TuneOutlinedIcon fontSize={fontSize} />;

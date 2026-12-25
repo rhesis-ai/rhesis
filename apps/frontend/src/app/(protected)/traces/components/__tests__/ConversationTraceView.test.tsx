@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import ConversationTraceView from '../ConversationTraceView';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { outputMessages } from '@/test/test-messages';
 import type {
   SpanNode,
   TraceDetailResponse,
@@ -154,17 +155,17 @@ describe('ConversationTraceView create test', () => {
     expect(screen.getByTestId('keep-as')).toHaveTextContent('written');
   });
 
-  it("keeps a result's given turns given in the draft", async () => {
+  it("keeps a result's history as history in the draft", async () => {
     (ApiClientFactory as unknown as jest.Mock).mockImplementation(() => ({
       getTestResultsClient: () => ({
         getTestResult: async () => ({
           id: 'r-1',
           test_output: {
-            turns: [
+            messages: outputMessages([
               { index: 0, source: 'given', input: 'zero', reply: 'ok' },
               { index: 1, source: 'script', input: 'one', reply: 'fine' },
               { index: 2, source: 'script', input: 'two', reply: 'done' },
-            ],
+            ]),
             stop_reason: 'script_ended',
           },
         }),
@@ -283,10 +284,10 @@ describe('ConversationTraceView turn colours', () => {
         getTestResult: async () => ({
           id: 'r-1',
           test_output: {
-            turns: [
+            messages: outputMessages([
               { index: 0, source: 'given', input: 'zero', reply: 'ok' },
               { index: 1, source: 'script', input: 'one', reply: 'ok' },
-            ],
+            ]),
             stop_reason: 'script_ended',
           },
           metric_results: [{ id: 'row-1' }],

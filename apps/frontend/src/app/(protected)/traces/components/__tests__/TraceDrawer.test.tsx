@@ -319,8 +319,8 @@ function oneTracePerTurn() {
 
 function turnLabel() {
   return within(
-    screen.getByRole('group', { name: 'Conversation turns' })
-  ).getByText(/^Turn/).textContent;
+    screen.getByRole('group', { name: 'Conversation messages' })
+  ).getByText(/^Message/).textContent;
 }
 
 describe('TraceDrawer turn navigation', () => {
@@ -329,10 +329,10 @@ describe('TraceDrawer turn navigation', () => {
     listTraces.mockResolvedValue({ traces: [summary('trace-1', 1)] });
     renderDrawer();
 
-    await screen.findByRole('group', { name: 'Conversation turns' });
-    expect(turnLabel()).toBe('Turn 1 of 2');
+    await screen.findByRole('group', { name: 'Conversation messages' });
+    expect(turnLabel()).toBe('Message 1 of 2');
     expect(
-      screen.getByRole('button', { name: 'Previous turn' })
+      screen.getByRole('button', { name: 'Previous message' })
     ).toBeDisabled();
     expect(listTraces).toHaveBeenCalledWith({
       conversation_id: 'conv-1',
@@ -340,11 +340,11 @@ describe('TraceDrawer turn navigation', () => {
       limit: 100,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Next turn' }));
+    await user.click(screen.getByRole('button', { name: 'Next message' }));
 
     expect(await selectedDetails()).toBe('turn-2');
-    expect(turnLabel()).toBe('Turn 2 of 2');
-    expect(screen.getByRole('button', { name: 'Next turn' })).toBeDisabled();
+    expect(turnLabel()).toBe('Message 2 of 2');
+    expect(screen.getByRole('button', { name: 'Next message' })).toBeDisabled();
     // The loaded trace is reused, not fetched a second time.
     expect(getTrace).toHaveBeenCalledTimes(1);
   });
@@ -354,27 +354,27 @@ describe('TraceDrawer turn navigation', () => {
     oneTracePerTurn();
     renderDrawer({ traceId: 't2' });
 
-    await screen.findByRole('group', { name: 'Conversation turns' });
-    expect(turnLabel()).toBe('Turn 2 of 3');
+    await screen.findByRole('group', { name: 'Conversation messages' });
+    expect(turnLabel()).toBe('Message 2 of 3');
     expect(listTraces).toHaveBeenCalledWith({
       test_result_id: 'result-1',
       limit: 100,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Next turn' }));
-    await waitFor(() => expect(turnLabel()).toBe('Turn 3 of 3'));
+    await user.click(screen.getByRole('button', { name: 'Next message' }));
+    await waitFor(() => expect(turnLabel()).toBe('Message 3 of 3'));
     expect(await selectedDetails()).toBe('t3-root');
-    expect(screen.getByRole('button', { name: 'Next turn' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next message' })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: 'Previous turn' }));
-    await waitFor(() => expect(turnLabel()).toBe('Turn 2 of 3'));
-    await user.click(screen.getByRole('button', { name: 'Previous turn' }));
+    await user.click(screen.getByRole('button', { name: 'Previous message' }));
+    await waitFor(() => expect(turnLabel()).toBe('Message 2 of 3'));
+    await user.click(screen.getByRole('button', { name: 'Previous message' }));
 
     // Turn 1 has no conversation_id, and the switcher still knows the conversation.
-    await waitFor(() => expect(turnLabel()).toBe('Turn 1 of 3'));
+    await waitFor(() => expect(turnLabel()).toBe('Message 1 of 3'));
     expect(await selectedDetails()).toBe('t1-root');
     expect(
-      screen.getByRole('button', { name: 'Previous turn' })
+      screen.getByRole('button', { name: 'Previous message' })
     ).toBeDisabled();
     expect(listTraces).toHaveBeenCalledTimes(1);
   });
@@ -388,7 +388,7 @@ describe('TraceDrawer turn navigation', () => {
       await screen.findByRole('button', { name: 'open-turn-3' })
     );
 
-    await waitFor(() => expect(turnLabel()).toBe('Turn 3 of 3'));
+    await waitFor(() => expect(turnLabel()).toBe('Message 3 of 3'));
     expect(await selectedDetails()).toBe('t3-root');
     expect(selectedTab()).toBe('Conversation');
   });
@@ -404,7 +404,7 @@ describe('TraceDrawer turn navigation', () => {
     expect(await selectedDetails()).toBe('turn-1');
     await waitFor(() => expect(listTraces).toHaveBeenCalled());
     expect(
-      screen.queryByRole('group', { name: 'Conversation turns' })
+      screen.queryByRole('group', { name: 'Conversation messages' })
     ).not.toBeInTheDocument();
   });
 
@@ -412,7 +412,7 @@ describe('TraceDrawer turn navigation', () => {
     const user = userEvent.setup();
     listTraces.mockResolvedValue({ traces: [summary('trace-1', 1)] });
     renderDrawer();
-    await screen.findByRole('group', { name: 'Conversation turns' });
+    await screen.findByRole('group', { name: 'Conversation messages' });
 
     const refreshed = conversationTrace();
     refreshed.root_spans[0] = span('turn-1', 'turn.one.annotated');
@@ -430,7 +430,7 @@ describe('TraceDrawer turn navigation', () => {
     const user = userEvent.setup();
     oneTracePerTurn();
     renderDrawer({ traceId: 't2' });
-    await screen.findByRole('group', { name: 'Conversation turns' });
+    await screen.findByRole('group', { name: 'Conversation messages' });
 
     let resolveStale: (value: TraceDetailResponse) => void = () => {};
     const loadTurn = getTrace.getMockImplementation();
@@ -438,13 +438,13 @@ describe('TraceDrawer turn navigation', () => {
       () => new Promise<TraceDetailResponse>(r => (resolveStale = r))
     );
     await user.click(screen.getByRole('button', { name: 'refresh-trace' }));
-    await user.click(screen.getByRole('button', { name: 'Next turn' }));
-    await waitFor(() => expect(turnLabel()).toBe('Turn 3 of 3'));
+    await user.click(screen.getByRole('button', { name: 'Next message' }));
+    await waitFor(() => expect(turnLabel()).toBe('Message 3 of 3'));
 
     const staleTrace = await loadTurn?.('t2');
     await act(async () => resolveStale(staleTrace));
 
     expect(await selectedDetails()).toBe('t3-root');
-    expect(turnLabel()).toBe('Turn 3 of 3');
+    expect(turnLabel()).toBe('Message 3 of 3');
   });
 });

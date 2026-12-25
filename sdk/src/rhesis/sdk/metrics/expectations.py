@@ -27,8 +27,8 @@ class ExpectedToolCall(BaseModel):
         return self.model_copy(update={"arguments": None})
 
 
-class TurnExpectations(BaseModel):
-    """What one written turn of a test expects: its reply and the tools it should call."""
+class ReplyExpectations(BaseModel):
+    """What one reply of a test should be: its text and the tools it should call."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -58,51 +58,55 @@ class Expectations(BaseModel):
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The tools the endpoint should call, in order. An empty list expects no calls; None
     means the test doesn't say."""
-    turns: Optional[List[TurnExpectations]] = None
-    """What each written turn expects, by its place in the test: item i is turn i's, the turn
-    stamped ``rhesis.turn.index = i``. A turn unit is held to its own (``unit_expectations``)."""
+    replies: Optional[List[ReplyExpectations]] = None
+    """What each reply should be, by place: item i is the reply to the test's user message i,
+    the exchange stamped ``rhesis.turn.index = i``. A reply unit is held to its own
+    (``unit_expectations``)."""
 
     @classmethod
     def of_test(
         cls,
-        turns: List[TurnExpectations],
+        replies: List[ReplyExpectations],
         scripted: bool,
         tool_calls: Optional[List[ExpectedToolCall]] = None,
         given: Collection[int] = (),
         **whole: Any,
     ) -> "Expectations":
-        """A test's expectations from its written turns' and its own (``whole``). ``given``
-        holds the places of turns that are history, not sent. Expected responses stay on their
-        turns; a scripted test's ``response`` is also its last sent turn's, for metrics reading
-        only that, and its run is held to its sent turns' calls joined when every one lists
-        them."""
-        sent = [turn for place, turn in enumerate(turns) if place not in given]
+        """A test's expectations from its replies' and its own (``whole``). ``given`` holds
+        the places of history messages, not sent. Expected responses stay on their replies; a
+        test without a simulation also has its last sent reply's as ``response``, for metrics
+        reading only that, and its run is held to its sent replies' calls joined when every
+        one lists them."""
+        sent = [reply for place, reply in enumerate(replies) if place not in given]
         if tool_calls is None and scripted and sent:
-            if all(turn.tool_calls is not None for turn in sent):
-                tool_calls = [call for turn in sent for call in turn.tool_calls]
-        said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
+            if all(reply.tool_calls is not None for reply in sent):
+                tool_calls = [call for reply in sent for call in reply.tool_calls]
+        said = any(r.response is not None or r.tool_calls is not None for r in replies)
         return cls(
             response=sent[-1].response if scripted and sent else None,
             tool_calls=tool_calls,
-            turns=turns if said else None,
+            replies=replies if said else None,
             **whole,
         )
 
     @model_validator(mode="before")
     @classmethod
-    def _no_calls_per_turn(cls, data: Any) -> Any:
-        # Read before turns existed; ignoring it would quietly drop every turn's calls.
-        if isinstance(data, dict) and "tool_calls_per_turn" in data:
-            raise ValueError("tool_calls_per_turn is gone: give each turn's calls in turns")
+    def _replaced_fields(cls, data: Any) -> Any:
+        # Ignoring either would quietly drop every reply's expectations.
+        if isinstance(data, dict):
+            if "tool_calls_per_turn" in data:
+                raise ValueError("tool_calls_per_turn is gone: give each reply's calls in replies")
+            if "turns" in data:
+                raise ValueError("turns is now replies: item i is the reply to user message i")
         return data
 
-    def turn(self, place: Optional[int]) -> TurnExpectations:
-        """What the turn at ``place`` (0 for the first) expects; nothing when the test
+    def reply(self, place: Optional[int]) -> ReplyExpectations:
+        """What the reply at ``place`` (0 for the first) should be; nothing when the test
         doesn't say or the place is unknown."""
-        turns = self.turns or []
-        if place is None or not 0 <= place < len(turns):
-            return TurnExpectations()
-        return turns[place]
+        replies = self.replies or []
+        if place is None or not 0 <= place < len(replies):
+            return ReplyExpectations()
+        return replies[place]
 
     @classmethod
     def coerce(

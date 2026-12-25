@@ -31,7 +31,7 @@ export const ANNOTATION_TARGET_TYPES = {
   TEST_RESULT: 'test_result',
   TRACE: 'trace',
   TEST: 'test',
-  TURN: 'turn',
+  REPLY: 'reply',
   METRIC: 'metric',
 } as const;
 
@@ -42,7 +42,7 @@ export const ANNOTATION_TARGET_LABELS: Record<AnnotationTargetType, string> = {
   [ANNOTATION_TARGET_TYPES.TEST_RESULT]: 'Output',
   [ANNOTATION_TARGET_TYPES.TRACE]: 'Trace',
   [ANNOTATION_TARGET_TYPES.TEST]: 'Test',
-  [ANNOTATION_TARGET_TYPES.TURN]: 'Turn',
+  [ANNOTATION_TARGET_TYPES.REPLY]: 'Reply',
   [ANNOTATION_TARGET_TYPES.METRIC]: 'Metric',
 };
 

@@ -123,19 +123,19 @@ def test_every_target_has_a_label_and_a_description():
 @pytest.mark.parametrize(
     "config",
     [
-        {"on": "conversation", "name": "x"},
-        {"on": "turn", "within": "support"},
+        {"on": "test", "name": "x"},
+        {"on": "reply", "within": "support"},
         {"on": "tool_call", "aggregate": "share"},
         {"on": "tool_call", "min_share": 0.5},
         {"on": "tool_call", "aggregate": "share", "min_share": 1.5},
         {"on": "span"},
         {"on": "tool_call", "tool": "x"},
         {"on": "run", "aggregate": "any"},
-        {"on": "conversation", "aggregate": "share", "min_share": 0.5},
+        {"on": "test", "aggregate": "share", "min_share": 0.5},
         {"on": "run", "where": [{"field": "channel", "op": "==", "value": "email"}]},
         {"on": "span", "where": []},
-        {"on": "turn", "where": {"channel": "email"}},
-        {"on": "turn", "where": [{"field": "channel", "op": "in", "value": []}]},
+        {"on": "reply", "where": {"channel": "email"}},
+        {"on": "reply", "where": [{"field": "channel", "op": "in", "value": []}]},
     ],
 )
 def test_malformed_targets_are_refused(config):
@@ -156,7 +156,7 @@ def test_a_target_is_stored_without_its_defaults():
 
 
 def test_a_metric_reading_input_and_output_judges_turns_and_spans():
-    assert default_target(Longer) is TargetKind.TURN
+    assert default_target(Longer) is TargetKind.REPLY
     assert TargetKind.TOOL_CALL in supported_targets(Longer)
     assert TargetKind.RUN not in supported_targets(Longer)
 
@@ -165,8 +165,8 @@ def test_a_metric_reading_the_trace_takes_every_target():
     # Every unit is a trace, so a span and what's under it can be read as one too.
     assert default_target(ReadsTrace) is TargetKind.RUN
     assert supported_targets(ReadsTrace) == [
-        TargetKind.TURN,
-        TargetKind.CONVERSATION,
+        TargetKind.REPLY,
+        TargetKind.TEST,
         TargetKind.RUN,
         TargetKind.TOOL_CALL,
         TargetKind.RETRIEVAL,
@@ -184,7 +184,7 @@ def test_a_metric_reading_the_trace_takes_every_target():
 def test_judges_read_both():
     supported = supported_targets(NumericJudge)
 
-    assert default_target(NumericJudge) is TargetKind.TURN
+    assert default_target(NumericJudge) is TargetKind.REPLY
     assert TargetKind.RETRIEVAL in supported and TargetKind.RUN in supported
 
 
@@ -192,12 +192,12 @@ def test_a_conversational_metric_judges_conversations():
     class Conversational(ConversationalMetricBase):
         pass
 
-    assert default_target(Conversational) is TargetKind.CONVERSATION
+    assert default_target(Conversational) is TargetKind.TEST
     assert TargetKind.TOOL_CALL not in supported_targets(Conversational)
 
 
 def test_a_target_the_metric_cannot_take_names_the_choices():
-    with pytest.raises(ValueError, match=r"Choices: Each turn \(turn\)"):
+    with pytest.raises(ValueError, match=r"Choices: Each reply \(reply\)"):
         check_target(Longer, "run")
 
 
@@ -240,7 +240,7 @@ def test_each_unit_row_says_where_the_span_is():
     assert [row[ResultKey.AGENT] for row in rows] == ["support", "support", "billing"]
     assert {row[ResultKey.KIND] for row in rows} == {"tool.invoke"}
     assert {row[ResultKey.TRACE_ID] for row in rows} == {"a" * 32}
-    assert all(ResultKey.TURN not in row for row in rows)
+    assert all(ResultKey.REPLY not in row for row in rows)
     assert result.details[ResultKey.LABEL] == "tool calls"
 
 
@@ -376,7 +376,7 @@ def test_where_keeps_the_turns_with_those_attributes():
     result = metric.evaluate(
         trace=trace,
         target={
-            "on": "turn",
+            "on": "reply",
             "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}],
         },
     )
@@ -385,7 +385,7 @@ def test_where_keeps_the_turns_with_those_attributes():
     # One turn left by a filter still reads as a count, not as the metric's own result.
     assert result.details["matched"] == 1
     assert result.details["reason"].startswith(
-        "0 of 1 turn where `rhesis.reported.metadata.channel` is `email` passed."
+        "0 of 1 reply where `rhesis.reported.metadata.channel` is `email` passed."
     )
 
 
@@ -398,7 +398,7 @@ def test_where_matches_values_however_they_were_recorded(stored, wanted):
     metric.evaluate(
         trace=trace,
         target={
-            "on": "turn",
+            "on": "reply",
             "where": [{"field": "attributes.status", "op": "==", "value": wanted}],
         },
     )
@@ -494,7 +494,7 @@ def test_a_turn_keeps_the_expected_answer_but_not_the_conversations_calls():
 
     metric.evaluate(
         conversation=CONVERSATION,
-        target="turn",
+        target="reply",
         expectations={"response": "Done.", "tool_calls": [{"name": "issue_refund"}]},
     )
 
@@ -504,12 +504,12 @@ def test_a_turn_keeps_the_expected_answer_but_not_the_conversations_calls():
 def test_metrics_comparing_whole_test_expectations_take_no_per_span_target():
     # A turn is held to its own expected calls, so the trajectory takes turns but no span.
     assert supported_targets(ToolCallTrajectory) == [
-        TargetKind.TURN,
-        TargetKind.CONVERSATION,
+        TargetKind.REPLY,
+        TargetKind.TEST,
         TargetKind.RUN,
     ]
     assert TargetKind.TOOL_CALL not in supported_targets(Longer, compares=["response"])
-    assert TargetKind.TURN in supported_targets(Longer, compares=["response"])
+    assert TargetKind.REPLY in supported_targets(Longer, compares=["response"])
 
 
 def test_only_so_many_spans_are_judged():
@@ -539,21 +539,21 @@ def test_async_judges_each_span_too():
 def test_each_turn_of_a_conversation_is_judged():
     metric = Longer(threshold=10)
 
-    result = metric.evaluate(conversation=CONVERSATION, target="turn")
+    result = metric.evaluate(conversation=CONVERSATION, target="reply")
 
     assert metric.calls == [
         ("Refund order 42.", "Refunded."),
         ("And order 43?", "Also refunded."),
     ]
     assert result.details["passed"] == 1
-    assert [row[ResultKey.TURN] for row in result.details[ResultKey.SPANS]] == [0, 1]
-    assert result.details[ResultKey.LABEL] == "turns"
+    assert [row[ResultKey.REPLY] for row in result.details[ResultKey.SPANS]] == [0, 1]
+    assert result.details[ResultKey.LABEL] == "replies"
 
 
 def test_each_turn_reads_its_own_spans():
     metric = ReadsTrace()
 
-    metric.evaluate(conversation=CONVERSATION, target="turn")
+    metric.evaluate(conversation=CONVERSATION, target="reply")
 
     first, second = metric.traces
     assert len(first.turns()) == 1
@@ -562,11 +562,11 @@ def test_each_turn_reads_its_own_spans():
 
 
 def test_one_turn_is_judged_as_1_of_1():
-    result = Longer().evaluate(input="Hi", output="Hello", target="turn")
+    result = Longer().evaluate(input="Hi", output="Hello", target="reply")
 
     assert result.score == 5.0
-    assert result.details[ResultKey.REASON] == "1 of 1 turn passed."
-    assert result.details[ResultKey.LABEL] == "turns"
+    assert result.details[ResultKey.REASON] == "1 of 1 reply passed."
+    assert result.details[ResultKey.LABEL] == "replies"
     assert [row[ResultKey.REASON] for row in result.details[ResultKey.SPANS]] == ["5 chars"]
 
 
@@ -649,11 +649,11 @@ def test_a_reference_answer_leaves_the_conversation_open():
         requires_ground_truth=True,
     )
 
-    assert TargetKind.CONVERSATION in supported_targets(judge)
-    assert TargetKind.TURN in supported_targets(judge)
+    assert TargetKind.TEST in supported_targets(judge)
+    assert TargetKind.REPLY in supported_targets(judge)
 
 
-@pytest.mark.parametrize("on", ["conversation", "run"])
+@pytest.mark.parametrize("on", ["test", "run"])
 def test_a_whole_trace_result_names_its_target(on):
     trace = Trace.from_conversation(CONVERSATION)
 
@@ -667,6 +667,37 @@ def test_a_whole_trace_result_names_its_target(on):
 def test_a_single_turn_result_names_its_target():
     trace = Trace.from_conversation(CONVERSATION[:2])
 
-    result = evaluate_target(Longer(), trace, "turn")
+    result = evaluate_target(Longer(), trace, "reply")
 
-    assert result.details[ResultKey.TARGET] == "turn"
+    assert result.details[ResultKey.TARGET] == "reply"
+
+
+class TestOldTargetNames:
+    """Targets saved before they were named after messages still read, in today's names."""
+
+    @pytest.mark.parametrize(
+        "old, new", [("turn", TargetKind.REPLY), ("conversation", TargetKind.TEST)]
+    )
+    def test_an_old_kind_reads_as_its_new_name(self, old, new):
+        assert TargetKind(old) is new
+        assert Target.coerce({"on": old}).on is new
+        assert Target.coerce(old).to_config() == {"on": new.value}
+
+    @pytest.mark.parametrize(
+        "old, new", [("conversation.input", "reply.input"), ("conversation.output", "reply.output")]
+    )
+    def test_an_old_reader_reads_as_the_replys(self, old, new):
+        from rhesis.sdk.metrics.targets import Read
+
+        assert Read(input=old).input == new
+        assert Read(output=old).output == new
+
+    def test_a_metric_given_an_old_kind_judges_that_kind(self):
+        assert _judge_with("turn").target == {"on": "reply"}
+
+
+def _judge_with(target):
+    from unittest.mock import Mock, patch
+
+    with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
+        return NumericJudge(name="m", evaluation_prompt="Is it kind?", target=target)

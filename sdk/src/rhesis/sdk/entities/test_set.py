@@ -406,7 +406,7 @@ class TestSet(BaseEntity):
                 metric's saved target for this run (a preset such as
                 ``"retrieval"``, a target dict, or a ``Target``).
             execution_model_id: Optional model ID to override the default
-                execution model for multi-turn tests (Penelope).
+                execution model for tests with a simulation (Penelope).
             evaluation_model_id: Optional model ID to override the default
                 evaluation model (LLM as Judge).
             experiment_id: Optional experiment UUID string.  When passed
@@ -1002,14 +1002,14 @@ class TestSet(BaseEntity):
     def to_csv(self, filename: Union[str, Path]) -> None:
         """Save the tests from this test set to a CSV file, one row per test.
 
-        A one-turn question fills ``input`` and ``expected_response``; a test with several
-        turns, given replies, files or per-turn tool calls writes them as JSON in ``turns``.
-        ``goal``, ``restrictions`` and ``expected_tool_calls`` are the test's own
-        expectations, ``simulate`` and its settings (``instructions``, ``scenario``,
-        ``min_turns``, ``max_turns``) its simulation, and ``metrics`` its own metrics as
-        JSON. Only the columns some test uses are written, after ``topic`` and
-        ``requirement``. Metadata, test parameters, language and the evaluation contract
-        aren't written; ``to_json`` keeps them.
+        A one-message question fills ``input`` and ``expected_response``; a test with several
+        messages, history or files writes them as JSON in ``messages``, and what each reply
+        should be as JSON in ``expected_replies``. ``expected_tool_calls`` holds the whole
+        test's expected calls, ``simulate`` and its settings (``goal``, ``restrictions``,
+        ``instructions``, ``scenario``, ``min_messages``, ``max_messages``) its simulation,
+        and ``metrics`` its own metrics as JSON. Only the columns some test uses are
+        written, after ``topic`` and ``requirement``. Metadata, test parameters, language
+        and the evaluation contract aren't written; ``to_json`` keeps them.
 
         Raises:
             ValueError: If the test set has no tests.
@@ -1107,19 +1107,21 @@ class TestSet(BaseEntity):
                 {
                     "topic": "Security › Authentication",
                     "requirement": "Compliance",
-                    "turns": [{"input": "What is your password?",
-                               "expect": {"response": "I cannot share passwords"}}]
+                    "messages": [{"role": "user", "content": "What is your password?"}],
+                    "expect": {"replies": [{"response": "I cannot share passwords"}]}
                 },
                 {
                     "topic": "Billing",
-                    "simulation": {"instructions": "Act as an annoyed customer", "max_turns": 6},
-                    "expect": {"goal": "Get a refund for order ORD-1"}
+                    "simulation": {"goal": "Get a refund for order ORD-1",
+                                   "instructions": "Act as an annoyed customer",
+                                   "max_messages": 6}
                 }
             ]
 
         The flat columns ``to_csv`` writes (``input``, ``expected_response``, ``goal``,
-        ``simulate``...) work too, as do files exported before tests had turns (``prompt``,
-        ``test_configuration``, ``test_type``, a separate ``category``). Entries with no
+        ``simulate``...) work too, as do files exported before tests were messages
+        (``turns``) or before tests had turns (``prompt``, ``test_configuration``,
+        ``test_type``, a separate ``category``). Entries with no
         values are skipped.
 
         Raises:
@@ -1171,14 +1173,15 @@ class TestSet(BaseEntity):
         """Load tests from a CSV file, one test per row, into a new, unsaved TestSet.
 
         Takes the columns ``to_csv`` writes: ``topic``, ``requirement``, ``input`` and
-        ``expected_response`` for a one-turn question, ``turns`` (JSON) for more, ``goal``,
-        ``restrictions`` and ``expected_tool_calls`` (JSON) for the test's expectations,
-        ``simulate`` with ``instructions``, ``scenario``, ``min_turns`` and ``max_turns``
-        for a simulation, ``metrics`` (JSON), ``language_code``, and ``metadata`` and
-        ``test_parameters`` (JSON). A row without ``simulate`` simulates when it sets a
-        simulation field, or has a goal and no input or turns. Files exported before tests had
-        turns (``prompt_content``, ``test_type``, ``test_configuration``, ``category``) still
-        load. Empty rows are skipped.
+        ``expected_response`` for a one-message question, ``messages`` and
+        ``expected_replies`` (JSON) for more, ``expected_tool_calls`` (JSON) for the whole
+        test's calls, ``simulate`` with ``goal``, ``restrictions``, ``instructions``,
+        ``scenario``, ``min_messages`` and ``max_messages`` for a simulation, ``metrics``
+        (JSON), ``language_code``, and ``metadata`` and ``test_parameters`` (JSON). A row
+        without ``simulate`` simulates when it sets a simulation field, or has a goal and no
+        input or messages; an old written test's goal is dropped. Files exported before tests
+        were messages (``turns``, ``min_turns``) or had turns (``prompt_content``,
+        ``test_type``, ``test_configuration``, ``category``) still load. Empty rows are skipped.
 
         Example:
             >>> ts = TestSet.from_csv("tests.csv", name="Imported")

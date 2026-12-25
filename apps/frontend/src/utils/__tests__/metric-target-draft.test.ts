@@ -43,7 +43,7 @@ const SPECIAL_FIELDS = [
   { field: 'status', label: 'Status' },
 ];
 const CHOICES: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
   { on: 'run', label: 'The whole run', description: '', per_span: false },
   {
     on: 'tool_call',
@@ -129,7 +129,7 @@ const STORED: MetricTarget = {
 
 describe('draftFromTarget and targetFromDraft', () => {
   it('round-trip a stored target', () => {
-    const draft = draftFromTarget(STORED, 'turn');
+    const draft = draftFromTarget(STORED, 'reply');
     expect(draft.minSharePercent).toBe('90');
     expect(draft.conditions.map(c => c.value)).toEqual([
       'internal',
@@ -140,24 +140,24 @@ describe('draftFromTarget and targetFromDraft', () => {
   });
 
   it('starts a new target on the default with nothing else', () => {
-    const draft = draftFromTarget(null, 'turn');
-    expect(targetFromDraft(draft, CHOICES, OPERATORS)).toEqual({ on: 'turn' });
+    const draft = draftFromTarget(null, 'reply');
+    expect(targetFromDraft(draft, CHOICES, OPERATORS)).toEqual({ on: 'reply' });
   });
 
   it('drops what a target with one unit cannot take', () => {
     const draft = {
-      ...draftFromTarget(STORED, 'turn'),
+      ...draftFromTarget(STORED, 'reply'),
       on: 'run',
     };
     expect(targetFromDraft(draft, CHOICES, OPERATORS)).toEqual({ on: 'run' });
   });
 
   it('keeps name off custom spans and within off a turn', () => {
-    const base = draftFromTarget(STORED, 'turn');
+    const base = draftFromTarget(STORED, 'reply');
     expect(
       targetFromDraft({ ...base, on: 'span' }, CHOICES, OPERATORS).name
     ).toBeUndefined();
-    const turn = targetFromDraft({ ...base, on: 'turn' }, CHOICES, OPERATORS);
+    const turn = targetFromDraft({ ...base, on: 'reply' }, CHOICES, OPERATORS);
     expect(turn.name).toBeUndefined();
     expect(turn.within).toBeUndefined();
     expect(turn.where).toHaveLength(3);
@@ -165,7 +165,7 @@ describe('draftFromTarget and targetFromDraft', () => {
 
   it('sends min_share only with share', () => {
     const draft = {
-      ...draftFromTarget(STORED, 'turn'),
+      ...draftFromTarget(STORED, 'reply'),
       aggregate: 'any' as const,
     };
     const target = targetFromDraft(draft, CHOICES, OPERATORS);
@@ -216,7 +216,7 @@ describe('valueForOperator', () => {
 
 describe('draftProblem', () => {
   it('asks custom spans for a condition', () => {
-    const draft = draftFromTarget({ on: 'span' }, 'turn');
+    const draft = draftFromTarget({ on: 'span' }, 'reply');
     expect(draftProblem(draft, CHOICES, OPERATORS)).toMatch(
       /at least one condition/
     );
@@ -224,7 +224,7 @@ describe('draftProblem', () => {
 
   it('flags incomplete rows', () => {
     const draft = {
-      ...draftFromTarget(null, 'turn'),
+      ...draftFromTarget(null, 'reply'),
       conditions: [emptyCondition('==')],
     };
     expect(draftProblem(draft, CHOICES, OPERATORS)).toMatch(/incomplete/);
@@ -246,13 +246,13 @@ describe('draftProblem', () => {
 describe('targetKey', () => {
   it('tells targets apart by what they mean', () => {
     const where = [{ field: 'a', op: '==', value: 'b' }];
-    expect(targetKey({ on: 'turn', where })).toBe(
-      targetKey({ where, on: 'turn' })
+    expect(targetKey({ on: 'reply', where })).toBe(
+      targetKey({ where, on: 'reply' })
     );
-    expect(targetKey({ on: 'turn', where })).not.toBe(
-      targetKey({ on: 'turn' })
+    expect(targetKey({ on: 'reply', where })).not.toBe(
+      targetKey({ on: 'reply' })
     );
-    expect(targetKey({ on: 'turn' })).not.toBe(targetKey({ on: 'run' }));
+    expect(targetKey({ on: 'reply' })).not.toBe(targetKey({ on: 'run' }));
   });
 });
 
@@ -335,7 +335,7 @@ function rows(draft: TargetDraft) {
 
 describe('hidden rows (bug 1)', () => {
   it('a row left on a target with one unit blocks nothing and is not sent', () => {
-    let draft = draftFromTarget(null, 'turn');
+    let draft = draftFromTarget(null, 'reply');
     draft = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(draft)).toEqual([['', '==', '']]);
     expect(draftProblem(draft, REGISTRY, OPERATORS)).toMatch(/incomplete/);
@@ -348,7 +348,7 @@ describe('hidden rows (bug 1)', () => {
 
   it('a hidden incomplete row is not checked even when it stays', () => {
     const draft = {
-      ...draftFromTarget({ on: 'run' }, 'turn'),
+      ...draftFromTarget({ on: 'run' }, 'reply'),
       conditions: [emptyCondition('==')],
     };
     expect(draftProblem(draft, REGISTRY, OPERATORS)).toBeNull();
@@ -363,7 +363,7 @@ describe('switchTarget (risk 3)', () => {
         name: 'issue_refund',
         where: [{ field: 'app.channel', op: '!=', value: 'internal' }],
       },
-      'turn'
+      'reply'
     );
     const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(custom)).toEqual([
@@ -389,7 +389,7 @@ describe('switchTarget (risk 3)', () => {
         on: 'tool_call',
         where: [{ field: 'kind', op: '==', value: 'tool.invoke' }],
       },
-      'turn'
+      'reply'
     );
     const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(custom)).toEqual([['kind', '==', 'tool.invoke']]);
@@ -404,7 +404,7 @@ describe('switchTarget (risk 3)', () => {
           { field: 'app.tier', op: '==', value: 'gold' },
         ],
       },
-      'turn'
+      'reply'
     );
     const retrieval = switchTarget(
       custom,
@@ -424,7 +424,7 @@ describe('switchTarget (risk 3)', () => {
           { field: 'app.tier', op: '==', value: 'gold' },
         ],
       },
-      'turn'
+      'reply'
     );
     const { draft, removed } = switchTarget(
       custom,
@@ -444,11 +444,11 @@ describe('switchTarget (risk 3)', () => {
   it('keeps a pattern on name when going to each turn, where it still applies', () => {
     const custom = draftFromTarget(
       { on: 'span', where: [{ field: 'name', op: 'matches', value: 'ORD' }] },
-      'turn'
+      'reply'
     );
     const { draft, removed } = switchTarget(
       custom,
-      'turn',
+      'reply',
       REGISTRY,
       OPERATORS
     );
@@ -464,7 +464,7 @@ describe('switchTarget (risk 3)', () => {
         within: 'billing_agent',
         where: [{ field: 'app.tier', op: '==', value: 'gold' }],
       },
-      'turn'
+      'reply'
     );
     const { draft, removed } = switchTarget(preset, 'run', REGISTRY, OPERATORS);
     expect(targetFromDraft(draft, REGISTRY, OPERATORS)).toEqual({ on: 'run' });
@@ -484,7 +484,7 @@ describe('switchTarget (risk 3)', () => {
           { field: 'kind', op: 'in', value: ['retrieval', 'tool.invoke'] },
         ],
       },
-      'turn'
+      'reply'
     );
     const { draft, removed } = switchTarget(
       custom,
@@ -499,7 +499,7 @@ describe('switchTarget (risk 3)', () => {
   it('removes a name that named another kind', () => {
     const preset = draftFromTarget(
       { on: 'tool_call', name: 'issue_refund' },
-      'turn'
+      'reply'
     );
     const { draft, removed } = switchTarget(
       preset,
@@ -515,7 +515,7 @@ describe('switchTarget (risk 3)', () => {
     const reordered = [OPERATORS[1], ...OPERATORS.filter(o => o.op !== '!=')];
     expect(defaultOperator(reordered)).toBe('==');
     const custom = switchTarget(
-      draftFromTarget({ on: 'tool_call' }, 'turn'),
+      draftFromTarget({ on: 'tool_call' }, 'reply'),
       'span',
       REGISTRY,
       reordered
@@ -532,7 +532,7 @@ describe('a stored target no longer offered (risk 4)', () => {
       where: [{ field: 'app.tier', op: '==', value: 'gold' }],
       aggregate: 'any',
     };
-    const draft = draftFromTarget(stored, 'turn');
+    const draft = draftFromTarget(stored, 'reply');
     expect(targetFromDraft(draft, REGISTRY, OPERATORS)).toEqual(stored);
   });
 });
@@ -554,14 +554,14 @@ describe('values as stored (bug 9 and nits)', () => {
 
   it('sends untouched numbers and booleans back as they were stored', () => {
     const stored: MetricTarget = {
-      on: 'turn',
+      on: 'reply',
       where: [
         { field: 'http.status', op: '==', value: 200 },
         { field: 'app.retried', op: '==', value: false },
         { field: 'app.codes', op: 'in', value: [1, 'two'] },
       ],
     };
-    const draft = draftFromTarget(stored, 'turn');
+    const draft = draftFromTarget(stored, 'reply');
     const sent = targetFromDraft(draft, REGISTRY, OPERATORS);
     expect(sent).toEqual(stored);
     expect(targetKey(sent)).toBe(targetKey(stored));
@@ -570,12 +570,12 @@ describe('values as stored (bug 9 and nits)', () => {
   it('compares 200 and "200" as the same target', () => {
     expect(
       targetKey({
-        on: 'turn',
+        on: 'reply',
         where: [{ field: 'http.status', op: '==', value: 200 }],
       })
     ).toBe(
       targetKey({
-        on: 'turn',
+        on: 'reply',
         where: [{ field: 'http.status', op: '==', value: '200' }],
       })
     );
@@ -587,7 +587,7 @@ describe('values as stored (bug 9 and nits)', () => {
       aggregate: 'share',
       min_share: 0.12345,
     };
-    const draft = draftFromTarget(stored, 'turn');
+    const draft = draftFromTarget(stored, 'reply');
     expect(draft.minSharePercent).toBe('12.3');
     expect(targetFromDraft(draft, REGISTRY, OPERATORS).min_share).toBe(0.12345);
     expect(
@@ -625,7 +625,7 @@ describe('stepNames', () => {
 
 describe('unknownAttributeKeys', () => {
   const draft = (fields: string[]): TargetDraft => ({
-    ...draftFromTarget({ on: 'span' }, 'turn'),
+    ...draftFromTarget({ on: 'span' }, 'reply'),
     conditions: fields.map(field => ({ ...emptyCondition('=='), field })),
   });
 
@@ -648,7 +648,7 @@ describe('unknownAttributeKeys', () => {
 
 describe('refinedParts', () => {
   it('counts the Refine rows not at their default', () => {
-    const base = draftFromTarget({ on: 'tool_call' }, 'turn');
+    const base = draftFromTarget({ on: 'tool_call' }, 'reply');
     const options = { perSpan: true, custom: false, operators: OPERATORS };
     expect(refinedParts(base, options)).toBe(0);
     const refined = draftFromTarget(
@@ -662,7 +662,7 @@ describe('refinedParts', () => {
         read: { input: 'ai.tool.arguments' },
         aggregate: 'any',
       },
-      'turn'
+      'reply'
     );
     expect(refinedParts(refined, options)).toBe(4);
     // Custom spans' conditions are the target, not a refinement.
@@ -671,7 +671,10 @@ describe('refinedParts', () => {
 });
 
 describe('targetNoteConfig', () => {
-  const draft = (note?: string) => ({ ...draftFromTarget(null, 'turn'), note });
+  const draft = (note?: string) => ({
+    ...draftFromTarget(null, 'reply'),
+    note,
+  });
 
   it('sends the note when there is one', () => {
     expect(targetNoteConfig(draft(' every refund '))).toEqual({

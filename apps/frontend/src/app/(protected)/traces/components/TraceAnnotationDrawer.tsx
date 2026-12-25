@@ -13,6 +13,7 @@ import {
 import {
   ANNOTATION_ENTITY_TYPES,
   ANNOTATION_TARGET_LABELS,
+  ANNOTATION_TARGET_TYPES,
   type AnnotationTargetType,
 } from '@/utils/api-client/interfaces/annotation';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
@@ -87,7 +88,7 @@ export default function TraceAnnotationDrawer({
   const automatedStatusFor = (target: InferredTarget): 'passed' | 'failed' => {
     if (!selectedSpan) return 'failed';
 
-    if (target.type === 'turn') {
+    if (target.type === ANNOTATION_TARGET_TYPES.REPLY) {
       const traceMetrics = selectedSpan.trace_metrics as
         | Record<string, unknown>
         | undefined;
@@ -136,7 +137,7 @@ export default function TraceAnnotationDrawer({
               color={
                 target.type === 'metric'
                   ? 'secondary'
-                  : target.type === 'turn'
+                  : target.type === ANNOTATION_TARGET_TYPES.REPLY
                     ? 'info'
                     : 'default'
               }
@@ -175,9 +176,9 @@ export default function TraceAnnotationDrawer({
                   Score: {metrics[target.reference]?.score ?? 'N/A'}
                 </Typography>
               )}
-              {target.type === 'turn' && (
+              {target.type === ANNOTATION_TARGET_TYPES.REPLY && (
                 <Typography variant="body2" color="text.secondary">
-                  Based on turn metrics ({passedCount}/{metricValues.length}{' '}
+                  Based on reply metrics ({passedCount}/{metricValues.length}{' '}
                   passed)
                 </Typography>
               )}

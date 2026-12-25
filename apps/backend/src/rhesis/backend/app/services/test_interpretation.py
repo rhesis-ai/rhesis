@@ -1,7 +1,7 @@
 """Derives the evaluation contract for a test with a goal.
 
 Runs lazily: the first execution of a test interprets it and stores the result as the test's
-``expect.contract``, keyed by a digest of the authored fields. Later runs reuse it and cost
+``test.contract``, keyed by a digest of the authored fields. Later runs reuse it and cost
 nothing, so a verdict cannot drift between two runs of an unedited test. Editing any authored
 field changes the digest and triggers re-interpretation.
 
@@ -172,7 +172,7 @@ def contract_status(test: Any) -> EvaluationContractStatus:
     if config is None:
         return EvaluationContractStatus(reason="Interpretation applies to simulated tests only.")
 
-    contract = read_contract(getattr(test, "expect_data", None))
+    contract = read_contract(getattr(test, "contract", None))
     if not contract.interpreted_from:
         return EvaluationContractStatus(reason="This test has not been interpreted yet.")
 
@@ -196,7 +196,7 @@ def ensure_contract(
 ) -> EvaluationContract:
     """Return the test's contract, interpreting and storing it if it is missing or stale.
 
-    Mutates ``test.expect_data`` but does not commit -- the caller owns the transaction, as
+    Mutates ``test.contract`` but does not commit -- the caller owns the transaction, as
     with ``services/annotation_override``. A missed commit only costs a repeated interpretation
     on the next run.
 
@@ -211,7 +211,7 @@ def ensure_contract(
     if config is None:
         return EvaluationContract()
 
-    existing = read_contract(getattr(test, "expect_data", None))
+    existing = read_contract(getattr(test, "contract", None))
     if not force and existing.is_current_for(config):
         return existing
 
@@ -231,9 +231,9 @@ def ensure_contract(
         topic=getattr(test.topic, "name", None),
     )
 
-    test.expect_data = store_contract(getattr(test, "expect_data", None), contract)
+    test.contract = store_contract(contract)
     if isinstance(test, Test):
-        flag_modified(test, "expect_data")
+        flag_modified(test, "contract")
 
     logger.info(
         "Interpreted test %s: adversarial=%s required=%d prohibited=%d confidence=%.2f",

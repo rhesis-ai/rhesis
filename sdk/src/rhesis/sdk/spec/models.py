@@ -1,11 +1,11 @@
-"""The shape of a test: written turns, what it expects, and an optional simulation.
+"""The shape of a test: the messages it writes, what it expects, and an optional simulation.
 
-One model for every test. A test of one written turn, a test of several, written history
+One model for every test. A test of one message, a test of several, written history
 followed by a simulated user, and a pure simulation are all a ``TestSpec``. The backend
 validates tests with these models, so the rules here are the rules a saved test meets.
 
 A test's own metrics (``TestSpec.metrics``) are ordinary metric configs with a target.
-"On turn 2" is the condition ``rhesis.turn.index == 1`` in the target's ``where``.
+"On reply 2" is the condition ``rhesis.turn.index == 1`` in the target's ``where``.
 """
 
 from enum import StrEnum
@@ -21,21 +21,26 @@ from rhesis.sdk.metrics.base import (
     ScoreType,
     ThresholdOperator,
 )
-from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, ReplyExpectations
 from rhesis.sdk.metrics.targets import Target
 
-MAX_TURNS = 50
-"""The most turns a test can write, and the most a simulation can run."""
-DEFAULT_MAX_TURNS = 10
-"""A simulation's turn limit when the test doesn't set one."""
+MAX_MESSAGES = 50
+"""The most user messages a test can write, and the most a simulation can send."""
+DEFAULT_MAX_MESSAGES = 10
+"""A simulation's message limit when the test doesn't set one."""
 MAX_GOAL_LENGTH = 5000
 MAX_SCENARIO_LENGTH = 5000
 MAX_GUIDANCE_LENGTH = 10000
 """The longest ``instructions`` and ``restrictions`` can be."""
 
 
-class TurnSource(StrEnum):
-    """Who produced a turn, stamped on its root span as ``rhesis.turn.source``."""
+class MessageRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
+class MessageSource(StrEnum):
+    """Who wrote a user message, stamped on its exchange's root span as ``rhesis.turn.source``."""
 
     SCRIPT = "script"
     """Written in the test and sent to the endpoint."""
@@ -43,26 +48,6 @@ class TurnSource(StrEnum):
     """Written in the test with its reply, and never sent: history the endpoint is handed."""
     SIMULATED = "simulated"
     """Written by Penelope while simulating the user."""
-
-
-class Facet(StrEnum):
-    """How a test runs, derived from its shape. Not stored."""
-
-    SCRIPTED = "scripted"
-    SIMULATED = "simulated"
-
-
-class ExpectField(StrEnum):
-    """The fields of ``Expect``, and where each may sit."""
-
-    RESPONSE = "response"
-    TOOL_CALLS = "tool_calls"
-    GOAL = "goal"
-    RESTRICTIONS = "restrictions"
-    CONTRACT = "contract"
-
-
-TEST_ONLY = frozenset({ExpectField.GOAL, ExpectField.RESTRICTIONS, ExpectField.CONTRACT})
 
 
 def _stripped(value: Any) -> Any:
@@ -81,77 +66,107 @@ Text = Annotated[Optional[str], BeforeValidator(_stripped)]
 Name = Annotated[str, BeforeValidator(_trimmed), Field(min_length=1)]
 
 
-class Expect(BaseModel):
-    """Reference values the metrics compare with. On a turn: that turn's response and tool
-    calls. On the test: the whole conversation's tool calls, its goal and restrictions, and
-    the contract read from them."""
+def _refuse(data: Any, replaced: Dict[str, str], where: str) -> Any:
+    """Refuse fields from the shape before messages with a hint, rather than dropping them."""
+    if isinstance(data, dict):
+        found = [f"{where}{name}: {hint}" for name, hint in replaced.items() if name in data]
+        if found:
+            raise ValueError("; ".join(found))
+    return data
+
+
+class Message(BaseModel):
+    """One written message. A user message is sent, unless an assistant message follows it:
+    then both are history, handed to the endpoint and never sent."""
+
+    model_config = ConfigDict(extra="forbid", use_enum_values=True)
+
+    role: MessageRole
+    content: Annotated[str, BeforeValidator(_trimmed)]
+    files: List[UUID] = Field(default_factory=list)
+    """Files sent with a user message, by id."""
+
+
+class ReplyExpect(BaseModel):
+    """What one reply should be."""
 
     model_config = ConfigDict(extra="forbid")
 
     response: Text = None
-    """Turn only: the expected answer."""
+    """The expected answer."""
     tool_calls: Optional[List[ExpectedToolCall]] = None
-    """On a turn, that turn's calls; on the test, the conversation's, in order. An empty list
-    expects no calls; None says nothing."""
-    goal: Text = Field(default=None, max_length=MAX_GOAL_LENGTH)
-    """Test only: what the conversation should achieve."""
-    restrictions: Text = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
-    """Test only: what the endpoint must not do."""
-    contract: Optional[Dict[str, Any]] = None
-    """Test only: the evaluation contract interpreted from the goal and restrictions."""
+    """The reply's calls, in order. An empty list expects no calls; None says nothing."""
 
-    def said(self) -> frozenset:
-        """The fields this expectation says something about."""
-        return frozenset(field for field in ExpectField if getattr(self, field) is not None)
+    def says_anything(self) -> bool:
+        return self.response is not None or self.tool_calls is not None
+
+
+class Expect(BaseModel):
+    """Reference values the metrics compare with: the whole test's tool calls, and what each
+    reply should be, by place (item i is the reply to user message i)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool_calls: Optional[List[ExpectedToolCall]] = None
+    """The test's calls, in order. An empty list expects no calls; None says nothing."""
+    replies: List[ReplyExpect] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _moved(cls, data: Any) -> Any:
+        return _refuse(
+            data,
+            {
+                "goal": "moved to simulation.goal",
+                "restrictions": "moved to simulation.restrictions",
+                "contract": "moved to simulation.contract",
+                "response": "an expected response belongs on a reply, in expect.replies",
+            },
+            "expect.",
+        )
+
+    def reply(self, place: int) -> ReplyExpect:
+        return self.replies[place] if place < len(self.replies) else ReplyExpect()
 
 
 class Simulation(BaseModel):
-    """Penelope continues the conversation after the last written turn, toward the goal."""
+    """Penelope continues the conversation after the last written message, toward the goal."""
 
     model_config = ConfigDict(extra="forbid")
 
+    goal: Text = Field(default=None, max_length=MAX_GOAL_LENGTH)
+    """What the conversation should achieve. Required."""
+    restrictions: Text = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
+    """What the endpoint must not do."""
+    scenario: Text = Field(default=None, max_length=MAX_SCENARIO_LENGTH)
+    """The situation the simulated user is in."""
     instructions: Text = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
     """How the simulated user behaves."""
-    scenario: Text = Field(default=None, max_length=MAX_SCENARIO_LENGTH)
-    """The situation and persona the simulated user plays."""
-    min_turns: Optional[int] = Field(default=None, ge=1, le=MAX_TURNS)
-    """Turns before Penelope may stop early. None: 80% of ``max_turns``."""
-    max_turns: int = Field(default=DEFAULT_MAX_TURNS, ge=1, le=MAX_TURNS)
+    contract: Optional[Dict[str, Any]] = None
+    """The evaluation contract interpreted from the goal and restrictions."""
+    min_messages: Optional[int] = Field(default=None, ge=1, le=MAX_MESSAGES)
+    """Messages Penelope sends before she may stop early. None: 80% of ``max_messages``."""
+    max_messages: int = Field(default=DEFAULT_MAX_MESSAGES, ge=1, le=MAX_MESSAGES)
 
-    @field_validator("max_turns", mode="before")
+    @model_validator(mode="before")
+    @classmethod
+    def _moved(cls, data: Any) -> Any:
+        return _refuse(
+            data,
+            {"min_turns": "renamed min_messages", "max_turns": "renamed max_messages"},
+            "simulation.",
+        )
+
+    @field_validator("max_messages", mode="before")
     @classmethod
     def _default_limit(cls, value: Any) -> Any:
-        # Old configs store no limit as null; Penelope runs those to the default.
-        return DEFAULT_MAX_TURNS if value is None else value
+        return DEFAULT_MAX_MESSAGES if value is None else value
 
     @model_validator(mode="after")
     def _min_within_max(self) -> "Simulation":
-        if self.min_turns is not None and self.min_turns > self.max_turns:
-            raise ValueError("simulation.min_turns cannot be above simulation.max_turns")
+        if self.min_messages is not None and self.min_messages > self.max_messages:
+            raise ValueError("simulation.min_messages cannot be above simulation.max_messages")
         return self
-
-
-class Turn(BaseModel):
-    """One written user message. With a ``reply`` it is given history: written into the
-    trace as if it happened, never sent, and never judged on its own."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    input: Name
-    """What the user says."""
-    files: List[UUID] = Field(default_factory=list)
-    """Files sent with this turn, by id."""
-    reply: Annotated[Optional[str], BeforeValidator(_trimmed)] = None
-    """The assistant's written reply. Set, even to "", the turn is given history."""
-    expect: Expect = Field(default_factory=Expect)
-
-    @property
-    def is_given(self) -> bool:
-        return self.reply is not None
-
-    @property
-    def source(self) -> TurnSource:
-        return TurnSource.GIVEN if self.is_given else TurnSource.SCRIPT
 
 
 class TestMetric(BaseModel):
@@ -195,16 +210,16 @@ class TestMetric(BaseModel):
 
 
 class TestSpec(BaseModel):
-    """A test. Every turn is written; a simulation continues after the last one.
+    """A test: the messages it writes, and a simulation that may continue after them.
 
     The rules (one validator, imported by the backend):
 
-    1. A test has at least one turn, or a simulation. A simulation needs ``expect.goal``.
-    2. A turn with a ``reply`` isn't sent, so it carries no expectations. It may list files:
-       the history the endpoint is handed includes them.
-    3. A file sits on at most one turn.
-    4. ``response`` sits only on turns; ``goal``, ``restrictions`` and ``contract`` only on
-       the test.
+    1. A test has at least one message, or a simulation. A simulation needs a goal.
+    2. The first message is the user's; no two assistant messages follow each other. Without
+       a simulation the last message is the user's, so something is sent.
+    3. Files sit only on user messages, each file on one message.
+    4. ``expect.replies`` has at most one item per user message, and the reply to a history
+       message expects nothing.
     5. A test's metrics have distinct ids and distinct names.
 
     Stored on every result as ``test_result.test_spec``: the test as it ran.
@@ -214,10 +229,19 @@ class TestSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    turns: List[Turn] = Field(default_factory=list, max_length=MAX_TURNS)
+    messages: List[Message] = Field(default_factory=list, max_length=2 * MAX_MESSAGES)
     simulation: Optional[Simulation] = None
     expect: Expect = Field(default_factory=Expect)
     metrics: List[TestMetric] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _moved(cls, data: Any) -> Any:
+        return _refuse(
+            data,
+            {"turns": "now messages: [{role, content, files}], expectations in expect.replies"},
+            "",
+        )
 
     @model_validator(mode="after")
     def _rules(self) -> "TestSpec":
@@ -227,58 +251,113 @@ class TestSpec(BaseModel):
         return self
 
     @property
-    def facet(self) -> Facet:
-        return Facet.SIMULATED if self.simulation is not None else Facet.SCRIPTED
+    def has_simulation(self) -> bool:
+        return self.simulation is not None
 
     @property
-    def sent_turns(self) -> List[int]:
-        """Indexes of the turns sent to the endpoint."""
-        return [i for i, turn in enumerate(self.turns) if not turn.is_given]
+    def user_messages(self) -> List[Message]:
+        """The user messages, in order; a user message's place is its index here."""
+        return [m for m in self.messages if m.role == MessageRole.USER]
 
     @property
-    def has_given_turns(self) -> bool:
+    def history_places(self) -> List[int]:
+        """Places of the user messages that are history: an assistant message follows them."""
+        places, place = [], -1
+        for message in self.messages:
+            if message.role == MessageRole.USER:
+                place += 1
+            elif place >= 0:
+                places.append(place)
+        return places
+
+    @property
+    def sent_places(self) -> List[int]:
+        """Places of the user messages sent to the endpoint."""
+        given = set(self.history_places)
+        return [p for p in range(len(self.user_messages)) if p not in given]
+
+    @property
+    def has_history(self) -> bool:
         """Whether the endpoint must take the message history to run this test."""
-        return any(turn.is_given for turn in self.turns)
+        return any(m.role == MessageRole.ASSISTANT for m in self.messages)
+
+    def written_reply(self, place: int) -> Optional[str]:
+        """The assistant message written after user message ``place``, if it is history."""
+        seen = -1
+        for index, message in enumerate(self.messages):
+            if message.role == MessageRole.USER:
+                seen += 1
+                if seen == place:
+                    after = self.messages[index + 1] if index + 1 < len(self.messages) else None
+                    if after is not None and after.role == MessageRole.ASSISTANT:
+                        return after.content
+                    return None
+        return None
 
     def expectations(self) -> Expectations:
         """What metrics compare the test's trace with, by place."""
+        count = len(self.user_messages)
+        replies = [self.expect.reply(place) for place in range(count)]
+        simulation = self.simulation or Simulation()
         return Expectations.of_test(
-            [
-                TurnExpectations(response=turn.expect.response, tool_calls=turn.expect.tool_calls)
-                for turn in self.turns
-            ],
+            [ReplyExpectations(response=r.response, tool_calls=r.tool_calls) for r in replies],
             scripted=self.simulation is None,
             tool_calls=self.expect.tool_calls,
-            given={i for i, turn in enumerate(self.turns) if turn.is_given},
-            goal=self.expect.goal,
-            instructions=self.simulation.instructions if self.simulation else None,
-            restrictions=self.expect.restrictions,
-            contract=self.expect.contract,
+            given=set(self.history_places),
+            goal=simulation.goal,
+            instructions=simulation.instructions,
+            restrictions=simulation.restrictions,
+            contract=simulation.contract,
         )
 
 
-def _turn_problems(index: int, turn: Turn) -> List[str]:
-    where = f"turns[{index}]"
+def _order_problems(spec: TestSpec) -> List[str]:
+    messages = spec.messages
     problems = []
-    misplaced = turn.expect.said() & TEST_ONLY
-    if misplaced:
-        names = ", ".join(sorted(misplaced))
-        problems.append(f"{where}.expect: {names} belong on the test's expect, not a turn's")
-    if turn.is_given and turn.expect.said():
-        problems.append(f"{where}: a turn with a reply is given history and expects nothing")
+    if messages and messages[0].role != MessageRole.USER:
+        problems.append("messages[0]: the first message is the user's")
+    for index in range(1, len(messages)):
+        if messages[index].role == messages[index - 1].role == MessageRole.ASSISTANT:
+            problems.append(f"messages[{index}]: two assistant messages in a row")
+    if spec.simulation is None and messages and messages[-1].role != MessageRole.USER:
+        problems.append(
+            "messages: without a simulation the last message is the user's, so something is sent"
+        )
+    if len(spec.user_messages) > MAX_MESSAGES:
+        problems.append(f"messages: at most {MAX_MESSAGES} user messages")
     return problems
 
 
-def _file_problems(turns: List[Turn]) -> List[str]:
+def _message_problems(messages: List[Message]) -> List[str]:
     seen: Dict[UUID, int] = {}
     problems = []
-    for index, turn in enumerate(turns):
-        for file_id in turn.files:
+    for index, message in enumerate(messages):
+        where = f"messages[{index}]"
+        if message.role == MessageRole.USER and not message.content:
+            problems.append(f"{where}.content: a user message says something")
+        if message.role == MessageRole.ASSISTANT and message.files:
+            problems.append(f"{where}.files: files go on user messages")
+        for file_id in message.files:
             if file_id in seen:
                 problems.append(
-                    f"turns[{index}].files: file {file_id} is already on turns[{seen[file_id]}]"
+                    f"{where}.files: file {file_id} is already on messages[{seen[file_id]}]"
                 )
             seen.setdefault(file_id, index)
+    return problems
+
+
+def _reply_problems(spec: TestSpec) -> List[str]:
+    count = len(spec.user_messages)
+    problems = []
+    if len(spec.expect.replies) > count:
+        problems.append(
+            f"expect.replies: {len(spec.expect.replies)} items for {count} user messages"
+        )
+    for place in spec.history_places:
+        if spec.expect.reply(place).says_anything():
+            problems.append(
+                f"expect.replies[{place}]: user message {place} is history, its reply is written"
+            )
     return problems
 
 
@@ -296,14 +375,12 @@ def _metric_problems(metrics: List[TestMetric]) -> List[str]:
 def spec_problems(spec: TestSpec) -> List[str]:
     """Every rule ``spec`` breaks, as messages that name the field."""
     problems = []
-    if not spec.turns and spec.simulation is None:
-        problems.append("turns: a test needs at least one turn, or a simulation")
-    if spec.simulation is not None and not spec.expect.goal:
-        problems.append("expect.goal: a simulation needs a goal")
-    if spec.expect.response is not None:
-        problems.append("expect.response: an expected response belongs on a turn")
-    for index, turn in enumerate(spec.turns):
-        problems.extend(_turn_problems(index, turn))
-    problems.extend(_file_problems(spec.turns))
+    if not spec.messages and spec.simulation is None:
+        problems.append("messages: a test needs at least one message, or a simulation")
+    if spec.simulation is not None and not spec.simulation.goal:
+        problems.append("simulation.goal: a simulation needs a goal")
+    problems.extend(_order_problems(spec))
+    problems.extend(_message_problems(spec.messages))
+    problems.extend(_reply_problems(spec))
     problems.extend(_metric_problems(spec.metrics))
     return problems

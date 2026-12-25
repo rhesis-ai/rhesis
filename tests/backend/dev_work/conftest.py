@@ -247,7 +247,7 @@ def test_set(authenticated_client, work):
         "name": unique("refunds"),
         "tests": [
             {
-                "turns": [{"input": text}],
+                "messages": [{"role": "user", "content": text}],
                 "requirement": "Refunds once",
                 "topic": ["Functional", "Refunds"],
             }

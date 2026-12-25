@@ -16,9 +16,9 @@ import type {
 } from '@/utils/api-client/interfaces/metric';
 
 const CHOICES: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
     description: '',
     per_span: false,
@@ -34,7 +34,7 @@ const CHOICES: MetricTargetChoice[] = [
 
 describe('formatMetricTarget', () => {
   it('uses the registry label and adds the name', () => {
-    expect(formatMetricTarget({ on: 'turn' }, CHOICES)).toBe('Each turn');
+    expect(formatMetricTarget({ on: 'reply' }, CHOICES)).toBe('Each reply');
     expect(
       formatMetricTarget({ on: 'tool_call', name: 'search' }, CHOICES)
     ).toBe('Each tool call (search)');
@@ -52,10 +52,10 @@ describe('formatMetricTarget', () => {
 describe('offeredTargets', () => {
   it('narrows to supported targets, keeping registry order', () => {
     expect(
-      offeredTargets(CHOICES, { supported: ['tool_call', 'turn'] }).map(
+      offeredTargets(CHOICES, { supported: ['tool_call', 'reply'] }).map(
         c => c.on
       )
-    ).toEqual(['turn', 'tool_call']);
+    ).toEqual(['reply', 'tool_call']);
   });
 
   it('offers everything when supported targets are unknown', () => {
@@ -65,7 +65,7 @@ describe('offeredTargets', () => {
   it('drops per-span and conversation targets when a reference answer is required', () => {
     expect(
       offeredTargets(CHOICES, { groundTruthRequired: true }).map(c => c.on)
-    ).toEqual(['turn']);
+    ).toEqual(['reply']);
   });
 });
 
@@ -73,14 +73,14 @@ describe('offeredTargetsWithCustom', () => {
   it('adds custom spans when the metric supports span', () => {
     expect(
       offeredTargetsWithCustom(CHOICES, {
-        supported: ['turn', 'tool_call', 'span'],
+        supported: ['reply', 'tool_call', 'span'],
       }).map(c => c.on)
-    ).toEqual(['turn', 'tool_call', 'span']);
+    ).toEqual(['reply', 'tool_call', 'span']);
   });
 
   it('leaves it out when the metric does not', () => {
     expect(
-      offeredTargetsWithCustom(CHOICES, { supported: ['turn', 'tool_call'] })
+      offeredTargetsWithCustom(CHOICES, { supported: ['reply', 'tool_call'] })
     ).not.toContain(SPAN_TARGET_CHOICE);
   });
 
@@ -155,7 +155,7 @@ describe('targetSpanKind', () => {
   });
 
   it('is null for a turn or a span target without a single kind', () => {
-    expect(targetSpanKind({ on: 'turn' }, CHOICES)).toBeNull();
+    expect(targetSpanKind({ on: 'reply' }, CHOICES)).toBeNull();
     expect(
       targetSpanKind(
         {
@@ -181,16 +181,16 @@ describe('targetSpanKind', () => {
 
 describe('isTargetShape', () => {
   it.each([
-    [{ on: 'turn' }, true],
+    [{ on: 'reply' }, true],
     [{ on: 'span', where: [{ field: 'kind', op: '==', value: 'x' }] }, true],
-    [{ on: 'turn', where: { channel: 'web', tier: ['a', 'b'] } }, false],
+    [{ on: 'reply', where: { channel: 'web', tier: ['a', 'b'] } }, false],
     [{ on: 'span', where: [null] }, false],
     [{ on: 'span', where: [{ op: '==', value: 'x' }] }, false],
     [{ on: 'span', where: 'kind' }, false],
     [{ on: 'span', where: { channel: { nested: 1 } } }, false],
     [{ on: 'tool_call', name: 3 }, false],
     [{ where: [] }, false],
-    [[{ on: 'turn' }], false],
+    [[{ on: 'reply' }], false],
   ])('%j is a target shape: %s', (value, expected) => {
     expect(isTargetShape(value)).toBe(expected);
   });
@@ -205,7 +205,7 @@ describe('isTargetOnValue', () => {
 
 describe('getMetricTargetIcon', () => {
   const kinds = [
-    { on: 'turn' },
+    { on: 'reply' },
     { on: 'tool_call', span_kind: 'tool.invoke' },
     { on: 'retrieval', span_kind: 'retrieval' },
   ];
@@ -233,8 +233,8 @@ describe('getMetricTargetIcon', () => {
   });
 
   it('keeps the turn and conversation icons', () => {
-    expect(iconId('turn', kinds)).toBe('ChatBubbleOutlineIcon');
-    expect(iconId('conversation', kinds)).toBe('ForumOutlinedIcon');
+    expect(iconId('reply', kinds)).toBe('ChatBubbleOutlineIcon');
+    expect(iconId('test', kinds)).toBe('ForumOutlinedIcon');
   });
 
   it('falls back to one icon for spans when the kinds are not loaded', () => {

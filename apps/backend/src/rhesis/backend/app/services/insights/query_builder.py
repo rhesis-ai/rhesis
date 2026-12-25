@@ -8,7 +8,7 @@ InsightsValidationError (400) instead of reaching the database.
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Date, Integer, cast, func
+from sqlalchemy import Boolean, Date, Integer, cast, func
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.services.insights.registry import (
@@ -75,8 +75,20 @@ def _apply_filters(q, db: Session, entity: str, cols: _Columns, filters: Optiona
     return q
 
 
+def _bool(key: str, value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "false"):
+        return text == "true"
+    raise InsightsValidationError(f"Filter '{key}' takes true or false, not {value!r}")
+
+
 def _typed(column: Any, key: str, values: list) -> list:
-    """A query body sends every filter value as a string; an integer column needs ints."""
+    """A query body sends every filter value as a string; an integer column needs ints and a
+    boolean column bools."""
+    if isinstance(column.type, Boolean):
+        return [_bool(key, value) for value in values]
     if not isinstance(column.type, Integer):
         return values
     try:

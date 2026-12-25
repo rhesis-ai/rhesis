@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_serializer, field_validator
@@ -11,10 +12,9 @@ from rhesis.backend.app.schemas.topic import TopicPath
 from rhesis.backend.app.schemas.user import UserReference
 
 try:
-    from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, TestOutput, Turn
+    from rhesis.sdk.spec import Expect, Message, Simulation, TestMetric, TestOutput
 except ImportError:  # the migrate image and Polyphemus load schemas without the SDK
-    Expect = Simulation = TestMetric = TestOutput = Turn = Dict[str, Any]
-    Facet = str
+    Expect = Message = Simulation = TestMetric = TestOutput = Dict[str, Any]
 
 
 class TestTag(Base, ServerIdentity):
@@ -42,20 +42,64 @@ class TestBase(Base):
 class TestShape(BaseModel):
     """The test's shape (``rhesis.sdk.spec.TestSpec``)."""
 
-    turns: Optional[List[Turn]] = None
+    messages: Optional[List[Message]] = None
     simulation: Optional[Simulation] = None
     expect: Optional[Expect] = None
     metrics: Optional[List[TestMetric]] = None
 
 
+class AttachedMetric(BaseModel):
+    """A project metric attached to one test."""
+
+    id: UUID4
+    name: str
+    description: Optional[str] = None
+    backend: Optional[str] = None
+    score_type: Optional[str] = None
+
+
+class MetricSourceKind(str, Enum):
+    """Where a metric that judges a test comes from, on the test's Evaluation tab."""
+
+    PROJECT = "project"
+    TEST_SET = "test_set"
+    REQUIREMENT = "requirement"
+    TEST = "test"
+
+
+class MetricSource(BaseModel):
+    kind: MetricSourceKind
+    id: Optional[UUID4] = None
+    name: Optional[str] = None
+
+
+class TestEvaluationMetric(BaseModel):
+    """One metric that judges a test, with every place it comes from."""
+
+    metric: AttachedMetric
+    sources: List[MetricSource]
+    # One of the test's own metrics, stored on the test rather than in the project.
+    own: bool = False
+    # What the metric reads from the test: "response", "tool_calls", "goal".
+    needs: List[str] = []
+
+
 class TestCreate(RefusesOldTestFields, TestBase, TestShape):
     topic: Optional[TopicPath] = None
     requirement: Optional[str] = None
+    # Project metrics judged on this test as well as its set's or requirement's.
+    attached_metric_ids: Optional[List[UUID4]] = None
 
 
 class TestUpdate(RefusesOldTestFields, TestBase, TestShape):
     topic: Optional[TopicPath] = None
     requirement: Optional[str] = None
+    # Replaces the test's attached metrics; left out, they stay.
+    attached_metric_ids: Optional[List[UUID4]] = None
+    attached_metrics: Optional[List[str]] = Field(
+        None,
+        description="Names of project metrics to attach, replacing the attached list",
+    )
 
 
 class Test(TestBase, TestShape, ServerIdentity):
@@ -65,8 +109,15 @@ class Test(TestBase, TestShape, ServerIdentity):
     # Response-only (not on TestBase) -- a client-settable metric_id would let
     # anyone hide a test from the list, or unhide a metric tuning case.
     metric_id: Optional[UUID4] = None
+    attached_metric_ids: List[UUID4] = []
+    attached_metrics: List[AttachedMetric] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("attached_metrics", mode="before")
+    @classmethod
+    def _metric_rows(cls, value: Any) -> Any:
+        return [attached_metric(m) for m in value or []]
 
 
 # The detailed model with expanded relations. parent/source/organization/project: unused, excluded.
@@ -144,8 +195,8 @@ class TestExecuteRequest(RefusesOldTestFields, TestShape):
     topic: Optional[TopicPath] = None
 
     def model_post_init(self, __context):
-        if not self.test_id and not (self.turns or self.simulation):
-            raise ValueError("When test_id is not provided, give the test's turns or simulation")
+        if not self.test_id and not (self.messages or self.simulation):
+            raise ValueError("When test_id is not provided, give the test's messages or simulation")
 
 
 class TestExecuteResponse(BaseModel):
@@ -177,18 +228,21 @@ class ConversationMessage(BaseModel):
 
 
 class ConversationToTestRequest(RefusesReplaced):
-    """A conversation to draft a test from: a scripted test of its turns, the earlier ones
-    given as history, or a simulated one that reproduces it (2+ messages)."""
+    """A conversation to draft a test from: its messages written out, the earlier ones as
+    history, or a simulation that reproduces it (2+ messages)."""
 
-    replaced_fields = {"test_type": 'facet: send "scripted" or "simulated"'}
+    replaced_fields = {
+        "test_type": "has_simulation: true for a simulation, false for written messages",
+        "facet": "has_simulation: true for a simulation, false for written messages",
+    }
 
     messages: List[ConversationMessage]
     endpoint_id: Optional[UUID4] = None
-    facet: Facet = "simulated"
+    has_simulation: bool = True
 
 
 class TopicExtraction(BaseModel):
-    """LLM-extracted topic path for a scripted test."""
+    """LLM-extracted topic path for a written test."""
 
     category: str
     topic: str
@@ -213,5 +267,20 @@ class TestFacets(BaseModel):
 
     requirements: List[str]
     topics: List[str]
-    # "scripted" and/or "simulated": what a run drawer offers for the set.
-    facets: List[str] = []
+    # False and/or True: whether tests without and with a simulation are there.
+    has_simulation: List[bool] = []
+
+
+def attached_metric(metric: Any) -> Any:
+    """A metric row as an ``AttachedMetric``; anything else as it is."""
+    if isinstance(metric, (dict, AttachedMetric)):
+        return metric
+    backend = getattr(metric, "backend_type", None)
+    score_type = getattr(metric, "score_type", None)
+    return {
+        "id": metric.id,
+        "name": metric.name,
+        "description": metric.description,
+        "backend": getattr(backend, "type_value", None),
+        "score_type": getattr(score_type, "value", score_type),
+    }

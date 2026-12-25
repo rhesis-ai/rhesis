@@ -53,11 +53,23 @@ describe('inferAnnotationTarget', () => {
       }
     });
 
-    it('reads a turn mention', () => {
+    it('reads a reply mention', () => {
+      expect(
+        inferAnnotationTarget(
+          '@[Reply 2](reply:2) went off script.',
+          TRACE_LEVEL
+        )
+      ).toEqual({
+        type: ANNOTATION_TARGET_TYPES.REPLY,
+        reference: 'Reply 2',
+      });
+    });
+
+    it('reads a mention written before replies were named', () => {
       expect(
         inferAnnotationTarget('@[Turn 2](turn:2) went off script.', TRACE_LEVEL)
       ).toEqual({
-        type: ANNOTATION_TARGET_TYPES.TURN,
+        type: ANNOTATION_TARGET_TYPES.REPLY,
         reference: 'Turn 2',
       });
     });
@@ -65,7 +77,7 @@ describe('inferAnnotationTarget', () => {
     it('takes the first mention when a comment names several', () => {
       expect(
         inferAnnotationTarget(
-          '@[Fluency](metric:fluency) and @[Turn 3](turn:3) both look wrong.',
+          '@[Fluency](metric:fluency) and @[Reply 3](reply:3) both look wrong.',
           RESULT_LEVEL
         )
       ).toEqual({

@@ -58,8 +58,10 @@ from rhesis.backend.app.schemas.metric_result import (
 
 logger = logging.getLogger(__name__)
 
-#: The ``turn`` target's value in stored results.
-TURN_TARGET = "turn"
+#: The ``reply`` target's value in stored results.
+REPLY_TARGET = "reply"
+#: Target values stored before targets were named after messages.
+_RENAMED_TARGETS = {"turn": REPLY_TARGET, "conversation": "test"}
 
 #: Key of a reviewer's override inside a stored metric entry, and what it kept.
 OVERRIDE_KEY = "override"
@@ -218,7 +220,8 @@ def _base(subject: Subject, name: str, metric_id: Optional[UUID]) -> Dict[str, A
 
 def _target(entry: Mapping[str, Any]) -> str:
     # Only a posted result can arrive without a target; the evaluator stamps every other.
-    return _text(entry.get(MetricEntryKey.TARGET)) or TURN_TARGET
+    target = _text(entry.get(MetricEntryKey.TARGET))
+    return _RENAMED_TARGETS.get(target, target) if target else REPLY_TARGET
 
 
 def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id) -> Dict:
@@ -284,7 +287,7 @@ def _unit_rows(
                 "span_kind": _text(unit.get(MetricEntryKey.KIND)),
                 "span_name": _text(unit.get(MetricEntryKey.NAME)),
                 "agent_name": _text(unit.get(MetricEntryKey.AGENT)) or None,
-                "details": _details(unit, _UNIT_COLUMNS),
+                "details": _details(_reply_key(unit), _UNIT_COLUMNS),
                 "automated_success": None,
                 "has_override": False,
                 "override": None,
@@ -294,22 +297,31 @@ def _unit_rows(
 
 
 def _unit_index(unit: Mapping[str, Any], position: int, taken: set, metric: str) -> int:
-    """A turn unit's index is its turn; any other unit's, its place in the judged order. A
-    turn out of range, or one already taken, gets the next free index past the units, and
-    the oddity is logged rather than the unit dropped."""
-    turn = unit.get(MetricEntryKey.TURN)
-    if isinstance(turn, bool) or not isinstance(turn, int):
+    """A reply unit's index is its place; any other unit's, its place in the judged order. A
+    place out of range, or one already taken, gets the next free index past the units, and
+    the oddity is logged rather than the unit dropped. An older SDK names the place ``turn``."""
+    place = unit.get(MetricEntryKey.REPLY, unit.get(MetricEntryKey.TURN))
+    if isinstance(place, bool) or not isinstance(place, int):
         index = position
-    elif 0 <= turn <= _MAX_UNIT_INDEX:
-        index = turn
+    elif 0 <= place <= _MAX_UNIT_INDEX:
+        index = place
     else:
-        logger.warning(f"Metric {metric!r} reported turn {turn}, out of range; kept by position")
+        logger.warning(f"Metric {metric!r} reported reply {place}, out of range; kept by position")
         index = position
     if index in taken:
         free = max(taken) + 1
-        logger.warning(f"Metric {metric!r} reported turn or unit {index} twice; kept as {free}")
+        logger.warning(f"Metric {metric!r} reported reply or unit {index} twice; kept as {free}")
         index = free
     return index
+
+
+def _reply_key(unit: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A unit with an older SDK's ``turn`` key stored as ``reply``."""
+    if MetricEntryKey.TURN not in unit:
+        return unit
+    renamed = {k: v for k, v in unit.items() if k != MetricEntryKey.TURN}
+    renamed.setdefault(MetricEntryKey.REPLY.value, unit[MetricEntryKey.TURN])
+    return renamed
 
 
 def _units(entry: Mapping[str, Any]) -> List[Mapping[str, Any]]:
@@ -685,7 +697,7 @@ def _judged_span(row: Any) -> Optional[str]:
     test result's own judged no single span, so they don't colour one (#3022)."""
     if row.level == MetricResultLevel.UNIT.value:
         return row.unit_span_id
-    if row.subject_span_id and row.target == TURN_TARGET:
+    if row.subject_span_id and row.target == REPLY_TARGET:
         return row.subject_span_id
     return None
 

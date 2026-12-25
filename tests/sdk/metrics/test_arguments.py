@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, NumericJudge, TurnExpectations
+from rhesis.sdk.metrics import Expectations, NumericJudge, ReplyExpectations
 from rhesis.sdk.metrics.arguments import (
     evaluation_arguments,
     expected_responses,
@@ -142,7 +142,7 @@ def test_one_turn_is_judged_as_a_conversation_of_one_turn():
 
 def test_expected_responses_stay_out_of_what_a_metric_judges():
     trace = Trace.from_conversation(CONVERSATION)
-    expectations = Expectations(response="Booked.", turns=[{"response": "Dates?"}])
+    expectations = Expectations(response="Booked.", replies=[{"response": "Dates?"}])
 
     assert "Expected" not in judged_input_output(trace, expectations)[1]
 
@@ -150,7 +150,7 @@ def test_expected_responses_stay_out_of_what_a_metric_judges():
 def test_a_scripted_tests_response_shows_once_on_its_last_turn():
     trace = Trace.from_conversation(CONVERSATION)
     expectations = Expectations.of_test(
-        [TurnExpectations(), TurnExpectations(response="Booked for Friday.")], scripted=True
+        [ReplyExpectations(), ReplyExpectations(response="Booked for Friday.")], scripted=True
     )
 
     assert expectations.response == "Booked for Friday."

@@ -12,7 +12,7 @@ jest.mock('@/hooks/useLookups', () => ({
 jest.setTimeout(30000);
 
 describe('TestFilterDrawer', () => {
-  it('filters by how a test runs, with no axe violations', async () => {
+  it('filters by whether a test has a simulation, with no axe violations', async () => {
     const onApply = jest.fn();
     const { baseElement } = render(
       <TestFilterDrawer
@@ -22,7 +22,7 @@ describe('TestFilterDrawer', () => {
         onApply={onApply}
       />
     );
-    const simulated = screen.getByRole('button', { name: 'Simulated' });
+    const simulated = screen.getByRole('button', { name: 'Has' });
     expect(simulated).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(simulated);
     expect(simulated).toHaveAttribute('aria-pressed', 'true');
@@ -30,7 +30,7 @@ describe('TestFilterDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /apply/i }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ facet: 'simulated' })
+      expect.objectContaining({ simulation: 'has' })
     );
   });
 });

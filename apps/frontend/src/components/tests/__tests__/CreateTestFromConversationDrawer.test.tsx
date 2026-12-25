@@ -9,9 +9,9 @@ const mockCreateBulk = jest.fn();
 const EXTRACTED = {
   requirement: 'Accounts',
   topic: 'Support/Address',
-  turns: [],
-  simulation: {},
-  expect: { goal: 'The address is changed' },
+  messages: [],
+  simulation: { goal: 'The address is changed' },
+  expect: {},
 };
 let mockExtraction: typeof EXTRACTED = EXTRACTED;
 
@@ -42,7 +42,7 @@ describe('CreateTestFromConversationDrawer', () => {
     mockCreateBulk.mockReset();
   });
 
-  it('saves the chosen turns as given history with no axe violations', async () => {
+  it('saves the chosen messages as history with no axe violations', async () => {
     mockCreateBulk.mockResolvedValue({ success: true });
     const onSuccess = jest.fn();
     const { baseElement } = render(
@@ -54,11 +54,11 @@ describe('CreateTestFromConversationDrawer', () => {
       />
     );
     expect(
-      await screen.findByRole('radio', { name: /send every turn again/i })
+      await screen.findByRole('radio', { name: /send every message again/i })
     ).toBeChecked();
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /given history, then check the last reply/i,
+        name: /history, then check the last reply/i,
       })
     );
     expect(await axe(baseElement)).toHaveNoViolations();
@@ -66,9 +66,12 @@ describe('CreateTestFromConversationDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     const [test] = mockCreateBulk.mock.calls[0][0].tests;
-    expect(test.turns[0].reply).toBe('Sure, to what?');
-    expect(test.turns[1].expect).toEqual({ response: 'Done.' });
-    expect(test.expect.goal).toBe('The address is changed');
+    expect(test.messages[1]).toEqual({
+      role: 'assistant',
+      content: 'Sure, to what?',
+    });
+    expect(test.expect.replies[1]).toEqual({ response: 'Done.' });
+    expect(test.simulation).toBeNull();
     expect(test).toMatchObject({
       requirement: 'Accounts',
       topic: 'Support/Address',
@@ -88,7 +91,7 @@ describe('CreateTestFromConversationDrawer', () => {
         onSuccess={onSuccess}
       />
     );
-    await screen.findByRole('radio', { name: /send every turn again/i });
+    await screen.findByRole('radio', { name: /send every message again/i });
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
@@ -97,7 +100,7 @@ describe('CreateTestFromConversationDrawer', () => {
     expect(test.topic).toBe('Support/Address');
   });
 
-  it('starts with the earlier turns given when the source kept them so', async () => {
+  it('starts with the earlier messages as history when the source kept them so', async () => {
     render(
       <CreateTestFromConversationDrawer
         open
@@ -108,7 +111,7 @@ describe('CreateTestFromConversationDrawer', () => {
     );
     expect(
       await screen.findByRole('radio', {
-        name: /given history, then check the last reply/i,
+        name: /history, then check the last reply/i,
       })
     ).toBeChecked();
   });

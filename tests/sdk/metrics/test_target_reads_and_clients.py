@@ -124,15 +124,15 @@ def test_preview_sends_the_stored_form_of_the_target(mock_client):
 
 @patch("rhesis.sdk.clients.APIClient")
 def test_preview_takes_a_project_id(mock_client):
-    Target(on="turn").preview("p2")
+    Target(on="reply").preview("p2")
 
     data = mock_client.return_value.send_request.call_args.kwargs["data"]
-    assert data == {"project_id": "p2", "target": {"on": "turn"}, "traces": 50}
+    assert data == {"project_id": "p2", "target": {"on": "reply"}, "traces": 50}
 
 
 @patch("rhesis.sdk.clients.APIClient")
 def test_preview_reads_one_endpoint_when_given(mock_client):
-    Target(on="turn").preview("p2", endpoint="e1")
+    Target(on="reply").preview("p2", endpoint="e1")
 
     data = mock_client.return_value.send_request.call_args.kwargs["data"]
     assert data["endpoint_id"] == "e1"
@@ -140,4 +140,4 @@ def test_preview_reads_one_endpoint_when_given(mock_client):
 
 def test_preview_needs_a_project_with_an_id():
     with pytest.raises(ValueError, match="needs a project with an id"):
-        Target(on="turn").preview(Project())
+        Target(on="reply").preview(Project())

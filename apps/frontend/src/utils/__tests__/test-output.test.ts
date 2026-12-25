@@ -10,14 +10,14 @@ import type {
 } from '@/utils/api-client/interfaces/test-results';
 import outputs from '../../../../../tests/fixtures/test_outputs.json';
 
-describe("a result's stored turns", () => {
+describe("a result's stored messages", () => {
   const OUTPUTS = outputs as unknown as Record<string, TestOutput>;
   const result = (output: TestOutput, spec?: TestResultDetail['test_spec']) =>
     ({ test_output: output, test_spec: spec }) as TestResultDetail;
 
-  it('numbers turns from 1 and keeps their source and texts', () => {
-    const turns = turnsOfResult(result(OUTPUTS.given_history_output));
-    expect(turns.map(t => [t.turn, t.source, t.input, t.reply])).toEqual([
+  it('pairs each user message with its reply, numbered from 1', () => {
+    const exchanges = turnsOfResult(result(OUTPUTS.given_history_output));
+    expect(exchanges.map(t => [t.turn, t.source, t.input, t.reply])).toEqual([
       [
         1,
         'given',
@@ -29,39 +29,41 @@ describe("a result's stored turns", () => {
     ]);
   });
 
-  it("puts span files and each written turn's expectations on its turn", () => {
+  it("puts span files and each written reply's expectations on its exchange", () => {
     const file = { id: 'f1', filename: 'receipt.pdf' };
-    const turns = turnsOfResult(
+    const exchanges = turnsOfResult(
       result(OUTPUTS.simulated_output, {
-        turns: [
-          { input: 'My order arrived broken.', expect: { response: 'Sorry' } },
+        messages: [
+          { role: 'user', content: 'My order arrived broken.', files: [] },
         ],
-        simulation: { max_turns: 5 },
-        expect: { goal: 'Get a refund' },
+        simulation: { goal: 'Get a refund', max_messages: 5 },
+        expect: { replies: [{ response: 'Sorry' }] },
         metrics: [],
       }),
       [[file as never], [], []]
     );
-    expect(turns.map(t => t.span_files?.length)).toEqual([1, 0, 0]);
-    expect(turns.map(t => t.expected?.response ?? null)).toEqual([
+    expect(exchanges.map(t => t.span_files?.length)).toEqual([1, 0, 0]);
+    expect(exchanges.map(t => t.expected?.response ?? null)).toEqual([
       'Sorry',
       null,
       null,
     ]);
-    expect(turns[1].reasoning).toBe('Give the order number to move forward.');
+    expect(exchanges[1].reasoning).toBe(
+      'Give the order number to move forward.'
+    );
   });
 
-  it('keeps a failed turn and its error', () => {
-    const turns = turnsOfResult(result(OUTPUTS.failed_turn_output));
-    expect(turns[1].reply).toBeUndefined();
-    expect(turns[1].error?.status_code).toBe(500);
+  it('keeps a failed reply and its error', () => {
+    const exchanges = turnsOfResult(result(OUTPUTS.failed_reply_output));
+    expect(exchanges[1].reply).toBeUndefined();
+    expect(exchanges[1].error?.status_code).toBe(500);
   });
 
-  it('has no turns for a test that was not run', () => {
+  it('has no exchanges for a test that was not run', () => {
     expect(turnsOfResult(result(OUTPUTS.not_run_output))).toEqual([]);
   });
 
-  it('counts only the turns sent to the endpoint', () => {
+  it('counts only the user messages sent to the endpoint', () => {
     expect(sentTurnCount(OUTPUTS.given_history_output)).toBe(1);
     expect(sentTurnCount(OUTPUTS.simulated_output)).toBe(3);
     expect(sentTurnCount(undefined)).toBe(0);
@@ -70,9 +72,9 @@ describe("a result's stored turns", () => {
     ).toEqual([3]);
   });
 
-  it("answers with the last sent turn's reply", () => {
+  it("answers with the endpoint's last reply", () => {
     expect(lastReply(OUTPUTS.simulated_output)).toBe('Refund started.');
-    expect(lastReply(OUTPUTS.failed_turn_output)).toBe('Which order?');
+    expect(lastReply(OUTPUTS.failed_reply_output)).toBe('Which order?');
     expect(lastReply(OUTPUTS.not_run_output)).toBeUndefined();
   });
 });

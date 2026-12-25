@@ -179,7 +179,7 @@ export default function SavedTargetView({ id }: { id: string }) {
 
   const savedKey = targetKey(saved?.target);
   const initialDraft = React.useMemo(
-    () => draftFromTarget(saved?.target, METRIC_TARGET.TURN),
+    () => draftFromTarget(saved?.target, METRIC_TARGET.REPLY),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savedKey stands for the target
     [savedKey]
   );

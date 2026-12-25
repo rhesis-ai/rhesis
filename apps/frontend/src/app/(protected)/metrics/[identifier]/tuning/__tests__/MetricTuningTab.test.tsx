@@ -171,15 +171,15 @@ describe('MetricTuningTab', () => {
     });
   });
 
-  it('adds earlier turns before the judged one', async () => {
+  it('adds earlier messages before the judged one', async () => {
     mockCreateTuningCase.mockResolvedValue(CASE);
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
     fireEvent.click(
-      await screen.findByRole('button', { name: /add an earlier turn/i })
+      await screen.findByRole('button', { name: /add an earlier message/i })
     );
-    const turn = screen.getByRole('region', { name: 'Turn 1' });
+    const turn = screen.getByRole('region', { name: 'Message 1' });
     fireEvent.change(within(turn).getByLabelText(/^input/i), {
       target: { value: 'Hi' },
     });
@@ -245,7 +245,7 @@ describe('MetricTuningTab', () => {
     ]);
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
-    expect(await screen.findByText('Turn 2')).toBeInTheDocument();
+    expect(await screen.findByText('Message 2')).toBeInTheDocument();
     expect(screen.getByText('How are you?')).toBeInTheDocument();
   });
 

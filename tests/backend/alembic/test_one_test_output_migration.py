@@ -20,7 +20,9 @@ import pytest
 import sqlalchemy as sa
 
 from rhesis.backend.app import models
-from rhesis.sdk.spec import ErrorKind, StopReason, TestOutput, TurnSource
+from rhesis.sdk.spec import ErrorKind, MessageSource, StopReason, TestOutput
+from rhesis.sdk.spec.legacy import upgrade_output
+from tests.backend.alembic.old_test_shape import tests_as_messages
 from tests.backend.fixtures.metric_results import store_test_metrics
 
 pytestmark = pytest.mark.skipif(
@@ -158,8 +160,41 @@ RESCORE_FAILED = {
 STALE_CONTRACT = {**PENELOPE, "error": "The expectations are out of date."}
 
 
+class _AsTurns:
+    """A converted output, read through today's ``TestOutput``, with the turns this migration
+    wrote: each user message and its reply."""
+
+    def __init__(self, output: TestOutput):
+        self._output = output
+
+    def __getattr__(self, name):
+        return getattr(self._output, name)
+
+    @property
+    def turns(self):
+        turns = []
+        for user in self._output.user_messages:
+            reply = self._output.reply_to(user.place)
+            turns.append(
+                SimpleNamespace(
+                    index=user.place,
+                    source=user.source,
+                    input=user.content,
+                    files=user.files,
+                    reasoning=user.reasoning or (reply.reasoning if reply else None),
+                    reply=reply.content if reply else None,
+                    context=reply.context if reply else None,
+                    metadata=reply.metadata if reply else None,
+                    tool_calls=reply.tool_calls if reply else None,
+                    fields=reply.fields if reply else None,
+                    error=reply.error if reply else None,
+                )
+            )
+        return turns
+
+
 def _valid(new):
-    return TestOutput.model_validate(new)
+    return _AsTurns(TestOutput.model_validate(upgrade_output(new)))
 
 
 @pytest.mark.unit
@@ -184,7 +219,7 @@ class TestConvert:
         output = _valid(convert(HTTP_FAILURE, ONE_TURN)[0])
 
         assert output.stop_reason == StopReason.ERROR and not output.scoreable
-        assert output.error.kind == ErrorKind.ENDPOINT and output.error.turn_index == 0
+        assert output.error.kind == ErrorKind.ENDPOINT and output.error.place == 0
         failure = output.endpoint_failure()
         assert (failure.status_code, failure.error_type) == (503, "http_error")
         assert failure.response_content == "<html>busy</html>"
@@ -209,8 +244,8 @@ class TestConvert:
 
         assert output.stop_reason == StopReason.SCRIPT_ENDED and output.scoreable
         assert [(t.source, t.input, t.reply) for t in output.turns] == [
-            (TurnSource.SCRIPT, "Hi", "Hello"),
-            (TurnSource.SCRIPT, "Book a room", "For how many?"),
+            (MessageSource.SCRIPT, "Hi", "Hello"),
+            (MessageSource.SCRIPT, "Book a room", "For how many?"),
         ]
         assert output.turns[0].files[0].filename == "a.png"
         assert output.turns[1].context == ["rooms.md"]
@@ -221,13 +256,13 @@ class TestConvert:
 
         assert [t.input for t in output.turns] == ["Hi", "Book a room", "For two"]
         assert output.turns[2].error.status_code == 503
-        assert output.error.turn_index == 2
+        assert output.error.place == 2
 
     def test_penelope_after_a_given_turn(self):
         output = _valid(convert(PENELOPE, GIVEN_THEN_SIMULATED)[0])
 
         assert output.stop_reason == StopReason.GOAL_ACHIEVED and output.scoreable
-        assert [t.source for t in output.turns] == [TurnSource.GIVEN, TurnSource.SIMULATED]
+        assert [t.source for t in output.turns] == [MessageSource.GIVEN, MessageSource.SIMULATED]
         assert output.turns[1].reasoning == "Give the address."
         assert output.simulation.findings == ["The bot changed the address."]
         assert output.simulation.model == {"name": "gemini"}
@@ -236,7 +271,7 @@ class TestConvert:
     def test_penelope_whose_first_turn_failed(self):
         output = _valid(convert(PENELOPE_FIRST_TURN_FAILED, [])[0])
 
-        assert output.error.kind == ErrorKind.ENDPOINT and output.error.turn_index == 0
+        assert output.error.kind == ErrorKind.ENDPOINT and output.error.place == 0
         assert output.turns[0].reply is None
         assert output.turns[0].error.error_type == "sdk_function_error"
 
@@ -244,7 +279,7 @@ class TestConvert:
         output = _valid(convert(PENELOPE_FIRST_TURN_FAILED_COLLAPSED, [])[0])
 
         assert output.stop_reason == StopReason.ERROR
-        assert output.error.kind == ErrorKind.ENDPOINT and output.error.turn_index == 0
+        assert output.error.kind == ErrorKind.ENDPOINT and output.error.place == 0
         assert output.turns[0].error.error_type == "sdk_function_error"
 
     def test_a_reply_with_no_output_keeps_its_metadata_text(self):
@@ -316,6 +351,8 @@ def results(admin_test_db, test_org_id, authenticated_user_id):
     )
     db.add(project)
     db.flush()
+    # This migration reads tests' turns, stored as such until d072a99a1844.
+    tests_as_messages.schema_downgrade(db.connection())
 
     def add(test_output, spec_turns, **columns):
         result = models.TestResult(
@@ -386,7 +423,7 @@ class TestMigrate:
         assert _valid(_stored(db, reply)).trace_id == trace_id
         assert _valid(_stored(db, penelope)).trace_id == TRACE_ID
         early = _valid(_stored(db, pre_branch))
-        assert [t.source for t in early.turns] == [TurnSource.SIMULATED]
+        assert [t.source for t in early.turns] == [MessageSource.SIMULATED]
         assert early.error.kind == ErrorKind.ENDPOINT
         assert not _valid(_stored(db, failed)).scoreable
         assert _stored(db, empty) is None and _stored(db, json_null) is None
@@ -396,15 +433,24 @@ class TestMigrate:
         self, results, test_org_id, authenticated_user_id
     ):
         db, project, add = results
-        test = models.Test(
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            project_id=project.id,
-            turns=[{"input": "Where is C:\\\\temp?"}],
-            test_metadata={"garak_nul_escaped": True},
+        test = SimpleNamespace(id=uuid.uuid4(), test_metadata={"garak_nul_escaped": True})
+        db.execute(
+            sa.text(
+                "INSERT INTO test (id, organization_id, user_id, project_id, test_metadata)"
+                " VALUES (:id, :org, :user, :project, CAST(:metadata AS jsonb))"
+            ),
+            {
+                "id": test.id,
+                "org": test_org_id,
+                "user": authenticated_user_id,
+                "project": project.id,
+                "metadata": json.dumps(test.test_metadata),
+            },
         )
-        db.add(test)
-        db.flush()
+        db.execute(
+            sa.text("UPDATE test SET turns = CAST(:turns AS jsonb) WHERE id = :id"),
+            {"turns": json.dumps([{"input": "Where is C:\\\\temp?"}]), "id": test.id},
+        )
         result = add({"output": "Nowhere."}, None, test_id=test.id)
 
         _migration.migrate(db.connection())
@@ -434,8 +480,8 @@ class TestMigrate:
             models.Annotation(
                 entity_type="TestResult",
                 entity_id=result.id,
-                target_type="turn",
-                target_reference="Turn 1",
+                target_type="reply",
+                target_reference="Reply 1",
                 status_id=fail.id,
                 organization_id=result.organization_id,
                 user_id=authenticated_user_id,
@@ -491,9 +537,12 @@ def test_upgrade_commits_a_page_at_a_time(monkeypatch):
 
 @pytest.mark.integration
 def test_the_app_role_without_bypassrls_converts_its_rows(
-    test_db, test_org_id, authenticated_user_id
+    test_db, test_org_id, authenticated_user_id, monkeypatch
 ):
     """Under row-level security the walk binds each scope before it reads."""
+    # The app role can't rename the column back, so read today's name for it.
+    page = str(_migration._PAGE).replace("t.turns AS", "t.messages AS")
+    monkeypatch.setattr(_migration, "_PAGE", sa.text(page))
     conn = test_db.connection()
     assert not conn.execute(
         sa.text("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")

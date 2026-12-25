@@ -37,14 +37,14 @@ TURN_PHASE = "turn"  # Each turn of a conversation, as it arrives.
 TRACE_PHASE = "trace"  # A trace that can't join a conversation: a conversation of one turn.
 CONVERSATION_PHASE = "conversation"  # A conversation, once it has gone quiet.
 
-_WHOLE_TRACE_TARGETS = frozenset({"conversation", "run"})
+_WHOLE_TRACE_TARGETS = frozenset({"test", "run"})
 
 
 def judged_in_phase(target: Optional[str], phase: str) -> bool:
     """Whether a metric with *target* is judged in *phase*.
 
-    ``conversation`` and ``run`` need every turn, so in a conversation they wait for it to
-    go quiet. Turn and per-span targets are judged as each turn arrives. A metric whose
+    ``test`` and ``run`` need every turn, so in a conversation they wait for it to
+    go quiet. Reply and per-span targets are judged as each turn arrives. A metric whose
     target is unknown is judged on each turn. A trace that can't join a conversation has its
     one turn already, so every metric is judged on it at once, the conversation's too.
     """

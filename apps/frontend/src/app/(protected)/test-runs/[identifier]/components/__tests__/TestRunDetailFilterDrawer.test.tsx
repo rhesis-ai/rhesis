@@ -8,7 +8,7 @@ import TestRunDetailFilterDrawer, {
 } from '../TestRunDetailFilterDrawer';
 
 function renderDrawer(
-  availableTurnCounts: number[],
+  availableMessageCounts: number[],
   filters: TestRunDetailDrawerFilters = EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS
 ) {
   const onApply = jest.fn();
@@ -19,60 +19,60 @@ function renderDrawer(
       filters={filters}
       availableRequirements={[]}
       availableMetrics={[]}
-      availableTurnCounts={availableTurnCounts}
+      availableMessageCounts={availableMessageCounts}
       onApply={onApply}
     />
   );
   return onApply;
 }
 
-describe('TestRunDetailFilterDrawer runs-as section', () => {
-  it('applies the picked facet and turn counts', () => {
+describe('TestRunDetailFilterDrawer simulation section', () => {
+  it('applies the picked simulation choice and message counts', () => {
     const onApply = renderDrawer([1, 2, 3]);
-    fireEvent.click(screen.getByRole('button', { name: 'Scripted' }));
-    fireEvent.click(screen.getByRole('button', { name: '2 turns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Has not' }));
+    fireEvent.click(screen.getByRole('button', { name: '2 messages' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ facet: 'scripted', turnCounts: [2] })
+      expect.objectContaining({ simulation: 'has_not', messageCounts: [2] })
     );
   });
 
-  it('marks the picked facet as pressed and unpicks it on a second click', () => {
+  it('marks the picked simulation choice as pressed and unpicks it on a second click', () => {
     renderDrawer([1]);
-    const simulated = screen.getByRole('button', { name: 'Simulated' });
+    const simulated = screen.getByRole('button', { name: 'Has' });
     fireEvent.click(simulated);
     expect(simulated).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(simulated);
     expect(simulated).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('hides the turn counts when every result sends the same number', () => {
+  it('hides the message counts when every result sends the same number', () => {
     renderDrawer([1]);
     expect(
-      screen.queryByRole('button', { name: '1 turn' })
+      screen.queryByRole('button', { name: '1 message' })
     ).not.toBeInTheDocument();
   });
 
-  it('keeps a picked count on offer and names zero turns', () => {
+  it('keeps a picked count on offer and names zero messages', () => {
     renderDrawer([0], {
       ...EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS,
-      turnCounts: [4],
+      messageCounts: [4],
     });
     expect(
-      screen.getByRole('button', { name: 'No written turns' })
+      screen.getByRole('button', { name: 'No written messages' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '4 turns' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '4 messages' })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
   });
 
-  it('counts the facet and the turn counts as one filter each', () => {
+  it('counts the simulation choice and the message counts as one filter each', () => {
     expect(
       countActiveTestRunDetailDrawerFilters({
         ...EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS,
-        facet: 'simulated',
-        turnCounts: [1, 2],
+        simulation: 'has',
+        messageCounts: [1, 2],
       })
     ).toBe(2);
   });

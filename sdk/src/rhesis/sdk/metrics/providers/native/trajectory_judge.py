@@ -77,8 +77,8 @@ class TrajectoryJudge(NumericJudge):
 
     SUPPORTED_TARGETS: ClassVar[Tuple[TargetKind, ...]] = (
         TargetKind.RUN,
-        TargetKind.CONVERSATION,
-        TargetKind.TURN,
+        TargetKind.TEST,
+        TargetKind.REPLY,
         TargetKind.AGENT,
     )
 
@@ -102,7 +102,7 @@ class TrajectoryJudge(NumericJudge):
             evaluation_prompt: What a sound path is, used when the unit has no expected tool
                 calls. Defaults to a general description.
             threshold: The score a path needs to pass. Defaults to 0.7.
-            target: What it judges: "run" (the default), "conversation", "turn" or "agent".
+            target: What it judges: "run" (the default), "test", "reply" or "agent".
             trace_text_max_chars: The most characters of trace text, from 1,000 to 200,000.
         """
         check_judge_settings(kwargs, class_name=self.__class__.__name__)
@@ -217,7 +217,7 @@ def _expected_text(expectations: Optional[Expectations]) -> Optional[str]:
         return None
     if expectations.tool_calls is not None:
         return json.dumps(_calls(expectations.tool_calls), indent=2, default=str)
-    per_turn = [turn.tool_calls for turn in expectations.turns or ()]
+    per_turn = [turn.tool_calls for turn in expectations.replies or ()]
     if not any(calls is not None for calls in per_turn):
         return None
     turns = {

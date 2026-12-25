@@ -33,14 +33,14 @@ def export_test_set_csv(db: Session, test_set_id: uuid.UUID, organization_id: st
     for test in tests:
         # Not validated: a stored test that breaks a rule still exports as it is.
         spec = stored_spec(test)
-        if not spec.turns and spec.simulation is None:
+        if not spec.messages and spec.simulation is None:
             continue  # An Explorer topic marker, or a test with nothing to run
         rows.append(
             row_of(
                 SdkTest.model_construct(
                     topic=test.topic.name if test.topic else None,
                     requirement=test.requirement.name if test.requirement else None,
-                    turns=spec.turns,
+                    messages=spec.messages,
                     simulation=spec.simulation,
                     expect=spec.expect,
                     metrics=spec.metrics,

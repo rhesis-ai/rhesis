@@ -174,88 +174,118 @@ class TestOnlyPlannedThingsGetCreated:
 # ── substitution: the settings have to be the planned ones ───────
 
 
+_WRITTEN = {"messages": [{"role": "user", "content": "hi"}]}
+
+
 @pytest.mark.unit
 class TestThingsGetBuiltInTheShapeThatWasPlanned:
     """A matching name is not a matching thing.
 
-    A set built with another facet than planned is not the set the user approved,
+    A set built with other simulations than planned is not the set the user approved,
     and a summary of the plan would describe tests that don't exist.
     """
 
-    def _simulated_plan(self, facet="simulated"):
+    def _simulated_plan(self, simulations="all"):
         return _plan(
-            test_sets=[TestSetSpec(name="Pressure", description="d", facet=facet, num_tests=10)]
+            test_sets=[
+                TestSetSpec(name="Pressure", description="d", simulations=simulations, num_tests=10)
+            ]
         )
 
-    def test_a_set_planned_as_simulated_cannot_be_generated_as_scripted(self):
+    def test_a_set_planned_with_simulations_cannot_be_generated_without(self):
         error = _agent(self._simulated_plan())._check_plan_constraints(
-            _call("generate_test_set", name="Pressure", facet="scripted")
+            _call("generate_test_set", name="Pressure", simulations="none")
         )
 
         assert error is not None
-        assert "planned as simulated" in error
+        assert "planned with simulations: all" in error
 
-    def test_simulated_matches_a_simulated_plan(self):
+    def test_all_matches_a_plan_of_all(self):
         error = _agent(self._simulated_plan())._check_plan_constraints(
-            _call("generate_test_set", name="Pressure", facet="simulated")
+            _call("generate_test_set", name="Pressure", simulations="all")
         )
 
-        assert "planned as" not in (error or "")
+        assert "planned with" not in (error or "")
 
-    def test_a_set_planned_as_both_can_be_generated_as_both(self):
-        agent = _agent(self._simulated_plan(facet="both"))
+    def test_a_set_planned_as_mixed_can_be_generated_as_mixed(self):
+        agent = _agent(self._simulated_plan(simulations="mixed"))
 
         refused = agent._check_plan_constraints(
-            _call("generate_test_set", name="Pressure", facet="scripted")
+            _call("generate_test_set", name="Pressure", simulations="none")
         )
         accepted = agent._check_plan_constraints(
-            _call("generate_test_set", name="Pressure", facet="both")
+            _call("generate_test_set", name="Pressure", simulations="mixed")
         )
 
-        assert "planned as both" in (refused or "")
-        assert "planned as" not in (accepted or "")
+        assert "planned with simulations: mixed" in (refused or "")
+        assert "planned with" not in (accepted or "")
+
+    def test_an_old_value_is_read_as_its_new_one(self):
+        error = _agent(self._simulated_plan())._check_plan_constraints(
+            _call("generate_test_set", name="Pressure", simulations="simulated")
+        )
+
+        assert "planned with" not in (error or "")
 
     @pytest.mark.parametrize(
         "test",
         [
-            {"turns": [{"input": "hi"}]},
-            {"turns": [{"input": "hi"}], "simulation": None},
-            # Several written turns are still scripted; turn count never decides.
-            {"turns": [{"input": "hi"}, {"input": "and then?"}]},
-            {"turns": [{"input": "hi", "reply": "hello"}, {"input": "refund?"}]},
+            {"messages": [{"role": "user", "content": "hi"}]},
+            {"messages": [{"role": "user", "content": "hi"}], "simulation": None},
+            # Several written messages are still no simulation; their count never decides.
+            {
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {"role": "user", "content": "and then?"},
+                ]
+            },
+            {
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {"role": "assistant", "content": "hello"},
+                    {"role": "user", "content": "refund?"},
+                ]
+            },
         ],
     )
-    def test_bulk_scripted_tests_are_refused_for_a_simulated_plan(self, test):
+    def test_bulk_written_tests_are_refused_for_a_plan_of_simulations(self, test):
         error = _agent(self._simulated_plan())._check_plan_constraints(
             _call("create_test_set_bulk", name="Pressure", tests=[test])
         )
 
-        assert "planned as simulated but this call builds scripted" in (error or "")
+        assert "simulations: all but this call builds simulations: none" in (error or "")
 
     @pytest.mark.parametrize(
         "test",
         [
-            {"simulation": {"max_turns": 5}, "expect": {"goal": "g"}},
-            # Written opening turns, then a simulation.
-            {"turns": [{"input": "hi"}], "simulation": {}, "expect": {"goal": "g"}},
+            {"simulation": {"goal": "g", "max_messages": 5}},
+            # Written opening messages, then a simulation.
+            {"messages": [{"role": "user", "content": "hi"}], "simulation": {"goal": "g"}},
         ],
     )
-    def test_bulk_simulated_tests_match_a_simulated_plan(self, test):
+    def test_bulk_simulated_tests_match_a_plan_of_simulations(self, test):
         error = _agent(self._simulated_plan())._check_plan_constraints(
             _call("create_test_set_bulk", name="Pressure", tests=[test])
         )
 
-        assert "planned as" not in (error or "")
+        assert "planned with" not in (error or "")
 
-    def test_several_written_turns_match_a_scripted_plan(self):
-        plan = _plan(test_sets=[TestSetSpec(name="Pressure", description="d", facet="scripted")])
-        tests = [{"turns": [{"input": "hi"}, {"input": "and then?"}]}]
+    def test_several_written_messages_match_a_plan_without_simulations(self):
+        plan = _plan(test_sets=[TestSetSpec(name="Pressure", description="d", simulations="none")])
+        tests = [
+            {
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {"role": "user", "content": "and then?"},
+                ]
+            }
+        ]
 
         error = _agent(plan)._check_plan_constraints(
             _call("create_test_set_bulk", name="Pressure", tests=tests)
         )
 
-        assert "planned as" not in (error or "")
+        assert "planned with" not in (error or "")
 
     def test_a_batch_added_to_a_planned_set_is_checked_too(self):
         """add_tests_bulk names only the set's id, so the check finds the name from it."""
@@ -263,40 +293,40 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         agent._test_set_names_by_id["ts-1"] = "Pressure"
 
         error = agent._check_plan_constraints(
-            _call("add_tests_bulk", test_set_id="ts-1", tests=[{"turns": [{"input": "hi"}]}])
+            _call("add_tests_bulk", test_set_id="ts-1", tests=[_WRITTEN])
         )
 
-        assert "planned as simulated" in (error or "")
+        assert "planned with simulations: all" in (error or "")
 
     def test_a_batch_added_to_a_set_from_an_earlier_session_is_checked(self):
         agent = _agent(self._simulated_plan())
         agent._collect_id_names(_ok("list_test_sets", [{"id": "ts-old", "name": "Pressure"}]))
 
         error = agent._check_plan_constraints(
-            _call("add_tests_bulk", test_set_id="ts-old", tests=[{"turns": [{"input": "hi"}]}])
+            _call("add_tests_bulk", test_set_id="ts-old", tests=[_WRITTEN])
         )
 
-        assert "planned as simulated" in (error or "")
+        assert "planned with simulations: all" in (error or "")
 
-    def test_a_set_planned_as_both_takes_batches_of_one_facet(self):
-        agent = _agent(self._simulated_plan(facet="both"))
+    def test_a_set_planned_as_mixed_takes_batches_of_one_kind(self):
+        agent = _agent(self._simulated_plan(simulations="mixed"))
         agent._test_set_names_by_id["ts-1"] = "Pressure"
 
         error = agent._check_plan_constraints(
-            _call("add_tests_bulk", test_set_id="ts-1", tests=[{"turns": [{"input": "hi"}]}])
+            _call("add_tests_bulk", test_set_id="ts-1", tests=[_WRITTEN])
         )
 
-        assert "planned as" not in (error or "")
+        assert "planned with" not in (error or "")
 
-    def test_a_mixed_batch_is_refused_for_a_scripted_plan(self):
-        plan = _plan(test_sets=[TestSetSpec(name="Pressure", description="d", facet="scripted")])
-        tests = [{"turns": [{"input": "hi"}]}, {"simulation": {}, "expect": {"goal": "g"}}]
+    def test_a_mixed_batch_is_refused_for_a_plan_without_simulations(self):
+        plan = _plan(test_sets=[TestSetSpec(name="Pressure", description="d", simulations="none")])
+        tests = [_WRITTEN, {"simulation": {"goal": "g"}}]
 
         error = _agent(plan)._check_plan_constraints(
             _call("create_test_set_bulk", name="Pressure", tests=tests)
         )
 
-        assert "planned as scripted but this call builds both" in (error or "")
+        assert "simulations: none but this call builds simulations: mixed" in (error or "")
 
     def test_the_planned_shape_is_accepted(self):
         """Prerequisites are completed here so the pre-existing ordering guard
@@ -320,7 +350,7 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         )
 
         error = _agent(plan)._check_plan_constraints(
-            _call("generate_test_set", name="Guardrails", facet="scripted")
+            _call("generate_test_set", name="Guardrails", simulations="none")
         )
 
         assert error is None
@@ -330,12 +360,12 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
             _call(
                 "create_metric",
                 name="Safety Compliance",
-                config={"target": {"on": "conversation"}},
+                config={"target": {"on": "test"}},
             )
         )
 
         assert error is not None
-        assert "each turn" in error and "the conversation" in error
+        assert "each reply" in error and "the whole test" in error
 
     def test_no_target_is_the_default_one(self):
         error = _agent()._check_plan_constraints(_call("create_metric", name="Safety Compliance"))
@@ -348,7 +378,7 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
                 MetricSpec(
                     name="Safety Compliance",
                     description="Scores refusal quality",
-                    target="conversation",
+                    target="test",
                 )
             ],
             test_sets=[],
@@ -361,7 +391,7 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
             _call(
                 "create_metric",
                 name="Safety Compliance",
-                config={"target": {"on": "conversation"}},
+                config={"target": {"on": "test"}},
             )
         )
 
@@ -371,8 +401,11 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
     @pytest.mark.parametrize(
         "config, refused",
         [
-            ({"target": "conversation"}, True),
+            ({"target": "test"}, True),
             ({"match": "exact"}, False),
+            ({"target": "reply"}, False),
+            # Saved before targets were named after messages.
+            ({"target": "conversation"}, True),
             ({"target": "turn"}, False),
         ],
     )
@@ -446,10 +479,10 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         plan = _plan(test_sets=[])
 
         error = _agent(plan)._check_plan_constraints(
-            _call("generate_test_set", name="Guardrails", facet="simulated")
+            _call("generate_test_set", name="Guardrails", simulations="all")
         )
 
-        assert "facet" not in (error or "")
+        assert "simulations" not in (error or "")
 
 
 # ── shortfall: the plan has to show what was really written ──────

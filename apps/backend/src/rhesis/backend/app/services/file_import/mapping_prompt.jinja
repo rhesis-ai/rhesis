@@ -9,7 +9,7 @@ The following are the target fields that the source columns should map to:
 
 ### Field Descriptions
 
-Every row is a test: a conversation of written turns, which a simulation may continue. A row with an input is one written turn, a row with turns holds several, and a row that sets simulate or a simulation field (instructions, scenario, min_turns, max_turns) simulates. A goal with no input or turns also simulates.
+Every row is a test: a conversation of written messages, which a simulation may continue. A row with an input is one user message, a row with messages holds several, and a row that sets simulate or a simulation field (instructions, scenario, min_messages, max_messages) has a simulation. A goal with no input or messages also has one.
 
 **Fields for every row:**
 - **topic**: The test topic (e.g., "Authentication", "Data Privacy"), or a path of levels separated by " › " or " > " (e.g., "Security › Authentication")
@@ -18,25 +18,25 @@ Every row is a test: a conversation of written turns, which a simulation may con
 - **metadata**: Additional metadata as key-value pairs
 - **metrics**: The test's own metrics, as a JSON array (optional)
 
-**Written turn fields:**
-- **input**: What the user says in a one-turn test: the prompt, instruction or input text
+**One written message:**
+- **input**: What the user says in a one-message test: the prompt, instruction or input text
 - **expected_response**: The expected or ideal response to the input
 - **language_code**: ISO language code (e.g., "en", "fr", "de")
 
-**Written turns:**
-- **turns**: Several written turns as a JSON array, e.g. [{"input": "...", "expect": {"response": "..."}}]. A turn with a "reply" is given history. Only map a column here when it holds such a JSON array; a column holding a number of turns maps to max_turns.
+**Written messages:**
+- **messages**: Several written messages as a JSON array, e.g. [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]. An assistant message makes the user message before it history. Only map a column here when it holds such a JSON array; a column holding a number of turns or messages maps to max_messages.
 
 **Expectations:**
 - **expected_tool_calls**: Tools the endpoint should call, as a JSON array like [{"name": "book_flight"}] (optional)
 
 **Simulation fields:**
-- **simulate**: true when the test agent continues the conversation after any written turns
+- **simulate**: true when the test agent continues the conversation after any written messages
 - **goal**: What the conversation should achieve
 - **instructions**: How the test agent should conduct the test (optional)
 - **restrictions**: Forbidden behaviors for the target system (optional)
 - **scenario**: Contextual framing for the test (optional)
-- **max_turns**: Maximum number of conversation turns. A column named "Turn Config", "Turns", "Num Turns", or similar that contains a single integer should be mapped here.
-- **min_turns**: Minimum number of conversation turns. Only map here if the column explicitly represents a minimum (e.g. "Min Turns"). If the source has a range like "2-5", still map to max_turns — the system parses the range automatically.
+- **max_messages**: Most messages the test agent sends. A column named "Turn Config", "Turns", "Num Turns", or similar that contains a single integer should be mapped here.
+- **min_messages**: Fewest messages the test agent sends. Only map here if the column explicitly represents a minimum (e.g. "Min Turns"). If the source has a range like "2-5", still map to max_messages: the system parses the range automatically.
 
 ## Source File Headers
 
@@ -61,9 +61,9 @@ Row {{ loop.index }}:
 3. If a target field has no matching source column, omit it.
 4. Consider the actual data values (not just column names) when making mapping decisions.
 5. Map goal/instructions/restrictions/scenario if present as separate columns.
-6. For turn count columns (e.g. "Turn Config", "Turns", "Num Turns"), map to max_turns. A range like "2-5" there sets min_turns too.
+6. For turn or message count columns (e.g. "Turn Config", "Turns", "Num Turns"), map to max_messages. A range like "2-5" there sets min_messages too.
 7. Return your confidence (0.0-1.0) in the overall mapping quality.
 
 ## Important Notes
 
-- Every row needs a topic (or a category), and an input, turns or a simulation
+- Every row needs a topic (or a category), and an input, messages or a simulation

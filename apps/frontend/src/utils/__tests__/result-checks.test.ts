@@ -186,8 +186,8 @@ describe('noVerdictLabel', () => {
 
 describe('turnScopeLabel', () => {
   it('names the turns a check cites', () => {
-    expect(turnScopeLabel([2], 3)).toBe('Turn 2');
-    expect(turnScopeLabel([3, 1, 3], 3)).toBe('Turns 1, 3');
+    expect(turnScopeLabel([2], 3)).toBe('Reply 2');
+    expect(turnScopeLabel([3, 1, 3], 3)).toBe('Replies 1, 3');
   });
 
   it('gives no label to a check citing no turn or every turn', () => {
@@ -196,7 +196,7 @@ describe('turnScopeLabel', () => {
   });
 
   it('labels the only turn of a one-turn conversation', () => {
-    expect(turnScopeLabel([1], 1)).toBe('Turn 1');
+    expect(turnScopeLabel([1], 1)).toBe('Reply 1');
   });
 });
 
@@ -204,14 +204,14 @@ describe('turn checks', () => {
   // A metric run on each turn: turn 1 passed, turn 2 failed, turn 3 had nothing to judge.
   const perTurn = metric({
     is_successful: false,
-    target: 'turn',
-    label: 'turns',
+    target: 'reply',
+    label: 'replies',
     passed: 1,
     matched: 3,
     spans: [
-      { span_id: 'a', turn: 0, is_successful: true },
-      { span_id: 'b', turn: 1, is_successful: false, reason: 'Off topic.' },
-      { span_id: 'c', turn: 2, is_successful: null, not_applicable: true },
+      { span_id: 'a', reply: 0, is_successful: true },
+      { span_id: 'b', reply: 1, is_successful: false, reason: 'Off topic.' },
+      { span_id: 'c', reply: 2, is_successful: null, not_applicable: true },
     ],
   });
   const conversation = {
@@ -253,7 +253,7 @@ describe('turn checks', () => {
   it("groups a turn's own checks under the turn", () => {
     const byTurn = buildTurnChecks({ metrics: { Relevance: perTurn } });
     const [group] = checksForTurn(byTurn, 2);
-    expect(group.title).toBe('Turn 2');
+    expect(group.title).toBe('Reply 2');
     expect(group.checks).toEqual([
       expect.objectContaining({
         label: 'Relevance',
@@ -270,7 +270,7 @@ describe('turn checks', () => {
         source: RESULT_SOURCE.TEST,
         level: RESULT_LEVEL.UNIT,
         metric_name: 'Relevance',
-        target: 'turn',
+        target: 'reply',
         unit_index,
         not_applicable: verdict === RESULT_VERDICT.NOT_APPLICABLE,
         has_override: false,
@@ -294,11 +294,11 @@ describe('turn checks', () => {
   it('places a one-turn run by its single unit, after given history', () => {
     const single = metric({
       is_successful: false,
-      target: 'turn',
-      label: 'turns',
+      target: 'reply',
+      label: 'replies',
       passed: 0,
       matched: 1,
-      spans: [{ span_id: 'a', turn: 1, is_successful: false }],
+      spans: [{ span_id: 'a', reply: 1, is_successful: false }],
     });
     const byTurn = buildTurnChecks({ metrics: { Tone: single } });
     expect(turnVerdict(byTurn, 2)).toBe('Fail');
@@ -329,7 +329,7 @@ describe('turn checks', () => {
     const base = {
       source: RESULT_SOURCE.TEST,
       metric_name: 'Relevance',
-      target: 'turn',
+      target: 'reply',
       not_applicable: false,
       occurred_at: '',
     };
@@ -374,7 +374,7 @@ describe('turn checks', () => {
     // Stored before units said their turn: the metric counts on the turns it cites.
     const old = metric({
       is_successful: false,
-      target: 'turn',
+      target: 'reply',
       relevant_turns: [3],
       spans: [
         { span_id: 'a', is_successful: true },
@@ -386,7 +386,7 @@ describe('turn checks', () => {
       source: RESULT_SOURCE.TEST,
       level: RESULT_LEVEL.UNIT,
       metric_name: 'Relevance',
-      target: 'turn',
+      target: 'reply',
       unit_index: 1,
       is_successful: false,
       not_applicable: false,

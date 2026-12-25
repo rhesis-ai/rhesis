@@ -368,8 +368,8 @@ def _turn_units(target: Target) -> Any:
 
 def target_clause(target: Target) -> Any:
     """The clause keeping the spans ``target`` picks: the root span of each of its units."""
-    if target.on in (TargetKind.RUN, TargetKind.CONVERSATION):
+    if target.on in (TargetKind.RUN, TargetKind.TEST):
         return _first_root(models.Trace)
-    if target.on is TargetKind.TURN:
+    if target.on is TargetKind.REPLY:
         return _turn_units(target)
     return _span_units(target)

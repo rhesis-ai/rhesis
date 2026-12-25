@@ -93,11 +93,11 @@ class StoredMetricResult(BaseModel):
         return self
 
     @property
-    def turn(self) -> Optional[int]:
-        """The turn a turn unit judged, 0 for the first; None for any other row."""
+    def reply(self) -> Optional[int]:
+        """The place of the reply a reply unit judged, 0 for the first; None for any other row."""
         from rhesis.sdk.metrics.targets import TargetKind
 
-        if self.level == ResultLevel.UNIT and self.target == TargetKind.TURN.value:
+        if self.level == ResultLevel.UNIT and self.target == TargetKind.REPLY.value:
             return self.unit_index
         return None
 

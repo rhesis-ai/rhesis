@@ -9,7 +9,7 @@ const OUTPUTS = outputs as unknown as Record<
 >;
 
 describe('useTestResultAnnotationTargets', () => {
-  it('offers only sent turns, numbered from 1', () => {
+  it('offers only sent replies, numbered from 1', () => {
     const result = {
       test_metrics: { execution_time: 1, metrics: { Tone: {} } },
       test_output: OUTPUTS.given_history_output,
@@ -19,11 +19,11 @@ describe('useTestResultAnnotationTargets', () => {
       useTestResultAnnotationTargets(result, result)
     );
 
-    expect(targets.current.turns.map(t => t.display)).toEqual(['Turn 3']);
+    expect(targets.current.turns.map(t => t.display)).toEqual(['Reply 3']);
     expect(targets.current.metrics.map(m => m.display)).toEqual(['Tone']);
   });
 
-  it('offers no turns without the conversation', () => {
+  it('offers no replies without the conversation', () => {
     const { result: targets } = renderHook(() =>
       useTestResultAnnotationTargets(null, null)
     );

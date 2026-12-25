@@ -44,7 +44,7 @@ def _stored_rule(**settings: Any) -> Dict[str, Any]:
         "name": "Mentions refunds",
         "description": None,
         "class_name": "FieldRule",
-        "config": {**settings, "target": {"on": "turn"}},
+        "config": {**settings, "target": {"on": "reply"}},
         "saved_target": None,
     }
 
@@ -62,7 +62,7 @@ def test_a_rule_round_trips(api):
         span_kind="tool_call",
         span_name="issue_refund",
         name="Few refunds",
-        target={"on": "turn"},
+        target={"on": "reply"},
     )
 
     rule.push()
@@ -80,7 +80,7 @@ def test_a_rule_round_trips(api):
         "value": 3,
         "span_kind": "tool.invoke",
         "span_name": "issue_refund",
-        "target": {"on": "turn"},
+        "target": {"on": "reply"},
     }
 
 

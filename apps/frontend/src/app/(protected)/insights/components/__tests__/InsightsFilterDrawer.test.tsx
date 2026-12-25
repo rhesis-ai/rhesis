@@ -28,7 +28,7 @@ jest.mock('../../utils/requirement-insights-utils', () => ({
 function renderDrawer(
   props: {
     filters?: InsightsDrawerFilters;
-    turnOptions?: number[];
+    messageOptions?: number[];
     scope?: 'requirements' | 'spans';
   } = {}
 ) {
@@ -41,7 +41,7 @@ function renderDrawer(
       projectEndpoints={[]}
       endpointsLoading={false}
       requirementOptions={[]}
-      turnOptions={props.turnOptions ?? [1, 2, 3]}
+      messageOptions={props.messageOptions ?? [1, 2, 3]}
       onApply={onApply}
       scope={props.scope}
     />
@@ -50,62 +50,62 @@ function renderDrawer(
 }
 
 describe('InsightsFilterDrawer how the tests run', () => {
-  it('applies an unchecked facet as a filter on the other one', () => {
+  it('applies an unchecked choice as a filter on the other one', () => {
     const onApply = renderDrawer();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Simulated' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Has' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ facets: ['scripted'], sentTurns: null })
+      expect.objectContaining({ hasSimulation: ['false'], sentMessages: null })
     );
   });
 
-  it('applies the turn counts left checked', () => {
+  it('applies the message counts left checked', () => {
     const onApply = renderDrawer();
-    fireEvent.click(screen.getByRole('checkbox', { name: '1 turn' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '1 message' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '3 messages' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ sentTurns: ['2'] })
+      expect.objectContaining({ sentMessages: ['2'] })
     );
   });
 
   it('goes back to no filter once every box is checked again', () => {
     const onApply = renderDrawer({
-      filters: { ...EMPTY_INSIGHTS_DRAWER_FILTERS, sentTurns: ['2'] },
+      filters: { ...EMPTY_INSIGHTS_DRAWER_FILTERS, sentMessages: ['2'] },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: '1 turn' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '1 message' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '3 messages' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ sentTurns: null })
+      expect.objectContaining({ sentMessages: null })
     );
   });
 
-  it('hides the turn counts when the runs send only one', () => {
-    renderDrawer({ turnOptions: [0] });
+  it('hides the message counts when the runs send only one', () => {
+    renderDrawer({ messageOptions: [0] });
     expect(
-      screen.queryByRole('checkbox', { name: 'No written turns' })
+      screen.queryByRole('checkbox', { name: 'No written messages' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('checkbox', { name: 'Scripted' })
+      screen.getByRole('checkbox', { name: 'Has not' })
     ).toBeInTheDocument();
   });
 
   it('leaves both out of the span view', () => {
     renderDrawer({ scope: 'spans' });
     expect(
-      screen.queryByRole('checkbox', { name: 'Scripted' })
+      screen.queryByRole('checkbox', { name: 'Has not' })
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('checkbox', { name: '1 turn' })
+      screen.queryByRole('checkbox', { name: '1 message' })
     ).not.toBeInTheDocument();
   });
 
   it('counts each as one active filter, on the requirement view only', () => {
     const filters = {
       ...EMPTY_INSIGHTS_DRAWER_FILTERS,
-      facets: ['simulated'],
-      sentTurns: ['1', '2'],
+      hasSimulation: ['true'],
+      sentMessages: ['1', '2'],
     };
     expect(countActiveInsightsDrawerFilters(filters)).toBe(2);
     expect(countActiveInsightsDrawerFilters(filters, 'spans')).toBe(0);

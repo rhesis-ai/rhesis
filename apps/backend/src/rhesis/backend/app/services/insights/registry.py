@@ -205,23 +205,23 @@ def _requirement_filters(view) -> Dict[str, Filter]:
     }
 
 
-def _facet(view):
-    return case((view.simulate.is_(None), None), (view.simulate, "simulated"), else_="scripted")
-
-
 def _shape_dimensions(view) -> Dict[str, Dimension]:
     return {
-        "facet": Dimension(_facet(view), "Whether the test is scripted or simulated, as it ran"),
-        "sent_turns": Dimension(
-            view.sent_turns, "Written turns the test sends, not counting given history"
+        "has_simulation": Dimension(
+            view.has_simulation, "Whether the test has a simulation, as it ran"
+        ),
+        "sent_messages": Dimension(
+            view.sent_messages, "Written user messages the test sends, not counting history"
         ),
     }
 
 
 def _shape_filters(view) -> Dict[str, Filter]:
     return {
-        "facet": Filter(_facet(view), "Scripted or simulated tests"),
-        "sent_turns": Filter(view.sent_turns, "Tests that send these numbers of written turns"),
+        "has_simulation": Filter(view.has_simulation, "Tests with or without a simulation"),
+        "sent_messages": Filter(
+            view.sent_messages, "Tests that send these numbers of written user messages"
+        ),
     }
 
 

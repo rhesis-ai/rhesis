@@ -174,7 +174,7 @@ jest.mock('@/components/common/DeleteModal', () => ({
 
 const makeTest = (id: string, content = 'Test content') => ({
   id,
-  turns: [{ input: content }],
+  messages: [{ role: 'user', content }],
   requirement: { name: 'Safety' },
   topic: { name: 'Topic A' },
   tags: [],

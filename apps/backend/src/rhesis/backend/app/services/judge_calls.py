@@ -1,10 +1,10 @@
 """How many judge calls a run of a test set makes, counted before it starts.
 
 Each metric that applies to a test costs its class's ``MODEL_CALLS_PER_UNIT`` per unit it
-judges: one per sent turn for a metric whose target, its own or its default, is a turn,
-else one. A simulated conversation's length isn't known before it runs, so it counts its
-sent written turns plus its turn limit. Penelope also judges the goal on each simulated
-turn to decide when to stop.
+judges: one per sent message for a metric whose target, its own or its default, is each
+reply, else one. A simulation's length isn't known before it runs, so it counts the written
+messages sent plus its message limit. Penelope also judges the goal on each message she sends
+to decide when to stop.
 """
 
 import uuid
@@ -28,7 +28,7 @@ class JudgeCallEstimate:
     by_scope: Dict[str, int] = field(default_factory=dict)
     """Calls of the run's metrics, by the scope each comes from."""
     goal_stops: int = 0
-    """Penelope's own goal judge, on each turn of a simulated test."""
+    """Penelope's own goal judge, on each message of a simulation."""
 
     @property
     def calls(self) -> int:
@@ -36,19 +36,19 @@ class JudgeCallEstimate:
 
 
 def _sent(test: Any) -> int:
-    return sum(1 for turn in test.turns or [] if turn.get("reply") is None)
+    return max(test.sent_messages, 0)
 
 
 def _simulated(test: Any) -> int:
-    """Penelope's turn limit, which counts only the turns it plays after the history."""
+    """The simulation's message limit, which counts only the messages Penelope sends."""
     if not test.simulate:
         return 0
     from rhesis.penelope.config import PenelopeConfig
 
-    return test.max_turns or PenelopeConfig.get_default_max_turns()
+    return test.max_messages or PenelopeConfig.get_default_max_turns()
 
 
-def _turns(test: Any) -> int:
+def _replies(test: Any) -> int:
     if not test.simulate:
         return max(_sent(test), 1)
     return _sent(test) + _simulated(test)
@@ -58,7 +58,7 @@ def _calls(metric: Any, test: Any) -> int:
     if not needs_model(metric):
         return 0
     per_unit = getattr(metric_class(metric), "MODEL_CALLS_PER_UNIT", None) or 1
-    units = _turns(test) if metric_target(metric) == TargetKind.TURN else 1
+    units = _replies(test) if metric_target(metric) == TargetKind.REPLY else 1
     return per_unit * units
 
 

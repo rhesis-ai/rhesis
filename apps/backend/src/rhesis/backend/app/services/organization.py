@@ -227,7 +227,7 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 db=db,
                 model=models.Test,
                 entity_data={
-                    "turns": [{"input": item["input"]}],
+                    "messages": [{"role": "user", "content": item["input"]}],
                     "topic_id": topic.id,
                     "requirement_id": requirement.id,
                     "is_example": True,

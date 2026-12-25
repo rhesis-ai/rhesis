@@ -110,7 +110,7 @@ describe('SpanInsightsView', () => {
     mockGetInsightsQuery.mockResolvedValue({ metrics: { rows: [] } });
     renderView();
     expect(
-      await screen.findByText(/No metric judged single spans or turns/)
+      await screen.findByText(/No metric judged single spans or replies/)
     ).toBeInTheDocument();
   });
 

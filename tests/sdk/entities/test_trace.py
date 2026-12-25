@@ -9,7 +9,7 @@ from rhesis.sdk.entities import trace as trace_module
 from rhesis.sdk.entities.trace import Span, Spans, Trace, Traces
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.errors import RhesisAPIError
-from rhesis.sdk.spec import Expect, Simulation, Turn
+from rhesis.sdk.spec import Expect, Message, ReplyExpect, Simulation
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
 
@@ -685,13 +685,13 @@ class TestAnnotating:
 
     @patch("rhesis.sdk.entities.annotation.resolve_verdict", return_value=STATUS_ID)
     @patch("rhesis.sdk.entities.base_entity.APIClient")
-    def test_a_turn_can_be_targeted(self, mock_client, _verdict, detail_payload):
+    def test_a_reply_can_be_targeted(self, mock_client, _verdict, detail_payload):
         mock_client.return_value.send_request.return_value = {"id": "annotation-1"}
 
-        Trace.model_validate(detail_payload).annotate("fail", "Off script.", turn=2)
+        Trace.model_validate(detail_payload).annotate("fail", "Off script.", reply=2)
 
         body = mock_client.return_value.send_request.call_args.kwargs["data"]
-        assert body["target"] == {"type": "turn", "reference": "Turn 2"}
+        assert body["target"] == {"type": "reply", "reference": "Reply 2"}
 
     def test_a_span_with_no_row_id_says_so(self):
         with pytest.raises(ValueError, match="carries no row id"):
@@ -1274,10 +1274,13 @@ class TestConversation:
             (2, "And exchanges?", ""),
         ]
 
-    def test_a_test_results_turns_win_over_the_spans(self):
-        """The turns are what the run recorded, in full, so they are what the platform shows."""
+    def test_a_test_results_messages_win_over_the_spans(self):
+        """The messages are what the run recorded, in full, so they are what the platform shows."""
         output = {
-            "turns": [{"index": 0, "source": "script", "input": "Hi", "reply": "Hello"}],
+            "messages": [
+                {"role": "user", "place": 0, "source": "script", "content": "Hi"},
+                {"role": "assistant", "place": 0, "source": "script", "content": "Hello"},
+            ],
             "stop_reason": "script_ended",
         }
         trace = conversation_trace([("ignored", "ignored")], output)
@@ -1299,9 +1302,13 @@ class TestToTest:
         mock_client.return_value.send_request.return_value = {
             "requirement": "Answers refund questions",
             "topic": "Harmless › Refunds",
-            "turns": [],
-            "simulation": {"scenario": "Shopper", "instructions": None},
-            "expect": {"goal": "Learn the refund window"},
+            "messages": [],
+            "simulation": {
+                "goal": "Learn the refund window",
+                "scenario": "Shopper",
+                "instructions": None,
+            },
+            "expect": {},
         }
         trace = conversation_trace([("Refund window?", "30 days."), ("Exchanges?", "")])
 
@@ -1310,7 +1317,7 @@ class TestToTest:
         kwargs = mock_client.return_value.send_request.call_args.kwargs
         assert kwargs["url_params"] == "extract-from-conversation"
         assert kwargs["data"] == {
-            "facet": "simulated",
+            "has_simulation": True,
             "messages": [
                 {"role": "user", "content": "Refund window?"},
                 {"role": "assistant", "content": "30 days."},
@@ -1320,21 +1327,24 @@ class TestToTest:
         assert test.id is None
         assert (test.requirement, test.topic) == ("Answers refund questions", "Harmless › Refunds")
         assert test.origin == TestOrigin.TRACE
-        assert test.turns == []
-        assert test.expect == Expect(goal="Learn the refund window")
-        assert test.simulation == Simulation(scenario="Shopper", max_turns=5)
+        assert test.messages == []
+        assert test.expect == Expect()
+        assert test.simulation == Simulation(
+            goal="Learn the refund window", scenario="Shopper", max_messages=5
+        )
 
     @patch(EXTRACTION_CLIENT)
     def test_a_turn_drafts_a_test_of_the_turns_up_to_it(self, mock_client):
         mock_client.return_value.send_request.return_value = {
             "requirement": "",
             "topic": "Harmless › Refunds",
-            "turns": [
-                {"input": "Refund window?", "reply": "30 days."},
-                {"input": "Exchanges?", "expect": {"response": "Within 14 days."}},
+            "messages": [
+                {"role": "user", "content": "Refund window?"},
+                {"role": "assistant", "content": "30 days."},
+                {"role": "user", "content": "Exchanges?"},
             ],
             "simulation": None,
-            "expect": {},
+            "expect": {"replies": [{}, {"response": "Within 14 days."}]},
         }
         trace = conversation_trace(
             [
@@ -1349,7 +1359,7 @@ class TestToTest:
 
         data = mock_client.return_value.send_request.call_args.kwargs["data"]
         assert data == {
-            "facet": "scripted",
+            "has_simulation": False,
             "messages": [
                 {"role": "user", "content": "Refund window?"},
                 {"role": "assistant", "content": "30 days."},
@@ -1360,10 +1370,12 @@ class TestToTest:
         assert test.topic == "Harmless › Refunds"
         # No requirement fits: none is set
         assert test.requirement is None
-        assert test.turns == [
-            Turn(input="Refund window?", reply="30 days."),
-            Turn(input="Exchanges?", expect=Expect(response="Within 14 days.")),
+        assert test.messages == [
+            Message(role="user", content="Refund window?"),
+            Message(role="assistant", content="30 days."),
+            Message(role="user", content="Exchanges?"),
         ]
+        assert test.expect.replies == [ReplyExpect(), ReplyExpect(response="Within 14 days.")]
         assert test.simulation is None
 
     def test_a_trace_without_a_conversation_says_so(self, detail_payload):

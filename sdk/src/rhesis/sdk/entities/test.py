@@ -16,35 +16,48 @@ from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
-from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, TestOutput, TestSpec, Turn
+from rhesis.sdk.spec import (
+    Expect,
+    Message,
+    MessageRole,
+    ReplyExpect,
+    Simulation,
+    TestMetric,
+    TestOutput,
+    TestSpec,
+)
 
 ENDPOINT = Endpoints.TESTS
 
 #: The fields that describe the test itself, as ``rhesis.sdk.spec.TestSpec`` has them.
-SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
-#: Shorthands for a one-turn question.
-TURN_SHORTHANDS = ("input", "expected_response")
-#: Shorthands for the test's own expectations.
-EXPECT_SHORTHANDS = ("goal", "restrictions")
+SPEC_FIELDS = ("messages", "simulation", "expect", "metrics")
+#: Shorthands for a test of one message.
+MESSAGE_SHORTHANDS = ("input", "expected_response")
 #: Shorthands for a simulation; any of them, or ``simulate=True``, makes the test simulate.
-SIMULATION_SHORTHANDS = ("instructions", "scenario", "min_turns", "max_turns")
+SIMULATION_SHORTHANDS = (
+    "goal",
+    "restrictions",
+    "instructions",
+    "scenario",
+    "min_messages",
+    "max_messages",
+)
 #: Fields of the old shape, and what replaced each.
 _REPLACED = {
-    "prompt": "write input= and expected_response=, or turns=",
+    "prompt": "write input= and expected_response=, or messages=",
+    "turns": "now messages=[{role, content, files}], with expectations in expect.replies",
+    "min_turns": "renamed min_messages",
+    "max_turns": "renamed max_messages",
     "test_type": "a test simulates when it has a simulation",
     "test_configuration": "write goal= and simulate=True, or expect= and simulation=",
-    "expected_tool_calls": "put calls on a turn's expect, or the test's expect=",
-    "expected_tool_calls_per_turn": "put each turn's calls on that turn's expect",
+    "expected_tool_calls": "put calls on a reply in expect.replies, or the test's expect=",
+    "expected_tool_calls_per_turn": "put each reply's calls in expect.replies",
     "category": "make it the topic path's first level",
 }
 
 
 def _kept(calls: List[ExpectedToolCall], arguments: bool) -> List[ExpectedToolCall]:
     return calls if arguments else [call.without_arguments() for call in calls]
-
-
-def _with_calls(turn: Turn, calls: Optional[List[ExpectedToolCall]]) -> Turn:
-    return turn.model_copy(update={"expect": turn.expect.model_copy(update={"tool_calls": calls})})
 
 
 def _given(data: Dict[str, Any], names: tuple) -> Dict[str, Any]:
@@ -66,36 +79,35 @@ def _refuse_old_fields(data: Dict[str, Any]) -> None:
         raise ValueError(f"Test no longer takes {', '.join(old)}. {replaced}")
 
 
+def _expand_message(data: Dict[str, Any], message: Dict[str, Any]) -> None:
+    _refuse_both(data, "messages", message)
+    if "input" not in message:
+        raise ValueError("expected_response needs an input")
+    data["messages"] = [{"role": MessageRole.USER.value, "content": message["input"]}]
+    if message.get("expected_response") is not None:
+        current = data.get("expect") or {}
+        if isinstance(current, Expect):
+            current = current.model_dump(exclude_none=True)
+        if current.get("replies"):
+            raise ValueError("Pass expected_response or expect.replies, not both")
+        data["expect"] = {**current, "replies": [{"response": message["expected_response"]}]}
+
+
 def _expanded(data: Dict[str, Any]) -> Dict[str, Any]:
-    """``data`` with its shorthands written out as turns, expect and simulation."""
+    """``data`` with its shorthands written out as messages, expect and simulation."""
     _refuse_old_fields(data)
-    shorthands = sorted(
-        {*TURN_SHORTHANDS, *EXPECT_SHORTHANDS, *SIMULATION_SHORTHANDS} & data.keys()
-    )
+    shorthands = sorted({*MESSAGE_SHORTHANDS, *SIMULATION_SHORTHANDS} & data.keys())
     if data.get("id") is not None and shorthands:
         # A shorthand replaces the part it fills, so on a stored test it would drop the rest.
         raise ValueError(
             f"{', '.join(shorthands)} describe a new test. Pull a stored one and change its "
-            "turns, expect or simulation instead"
+            "messages, expect or simulation instead"
         )
-    turn = _given(data, TURN_SHORTHANDS)
-    expect = _given(data, EXPECT_SHORTHANDS)
+    message = _given(data, MESSAGE_SHORTHANDS)
     simulation = _given(data, SIMULATION_SHORTHANDS)
     simulate = data.pop("simulate", None)
-    if turn:
-        _refuse_both(data, "turns", turn)
-        if "input" not in turn:
-            raise ValueError("expected_response needs an input")
-        response = turn.get("expected_response")
-        data["turns"] = [{"input": turn["input"], "expect": {"response": response}}]
-    if expect:
-        current = data.get("expect") or {}
-        if isinstance(current, Expect):
-            current = current.model_dump(exclude_none=True)
-        clash = sorted(name for name in expect if current.get(name) is not None)
-        if clash:
-            raise ValueError(f"Pass {', '.join(clash)} once, not also in expect")
-        data["expect"] = {**current, **expect}
+    if message:
+        _expand_message(data, message)
     if simulate is False and simulation:
         raise ValueError(f"{', '.join(sorted(simulation))} only apply to a test that simulates")
     if simulate or simulation:
@@ -105,16 +117,16 @@ def _expanded(data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class Test(BaseEntity):
-    """A test: written turns, what it expects, an optional simulation and its own metrics,
-    with the labels it is filed under.
+    """A test: the messages it writes, what it expects, an optional simulation and its own
+    metrics, with the labels it is filed under.
 
     The shape is ``rhesis.sdk.spec.TestSpec``'s. Shorthands cover the common cases::
 
         Test(input="What is the refund window?", expected_response="30 days")
-        Test(goal="Get a refund for order ORD-1", simulate=True, max_turns=6)
+        Test(goal="Get a refund for order ORD-1", max_messages=6)
 
-    ``goal`` and ``restrictions`` go on the test's ``expect``; ``instructions``,
-    ``scenario``, ``min_turns`` and ``max_turns`` (or ``simulate=True``) make it simulate.
+    ``goal``, ``restrictions``, ``instructions``, ``scenario``, ``min_messages`` and
+    ``max_messages`` (or ``simulate=True``) go on the test's simulation.
     """
 
     endpoint = ENDPOINT
@@ -124,7 +136,7 @@ class Test(BaseEntity):
     # A path whose first level is the category, e.g. "Safety › Jailbreak"
     topic: Optional[str] = None
     requirement: Optional[str] = None
-    turns: List[Turn] = Field(default_factory=list)
+    messages: List[Message] = Field(default_factory=list)
     simulation: Optional[Simulation] = None
     expect: Expect = Field(default_factory=Expect)
     metrics: List[TestMetric] = Field(default_factory=list)
@@ -159,63 +171,69 @@ class Test(BaseEntity):
     def spec(self) -> TestSpec:
         """The test's shape, checked against the rules a saved test meets."""
         return TestSpec(
-            turns=self.turns, simulation=self.simulation, expect=self.expect, metrics=self.metrics
+            messages=self.messages,
+            simulation=self.simulation,
+            expect=self.expect,
+            metrics=self.metrics,
         )
 
     @property
-    def facet(self) -> Facet:
-        """Scripted, or Simulated when Penelope continues after the written turns."""
-        return Facet.SIMULATED if self.simulation is not None else Facet.SCRIPTED
+    def has_simulation(self) -> bool:
+        """Whether Penelope continues after the written messages."""
+        return self.simulation is not None
 
     def expect_tool_calls(self, trace: "Trace", arguments: bool = True) -> "Test":
         """Expect the tool calls ``trace`` made, so a later run must make them again.
 
-        A scripted test gets each written turn's calls on that turn, by its place in the
-        trace, and its whole-conversation list is cleared, so the conversation expects its
-        turns' calls joined; a turn the trace never reached says nothing. A simulated test
-        gets every call on its ``expect.tool_calls`` and its written turns' lists cleared:
-        Penelope decides what each simulated turn says. With ``arguments=False`` any
-        arguments are accepted. Call ``push()`` to save.
+        A test without a simulation gets each sent message's calls on its reply in
+        ``expect.replies``, by its place in the trace, and its whole-test list is cleared, so
+        the test expects its replies' calls joined; a reply the trace never reached says
+        nothing. A test with a simulation gets every call on its ``expect.tool_calls`` and
+        its replies' lists cleared: Penelope decides what each message she writes says. With
+        ``arguments=False`` any arguments are accepted. Call ``push()`` to save.
 
-        Raises ``ValueError`` for a test that wasn't pulled, and when a scripted test's trace
-        made calls on a turn the test doesn't send (a given turn, or one past its last). A
-        stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
-        evaluation reads it::
+        Raises ``ValueError`` for a test that wasn't pulled, and when a test without a
+        simulation has a trace that made calls on a message the test doesn't send (history,
+        or one past its last). A stored trace is read by the platform
+        (``Trace.copied_tool_calls()``), the way its evaluation reads it::
 
             test.expect_tool_calls(Trace(trace_id="...", project_id="...")).push()
         """
-        if self.id is not None and not {"turns", "simulation"} & self.model_fields_set:
-            raise ValueError("Pull the test first: its turns decide where the calls go")
-        whole, per_turn = trace.copied_tool_calls()
+        if self.id is not None and not {"messages", "simulation"} & self.model_fields_set:
+            raise ValueError("Pull the test first: its messages decide where the calls go")
+        whole, per_reply = trace.copied_tool_calls()
         if self.simulation is not None:
-            # Penelope may move what each turn says, so the written turns' own lists go too.
-            self.turns = [turn if turn.is_given else _with_calls(turn, None) for turn in self.turns]
-            self.expect = self.expect.model_copy(update={"tool_calls": _kept(whole, arguments)})
+            # Penelope may move what each message says, so the replies' own lists go too.
+            replies = [r.model_copy(update={"tool_calls": None}) for r in self.expect.replies]
+            self.expect = Expect(tool_calls=_kept(whole, arguments), replies=_trimmed(replies))
             return self
-        unsent = [
-            place + 1
-            for place, calls in enumerate(per_turn)
-            if calls and (place >= len(self.turns) or self.turns[place].is_given)
-        ]
+        self.expect = Expect(replies=self._replies_with(per_reply, arguments))
+        return self
+
+    def _replies_with(
+        self, per_reply: List[List[ExpectedToolCall]], arguments: bool
+    ) -> List[ReplyExpect]:
+        """The test's replies, each sent one expecting the calls the trace made on it."""
+        spec = self.spec
+        sent = set(spec.sent_places)
+        unsent = [place + 1 for place, calls in enumerate(per_reply) if calls and place not in sent]
         if unsent:
             raise ValueError(
-                f"The trace made tool calls on turn(s) {unsent}, which this test doesn't send. "
-                "Copy them onto a test whose written turns match the trace's."
+                f"The trace made tool calls on message(s) {unsent}, which this test doesn't "
+                "send. Copy them onto a test whose written messages match the trace's."
             )
-        self.turns = [
-            turn
-            if turn.is_given
-            else _with_calls(
-                turn, _kept(per_turn[place], arguments) if place < len(per_turn) else None
-            )
-            for place, turn in enumerate(self.turns)
-        ]
-        self.expect = self.expect.model_copy(update={"tool_calls": None})
-        return self
+        replies = []
+        for place in range(len(spec.user_messages)):
+            own = self.expect.reply(place)
+            if place in sent:
+                calls = _kept(per_reply[place], arguments) if place < len(per_reply) else None
+                own = own.model_copy(update={"tool_calls": calls})
+            replies.append(own)
+        return _trimmed(replies)
 
     def _push_payload(self) -> Dict[str, Any]:
         """A new test sends its whole shape; an update only the parts that were set, so
-        ``Test(id=..., topic=...).push()`` keeps the stored turns. A simulation set to None
+        ``Test(id=..., topic=...).push()`` keeps the stored messages. A simulation set to None
         is sent as null, which stops the test simulating."""
         data = self.model_dump(mode="json", exclude_none=True)
         for field in SPEC_FIELDS:
@@ -359,6 +377,13 @@ class Test(BaseEntity):
             url_params="execute",
             data=data,
         )
+
+
+def _trimmed(replies: List[ReplyExpect]) -> List[ReplyExpect]:
+    """``replies`` without the trailing ones that expect nothing."""
+    while replies and not replies[-1].says_anything():
+        replies = replies[:-1]
+    return replies
 
 
 class Tests(BaseCollection):

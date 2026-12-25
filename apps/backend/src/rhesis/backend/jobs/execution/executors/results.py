@@ -176,8 +176,8 @@ def _extract_oversize_tool_call_arguments(stored: Dict, output_files: List[Dict[
                 if isinstance(v, (dict, list)):
                     _walk(v)
 
-    for turn in stored.get("turns") or []:
-        _walk(turn.get("tool_calls") or [])
+    for message in stored.get("messages") or []:
+        _walk(message.get("tool_calls") or [])
     return extracted
 
 

@@ -2,7 +2,6 @@
 
 import Grid from '@mui/material/Grid';
 import { Can } from '@/components/common/Can';
-import { CreatedMetadataPlaceholder } from '@/components/common/DetailMetadataStrip';
 import DetailTabNav from '@/components/common/DetailTabNav';
 import DetailTabPanel from '@/components/common/DetailTabPanel';
 import { Fab, FabGroup } from '@/components/common/Fab';
@@ -22,10 +21,11 @@ import { TAB_ICONS, TAB_KEYS, TAB_LABELS } from './components/tabs';
 
 /** TestMetadataCard's read-only fields and their widths. */
 const TEST_DETAIL_FIELDS = [
-  { label: 'Requirement', md: 3 },
-  { label: 'Type', md: 3 },
-  { label: 'Topic', md: 6 },
-  { label: 'Language', md: 6 },
+  { label: 'Requirement', md: 4 },
+  { label: 'Topic', md: 4 },
+  { label: 'Language', md: 4 },
+  { label: 'Created by', md: 4 },
+  { label: 'Last run', md: 8 },
 ];
 
 /** The test page, its Overview tab drawn with the record's values pending. */
@@ -36,7 +36,6 @@ export default function TestDetailLoading() {
         breadcrumbs={[directoryCrumb(PAGE_HEADERS.tests)]}
         pendingCrumbs={1}
         title={<PageTitlePlaceholder />}
-        metadata={<CreatedMetadataPlaceholder />}
         // TestToTestSet's buttons; Go to Parent shows only for a child test.
         actions={
           <FabGroup>
@@ -78,7 +77,7 @@ export default function TestDetailLoading() {
               ))}
             </Grid>
           </SectionCard>
-          <SectionPlaceholder title="Test input" editable />
+          <SectionPlaceholder title="Test configuration" editable />
         </DetailTabPanel>
       </PageLayout>
     </SkeletonMode>

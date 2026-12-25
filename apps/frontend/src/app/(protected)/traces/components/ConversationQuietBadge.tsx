@@ -20,7 +20,7 @@ export default function ConversationQuietBadge({ until }: { until: string }) {
   return (
     <Tooltip
       describeChild
-      title={`Conversation metrics run ${when}, once the conversation has been quiet for the project's quiet period, or as soon as the app marks its last turn.`}
+      title={`Conversation metrics run ${when}, once the conversation has been quiet for the project's quiet period, or as soon as the app marks its last message.`}
     >
       <Stack
         direction="row"

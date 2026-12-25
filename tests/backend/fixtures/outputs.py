@@ -2,47 +2,47 @@
 
 from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
-from rhesis.backend.app.services.test_output import endpoint_error, error_output, turn_of
-from rhesis.sdk.spec import ErrorKind, StopReason, TestOutput, TurnSource
+from rhesis.backend.app.services.test_output import endpoint_error, error_output, exchange_of
+from rhesis.sdk.spec import ErrorKind, MessageSource, StopReason, TestOutput
 
 
 def reply(response: Union[str, Dict[str, Any]], asked: str = "Hi", **fields: Any) -> TestOutput:
-    """A one-turn test that sent ``asked`` and got ``response``: the endpoint's processed
+    """A one-message test that sent ``asked`` and got ``response``: the endpoint's processed
     response, or just its text. A failed call makes it an Error, as a run does."""
     result = {"output": response} if isinstance(response, str) else response
-    turn, _ = turn_of(0, TurnSource.SCRIPT, asked, result)
-    if turn.error is not None:
+    (user, answer), _ = exchange_of(0, MessageSource.SCRIPT, asked, result)
+    if answer.error is not None:
         return TestOutput(
-            turns=[turn],
+            messages=[user, answer],
             stop_reason=StopReason.ERROR,
-            error=endpoint_error(turn, result),
+            error=endpoint_error(answer, result),
             **fields,
         )
-    return TestOutput(turns=[turn], stop_reason=StopReason.SCRIPT_ENDED, **fields)
+    return TestOutput(messages=[user, answer], stop_reason=StopReason.SCRIPT_ENDED, **fields)
 
 
 def conversation(
     exchanges: Iterable[Union[Tuple[str, str], Dict[str, Any]]],
     stop_reason: StopReason = StopReason.SCRIPT_ENDED,
-    source: TurnSource = TurnSource.SCRIPT,
+    source: MessageSource = MessageSource.SCRIPT,
     **fields: Any,
 ) -> TestOutput:
-    """Turns sent in order: each ``(input, reply)``, or a dict with ``input`` and the
-    processed response's fields."""
-    turns = []
-    for index, exchange in enumerate(exchanges):
+    """User messages sent in order, each with its reply: each ``(input, reply)``, or a dict
+    with ``input`` and the processed response's fields."""
+    messages = []
+    for place, exchange in enumerate(exchanges):
         if isinstance(exchange, dict):
             exchange = dict(exchange)
             asked = exchange.pop("input")
             result = exchange
         else:
             asked, result = exchange[0], {"output": exchange[1]}
-        turns.append(turn_of(index, source, asked, result)[0])
-    return TestOutput(turns=turns, stop_reason=stop_reason, **fields)
+        messages.extend(exchange_of(place, source, asked, result)[0])
+    return TestOutput(messages=messages, stop_reason=stop_reason, **fields)
 
 
 def failed(message: str = "Endpoint failed", kind: ErrorKind = ErrorKind.NOT_RUN) -> TestOutput:
-    """A run stopped on an error with no turn to show."""
+    """A run stopped on an error with no message to show."""
     return error_output(kind, message)
 
 

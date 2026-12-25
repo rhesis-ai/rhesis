@@ -6,8 +6,8 @@ import type {
 } from '@/utils/api-client/interfaces/test-results';
 import {
   TURN_ATTRIBUTE,
-  TURN_SOURCE,
-  type TurnSource,
+  MESSAGE_SOURCE,
+  type MessageSource,
 } from '@/utils/api-client/interfaces/test-spec';
 import { applicableMetrics } from '@/constants/outcomes';
 import {
@@ -149,13 +149,13 @@ export function conversationRootSpans(
   return { spans, targets };
 }
 
-const TURN_SOURCES: readonly string[] = Object.values(TURN_SOURCE);
+const TURN_SOURCES: readonly string[] = Object.values(MESSAGE_SOURCE);
 
 /** Who wrote the turn, as the executor stamps it on the turn's root span. */
-function turnSourceOf(span: SpanNode): TurnSource | undefined {
+function turnSourceOf(span: SpanNode): MessageSource | undefined {
   const source = span.attributes?.[TURN_ATTRIBUTE.SOURCE];
   return TURN_SOURCES.includes(String(source))
-    ? (source as TurnSource)
+    ? (source as MessageSource)
     : undefined;
 }
 

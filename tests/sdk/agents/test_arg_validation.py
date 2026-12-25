@@ -10,7 +10,7 @@ BULK_SCHEMA = {
     "type": "object",
     "properties": {
         "name": {"type": "string"},
-        "facet": {"type": "string"},
+        "simulations": {"type": "string"},
         "tests": {
             "type": "array",
             "items": {
@@ -19,7 +19,7 @@ BULK_SCHEMA = {
                     "requirement": {"type": "string"},
                     "origin": {"type": "string"},
                     "topic": {"type": "string"},
-                    "expect": {
+                    "simulation": {
                         "anyOf": [
                             {
                                 "type": "object",
@@ -34,7 +34,7 @@ BULK_SCHEMA = {
             },
         },
     },
-    "required": ["name", "facet", "tests"],
+    "required": ["name", "simulations", "tests"],
 }
 
 
@@ -51,19 +51,19 @@ class TestFindMissingArguments:
         assert find_missing_arguments({}, {}) is None
 
     def test_valid_payload_passes(self):
-        args = {"name": "n", "facet": "simulated", "tests": [_test_item()]}
+        args = {"name": "n", "simulations": "all", "tests": [_test_item()]}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_missing_top_level_field(self):
         args = {"name": "n", "tests": [_test_item()]}
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
-        assert "facet" in error
+        assert "simulations" in error
 
     def test_missing_item_field_is_located_by_index(self):
         args = {
             "name": "n",
-            "facet": "scripted",
+            "simulations": "none",
             "tests": [_test_item(), {"requirement": "b"}],
         }
         error = find_missing_arguments(args, BULK_SCHEMA)
@@ -74,12 +74,12 @@ class TestFindMissingArguments:
     def test_nested_object_required_field(self):
         args = {
             "name": "n",
-            "facet": "scripted",
-            "tests": [_test_item(expect={"restrictions": "r"})],
+            "simulations": "none",
+            "tests": [_test_item(simulation={"restrictions": "r"})],
         }
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
-        assert "tests[0].expect.goal" in error
+        assert "tests[0].simulation.goal" in error
 
     def test_empty_arguments_get_a_distinct_message(self):
         """The silently-dropped-payload case must not read like a normal miss."""
@@ -92,24 +92,24 @@ class TestFindMissingArguments:
         """Bulk payloads are sampled, not scanned end to end."""
         args = {
             "name": "n",
-            "facet": "scripted",
+            "simulations": "none",
             "tests": [_test_item() for _ in range(20)] + [{"requirement": "b"}],
         }
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_null_counts_as_missing(self):
-        args = {"name": None, "facet": "scripted", "tests": [_test_item()]}
+        args = {"name": None, "simulations": "none", "tests": [_test_item()]}
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
         assert "name" in error
 
     def test_loose_enum_values_are_not_rejected(self):
         """The API normalises casing, so local checks must not second-guess it."""
-        args = {"name": "n", "facet": "Simulated", "tests": [_test_item()]}
+        args = {"name": "n", "simulations": "All", "tests": [_test_item()]}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_empty_list_is_left_to_the_server(self):
-        args = {"name": "n", "facet": "scripted", "tests": []}
+        args = {"name": "n", "simulations": "none", "tests": []}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
 

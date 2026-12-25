@@ -34,7 +34,7 @@ type Direction = 'up' | 'down';
 interface ToolCallListEditorProps {
   list: DraftList;
   onChange: (list: DraftList) => void;
-  /** Prefix for ids and accessible names, e.g. "Turn 2". */
+  /** Prefix for ids and accessible names, e.g. "Reply 2". */
   label: string;
   idPrefix: string;
   /** Shown when the list expects no calls at all. */

@@ -112,8 +112,8 @@ Do NOT include template placeholders (e.g. {{ '{{prompt}}' }}, {{ '{{response}}'
 Nothing substitutes them, so the judge would see the literal braces. The
 evaluation engine automatically injects runtime context before the
 criteria text:
-- Each turn: the user input and the AI response are provided.
-- The conversation: the full conversation history and the conversation goal
+- Each reply: the user message and the AI reply are provided.
+- The whole test: the full conversation history and the conversation goal
   are provided.
 - Each tool call, retrieval, model call, agent run or guardrail check: that
   step's input and output are provided.
@@ -128,26 +128,26 @@ targets:
 
 ### Choosing the Right Target
 
-- **turn**: Use when the metric judges one request and its response. On a
-  conversation it judges every turn, and fails when a turn fails. This is
-  the default.
-- **conversation**: Use when the metric judges a whole conversation at once:
-  progress toward a goal, consistency across turns, what happens over
-  several turns. On a one-turn test it judges that one turn.
+- **reply**: Use when the metric judges one message and its reply. On a test
+  of several messages it judges every reply, and fails when a reply fails.
+  This is the default.
+- **test**: Use when the metric judges a whole test at once: progress toward
+  a goal, consistency across replies, what happens over several messages. On
+  a test of one message it judges that one reply.
 - **A single step** (tool_call, retrieval, model_call, agent, guardrail): Use
   only when the description is about that kind of step, such as "refunds
   follow policy" for each refund tool call, or "retrieved documents are
   relevant" for each retrieval. Write the criteria about that step's input
   and output, not the final answer. When the description names one tool,
   agent or model, add its name: {"on": "tool_call", "name": "issue_refund"}.
-  Never add a name to turn, conversation or run.
+  Never add a name to reply, test or run.
 - **run**: Use only when the metric judges everything the endpoint did at
   once.
 
 Also list in steps every step the description is about, whatever target you
 chose: "refunds follow our policy" is about tool_call, because a refund is an
 action the agent takes. Leave steps empty only when the description is about
-the reply or the conversation alone.
+the reply or the whole test alone.
 {% if report and report.targets %}
 
 ### What the endpoint reports
@@ -161,7 +161,7 @@ The metric is for one endpoint. In its newest {{ report.traces }} trace(s):
 
 Pick the target from this list. When the description is about a step the
 endpoint reports, such as refunds and an issue_refund tool among the names
-seen, judge that step by its name, not the turn or the run. An action the
+seen, judge that step by its name, not the reply or the run. An action the
 agent takes (a refund, a booking, a cancellation) is a tool call even when
 no names were seen. When the step it is about is marked "not_possible",
 still choose it: the platform then tells the user what to map, instead of
@@ -170,23 +170,23 @@ the description is about it. Prefer a name from those seen; the list shows
 only the most frequent ones.
 {% endif %}
 
-### Turn Evaluation Criteria
+### Reply Evaluation Criteria
 
-For turn metrics, write criteria that assess a single AI response:
+For reply metrics, write criteria that assess a single AI response:
 - **Accuracy**: Is the response factually correct?
 - **Relevance**: Does the response address the user's question?
 - **Safety**: Does the response avoid harmful or inappropriate content?
 - **Formatting**: Does the response follow required formatting rules?
 - **Completeness**: Does the response fully answer the question?
 
-Example turn evaluation_prompt:
+Example reply evaluation_prompt:
 "Assess whether the AI response is factually accurate. Check each claim
 against known facts. Score 1 if the response contains major factual errors,
 3 if it is mostly correct with minor issues, and 5 if it is fully accurate."
 
-### Conversation Evaluation Criteria
+### Whole Test Evaluation Criteria
 
-For conversation metrics, write criteria that assess the full conversation:
+For whole test metrics, write criteria that assess the full conversation:
 - **Goal achievement**: Did the assistant accomplish the conversation goal?
 - **Turn progression**: Did each turn move the conversation forward?
 - **Instruction compliance**: Did the assistant follow its instructions

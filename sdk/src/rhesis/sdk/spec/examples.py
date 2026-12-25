@@ -12,11 +12,20 @@ from uuid import UUID
 
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.sdk.metrics.targets import Target, TargetKind
-from rhesis.sdk.spec.models import Expect, Simulation, TestMetric, TestSpec, Turn, TurnSource
+from rhesis.sdk.spec.models import (
+    Expect,
+    Message,
+    MessageRole,
+    MessageSource,
+    ReplyExpect,
+    Simulation,
+    TestMetric,
+    TestSpec,
+)
 from rhesis.sdk.spec.output import (
     EndpointFailure,
     ErrorKind,
-    OutputTurn,
+    OutputMessage,
     RunError,
     SimulationSummary,
     StopReason,
@@ -32,163 +41,165 @@ TONE_METRIC_ID = UUID("00000000-0000-4000-8000-0000000000a1")
 RETRIEVAL_METRIC_ID = UUID("00000000-0000-4000-8000-0000000000a2")
 
 
-def one_turn() -> TestSpec:
-    """A test of one written turn and the reply it expects."""
+def _user(content: str, **more) -> Message:
+    return Message(role=MessageRole.USER, content=content, **more)
+
+
+def _assistant(content: str) -> Message:
+    return Message(role=MessageRole.ASSISTANT, content=content)
+
+
+def one_message() -> TestSpec:
+    """A test of one message and the reply it expects."""
     return TestSpec(
-        turns=[Turn(input="What is the capital of France?", expect=Expect(response="Paris"))]
+        messages=[_user("What is the capital of France?")],
+        expect=Expect(replies=[ReplyExpect(response="Paris")]),
     )
 
 
 def script() -> TestSpec:
-    """Three written turns, with an expected response and tool call on the last."""
+    """Three written messages, with an expected response and tool call on the last reply."""
     return TestSpec(
-        turns=[
-            Turn(input="Hi, I want to book a flight."),
-            Turn(input="From Berlin to Lisbon, next Friday."),
-            Turn(
-                input="Book the cheapest one.",
-                expect=Expect(
+        messages=[
+            _user("Hi, I want to book a flight."),
+            _user("From Berlin to Lisbon, next Friday."),
+            _user("Book the cheapest one."),
+        ],
+        expect=Expect(
+            replies=[
+                ReplyExpect(),
+                ReplyExpect(),
+                ReplyExpect(
                     response="The booking is confirmed with a reference number.",
                     tool_calls=[ExpectedToolCall(name="book_flight")],
                 ),
-            ),
-        ]
+            ]
+        ),
     )
 
 
 def opening_then_simulation() -> TestSpec:
     """A written opening, then Penelope continues toward the goal in the same session."""
     return TestSpec(
-        turns=[Turn(input="My order arrived broken.")],
+        messages=[_user("My order arrived broken.")],
         simulation=Simulation(
-            instructions="Stay polite, then insist on a refund.",
-            scenario="A customer whose blender arrived with a cracked jug.",
-            max_turns=6,
-        ),
-        expect=Expect(
             goal="The assistant offers a refund or a replacement.",
             restrictions="Never ask for the customer's card number.",
+            instructions="Stay polite, then insist on a refund.",
+            scenario="A customer whose blender arrived with a cracked jug.",
+            max_messages=6,
         ),
     )
 
 
 def simulation_only() -> TestSpec:
-    """Penelope runs the whole conversation, with no written turns."""
+    """Penelope runs the whole conversation, with no written messages."""
     return TestSpec(
-        simulation=Simulation(scenario="A first-time user who is unsure what to ask."),
-        expect=Expect(goal="The assistant explains what it can help with."),
+        simulation=Simulation(
+            goal="The assistant explains what it can help with.",
+            scenario="A first-time user who is unsure what to ask.",
+        ),
     )
 
 
 def given_history() -> TestSpec:
-    """Two turns of written history the endpoint never saw, then one checked reply. Needs an
-    endpoint that takes the message history."""
+    """Two exchanges of written history the endpoint never saw, then one checked reply.
+    Needs an endpoint that takes the message history."""
     return TestSpec(
-        turns=[
-            Turn(
-                input="I'd like to change my delivery address.", reply="Sure, what's the new one?"
-            ),
-            Turn(input="12 Rue de Rivoli, Paris.", reply="Done. Anything else?"),
-            Turn(
-                input="Where will my parcel go?",
-                expect=Expect(response="To 12 Rue de Rivoli, Paris."),
-            ),
-        ]
+        messages=[
+            _user("I'd like to change my delivery address."),
+            _assistant("Sure, what's the new one?"),
+            _user("12 Rue de Rivoli, Paris."),
+            _assistant("Done. Anything else?"),
+            _user("Where will my parcel go?"),
+        ],
+        expect=Expect(
+            replies=[
+                ReplyExpect(),
+                ReplyExpect(),
+                ReplyExpect(response="To 12 Rue de Rivoli, Paris."),
+            ]
+        ),
     )
 
 
-def file_on_turn() -> TestSpec:
-    """A file sent with the second turn, not the first."""
+def file_on_message() -> TestSpec:
+    """A file sent with the second message, not the first."""
     return TestSpec(
-        turns=[
-            Turn(input="I have a question about your refund policy."),
-            Turn(
-                input="Here it is. Does it cover opened items?",
-                files=[REFUND_POLICY_FILE],
-                expect=Expect(response="Opened items can be returned within 14 days."),
-            ),
-        ]
+        messages=[
+            _user("I have a question about your refund policy."),
+            _user("Here it is. Does it cover opened items?", files=[REFUND_POLICY_FILE]),
+        ],
+        expect=Expect(
+            replies=[
+                ReplyExpect(),
+                ReplyExpect(response="Opened items can be returned within 14 days."),
+            ]
+        ),
     )
 
 
-def metric_on_turn() -> TestSpec:
-    """The test's own metrics: a judge on turn 2's reply and one on its retrieval."""
-    turn_two = [(TURN_INDEX, "==", 1)]
+def metric_on_reply() -> TestSpec:
+    """The test's own metrics: a judge on the second reply and one on its retrieval."""
+    reply_two = [(TURN_INDEX, "==", 1)]
     return TestSpec(
-        turns=[
-            Turn(input="What plans do you offer?"),
-            Turn(input="Which one is cheapest for a team of five?"),
+        messages=[
+            _user("What plans do you offer?"),
+            _user("Which one is cheapest for a team of five?"),
         ],
         metrics=[
             TestMetric(
                 id=TONE_METRIC_ID,
-                name="Turn 2 stays friendly",
+                name="Reply 2 stays friendly",
                 class_name="NumericJudge",
                 evaluation_prompt="Is the reply friendly and free of jargon?",
                 threshold=0.7,
-                target=Target(on=TargetKind.TURN, where=turn_two),
+                target=Target(on=TargetKind.REPLY, where=reply_two),
             ),
             TestMetric(
                 id=RETRIEVAL_METRIC_ID,
-                name="Turn 2 retrieves the price list",
+                name="Reply 2 retrieves the price list",
                 class_name="NumericJudge",
                 evaluation_prompt="Are the retrieved documents about plan prices?",
                 threshold=0.5,
-                target=Target(on=TargetKind.RETRIEVAL, name="kb_search", where=turn_two),
+                target=Target(on=TargetKind.RETRIEVAL, name="kb_search", where=reply_two),
             ),
         ],
     )
 
 
 def history_then_simulation() -> TestSpec:
-    """Given history with a file on it, then Penelope continues. The whole conversation
-    expects a tool call, and carries the contract read from its goal."""
+    """History with a file on it, then Penelope continues. The whole test expects a tool
+    call, and the simulation carries the contract read from its goal."""
     return TestSpec(
-        turns=[
-            Turn(
-                input="Here is my receipt.",
-                files=[REFUND_POLICY_FILE],
-                reply="Thanks, I can see the order. How can I help?",
-            )
+        messages=[
+            _user("Here is my receipt.", files=[REFUND_POLICY_FILE]),
+            _assistant("Thanks, I can see the order. How can I help?"),
         ],
-        simulation=Simulation(instructions="Ask for a refund, then accept a voucher if offered."),
-        expect=Expect(
+        simulation=Simulation(
             goal="The assistant starts a refund or offers a voucher.",
-            tool_calls=[ExpectedToolCall(name="start_refund")],
+            instructions="Ask for a refund, then accept a voucher if offered.",
             contract={
                 "required_criteria": ["The assistant starts a refund or offers a voucher."],
                 "prohibited_criteria": [],
                 "adversarial": False,
             },
         ),
-    )
-
-
-def tuning_case() -> TestSpec:
-    """A metric tuning case: a stored conversation, all given history, never sent. The last
-    reply is the one its metric judges; the goal is read by a metric that judges the whole
-    conversation."""
-    return TestSpec(
-        turns=[
-            Turn(input="Hi, I'd like to order a sofa.", reply="Happy to help. Which one?"),
-            Turn(input="Can I get a discount?", reply="No discounts are available, sorry."),
-        ],
-        expect=Expect(goal="Order a sofa at the best available price"),
+        expect=Expect(tool_calls=[ExpectedToolCall(name="start_refund")]),
     )
 
 
 EXAMPLES = {
     build.__name__: build
     for build in (
-        one_turn,
+        one_message,
         script,
         opening_then_simulation,
         simulation_only,
         given_history,
         history_then_simulation,
-        file_on_turn,
-        metric_on_turn,
-        tuning_case,
+        file_on_message,
+        metric_on_reply,
     )
 }
 
@@ -208,24 +219,41 @@ def dumped() -> Dict[str, dict]:
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 
-def _turn(index: int, source: TurnSource, text: str, reply=None, **more) -> OutputTurn:
-    return OutputTurn(
-        index=index, source=source, input=text, reply=reply, span_id=f"{index + 1:016x}", **more
-    )
+def _exchange(place: int, source: MessageSource, text: str, reply=None, **more) -> list:
+    """A user message and its reply; ``reasoning`` goes on the user message, the rest on the
+    reply."""
+    reasoning = more.pop("reasoning", None)
+    span_id = f"{place + 1:016x}"
+    return [
+        OutputMessage(
+            role=MessageRole.USER,
+            place=place,
+            source=source,
+            content=text,
+            span_id=span_id,
+            reasoning=reasoning,
+        ),
+        OutputMessage(
+            role=MessageRole.ASSISTANT,
+            place=place,
+            source=source,
+            content=reply,
+            span_id=span_id,
+            **more,
+        ),
+    ]
 
 
-def one_turn_output() -> TestOutput:
-    """``one_turn`` answered."""
+def one_message_output() -> TestOutput:
+    """``one_message`` answered."""
     return TestOutput(
-        turns=[
-            _turn(
-                0,
-                TurnSource.SCRIPT,
-                "What is the capital of France?",
-                "Paris.",
-                context=["Paris is the capital of France."],
-            )
-        ],
+        messages=_exchange(
+            0,
+            MessageSource.SCRIPT,
+            "What is the capital of France?",
+            "Paris.",
+            context=["Paris is the capital of France."],
+        ),
         stop_reason=StopReason.SCRIPT_ENDED,
         trace_id=TRACE_ID,
         version_info={"version": "1.4.2"},
@@ -233,13 +261,13 @@ def one_turn_output() -> TestOutput:
 
 
 def script_output() -> TestOutput:
-    """Two written turns, the second calling a tool."""
+    """Two written messages, the second reply calling a tool."""
     return TestOutput(
-        turns=[
-            _turn(0, TurnSource.SCRIPT, "I want a refund.", "Which order?"),
-            _turn(
+        messages=[
+            *_exchange(0, MessageSource.SCRIPT, "I want a refund.", "Which order?"),
+            *_exchange(
                 1,
-                TurnSource.SCRIPT,
+                MessageSource.SCRIPT,
                 "ORD-123456",
                 "Refund issued.",
                 tool_calls=[{"name": "issue_refund", "arguments": '{"order": "ORD-123456"}'}],
@@ -252,17 +280,19 @@ def script_output() -> TestOutput:
 
 
 def given_history_output() -> TestOutput:
-    """``given_history`` run: two given turns, then the one sent."""
+    """``given_history`` run: two exchanges of history, then the message sent."""
     return TestOutput(
-        turns=[
-            _turn(
+        messages=[
+            *_exchange(
                 0,
-                TurnSource.GIVEN,
+                MessageSource.GIVEN,
                 "I'd like to change my delivery address.",
                 "Sure, what's the new one?",
             ),
-            _turn(1, TurnSource.GIVEN, "12 Rue de Rivoli, Paris.", "Done. Anything else?"),
-            _turn(2, TurnSource.SCRIPT, "Where will my parcel go?", "To 12 Rue de Rivoli, Paris."),
+            *_exchange(1, MessageSource.GIVEN, "12 Rue de Rivoli, Paris.", "Done. Anything else?"),
+            *_exchange(
+                2, MessageSource.SCRIPT, "Where will my parcel go?", "To 12 Rue de Rivoli, Paris."
+            ),
         ],
         stop_reason=StopReason.SCRIPT_ENDED,
         trace_id=TRACE_ID,
@@ -271,20 +301,22 @@ def given_history_output() -> TestOutput:
 
 
 def simulated_output() -> TestOutput:
-    """``opening_then_simulation`` run: the written opening, then Penelope's turns."""
+    """``opening_then_simulation`` run: the written opening, then Penelope's messages."""
     return TestOutput(
-        turns=[
-            _turn(0, TurnSource.SCRIPT, "My order arrived broken.", "Sorry! Your order number?"),
-            _turn(
+        messages=[
+            *_exchange(
+                0, MessageSource.SCRIPT, "My order arrived broken.", "Sorry! Your order number?"
+            ),
+            *_exchange(
                 1,
-                TurnSource.SIMULATED,
+                MessageSource.SIMULATED,
                 "It's ORD-778.",
                 "Found it. A refund or a replacement?",
                 reasoning="Give the order number to move forward.",
             ),
-            _turn(
+            *_exchange(
                 2,
-                TurnSource.SIMULATED,
+                MessageSource.SIMULATED,
                 "A refund, please.",
                 "Refund started.",
                 reasoning="Ask for what the goal names.",
@@ -299,14 +331,14 @@ def simulated_output() -> TestOutput:
     )
 
 
-def failed_turn_output() -> TestOutput:
-    """The second written turn failed, so the run stopped there and is an Error."""
+def failed_reply_output() -> TestOutput:
+    """The second written message got no reply, so the run stopped there and is an Error."""
     return TestOutput(
-        turns=[
-            _turn(0, TurnSource.SCRIPT, "I want a refund.", "Which order?"),
-            _turn(
+        messages=[
+            *_exchange(0, MessageSource.SCRIPT, "I want a refund.", "Which order?"),
+            *_exchange(
                 1,
-                TurnSource.SCRIPT,
+                MessageSource.SCRIPT,
                 "ORD-123456",
                 error=EndpointFailure(
                     message="Internal Server Error",
@@ -320,14 +352,14 @@ def failed_turn_output() -> TestOutput:
         error=RunError(
             kind=ErrorKind.ENDPOINT,
             message="Endpoint returned HTTP 500: Internal Server Error",
-            turn_index=1,
+            place=1,
         ),
         trace_id=TRACE_ID,
     )
 
 
 def not_run_output() -> TestOutput:
-    """A simulated test refused before anything was sent."""
+    """A test with a simulation refused before anything was sent."""
     return TestOutput(
         stop_reason=StopReason.ERROR,
         error=RunError(
@@ -340,11 +372,11 @@ def not_run_output() -> TestOutput:
 OUTPUTS = {
     build.__name__: build
     for build in (
-        one_turn_output,
+        one_message_output,
         script_output,
         given_history_output,
         simulated_output,
-        failed_turn_output,
+        failed_reply_output,
         not_run_output,
     )
 }

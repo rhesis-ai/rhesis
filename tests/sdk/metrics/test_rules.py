@@ -88,12 +88,12 @@ def test_rules_need_no_model_and_are_their_own_metric_type():
 
 
 def test_default_and_supported_targets_follow_what_each_rule_compares():
-    assert default_target(FieldRule) is TargetKind.TURN
-    assert default_target(ResponseRule) is TargetKind.TURN
+    assert default_target(FieldRule) is TargetKind.REPLY
+    assert default_target(ResponseRule) is TargetKind.REPLY
     assert default_target(ToolCallTrajectory) is TargetKind.RUN
     assert set(supported_targets(FieldRule)) == set(TargetKind)
     assert TargetKind.TOOL_CALL not in supported_targets(ResponseRule)
-    assert TargetKind.CONVERSATION not in supported_targets(ResponseRule)
+    assert TargetKind.TEST not in supported_targets(ResponseRule)
 
 
 def test_a_field_rule_is_named_after_its_statement():

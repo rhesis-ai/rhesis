@@ -3,16 +3,17 @@ import schema from '../../../../../tests/fixtures/test_spec.schema.json';
 import outputSchema from '../../../../../tests/fixtures/test_output.schema.json';
 import type {
   Expect,
+  Message,
+  ReplyExpect,
   Simulation,
   TestMetric,
   TestSpec,
-  Turn,
 } from '@/utils/api-client/interfaces/test-spec';
 import {
   ERROR_KIND,
   STOP_REASON,
   type EndpointFailure,
-  type OutputTurn,
+  type OutputMessage,
   type RunError,
   type SentFile,
   type SimulationSummary,
@@ -20,11 +21,12 @@ import {
 } from '@/utils/api-client/interfaces/test-results';
 import {
   cleanSpec,
-  facetOf,
-  pinnedTurn,
-  repinMetrics,
+  hasSimulation,
+  historyPlaces,
+  pinnedPlace,
+  replyTarget,
+  sentMessageCount,
   specProblems,
-  turnTarget,
 } from '@/utils/test-spec';
 
 const SHAPES = shapes as unknown as Record<string, TestSpec>;
@@ -32,27 +34,25 @@ const SHAPES = shapes as unknown as Record<string, TestSpec>;
 // One key per field of each TS type; `satisfies` fails the build when a key is missing or extra.
 const KEYS = {
   TestSpec: {
-    turns: 1,
+    messages: 1,
     simulation: 1,
     expect: 1,
     metrics: 1,
   } satisfies Record<keyof TestSpec, 1>,
-  Turn: { input: 1, files: 1, reply: 1, expect: 1 } satisfies Record<
-    keyof Turn,
+  Message: { role: 1, content: 1, files: 1 } satisfies Record<keyof Message, 1>,
+  Expect: { tool_calls: 1, replies: 1 } satisfies Record<keyof Expect, 1>,
+  ReplyExpect: { response: 1, tool_calls: 1 } satisfies Record<
+    keyof ReplyExpect,
     1
   >,
-  Expect: {
-    response: 1,
-    tool_calls: 1,
+  Simulation: {
     goal: 1,
     restrictions: 1,
-    contract: 1,
-  } satisfies Record<keyof Expect, 1>,
-  Simulation: {
-    instructions: 1,
     scenario: 1,
-    min_turns: 1,
-    max_turns: 1,
+    instructions: 1,
+    contract: 1,
+    min_messages: 1,
+    max_messages: 1,
   } satisfies Record<keyof Simulation, 1>,
   TestMetric: {
     id: 1,
@@ -84,7 +84,7 @@ const KEYS = {
 // The same for a result's stored output, against `test_output.schema.json`.
 const OUTPUT_KEYS = {
   TestOutput: {
-    turns: 1,
+    messages: 1,
     stop_reason: 1,
     error: 1,
     trace_id: 1,
@@ -93,11 +93,11 @@ const OUTPUT_KEYS = {
     simulation: 1,
     version_info: 1,
   } satisfies Record<keyof TestOutput, 1>,
-  OutputTurn: {
-    index: 1,
+  OutputMessage: {
+    role: 1,
+    place: 1,
     source: 1,
-    input: 1,
-    reply: 1,
+    content: 1,
     files: 1,
     span_id: 1,
     context: 1,
@@ -106,11 +106,11 @@ const OUTPUT_KEYS = {
     fields: 1,
     reasoning: 1,
     error: 1,
-  } satisfies Record<keyof OutputTurn, 1>,
+  } satisfies Record<keyof OutputMessage, 1>,
   RunError: {
     kind: 1,
     message: 1,
-    turn_index: 1,
+    place: 1,
     failure: 1,
   } satisfies Record<keyof RunError, 1>,
   EndpointFailure: {
@@ -170,65 +170,94 @@ describe('test output types', () => {
   });
 });
 
+const user = (content: string, files: string[] = []): Message => ({
+  role: 'user',
+  content,
+  files,
+});
+const assistant = (content: string): Message => ({
+  role: 'assistant',
+  content,
+});
+
 describe('specProblems', () => {
   it.each(Object.keys(SHAPES))('accepts the %s fixture', name => {
     expect(specProblems(SHAPES[name])).toEqual([]);
   });
 
-  it('needs a turn or a simulation', () => {
+  it('needs a message or a simulation', () => {
     expect(
-      specProblems({ turns: [], simulation: null, expect: {}, metrics: [] })
-    ).toEqual(['turns: a test needs at least one turn, or a simulation']);
+      specProblems({ messages: [], simulation: null, expect: {}, metrics: [] })
+    ).toEqual(['messages: a test needs at least one message, or a simulation']);
   });
 
   it('needs a goal to simulate', () => {
     expect(
       specProblems({
-        turns: [],
-        simulation: { max_turns: 5 },
+        messages: [],
+        simulation: { max_messages: 5 },
         expect: {},
         metrics: [],
       })
-    ).toEqual(['expect.goal: a simulation needs a goal']);
+    ).toEqual(['simulation.goal: a simulation needs a goal']);
   });
 
-  it('refuses expectations on a given turn and test-only fields on a turn', () => {
+  it('checks the order of messages', () => {
     expect(
       specProblems({
-        turns: [
-          { input: 'Hi', reply: 'Hello', expect: { response: 'Hello' } },
-          { input: 'Bye', expect: { goal: 'Leave' } },
-        ],
+        messages: [assistant('Hi'), assistant('Again')],
         expect: {},
         metrics: [],
       })
     ).toEqual([
-      'turns[0]: a turn with a reply is given history and expects nothing',
-      "turns[1].expect: goal belong on the test's expect, not a turn's",
+      "messages[0]: the first message is the user's",
+      'messages[1]: two assistant messages in a row',
+      "messages: without a simulation the last message is the user's, so something is sent",
     ]);
   });
 
-  it('refuses a file on two turns and a blank input', () => {
+  it('lets a simulation follow a written reply', () => {
     expect(
       specProblems({
-        turns: [
-          { input: 'A', files: ['f1'] },
-          { input: '  ', files: ['f1'] },
-        ],
+        messages: [user('Hi'), assistant('Hello')],
+        simulation: { goal: 'Book a table', max_messages: 4 },
+        expect: {},
+        metrics: [],
+      })
+    ).toEqual([]);
+  });
+
+  it('refuses expectations on a history reply and too many replies', () => {
+    expect(
+      specProblems({
+        messages: [user('Hi'), assistant('Hello'), user('Bye')],
+        expect: { replies: [{ response: 'Hello' }, {}, {}] },
+        metrics: [],
+      })
+    ).toEqual([
+      'expect.replies: 3 items for 2 user messages',
+      'expect.replies[0]: user message 0 is history, its reply is written',
+    ]);
+  });
+
+  it('refuses a file on two messages and a blank user message', () => {
+    expect(
+      specProblems({
+        messages: [user('A', ['f1']), user('  ', ['f1'])],
         expect: {},
         metrics: [],
       })
     ).toEqual([
-      'turns[1].input: write what the user says',
-      'turns[1].files: file f1 is already on turns[0]',
+      'messages[1].content: a user message says something',
+      'messages[1].files: file f1 is already on messages[0]',
     ]);
   });
 
   it('reads blank text as no value, as the SDK does', () => {
     expect(
       specProblems({
-        turns: [{ input: 'Hi', reply: 'Hello', expect: { response: '  ' } }],
-        expect: {},
+        messages: [user('Hi'), assistant('Hello'), user('Ok')],
+        expect: { replies: [{ response: '  ' }] },
         metrics: [],
       })
     ).toEqual([]);
@@ -237,14 +266,18 @@ describe('specProblems', () => {
   it('checks the simulation limits and text lengths', () => {
     expect(
       specProblems({
-        turns: [],
-        simulation: { min_turns: 8, max_turns: 4 },
-        expect: { goal: 'x'.repeat(5001) },
+        messages: [],
+        simulation: {
+          goal: 'x'.repeat(5001),
+          min_messages: 8,
+          max_messages: 4,
+        },
+        expect: {},
         metrics: [],
       })
     ).toEqual([
-      'expect.goal: at most 5000 characters',
-      'simulation.min_turns cannot be above simulation.max_turns',
+      'simulation.goal: at most 5000 characters',
+      'simulation.min_messages cannot be above simulation.max_messages',
     ]);
   });
 
@@ -252,7 +285,7 @@ describe('specProblems', () => {
     const metric = { id: 'a', name: 'Polite', class_name: 'NumericJudge' };
     expect(
       specProblems({
-        turns: [{ input: 'Hi' }],
+        messages: [user('Hi')],
         expect: {},
         metrics: [metric, { ...metric, id: 'b', name: 'polite ' }],
       })
@@ -261,42 +294,42 @@ describe('specProblems', () => {
 });
 
 describe('helpers', () => {
-  it('derives the facet', () => {
-    expect(facetOf(SHAPES.simulation_only)).toBe('simulated');
-    expect(facetOf(SHAPES.script)).toBe('scripted');
+  it('tells whether a test has a simulation', () => {
+    expect(hasSimulation(SHAPES.simulation_only)).toBe(true);
+    expect(hasSimulation(SHAPES.script)).toBe(false);
   });
 
-  it('pins a metric to a turn as the fixture does', () => {
-    const fixture = SHAPES.metric_on_turn.metrics[0];
-    expect(fixture.target).toEqual(turnTarget(1));
-    expect(pinnedTurn(fixture)).toBe(1);
-    expect(pinnedTurn({ target: { on: 'conversation' } })).toBeNull();
+  it('finds history and counts the user messages sent', () => {
+    expect(historyPlaces(SHAPES.given_history)).toEqual([0, 1]);
+    expect(sentMessageCount(SHAPES.given_history)).toBe(1);
+    expect(sentMessageCount(SHAPES.script)).toBe(3);
   });
 
-  it('moves and drops turn pins with their turns', () => {
-    const metrics = SHAPES.metric_on_turn.metrics;
-    expect(repinMetrics(metrics, [1, 0]).map(pinnedTurn)).toEqual([0, 0]);
-    expect(repinMetrics(metrics, [0, null])).toEqual([]);
+  it('pins a metric to a reply as the fixture does', () => {
+    const fixture = SHAPES.metric_on_reply.metrics[0];
+    expect(fixture.target).toEqual(replyTarget(1));
+    expect(pinnedPlace(fixture)).toBe(1);
+    expect(pinnedPlace({ target: { on: 'test' } })).toBeNull();
   });
 
   it('cleans what it saves', () => {
     expect(
       cleanSpec({
-        turns: [
-          { input: ' Hi ', reply: ' Hello ', expect: { response: 'x' } },
-          { input: 'Bye', expect: { response: '  ', tool_calls: [] } },
-        ],
+        messages: [user(' Hi '), assistant(' Hello '), user('Bye')],
         simulation: null,
-        expect: { goal: '  ', restrictions: ' None ' },
+        expect: {
+          replies: [{ response: 'x' }, { response: '  ', tool_calls: [] }, {}],
+        },
         metrics: [],
       })
     ).toEqual({
-      turns: [
-        { input: 'Hi', files: [], reply: 'Hello', expect: {} },
-        { input: 'Bye', files: [], expect: { tool_calls: [] } },
+      messages: [
+        { role: 'user', content: 'Hi', files: [] },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'Bye', files: [] },
       ],
       simulation: null,
-      expect: { restrictions: 'None' },
+      expect: { replies: [{}, { tool_calls: [] }] },
       metrics: [],
     });
   });

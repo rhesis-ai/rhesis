@@ -57,15 +57,15 @@ let mockTargetsPending = false;
 
 const mockTargetChoices = [
   {
-    on: 'turn',
-    label: 'Each turn',
+    on: 'reply',
+    label: 'Each reply',
     description: 'Each exchange.',
     per_span: false,
   },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
-    description: 'The whole conversation.',
+    description: 'The whole test.',
     per_span: false,
   },
   {
@@ -168,8 +168,8 @@ const mockMetric = {
   updated_at: '2024-01-01T00:00:00Z',
   metric_type: { id: 'mt-1', type_name: 'MetricType', type_value: 'numeric' },
   backend_type: { id: 'bt-1', type_name: 'BackendType', type_value: 'rhesis' },
-  config: { target: { on: 'turn' } },
-  supported_targets: ['turn', 'conversation', 'tool_call'],
+  config: { target: { on: 'reply' } },
+  supported_targets: ['reply', 'test', 'tool_call'],
   categories: [],
   passing_categories: [],
   model_id: 'model-1',
@@ -525,7 +525,7 @@ describe('MetricDetailView — framework metrics', () => {
     });
     await act(async () => {
       fireEvent.click(
-        within(card).getByRole('button', { name: 'The whole conversation' })
+        within(card).getByRole('button', { name: 'The whole test' })
       );
     });
     await act(async () => {
@@ -534,7 +534,7 @@ describe('MetricDetailView — framework metrics', () => {
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
     expect(mockUpdateMetric.mock.calls[0][1]).toEqual({
-      config: { target: { on: 'conversation' } },
+      config: { target: { on: 'test' } },
     });
   });
 
@@ -624,7 +624,7 @@ describe('MetricDetailView — target', () => {
     mockGetMetric.mockResolvedValue({
       ...mockMetric,
       // Retrieval is in the registry but not among this metric's targets.
-      supported_targets: ['turn', 'tool_call'],
+      supported_targets: ['reply', 'tool_call'],
       config: {
         target: {
           on: 'retrieval',
@@ -669,7 +669,7 @@ describe('MetricDetailView — target', () => {
   it('offers custom spans and sends their conditions', async () => {
     mockGetMetric.mockResolvedValue({
       ...mockMetric,
-      supported_targets: ['turn', 'tool_call', 'span'],
+      supported_targets: ['reply', 'tool_call', 'span'],
     });
     await renderAndViewMetric();
 
@@ -739,7 +739,7 @@ describe('MetricDetailView — target', () => {
       ...mockMetric,
       config: {
         match: 'exact',
-        target: { on: 'turn', aggregate: 'all' },
+        target: { on: 'reply', aggregate: 'all' },
       },
     });
     await renderAndViewMetric();
@@ -800,7 +800,7 @@ describe('MetricDetailView — rule', () => {
       value: 5000,
       target: { on: 'tool_call', name: 'search' },
     },
-    supported_targets: ['turn', 'conversation', 'tool_call'],
+    supported_targets: ['reply', 'test', 'tool_call'],
     model_id: undefined,
   } as unknown as MetricDetail;
 

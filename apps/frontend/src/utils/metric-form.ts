@@ -80,7 +80,7 @@ export const initialMetricForm: MetricForm = {
   threshold_operator: '>=',
   explanation: '',
   model_id: '',
-  target: draftFromTarget(null, METRIC_TARGET.TURN),
+  target: draftFromTarget(null, METRIC_TARGET.REPLY),
   judge_input: JUDGE_INPUT.INPUT_OUTPUT,
   rule: initialRuleDraft,
 };

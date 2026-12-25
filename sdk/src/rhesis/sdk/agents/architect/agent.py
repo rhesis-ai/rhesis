@@ -1174,7 +1174,7 @@ class ArchitectAgent(BaseAgent):
         """Reject a call whose settings contradict the planned ones.
 
         The name can match while the call still builds something else: a set
-        of simulated tests generated as scripted ones, a metric scored against a
+        of tests with a simulation generated without one, a metric scored against a
         different threshold. Neither shows up as a failure anywhere, and both
         are decided by arguments the plan already fixed.
         """

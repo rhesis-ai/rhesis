@@ -40,8 +40,11 @@ def _goal(db, org_id):
 def test_the_snapshot_matches_initial_data():
     metrics = json.loads((_BACKEND / "app/services/initial_data.json").read_text())["metric"]
     seeded = next(m for m in metrics if m["name"] == "Goal Achievement")
+    # d072a99a1844 renamed the "conversation" target "test" after this snapshot was frozen.
+    snapshot = {**_migration.GOAL_ACHIEVEMENT, "config": {"target": {"on": "test"}}}
 
-    assert seeded == _migration.GOAL_ACHIEVEMENT
+    assert seeded == snapshot
+    assert _migration.GOAL_ACHIEVEMENT["config"] == {"target": {"on": "conversation"}}
 
 
 @pytest.mark.integration

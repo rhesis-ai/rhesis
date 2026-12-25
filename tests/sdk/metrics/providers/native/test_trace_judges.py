@@ -226,7 +226,7 @@ class TestReadingTheTrace:
             root.attributes["rhesis.conversation.input"] = "q" * 5_000
             root.attributes["rhesis.conversation.output"] = "x" * 5_000
         expectations = Expectations(
-            turns=[{"response": "Tomorrow, tracked."}, {"response": "Refunded in full."}]
+            replies=[{"response": "Tomorrow, tracked."}, {"response": "Refunded in full."}]
         )
         judge = _numeric(judge_input="trace", trace_text_max_chars=3000)
 

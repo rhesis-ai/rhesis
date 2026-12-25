@@ -30,7 +30,7 @@ class TestTargetOnConfig:
         assert MetricConfig(name="m").target is None
 
     def test_a_kind_becomes_a_target(self):
-        assert MetricConfig(name="m", target="conversation").target == {"on": "conversation"}
+        assert MetricConfig(name="m", target="test").target == {"on": "test"}
 
     def test_refinements_are_kept_and_defaults_dropped(self):
         config = MetricConfig(
@@ -51,10 +51,10 @@ class TestTargetOnConfig:
 
 class TestJudgeTarget:
     def test_a_judge_keeps_its_target(self):
-        metric = _judge(target="conversation")
+        metric = _judge(target="test")
 
-        assert metric.target == {"on": "conversation"}
-        assert metric.to_config().target == {"on": "conversation"}
+        assert metric.target == {"on": "test"}
+        assert metric.to_config().target == {"on": "test"}
 
     def test_a_judge_without_one_has_none(self):
         assert _judge().target is None
@@ -62,9 +62,9 @@ class TestJudgeTarget:
 
 class TestConversion:
     def test_the_target_is_sent_in_config(self):
-        result = sdk_config_to_backend_config({"name": "m", "target": {"on": "turn"}})
+        result = sdk_config_to_backend_config({"name": "m", "target": {"on": "reply"}})
 
-        assert result["config"] == {"target": {"on": "turn"}}
+        assert result["config"] == {"target": {"on": "reply"}}
         assert "target" not in result
 
     def test_no_target_sends_no_config(self):
@@ -114,7 +114,7 @@ class TestPushPull:
             {
                 "name": "test_metric",
                 "evaluation_prompt": "Test prompt",
-                "config": {"target": {"on": "conversation"}},
+                "config": {"target": {"on": "test"}},
                 "score_type": "numeric",
                 "class_name": "NumericJudge",
                 "backend_type": "rhesis",
@@ -124,7 +124,7 @@ class TestPushPull:
         with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
             metric = NumericJudge.pull(name="test_metric")
 
-        assert metric.target == {"on": "conversation"}
+        assert metric.target == {"on": "test"}
 
     @patch("rhesis.sdk.metrics.providers.native.serialization.APIClient")
     def test_pull_of_a_newer_target_says_the_sdk_needs_upgrading(self, mock_client_class):
@@ -166,5 +166,5 @@ class TestTargetsThisSdkCantRead:
             MetricConfig(name="m", target={"on": "trajectory"})
 
     def test_an_unknown_target_still_lists_the_valid_ones(self):
-        with pytest.raises(metrics.UnsupportedTarget, match="valid targets: turn"):
+        with pytest.raises(metrics.UnsupportedTarget, match="valid targets: reply"):
             metrics.Target.coerce("tool_calls")

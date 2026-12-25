@@ -19,6 +19,7 @@ from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
 from rhesis.sdk.metrics.targets import PER_SPAN, TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
+from rhesis.sdk.spec.legacy import upgrade_target
 
 logger = logging.getLogger(__name__)
 
@@ -155,14 +156,14 @@ class GeneratedMetric(BaseModel):
             'target: "tool_call" for an action the agent takes (a refund, a booking, a '
             'cancellation) or a tool\'s arguments or result, "retrieval" for the documents '
             'it looked up, "model_call", "agent" or "guardrail" for those steps. Empty when '
-            "the description is only about the reply or the conversation."
+            "the description is only about the reply or the whole test."
         ),
     )
 
     @field_validator("steps", mode="before")
     @classmethod
     def _only_steps(cls, steps: Any) -> List[str]:
-        # A hint: unknown values, "turn" or "span" say nothing about the step the criteria need.
+        # A hint: unknown values, "reply" or "span" say nothing about the step the criteria need.
         kinds = {kind.value for kind in PER_SPAN if kind is not TargetKind.SPAN}
         return [step for step in steps or [] if isinstance(step, str) and step in kinds]
 
@@ -193,16 +194,21 @@ class GeneratedMetric(BaseModel):
 
 
 class ImprovedMetric(GeneratedMetric):
-    """What an edit returns. An edit chooses only between a turn and the conversation."""
+    """What an edit returns. An edit chooses only between each reply and the whole test."""
 
-    target: Optional[Literal["turn", "conversation"]] = Field(
+    target: Optional[Literal["reply", "test"]] = Field(
         default=None,
         description=(
-            'What the metric judges. "turn" judges one request and its response, and '
-            'every turn of a conversation. "conversation" judges a whole conversation '
-            "at once; on a one-turn test that is the one turn."
+            'What the metric judges. "reply" judges each reply with the message it '
+            'answered. "test" judges the whole test at once; on a test of one message '
+            "that is the one reply."
         ),
     )
+
+    @field_validator("target", mode="before")
+    @classmethod
+    def _renamed(cls, value: Any) -> Any:
+        return upgrade_target(value)
 
 
 class GeneratedMetricRejected(Exception):
@@ -212,8 +218,8 @@ class GeneratedMetricRejected(Exception):
 def _step_target(target: Any, steps: List[str], report: EndpointReport) -> Any:
     """The target, or the step the description is about when the endpoint can't report it.
 
-    A model that sees a step marked not_possible tends to fall back to the turn or the
-    conversation, and the metric then judges something other than what was asked. Judging
+    A model that sees a step marked not_possible tends to fall back to the reply or the
+    whole test, and the metric then judges something other than what was asked. Judging
     the step instead lets the platform say what to map."""
     on = target.get("on") if isinstance(target, dict) else None
     if on in PER_SPAN:

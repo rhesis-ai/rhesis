@@ -65,7 +65,7 @@ class CategoricalJudge(JudgeBase):
             requires_context (bool, optional): Whether this metric requires context chunks
                 for evaluation. Defaults to False.
             target (Optional[Union[str, Dict[str, Any]]], optional): What the metric judges in
-                a trace, such as "turn" or {"on": "tool_call", "name": "issue_refund"}. Kept
+                a trace, such as "reply" or {"on": "tool_call", "name": "issue_refund"}. Kept
                 with the metric when it is pushed. Defaults to the metric's own default.
             judge_input (Union[JudgeInput, str], optional): What the judge reads: the input
                 and output ("input_output"), or the unit's trace as numbered spans ("trace"),

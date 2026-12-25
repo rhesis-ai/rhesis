@@ -22,9 +22,9 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { useEndpoints } from '@/hooks/useEndpoints';
 import { UUID } from 'crypto';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
-import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
+import TestConfigurationCard from '@/components/tests/spec-editor/TestConfigurationCard';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
-import { isGiven } from '@/utils/test-spec';
+import { historyPlaces, userMessages } from '@/utils/test-spec';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import type { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import { sentTurnCount, turnsOfResult } from '@/utils/test-output';
@@ -93,7 +93,7 @@ export default function TrialDrawer({
   );
   const [trialResponse, setTrialResponse] = useState<{
     conversation: ConversationTurn[];
-    /** Turns sent to the endpoint; given history doesn't count. */
+    /** User messages sent to the endpoint; history doesn't count. */
     sentCount: number;
     execution_time?: number;
     status?: string;
@@ -193,13 +193,16 @@ export default function TrialDrawer({
     !!testData &&
     !!chosenEndpoint &&
     !chosenEndpoint.takesHistory &&
-    specOfTest(testData).turns.some(isGiven);
+    historyPlaces(specOfTest(testData)).length > 0;
 
   const handleSave = async () => {
     if (!isAuthenticated(status) || !selectedEndpoint || !testData) return;
 
     const spec = specOfTest(testData);
-    if (!spec.simulation && spec.turns.every(turn => !turn.input.trim())) {
+    if (
+      !spec.simulation &&
+      userMessages(spec).every(message => !message.content.trim())
+    ) {
       setError('The test has nothing to send');
       return;
     }
@@ -330,7 +333,7 @@ export default function TrialDrawer({
         </FormControl>
 
         {testData && (
-          <TestSpecEditor
+          <TestConfigurationCard
             test={testData}
             editable={false}
             historyRefused={historyRefused}
@@ -383,7 +386,7 @@ export default function TrialDrawer({
                   <Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="caption" color="text.secondary">
-                        {`Test Execution: ${SPEC_COPY.TURN_COUNT(trialResponse.sentCount)} completed`}
+                        {`Test Execution: ${SPEC_COPY.MESSAGE_COUNT(trialResponse.sentCount)} completed`}
                       </Typography>
                     </Box>
                     <ConversationHistory

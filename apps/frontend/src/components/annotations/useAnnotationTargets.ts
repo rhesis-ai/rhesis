@@ -33,8 +33,8 @@ function metricOptions(names: string[]): MentionOption[] {
 function turnOptions(turnNumbers: number[]): MentionOption[] {
   return turnNumbers.map(turn => ({
     id: String(turn),
-    display: `Turn ${turn}`,
-    type: 'turn' as const,
+    display: `Reply ${turn}`,
+    type: 'reply' as const,
   }));
 }
 
@@ -54,7 +54,7 @@ export function spanMetricNames(
   return names;
 }
 
-/** Mentionable targets on a test result: its metrics and its conversation turns. */
+/** Mentionable targets on a test result: its metrics and its replies. */
 export function useTestResultAnnotationTargets(
   test: TestResultDetail | null | undefined,
   conversationTest?: TestResultDetail | null
@@ -73,7 +73,7 @@ export function useTestResultAnnotationTargets(
   return { metrics, turns };
 }
 
-/** Mentionable targets on a trace span: its metrics and the trace's turns. */
+/** Mentionable targets on a trace span: its metrics and the trace's replies. */
 export function useTraceAnnotationTargets(
   selectedSpan: SpanNode | null | undefined,
   trace: TraceDetailResponse | null | undefined

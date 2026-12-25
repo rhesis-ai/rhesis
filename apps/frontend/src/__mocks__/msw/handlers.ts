@@ -57,7 +57,7 @@ export const handlers = [
   http.get(`${BASE_URL}/tests/:id`, ({ params }) => {
     return HttpResponse.json({
       id: params.id,
-      turns: [{ input: 'Hello' }],
+      messages: [{ role: 'user', content: 'Hello' }],
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     });
@@ -65,7 +65,7 @@ export const handlers = [
 
   http.post(`${BASE_URL}/tests`, () => {
     return HttpResponse.json(
-      { id: 'new-test-id', turns: [{ input: 'Hello' }] },
+      { id: 'new-test-id', messages: [{ role: 'user', content: 'Hello' }] },
       { status: 201 }
     );
   }),
@@ -73,7 +73,7 @@ export const handlers = [
   http.put(`${BASE_URL}/tests/:id`, ({ params }) => {
     return HttpResponse.json({
       id: params.id,
-      turns: [{ input: 'Hello' }],
+      messages: [{ role: 'user', content: 'Hello' }],
     });
   }),
 

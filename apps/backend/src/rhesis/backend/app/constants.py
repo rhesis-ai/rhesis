@@ -322,16 +322,21 @@ class AnnotationTarget(str, Enum):
     """What an annotation is about, within its parent entity.
 
     ``test_result``, ``trace`` and ``test`` are the entity-level targets (one per
-    parent type); ``turn`` and ``metric`` address a part of the parent and carry a
-    ``target_reference``. Using str mixin so values work directly in string
-    comparisons and JSON.
+    parent type); ``reply`` and ``metric`` address a part of the parent and carry a
+    ``target_reference`` ("Reply 2", a metric name). Using str mixin so values work
+    directly in string comparisons and JSON.
     """
 
     TEST_RESULT = "test_result"
     TRACE = "trace"
     TEST = "test"
-    TURN = "turn"
+    REPLY = "reply"
     METRIC = "metric"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "AnnotationTarget | None":
+        # Sent before replies were named after messages.
+        return cls.REPLY if value == "turn" else None
 
 
 # The entity-level target for each annotatable EntityType.
@@ -524,6 +529,8 @@ class MetricEntryKey(str, Enum):
     NAME = "name"
     KIND = "kind"
     AGENT = "agent"
+    REPLY = "reply"
+    # What an older SDK called ``reply``.
     TURN = "turn"
     SCORE = "score"
     MEASURED = "measured"

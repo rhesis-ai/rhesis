@@ -1,7 +1,8 @@
 import type {
-  Expect,
+  MessageRole,
+  MessageSource,
+  ReplyExpect,
   TestSpec,
-  TurnSource,
 } from '@/utils/api-client/interfaces/test-spec';
 import { UUID } from 'crypto';
 import type { AnnotationSummaryEntry } from './annotation';
@@ -12,7 +13,7 @@ import type { WithPermittedActions } from '@/types/affordances';
 import type { Execution, Verdict } from '@/constants/outcomes';
 import type { RelevantSpan, StoredMetricResult } from './metric-results';
 
-// Override marker added by backend when a human annotation changes a metric or turn value
+// Override marker added by backend when a human annotation changes a metric or reply value
 export interface OverrideMarker {
   /** The automated verdict; null when the judge reached none (a carried copy's new judge). */
   original_value: boolean | null;
@@ -32,7 +33,7 @@ export interface MetricResult {
   override?: OverrideMarker;
   /** Set when the metric could not be evaluated. */
   error?: string;
-  /** Turns of a conversation the judge based its verdict on. */
+  /** Exchanges (numbered from 1) the judge based its verdict on. */
   relevant_turns?: number[];
   /** Goal Achievement's breakdown, when this result came from a re-score. */
   criteria_evaluations?: CriterionEvaluation[];
@@ -40,7 +41,7 @@ export interface MetricResult {
   not_applicable?: boolean;
   /** Set when the metric ran but could not reach a verdict. */
   inconclusive?: boolean;
-  /** The target's `on`: `turn`, `conversation`, `tool_call`, ... */
+  /** The target's `on`: `reply`, `test`, `tool_call`, ... */
   target?: string;
   /** Per-unit targets: how many units the target matched, judged or not. */
   matched?: number;
@@ -58,7 +59,7 @@ export interface MetricResult {
   relevant_spans?: RelevantSpan[];
 }
 
-/** One span or turn a per-unit metric judged, as stored in the metric's `spans`. */
+/** One span or reply a per-unit metric judged, as stored in the metric's `spans`. */
 export interface UnitResult {
   span_id: string;
   /** Absent on rows stored before units carried their trace. */
@@ -68,8 +69,8 @@ export interface UnitResult {
   kind?: string;
   /** The innermost agent the unit runs inside. */
   agent?: string;
-  /** Turn units: 0 for the first turn. */
-  turn?: number;
+  /** Reply units: the reply's place, 0 for the first. */
+  reply?: number;
   score?: number | string | null;
   /** null when not applicable or inconclusive. */
   is_successful: boolean | null;
@@ -93,7 +94,7 @@ export const STOP_REASON = {
   SCRIPT_ENDED: 'script_ended',
   GOAL_ACHIEVED: 'goal_achieved',
   GOAL_FAILED: 'goal_failed',
-  MAX_TURNS: 'max_turns',
+  MAX_MESSAGES: 'max_messages',
   TIMEOUT: 'timeout',
   ERROR: 'error',
 } as const;
@@ -122,7 +123,7 @@ export interface EndpointFailure {
   details?: Record<string, unknown> | null;
 }
 
-/** A file sent with a turn. */
+/** A file sent with a user message. */
 export interface SentFile {
   /** Absent on files recorded before results kept their ids. */
   id?: string | null;
@@ -130,14 +131,16 @@ export interface SentFile {
   content_type?: string | null;
 }
 
-/** One turn as it ran. */
-export interface OutputTurn {
-  /** Its place in the conversation; users see `index + 1`. */
-  index: number;
-  source: TurnSource;
-  input: string;
-  /** Absent when the call failed. */
-  reply?: string | null;
+/** One message of the run. A user message and its reply share a `place`. */
+export interface OutputMessage {
+  role: MessageRole;
+  /** The exchange it belongs to; users see `place + 1`. */
+  place: number;
+  /** Who wrote the exchange's user message; its reply carries the same. */
+  source: MessageSource;
+  /** Null on a reply that failed. */
+  content?: string | null;
+  /** User messages only. */
   files?: SentFile[];
   span_id?: string | null;
   context?: unknown[] | null;
@@ -145,8 +148,9 @@ export interface OutputTurn {
   tool_calls?: Array<Record<string, unknown>> | null;
   /** The response mapping's other fields. */
   fields?: Record<string, unknown> | null;
-  /** Penelope's reasoning, on the turns she wrote. */
+  /** Penelope's reasoning, on the user messages she wrote. */
   reasoning?: string | null;
+  /** On a reply that failed. */
   error?: EndpointFailure | null;
 }
 
@@ -155,13 +159,13 @@ export interface RunError {
   kind: ErrorKind;
   /** For the user. */
   message: string;
-  /** The turn that failed; its `error` holds the details. */
-  turn_index?: number | null;
-  /** An endpoint failure with no turn recorded for it. */
+  /** The exchange that failed; its reply's `error` holds the details. */
+  place?: number | null;
+  /** An endpoint failure with no reply recorded for it. */
   failure?: EndpointFailure | null;
 }
 
-/** What Penelope reports besides the turns she wrote. */
+/** What Penelope reports besides the messages she wrote. */
 export interface SimulationSummary {
   findings?: string[];
   model?: Record<string, unknown> | null;
@@ -172,7 +176,7 @@ export interface SimulationSummary {
  * `TestOutput`. `__tests__/test-spec.test.ts` checks the keys against its JSON Schema.
  */
 export interface TestOutput {
-  turns: OutputTurn[];
+  messages: OutputMessage[];
   stop_reason: StopReason;
   /** Set when the result is an Error; nothing is judged then. */
   error?: RunError | null;
@@ -185,18 +189,32 @@ export interface TestOutput {
 }
 
 /**
- * A turn as the conversation views show it: an output turn, or one read from a trace's
- * spans, with what its span and its test add.
+ * One exchange as the conversation views show it: a user message and its reply, from a
+ * result's messages or read from a trace's spans, with what its span and its test add.
  */
-export interface ConversationTurn extends Omit<OutputTurn, 'source'> {
+export interface ConversationTurn {
+  /** Its place; users see `index + 1`. */
+  index: number;
   /** What users see: `index + 1`. */
   turn: number;
   /** Absent on a span that doesn't say who wrote it. */
-  source?: TurnSource;
-  /** The turn's files read from its span, which can be downloaded. */
+  source?: MessageSource;
+  /** The user message. */
+  input: string;
+  /** The reply; absent when the call failed. */
+  reply?: string | null;
+  files?: SentFile[];
+  span_id?: string | null;
+  context?: unknown[] | null;
+  metadata?: Record<string, unknown> | null;
+  tool_calls?: Array<Record<string, unknown>> | null;
+  fields?: Record<string, unknown> | null;
+  reasoning?: string | null;
+  error?: EndpointFailure | null;
+  /** The user message's files read from its span, which can be downloaded. */
   span_files?: FileResponse[];
-  /** What the test expected of this turn, from the test as it ran. */
-  expected?: Expect | null;
+  /** What the test expected of this reply, from the test as it ran. */
+  expected?: ReplyExpect | null;
 }
 
 /**

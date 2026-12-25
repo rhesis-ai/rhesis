@@ -104,7 +104,7 @@ def turn_overrides(
     automated = execution == Execution.OK and verdict == Verdict.PASS
     overrides: Dict[str, Any] = {}
     for (target_type, reference), annotation in annotations.items():
-        turn = parse_turn_number(reference or "") if target_type == AnnotationTarget.TURN else None
+        turn = parse_turn_number(reference or "") if target_type == AnnotationTarget.REPLY else None
         if turn is None:
             continue
         passed = annotation_passed(db, annotation)

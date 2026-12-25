@@ -123,7 +123,7 @@ def apply_override(
             db_trace, target_reference, passed, str(annotation.id), str(annotation.user_id), now
         )
         _recalculate_if_evaluated(db_trace)
-    elif target_type == AnnotationTarget.TURN:
+    elif target_type == AnnotationTarget.REPLY:
         # The annotation is the turn verdict's record; the span's outcome follows it.
         _recalculate_if_evaluated(db_trace)
     elif target_type == AnnotationTarget.TRACE:
@@ -182,7 +182,7 @@ def revert_override(
 
     if target_type == AnnotationTarget.METRIC and target_reference:
         _revert_metric_override(db, db_trace, target_reference, deleted_annotation_id, replacement)
-    elif target_type != AnnotationTarget.TURN:
+    elif target_type != AnnotationTarget.REPLY:
         return
     # The deleted annotation is still stored until the caller deletes it.
     _recalculate_if_evaluated(db_trace, ignore=(deleted_annotation_id,))

@@ -70,7 +70,9 @@ def _on_one_turn(metric, response):
 
 
 def _on_a_picked_turn(metric, response):
-    return _evaluate(metric, response, conversation=_CONVERSATION, target="turn", expectations=None)
+    return _evaluate(
+        metric, response, conversation=_CONVERSATION, target="reply", expectations=None
+    )
 
 
 class TestNumericJudge:
@@ -115,7 +117,7 @@ class TestNumericJudge:
             numeric,
             {"score": 1.0, "reason": "Fine"},
             conversation=_CONVERSATION,
-            expectations=Expectations(turns=[{"response": "Ask about symptoms."}, {}]),
+            expectations=Expectations(replies=[{"response": "Ask about symptoms."}, {}]),
         )
 
         first, second = call.args[0].split("Turn 2 of 2:")

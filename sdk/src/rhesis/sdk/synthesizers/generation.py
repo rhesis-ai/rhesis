@@ -1,8 +1,8 @@
 """What a synthesizer writes, and how each generated test becomes a ``TestSpec``.
 
-The model answers in one flat schema (easier for it to fill in) whichever facet it writes;
-each flat answer is built into a ``TestSpec``, so a generated test meets the same rules as a
-saved one.
+The model answers in one flat schema (easier for it to fill in) whether or not the test has
+a simulation; each flat answer is built into a ``TestSpec``, so a generated test meets the
+same rules as a saved one.
 """
 
 import re
@@ -11,51 +11,63 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from rhesis.sdk.spec.models import MAX_TURNS, Expect, Facet, Simulation, TestSpec, Turn
+from rhesis.sdk.spec.models import (
+    MAX_MESSAGES,
+    Expect,
+    Message,
+    MessageRole,
+    ReplyExpect,
+    Simulation,
+    TestSpec,
+)
 
 
-class GenerationFacet(StrEnum):
-    """Which tests to write. Sets mix scripted and simulated tests freely."""
+class Simulations(StrEnum):
+    """Which generated tests have a simulation. A set mixes both freely."""
 
-    SCRIPTED = Facet.SCRIPTED.value
-    """Written turns, each with its expected response: usually one, more when needed."""
-    SIMULATED = Facet.SIMULATED.value
+    NONE = "none"
+    """Written messages, each with its expected reply: usually one, more when needed."""
+    ALL = "all"
     """A goal the simulated user works toward."""
-    BOTH = "both"
-    """Half of each, scripted taking the odd one."""
+    MIXED = "mixed"
+    """Half of each, the ones without a simulation taking the odd one."""
 
-    def split(self, num_tests: int, offset: int = 0) -> List[tuple[Facet, int]]:
-        """How many tests of each facet make up ``num_tests``, skipping facets that get none.
+    @classmethod
+    def _missing_(cls, value: Any) -> Optional["Simulations"]:
+        # The values before tests were one kind.
+        return {"scripted": cls.NONE, "simulated": cls.ALL, "both": cls.MIXED}.get(value)
+
+    def split(self, num_tests: int, offset: int = 0) -> List[tuple[bool, int]]:
+        """How many tests with and without a simulation make up ``num_tests``, as
+        ``(simulated, count)``, skipping either that gets none.
 
         ``offset`` is where this batch starts in the whole run, so batches of one alternate.
         """
-        facets = (
-            [Facet.SCRIPTED, Facet.SIMULATED]
-            if self is GenerationFacet.BOTH
-            else [Facet(self.value)]
-        )
-        base, extra = divmod(num_tests, len(facets))
+        kinds = [False, True] if self is Simulations.MIXED else [self is Simulations.ALL]
+        base, extra = divmod(num_tests, len(kinds))
         counts = [
-            (facet, base + ((i - offset) % len(facets) < extra)) for i, facet in enumerate(facets)
+            (simulated, base + ((i - offset) % len(kinds) < extra))
+            for i, simulated in enumerate(kinds)
         ]
-        return [(facet, count) for facet, count in counts if count]
+        return [(simulated, count) for simulated, count in counts if count]
 
 
-class FlatTurn(BaseModel):
+class FlatMessage(BaseModel):
     input: str
     expected_response: Optional[str]
 
 
 class FlatTest(BaseModel):
-    """One generated test. Scripted tests fill ``turns``; simulated ones the rest."""
+    """One generated test. Tests without a simulation fill ``messages``; the rest the
+    simulation fields."""
 
-    turns: List[FlatTurn]
+    messages: List[FlatMessage]
     goal: Optional[str]
     instructions: Optional[str]
     restrictions: Optional[str]
     scenario: Optional[str]
-    min_turns: Optional[int] = Field(ge=1, le=MAX_TURNS)
-    max_turns: Optional[int] = Field(ge=1, le=MAX_TURNS)
+    min_messages: Optional[int] = Field(ge=1, le=MAX_MESSAGES)
+    max_messages: Optional[int] = Field(ge=1, le=MAX_MESSAGES)
     # The language the user (written or simulated) writes in.
     language_code: str
     requirement: str
@@ -67,22 +79,24 @@ class FlatTests(BaseModel):
     tests: List[FlatTest]
 
 
-def build_spec(flat: Dict[str, Any], facet: Facet) -> TestSpec:
-    """The ``TestSpec`` a flat answer describes. ``facet`` says which of its fields count."""
-    if facet is Facet.SCRIPTED:
-        turns = [
-            Turn(input=turn.get("input"), expect=Expect(response=turn.get("expected_response")))
-            for turn in flat.get("turns") or []
-        ]
-        return TestSpec(turns=turns)
+def build_spec(flat: Dict[str, Any], simulated: bool) -> TestSpec:
+    """The ``TestSpec`` a flat answer describes. ``simulated`` says which of its fields count."""
+    if not simulated:
+        written = flat.get("messages") or []
+        messages = [Message(role=MessageRole.USER, content=m.get("input")) for m in written]
+        replies = [ReplyExpect(response=m.get("expected_response")) for m in written]
+        while replies and not replies[-1].says_anything():
+            replies.pop()
+        return TestSpec(messages=messages, expect=Expect(replies=replies))
     simulation = Simulation(
+        goal=flat.get("goal"),
+        restrictions=flat.get("restrictions"),
         instructions=flat.get("instructions"),
         scenario=flat.get("scenario"),
-        min_turns=flat.get("min_turns"),
-        max_turns=flat.get("max_turns"),
+        min_messages=flat.get("min_messages"),
+        max_messages=flat.get("max_messages"),
     )
-    expect = Expect(goal=flat.get("goal"), restrictions=flat.get("restrictions"))
-    return TestSpec(simulation=simulation, expect=expect)
+    return TestSpec(simulation=simulation)
 
 
 TOPIC_SEPARATOR = " › "

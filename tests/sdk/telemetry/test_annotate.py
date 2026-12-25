@@ -74,14 +74,14 @@ class TestAnnotatingByTraceId:
         }
 
     @patch("rhesis.sdk.entities.base_entity.APIClient")
-    def test_a_turn_is_normalised_to_the_stored_reference(self, mock_client):
+    def test_a_reply_is_normalised_to_the_stored_reference(self, mock_client):
         """Judgements are grouped by that reference, so a bare "2" would sit
-        beside the turn's other annotations instead of superseding them."""
+        beside the reply's other annotations instead of superseding them."""
         mock_client.return_value.send_request.return_value = {"id": "annotation-1"}
 
-        annotate_trace(TRACE_HEX, "fail", turn=2)
+        annotate_trace(TRACE_HEX, "fail", reply=2)
 
-        assert _body(mock_client)["target"] == {"type": "turn", "reference": "Turn 2"}
+        assert _body(mock_client)["target"] == {"type": "reply", "reference": "Reply 2"}
 
     @patch("rhesis.sdk.entities.base_entity.APIClient")
     def test_an_entity_level_verdict_sends_no_target(self, mock_client):
@@ -91,10 +91,10 @@ class TestAnnotatingByTraceId:
 
         assert "target" not in _body(mock_client)
 
-    def test_a_metric_and_a_turn_together_are_refused(self):
+    def test_a_metric_and_a_reply_together_are_refused(self):
         """An annotation judges one thing."""
-        with pytest.raises(ValueError, match="metric or a turn"):
-            annotate_trace(TRACE_HEX, "fail", metric="Answer Relevancy", turn=2)
+        with pytest.raises(ValueError, match="metric or a reply"):
+            annotate_trace(TRACE_HEX, "fail", metric="Answer Relevancy", reply=2)
 
 
 @pytest.mark.unit
@@ -113,9 +113,9 @@ class TestAnnotatingTheTraceInContext:
     def test_passes_the_target_through(self, _root, mock_client):
         mock_client.return_value.send_request.return_value = {"id": "annotation-1"}
 
-        annotate_current_trace("fail", turn=3)
+        annotate_current_trace("fail", reply=3)
 
-        assert _body(mock_client)["target"] == {"type": "turn", "reference": "Turn 3"}
+        assert _body(mock_client)["target"] == {"type": "reply", "reference": "Reply 3"}
 
     @patch("rhesis.sdk.telemetry.annotate.get_root_trace_id", return_value=None)
     def test_no_trace_in_context_raises_rather_than_doing_nothing(self, _root):

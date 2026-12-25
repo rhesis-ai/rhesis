@@ -1,6 +1,6 @@
 """What a metric judges in a trace: its target.
 
-A target picks units from the trace: each turn, the conversation, the whole run, or each span
+A target picks units from the trace: each reply, the whole test, the whole run, or each span
 of one kind (each tool call, each retrieval, ...). Every unit is itself a trace, the selected
 span and everything under it. The metric runs once per unit, and the verdicts of several units
 combine into one. ``TARGETS`` is the one list of choices; validation, the MCP tools and the
@@ -26,7 +26,7 @@ from typing import (
     Union,
 )
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from rhesis.sdk.entities.endpoint_report import MappedField
 from rhesis.sdk.entities.trace import (
@@ -50,7 +50,7 @@ from rhesis.sdk.metrics.conditions import (
     span_status,
 )
 from rhesis.sdk.metrics.constants import THRESHOLD_OPERATOR_MAP
-from rhesis.sdk.metrics.expectations import Expectations, TurnExpectations
+from rhesis.sdk.metrics.expectations import Expectations, ReplyExpectations
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -83,7 +83,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
-    TURNS = "turns"
+    REPLIES = "replies"
 
 
 class ResultKey(StrEnum):
@@ -107,7 +107,8 @@ class ResultKey(StrEnum):
     KIND = "kind"
     AGENT = "agent"
     """The innermost agent the unit runs inside."""
-    TURN = "turn"
+    REPLY = "reply"
+    """The place of the reply a unit sits in."""
     MEASURED = "measured"
     EXPECTED = "expected"
     RELEVANT_SPANS = "relevant_spans"
@@ -120,8 +121,8 @@ EVENT_ATTRIBUTES_KEY = "attributes"
 
 
 class TargetKind(str, Enum):
-    TURN = "turn"
-    CONVERSATION = "conversation"
+    REPLY = "reply"
+    TEST = "test"
     RUN = "run"
     TOOL_CALL = "tool_call"
     RETRIEVAL = "retrieval"
@@ -131,6 +132,14 @@ class TargetKind(str, Enum):
     EFFECT = "effect"
     SPAN = "span"
     """Each span its conditions pick: the presets are short forms of it."""
+
+    @classmethod
+    def _missing_(cls, value: Any) -> Optional["TargetKind"]:
+        # Saved before targets were named after messages.
+        return _RENAMED_KINDS.get(value)
+
+
+_RENAMED_KINDS = {"turn": TargetKind.REPLY, "conversation": TargetKind.TEST}
 
 
 class Aggregation(str, Enum):
@@ -168,14 +177,12 @@ NAME_KEYS = (
 """The attributes holding a span's name, ahead of its span name."""
 
 TARGETS: Dict[TargetKind, TargetPreset] = {
-    TargetKind.TURN: TargetPreset(
-        "Each turn",
-        "Each exchange: the test's one response, or every turn of a conversation.",
-        noun=("turn", "turns"),
+    TargetKind.REPLY: TargetPreset(
+        "Each reply",
+        "Every reply the endpoint sent, with the message it answered.",
+        noun=("reply", "replies"),
     ),
-    TargetKind.CONVERSATION: TargetPreset(
-        "The conversation", "The whole conversation, judged once."
-    ),
+    TargetKind.TEST: TargetPreset("The whole test", "Every message of the test, judged once."),
     TargetKind.RUN: TargetPreset(
         "The whole run", "The whole trace, judged once, for metrics that read the trace."
     ),
@@ -241,16 +248,16 @@ SPAN_TARGET = TargetPreset(
     noun=("span", "spans"),
 )
 
-#: Expectations about the whole test, which no single span or turn is held to.
+#: Expectations about the whole test, which no single span or reply is held to.
 WHOLE_TEST_EXPECTATIONS = (ExpectationName.RESPONSE, ExpectationName.TOOL_CALLS)
 
 #: Targets judged once per matching unit rather than once in all.
 PER_UNIT = frozenset(kind for kind, preset in TARGETS.items() if preset.span_kind) | {
-    TargetKind.TURN,
+    TargetKind.REPLY,
     TargetKind.SPAN,
 }
-#: Targets that judge spans one by one: every per-unit target but the turn.
-PER_SPAN = PER_UNIT - {TargetKind.TURN}
+#: Targets that judge spans one by one: every per-unit target but the reply.
+PER_SPAN = PER_UNIT - {TargetKind.REPLY}
 
 
 #: The key that says what a target judges: ``{"on": "tool_call"}``.
@@ -271,22 +278,29 @@ REFINEMENTS = tuple(Refinement)
 
 class Reader(StrEnum):
     """What ``read`` may name besides an attribute key or an event: the span's own input or
-    output, or the turn's."""
+    output, or those of the reply it sits in."""
 
     INPUT = "input"
     OUTPUT = "output"
-    CONVERSATION_INPUT = "conversation.input"
-    CONVERSATION_OUTPUT = "conversation.output"
+    REPLY_INPUT = "reply.input"
+    REPLY_OUTPUT = "reply.output"
+
+
+#: Readers saved before they were named after replies.
+_RENAMED_READERS = {
+    "conversation.input": Reader.REPLY_INPUT,
+    "conversation.output": Reader.REPLY_OUTPUT,
+}
 
 
 READERS = tuple(Reader)
-#: Each reader in words. The turn's input and output come from the root span of the turn the
-#: unit belongs to, however deep it sits.
+#: Each reader in words. The reply's input and output come from the root span of the exchange
+#: the unit belongs to, however deep it sits.
 READER_LABELS = {
     Reader.INPUT: "Its own input",
     Reader.OUTPUT: "Its own output",
-    Reader.CONVERSATION_INPUT: "The turn's input",
-    Reader.CONVERSATION_OUTPUT: "The turn's output",
+    Reader.REPLY_INPUT: "The message the reply answered",
+    Reader.REPLY_OUTPUT: "The reply",
 }
 #: ``read`` naming an event's value: ``event:ai.retrieval.query``.
 EVENT_READER = "event:"
@@ -317,7 +331,7 @@ def _check_supported(value: Dict[str, Any]) -> None:
     validation: a metric made with a newer Rhesis version can carry one."""
     kinds = [kind.value for kind in TargetKind]
     on = value.get(ON)
-    if on not in kinds:
+    if on not in kinds and on not in _RENAMED_KINDS:
         raise UnsupportedTarget(f"'{on}' is not a target; valid targets: {', '.join(kinds)}")
     unknown = sorted(set(value) - set(Target.model_fields))
     if unknown:
@@ -332,6 +346,11 @@ class Read(BaseModel):
 
     input: Optional[str] = Field(default=None, min_length=1)
     output: Optional[str] = Field(default=None, min_length=1)
+
+    @field_validator("input", "output", mode="before")
+    @classmethod
+    def _renamed(cls, value: Any) -> Any:
+        return _RENAMED_READERS.get(value, value) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _either(self) -> "Read":
@@ -551,7 +570,7 @@ class Target(BaseModel):
         """What the target picks, in words: "each tool call named `issue_refund` inside
         `billing_agent`". ``short`` lists only the first condition beyond kind, name and
         agent, and counts the rest. A pass rule other than "all must pass" is added:
-        "each turn (at least 90% of turns must pass)", unless ``pass_rule`` is False."""
+        "each reply (at least 90% of replies must pass)", unless ``pass_rule`` is False."""
         phrase = _phrase(self, plural=False, short=short)
         if not pass_rule or self.aggregate is Aggregation.ALL:
             return phrase
@@ -564,7 +583,7 @@ class Target(BaseModel):
         return _suggested_name(self)
 
     def describe_pass_rule(self) -> Optional[str]:
-        """The pass rule as a sentence: "All turns must pass.", "At least 90% of tool calls
+        """The pass rule as a sentence: "All replies must pass.", "At least 90% of tool calls
         must pass." None for a target judged once, which has no units to combine."""
         rule = _pass_rule(self)
         return f"{rule[0].upper()}{rule[1:]}." if rule else None
@@ -691,8 +710,8 @@ def _noun(target: Target, plural: bool) -> Tuple[str, List[Condition], Optional[
     say after it, and the kinds the noun took from them."""
     expanded = target.expand()
     rest = list(expanded.where or ())
-    if target.on is TargetKind.TURN:
-        return ("turns" if plural else "turn"), rest, None
+    if target.on is TargetKind.REPLY:
+        return ("replies" if plural else "reply"), rest, None
     # Two conditions on kind contradict each other unless they agree, so both are said.
     kind_rows = [c for c in rest if c.field == SpecialField.KIND and c.op in CHOICE_OPS]
     kinds = _taken(rest, SpecialField.KIND) if len(kind_rows) == 1 else None
@@ -709,7 +728,7 @@ def _share(min_share: float) -> str:
 
 
 def _pass_rule(target: Target) -> str:
-    """How the units' verdicts make the metric's: "at least 90% of turns must pass".
+    """How the units' verdicts make the metric's: "at least 90% of replies must pass".
     Empty for a target judged once."""
     if target.on not in PER_UNIT:
         return ""
@@ -721,8 +740,8 @@ def _pass_rule(target: Target) -> str:
 
 
 def _phrase(target: Target, plural: bool, short: bool, each: bool = True) -> str:
-    if target.on is TargetKind.CONVERSATION:
-        return "the conversation"
+    if target.on is TargetKind.TEST:
+        return "the whole test"
     if target.on is TargetKind.RUN:
         return "the whole run"
     expanded = target.expand()
@@ -752,8 +771,8 @@ SUGGESTED_NAME_MAX_LENGTH = 120
 
 
 def _suggested_name(target: Target) -> str:
-    if target.on is TargetKind.CONVERSATION:
-        return "The conversation"
+    if target.on is TargetKind.TEST:
+        return "The whole test"
     if target.on is TargetKind.RUN:
         return "The whole run"
     noun, rest, kinds = _noun(target, plural=True)
@@ -816,24 +835,24 @@ def targets_for(
 ) -> List[TargetKind]:
     """The targets a metric can take, from the parameters its ``evaluate`` declares.
 
-    A metric reading ``input`` or ``output`` judges a turn or any span. One reading ``trace``
-    can take every target, since every unit is a trace: a span and what's under it, a turn,
-    the conversation or the whole run. A conversational metric judges conversations.
+    A metric reading ``input`` or ``output`` judges a reply or any span. One reading ``trace``
+    can take every target, since every unit is a trace: a span and what's under it, a reply,
+    the whole test or the whole run. A conversational metric judges the whole test.
     ``compares`` lists the expectations the metric compares with: one that describes the
-    whole test (``response``, ``tool_calls``) can't be held against a span. A turn is held
-    to its own expected response and tool calls (``unit_expectations``); a conversation shows
-    each turn's expected response beside its reply.
+    whole test (``response``, ``tool_calls``) can't be held against a span. A reply is held
+    to its own expected response and tool calls (``unit_expectations``); the whole test shows
+    each reply's expected response beside it.
     """
     if conversational:
-        return [TargetKind.CONVERSATION, TargetKind.RUN]
+        return [TargetKind.TEST, TargetKind.RUN]
     declared = set(declared)
     kinds: List[TargetKind] = []
     if declared & READS_INPUT_OUTPUT:
         kinds += [kind for kind in TargetKind if kind in PER_UNIT]
     if JudgedParam.TRACE in declared:
-        kinds += [TargetKind.CONVERSATION, TargetKind.RUN]
-        if TargetKind.TURN not in kinds:
-            kinds.insert(0, TargetKind.TURN)
+        kinds += [TargetKind.TEST, TargetKind.RUN]
+        if TargetKind.REPLY not in kinds:
+            kinds.insert(0, TargetKind.REPLY)
         kinds += [kind for kind in TargetKind if kind in PER_UNIT and kind not in kinds]
     if set(compares) & set(WHOLE_TEST_EXPECTATIONS):
         kinds = [kind for kind in kinds if kind not in PER_SPAN]
@@ -861,10 +880,10 @@ def supported_targets(metric: Any, compares: Sequence[str] = ()) -> List[TargetK
 def default_target(metric: Any) -> Optional[TargetKind]:
     """The target a metric takes when none is chosen, or None when it must be chosen."""
     if _conversational(metric):
-        return TargetKind.CONVERSATION
+        return TargetKind.TEST
     declared = _declared(metric)
     if declared & READS_INPUT_OUTPUT:
-        return TargetKind.TURN
+        return TargetKind.REPLY
     if JudgedParam.TRACE in declared:
         return TargetKind.RUN
     return None
@@ -906,14 +925,14 @@ class Unit:
     output: Optional[str]
     trace: Trace
     name: Optional[str]
-    turn: Optional[int] = None
-    """For a turn: its place, 0 for the first."""
-    turns: Optional[int] = None
-    """For a turn: how many turns the endpoint answered, given history left out."""
+    reply: Optional[int] = None
+    """For a reply: its place, 0 for the first."""
+    replies: Optional[int] = None
+    """For a reply: how many replies the endpoint sent, written history left out."""
     agent: Optional[str] = None
     """The innermost agent the unit's span runs inside, if any."""
     place: Optional[int] = None
-    """The place of the turn the unit sits in, read from its root's stamp; a turn's own."""
+    """The place of the reply the unit sits in, read from its root's stamp; a reply's own."""
 
 
 def _text(value: Any) -> str:
@@ -1010,10 +1029,10 @@ def _event_value(span: Span, name: str) -> Any:
     return None
 
 
-#: The turn's attribute each conversation reader names.
+#: The exchange attribute each reply reader names.
 _TURN_KEYS = {
-    Reader.CONVERSATION_INPUT: _CONVERSATION_INPUT,
-    Reader.CONVERSATION_OUTPUT: _CONVERSATION_OUTPUT,
+    Reader.REPLY_INPUT: _CONVERSATION_INPUT,
+    Reader.REPLY_OUTPUT: _CONVERSATION_OUTPUT,
 }
 
 
@@ -1035,7 +1054,7 @@ def _read_value(
         key = _TURN_KEYS[reader]
         for value in (
             turn.attributes.get(key),
-            turn.input if reader is Reader.CONVERSATION_INPUT else turn.output,
+            turn.input if reader is Reader.REPLY_INPUT else turn.output,
         ):
             if value not in (None, ""):
                 return value
@@ -1086,8 +1105,8 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
                 trace,
                 numbers[id(root)],
                 name=None,
-                turn=turn,
-                turns=len(places),
+                reply=turn,
+                replies=len(places),
                 place=turn,
             )
         )
@@ -1140,7 +1159,7 @@ def matching_units(trace: Trace, target: Target) -> List[Unit]:
         return [Unit(None, None, None, trace, None)]
     if trace.trace_id and not trace.root_spans:
         trace._ensure_detail()
-    if target.on is TargetKind.TURN:
+    if target.on is TargetKind.REPLY:
         return _turns(trace, target)
     return _spans(trace, target)
 
@@ -1206,7 +1225,7 @@ def _is_not_applicable(result: MetricResult) -> bool:
 
 
 #: Facts about a unit written on its row when known, so storage never looks the span up.
-_UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.TURN)
+_UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.REPLY)
 #: Copied from the unit's result when present: what a rule read and compared it with, and
 #: the spans a judge cited.
 _RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED, ResultKey.RELEVANT_SPANS)
@@ -1228,7 +1247,7 @@ def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict
     facts = {
         ResultKey.TRACE_ID: stored_trace,
         ResultKey.AGENT: unit.agent,
-        ResultKey.TURN: unit.turn,
+        ResultKey.REPLY: unit.reply,
     }
     row.update({key: facts[key] for key in _UNIT_FACTS if facts[key] is not None})
     row.update({key: result.details[key] for key in _RESULT_FACTS if key in result.details})
@@ -1374,25 +1393,25 @@ def unit_expectations(
     target: Target, expectations: Optional[Expectations], unit: Optional[Unit] = None
 ) -> Optional[Expectations]:
     """What one unit is held to: placed expectations by the unit's place (a span's is its
-    turn's); unplaced ones are each turn's answer. See docs/metrics/targets "Choices"."""
+    reply's); unplaced ones are each reply's answer. See docs/metrics/targets "Choices"."""
     if expectations is None or target.on not in PER_UNIT:
         return expectations
-    if expectations.turns is not None:
-        own = expectations.turn(unit.place if unit is not None else None)
-    elif target.on is TargetKind.TURN:
-        # The test's own list of calls covers every turn, so it holds a turn that is the test.
-        whole_test = unit is not None and unit.turns == 1
-        own = TurnExpectations(
+    if expectations.replies is not None:
+        own = expectations.reply(unit.place if unit is not None else None)
+    elif target.on is TargetKind.REPLY:
+        # The test's own list of calls covers every reply, so it holds a reply that is the test.
+        whole_test = unit is not None and unit.replies == 1
+        own = ReplyExpectations(
             response=expectations.response,
             tool_calls=expectations.tool_calls if whole_test else None,
         )
     else:
-        own = TurnExpectations()
+        own = ReplyExpectations()
     return expectations.model_copy(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
-            ExpectationName.TURNS: None,
+            ExpectationName.REPLIES: None,
         }
     )
 
@@ -1424,7 +1443,7 @@ def _judge_unit(
 ) -> Union[Dict[str, Any], MetricResult]:
     """What a metric receives for one unit of ``target``, shared by every way of judging a
     unit; or the unit's not-applicable result when a reference-answer metric's unit has no
-    expected response (one turn of a test that expects a reply on another)."""
+    expected response (one reply of a test that expects another)."""
     held = unit_expectations(target, expectations, unit)
     if target.on in PER_UNIT and held is not None and held.response is None:
         if getattr(metric, "requires_ground_truth", False) is True:
@@ -1433,7 +1452,7 @@ def _judge_unit(
                 details={
                     ResultKey.IS_SUCCESSFUL: None,
                     ResultKey.NOT_APPLICABLE: True,
-                    ResultKey.REASON: "No expected response for this turn to compare with.",
+                    ResultKey.REASON: "No expected response for this reply to compare with.",
                 },
             )
     return unit_arguments(declared, unit, held)

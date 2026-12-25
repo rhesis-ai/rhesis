@@ -94,7 +94,7 @@ export default function MetricTuningCaseDialog({
 
   const handleSave = async () => {
     if (!complete) {
-      setError('Every turn needs an input and a reply.');
+      setError('Every message needs an input and a reply.');
       return;
     }
     setSaving(true);
@@ -138,7 +138,7 @@ export default function MetricTuningCaseDialog({
 
         {earlier.map((turn, index) => {
           const headingId = `${idPrefix}-turn-${turn.key}`;
-          const name = `Turn ${index + 1}`;
+          const name = `Message ${index + 1}`;
           return (
             <Paper
               key={turn.key}
@@ -157,9 +157,9 @@ export default function MetricTuningCaseDialog({
                 <Typography id={headingId} variant="subtitle2" sx={{ flex: 1 }}>
                   {name}
                 </Typography>
-                <Tooltip title="Remove turn">
+                <Tooltip title="Remove message">
                   <IconButton
-                    aria-label={`Remove turn: ${name}`}
+                    aria-label={`Remove message: ${name}`}
                     onClick={() =>
                       setEarlier(earlier.filter(t => t.key !== turn.key))
                     }
@@ -200,7 +200,7 @@ export default function MetricTuningCaseDialog({
             startIcon={<AddIcon sx={{ fontSize: rem(20) }} />}
             onClick={addEarlier}
           >
-            Add an earlier turn
+            Add an earlier message
           </Button>
         </Box>
 
@@ -254,7 +254,7 @@ export default function MetricTuningCaseDialog({
             multiline
             minRows={2}
             placeholder="Order a sofa at the best available price."
-            helperText="What the conversation was for. This metric judges the whole conversation."
+            helperText="What the conversation was for. This metric judges the whole test."
           />
         )}
       </Box>

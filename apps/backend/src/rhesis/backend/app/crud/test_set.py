@@ -54,7 +54,7 @@ _TEST_SET_RELATED_FIELDS = (
 
 
 def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Set[uuid.UUID]:
-    """The sets among ``test_set_ids`` holding at least one test that simulates."""
+    """The sets among ``test_set_ids`` holding at least one test with a simulation."""
     association = models.test.test_test_set_association
     rows = db.execute(
         select(association.c.test_set_id)
@@ -69,15 +69,16 @@ def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> S
     return {row[0] for row in rows}
 
 
-def given_turn_counts(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Dict[uuid.UUID, int]:
-    """How many tests in each of ``test_set_ids`` have given turns; sets with none are left out."""
+def history_counts(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Dict[uuid.UUID, int]:
+    """How many tests in each of ``test_set_ids`` have written history (an assistant message);
+    sets with none are left out."""
     association = models.test.test_test_set_association
     rows = db.execute(
         select(association.c.test_set_id, func.count(models.Test.id))
         .join(models.Test, models.Test.id == association.c.test_id)
         .where(
             association.c.test_set_id.in_(test_set_ids),
-            models.Test.has_given_turns,
+            models.Test.has_history,
             models.Test.deleted_at.is_(None),
         )
         .group_by(association.c.test_set_id)

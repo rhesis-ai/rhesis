@@ -12,23 +12,24 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { createRowActionsColumn } from '@/components/common/createRowActionsColumn';
 import { LinkOffIcon, AutoGraphIcon } from '@/components/icons';
 import LinkedEntitiesGrid from '@/components/common/LinkedEntitiesGrid';
-import AssignEntityDrawer from '@/components/common/AssignEntityDrawer';
+import AssignMetricsDrawer, {
+  METRIC_BADGE_COLUMNS,
+  METRIC_PILL_TABS,
+  metricFilterSections,
+  metricRowFilter,
+} from '@/components/common/AssignMetricsDrawer';
 import LinkedEntitiesFilterDrawer, {
-  type LinkedFilterSectionConfig,
   type LinkedFilterValues,
   emptyLinkedFilters,
   hasActiveLinkedFilters,
   countActiveLinkedFilters,
 } from '@/components/common/LinkedEntitiesFilterDrawer';
-import type { ToolbarPillTab } from '@/components/common/GridToolbar';
 import { useRouter } from 'next/navigation';
 import type {
   RequirementWithMetrics,
   MetricWithRelationships,
 } from '@/utils/api-client/interfaces/requirement';
-import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import type { MetricTuningAgreement } from '@/utils/api-client/interfaces/metric-tuning';
-import type { Status } from '@/utils/api-client/interfaces/status';
 import { RequirementClient } from '@/utils/api-client/requirement-client';
 import { MetricsClient } from '@/utils/api-client/metrics-client';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -158,24 +159,12 @@ export default function RequirementLinkedMetrics({
   const accessibilityMode = useAccessibilityMode();
   const [pendingUnassign, setPendingUnassign] = useState<string | null>(null);
 
-  // Assign drawer state
   const [assignOpen, setAssignOpen] = useState(false);
-  const [available, setAvailable] = useState<MetricDetail[]>([]);
-  const [loadingAvailable, setLoadingAvailable] = useState(false);
 
   // Toolbar filter state
   const [scorePill, setScorePill] = useState('all');
   const [filterOpen, setFilterOpen] = useState(false);
   const [appliedFilters, setAppliedFilters] = useState<LinkedFilterValues>({
-    backend: [],
-    score_type: [],
-    status: [],
-  });
-
-  // Assign-drawer toolbar filter state (independent of the linked-grid filters)
-  const [assignScorePill, setAssignScorePill] = useState('all');
-  const [assignFilterOpen, setAssignFilterOpen] = useState(false);
-  const [assignFilters, setAssignFilters] = useState<LinkedFilterValues>({
     backend: [],
     score_type: [],
     status: [],
@@ -246,28 +235,7 @@ export default function RequirementLinkedMetrics({
           </Box>
         ),
       },
-      {
-        field: 'backend',
-        headerName: 'Backend',
-        width: 130,
-        valueGetter: (_value: unknown, row: GridRowModel) => {
-          const bt = row.backend_type as { type_value?: string } | null;
-          return bt?.type_value ?? '';
-        },
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
-      {
-        field: 'score_type',
-        headerName: 'Score Type',
-        width: 130,
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
+      ...METRIC_BADGE_COLUMNS,
       // Only custom metrics can be tuned; without one these columns are all dashes.
       ...(tunableIds
         ? [
@@ -316,223 +284,36 @@ export default function RequirementLinkedMetrics({
     [handleUnassign, canEditRequirement, tuning, tunableIds, accessibilityMode]
   );
 
-  // Assign drawer columns (name + description + badges, no action)
-  const drawerColumns = useMemo<GridColDef[]>(
-    () => [
-      { field: 'name', headerName: 'Name', flex: 1, minWidth: 160 },
-      {
-        field: 'description',
-        headerName: 'Description',
-        flex: 2,
-        minWidth: 200,
-      },
-      {
-        field: 'backend',
-        headerName: 'Backend',
-        width: 130,
-        valueGetter: (_value: unknown, row: GridRowModel) => {
-          const bt = row.backend_type as { type_value?: string } | null;
-          return bt?.type_value ?? '';
-        },
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
-      {
-        field: 'score_type',
-        headerName: 'Score Type',
-        width: 130,
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
-    ],
-    []
-  );
-
   const linkedIds = useMemo(
     () => new Set(metrics.map(m => String(m.id))),
     [metrics]
   );
 
-  const availableFiltered: GridRowModel[] = useMemo(
-    () => available.filter(m => !linkedIds.has(String(m.id))),
-    [available, linkedIds]
-  );
-
-  const handleAssignClick = useCallback(async () => {
-    setLoadingAvailable(true);
-    setAssignOpen(true);
-    setAssignScorePill('all');
-    setAssignFilters({ backend: [], score_type: [], status: [] });
-    try {
-      const client = new MetricsClient();
-      const result = await client.getAllMetrics();
-      setAvailable(result);
-    } catch {
-      setAvailable([]);
-    } finally {
-      setLoadingAvailable(false);
-    }
-  }, []);
-
   const handleAssign = useCallback(
-    async (selectedIds: string[]) => {
+    async (chosen: { id: string | UUID }[]) => {
       const client = new MetricsClient();
       await Promise.all(
-        selectedIds.map(id =>
-          client.addRequirementToMetric(id as UUID, requirement.id as UUID)
+        chosen.map(metric =>
+          client.addRequirementToMetric(
+            metric.id as UUID,
+            requirement.id as UUID
+          )
         )
       );
       await fetchLinked();
-      setAssignOpen(false);
     },
     [requirement.id, fetchLinked]
   );
 
-  // Score Type pill tabs
-  const pillTabs: ToolbarPillTab[] = useMemo(
-    () => [
-      { label: 'All', value: 'all' },
-      { label: 'Numeric', value: 'numeric' },
-      { label: 'Categorical', value: 'categorical' },
-    ],
-    []
-  );
-
-  // Filter drawer sections: Backend, Score Type, Status (derived from rows)
-  const filterSections: LinkedFilterSectionConfig[] = useMemo(() => {
-    const backends = Array.from(
-      new Set(
-        metrics
-          .map(m => m.backend_type?.type_value)
-          .filter((value): value is string => !!value)
-      )
-    ).sort();
-    const scoreTypes = Array.from(
-      new Set(
-        metrics
-          .map(m => m.score_type)
-          .filter((value): value is string => !!value)
-      )
-    ).sort();
-    const statusNames = Array.from(
-      new Set(
-        metrics
-          .map(m => m.status?.name)
-          .filter((name): name is string => !!name)
-      )
-    ).sort();
-
-    return [
-      {
-        key: 'backend',
-        title: 'Backend',
-        options: backends.map(value => ({ value, label: value })),
-      },
-      {
-        key: 'score_type',
-        title: 'Score Type',
-        options: scoreTypes.map(value => ({
-          value,
-          label: value.charAt(0).toUpperCase() + value.slice(1),
-        })),
-      },
-      {
-        key: 'status',
-        title: 'Status',
-        options: statusNames.map(value => ({ value, label: value })),
-      },
-    ];
-  }, [metrics]);
-
-  const makeRowFilter = useCallback(
-    (pill: string, filters: LinkedFilterValues) => (row: GridRowModel) => {
-      const scoreType =
-        typeof row.score_type === 'string' ? row.score_type : '';
-      if (pill !== 'all' && scoreType !== pill) return false;
-
-      const backends = filters.backend ?? [];
-      if (backends.length > 0) {
-        const bt = row.backend_type as { type_value?: string } | null;
-        if (!backends.includes(bt?.type_value ?? '')) return false;
-      }
-
-      const scoreTypes = filters.score_type ?? [];
-      if (scoreTypes.length > 0 && !scoreTypes.includes(scoreType))
-        return false;
-
-      const statuses = filters.status ?? [];
-      if (statuses.length > 0) {
-        const statusName =
-          (row.status as Status | null | undefined)?.name ?? '';
-        if (!statuses.includes(statusName)) return false;
-      }
-
-      return true;
-    },
-    []
+  const filterSections = useMemo(
+    () => metricFilterSections(metrics as GridRowModel[]),
+    [metrics]
   );
 
   const rowFilter = useMemo(
-    () => makeRowFilter(scorePill, appliedFilters),
-    [makeRowFilter, scorePill, appliedFilters]
+    () => metricRowFilter(scorePill, appliedFilters),
+    [scorePill, appliedFilters]
   );
-
-  const assignRowFilter = useMemo(
-    () => makeRowFilter(assignScorePill, assignFilters),
-    [makeRowFilter, assignScorePill, assignFilters]
-  );
-
-  // Assign-drawer filter sections derived from the available (unlinked) metrics
-  const assignFilterSections: LinkedFilterSectionConfig[] = useMemo(() => {
-    const backends = Array.from(
-      new Set(
-        availableFiltered
-          .map(
-            m => (m.backend_type as { type_value?: string } | null)?.type_value
-          )
-          .filter((value): value is string => !!value)
-      )
-    ).sort();
-    const scoreTypes = Array.from(
-      new Set(
-        availableFiltered
-          .map(m => (typeof m.score_type === 'string' ? m.score_type : ''))
-          .filter((value): value is string => !!value)
-      )
-    ).sort();
-    const statusNames = Array.from(
-      new Set(
-        availableFiltered
-          .map(m => (m.status as Status | null | undefined)?.name)
-          .filter((name): name is string => !!name)
-      )
-    ).sort();
-
-    return [
-      {
-        key: 'backend',
-        title: 'Backend',
-        options: backends.map(value => ({ value, label: value })),
-      },
-      {
-        key: 'score_type',
-        title: 'Score Type',
-        options: scoreTypes.map(value => ({
-          value,
-          label: value.charAt(0).toUpperCase() + value.slice(1),
-        })),
-      },
-      {
-        key: 'status',
-        title: 'Status',
-        options: statusNames.map(value => ({ value, label: value })),
-      },
-    ];
-  }, [availableFiltered]);
 
   return (
     <>
@@ -543,13 +324,15 @@ export default function RequirementLinkedMetrics({
         loading={loading}
         getRowId={row => String(row.id)}
         onRowClick={params => router.push(`/metrics/${String(params.id)}`)}
-        onAssignClick={canEditRequirement ? handleAssignClick : undefined}
+        onAssignClick={
+          canEditRequirement ? () => setAssignOpen(true) : undefined
+        }
         searchPlaceholder="Search metrics…"
         rowFilter={rowFilter}
         onFilterClick={() => setFilterOpen(true)}
         hasActiveFilters={hasActiveLinkedFilters(appliedFilters)}
         activeFilterCount={countActiveLinkedFilters(appliedFilters)}
-        pillTabs={pillTabs}
+        pillTabs={METRIC_PILL_TABS}
         activePill={scorePill}
         onPillChange={setScorePill}
         emptyState={
@@ -578,25 +361,12 @@ export default function RequirementLinkedMetrics({
         }
       />
 
-      <AssignEntityDrawer
+      <AssignMetricsDrawer
         open={assignOpen}
         onClose={() => setAssignOpen(false)}
-        title="Assign Metric"
-        rows={availableFiltered}
-        columns={drawerColumns}
-        loading={loadingAvailable}
-        getRowId={row => String(row.id)}
+        takenIds={linkedIds}
         onAssign={handleAssign}
-        searchPlaceholder="Search metrics…"
-        rowFilter={assignRowFilter}
-        pillTabs={pillTabs}
-        activePill={assignScorePill}
-        onPillChange={setAssignScorePill}
-        onFilterClick={() => setAssignFilterOpen(true)}
-        hasActiveFilters={hasActiveLinkedFilters(assignFilters)}
-        activeFilterCount={countActiveLinkedFilters(assignFilters)}
         onCreateNew={() => router.push('/metrics/new')}
-        createNewLabel="Create new metric"
       />
 
       <LinkedEntitiesFilterDrawer
@@ -606,16 +376,6 @@ export default function RequirementLinkedMetrics({
         filters={appliedFilters}
         onApply={next =>
           setAppliedFilters(next ?? emptyLinkedFilters(filterSections))
-        }
-      />
-
-      <LinkedEntitiesFilterDrawer
-        open={assignFilterOpen}
-        onClose={() => setAssignFilterOpen(false)}
-        sections={assignFilterSections}
-        filters={assignFilters}
-        onApply={next =>
-          setAssignFilters(next ?? emptyLinkedFilters(assignFilterSections))
         }
       />
 

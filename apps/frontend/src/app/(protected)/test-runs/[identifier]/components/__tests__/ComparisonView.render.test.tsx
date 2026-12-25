@@ -29,7 +29,7 @@ jest.mock('../ComparisonVerdict', () => ({
   __esModule: true,
   default: () => null,
 }));
-// Shows each turn's number and source, which is what marks given history.
+// Shows each exchange's number and source, which is what marks given history.
 jest.mock('@/components/common/ConversationHistory', () => ({
   __esModule: true,
   default: ({
@@ -43,30 +43,38 @@ jest.mock('@/components/common/ConversationHistory', () => ({
   ),
 }));
 
+const said = (content: string) => ({ role: 'user' as const, content });
+const replied = (content: string) => ({
+  role: 'assistant' as const,
+  content,
+});
+
 const SPECS: Record<string, TestSpec> = {
-  one_turn_output: {
-    turns: [{ input: 'What is the capital of France?' }],
+  one_message_output: {
+    messages: [said('What is the capital of France?')],
     expect: {},
     metrics: [],
   },
   script_output: {
-    turns: [{ input: 'I want a refund.' }, { input: 'ORD-123456' }],
+    messages: [said('I want a refund.'), said('ORD-123456')],
     expect: {},
     metrics: [],
   },
   given_history_output: {
-    turns: [
-      { input: "I'd like to change my delivery address.", reply: 'Sure.' },
-      { input: '12 Rue de Rivoli, Paris.', reply: 'Done.' },
-      { input: 'Where will my parcel go?' },
+    messages: [
+      said("I'd like to change my delivery address."),
+      replied('Sure.'),
+      said('12 Rue de Rivoli, Paris.'),
+      replied('Done.'),
+      said('Where will my parcel go?'),
     ],
     expect: {},
     metrics: [],
   },
   simulated_output: {
-    turns: [{ input: 'My order arrived broken.' }],
-    simulation: { max_turns: 5 },
-    expect: { goal: 'Get a refund' },
+    messages: [said('My order arrived broken.')],
+    simulation: { max_messages: 5, goal: 'Get a refund' },
+    expect: {},
     metrics: [],
   },
 };
@@ -99,7 +107,7 @@ function renderView() {
 }
 
 describe('ComparisonView results', () => {
-  it("answers each test with the last sent turn's reply", async () => {
+  it('answers each test with the last sent reply', async () => {
     renderView();
     // Two columns per test: the baseline's reply and the current one.
     expect(await screen.findAllByText('Paris.')).toHaveLength(2);
@@ -108,7 +116,7 @@ describe('ComparisonView results', () => {
     expect(screen.getAllByText('Refund issued.')).toHaveLength(2);
   });
 
-  it('shows every sent turn of a scripted conversation', async () => {
+  it('shows every sent message of a written test', async () => {
     const user = userEvent.setup();
     renderView();
     await user.click(await screen.findByText('I want a refund.'));
@@ -118,7 +126,7 @@ describe('ComparisonView results', () => {
     );
   });
 
-  it('marks given history on both sides of a scripted conversation', async () => {
+  it('marks given history on both sides of a written test', async () => {
     const user = userEvent.setup();
     renderView();
     // A test is named by what it asks first, here the given history's opening.
@@ -133,7 +141,7 @@ describe('ComparisonView results', () => {
     ).toEqual(['1:given 2:given 3:script', '1:given 2:given 3:script']);
   });
 
-  it('shows the simulated turns of a simulation', async () => {
+  it('shows the simulated messages of a simulation', async () => {
     const user = userEvent.setup();
     renderView();
     await user.click(await screen.findByText('Get a refund'));

@@ -1,4 +1,5 @@
 import datetime
+import re
 from typing import Any, ClassVar, Dict, Optional, Union
 from uuid import UUID
 
@@ -14,18 +15,22 @@ from rhesis.backend.app.schemas.test import UserReference
 class AnnotationTargetSchema(Base):
     type: AnnotationTarget = Field(
         ...,
-        description="What is being annotated: 'test_result', 'trace', 'test', 'turn' or 'metric'",
+        description=(
+            "What is being annotated: 'test_result', 'trace', 'test', 'reply' or 'metric'"
+        ),
     )
     reference: Optional[str] = Field(
         None,
-        description="Metric name for 'metric', 'Turn N' for 'turn'; null for entity-level targets",
+        description=(
+            "Metric name for 'metric', 'Reply N' for 'reply'; null for entity-level targets"
+        ),
     )
 
     model_config = ConfigDict(from_attributes=True, use_enum_values=True)
 
     @model_validator(mode="after")
     def _sub_targets_need_a_reference(self) -> "AnnotationTargetSchema":
-        """A metric or turn target is meaningless without naming which one.
+        """A metric or reply target is meaningless without naming which one.
 
         Rejected here rather than downstream: the override writers look the
         reference up by name, and a null one reaches ``_normalize_metric_name``
@@ -34,10 +39,13 @@ class AnnotationTargetSchema(Base):
         it), but the SDK and the MCP tools take the target as an argument.
         """
         if (
-            self.type in (AnnotationTarget.METRIC, AnnotationTarget.TURN)
+            self.type in (AnnotationTarget.METRIC, AnnotationTarget.REPLY)
             and not (self.reference or "").strip()
         ):
             raise ValueError(f"target.reference is required when target.type is '{self.type}'")
+        if self.type == AnnotationTarget.REPLY and self.reference:
+            # Sent as "Turn N" before replies were named after messages.
+            self.reference = re.sub(r"^\s*turn\b", "Reply", self.reference, flags=re.I)
         return self
 
 

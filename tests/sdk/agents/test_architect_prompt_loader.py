@@ -183,7 +183,7 @@ class TestRenderPhaseKnowledge:
         assert "A preset" in span_section
         assert "If the preview finds nothing, do not save the target" in span_section
         assert f"`{Refinement.READ.value}`" in span_section
-        assert f'"{Reader.CONVERSATION_INPUT.value}"' in span_section
+        assert f'"{Reader.REPLY_INPUT.value}"' in span_section
         assert '"within": "billing_agent"' in span_section
 
     def test_discovery_flags_a_project_with_no_endpoint(self):

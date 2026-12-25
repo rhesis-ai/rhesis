@@ -70,7 +70,7 @@ function CheckLine({
     : [];
   const turns =
     turnScopeLabel(check.relevantTurns, turnCount) ??
-    (check.relevantTurns.length > 0 ? 'All turns' : undefined);
+    (check.relevantTurns.length > 0 ? 'All replies' : undefined);
   return (
     <Box
       component="li"
@@ -111,10 +111,10 @@ function CheckLine({
               variant="caption"
               underline="hover"
               onClick={() => onTurnLink(turn)}
-              aria-label={`See turn ${turn} for ${check.label}`}
+              aria-label={`See reply ${turn} for ${check.label}`}
               sx={{ whiteSpace: 'nowrap' }}
             >
-              {`See turn ${turn}`}
+              {`See reply ${turn}`}
             </Link>
           ))}
         </Box>
@@ -255,7 +255,7 @@ export default function ConversationResult({
       >
         <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
         <Typography variant="body2" color="text.secondary">
-          {`Conversation ended after ${SPEC_COPY.TURN_COUNT(turnCount)}`}
+          {`Conversation ended after ${SPEC_COPY.MESSAGE_COUNT(turnCount)}`}
         </Typography>
         <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
       </Box>

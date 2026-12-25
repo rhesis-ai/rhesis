@@ -12,6 +12,7 @@ import {
   ConversationToTestRequest,
   ConversationTestExtractionResponse,
   TestFacets,
+  TestEvaluationEntry,
 } from './interfaces/tests';
 import { TestSet } from './interfaces/test-set';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
@@ -142,6 +143,29 @@ export class TestsClient extends BaseApiClient {
     return this.fetch<EvaluationContractStatus>(
       `${API_ENDPOINTS.tests}/${testId}/interpretation${query}`,
       { method: 'POST' }
+    );
+  }
+
+  /** Attach a project metric to one test, on top of its set's or requirement's. */
+  async attachMetric(testId: string, metricId: string): Promise<void> {
+    await this.fetch<unknown>(
+      `${API_ENDPOINTS.tests}/${testId}/metrics/${metricId}`,
+      { method: 'POST' }
+    );
+  }
+
+  async detachMetric(testId: string, metricId: string): Promise<void> {
+    await this.fetch<unknown>(
+      `${API_ENDPOINTS.tests}/${testId}/metrics/${metricId}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  /** The metrics that judge a test, each with where it comes from. */
+  async getTestEvaluation(testId: string): Promise<TestEvaluationEntry[]> {
+    return this.fetch<TestEvaluationEntry[]>(
+      `${API_ENDPOINTS.tests}/${testId}/evaluation`,
+      { cache: 'no-store' }
     );
   }
 

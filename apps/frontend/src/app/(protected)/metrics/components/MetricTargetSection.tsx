@@ -95,7 +95,7 @@ export default function MetricTargetSection({
     () =>
       draftFromTarget(
         stored,
-        choices[0]?.on ?? METRIC_TARGET.TURN,
+        choices[0]?.on ?? METRIC_TARGET.REPLY,
         storedNote,
         storedSaved
       ),

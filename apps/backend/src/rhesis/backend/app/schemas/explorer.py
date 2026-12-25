@@ -25,7 +25,7 @@ class ExplorerResult(BaseModel):
     # The result's status (Pass, Fail, Error), a person's override included.
     status: str = ""
     reply: Optional[str] = None
-    sent_turns: int = 0
+    sent_messages: int = 0
     error: Optional[str] = None
     # Keyed by metric name, as a test result's ``test_metrics.metrics``.
     metrics: Dict[str, Dict[str, Any]] = Field(default_factory=dict)

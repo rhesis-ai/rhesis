@@ -53,12 +53,37 @@ test_test_set_association = Table(
     },
 )
 
+# Project metrics attached to one test, judged with its set's or requirement's metrics.
+test_metric_association = Table(
+    "test_metric",
+    Base.metadata,
+    Column("test_id", GUID(), ForeignKey("test.id", ondelete="CASCADE"), primary_key=True),
+    Column("metric_id", GUID(), ForeignKey("metric.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", GUID(), ForeignKey("user.id"), nullable=False),
+    Column("organization_id", GUID(), ForeignKey("organization.id"), nullable=False, index=True),
+    Column("project_id", GUID(), ForeignKey("project.id"), nullable=True, index=True),
+    Index("ix_test_metric_metric_id", "metric_id"),
+    info={
+        "audit": AuditLink(
+            owner="test", owner_id="test_id", field="attached_metrics", linked_id="metric_id"
+        )
+    },
+)
 
-SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
+
+SIMULATION_FIELDS = (
+    "goal",
+    "restrictions",
+    "scenario",
+    "instructions",
+    "contract",
+    "min_messages",
+    "max_messages",
+)
 
 
 def simulation_of(test: Any) -> Optional[Dict[str, Any]]:
-    """A test's simulation in the API shape, or None when it doesn't simulate."""
+    """A test's simulation in the API shape, or None when it has none."""
     if not test.simulate:
         return None
     values = {field: getattr(test, field) for field in SIMULATION_FIELDS}
@@ -66,13 +91,13 @@ def simulation_of(test: Any) -> Optional[Dict[str, Any]]:
 
 
 def expect_of(test: Any) -> Dict[str, Any]:
-    """A test's test-level expectations in the API shape."""
-    values = {**(test.expect_data or {}), "goal": test.goal, "restrictions": test.restrictions}
+    """A test's reference values in the API shape: tool calls and each reply's."""
+    values = test.expect_data or {}
     return {key: value for key, value in values.items() if value is not None}
 
 
-# A turn with a reply is given: written history, never sent to the endpoint.
-GIVEN_TURN_PATH = "$[*] ? (@.reply != null)"
+# An assistant message written into a test is history, handed over and never sent.
+HISTORY_PATH = '$[*] ? (@.role == "assistant")'
 
 
 class Test(
@@ -90,12 +115,20 @@ class Test(
 ):
     __tablename__ = "test"
     __audit__ = AuditPolicy(
-        content=("turns", "goal", "restrictions", "instructions", "scenario", "expect"),
+        content=(
+            "messages",
+            "goal",
+            "restrictions",
+            "instructions",
+            "scenario",
+            "contract",
+            "expect",
+        ),
         plain=("test_metadata", "test_parameters", "metrics"),
     )
     __table_args__ = (
         Index("ix_test_org_created", "organization_id", "created_at"),
-        CheckConstraint("jsonb_typeof(turns) = 'array'", name="ck_test_turns_array"),
+        CheckConstraint("jsonb_typeof(messages) = 'array'", name="ck_test_messages_array"),
         CheckConstraint("jsonb_typeof(metrics) = 'array'", name="ck_test_metrics_array"),
         CheckConstraint(
             "origin IN ('document', 'trace', 'probe', 'import')", name="ck_test_origin"
@@ -123,15 +156,17 @@ class Test(
 
     # The test's shape (rhesis.sdk.spec.TestSpec); read and written through
     # services/test_spec.py, which validates every write.
-    turns = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list)
+    messages = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list)
     simulate = Column(Boolean, nullable=False, server_default="false", default=False)
+    # The simulation's fields; NULL on a test without one (except a tuning case's goal).
     goal = Column(Text)
     restrictions = Column(Text)
     instructions = Column(Text)
     scenario = Column(Text)
-    min_turns = Column(Integer)
-    max_turns = Column(Integer)
-    # The test-level expect beyond goal and restrictions: tool_calls and contract.
+    contract = Column(JSONB)
+    min_messages = Column(Integer)
+    max_messages = Column(Integer)
+    # Reference values: the test's tool_calls and each reply's (replies).
     expect_data = Column(
         "expect", JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
     )
@@ -150,6 +185,13 @@ class Test(
     test_sets = relationship(
         "TestSet", secondary=test_test_set_association, back_populates="tests", viewonly=True
     )
+    attached_metrics = relationship(
+        "Metric",
+        secondary=test_metric_association,
+        viewonly=True,
+        order_by="Metric.name",
+        lazy="selectin",
+    )
 
     # Comment relationship (polymorphic)
     comments = relationship(
@@ -160,6 +202,17 @@ class Test(
     )
 
     @property
+    def sent_messages(self) -> int:
+        """User messages the test sends: each assistant message makes the one before it
+        history."""
+        roles = [m.get("role") for m in self.messages or [] if isinstance(m, dict)]
+        return roles.count("user") - roles.count("assistant")
+
+    @property
+    def attached_metric_ids(self) -> list:
+        return [metric.id for metric in self.attached_metrics]
+
+    @property
     def simulation(self) -> Optional[Dict[str, Any]]:
         return simulation_of(self)
 
@@ -168,18 +221,24 @@ class Test(
         return expect_of(self)
 
     @hybrid_property
-    def has_given_turns(self):
-        return any(turn.get("reply") is not None for turn in self.turns or [])
+    def has_simulation(self):
+        return self.simulate
 
-    @has_given_turns.expression
-    def has_given_turns(cls):
-        return func.jsonb_path_exists(cls.turns, cast(GIVEN_TURN_PATH, JSONPATH))
+    @hybrid_property
+    def has_history(self):
+        return any(
+            isinstance(m, dict) and m.get("role") == "assistant" for m in self.messages or []
+        )
+
+    @has_history.expression
+    def has_history(cls):
+        return func.jsonb_path_exists(cls.messages, cast(HISTORY_PATH, JSONPATH))
 
     @hybrid_property
     def has_nothing_to_send(self):
-        """No turns, no simulation and no metadata, so running it can only error."""
+        """No messages, no simulation and no metadata, so running it can only error."""
         metadata = self.test_metadata
-        return not (self.simulate or self.turns or (isinstance(metadata, dict) and metadata))
+        return not (self.simulate or self.messages or (isinstance(metadata, dict) and metadata))
 
     @has_nothing_to_send.expression
     def has_nothing_to_send(cls):
@@ -188,18 +247,19 @@ class Test(
             and_(func.jsonb_typeof(metadata) == "object", metadata != func.jsonb_build_object()),
             False,
         )
-        return ~or_(cls.simulate, func.jsonb_array_length(cls.turns) > 0, has_metadata)
+        return ~or_(cls.simulate, func.jsonb_array_length(cls.messages) > 0, has_metadata)
 
     @hybrid_property
     def content(self):
-        first_input = self.turns[0].get("input") if self.turns else None
+        # The first message is always the user's.
+        first_input = self.messages[0].get("content") if self.messages else None
         if self.simulate:
             return self.goal or first_input
         return first_input or self.goal
 
     @content.expression
     def content(cls):
-        first_input = cls.turns[0]["input"].astext
+        first_input = cls.messages[0]["content"].astext
         return case(
             (cls.simulate, func.coalesce(cls.goal, first_input)),
             else_=func.coalesce(first_input, cls.goal),
@@ -229,9 +289,8 @@ class Test(
         topic = _fk_obj("topic", self.topic_id, Topic)
         requirement = _fk_obj("requirement", self.requirement_id, Requirement)
 
-        content = []
-        for turn in self.turns or []:
-            content += [turn.get("input"), (turn.get("expect") or {}).get("response")]
+        content = [m.get("content") for m in self.messages or [] if isinstance(m, dict)]
+        content += [r.get("response") for r in (self.expect_data or {}).get("replies") or []]
         content += [self.goal, self.instructions, self.scenario, self.restrictions]
         metadata = [
             topic.name if topic else None,

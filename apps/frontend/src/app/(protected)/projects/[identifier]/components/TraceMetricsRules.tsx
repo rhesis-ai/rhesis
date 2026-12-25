@@ -33,7 +33,7 @@ interface TraceMetricsRulesProps {
   disabled?: boolean;
 }
 
-/** Which production turns the project's trace metrics score: a filter on their root span. */
+/** Which production replies the project's trace metrics score: a filter on their root span. */
 export default function TraceMetricsRules({
   project,
   save,
@@ -53,7 +53,7 @@ export default function TraceMetricsRules({
           variant="body2"
           sx={{ fontWeight: 'medium', mb: 1 }}
         >
-          Only score turns where
+          Only score replies where
         </Typography>
         <FilterEditor
           projectId={String(project.id)}

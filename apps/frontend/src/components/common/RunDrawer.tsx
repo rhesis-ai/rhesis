@@ -1740,7 +1740,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         ? 'Re-score outputs from the latest test run'
         : 'No previous test run available';
 
-  // Only a simulated test needs the model. With several sets, a tag, or facets not yet
+  // Only a test with a simulation needs the model. With several sets, a tag, or facets not yet
   // loaded there is nothing to read, so the field shows rather than hide on a guess.
   const showExecutionModel = severalSetsWillRun || simulates !== false;
 
@@ -1774,7 +1774,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // The panel mounts with Run, because it is what subscribes and fires the
   // request, but it only takes the drawer over once the request answers with
   // the checks it will run. Showing it earlier meant guessing how many rows to
-  // hold space for, and being one out whenever a set with several turns was in the run.
+  // hold space for, and being one out whenever a set with several messages was in the run.
   const showChecks = preflightStarted && preflightAnswered;
   const saveButtonText = scheduleMode
     ? baseSaveButtonText

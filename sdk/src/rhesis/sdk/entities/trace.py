@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.file import File
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
-    from rhesis.sdk.spec import Facet
 
 ENDPOINT = Endpoints.TELEMETRY_TRACES
 
@@ -73,23 +72,23 @@ _NOT_WRITABLE = (
 _CONVERSATION_INPUT = "rhesis.conversation.input"
 _CONVERSATION_OUTPUT = "rhesis.conversation.output"
 
-# The turn budget the platform's create-test drawer offers when the draft names none.
-_DEFAULT_MAX_TURNS = 5
+# The message limit the platform's create-test drawer offers when the draft names none.
+_DEFAULT_MAX_MESSAGES = 5
 
 
 def _draft_test(extraction: Dict[str, Any]) -> Test:
-    """An unsaved Test from what the extraction route drafted: one turn, or a simulation."""
+    """An unsaved Test from what the extraction route drafted: messages, or a simulation."""
     # Lazy: the Test entity imports this module
     from rhesis.sdk.entities.test import Test
 
     simulation = extraction.get("simulation")
     if simulation is not None:
         simulation = {k: v for k, v in simulation.items() if v}
-        simulation.setdefault("max_turns", _DEFAULT_MAX_TURNS)
+        simulation.setdefault("max_messages", _DEFAULT_MAX_MESSAGES)
     return Test(
         topic=extraction.get("topic") or None,
         requirement=extraction.get("requirement") or None,
-        turns=extraction.get("turns") or [],
+        messages=extraction.get("messages") or [],
         simulation=simulation,
         expect=extraction.get("expect") or {},
         origin=TestOrigin.TRACE,
@@ -137,7 +136,7 @@ _SPAN_SOURCE = "rhesis.span.source"
 _REPORTED = "reported"
 TURN_INDEX_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_INDEX
 TURN_SOURCE_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_SOURCE
-# TurnSource.GIVEN; rhesis.sdk.spec imports this module, so it can't be imported here.
+# MessageSource.GIVEN; rhesis.sdk.spec imports this module, so it can't be imported here.
 GIVEN_TURN = "given"
 
 
@@ -374,7 +373,7 @@ class Span(BaseModel):
         comment: Optional[str] = None,
         *,
         metric: Optional[str] = None,
-        turn: Optional[Union[int, str]] = None,
+        reply: Optional[Union[int, str]] = None,
     ) -> "Annotation":
         """Record a human verdict on this span.
 
@@ -391,7 +390,7 @@ class Span(BaseModel):
             verdict,
             comment,
             metric=metric,
-            turn=turn,
+            reply=reply,
         )
 
 
@@ -916,12 +915,12 @@ class Trace(BaseEntity):
         comment: Optional[str] = None,
         *,
         metric: Optional[str] = None,
-        turn: Optional[Union[int, str]] = None,
+        reply: Optional[Union[int, str]] = None,
     ) -> "Annotation":
         """Record a human verdict on this trace.
 
         ``verdict`` is named rather than looked up: ``"pass"`` or ``"fail"``.
-        Target one trace metric by name or one turn by label to judge just that
+        Target one trace metric by name or one reply by its number to judge just that
         part; name neither to judge the trace as a whole. Use
         ``trace.span(...).annotate(...)`` to judge one span.
 
@@ -930,7 +929,7 @@ class Trace(BaseEntity):
 
         On a trace with metrics the verdict overrides the automated one. On a
         trace without metrics there is none to override: a whole-trace verdict
-        becomes the trace's verdict, and a turn or metric verdict leaves it as it
+        becomes the trace's verdict, and a reply or metric verdict leaves it as it
         was. Deleting the last whole-trace verdict returns the trace to not
         evaluated.
 
@@ -943,10 +942,10 @@ class Trace(BaseEntity):
 
         if self.conversation_id:
             return Annotations.create(
-                AnnotatableEntity.TRACE, self.db_id, verdict, comment, metric=metric, turn=turn
+                AnnotatableEntity.TRACE, self.db_id, verdict, comment, metric=metric, reply=reply
             )
         return Annotations.create_for_trace_id(
-            self._require_trace_id(), verdict, comment, metric=metric, turn=turn
+            self._require_trace_id(), verdict, comment, metric=metric, reply=reply
         )
 
     def _require_trace_id(self) -> str:
@@ -958,21 +957,22 @@ class Trace(BaseEntity):
         """The conversation this trace recorded, one entry per turn.
 
         Read the way the platform's Conversation tab reads it: from the linked
-        test result's turns when the trace came from a test run,
+        test result's messages when the trace came from a test run,
         otherwise one turn per root span from its conversation input and output.
         Empty for a trace that recorded no conversation. Fetches the detail once
         if the trace came from a listing.
         """
         self._ensure_detail()
         output = self.test_result.test_output if self.test_result else None
-        if output is not None and output.turns:
+        if output is not None and output.messages:
             return [
                 ConversationTurn(
-                    turn=turn.index + 1,
-                    user_message=turn.input,
-                    assistant_response=turn.reply or "",
+                    turn=user.place + 1,
+                    user_message=user.content or "",
+                    assistant_response=(reply.content if reply else None) or "",
                 )
-                for turn in output.turns
+                for user in output.user_messages
+                for reply in [output.reply_to(user.place)]
             ]
         spoken = [
             span
@@ -991,18 +991,15 @@ class Trace(BaseEntity):
     def to_test(self, turn: Optional[int] = None) -> Test:
         """A test drafted from this trace's conversation, not yet saved.
 
-        With no ``turn``, a simulated test from the whole conversation; with one,
-        a scripted test of the turns up to it: earlier turns as given history with
-        their replies, that turn sent and expecting its reply. The platform drafts the requirement,
-        topic path and turn or goal with your organization's generation model. Review the
+        With no ``turn``, a test with a simulation from the whole conversation; with one,
+        a test of the messages up to it: earlier exchanges as history with their replies,
+        that turn's message sent and expecting its reply. The platform drafts the requirement,
+        topic path and message or goal with your organization's generation model. Review the
         result, then ``push()`` it.
 
             test = trace.to_test()
             test.push()
         """
-        # Lazy: the spec imports this module
-        from rhesis.sdk.spec import Facet
-
         turns = self.conversation()
         if not turns:
             raise ValueError(
@@ -1011,7 +1008,7 @@ class Trace(BaseEntity):
             )
         if turn is None:
             messages = [message for entry in turns for message in entry._messages()]
-            return _draft_test(self._extract_test(messages, Facet.SIMULATED))
+            return _draft_test(self._extract_test(messages, simulated=True))
 
         picked = next((entry for entry in turns if entry.turn == turn), None)
         if picked is None:
@@ -1022,15 +1019,15 @@ class Trace(BaseEntity):
         # A turn with no user message can't be history: its reply would join the one before
         history = [entry for entry in turns if entry.turn < turn and entry.user_message.strip()]
         messages = [message for entry in [*history, picked] for message in entry._messages()]
-        return _draft_test(self._extract_test(messages, Facet.SCRIPTED))
+        return _draft_test(self._extract_test(messages, simulated=False))
 
     @handle_http_errors
-    def _extract_test(self, messages: List[Dict[str, str]], facet: Facet) -> Dict[str, Any]:
+    def _extract_test(self, messages: List[Dict[str, str]], simulated: bool) -> Dict[str, Any]:
         return APIClient().send_request(
             endpoint=Endpoints.TESTS,
             method=Methods.POST,
             url_params="extract-from-conversation",
-            data={"messages": messages, "facet": facet.value},
+            data={"messages": messages, "has_simulation": simulated},
         )
 
     def push(self, *args: Any, **kwargs: Any) -> NoReturn:

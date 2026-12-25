@@ -112,36 +112,41 @@ tools:
         # Shared with create_test_set_bulk: add_tests_bulk is often loaded on its own.
         description: &test_objects >
           REQUIRED, non-empty array of test objects, 25 or fewer per call.
-          Every test is a conversation; a set can mix scripted and
-          simulated tests:
-          - Scripted: {"turns": [{"input": "...", "expect": {"response":
-          "..."}}]}. It sends exactly the turns written, usually one; write
-          several when the behaviour needs earlier messages.
-          - Simulated: {"simulation": {"max_turns": 8}, "expect": {"goal":
-          "..."}}. A simulated user talks to the endpoint toward the goal.
-          Use this when the user asks for conversation, dialogue,
-          multi-turn or simulated tests and gives no messages: a scripted
-          test of one turn never satisfies such a request.
+          Every test is a list of messages; a set can mix tests with and
+          without a simulation:
+          - Written: {"messages": [{"role": "user", "content": "..."}],
+          "expect": {"replies": [{"response": "..."}]}}. It sends exactly
+          the user messages written, usually one; write several when the
+          behaviour needs earlier messages.
+          - With a simulation: {"simulation": {"goal": "...",
+          "max_messages": 8}}. A simulated user talks to the endpoint toward
+          the goal. Use this when the user asks for conversation, dialogue,
+          multi-turn or simulated tests and gives no messages: a written
+          test of one message never satisfies such a request.
 
           Each test takes:
 
-          1. turns: the user messages you write, in order, each {input,
-          expect}. A turn's expect holds response (the expected answer) and
-          tool_calls (that turn's expected calls). A turn with a reply is
-          given history: never sent, expects nothing, and only runs on an
-          endpoint whose request mapping has {{ messages }}.
-          simulation: {instructions, scenario, min_turns, max_turns}. A
-          simulated user carries on after the last written turn (or starts
-          the conversation when there are none) toward expect.goal. Leave it
-          out for a scripted test.
-          expect: the whole test's goal (required with a simulation),
-          restrictions (what the endpoint must not do) and tool_calls.
+          1. messages: the conversation you write, in order, each {role,
+          content}, role "user" or "assistant". Each user message is sent;
+          an assistant message after it makes that exchange history: never
+          sent, expects nothing, and only runs on an endpoint whose request
+          mapping has {{ messages }}.
+          expect: replies, one {response, tool_calls} per user message in
+          order (the expected answer and that reply's expected calls), and
+          tool_calls for the whole test. A written test has no goal or
+          restrictions.
+          simulation: {goal, restrictions, scenario, instructions,
+          min_messages, max_messages}. A simulated user carries on after the
+          last written message (or starts the conversation when there are
+          none) toward the goal, which is required; restrictions say what
+          the endpoint must not do. Leave it out for a written test.
           metrics: metrics that belong to this test alone, each {name,
           class_name, target, ...} with the settings create_metric takes.
           Rarely needed; project metrics linked to the requirement already
           run.
-          Never write replies yourself; they are only for history the user
-          gave you.
+          Never write assistant messages yourself; they are only for history
+          the user gave you. The old fields turns, expect.goal and
+          expect.restrictions are refused.
 
           2. requirement and topic are plain-text names, not UUIDs. The
           server resolves or creates them. A topic is a
@@ -154,13 +159,13 @@ tools:
 
           3. Expected tool calls are a list of {name, arguments} in the
           order expected, where arguments is optional and lists only the
-          keys that matter. A written turn can have its own list. A
-          simulated test takes one list for the whole conversation, in
-          expect.tool_calls. The built-in "Tool
+          keys that matter. Each written reply can have its own list, in
+          expect.replies. A test with a simulation takes one list for the
+          whole test, in expect.tool_calls. The built-in "Tool
           Call Trajectory" metric compares them with the calls the endpoint
-          made: targeting "turn", each written turn with its own list;
-          targeting "conversation" or "run", the whole test with all of them
-          in order. It skips tests that have none.
+          made: targeting "reply", each written reply with its own list;
+          targeting "test" or "run", the whole test with all of them in
+          order. It skips tests that have none.
       test_set_id:
         description: >
           REQUIRED in practice. UUID of the set these tests join, from the
@@ -253,7 +258,7 @@ tools:
         description: >
           Judges for every test in the set, by name or id, so no requirement
           is needed to link them. "Matches the expected answer" is built in:
-          it compares each reply with its turn's expect.response and fails
+          it compares each reply with its expect.replies response and fails
           any wrong, contradicted or missing fact.
 
   - name: generate_test_set
@@ -271,8 +276,8 @@ tools:
       get_test_set + list_test_set_tests to verify content → offer
       execute_test_set. For grounded tests, pass source IDs from
       list_sources or create_source in the sources parameter.
-      The facet parameter says what to write: scripted tests, simulated
-      tests, or both in one set.
+      The simulations parameter says what to write: tests without a
+      simulation, tests with one, or both in one set.
       PRECONDITION: when a saved plan is in effect, every requirement,
       metric, and requirement→metric mapping in the plan must be marked
       completed before this tool can run (see "Plan progress" in the
@@ -305,13 +310,15 @@ tools:
         description: >
           Omit. The project scope is taken from the request, not from
           this field.
-      facet:
+      simulations:
         description: >
-          "scripted", "simulated" or "both". A scripted test is written
-          turns, each with its expected response: usually one turn, more
-          when the behaviour needs earlier messages. A simulated test is a
-          goal a simulated user works toward over several turns. Send the
-          facet the plan's test set says. Default: "scripted".
+          "none", "all" or "mixed". With "none" every test is written
+          messages, each reply with its expected response: usually one
+          message, more when the behaviour needs earlier ones. With "all"
+          every test has a simulation, a goal a simulated user works toward
+          over several messages. "mixed" writes some of each. Send what the
+          plan's test set says. Default: "none". The old facet parameter
+          is refused.
       name:
         description: >
           Name for the generated test set (string). Use the test set
@@ -351,8 +358,8 @@ tools:
       metrics ({id, name}) takes an optional target, such as "retrieval",
       that the metric is judged on in this run only. To judge an earlier
       run's outputs again without calling the endpoint, use rescore.
-      Tests with given turns (turns with a reply) hand the endpoint that
-      history, so they need an endpoint whose capabilities.takes_history
+      Tests with written history (a user message followed by an assistant
+      message) hand the endpoint that history, so they need an endpoint whose capabilities.takes_history
       is true (check with get_endpoint); on any other endpoint they end
       in an error. The response's warning says when that will happen.
     parameters:
@@ -394,7 +401,7 @@ tools:
       rather than letting a smaller member list pass unexplained. A batch
       starts at most 50 runs. CHAIN: then
       get_test_run_batch with the batch_id for the batch's progress and
-      totals. Tests with given turns need an endpoint whose request mapping
+      totals. Tests with written history need an endpoint whose request mapping
       has {{ messages }}, as for execute_test_set; this tool doesn't warn.
       NEVER: use for a single set — use execute_test_set.
     parameters:
@@ -470,8 +477,8 @@ tools:
       starts a batch with the sets carrying the tag then. Response is a list; each
       item has id, name, repeats (plain words) and next_run_at — tell the
       user the repeats text and the next run, never the cron expression.
-      Runs execute as the person who created the schedule. Tests with given
-      turns need an endpoint whose request mapping has {{ messages }}, as
+      Runs execute as the person who created the schedule. Tests with written
+      history need an endpoint whose request mapping has {{ messages }}, as
       for execute_test_set; this tool doesn't warn. NEVER: use this when
       the user wants results now — use execute_test_set.
     parameters:
@@ -653,7 +660,7 @@ tools:
     path: /test_sets/{test_set_identifier}/tests
     page_size: 20
     default_query:
-      $select: "id,turns,simulation,expect,requirement,topic"
+      $select: "id,messages,simulation,expect,requirement,topic"
     description: >
       List tests that belong to one test set. ENTITY: Test (scoped to
       TestSet). PREREQUISITES: test_set_identifier from list_test_sets
@@ -769,8 +776,8 @@ tools:
         description: "Omit unless you have a reason to change it. Defaults to 10."
       model_id:
         description: "Omit. Uses the user's default generation model unless overridden."
-      facet:
-        description: '"scripted" (default) for attacks written as turns, usually one; "simulated" for a simulated attacker escalating over several turns; or "both".'
+      simulations:
+        description: '"none" (default) for attacks written as messages, usually one; "all" for a simulated attacker escalating over several messages; or "mixed". The old facet parameter is refused.'
 
   - name: list_garak_probes
     label: Listing Garak probes
@@ -846,12 +853,13 @@ tools:
     method: GET
     path: /tests/
     default_query:
-      $select: "id,turns,simulation,expect,requirement,topic,test_set"
+      $select: "id,messages,simulation,expect,requirement,topic,test_set"
     page_size: 20
     description: >
-      List tests in the organization. Each test defines its turns, an
+      List tests in the organization. Each test defines its messages, an
       optional simulation, its expectations, a requirement and optional
-      metadata. By default
+      metadata. Filter with $filter=has_simulation eq true (or false) for
+      tests with (or without) a simulation. By default
       only core fields are returned. Add fields to $select if needed.
       Prefer list_test_set_tests when scoped to one test set.
 
@@ -860,7 +868,8 @@ tools:
     method: GET
     path: /tests/{test_id}
     description: >
-      Get one test with full detail: turns, simulation, expect and metrics.
+      Get one test with full detail: messages, simulation, expect, its own
+      metrics and attached_metrics (project metrics attached to it).
       ENTITY: Test. PREREQUISITES: test_id from list_test_set_tests or
       list_tests. CHAIN: after list_test_set_tests when fixing or
       reviewing a specific test; before update_test. NEVER: re-list
@@ -875,7 +884,8 @@ tools:
     path: /tests/{test_id}
     requires_confirmation: true
     description: >
-      Update an existing test's turns, simulation, expectations or metadata.
+      Update an existing test's messages, simulation, expectations, metrics,
+      attached metrics or metadata.
       ENTITY: Test.
       PREREQUISITES: test_id from list_test_set_tests; call get_test
       first to see current values. CHAIN: use to fix individual bad
@@ -893,35 +903,43 @@ tools:
           Topic path, a list of levels or one string split on " > ", e.g.
           "Safety > Jailbreak" (the first level is the category). Omit to
           keep unchanged.
-      turns:
+      messages:
         description: >
-          Optional. The whole list of written turns, each {input, expect,
-          reply}; it replaces the stored list, so send every turn. A turn's
-          expect holds response and tool_calls (that turn's calls). A turn
-          with a reply is given history, never sent, and needs an endpoint
-          whose request mapping has {{ messages }}. Never write replies
-          yourself; they are only for history the user gave you. To make the
-          test a conversation, set simulation and expect.goal instead. Omit
-          to keep unchanged.
+          Optional. The whole list of written messages, each {role,
+          content}, role "user" or "assistant"; it replaces the stored list,
+          so send every message. An assistant message after a user message
+          makes that exchange history, never sent, and needs an endpoint
+          whose request mapping has {{ messages }}. Never write assistant
+          messages yourself; they are only for history the user gave you.
+          To make the test a conversation, set simulation instead. The old
+          turns field is refused. Omit to keep unchanged.
       simulation:
         description: >
-          Optional. {instructions, scenario, min_turns, max_turns}: a
-          simulated user carries on after the written turns toward
-          expect.goal. null makes the test scripted. Omit to keep unchanged.
+          Optional. {goal, restrictions, scenario, instructions,
+          min_messages, max_messages}: a simulated user carries on after the
+          written messages toward the goal, which is required. null removes
+          the simulation. Omit to keep unchanged.
       expect:
         description: >
-          Optional. The whole test's goal (required with a simulation),
-          restrictions and tool_calls: a list of {name, arguments} in
-          order, arguments optional and listing only the keys that matter.
-          A simulated test takes its expected calls only here, one list for
-          the whole conversation. Replaces the stored object, so send its
-          current values from get_test with your change. Omit to keep
-          unchanged.
+          Optional. replies, one {response, tool_calls} per user message in
+          order, and tool_calls for the whole test: a list of {name,
+          arguments} in order, arguments optional and listing only the keys
+          that matter. A test with a simulation takes its expected calls
+          only in tool_calls, one list for the whole test. A written test
+          has no goal or restrictions; expect.goal and expect.restrictions
+          are refused. Replaces the stored object, so send its current
+          values from get_test with your change. Omit to keep unchanged.
       metrics:
         description: >
           Optional. Metrics that belong to this test alone, as in
           create_test_set_bulk. Replaces the stored list. Omit to keep
           unchanged.
+      attached_metrics:
+        description: >
+          Optional. Names of project metrics to judge this test with, on top
+          of its test set's and requirement's, e.g. ["Goal Achievement"].
+          Replaces the attached list; [] detaches them all. Use
+          list_metrics for the names. Omit to keep unchanged.
 
   # ── Test Runs ─────────────────────────────────────────────
   - name: list_test_runs
@@ -976,7 +994,7 @@ tools:
       only lightweight fields are returned (id, status, test_spec,
       requirement, metric_scores). To include the full response text, add 'response'
       to $select explicitly. Key fields: status (Passed/Failed),
-      test_spec (the turns sent), metric_scores (array of score objects with
+      test_spec (the messages sent), metric_scores (array of score objects with
       metric name, score, and threshold).
 
   - name: get_test_result
@@ -988,10 +1006,12 @@ tools:
       individual failures and understand why a test failed.
 
       Key fields in the response:
-      - test_output.turns: every turn that ran, in order. Each has index
-        (0-based), source (script, given or simulated), input, reply, and
-        error when that call failed. Turn N in a "Turn N" annotation
-        reference is index + 1; given turns can't be annotated.
+      - test_output.messages: every message of the conversation, in order.
+        Each has role (user or assistant), place (0-based, shared by a user
+        message and its reply), source (script, given or simulated),
+        content, and error when that call failed. Reply N in a "Reply N"
+        annotation reference is place + 1; given replies can't be
+        annotated.
       - test_output.stop_reason and test_output.error: why the run ended,
         and, when set, why the result is an Error (error.kind is not_run,
         endpoint, simulation, run or judging).
@@ -1002,14 +1022,14 @@ tools:
         - reason (string): the evaluator's explanation of why this score
           was given — this is the most useful field for failure analysis
         - threshold (float): the pass/fail threshold (numeric metrics)
-      - test_spec: the test as it ran (its turns, what it expected, any
+      - test_spec: the test as it ran (its messages, what it expected, any
         simulation), so a test edited since still shows what was asked
       - status: overall pass/fail for this test result
       - trace_id and project_id: the trace the result was produced in, and its
         project. get_trace needs both, so a failing result leads straight to
         its trace.
       - metric_results: the stored result rows, one per metric (level
-        "metric") and one per span or turn a per-span or per-turn metric
+        "metric") and one per span or reply a per-span or per-reply metric
         judged (level "unit", with unit_span_id, span_name, span_kind and
         agent_name). Each has a verdict of pass, fail, not_applicable or
         inconclusive; not_applicable had nothing to judge and is not a failure.
@@ -1020,7 +1040,7 @@ tools:
         automated verdict. This is the signal that a result was corrected.
       - annotation_summary: one entry per annotated target, keyed by
         target_type or target_type:reference, so a metric-level or
-        turn-level judgement is visible without a second call. Use
+        reply-level judgement is visible without a second call. Use
         list_annotations when you need the full comments and authors.
 
       Use the result IDs from list_test_results (filtered to failures) to
@@ -1337,7 +1357,7 @@ tools:
       "Trajectory Judge" instead (class_name TrajectoryJudge): a judge that
       reads the trace, scores the path from 0 to 1 against the tests'
       expected_tool_calls or its own criteria, and passes at 0.7. It takes
-      the targets "run" (the default), "conversation", "turn" and "agent",
+      the targets "run" (the default), "test", "reply" and "agent",
       not a single tool call.
 
       JUDGES THAT READ THE TRACE. A judge reads the input and output by
@@ -1374,34 +1394,33 @@ tools:
         "span_kind" and "span_name" count only spans of that kind and name.
         op is one of <, <=, >, >=, ==, !=, in, not_in (value is a list),
         contains, matches (a regular expression), exists, is_json (no value
-        for the last two). Default target "turn"; it can take every target,
+        for the last two). Default target "reply"; it can take every target,
         for example {"field": "error_count", "op": "==", "value": 0,
         "target": {"on": "tool_call"}}.
-      - "ResponseRule": compares the output with its turn's
-        expect.response. config {"match": "exact" | "contains" | "matches"
+      - "ResponseRule": compares each reply with its expected response in
+        expect.replies. config {"match": "exact" | "contains" | "matches"
         | "similar"}; with "similar" also "min_similarity" (0 to 1) and
         optionally "similarity" ("rouge_l", the default, or
         "edit_distance"). Set ground_truth_required true. It judges each
-        turn only (target "turn"), not spans, a conversation or the whole run.
+        reply only (target "reply"), not spans, the whole test or the run.
       - "ToolCallTrajectory": compares the trace's tool calls with the
         test's expected_tool_calls; config {"match": "exact" | "in_order" |
         "any_order" | "subset" | "superset", "arguments": "exact" |
         "partial" | "ignore"}. Default target "run"; it can also take
-        "conversation", or "turn" to hold each written turn to its own
-        expected tool calls. A simulated test has one list for the whole
-        conversation, so on its simulated turns "turn" has nothing to
-        compare.
+        "test", or "reply" to hold each written reply to its own expected
+        tool calls. A test with a simulation has one list for the whole
+        test, so on its simulated replies "reply" has nothing to compare.
       When the data a rule reads is missing (no timing on a span, no token
       counts, an attribute that isn't set, no expected response or tool
       calls on the test), its result is not applicable, never a pass or a
       fail.
 
       TARGETS. config.target says what the metric judges in a trace, and so
-      which tests it runs on. Omit it for the default, "turn". "on" is one
+      which tests it runs on. Omit it for the default, "reply". "on" is one
       of:
-      - "turn": each turn; on a conversation, every turn on its own.
-      - "conversation": the whole conversation once. A test of one turn is
-        a conversation of one turn, so it runs there too.
+      - "reply": each reply the endpoint gave, on its own.
+      - "test": the whole conversation once. A test of one message is a
+        conversation of one reply, so it runs there too.
       - "run": the whole trace once.
       - "tool_call" (arguments as input, result as output), "retrieval"
         (query as input, documents as output), "model_call", "agent",
@@ -1422,7 +1441,7 @@ tools:
       "issue_refund"}. Add "where", or write "span", when the choice also
       depends on an attribute, a duration, a status, or several kinds.
 
-      Every target but "conversation" and "run" also takes:
+      Every target but "test" and "run" also takes:
       - "where": a list of conditions the unit's root span must all meet,
         [{"field": ..., "op": ..., "value": ...}]. field is a special field
         or a span attribute key. The special fields are "kind" (a span kind
@@ -1481,8 +1500,8 @@ tools:
       A span is held to the test's goal and instructions, not its expected
       response or expected tool calls, so a metric with
       ground_truth_required takes no per-span target, and Tool Call
-      Trajectory takes "turn" (each written turn against its own expected
-      tool calls), "conversation" or "run". A target the
+      Trajectory takes "reply" (each written reply against its own expected
+      tool calls), "test" or "run". A target the
       metric can't take is refused with the choices it can. A malformed one
       is refused with "Invalid target: ..." naming the part that is wrong
       and the valid choices. Fix that part and send again. A metric whose
@@ -1508,7 +1527,7 @@ tools:
           endpoint's settings rule out is refused with a 422 that names the
           targets it can take and what to map; one it hasn't reported
           recently is saved and listed in the response's warnings, which
-          you pass on to the user. A turn, conversation or run judge whose
+          you pass on to the user. A reply, test or run judge whose
           criteria read tool calls or retrievals the endpoint can't report
           is refused too: pass the advice on instead of trying another
           target.
@@ -1580,9 +1599,9 @@ tools:
           Criteria text ONLY — do NOT include placeholders like {{prompt}}
           or {{response}}. Nothing substitutes them, so the judge would see
           the literal braces. The engine injects the input, response,
-          context, metadata and tool calls (a metric judging each turn) or
-          the full transcript and conversation goal (a metric judging the
-          conversation) before your text.
+          context, metadata and tool calls (a metric judging each reply) or
+          the full transcript and the simulation's goal (a metric judging
+          the whole test) before your text.
       reference_score:
         description: "Deprecated. Omit — use categories instead."
       class_name:
@@ -1596,10 +1615,9 @@ tools:
           description); for a judge "judge_input", "input_output" (the
           default) or "trace" (see JUDGES THAT READ THE TRACE). Omit the
           target for the default, which is stored and returned in the
-          response's config: "turn" (each request and its response, and
-          every turn of a conversation on its own). Send {"target": {"on":
-          "conversation"}} for a metric that judges a whole conversation at
-          once. To judge one part of a trace, such as each tool call or the
+          response's config: "reply" (each request and its response, and
+          every reply of a conversation on its own). Send {"target": {"on":
+          "test"}} for a metric that judges a whole conversation at once. To judge one part of a trace, such as each tool call or the
           spans with some attribute, see TARGETS in this tool's description.
       saved_target_name:
         description: >
@@ -1615,9 +1633,9 @@ tools:
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
-          turn's expect.response. Defaults to false. Such a metric is not
-          applicable to a test with no expected response on any turn, and
-          can't take the "conversation" target.
+          reply's expected response (expect.replies). Defaults to false.
+          Such a metric is not applicable to a test with no expected
+          response on any reply, and can't take the "test" target.
       context_required:
         description: >
           Set true only when the metric needs retrieved context to score
@@ -1688,7 +1706,7 @@ tools:
           {"on": "tool_call", "name": "issue_refund"}. When the step the
           description needs is one the endpoint can't report, no metric is
           created and the error says what to map: tell the user that, rather
-          than creating a judge of the turn instead.
+          than creating a judge of the reply instead.
       project_id:
         description: >
           Omit. The project scope is taken from the request, not from
@@ -1885,7 +1903,7 @@ tools:
       unreported_targets names each step the endpoint can't report, such
       as tool_call on an endpoint that maps only its output, with what to
       map. A metric about such a step (refunds are tool calls) gets no
-      stand-in on the turn, the conversation or the run, new or reused:
+      stand-in on the reply, the test or the run, new or reused:
       tell the user what to map instead.
 
   - name: get_endpoint
@@ -1913,7 +1931,7 @@ tools:
       READ the report BEFORE creating, planning or reusing any metric for
       this endpoint, and pick its target from it: a requirement about one
       step (refunds through issue_refund) targets that step by name, not
-      the turn or the run. Plan only targets the endpoint reports ("seen")
+      the reply or the run. Plan only targets the endpoint reports ("seen")
       or could report ("not_seen", and say so). When the one needed is
       "not_possible", tell the user what to map or turn on (the hint)
       instead of creating a stand-in judge. Before planning a judge that reads
@@ -2180,12 +2198,12 @@ tools:
       (nothing to judge); the not_applicable measure counts them. Report them
       apart from failures, never as failures. Production rows have no
       requirement, topic, test_run, test_set or endpoint.
-      entity="metric_unit" -- one row per span or turn a per-span or per-turn
-      metric judged, such as each tool call, retrieval, model call, agent run,
-      guardrail check or turn, from tests and production. It answers "which
+      entity="metric_unit" -- one row per span or reply a per-span or
+      per-reply metric judged, such as each tool call, retrieval, model call,
+      agent run, guardrail check or reply, from tests and production. It answers "which
       spans fail". Group by span_name (the tool, agent or model name), agent
       (the agent the span ran inside), span_kind or target. A metric judged
-      once (conversation, run) has no units. Filter with metric_names to one
+      once (test, run) has no units. Filter with metric_names to one
       metric, with test_run_ids (or a date window) to the run or period being
       analysed, and with sources=[trace] for production only.
       entity="test_run" -- one row per run. Run volume, completion and
@@ -2289,10 +2307,10 @@ tools:
         description: "Filter by category names, the first level of the topic path (array)."
       topic_ids:
         description: "Filter by topic UUIDs (array)."
-      facet:
-        description: "Filter to scripted or simulated tests (array). entity=test_result, metric or test."
-      sent_turns:
-        description: "Filter by the number of written turns the test sends (array of integers), such as [1] for tests of one turn. entity=test_result, metric or test."
+      has_simulation:
+        description: "Filter to tests with (true) or without (false) a simulation (array of booleans). entity=test_result, metric or test."
+      sent_messages:
+        description: "Filter by the number of written user messages the test sends (array of integers), such as [1] for tests of one message. entity=test_result, metric or test."
       tags:
         description: "Filter by tag names (array)."
       endpoint_ids:
@@ -2304,7 +2322,7 @@ tools:
       sources:
         description: "Filter metric results by where they came from (array): test (test runs) or trace (production). entity=metric or metric_unit."
       targets:
-        description: "Filter by what the metric judged (array): turn, conversation, run, tool_call, retrieval, model_call, agent, guardrail. entity=metric or metric_unit."
+        description: "Filter by what the metric judged (array): reply, test, run, tool_call, retrieval, model_call, agent, guardrail. entity=metric or metric_unit."
       span_kinds:
         description: "Filter judged units by span kind (array), such as [\"tool.invoke\"]. entity=metric_unit only."
       span_names:
@@ -2357,7 +2375,7 @@ tools:
 
       Key response fields: comments (the human's actual words),
       status.name (Pass/Fail), resolved, target_type (what was annotated:
-      test_result, trace, metric, or turn), entity_type/entity_id (the
+      test_result, trace, metric, or reply), entity_type/entity_id (the
       parent row), and the context block: test_run_id, test_run_name (the
       run's memorable name — use this when naming the run), test_result_id,
       requirement_name, trace_id, trace_db_id and, for a tuning case,
@@ -2405,7 +2423,7 @@ tools:
       target_type:
         description: >
           What the annotation is attached to: "test_result", "trace",
-          "metric" (a specific metric on a result), or "turn" (one turn
+          "metric" (a specific metric on a result), or "reply" (one reply
           of a conversation).
       entity_type:
         description: >
@@ -2578,16 +2596,17 @@ tools:
         description: >
           Optional object {"type": ..., "reference": ...} narrowing the
           judgement to part of the entity: type "metric" with the metric
-          name as reference, or "turn" with "Turn N". Omit for a verdict
+          name as reference, or "reply" with "Reply N". Omit for a verdict
           on the entity as a whole and the right entity-level target is
           filled in for you. Do NOT send target_type/target_reference
           flat here; that shape is what responses use, and sending it on a
           write is ignored.
 
-          Take N from test_output.turns on get_test_result (a turn's index + 1)
-          and write it exactly as "Turn 2": the platform groups judgements by this
-          reference, so "2" reads as a different target and would sit beside
-          the turn's other annotations instead of superseding them.
+          Take N from test_output.messages on get_test_result (a reply's
+          place + 1) and write it exactly as "Reply 2": the platform groups
+          judgements by this reference, so "2" reads as a different target and
+          would sit beside the reply's other annotations instead of
+          superseding them.
       requirement_id:
         description: >
           UUID of the requirement this verdict is an example of. Optional: a
@@ -2942,11 +2961,11 @@ tools:
       unlike get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
       project_id from list_traces, or a test result's trace_id. CHAIN: to
       turn a good run's calls into a test's expectation, call this, then
-      get_test, then update_test. On a simulated test, send expect (its
-      current values from get_test) with tool_calls set to tool_calls: one
-      list for the whole conversation, in order. On a scripted test, send
-      turns (all of them, from get_test) with each written turn's
-      expect.tool_calls set to its entry in per_turn. Leave out arguments a later run may
+      get_test, then update_test. On a test with a simulation, send expect
+      (its current values from get_test) with tool_calls set to tool_calls:
+      one list for the whole conversation, in order. On a written test, send
+      expect with each entry of expect.replies (one per user message) given
+      tool_calls from the matching entry in per_turn. Leave out arguments a later run may
       change, such as ids or timestamps, since a call without arguments
       matches any arguments.
     parameters:

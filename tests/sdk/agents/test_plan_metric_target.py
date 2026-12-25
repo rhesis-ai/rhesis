@@ -33,8 +33,8 @@ _REFUND_AS_SPANS = {
 
 @pytest.mark.unit
 class TestMetricTargetField:
-    def test_defaults_to_each_turn(self):
-        assert MetricSpec(name="Accuracy", description="d").target.on is TargetKind.TURN
+    def test_defaults_to_each_reply(self):
+        assert MetricSpec(name="Accuracy", description="d").target.on is TargetKind.REPLY
 
     def test_rejects_an_unknown_target(self):
         with pytest.raises(ValueError, match="target"):
@@ -88,12 +88,12 @@ class TestMetricTargetForms:
     @pytest.mark.parametrize(
         "target",
         [
-            TargetKind.CONVERSATION.value,
+            TargetKind.TEST.value,
             _REFUND,
             _REFUND_AS_SPANS,
             {
                 **_REFUND,
-                "read": {"input": Reader.CONVERSATION_INPUT.value},
+                "read": {"input": Reader.REPLY_INPUT.value},
                 "aggregate": Aggregation.SHARE.value,
                 "min_share": 0.9,
             },
@@ -156,8 +156,8 @@ class TestPlannedRules:
         "rule, target",
         [
             ("ToolCallTrajectory", TargetKind.RUN),
-            ("FieldRule", TargetKind.TURN),
-            ("ResponseRule", TargetKind.TURN),
+            ("FieldRule", TargetKind.REPLY),
+            ("ResponseRule", TargetKind.REPLY),
         ],
     )
     def test_a_rule_without_a_target_gets_its_class_default(self, rule, target):
@@ -165,9 +165,11 @@ class TestPlannedRules:
         assert MetricSpec(name="Calls", description="d", rule=rule).target.on is target
 
     def test_a_chosen_target_is_kept(self):
-        metric = MetricSpec(name="Calls", description="d", rule="ToolCallTrajectory", target="turn")
+        metric = MetricSpec(
+            name="Calls", description="d", rule="ToolCallTrajectory", target="reply"
+        )
 
-        assert metric.target.on is TargetKind.TURN
+        assert metric.target.on is TargetKind.REPLY
 
 
 @pytest.mark.unit
@@ -185,14 +187,14 @@ class TestCreateCallTarget:
 
         assert check_metric_shape(plan, call) is None
 
-    def test_no_target_is_not_each_turn_for_a_trajectory(self):
-        plan = self._plan(rule="ToolCallTrajectory", target="turn")
+    def test_no_target_is_not_each_reply_for_a_trajectory(self):
+        plan = self._plan(rule="ToolCallTrajectory", target="reply")
 
         problem = check_metric_shape(plan, {"name": "Calls", "class_name": "ToolCallTrajectory"})
 
         assert problem is not None and "sends no target" in problem
 
-    def test_no_target_on_a_custom_judge_is_each_turn(self):
+    def test_no_target_on_a_custom_judge_is_each_reply(self):
         assert check_metric_shape(self._plan(), {"name": "Calls"}) is None
 
     @staticmethod
@@ -241,7 +243,7 @@ class TestCreateCallTarget:
         assert problem is not None and "inside `support_agent`" in problem
 
     def test_a_different_read_is_named(self):
-        sent = {**_REFUND, "read": {"input": Reader.CONVERSATION_INPUT.value}}
+        sent = {**_REFUND, "read": {"input": Reader.REPLY_INPUT.value}}
 
         problem = check_metric_shape(self._plan(target=_REFUND), self._create(sent))
 
@@ -312,7 +314,7 @@ class TestPlannedSavedTarget:
         call = {
             "name": "Refunds",
             "saved_target_name": self._SAVED,
-            "config": {"target": TargetKind.TURN.value},
+            "config": {"target": TargetKind.REPLY.value},
         }
 
         assert check_metric_shape(self._plan(), call) is None
@@ -359,14 +361,14 @@ class TestPlannedSavedTarget:
 
 @pytest.mark.unit
 class TestMetricCoverage:
-    def _plan(self, *, facet: str = "scripted", target: str = "turn") -> ArchitectPlan:
+    def _plan(self, *, simulations: str = "none", target: str = "reply") -> ArchitectPlan:
         return ArchitectPlan(
             requirements=[RequirementSpec(name="Refuses Harmful Requests", description="d")],
             test_sets=[
                 TestSetSpec(
                     name="Guardrails",
                     description="d",
-                    facet=facet,
+                    simulations=simulations,
                     requirements=["Refuses Harmful Requests"],
                 )
             ],
@@ -379,24 +381,24 @@ class TestMetricCoverage:
             ],
         )
 
-    @pytest.mark.parametrize("facet", ["scripted", "simulated", "both"])
-    def test_a_turn_metric_judges_every_facet(self, facet):
-        assert self._plan(facet=facet).test_sets[0].facet == facet
+    @pytest.mark.parametrize("simulations", ["none", "all", "mixed"])
+    def test_a_reply_metric_judges_every_kind_of_set(self, simulations):
+        assert self._plan(simulations=simulations).test_sets[0].simulations == simulations
 
-    @pytest.mark.parametrize("facet", ["scripted", "simulated", "both"])
-    def test_a_conversation_metric_judges_every_facet(self, facet):
-        """A scripted test of one turn is a conversation of one turn."""
-        plan = self._plan(facet=facet, target="conversation")
-        assert plan.metrics[0].target.on is TargetKind.CONVERSATION
+    @pytest.mark.parametrize("simulations", ["none", "all", "mixed"])
+    def test_a_whole_test_metric_judges_every_kind_of_set(self, simulations):
+        """A test of one message is a conversation of one message."""
+        plan = self._plan(simulations=simulations, target="test")
+        assert plan.metrics[0].target.on is TargetKind.TEST
 
-    def test_a_per_span_metric_judges_scripted_tests(self):
+    def test_a_per_span_metric_judges_written_tests(self):
         assert self._plan(target="tool_call").metrics[0].target.on is TargetKind.TOOL_CALL
 
     def test_skips_coverage_when_test_set_has_no_requirements(self):
         plan = ArchitectPlan(
             requirements=[],
             test_sets=[TestSetSpec(name="Orphan", description="d")],
-            metrics=[MetricSpec(name="Safety Compliance", description="d", target="conversation")],
+            metrics=[MetricSpec(name="Safety Compliance", description="d", target="test")],
             requirement_metric_mappings=[],
         )
         assert plan.test_sets[0].requirements == []
@@ -455,6 +457,5 @@ class TestMetricCoverage:
 
     def test_to_markdown_shows_the_target(self):
         assert (
-            "judges: The conversation"
-            in self._plan(facet="simulated", target="conversation").to_markdown()
+            "judges: The whole test" in self._plan(simulations="all", target="test").to_markdown()
         )

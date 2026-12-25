@@ -194,7 +194,7 @@ export default function MetricAuthoringFields({
       const target =
         choices.length === 0 || choices.some(c => c.on === prev.target.on)
           ? prev.target
-          : draftFromTarget(null, METRIC_TARGET.TURN);
+          : draftFromTarget(null, METRIC_TARGET.REPLY);
       return { ...prev, rule, target };
     });
 

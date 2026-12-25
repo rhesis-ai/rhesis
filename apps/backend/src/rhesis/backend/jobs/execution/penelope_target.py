@@ -1,4 +1,4 @@
-"""The endpoint a test talks to: its written turns, and Penelope's when it simulates."""
+"""The endpoint a test talks to: its written messages, and Penelope's when it simulates."""
 
 import asyncio
 import logging
@@ -23,7 +23,7 @@ from rhesis.backend.app.services.invokers.tracing import (
     persist_deferred_trace,
     pop_deferred_trace,
 )
-from rhesis.backend.app.services.test_output import storable, turn_of
+from rhesis.backend.app.services.test_output import exchange_of, storable, user_message
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import as_response_dict, is_endpoint_failure
 from rhesis.backend.jobs.execution.engine.limits import (
@@ -34,7 +34,7 @@ from rhesis.backend.jobs.execution.engine.limits import (
 from rhesis.backend.jobs.execution.engine.retry import invoke_with_retry
 from rhesis.penelope.conversation import extract_conversation_id
 from rhesis.penelope.targets.base import Target, TargetResponse
-from rhesis.sdk.spec import EndpointFailure, OutputTurn, TurnSource
+from rhesis.sdk.spec import EndpointFailure, MessageRole, MessageSource, OutputMessage
 
 logger = logging.getLogger(__name__)
 
@@ -69,9 +69,10 @@ def run_async(coro: Coroutine[Any, Any, T]) -> T:
 class BackendEndpointTarget(Target):
     """A Rhesis endpoint as one test's conversation partner.
 
-    The executor sends the test's written turns through it, Penelope continues through it,
-    so every turn shares one session, one trace and one running turn index. Works without a
-    database session: traces are collected in memory and written by the caller.
+    The executor sends the test's written messages through it, Penelope continues through
+    it, so every exchange shares one session, one trace and one running place (stamped as
+    ``rhesis.turn.index``). Works without a database session: traces are collected in memory
+    and written by the caller.
     """
 
     def __init__(
@@ -103,18 +104,18 @@ class BackendEndpointTarget(Target):
         self.test_parameters = test_parameters or {}
         # Batch runs retry a transient failure in recovery rounds; other callers keep it.
         self._raise_transient = raise_transient
-        # With a session, each turn's trace is written as it comes instead of collected.
+        # With a session, each exchange's trace is written as it comes instead of collected.
         self._trace_db = trace_db
 
         self.deferred_traces: list = []
         self.trace_id: Optional[str] = None
         self.conversation_id: Optional[str] = None
-        # The next turn's place in the test.
-        self.turn_index = 0
+        # The next user message's place in the test.
+        self.place = 0
         # First version the endpoint reported across the conversation.
         self.reported_version_info: Optional[Dict[str, Any]] = None
-        # Every turn as it ran, in order, and the files the endpoint sent back.
-        self.turns: List[OutputTurn] = []
+        # Every message as it ran, in order, and the files the endpoint sent back.
+        self.messages: List[OutputMessage] = []
         self.output_files: List[Dict[str, Any]] = []
 
     @property
@@ -134,7 +135,8 @@ class BackendEndpointTarget(Target):
 
     @property
     def takes_history(self) -> bool:
-        """Whether the endpoint is handed the message history, so given turns can reach it."""
+        """Whether the endpoint is handed the message history, so written history can reach
+        it."""
         return ConversationTracker.detect_stateless_mode(self._endpoint)
 
     def validate_configuration(self) -> tuple[bool, Optional[str]]:
@@ -175,13 +177,14 @@ class BackendEndpointTarget(Target):
                 self.reported_version_info = version_info
         return metadata
 
-    def _turn_context(self, source: TurnSource) -> Optional[Dict[str, Any]]:
-        """The test context for the next turn, stamped with its index and source."""
+    def _turn_context(self, source: MessageSource) -> Optional[Dict[str, Any]]:
+        """The test context for the next exchange, stamped with its place and source (the
+        ``rhesis.turn.*`` span attributes keep their names)."""
         if not self.test_execution_context:
             return None
         return {
             **self.test_execution_context,
-            "turn_index": self.turn_index,
+            "turn_index": self.place,
             "turn_source": source.value,
         }
 
@@ -190,9 +193,9 @@ class BackendEndpointTarget(Target):
         message: str,
         conversation_id: Optional[str],
         files: Optional[List[Any]],
-        source: TurnSource,
+        source: MessageSource,
     ) -> Any:
-        """Send one turn, retried like any run's. Retries share the turn's index."""
+        """Send one user message, retried like any run's. Retries share its place."""
         input_data: Dict[str, Any] = {"input": message}
         if conversation_id:
             input_data["conversation_id"] = conversation_id
@@ -205,7 +208,7 @@ class BackendEndpointTarget(Target):
             input_data["test_parameters"] = self.test_parameters
 
         context = self._turn_context(source)
-        self.turn_index += 1
+        self.place += 1
         test_id = (self.test_execution_context or {}).get("test_id", "?")
 
         async def _call():
@@ -232,7 +235,7 @@ class BackendEndpointTarget(Target):
 
     def pin_conversation(self) -> None:
         """Give the run's trace a conversation id when the endpoint named none, so every test
-        trace opens as a conversation, if only of one turn."""
+        trace opens as a conversation, if only of one message."""
         project_id = self._endpoint.project_id
         if self.conversation_id or not (self.trace_id and project_id):
             return
@@ -262,8 +265,8 @@ class BackendEndpointTarget(Target):
             self.deferred_traces.append(trace)
 
     def _track(self, response: Any) -> Optional[str]:
-        """Collect the turn's trace, and pin the conversation to one trace and session. The
-        turn's root span id, when the backend writes the span."""
+        """Collect the exchange's trace, and pin the conversation to one trace and session.
+        The exchange's root span id, when the backend writes the span."""
         deferred_trace = pop_deferred_trace(response)
         if deferred_trace:
             self._keep(deferred_trace)
@@ -277,70 +280,79 @@ class BackendEndpointTarget(Target):
         self.conversation_id = extract_conversation_id(response) or self.conversation_id
         return span_id
 
+    @property
+    def last_reply(self) -> Optional[OutputMessage]:
+        return self.messages[-1] if self.messages else None
+
     def _record(
         self,
-        index: int,
-        source: TurnSource,
+        place: int,
+        source: MessageSource,
         message: str,
         result: Dict[str, Any],
         files: Optional[List[Any]],
         span_id: Optional[str],
-    ) -> OutputTurn:
-        turn, returned = turn_of(index, source, message, result, files or [], span_id)
-        self.turns.append(turn)
+    ) -> OutputMessage:
+        exchange, returned = exchange_of(place, source, message, result, files or [], span_id)
+        self.messages.extend(exchange)
         self.output_files.extend(returned)
-        return turn
+        return exchange[1]
 
     def _record_response(
         self,
-        index: int,
-        source: TurnSource,
+        place: int,
+        source: MessageSource,
         message: str,
         response: Any,
         files: Optional[List[Any]],
     ) -> Dict[str, Any]:
-        """Track the turn's trace and record it; the processed response."""
+        """Track the exchange's trace and record it; the processed response."""
         span_id = self._track(response)
         result = process_endpoint_result(as_response_dict(response))
-        self._record(index, source, message, result, files, span_id)
+        self._record(place, source, message, result, files, span_id)
         return result
 
-    def _record_failure(self, index: int, message: str, error: str) -> TargetResponse:
-        """Record a simulated turn whose call raised; what Penelope is told."""
-        self.turns.append(
-            OutputTurn(
-                index=index,
-                source=TurnSource.SIMULATED,
-                input=message,
+    def _record_failure(self, place: int, message: str, error: str) -> TargetResponse:
+        """Record a simulated message whose call raised; what Penelope is told."""
+        source = MessageSource.SIMULATED
+        self.messages.append(user_message(place, source, message))
+        self.messages.append(
+            OutputMessage(
+                role=MessageRole.ASSISTANT,
+                place=place,
+                source=source,
                 error=EndpointFailure(message=error),
             )
         )
         return TargetResponse(success=False, content="", error=error)
 
     # ------------------------------------------------------------------
-    # Written turns
+    # Written messages
     # ------------------------------------------------------------------
 
-    async def send_turn(self, message: str, files: Optional[List[Any]] = None) -> Dict[str, Any]:
-        """Send a written turn in the conversation so far; the endpoint's processed response.
+    async def send_written(self, message: str, files: Optional[List[Any]] = None) -> Dict[str, Any]:
+        """Send a written user message in the conversation so far; the endpoint's processed
+        response.
 
         A failure comes back as its error response. With ``raise_transient``, a transient
         one raises instead, so a run's recovery rounds can try the test again.
         """
-        index = self.turn_index
+        place = self.place
+        source = MessageSource.SCRIPT
         try:
-            response = await self._invoke(message, self.conversation_id, files, TurnSource.SCRIPT)
+            response = await self._invoke(message, self.conversation_id, files, source)
         except EndpointInvocationError as e:
             if e.error_response is None or (e.transient and self._raise_transient):
                 raise
             response = e.error_response
-        result = self._record_response(index, TurnSource.SCRIPT, message, response, files)
+        result = self._record_response(place, source, message, response, files)
         self._extract_response_metadata(result)
         return result
 
-    def write_given(self, message: str, reply: str) -> None:
-        """A given turn: added to the endpoint's message history and written into the trace,
-        never sent. Only for endpoints that take the history (``takes_history``)."""
+    def write_history(self, message: str, reply: str) -> None:
+        """A written user message and the assistant message after it: added to the endpoint's
+        message history and written into the trace, never sent. Only for endpoints that take
+        the history (``takes_history``)."""
         store = get_conversation_store()
         scope = conversation_scope(self._endpoint)
         if not (self.conversation_id and store.exists(self.conversation_id, scope=scope)):
@@ -352,24 +364,26 @@ class BackendEndpointTarget(Target):
         store.add_assistant_message(self.conversation_id, reply, scope=scope)
 
         self.trace_id = self.trace_id or generate_trace_id()
-        index = self.turn_index
+        place = self.place
+        source = MessageSource.GIVEN
         trace = given_turn_trace(
             self._endpoint,
             self.organization_id,
-            self._turn_context(TurnSource.GIVEN),
+            self._turn_context(source),
             self.trace_id,
             self.conversation_id,
             message,
             reply,
         )
-        self.turn_index += 1
+        self.place += 1
         span_id = trace.otel_span.span_id if trace is not None else None
-        self.turns.append(
-            OutputTurn(
-                index=index,
-                source=TurnSource.GIVEN,
-                input=storable(message),
-                reply=reply,
+        self.messages.append(user_message(place, source, message, span_id=span_id))
+        self.messages.append(
+            OutputMessage(
+                role=MessageRole.ASSISTANT,
+                place=place,
+                source=source,
+                content=storable(reply),
                 span_id=span_id,
             )
         )
@@ -377,7 +391,7 @@ class BackendEndpointTarget(Target):
             self._keep(trace)
 
     # ------------------------------------------------------------------
-    # Penelope's turns
+    # Penelope's messages
     # ------------------------------------------------------------------
 
     def send_message(
@@ -396,33 +410,32 @@ class BackendEndpointTarget(Target):
         files: Optional[List[Dict[str, str]]] = None,
         **kwargs: Any,
     ) -> TargetResponse:
-        """Send one of Penelope's simulated turns."""
+        """Send one of Penelope's simulated user messages."""
         err = self._validate_message(message)
         if err:
             return err
 
-        index = self.turn_index
+        place = self.place
+        source = MessageSource.SIMULATED
         try:
-            response_data = await self._invoke(
-                message, conversation_id, files, TurnSource.SIMULATED
-            )
+            response_data = await self._invoke(message, conversation_id, files, source)
         except EndpointInvocationError as e:
             if e.error_response is None:
-                self._record_failure(index, message, str(e))
+                self._record_failure(place, message, str(e))
             else:
-                self._record_response(index, TurnSource.SIMULATED, message, e.error_response, files)
+                self._record_response(place, source, message, e.error_response, files)
             return self._target_response_from_invocation_error(e)
         except ValueError as e:
             logger.warning(f"BackendEndpointTarget validation error: {e}")
-            return self._record_failure(index, message, f"Invalid request: {e}")
+            return self._record_failure(place, message, f"Invalid request: {e}")
         except Exception as e:
             logger.error(f"BackendEndpointTarget unexpected error: {e}", exc_info=True)
-            return self._record_failure(index, message, f"Unexpected error: {e}")
+            return self._record_failure(place, message, f"Unexpected error: {e}")
 
         if response_data is None:
-            return self._record_failure(index, message, "Endpoint invocation returned None")
+            return self._record_failure(place, message, "Endpoint invocation returned None")
 
-        self._record_response(index, TurnSource.SIMULATED, message, response_data, files)
+        self._record_response(place, source, message, response_data, files)
         # An error-shaped dict must not be treated as a successful answer.
         failed = self._failed_target_response_from_result(response_data)
         if failed is not None:

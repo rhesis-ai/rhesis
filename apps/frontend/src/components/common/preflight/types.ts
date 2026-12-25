@@ -31,7 +31,7 @@ export const DEFAULT_DESCRIPTIONS: Record<string, string> = {
   endpoint_connectivity: 'Testing endpoint reachability',
   evaluation_model: 'Validating evaluation model configuration',
   execution_model: 'Validating execution model configuration',
-  given_turns: 'Checking the endpoint can take given turns',
+  given_turns: 'Checking the endpoint can take message history',
   requirement_metric_coverage: 'Checking requirement-metric associations',
   metric_compatibility: 'Checking metric-endpoint compatibility',
   metric_functionality: 'Verifying metric implementations',

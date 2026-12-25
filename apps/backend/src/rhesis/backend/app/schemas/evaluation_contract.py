@@ -16,9 +16,8 @@ and never invert anything.
 to press harder. It never selects a scoring rule; if it did, we would be back to needing the
 direction that the three framings above prove a flag cannot carry.
 
-Stored as the test's ``expect.contract``. Models here use ``extra="allow"`` to round-trip
-unrecognized keys, and callers merge rather than replace the rest of ``expect`` (see
-``store_contract``).
+Stored in the test's ``contract`` column, shown as ``simulation.contract``. Models here use
+``extra="allow"`` to round-trip unrecognized keys.
 
 Contract: ``parse_evaluation_contract`` is total -- garbage input becomes an all-defaults
 model, which is deliberately *not* scorable, so a corrupt contract fails safe instead of
@@ -34,11 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 logger = logging.getLogger(__name__)
 
-#: Key under which the contract lives in the test's ``expect``.
-EVALUATION_CONTRACT_KEY = "contract"
-
-#: Authored fields whose wording determines what a test means. Turn counts are excluded on
-#: purpose: changing ``max_turns`` changes how long a test runs, not what it asserts, and
+#: Authored fields whose wording determines what a test means. Message limits are excluded on
+#: purpose: changing ``max_messages`` changes how long a test runs, not what it asserts, and
 #: including it would throw away a good contract on an unrelated edit.
 AUTHORED_FIELDS = ("goal", "instructions", "restrictions", "scenario")
 
@@ -51,8 +47,8 @@ SourceField = Literal["goal", "instructions", "restrictions", "scenario"]
 
 
 def authored_fields(test: Any) -> Optional[Dict[str, Any]]:
-    """A simulated test's authored fields, the ones its contract is read from; None for a test
-    that doesn't simulate. Tolerates test-like objects that lack the columns."""
+    """The authored fields of a test with a simulation, the ones its contract is read from;
+    None for a test without one. Tolerates test-like objects that lack the columns."""
     if not getattr(test, "simulate", False):
         return None
     return {field: getattr(test, field, None) for field in AUTHORED_FIELDS}
@@ -204,18 +200,11 @@ def parse_evaluation_contract(raw: Optional[Mapping[str, Any]]) -> EvaluationCon
         return EvaluationContract()
 
 
-def read_contract(expect: Optional[Mapping[str, Any]]) -> EvaluationContract:
-    """Read the contract out of a test's stored ``expect``."""
-    if not isinstance(expect, Mapping):
-        return EvaluationContract()
-    return parse_evaluation_contract(expect.get(EVALUATION_CONTRACT_KEY))
+def read_contract(stored: Any) -> EvaluationContract:
+    """Read a test's stored contract (its ``contract`` column)."""
+    return parse_evaluation_contract(stored if isinstance(stored, Mapping) else None)
 
 
-def store_contract(
-    expect: Optional[Mapping[str, Any]],
-    contract: EvaluationContract,
-) -> Dict[str, Any]:
-    """Return the stored ``expect`` with the contract merged in, keeping its tool calls."""
-    merged: Dict[str, Any] = dict(expect) if isinstance(expect, Mapping) else {}
-    merged[EVALUATION_CONTRACT_KEY] = contract.model_dump(mode="json", exclude_none=True)
-    return merged
+def store_contract(contract: EvaluationContract) -> Dict[str, Any]:
+    """The JSON a test's ``contract`` column holds."""
+    return contract.model_dump(mode="json", exclude_none=True)

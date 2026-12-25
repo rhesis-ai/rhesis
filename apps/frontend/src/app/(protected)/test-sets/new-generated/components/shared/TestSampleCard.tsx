@@ -26,9 +26,12 @@ import CircularProgress from '@mui/material/CircularProgress';
 import type { Theme } from '@mui/material/styles';
 import ConversationHistory from '@/components/common/ConversationHistory';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
-import { FACET } from '@/utils/api-client/interfaces/test-spec';
-import { facetOf } from '@/utils/test-spec';
-import { facetLabel } from '@/constants/test-facets';
+import {
+  hasSimulation,
+  isUser,
+  placesOf,
+  replyExpect,
+} from '@/utils/test-spec';
 import { TestSample } from './types';
 import ContextPreview from './ContextPreview';
 import { BORDER_RADIUS } from '@/styles/theme';
@@ -74,7 +77,7 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 /** The simulation a sample asks for: its goal, then the rest on demand. */
 function SimulationPlan({ sample }: { sample: TestSample }) {
   const [expanded, setExpanded] = useState(false);
-  const { expect, simulation } = sample.spec;
+  const { simulation } = sample.spec;
   return (
     <Paper
       elevation={0}
@@ -96,7 +99,7 @@ function SimulationPlan({ sample }: { sample: TestSample }) {
         variant="body2"
         sx={{ fontStyle: 'italic', color: textColor }}
       >
-        {expect.goal}
+        {simulation?.goal}
       </Typography>
       <Button
         size="small"
@@ -121,84 +124,109 @@ function SimulationPlan({ sample }: { sample: TestSample }) {
             value={simulation?.instructions}
           />
           <Field label={SPEC_COPY.SCENARIO} value={simulation?.scenario} />
-          <Field label={SPEC_COPY.RESTRICTIONS} value={expect.restrictions} />
+          <Field
+            label={SPEC_COPY.RESTRICTIONS}
+            value={simulation?.restrictions}
+          />
         </Box>
       </Collapse>
     </Paper>
   );
 }
 
-/** The turns the sample writes, each with what it expects, before it has run. */
-function WrittenTurns({ sample }: { sample: TestSample }) {
-  const { turns } = sample.spec;
+const BUBBLE_SX = {
+  maxWidth: '80%',
+  bgcolor: 'background.light2',
+  borderRadius: BORDER_RADIUS.sm,
+  px: 1.5,
+  py: 1,
+} as const;
+
+const REPLY_SX = {
+  maxWidth: '80%',
+  border: 1,
+  borderStyle: 'dashed',
+  borderColor: 'divider',
+  borderRadius: BORDER_RADIUS.sm,
+  px: 1.5,
+  py: 1,
+} as const;
+
+/** A reply written into the sample, or the response it expects, on the endpoint's side. */
+function ReplyBubble({ label, text }: { label: string; text: string }) {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
+      <Paper elevation={0} sx={REPLY_SX}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+        >
+          {label}
+        </Typography>
+        <Typography variant="body2">{text}</Typography>
+      </Paper>
+    </Box>
+  );
+}
+
+/** The messages the sample writes, each reply with what it expects, before it has run. */
+function WrittenMessages({ sample }: { sample: TestSample }) {
+  const { messages, expect } = sample.spec;
+  const places = placesOf(messages);
+  const userCount = messages.filter(isUser).length;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-      {turns
-        .map((turn, index) => ({ turn, label: SPEC_COPY.TURN(index) }))
-        .map(({ turn, label }) => (
-          <Box key={label}>
-            {turns.length > 1 && (
+      {messages.map((message, index) => {
+        const place = places[index];
+        const key = `${message.role}-${place}`;
+        if (!isUser(message)) {
+          return (
+            <ReplyBubble
+              key={key}
+              label={SPEC_COPY.WRITTEN_REPLY}
+              text={message.content}
+            />
+          );
+        }
+        const next = messages[index + 1];
+        const response =
+          next && !isUser(next) ? null : replyExpect(expect, place).response;
+        return (
+          <Box key={key}>
+            {userCount > 1 && (
               <Typography
                 variant="caption"
                 color="text.secondary"
                 sx={{ display: 'block', mb: 0.5 }}
               >
-                {label}
+                {SPEC_COPY.MESSAGE(place)}
               </Typography>
             )}
-            <Paper
-              elevation={0}
-              sx={{
-                maxWidth: '80%',
-                bgcolor: 'background.light2',
-                borderRadius: BORDER_RADIUS.sm,
-                px: 1.5,
-                py: 1,
-              }}
-            >
+            <Paper elevation={0} sx={BUBBLE_SX}>
               <Typography
                 variant="body2"
                 sx={{ fontStyle: 'italic', color: textColor }}
               >
-                {turn.input}
+                {message.content}
               </Typography>
             </Paper>
-            {turn.expect?.response && (
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
-                <Paper
-                  elevation={0}
-                  sx={{
-                    maxWidth: '80%',
-                    border: 1,
-                    borderStyle: 'dashed',
-                    borderColor: 'divider',
-                    borderRadius: BORDER_RADIUS.sm,
-                    px: 1.5,
-                    py: 1,
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
-                  >
-                    {SPEC_COPY.EXPECTED_RESPONSE}
-                  </Typography>
-                  <Typography variant="body2">
-                    {turn.expect.response}
-                  </Typography>
-                </Paper>
-              </Box>
+            {response && (
+              <ReplyBubble
+                label={SPEC_COPY.EXPECTED_RESPONSE}
+                text={response}
+              />
             )}
           </Box>
-        ))}
+        );
+      })}
     </Box>
   );
 }
 
 /**
  * TestSampleCard Component
- * A generated test, scripted or simulated: what it writes, and once run, the
+ * A generated test, with or without a simulation: what it writes, and once run, the
  * conversation it had with the endpoint. Rated to steer the next generation.
  */
 export default function TestSampleCard({
@@ -239,7 +267,7 @@ export default function TestSampleCard({
 
   const isPositive = sample.rating === 5;
   const isNegative = sample.rating === 1;
-  const simulated = facetOf(sample.spec) === FACET.SIMULATED;
+  const simulated = hasSimulation(sample.spec);
   const hasRun = Boolean(sample.conversation?.length);
 
   return (
@@ -285,12 +313,14 @@ export default function TestSampleCard({
             <Box
               sx={{ display: 'flex', gap: 0.5, mb: 1.5, alignItems: 'center' }}
             >
-              <Chip
-                label={facetLabel(sample.spec)}
-                size="small"
-                color={simulated ? 'secondary' : 'default'}
-                variant="outlined"
-              />
+              {simulated && (
+                <Chip
+                  label={SPEC_COPY.SIMULATION}
+                  size="small"
+                  color="secondary"
+                  variant="outlined"
+                />
+              )}
               {sample.requirement && (
                 <Chip
                   label={sample.requirement}
@@ -311,7 +341,7 @@ export default function TestSampleCard({
             </Box>
 
             {simulated && (
-              <Box sx={{ mb: sample.spec.turns.length ? 1.5 : 0 }}>
+              <Box sx={{ mb: sample.spec.messages.length ? 1.5 : 0 }}>
                 <SimulationPlan sample={sample} />
               </Box>
             )}
@@ -333,7 +363,7 @@ export default function TestSampleCard({
                 />
               </Box>
             ) : (
-              <WrittenTurns sample={sample} />
+              <WrittenMessages sample={sample} />
             )}
 
             {sample.runError && (

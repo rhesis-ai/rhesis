@@ -5,46 +5,80 @@
 
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import {
-  FACET,
-  TEST_ONLY_EXPECT,
   MAX_GOAL_LENGTH,
   MAX_GUIDANCE_LENGTH,
+  MAX_MESSAGES,
   MAX_SCENARIO_LENGTH,
-  MAX_TURNS,
+  MESSAGE_ROLE,
   TURN_ATTRIBUTE,
   type Expect,
-  type Facet,
+  type Message,
+  type ReplyExpect,
   type Simulation,
   type TestMetric,
   type TestSpec,
-  type Turn,
 } from '@/utils/api-client/interfaces/test-spec';
 import { METRIC_TARGET, CONDITION_OP } from '@/utils/metric-targets';
 
-export function isGiven(turn: Turn): boolean {
-  return turn.reply !== null && turn.reply !== undefined;
+export function isUser(message: Pick<Message, 'role'>): boolean {
+  return message.role === MESSAGE_ROLE.USER;
 }
 
-export function facetOf(spec: Pick<TestSpec, 'simulation'>): Facet {
-  return spec.simulation ? FACET.SIMULATED : FACET.SCRIPTED;
+export function hasSimulation(spec: Pick<TestSpec, 'simulation'>): boolean {
+  return !!spec.simulation;
 }
 
-/** Written turns the test sends: given history and a simulated user's turns don't count. */
-export function writtenTurnCount(spec: Pick<TestSpec, 'turns'>): number {
-  return spec.turns.filter(turn => !isGiven(turn)).length;
+export function userMessages(spec: Pick<TestSpec, 'messages'>): Message[] {
+  return spec.messages.filter(isUser);
+}
+
+/** The place of each message: the index of its user message among user messages. */
+export function placesOf(messages: Pick<Message, 'role'>[]): number[] {
+  let place = -1;
+  return messages.map(message => {
+    if (isUser(message)) place += 1;
+    return Math.max(place, 0);
+  });
+}
+
+/** Places of the user messages that are history: an assistant message follows them. */
+export function historyPlaces(spec: Pick<TestSpec, 'messages'>): number[] {
+  const places: number[] = [];
+  let place = -1;
+  for (const message of spec.messages) {
+    if (isUser(message)) place += 1;
+    else if (place >= 0) places.push(place);
+  }
+  return places;
+}
+
+/** Places of the user messages sent to the endpoint. */
+export function sentPlaces(spec: Pick<TestSpec, 'messages'>): number[] {
+  const given = new Set(historyPlaces(spec));
+  return userMessages(spec)
+    .map((_, place) => place)
+    .filter(place => !given.has(place));
+}
+
+/** Written user messages the test sends: history doesn't count, nor Penelope's. */
+export function sentMessageCount(spec: Pick<TestSpec, 'messages'>): number {
+  return sentPlaces(spec).length;
+}
+
+/** The expected values for the reply at `place`, empty when none are written. */
+export function replyExpect(
+  expect: Pick<Expect, 'replies'>,
+  place: number
+): ReplyExpect {
+  return expect.replies?.[place] ?? {};
 }
 
 function blank(text: string | null | undefined): boolean {
   return !text || !text.trim();
 }
 
-// As the SDK reads it: blank text is no value.
-function said(expect: Expect | undefined): string[] {
-  if (!expect) return [];
-  return (Object.keys(expect) as (keyof Expect)[]).filter(key => {
-    const value = expect[key];
-    return typeof value === 'string' ? !blank(value) : value != null;
-  });
+function saysAnything(reply: ReplyExpect | undefined): boolean {
+  return !!reply && (!blank(reply.response) || reply.tool_calls != null);
 }
 
 function tooLong(
@@ -61,62 +95,97 @@ function simulationProblems(
   simulation: Simulation | null | undefined
 ): string[] {
   if (!simulation) return [];
-  const { min_turns: min, max_turns: max } = simulation;
+  const { min_messages: min, max_messages: max } = simulation;
   const problems = [
+    ...tooLong('simulation.goal', simulation.goal, MAX_GOAL_LENGTH),
+    ...tooLong(
+      'simulation.restrictions',
+      simulation.restrictions,
+      MAX_GUIDANCE_LENGTH
+    ),
+    ...tooLong('simulation.scenario', simulation.scenario, MAX_SCENARIO_LENGTH),
     ...tooLong(
       'simulation.instructions',
       simulation.instructions,
       MAX_GUIDANCE_LENGTH
     ),
-    ...tooLong('simulation.scenario', simulation.scenario, MAX_SCENARIO_LENGTH),
   ];
   const outOfRange = (n: number | null | undefined) =>
-    n != null && (n < 1 || n > MAX_TURNS);
+    n != null && (n < 1 || n > MAX_MESSAGES);
   if (outOfRange(min) || outOfRange(max)) {
-    problems.push(`simulation: turn limits run from 1 to ${MAX_TURNS}`);
+    problems.push(`simulation: message limits run from 1 to ${MAX_MESSAGES}`);
   } else if (min != null && max != null && min > max) {
-    problems.push('simulation.min_turns cannot be above simulation.max_turns');
+    problems.push(
+      'simulation.min_messages cannot be above simulation.max_messages'
+    );
   }
   return problems;
 }
 
-function turnProblems(index: number, turn: Turn): string[] {
-  const where = `turns[${index}]`;
+function orderProblems(spec: TestSpec): string[] {
+  const { messages } = spec;
   const problems: string[] = [];
-  if (blank(turn.input))
-    problems.push(`${where}.input: write what the user says`);
-  const fields = said(turn.expect);
-  const misplaced = fields.filter(field =>
-    (TEST_ONLY_EXPECT as readonly string[]).includes(field)
-  );
-  if (misplaced.length) {
+  if (messages.length && !isUser(messages[0])) {
+    problems.push("messages[0]: the first message is the user's");
+  }
+  for (let index = 1; index < messages.length; index += 1) {
+    if (!isUser(messages[index]) && !isUser(messages[index - 1])) {
+      problems.push(`messages[${index}]: two assistant messages in a row`);
+    }
+  }
+  const last = messages.at(-1);
+  if (!spec.simulation && last && !isUser(last)) {
     problems.push(
-      `${where}.expect: ${misplaced.sort().join(', ')} belong on the test's expect, not a turn's`
+      "messages: without a simulation the last message is the user's, so something is sent"
     );
   }
-  if (isGiven(turn) && fields.length) {
-    problems.push(
-      `${where}: a turn with a reply is given history and expects nothing`
-    );
+  if (userMessages(spec).length > MAX_MESSAGES) {
+    problems.push(`messages: at most ${MAX_MESSAGES} user messages`);
   }
   return problems;
 }
 
-function fileProblems(turns: Turn[]): string[] {
+function messageProblems(messages: Message[]): string[] {
   const seen = new Map<string, number>();
   const problems: string[] = [];
-  turns.forEach((turn, index) => {
-    for (const fileId of turn.files ?? []) {
+  messages.forEach((message, index) => {
+    const where = `messages[${index}]`;
+    if (isUser(message) && blank(message.content)) {
+      problems.push(`${where}.content: a user message says something`);
+    }
+    if (!isUser(message) && message.files?.length) {
+      problems.push(`${where}.files: files go on user messages`);
+    }
+    for (const fileId of message.files ?? []) {
       const first = seen.get(fileId);
       if (first !== undefined) {
         problems.push(
-          `turns[${index}].files: file ${fileId} is already on turns[${first}]`
+          `${where}.files: file ${fileId} is already on messages[${first}]`
         );
       } else {
         seen.set(fileId, index);
       }
     }
   });
+  return problems;
+}
+
+function replyProblems(spec: TestSpec): string[] {
+  const count = userMessages(spec).length;
+  const replies = spec.expect.replies ?? [];
+  const problems: string[] = [];
+  if (replies.length > count) {
+    problems.push(
+      `expect.replies: ${replies.length} items for ${count} user messages`
+    );
+  }
+  for (const place of historyPlaces(spec)) {
+    if (saysAnything(replies[place])) {
+      problems.push(
+        `expect.replies[${place}]: user message ${place} is history, its reply is written`
+      );
+    }
+  }
   return problems;
 }
 
@@ -133,134 +202,110 @@ function metricProblems(metrics: TestMetric[]): string[] {
   return problems;
 }
 
-/** What the test asks, as the tests API names it: a scripted test's first input, a simulation's goal. */
-export function askOf(
-  spec: Pick<TestSpec, 'turns' | 'simulation' | 'expect'>
-): string {
-  const first = spec.turns[0]?.input;
-  const goal = spec.expect.goal;
+/** What the test asks, as the tests API names it: the first user message, else the goal. */
+export function askOf(spec: Pick<TestSpec, 'messages' | 'simulation'>): string {
+  const first = spec.messages.find(isUser)?.content;
+  const goal = spec.simulation?.goal;
   return (spec.simulation ? goal || first : first || goal) || '';
 }
 
 /** Every rule `spec` breaks, worded as the SDK words them. */
 export function specProblems(spec: TestSpec): string[] {
   const problems: string[] = [];
-  if (!spec.turns.length && !spec.simulation) {
-    problems.push('turns: a test needs at least one turn, or a simulation');
+  if (!spec.messages.length && !spec.simulation) {
+    problems.push(
+      'messages: a test needs at least one message, or a simulation'
+    );
   }
-  if (spec.simulation && blank(spec.expect.goal)) {
-    problems.push('expect.goal: a simulation needs a goal');
-  }
-  if (!blank(spec.expect.response)) {
-    problems.push('expect.response: an expected response belongs on a turn');
-  }
-  if (spec.turns.length > MAX_TURNS) {
-    problems.push(`turns: at most ${MAX_TURNS}`);
+  if (spec.simulation && blank(spec.simulation.goal)) {
+    problems.push('simulation.goal: a simulation needs a goal');
   }
   problems.push(
-    ...tooLong('expect.goal', spec.expect.goal, MAX_GOAL_LENGTH),
-    ...tooLong(
-      'expect.restrictions',
-      spec.expect.restrictions,
-      MAX_GUIDANCE_LENGTH
-    ),
-    ...simulationProblems(spec.simulation)
+    ...simulationProblems(spec.simulation),
+    ...orderProblems(spec),
+    ...messageProblems(spec.messages),
+    ...replyProblems(spec),
+    ...metricProblems(spec.metrics)
   );
-  spec.turns.forEach((turn, index) =>
-    problems.push(...turnProblems(index, turn))
-  );
-  problems.push(...fileProblems(spec.turns));
-  problems.push(...metricProblems(spec.metrics));
   return problems;
 }
 
-export function emptyTurn(): Turn {
-  return { input: '', files: [], expect: {} };
+export function userMessage(content = ''): Message {
+  return { role: MESSAGE_ROLE.USER, content, files: [] };
 }
 
-/** A turn metric's target: per turn, only the turn at `index` (0 for the first). */
-export function turnTarget(index: number): MetricTarget {
+export function assistantMessage(content = ''): Message {
+  return { role: MESSAGE_ROLE.ASSISTANT, content };
+}
+
+/** A reply metric's target: each reply, only the one at `place` (0 for the first). */
+export function replyTarget(place: number): MetricTarget {
   return {
-    on: METRIC_TARGET.TURN,
-    where: [{ field: TURN_ATTRIBUTE.INDEX, op: CONDITION_OP.EQ, value: index }],
+    on: METRIC_TARGET.REPLY,
+    where: [{ field: TURN_ATTRIBUTE.INDEX, op: CONDITION_OP.EQ, value: place }],
     aggregate: 'all',
   };
 }
 
-/** The turn a metric is pinned to by `rhesis.turn.index == i`, or null when it isn't. */
-export function pinnedTurn(metric: Pick<TestMetric, 'target'>): number | null {
+/** The reply a metric is pinned to by `rhesis.turn.index == i`, or null when it isn't. */
+export function pinnedPlace(metric: Pick<TestMetric, 'target'>): number | null {
   const condition = metric.target?.where?.find(
     c => c.field === TURN_ATTRIBUTE.INDEX && c.op === CONDITION_OP.EQ
   );
   return typeof condition?.value === 'number' ? condition.value : null;
 }
 
-/** `metrics` with every pin to a turn moved as `turns` moved: `moves[old] = new`, null when removed. */
-export function repinMetrics(
-  metrics: TestMetric[],
-  moves: (number | null)[]
-): TestMetric[] {
-  return metrics.flatMap(metric => {
-    const turn = pinnedTurn(metric);
-    if (turn === null || !metric.target) return [metric];
-    const next = moves[turn];
-    if (next === null || next === undefined) return [];
-    if (next === turn) return [metric];
-    return [
-      {
-        ...metric,
-        target: {
-          ...metric.target,
-          where: (metric.target.where ?? []).map(c =>
-            c.field === TURN_ATTRIBUTE.INDEX && c.op === CONDITION_OP.EQ
-              ? { ...c, value: next }
-              : c
-          ),
-        },
-      },
-    ];
-  });
-}
-
 function text(value: string | null | undefined): string | null {
   return blank(value) ? null : (value as string).trim();
 }
 
-function cleanExpect(expect: Expect | undefined, onTurn: boolean): Expect {
-  const next: Expect = {};
-  const response = onTurn ? text(expect?.response) : null;
+function cleanReply(reply: ReplyExpect | undefined): ReplyExpect {
+  const next: ReplyExpect = {};
+  const response = text(reply?.response);
   if (response) next.response = response;
-  if (expect?.tool_calls) next.tool_calls = expect.tool_calls;
-  if (!onTurn) {
-    const goal = text(expect?.goal);
-    const restrictions = text(expect?.restrictions);
-    if (goal) next.goal = goal;
-    if (restrictions) next.restrictions = restrictions;
-    if (expect?.contract) next.contract = expect.contract;
-  }
+  if (reply?.tool_calls) next.tool_calls = reply.tool_calls;
+  return next;
+}
+
+function cleanExpect(spec: TestSpec): Expect {
+  const given = new Set(historyPlaces(spec));
+  const replies = (spec.expect.replies ?? [])
+    .slice(0, userMessages(spec).length)
+    .map((reply, place) => (given.has(place) ? {} : cleanReply(reply)));
+  // Trailing empty items say nothing.
+  while (replies.length && !saysAnything(replies.at(-1))) replies.pop();
+  const next: Expect = {};
+  if (spec.expect.tool_calls) next.tool_calls = spec.expect.tool_calls;
+  if (replies.length) next.replies = replies;
   return next;
 }
 
 function cleanSimulation(simulation: Simulation): Simulation {
   return {
-    instructions: text(simulation.instructions),
+    goal: text(simulation.goal),
+    restrictions: text(simulation.restrictions),
     scenario: text(simulation.scenario),
-    min_turns: simulation.min_turns ?? null,
-    max_turns: simulation.max_turns,
+    instructions: text(simulation.instructions),
+    ...(simulation.contract ? { contract: simulation.contract } : {}),
+    min_messages: simulation.min_messages ?? null,
+    max_messages: simulation.max_messages,
   };
 }
 
-/** The spec as it is saved: text trimmed, blank text dropped, nothing on a given turn's expect. */
+/** The spec as it is saved: text trimmed, blank text dropped, nothing expected of history. */
 export function cleanSpec(spec: TestSpec): TestSpec {
   return {
-    turns: spec.turns.map(turn => ({
-      input: turn.input.trim(),
-      files: turn.files ?? [],
-      ...(isGiven(turn) ? { reply: (turn.reply ?? '').trim() } : {}),
-      expect: isGiven(turn) ? {} : cleanExpect(turn.expect, true),
-    })),
+    messages: spec.messages.map(message =>
+      isUser(message)
+        ? {
+            role: message.role,
+            content: message.content.trim(),
+            files: message.files ?? [],
+          }
+        : { role: message.role, content: message.content.trim() }
+    ),
     simulation: spec.simulation ? cleanSimulation(spec.simulation) : null,
-    expect: cleanExpect(spec.expect, false),
+    expect: cleanExpect(spec),
     metrics: spec.metrics,
   };
 }

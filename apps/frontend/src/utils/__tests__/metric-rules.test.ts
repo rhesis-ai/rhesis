@@ -17,9 +17,9 @@ const draft = (changes: Partial<RuleDraft>): RuleDraft => ({
 });
 
 const choices: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
     description: '',
     per_span: false,
@@ -249,8 +249,8 @@ describe('ruleTargetChoices', () => {
 
   it('lets a field rule take every target', () => {
     expect(ons(ruleTargetChoices(RULE_CLASSES.FIELD, choices))).toEqual([
-      'turn',
-      'conversation',
+      'reply',
+      'test',
       'run',
       'tool_call',
     ]);
@@ -258,7 +258,7 @@ describe('ruleTargetChoices', () => {
 
   it('keeps a response rule off spans and conversations', () => {
     expect(ons(ruleTargetChoices(RULE_CLASSES.RESPONSE, choices))).toEqual([
-      'turn',
+      'reply',
       'run',
     ]);
   });

@@ -597,9 +597,9 @@ class TestFormatTools:
 
     def test_enum_renders_literals(self, agent):
         out = agent._format_tools(
-            self._tool({"facet": {"type": "string", "enum": ["scripted", "simulated"]}})
+            self._tool({"simulations": {"type": "string", "enum": ["none", "all", "mixed"]}})
         )
-        assert 'facet: "scripted" | "simulated"' in out
+        assert 'simulations: "none" | "all" | "mixed"' in out
 
 
 class TestSystemPromptCaching:

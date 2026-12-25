@@ -59,7 +59,7 @@ class ConversationalJudge(
 
     .. deprecated:: 0.24.0
         To judge a conversation with your own criteria, use
-        ``NumericJudge(target="conversation")``. This class stays as the base of
+        ``NumericJudge(target="test")``. This class stays as the base of
         ``GoalAchievementJudge``.
 
     Provides:

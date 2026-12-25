@@ -9,7 +9,7 @@ import type {
 } from '@/utils/api-client/interfaces/metric';
 
 const CHOICES: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
   {
     on: 'tool_call',
     label: 'Each tool call',
@@ -58,7 +58,7 @@ describe('MetricCard target line', () => {
       <MetricCard
         title="Answer relevancy"
         description=""
-        target={{ on: 'turn' }}
+        target={{ on: 'reply' }}
         targetSummary="each turn"
         targetChoices={CHOICES}
         onClick={onClick}
@@ -75,7 +75,7 @@ describe('MetricCard target line', () => {
       <MetricCard
         title="Answer relevancy"
         description=""
-        target={{ on: 'turn' }}
+        target={{ on: 'reply' }}
         targetChoices={CHOICES}
       />
     );
@@ -89,7 +89,7 @@ describe('MetricCard target line', () => {
         title="Answer relevancy"
         description=""
         scoreType="numeric"
-        target={{ on: 'turn' }}
+        target={{ on: 'reply' }}
         targetSummary="each turn"
         targetChoices={CHOICES}
       />
@@ -99,7 +99,7 @@ describe('MetricCard target line', () => {
       'Numeric'
     );
     expect(screen.getByTestId('entity-card-facts')).not.toHaveTextContent(
-      'Each turn'
+      'Each reply'
     );
   });
 

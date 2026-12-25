@@ -58,7 +58,7 @@ export interface UnitCheck {
   traceId?: string;
   kind?: string;
   agent?: string;
-  /** Turn units: the turn number, 1 for the first. */
+  /** Reply units: the reply number, 1 for the first. */
   turn?: number;
   /**
    * A span a judge cited rather than judged. Without a trace id it sits in the result's own
@@ -133,12 +133,12 @@ function goalChecks(name: string, result: MetricResult): ResultCheck[] {
     );
 }
 
-/** A stored unit row as a check row. Turns are numbered from 1, as the conversation shows them. */
+/** A stored unit row as a check row. Replies are numbered from 1, as the conversation shows them. */
 export function unitCheck(unit: UnitResult, index: number): UnitCheck {
-  const turn = typeof unit.turn === 'number' ? unit.turn + 1 : undefined;
+  const turn = typeof unit.reply === 'number' ? unit.reply + 1 : undefined;
   return {
     key: `${unit.span_id ?? ''}-${index}`,
-    name: unit.name || (turn ? `Turn ${turn}` : unit.span_id),
+    name: unit.name || (turn ? `Reply ${turn}` : unit.span_id),
     verdict: resultVerdictOf(unit.is_successful, unit.not_applicable),
     score: unit.score,
     reason: unit.reason,
@@ -404,7 +404,7 @@ export function checksSummary(groups: ResultCheckGroup[]): string {
 }
 
 /**
- * "Turn 2" or "Turns 1, 3". Undefined when the check cites no turn, or every turn, since
+ * "Reply 2" or "Replies 1, 3". Undefined when the check cites no turn, or every turn, since
  * pointing at all of them says nothing about where to look.
  */
 export function turnScopeLabel(
@@ -417,8 +417,8 @@ export function turnScopeLabel(
     return undefined;
   }
   return unique.length === 1
-    ? `Turn ${unique[0]}`
-    : `Turns ${unique.join(', ')}`;
+    ? `Reply ${unique[0]}`
+    : `Replies ${unique.join(', ')}`;
 }
 
 /** The turns a check cites, in order, for its "See turn N" links. */
@@ -469,7 +469,7 @@ function turnRowsByMetric(
   for (const row of rows) {
     if (
       row.level !== RESULT_LEVEL.UNIT ||
-      row.target !== METRIC_TARGET.TURN ||
+      row.target !== METRIC_TARGET.REPLY ||
       typeof row.unit_index !== 'number'
     ) {
       continue;
@@ -510,7 +510,7 @@ function overriddenMetrics(
 
 /** Whether a turn metric's stored units say which turn each judged. */
 function unitsKnowTheirTurn(result: MetricResult): boolean {
-  return (result.spans ?? []).every(unit => typeof unit.turn === 'number');
+  return (result.spans ?? []).every(unit => typeof unit.reply === 'number');
 }
 
 /**
@@ -534,7 +534,7 @@ function metricTurnChecks(
     });
   }
   return (result?.spans ?? []).map(unit => {
-    const turn = (unit.turn as number) + 1;
+    const turn = (unit.reply as number) + 1;
     return [
       turn,
       unitTurnCheck(
@@ -581,7 +581,7 @@ export function buildTurnChecks({
   const names = new Set([
     ...rowsByMetric.keys(),
     ...Object.entries(metrics ?? {})
-      .filter(([, result]) => result?.target === METRIC_TARGET.TURN)
+      .filter(([, result]) => result?.target === METRIC_TARGET.REPLY)
       .map(([name]) => name),
   ]);
   const overridden = overriddenMetrics(metrics, rows);
@@ -610,7 +610,7 @@ export function checksForTurn(
 ): ResultCheckGroup[] {
   const checks = byTurn.get(turn) ?? [];
   return checks.length > 0
-    ? [{ key: 'metrics', title: `Turn ${turn}`, checks }]
+    ? [{ key: 'metrics', title: `Reply ${turn}`, checks }]
     : [];
 }
 

@@ -2912,7 +2912,7 @@ class TestArchitectCompactListRendering:
             "name": f"Metric {idx}",
             "description": "x" * desc_chars,
             "score_type": "binary",
-            "config": {"target": {"on": "conversation"}},
+            "config": {"target": {"on": "test"}},
         }
 
     def test_returns_none_for_non_list_payload(self):
@@ -3033,13 +3033,13 @@ class TestArchitectCompactListRendering:
                 "name": "Quality",
                 "description": "d",
                 "score_type": "numeric",
-                "config": {"target": {"on": "conversation"}},
+                "config": {"target": {"on": "test"}},
             }
         ]
         out = ArchitectAgent._compact_list_result_for_history(json.dumps(items))
         assert out is not None
         assert "score_type=numeric" in out
-        assert "target=conversation" in out
+        assert "target=test" in out
 
     def test_caps_displayed_items_when_page_huge(self):
         items = [{"id": f"u-{i}", "name": f"Item {i}", "description": "d"} for i in range(80)]
@@ -3071,7 +3071,7 @@ class TestArchitectCompactListRendering:
                 "name": f"Metric {i}",
                 "description": "y" * 200,
                 "score_type": "binary",
-                "config": {"target": {"on": "conversation"}},
+                "config": {"target": {"on": "test"}},
             }
             for i in range(20)
         ]
@@ -3149,11 +3149,11 @@ class TestCompactUnnamedListResults:
             "id": f"r-{idx}",
             "nano_id": None,
             "entity_type": "TestResult",
-            "comments": f"Turn {idx} contradicted the itinerary",
+            "comments": f"Reply {idx} contradicted the itinerary",
             "status": {"name": "Fail"},
             "user": {"name": "Nicolai Bohn"},
-            "target_type": "turn",
-            "target_reference": f"Turn {idx}",
+            "target_type": "reply",
+            "target_reference": f"Reply {idx}",
             "resolved": False,
             "context": {"test_run_id": "run-1", "requirement_name": "Goal Achievement"},
         }
@@ -3169,7 +3169,7 @@ class TestCompactUnnamedListResults:
         # The regression: every line collapsed to "  - ?"
         assert "  - ?" not in out
         for idx in (1, 2):
-            assert f"Turn {idx} contradicted the itinerary" in out
+            assert f"Reply {idx} contradicted the itinerary" in out
         assert "Nicolai Bohn" in out
         assert "Fail" in out
         assert "Goal Achievement" in out
@@ -3265,7 +3265,7 @@ class TestCompactUnnamedListResults:
             )
         )
         formatted = agent._format_history()
-        assert "Turn 1 contradicted the itinerary" in formatted
+        assert "Reply 1 contradicted the itinerary" in formatted
         assert "Nicolai Bohn" in formatted
 
 
@@ -3312,8 +3312,8 @@ _ANNOTATION_PAGE = json.dumps(
                 "comments": "Quoted a refund figure that is nowhere in the policy.",
                 "status": {"name": "Fail"},
                 "user": {"name": "Nicolai Bohn"},
-                "target_type": "turn",
-                "target_reference": "Turn 3",
+                "target_type": "reply",
+                "target_reference": "Reply 3",
             }
         ],
         "_pagination": {"returned": 1, "has_more": False},
@@ -3359,7 +3359,7 @@ class TestCarriedToolResults:
         for prompt in (second._format_history(), second._format_tool_results_for_streaming()):
             assert "Quoted a refund figure" in prompt
             assert "Nicolai Bohn" in prompt
-            assert "Turn 3" in prompt
+            assert "Reply 3" in prompt
 
     def test_carried_block_is_labelled_as_earlier_data(self):
         agent = _make_agent(_mock_model())

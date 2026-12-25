@@ -26,7 +26,7 @@ jest.mock('next-auth/react', () => ({
   }),
 }));
 
-jest.mock('@/components/tests/spec-editor/TestSpecEditor', () => ({
+jest.mock('@/components/tests/spec-editor/TestConfigurationCard', () => ({
   __esModule: true,
   default: ({
     test,

@@ -37,7 +37,7 @@ def annotate_trace(
     comment: Optional[str] = None,
     *,
     metric: Optional[str] = None,
-    turn: Optional[Union[int, str]] = None,
+    reply: Optional[Union[int, str]] = None,
 ) -> Annotation:
     """Record a verdict on the trace with this OTEL trace id.
 
@@ -45,10 +45,10 @@ def annotate_trace(
     ``Annotations.create`` takes. The server resolves it to the trace's root
     span, and raises if the trace has not been ingested yet.
 
-    ``metric`` and ``turn`` are mutually exclusive: an annotation judges one
+    ``metric`` and ``reply`` are mutually exclusive: an annotation judges one
     thing. Naming neither judges the trace as a whole.
     """
-    return Annotations.create_for_trace_id(trace_id, verdict, comment, metric=metric, turn=turn)
+    return Annotations.create_for_trace_id(trace_id, verdict, comment, metric=metric, reply=reply)
 
 
 def annotate_current_trace(
@@ -56,7 +56,7 @@ def annotate_current_trace(
     comment: Optional[str] = None,
     *,
     metric: Optional[str] = None,
-    turn: Optional[Union[int, str]] = None,
+    reply: Optional[Union[int, str]] = None,
 ) -> Annotation:
     """Record a verdict on the trace this call is part of.
 
@@ -72,4 +72,4 @@ def annotate_current_trace(
             "inside an instrumented call; pass the id to annotate_trace() to "
             "annotate one from elsewhere."
         )
-    return annotate_trace(trace_id, verdict, comment, metric=metric, turn=turn)
+    return annotate_trace(trace_id, verdict, comment, metric=metric, reply=reply)

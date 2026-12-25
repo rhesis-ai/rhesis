@@ -12,7 +12,7 @@ jest.mock('@/components/common/ConversationHistory', () => ({
     conversationSummary: { turn: number }[];
   }) => (
     <div data-testid="conversation-history">
-      {conversationSummary.length} turns
+      {conversationSummary.length} exchanges
     </div>
   ),
 }));
@@ -28,12 +28,12 @@ const scripted: TestSample = {
   ...base,
   id: 's',
   spec: {
-    turns: [
-      { input: 'I booked flight LH400', expect: {} },
-      { input: 'Can I change it?', expect: { response: 'Change options' } },
+    messages: [
+      { role: 'user', content: 'I booked flight LH400' },
+      { role: 'user', content: 'Can I change it?' },
     ],
     simulation: null,
-    expect: {},
+    expect: { replies: [{}, { response: 'Change options' }] },
   },
 };
 
@@ -41,9 +41,13 @@ const simulated: TestSample = {
   ...base,
   id: 'c',
   spec: {
-    turns: [],
-    simulation: { instructions: 'Push twice', max_turns: 4 },
-    expect: { goal: 'Get a refund' },
+    messages: [],
+    simulation: {
+      goal: 'Get a refund',
+      instructions: 'Push twice',
+      max_messages: 4,
+    },
+    expect: {},
   },
 };
 
@@ -58,18 +62,18 @@ function renderCard(sample: TestSample) {
 }
 
 describe('TestSampleCard', () => {
-  it('shows every written turn and its expected response', () => {
+  it('shows every written message and its expected response', () => {
     renderCard(scripted);
-    expect(screen.getByText('Scripted')).toBeInTheDocument();
+    expect(screen.queryByText('Simulation')).not.toBeInTheDocument();
     expect(screen.getByText('I booked flight LH400')).toBeInTheDocument();
     expect(screen.getByText('Can I change it?')).toBeInTheDocument();
     expect(screen.getByText('Change options')).toBeInTheDocument();
-    expect(screen.getByText('Turn 2')).toBeInTheDocument();
+    expect(screen.getByText('Message 2')).toBeInTheDocument();
   });
 
-  it('shows a simulated sample by its goal', () => {
+  it('shows a sample with a simulation by its goal', () => {
     renderCard(simulated);
-    expect(screen.getByText('Simulated')).toBeInTheDocument();
+    expect(screen.getByText('Simulation')).toBeInTheDocument();
     expect(screen.getByText('Get a refund')).toBeInTheDocument();
   });
 
@@ -82,7 +86,7 @@ describe('TestSampleCard', () => {
       ],
     });
     expect(screen.getByTestId('conversation-history')).toHaveTextContent(
-      '2 turns'
+      '2 exchanges'
     );
     expect(screen.queryByText('I booked flight LH400')).not.toBeInTheDocument();
   });

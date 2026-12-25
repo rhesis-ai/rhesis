@@ -586,7 +586,7 @@ def check_criteria_steps(
     except ImportError:
         return
     try:
-        target = Target.coerce(target_config) if target_config else Target(on=TargetKind.TURN)
+        target = Target.coerce(target_config) if target_config else Target(on=TargetKind.REPLY)
     except ValueError:  # unreadable here; saving it says why
         return
     if target.on in PER_SPAN:

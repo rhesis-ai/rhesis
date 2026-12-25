@@ -79,11 +79,11 @@ class TestFactoryCreateNumericJudge:
             "NumericJudge",
             evaluation_prompt="Test prompt",
             name="conversation_numeric",
-            target="conversation",
+            target="test",
             model="gemini",
         )
         assert isinstance(metric, NumericJudge)
-        assert metric.target == {"on": "conversation"}
+        assert metric.target == {"on": "test"}
 
     def test_create_numeric_judge_missing_required_param(self, factory):
         """Test that creating NumericJudge without required params raises error."""

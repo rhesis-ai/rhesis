@@ -1,75 +1,116 @@
-/** The test editor's words, shared with the result view where they say the same thing. */
+/** The test page's words, shared with the result views where they say the same thing. */
 export const SPEC_COPY = {
-  TITLE: 'Conversation',
-  SUBTITLE:
-    'What the user says, turn by turn, and what each turn should get back. Switch on a simulation to let a simulated user carry on after the last turn.',
-  TURN: (index: number) => `Turn ${index + 1}`,
+  TITLE: 'Test configuration',
+  /** A user message by place, as users count them. */
+  MESSAGE: (place: number) => `Message ${place + 1}`,
+  /** A reply by place, as users count them. */
+  REPLY: (place: number) => `Reply ${place + 1}`,
+  ON_REPLY: (place: number) => `on reply ${place + 1}`,
+  MESSAGE_COUNT: (count: number) => `${count} message${count === 1 ? '' : 's'}`,
+  MESSAGES_OF: (used: number, max: number) => `${used} of ${max} messages`,
+  NO_WRITTEN_MESSAGES: 'No written messages',
+
+  // Messages tab
+  MESSAGES: 'Messages',
+  MESSAGES_HINT: 'What the user sends, in order. Sent the same way every run.',
+  USER: 'User',
+  ASSISTANT: 'Assistant',
   USER_SAYS: 'What the user says',
   USER_SAYS_REQUIRED: 'Write what the user says.',
-  EXPECTED: 'Expected',
-  EXPECTED_RESPONSE: 'Expected response',
-  EXPECTED_RESPONSE_HINT:
-    'What a good reply says. Metrics that compare with a reference read it.',
-  TOOL_CALLS: 'Expected tool calls',
-  NO_CALLS_HINT: 'The endpoint is expected to call no tools.',
-  METRICS_ON_TURN: 'Metrics on this turn',
-  GIVEN_HISTORY: 'Given history',
-  GIVEN_HISTORY_HINT:
-    'Not sent: the endpoint is handed this turn and its reply as history. Runs only on endpoints that take the message history (a {{ messages }} mapping); other endpoints block the test before it runs.',
+  WRITTEN_REPLY: 'Written reply',
+  HISTORY: 'History, not sent',
+  HISTORY_HINT:
+    'A written reply makes the user message before it history: your endpoint is handed both and neither is sent. Needs an endpoint that takes the message history (a {{ messages }} mapping).',
   HISTORY_REFUSED:
     "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
-  ASSISTANT_REPLIED: 'Assistant replied',
-  FILES: 'Files sent with this turn',
-  NO_FILES: 'Attach files to the test below to send them with a turn.',
-  ADD_TURN: 'Add a turn',
-  REMOVE_TURN: 'Remove turn',
+  NO_MESSAGES: 'No written messages. Penelope opens the conversation.',
+  THEN_PENELOPE: 'Then Penelope carries on as the user. See Simulation.',
+  ADD_USER_MESSAGE: 'Add user message',
+  ADD_WRITTEN_REPLY: 'Add written reply',
+  REMOVE_MESSAGE: 'Remove message',
   MOVE_UP: 'Move up',
   MOVE_DOWN: 'Move down',
-  NO_TURNS: 'No written turns. The simulated user opens the conversation.',
-  WHOLE_CONVERSATION: 'Whole conversation',
-  WHOLE_CONVERSATION_HINT:
-    'What the conversation as a whole should achieve, and the metrics that judge all of it.',
-  GOAL: 'Goal',
-  GOAL_HINT:
-    'What the conversation should achieve. Goal Achievement judges it.',
-  RESTRICTIONS: 'Restrictions',
-  RESTRICTIONS_HINT: 'What the endpoint must not do.',
-  CONVERSATION_TOOL_CALLS: 'Tool calls anywhere in the conversation',
-  CONVERSATION_METRICS: 'Metrics on the whole conversation',
-  SIMULATION: 'Simulation',
-  ON: 'On',
-  OFF: 'Off',
-  SIMULATION_HINT:
-    'A simulated user carries on after the last turn, toward the goal.',
-  SIMULATION_NEEDS_GOAL:
-    'Add a goal first: the simulated user works toward it.',
-  INSTRUCTIONS: 'How the user behaves',
-  INSTRUCTIONS_HINT:
-    'Instructions for the simulated user. Left empty, it plans its own approach.',
-  SCENARIO: 'Scenario',
-  SCENARIO_HINT: 'The situation and persona the simulated user plays.',
-  TURN_LIMITS: 'Turn limits',
-  TURN_RANGE: (min: number, max: number) => `${min} to ${max}`,
-  MIN_TURNS: 'Minimum turns',
-  MAX_TURNS: 'Maximum turns',
-  TURN_LIMITS_HINT:
-    'The simulation stops at the maximum, and may stop early only after the minimum.',
+  FILES: 'Files sent with this message',
+  NO_FILES: 'Attach files to the test below to send them with a message.',
   ATTACHMENTS: 'Attachments',
   ATTACHMENTS_HINT:
-    'Images, PDFs or audio files of this test. Pick which turn sends each one; files on no turn are the simulated user’s to attach when it chooses.',
-  KEEP_AS: 'Keep the turns as',
-  KEEP_AS_GIVEN: 'Given history, then check the last reply',
-  KEEP_AS_GIVEN_HINT:
-    'Earlier turns are handed to the endpoint as history; only the last is sent. Needs an endpoint that takes the message history.',
-  KEEP_AS_WRITTEN: 'Send every turn again',
-  KEEP_AS_WRITTEN_HINT:
-    'Each turn is sent in order; the last reply becomes the expected response.',
-  CHOSEN_TURNS: 'The chosen turns',
-  RUNS_AS: 'Runs as',
-  WRITTEN_TURNS_SENT: 'Written turns sent',
-  NO_WRITTEN_TURNS: 'No written turns',
-  TURN_COUNT: (count: number) => `${count} turn${count === 1 ? '' : 's'}`,
-  TURNS_OF: (used: number, max: number) => `${used} of ${max} turns`,
+    'Images, PDFs or audio files of this test. Pick which message sends each one; files on no message are Penelope’s to attach when she chooses.',
+
+  // Simulation tab
+  SIMULATION: 'Simulation',
+  NO_SIMULATION: 'No simulation',
+  NO_SIMULATION_HINT:
+    'This test sends only its written messages. Set up a simulation and Penelope, the Rhesis testing agent, carries on after the last one, toward a goal.',
+  SET_UP_SIMULATION: 'Set up simulation',
+  REMOVE_SIMULATION: 'Remove simulation',
+  PENELOPE: 'Penelope',
+  PENELOPE_NOTE:
+    'Penelope, the Rhesis testing agent, runs the simulation. After the last written message she plays the user, works toward the goal and keeps to the restrictions. Her messages change from run to run.',
+  GOAL: 'Goal',
+  GOAL_HINT:
+    'What Penelope works toward. Goal Achievement judges whether the conversation got there.',
+  SIMULATION_NEEDS_GOAL: 'Write a goal: Penelope works toward it.',
+  SCENARIO: 'Situation',
+  SCENARIO_HINT: 'What happened before this conversation.',
+  INSTRUCTIONS: 'How Penelope plays the user',
+  INSTRUCTIONS_HINT:
+    'How the user behaves. Left empty, Penelope plans her own approach.',
+  RESTRICTIONS: 'Restrictions',
+  RESTRICTIONS_HINT:
+    'What your endpoint must not do. Penelope probes them, and they are judged.',
+  MORE_OPTIONS: 'More options: message limits',
+  FEWER_OPTIONS: 'Fewer options',
+  MESSAGE_LIMITS: 'Message limits',
+  MESSAGE_RANGE: (min: number, max: number) => `${min} to ${max}`,
+  MESSAGE_LIMITS_SUMMARY: (min: number, max: number) =>
+    `Stops after at most ${max} messages; may stop early after ${min}.`,
+  MIN_MESSAGES: 'Minimum messages',
+  MAX_MESSAGES: 'Maximum messages',
+  MESSAGE_LIMITS_HINT:
+    'Messages Penelope sends. She stops at the maximum, and may stop early only after the minimum.',
+
+  // Evaluation tab
+  EVALUATION: 'Evaluation',
+  EVALUATION_HINT:
+    'The metrics that judge this test, and the reference values they compare with.',
+  FROM_TEST_SET: (name: string) => `from the test set ${name}`,
+  FROM_REQUIREMENT: 'from the requirement',
+  ADDED_ON_TEST: 'added on this test',
+  WRITTEN_FOR_TEST: 'written for this test',
+  NO_METRICS:
+    'No metrics judge this test yet. Add one, or give its test set or requirement metrics.',
+  INHERITED_HINT:
+    'Metrics from a test set or requirement apply to every test there; change them where they are set.',
+  ADD_METRIC: 'Add metric',
+  REMOVE_METRIC: (name: string) => `Remove ${name}`,
+  COMPARES_RESPONSE: (name: string) =>
+    `${name} compares each reply with its expected response.`,
+  READS_GOAL: (name: string) =>
+    `${name} reads the goal and restrictions in Simulation.`,
+  NEEDS_SIMULATION: (name: string) =>
+    `${name} judges the simulation goal, and this test has no simulation.`,
+  EXPECTED_RESPONSE: 'Expected response',
+  EXPECTED_REPLY_TO: (place: number, says: string) =>
+    `Expected response to message ${place + 1}: “${says}”`,
+  EXPECTED_RESPONSE_PLACEHOLDER: 'What a good reply says',
+  MISSING_RESPONSE: "Missing. This metric can't judge this reply without it.",
+  TOOL_CALLS: 'Tool calls for the whole test',
+  TOOL_CALLS_HINT:
+    'The tools your endpoint should call anywhere in the test, in order. Tool call metrics compare with them.',
+  REPLY_TOOL_CALLS: (place: number) => `Tool calls in reply ${place + 1}`,
+  NO_CALLS_HINT: 'The endpoint is expected to call no tools.',
+  NO_TOOL_CALLS: 'None expected.',
+  INTERPRETATION: 'How the goal and restrictions are read',
+  HIDE_INTERPRETATION: 'Hide how the goal and restrictions are read',
+  LOAD_EVALUATION_FAILED: 'Could not load the metrics that judge this test',
+
+  // Parameters tab
+  PARAMETERS: 'Parameters',
+  PARAMETERS_HINT:
+    'Per-test values your endpoint mapping can read as {{ test_parameters.<key> }}.',
+  NO_PARAMETERS: 'No parameters.',
+  PARAMETERS_INVALID: 'Parameters must be a JSON object.',
+
   FIX_ERRORS: 'Fix the marked fields before saving.',
   SAVED: 'Test saved',
   SAVE_FAILED: 'Could not save the test',
@@ -77,7 +118,7 @@ export const SPEC_COPY = {
 
 export const METRIC_COPY = {
   ADD: 'Add a metric',
-  ADD_TITLE: 'Add a metric to this test',
+  ADD_TITLE: 'Write a metric for this test',
   EDIT_TITLE: 'Edit this test’s metric',
   NAME_HINT:
     'Unique among this test’s metrics and the project’s metrics; the save checks the project’s.',
@@ -91,4 +132,5 @@ export const METRIC_COPY = {
   EDIT: (name: string) => `Edit ${name}`,
   NAME_REQUIRED: 'Give the metric a name.',
   NAME_TAKEN: 'Another metric on this test has this name.',
+  WRITE_FOR_TEST: 'Write a metric for this test only',
 } as const;

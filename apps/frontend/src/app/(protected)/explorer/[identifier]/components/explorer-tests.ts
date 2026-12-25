@@ -9,14 +9,14 @@ import type {
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { TEST_RESULT_STATUS_NAMES } from '@/utils/test-result-status';
 import { passRate } from '@/constants/outcomes';
-import { askOf, isGiven } from '@/utils/test-spec';
+import { askOf, historyPlaces } from '@/utils/test-spec';
 import { TOPIC_SEPARATOR } from '@/utils/topic-path';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export const EXPLORER_COPY = {
-  REPLY_TURNS: (turns: number, reply: string) =>
-    `${SPEC_COPY.TURN_COUNT(turns)} · ${reply}`,
-  GIVEN_HISTORY: 'Given history',
+  REPLY_MESSAGES: (messages: number, reply: string) =>
+    `${SPEC_COPY.MESSAGE_COUNT(messages)} · ${reply}`,
+  HISTORY: 'History',
   NOT_RUN: 'Not run',
   RUNNING: 'Running…',
   RESULT_OF: (status: string) => `Open the ${status} result`,
@@ -44,7 +44,7 @@ export const EXPLORER_COPY = {
   NO_TOPIC: 'No topic',
   FIRST_MESSAGE: 'The first message the test sends',
   ADD_TEST_HINT:
-    'The test runs once it is added. Open it from the grid to add more turns, given history or a simulation.',
+    'The test runs once it is added. Open it from the grid to add more messages, history or a simulation.',
   CANCEL: 'Cancel',
   CREATE: 'Create',
   CREATING: 'Creating…',
@@ -58,23 +58,23 @@ export function testsOf(nodes: TestNode[]): TestNode[] {
 /** A node's spec with every field present, so the spec helpers can read it. */
 export function fullSpec(node: Pick<TestNode, 'spec'>): TestSpec {
   return {
-    turns: node.spec?.turns ?? [],
+    messages: node.spec?.messages ?? [],
     simulation: node.spec?.simulation ?? null,
     expect: node.spec?.expect ?? {},
     metrics: node.spec?.metrics ?? [],
   };
 }
 
-/** What the test asks: a scripted test's first input, a simulation's goal. */
+/** What the test asks: its first user message, or a simulation's goal. */
 export function askText(node: Pick<TestNode, 'spec'>): string {
   return askOf(fullSpec(node));
 }
 
-export function hasGivenHistory(node: Pick<TestNode, 'spec'>): boolean {
-  return fullSpec(node).turns.some(isGiven);
+export function hasHistory(node: Pick<TestNode, 'spec'>): boolean {
+  return historyPlaces(fullSpec(node)).length > 0;
 }
 
-/** The reply a result or a play ended on, with its turn count; its error otherwise. */
+/** The reply a result or a play ended on, with how many messages were sent; its error otherwise. */
 export function replyText(
   result: Pick<ExplorerResult, 'reply' | 'sent_turns' | 'error'> | null
 ): string {
@@ -82,7 +82,7 @@ export function replyText(
   if (result.error) return result.error;
   const reply = result.reply ?? '';
   return result.sent_turns > 0
-    ? EXPLORER_COPY.REPLY_TURNS(result.sent_turns, reply)
+    ? EXPLORER_COPY.REPLY_MESSAGES(result.sent_turns, reply)
     : reply;
 }
 

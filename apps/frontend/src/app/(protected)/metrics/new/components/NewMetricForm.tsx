@@ -109,7 +109,7 @@ export default function NewMetricForm({
           ...initialMetricForm,
           target: draftFromTarget(
             initialTarget.target,
-            METRIC_TARGET.TURN,
+            METRIC_TARGET.REPLY,
             null,
             initialTarget.savedTarget
           ),

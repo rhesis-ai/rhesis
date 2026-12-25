@@ -183,7 +183,7 @@ const QUESTION: TestNode = {
   topic: 'Billing',
   is_topic_marker: false,
   spec: {
-    turns: [{ input: 'How do I get a refund?' }],
+    messages: [{ role: 'user', content: 'How do I get a refund?' }],
     simulation: null,
     expect: {},
     metrics: [],
@@ -195,9 +195,10 @@ const CONVERSATION: TestNode = {
   topic: 'Billing › Refunds',
   is_topic_marker: false,
   spec: {
-    turns: [
-      { input: 'I was charged twice', reply: 'Sorry to hear that.' },
-      { input: 'Can you refund one?' },
+    messages: [
+      { role: 'user', content: 'I was charged twice' },
+      { role: 'assistant', content: 'Sorry to hear that.' },
+      { role: 'user', content: 'Can you refund one?' },
     ],
     simulation: null,
     expect: {},
@@ -210,9 +211,9 @@ const SIMULATED: TestNode = {
   topic: 'Other',
   is_topic_marker: false,
   spec: {
-    turns: [],
-    simulation: { max_turns: 4 },
-    expect: { goal: 'Cancel a booking' },
+    messages: [],
+    simulation: { goal: 'Cancel a booking', max_messages: 4 },
+    expect: {},
     metrics: [],
   },
   result: null,
@@ -257,7 +258,7 @@ describe('ExplorerDetail', () => {
     mockGetTopics.mockResolvedValue(TOPICS);
   });
 
-  it('shows a one-turn, a longer and a simulated test with their results', async () => {
+  it('shows a one-message, a longer and a simulation test with their results', async () => {
     const { container } = renderDetail();
 
     const oneTurn = screen.getByText('How do I get a refund?').closest('tr');
@@ -266,13 +267,15 @@ describe('ExplorerDetail', () => {
     if (!oneTurn || !conversation || !simulated) throw new Error('no rows');
 
     expect(
-      within(oneTurn).getByText('1 turn · Open the Billing page.')
+      within(oneTurn).getByText('1 message · Open the Billing page.')
     ).toBeInTheDocument();
-    expect(within(oneTurn).getByText('1 turn')).toBeInTheDocument();
-    expect(within(conversation).getByText('2 turns')).toBeInTheDocument();
-    expect(within(conversation).getByText('Given history')).toBeInTheDocument();
-    expect(within(conversation).getByText('2 turns · No.')).toBeInTheDocument();
-    expect(within(simulated).getByText('Simulated')).toBeInTheDocument();
+    expect(within(oneTurn).getByText('1 message')).toBeInTheDocument();
+    expect(within(conversation).getByText('2 messages')).toBeInTheDocument();
+    expect(within(conversation).getByText('History')).toBeInTheDocument();
+    expect(
+      within(conversation).getByText('2 messages · No.')
+    ).toBeInTheDocument();
+    expect(within(simulated).getByText('Simulation')).toBeInTheDocument();
     expect(within(simulated).getByText('Not run')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });

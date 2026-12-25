@@ -19,8 +19,8 @@ export interface RequirementInsightsData {
   columns: RequirementInsightColumn[];
   /** Full, unfiltered requirement list -- for the filter drawer's checkbox options. */
   requirementOptions: RequirementOption[];
-  /** Every count of written turns sent in the runs, for the filter drawer. */
-  turnOptions: number[];
+  /** Every count of written messages sent in the runs, for the filter drawer. */
+  messageOptions: number[];
   loading: boolean;
   error: string | null;
   noRuns: boolean;
@@ -46,8 +46,8 @@ function fetchKey(filters: InsightsFilters): string {
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
-    filters.facets,
-    filters.sentTurns,
+    filters.hasSimulation,
+    filters.sentMessages,
   ]);
 }
 
@@ -69,8 +69,8 @@ export function useRequirementInsightsData(
   const [requirementOptions, setRequirementOptions] = useState<
     RequirementOption[]
   >(seeded ? seed.data.requirementOptions : []);
-  const [turnOptions, setTurnOptions] = useState<number[]>(
-    seeded ? seed.data.turnOptions : []
+  const [messageOptions, setTurnOptions] = useState<number[]>(
+    seeded ? seed.data.messageOptions : []
   );
   const [loading, setLoading] = useState(!seeded);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +138,7 @@ export function useRequirementInsightsData(
           setSummary(result.summary);
           setColumns(result.columns);
           setRequirementOptions(result.requirementOptions);
-          setTurnOptions(result.turnOptions);
+          setTurnOptions(result.messageOptions);
           setNoRuns(result.noRuns);
           setLoading(false);
         } catch (err) {
@@ -173,15 +173,15 @@ export function useRequirementInsightsData(
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
-    filters.facets,
-    filters.sentTurns,
+    filters.hasSimulation,
+    filters.sentMessages,
   ]);
 
   return {
     summary,
     columns,
     requirementOptions,
-    turnOptions,
+    messageOptions,
     loading,
     error,
     noRuns,

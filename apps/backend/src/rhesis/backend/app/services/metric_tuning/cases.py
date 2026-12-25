@@ -5,7 +5,7 @@ Column mapping for one case -- the point of the whole feature:
 ============================  =============================================
 API field                     Storage
 ============================  =============================================
-``turns``                     ``test.turns``, each with its reply
+``turns``                     ``test.messages``, each user message and its reply
 ``goal``                      ``test.goal``
 ``reference_answer``          ``test.test_parameters``
 ``result``                    ``test.test_metadata["result"]``
@@ -48,8 +48,8 @@ from rhesis.backend.app.services.metric_tuning.outcome import case_outcome
 from rhesis.backend.app.services.metric_tuning.payload import (
     CasePayload,
     payload_of,
+    stored_messages,
     stored_parameters,
-    stored_turns,
 )
 from rhesis.backend.app.services.metric_tuning.test_sets import (
     get_or_create_tuning_test_set,
@@ -178,7 +178,7 @@ def create_tuning_case(
         organization_id=organization_id,
         user_id=user_id,
         metric_id=metric.id,
-        turns=stored_turns(case_payload),
+        messages=stored_messages(case_payload),
         goal=case_payload.goal,
         parameters=stored_parameters(case_payload),
         metadata=MetricTuningCaseMetadata(),
@@ -229,9 +229,9 @@ def update_tuning_case(
     judgement that no longer fits what the case now says is invalidated by the
     material-change rule on the next run rather than deleted here.
     """
-    turns = parameters = goal = None
+    messages = parameters = goal = None
     if body.turns is not None:
-        turns = stored_turns(CasePayload(turns=body.turns))
+        messages = stored_messages(CasePayload(turns=body.turns))
     if body.reference_answer is not None:
         # Blank is how the form says the reference answer was taken back. Omitting the field
         # is what leaves the stored one alone.
@@ -241,7 +241,7 @@ def update_tuning_case(
         goal = body.goal.strip()
 
     db_test = crud_metric_tuning.update_tuning_case(
-        db, db_test, turns=turns, goal=goal, parameters=parameters
+        db, db_test, messages=messages, goal=goal, parameters=parameters
     )
     annotations = get_annotations_for_tests(db, [db_test.id])
     return to_api(db_test, metric, annotations.get(db_test.id, ()))

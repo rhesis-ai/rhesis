@@ -53,7 +53,7 @@ DETAIL = {
     "root_spans": [
         {
             "span_id": ROOT,
-            "metric_results": [_row("metric", "Fluency", is_successful=False, target="turn")],
+            "metric_results": [_row("metric", "Fluency", is_successful=False, target="reply")],
             "children": [
                 {
                     "span_id": REFUND,
@@ -122,13 +122,13 @@ class TestReading:
         inconclusive = StoredMetricResult(level="metric", metric_name="m")
         assert inconclusive.verdict == ResultVerdict.INCONCLUSIVE
 
-    def test_a_turn_unit_knows_its_turn(self):
-        turn = StoredMetricResult.model_validate(
-            _row("unit", "Fluency", target="turn", unit_index=2, is_successful=True)
+    def test_a_reply_unit_knows_its_place(self):
+        reply = StoredMetricResult.model_validate(
+            _row("unit", "Fluency", target="reply", unit_index=2, is_successful=True)
         )
         span = StoredMetricResult.model_validate(_unit(REFUND, True, unit_index=2))
 
-        assert (turn.turn, span.turn) == (2, None)
+        assert (reply.reply, span.reply) == (2, None)
 
     def test_span_verdicts_come_with_the_trace(self):
         assert _trace().span_verdicts == {

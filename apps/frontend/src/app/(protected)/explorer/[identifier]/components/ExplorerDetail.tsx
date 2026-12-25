@@ -100,6 +100,7 @@ import { getReviewBand } from '@/constants/outcomes';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
+import { userMessage } from '@/utils/test-spec';
 import { TOPIC_SEPARATOR, topicLevels } from '@/utils/topic-path';
 
 // ============================================================================
@@ -746,7 +747,7 @@ function AddTestDialog({
     try {
       await onSubmit({
         ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
-        turns: [{ input: trimmedInput }],
+        messages: [userMessage(trimmedInput)],
       });
       // Reset form
       setInput('');
@@ -867,7 +868,10 @@ function InlineAddTest({
     if (!input || processing) return;
     setProcessing(true);
     try {
-      await onAdd({ turns: [{ input }], ...(topic ? { topic } : {}) });
+      await onAdd({
+        messages: [userMessage(input)],
+        ...(topic ? { topic } : {}),
+      });
       setValue('');
     } catch (err) {
       notifications.show(
@@ -1651,7 +1655,7 @@ export default function ExplorerDetail({
         if (cancelled) return;
         const list = res?.data ?? [];
         const metricsList = Array.isArray(list) ? list : [];
-        // A one-turn test is still a conversation, so every metric can run on it.
+        // A one-message test is still a conversation, so every metric can run on it.
         setMetrics(metricsList);
       })
       .catch(() => {

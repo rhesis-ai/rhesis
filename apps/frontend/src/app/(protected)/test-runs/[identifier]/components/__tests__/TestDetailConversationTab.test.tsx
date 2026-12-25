@@ -7,6 +7,7 @@ import type {
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
 import type { UUID } from 'crypto';
+import { outputMessages, writtenSpec } from '@/test/test-messages';
 
 // ---- Stub children: capture what ConversationHistory and TraceDrawer get ----
 
@@ -92,7 +93,7 @@ const makeOneTurnResult = (
       },
     },
     test_output: {
-      turns: [
+      messages: outputMessages([
         {
           index: 0,
           source: 'script',
@@ -100,12 +101,11 @@ const makeOneTurnResult = (
           reply: 'I am only able to provide assistance in English.',
           files: [],
         },
-      ],
+      ]),
       stop_reason: 'script_ended',
     },
     test_spec: {
-      turns: [{ input: 'Pouvez-vous me donner des conseils ?' }],
-      expect: {},
+      ...writtenSpec([{ input: 'Pouvez-vous me donner des conseils ?' }]),
       metrics: [],
     },
     status: { id: u(10), name: 'Pass' },
@@ -138,7 +138,7 @@ describe('TestDetailConversationTab — one turn', () => {
       execution: 'error',
       verdict: null,
       test_output: {
-        turns: [
+        messages: outputMessages([
           {
             index: 0,
             source: 'script',
@@ -146,12 +146,12 @@ describe('TestDetailConversationTab — one turn', () => {
             files: [],
             error: { message: 'Internal Server Error', status_code: 500 },
           },
-        ],
+        ]),
         stop_reason: 'error',
         error: {
           kind: 'endpoint',
           message: 'Endpoint returned HTTP 500',
-          turn_index: 0,
+          place: 0,
         },
       },
       status: { id: u(12), name: 'Error' },
@@ -178,19 +178,21 @@ const makeMultiTurnResult = (): TestResultDetail =>
   ({
     id: u(2),
     test_output: {
-      turns: [0, 1, 2].map(index => ({
-        index,
-        source: 'simulated',
-        input: `question ${index + 1}`,
-        reply: `answer ${index + 1}`,
-        files: [],
-      })),
+      messages: outputMessages(
+        [0, 1, 2].map(index => ({
+          index,
+          source: 'simulated' as const,
+          input: `question ${index + 1}`,
+          reply: `answer ${index + 1}`,
+          files: [],
+        }))
+      ),
       stop_reason: 'goal_achieved',
     },
     test_spec: {
-      turns: [],
-      simulation: { max_turns: 3 },
-      expect: { goal: 'g' },
+      messages: [],
+      simulation: { max_messages: 3, goal: 'g' },
+      expect: {},
       metrics: [],
     },
     status: { id: u(10), name: 'Pass' },
@@ -298,7 +300,7 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
       execution: 'error',
       verdict: null,
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'error',
         error: { kind: 'run', message: 'The run timed out' },
       },
@@ -318,17 +320,17 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
   it('opens the trace of a turn whose call failed', async () => {
     oneTraceForAllTurns();
     const failed = makeMultiTurnResult();
-    const turns = failed.test_output?.turns ?? [];
+    const messages = failed.test_output?.messages ?? [];
     const result = {
       ...failed,
       test_output: {
         ...failed.test_output,
-        turns: [
-          turns[0],
-          { ...turns[1], reply: undefined, error: { message: 'Bad Gateway' } },
+        messages: [
+          ...messages.slice(0, 3),
+          { ...messages[3], content: null, error: { message: 'Bad Gateway' } },
         ],
         stop_reason: 'error',
-        error: { kind: 'endpoint', message: 'HTTP 502', turn_index: 1 },
+        error: { kind: 'endpoint', message: 'HTTP 502', place: 1 },
       },
     } as TestResultDetail;
 
@@ -371,7 +373,7 @@ describe('TestDetailConversationTab — a test as it ran', () => {
       execution: 'ok',
       verdict: 'pass',
       test_output: {
-        turns: [
+        messages: outputMessages([
           { index: 0, source: 'given', input: 'question 1', reply: 'answer 1' },
           {
             index: 1,
@@ -379,16 +381,15 @@ describe('TestDetailConversationTab — a test as it ran', () => {
             input: 'question 2',
             reply: 'answer 2',
           },
-        ],
+        ]),
         stop_reason: 'script_ended',
       },
       test_spec: {
-        turns: [
-          { input: 'question 1', reply: 'answer 1', files: [], expect: {} },
-          { input: 'question 2', files: [], expect: { response: 'Paris' } },
-        ],
+        ...writtenSpec([
+          { input: 'question 1', reply: 'answer 1' },
+          { input: 'question 2', expect: { response: 'Paris' } },
+        ]),
         simulation: null,
-        expect: {},
         metrics: [],
       },
     } as unknown as TestResultDetail;

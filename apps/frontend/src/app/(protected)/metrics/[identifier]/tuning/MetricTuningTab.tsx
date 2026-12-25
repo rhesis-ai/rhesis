@@ -122,7 +122,7 @@ function TruncatedCell({ params }: { params: GridRenderCellParams }) {
 
 const lastTurn = (row: MetricTuningCase) => row.turns[row.turns.length - 1];
 
-/** The last input, after the turn it is when earlier turns come before it. */
+/** The last input, after its message number when earlier messages come before it. */
 function InputCell({ params }: { params: GridRenderCellParams }) {
   const earlier = (params.row as MetricTuningCase).turns.length - 1;
   return (
@@ -137,14 +137,16 @@ function InputCell({ params }: { params: GridRenderCellParams }) {
     >
       {earlier > 0 && (
         <Tooltip
-          title={earlier === 1 ? '1 earlier turn' : `${earlier} earlier turns`}
+          title={
+            earlier === 1 ? '1 earlier message' : `${earlier} earlier messages`
+          }
         >
           <Typography
             variant="caption"
             color="text.secondary"
             sx={{ flexShrink: 0 }}
           >
-            Turn {earlier + 1}
+            Message {earlier + 1}
           </Typography>
         </Tooltip>
       )}

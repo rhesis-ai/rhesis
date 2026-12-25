@@ -1,14 +1,16 @@
 import type { GridFilterModel } from '@mui/x-data-grid';
 import type { TestFilters } from './TestFilterDrawer';
-import { FACET } from '@/utils/api-client/interfaces/test-spec';
-import { SIMULATE_COLUMN } from '@/constants/test-facets';
+import {
+  HAS_SIMULATION_FIELD,
+  simulationFilterValue,
+} from '@/constants/test-facets';
 import {
   appendPresenceFilterItems,
   stripPresenceFilterItems,
 } from '@/components/common/presence-filter';
 
 export const TEST_DRAWER_FILTER_FIELDS = [
-  SIMULATE_COLUMN,
+  HAS_SIMULATION_FIELD,
   'requirement.name',
   'topic.name',
 ] as const;
@@ -46,12 +48,13 @@ export function applyTestDrawerFiltersToModel(
   );
   const drawerItems: GridFilterModel['items'] = [];
 
-  if (drawerFilters.facet) {
+  const hasSimulation = simulationFilterValue(drawerFilters.simulation);
+  if (hasSimulation !== undefined) {
     drawerItems.push({
-      id: SIMULATE_COLUMN,
-      field: SIMULATE_COLUMN,
+      id: HAS_SIMULATION_FIELD,
+      field: HAS_SIMULATION_FIELD,
       operator: 'equals',
-      value: drawerFilters.facet === FACET.SIMULATED,
+      value: hasSimulation,
     });
   }
   if (drawerFilters.requirement) {

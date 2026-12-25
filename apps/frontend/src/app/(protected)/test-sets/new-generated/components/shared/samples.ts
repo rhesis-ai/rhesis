@@ -2,11 +2,16 @@ import type {
   GeneratedTest,
   GeneratedTestSource,
 } from '@/utils/api-client/interfaces/test-set';
+import { isUser } from '@/utils/test-spec';
 import type { SampleContext, TestSample } from './types';
 
-/** The text a sample is about: its goal, or else its first written turn. */
+/** The text a sample is about: its goal, or else its first user message. */
 export function sampleText(sample: TestSample): string {
-  return sample.spec.expect.goal || sample.spec.turns[0]?.input || '';
+  return (
+    sample.spec.simulation?.goal ||
+    sample.spec.messages.find(isUser)?.content ||
+    ''
+  );
 }
 
 function toContext(sources?: GeneratedTestSource[]): SampleContext[] {
@@ -19,7 +24,7 @@ function toContext(sources?: GeneratedTestSource[]): SampleContext[] {
     .filter(src => src.name.trim().length > 0);
 }
 
-/** Turns a generated test into a sample, keeping every turn it wrote. */
+/** A generated test as a sample, keeping every message it wrote. */
 export function generatedTestToSample(
   test: GeneratedTest,
   id: string
@@ -27,7 +32,7 @@ export function generatedTestToSample(
   return {
     id,
     spec: {
-      turns: test.turns ?? [],
+      messages: test.messages ?? [],
       simulation: test.simulation ?? null,
       expect: test.expect ?? {},
     },

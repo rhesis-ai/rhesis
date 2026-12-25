@@ -8,8 +8,10 @@ import {
   filterChipSx,
   filterDrawerTextFieldSx,
 } from '@/components/common/FilterDrawer';
-import { FACET_OPTIONS } from '@/constants/test-facets';
-import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import {
+  SIMULATION_FILTER_OPTIONS,
+  SIMULATION_FILTER_TITLE,
+} from '@/constants/test-facets';
 import { useTestFacets } from '@/hooks/useLookups';
 import ActivityPresenceFiltersSection from '@/components/common/ActivityPresenceFilters';
 import {
@@ -20,8 +22,8 @@ import {
 } from '@/components/common/presence-filter';
 
 export interface TestFilters {
-  /** Scripted or simulated; '' for both. */
-  facet: string;
+  /** Has a simulation or not; '' for either. */
+  simulation: string;
   /** requirement/name equals */
   requirement: string;
   /** topic/name equals */
@@ -32,7 +34,7 @@ export interface TestFilters {
 }
 
 export const EMPTY_TEST_FILTERS: TestFilters = {
-  facet: '',
+  simulation: '',
   requirement: '',
   topic: '',
   ...EMPTY_ACTIVITY_PRESENCE_FILTERS,
@@ -40,7 +42,7 @@ export const EMPTY_TEST_FILTERS: TestFilters = {
 
 export function hasActiveTestFilters(f: TestFilters): boolean {
   return (
-    f.facet !== '' ||
+    f.simulation !== '' ||
     f.requirement !== '' ||
     f.topic !== '' ||
     hasActivePresenceFilters(f)
@@ -49,7 +51,7 @@ export function hasActiveTestFilters(f: TestFilters): boolean {
 
 export function countActiveTestFilters(f: TestFilters): number {
   return (
-    (f.facet !== '' ? 1 : 0) +
+    (f.simulation !== '' ? 1 : 0) +
     (f.requirement !== '' ? 1 : 0) +
     (f.topic !== '' ? 1 : 0) +
     countActivePresenceFilters(f)
@@ -125,21 +127,21 @@ export default function TestFilterDrawer({
       onReset={handleReset}
       onApply={handleApply}
     >
-      <FilterSection title={SPEC_COPY.RUNS_AS}>
+      <FilterSection title={SIMULATION_FILTER_TITLE}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {FACET_OPTIONS.map(opt => (
+          {SIMULATION_FILTER_OPTIONS.map(opt => (
             <Box
               key={opt.value}
               component="button"
               type="button"
-              aria-pressed={draft.facet === opt.value}
+              aria-pressed={draft.simulation === opt.value}
               onClick={() =>
                 setDraft(prev => ({
                   ...prev,
-                  facet: prev.facet === opt.value ? '' : opt.value,
+                  simulation: prev.simulation === opt.value ? '' : opt.value,
                 }))
               }
-              sx={filterChipSx(draft.facet === opt.value)}
+              sx={filterChipSx(draft.simulation === opt.value)}
             >
               {opt.label}
             </Box>

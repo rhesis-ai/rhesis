@@ -372,7 +372,7 @@ export default function TraceExplorer({
   }, []);
 
   const handleAnnotateTurn = useCallback((turnNumber: number) => {
-    setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
+    setAnnotationInitialComment(`@[Reply ${turnNumber}](reply:${turnNumber}) `);
     setAnnotationInitialStatus(undefined);
     setAnnotationDrawerOpen(true);
   }, []);

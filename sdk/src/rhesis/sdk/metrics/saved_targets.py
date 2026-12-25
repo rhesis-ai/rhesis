@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from rhesis.sdk.metrics.targets import Aggregation, Target, TargetKind
+from rhesis.sdk.metrics.targets import _RENAMED_KINDS, Aggregation, Target, TargetKind
 
 
 class PassRule(StrEnum):
@@ -31,7 +31,8 @@ PASS_RULE_REFUSED = (
     "min_share, and set them on each metric that uses it."
 )
 
-_PRESET_NAMES = frozenset(kind.value for kind in TargetKind)
+# Old kind names ("turn") are presets too, not saved target names.
+_PRESET_NAMES = frozenset(kind.value for kind in TargetKind) | frozenset(_RENAMED_KINDS)
 
 
 def saved_definition(value: Any) -> Target:

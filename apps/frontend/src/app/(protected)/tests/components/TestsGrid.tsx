@@ -34,12 +34,10 @@ import TestFilterDrawer, {
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
-  facetColumn,
   getTestContentValue,
   renderTestContentCell,
 } from './test-grid-helpers';
 import { formatDate } from '@/utils/date';
-import { FACET_PILL_TABS } from '@/constants/test-facets';
 import { buildTestIdsODataFilter } from './test-filter-model';
 import {
   formatInsightsFailedTestsBanner,
@@ -66,12 +64,10 @@ export interface TestsBulkActionsState extends BulkDeleteActionsState {
   onAssign: () => void;
 }
 
-// A pill click wins over the drawer's own facet (the pill is applied after drawer
-// filters).
 function toFilters(state: EntityGridFilterState<TestFilters>) {
   return {
     search: state.search,
-    facet: state.pill || state.drawer.facet,
+    simulation: state.drawer.simulation,
     requirement: state.drawer.requirement,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,
@@ -91,9 +87,6 @@ const drawerAdapter: EntityGridDrawerAdapter<TestFilters> = {
       onApply={props.onApply}
     />
   ),
-  // If the drawer sets a facet, sync the pill tab too.
-  pillFromApply: (applied, previous) =>
-    applied.facet ? applied.facet : !previous.facet ? '' : undefined,
 };
 
 export default function TestsTable({
@@ -274,7 +267,6 @@ export default function TestsTable({
           return <GridBadge label={topicName} />;
         },
       },
-      { ...facetColumn, flex: 1.2, minWidth: 90 } as GridColDef,
       {
         field: 'created_at',
         headerName: 'Created',
@@ -455,7 +447,6 @@ export default function TestsTable({
       enabled={insightsFilterReady}
       banner={insightsBanner}
       searchPlaceholder="Search tests…"
-      pills={{ tabs: FACET_PILL_TABS, inDrawer: true }}
       drawer={drawerAdapter}
       selectionLabel="Select tests"
       showExport={canExport}

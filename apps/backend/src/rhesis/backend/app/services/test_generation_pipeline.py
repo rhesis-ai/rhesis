@@ -31,7 +31,7 @@ from rhesis.backend.app.utils.user_model_utils import (
     resolve_default_hosted_model,
     resolve_model,
 )
-from rhesis.sdk.synthesizers import GenerationFacet
+from rhesis.sdk.synthesizers import Simulations
 from rhesis.sdk.synthesizers.config_synthesizer import (
     GenerationConfig as SDKGenerationConfig,
 )
@@ -194,7 +194,7 @@ async def test_generation_pipeline_stream(
     organization_id: str,
     project_id: Optional[str] = None,
     previous_messages: Optional[list] = None,
-    facet: GenerationFacet = GenerationFacet.SCRIPTED,
+    simulations: Simulations = Simulations.NONE,
     num_tests: int = 5,
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
@@ -270,7 +270,7 @@ async def test_generation_pipeline_stream(
             num_tests=num_tests,
             sources=sources,
             model_id=model_id,
-            facet=facet,
+            simulations=simulations,
             project_id=project_id,
         ):
             yield ndjson({"type": "test", "index": test_index, "test": test})

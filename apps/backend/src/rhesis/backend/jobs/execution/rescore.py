@@ -182,6 +182,7 @@ def _sources(
     scopes = MetricScopes(db, run.organization_id, run.user_id, test_run.test_set, test_run)
     try:
         scopes.load_requirement_metrics([t for t in tests.values() if t is not None])
+        scopes.load_attached_metrics([t for t in tests.values() if t is not None])
         configs = {i: scopes.configs(t) if t is not None else [] for i, t in tests.items()}
     finally:
         # Resolving a test's metrics binds its project; the run's scope stays bound.

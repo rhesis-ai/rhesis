@@ -15,8 +15,8 @@ export type ThresholdOperator = '=' | '<' | '>' | '<=' | '>=' | '!=';
 
 /** What a metric judges; the choices and labels come from `GET /metrics/targets`. */
 export type MetricTargetOn =
-  | 'turn'
-  | 'conversation'
+  | 'reply'
+  | 'test'
   | 'run'
   | 'tool_call'
   | 'retrieval'

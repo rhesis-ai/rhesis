@@ -22,8 +22,8 @@ import { FIELD_COLUMN_SX } from '@/app/(protected)/metrics/components/TargetCond
 
 /** "What should this metric judge?": the answers, a step standing for every per-span preset. */
 export const TARGET_CHOICE = {
-  TURN: METRIC_TARGET.TURN,
-  CONVERSATION: METRIC_TARGET.CONVERSATION,
+  REPLY: METRIC_TARGET.REPLY,
+  TEST: METRIC_TARGET.TEST,
   STEP: 'step',
 } as const;
 
@@ -38,8 +38,8 @@ const STEP_ORDER: string[] = [
 ];
 
 const MAIN_LABELS: Record<string, string> = {
-  [TARGET_CHOICE.TURN]: 'Each turn',
-  [TARGET_CHOICE.CONVERSATION]: 'The whole conversation',
+  [TARGET_CHOICE.REPLY]: 'Each reply',
+  [TARGET_CHOICE.TEST]: 'The whole test',
   [TARGET_CHOICE.STEP]: 'A step inside your agent',
 };
 
@@ -129,8 +129,8 @@ const DESCRIBE_SEGMENT: Segment<string> = {
 };
 
 /**
- * "What should this metric judge?" as a segmented control: each turn, the
- * whole conversation or a step inside the agent, with "More targets" adding
+ * "What should this metric judge?" as a segmented control: each reply, the
+ * whole test or a step inside the agent, with "More targets" adding
  * the rest. A step asks its kind, then which one by name.
  */
 const TargetChoiceField = React.forwardRef<
@@ -168,7 +168,7 @@ const TargetChoiceField = React.forwardRef<
   const isStep = chosen === TARGET_CHOICE.STEP;
 
   const main: Segment<string>[] = [
-    ...[TARGET_CHOICE.TURN, TARGET_CHOICE.CONVERSATION]
+    ...[TARGET_CHOICE.REPLY, TARGET_CHOICE.TEST]
       .filter(on => offered.has(on))
       .map(on => ({
         value: on as string,
@@ -189,8 +189,8 @@ const TargetChoiceField = React.forwardRef<
     .filter(
       c =>
         !c.per_span &&
-        c.on !== TARGET_CHOICE.TURN &&
-        c.on !== TARGET_CHOICE.CONVERSATION
+        c.on !== TARGET_CHOICE.REPLY &&
+        c.on !== TARGET_CHOICE.TEST
     )
     .concat(shown.filter(c => c.on === METRIC_TARGET.SPAN))
     .map(c => ({

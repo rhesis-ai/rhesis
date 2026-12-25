@@ -3,7 +3,6 @@ import type { GridColDef } from '@mui/x-data-grid';
 import GridBadge from '@/components/common/GridBadge';
 import TagLabel from '@/components/common/Tag';
 import {
-  facetColumn,
   getTestContentValue,
   renderTestContentCell,
 } from '@/app/(protected)/tests/components/test-grid-helpers';
@@ -43,7 +42,6 @@ export const TEST_SET_TEST_COLUMNS: GridColDef[] = [
       return <GridBadge label={topicName} />;
     },
   },
-  { ...facetColumn, flex: 1, minWidth: 120 } as GridColDef,
   {
     field: 'tags',
     headerName: 'Tags',

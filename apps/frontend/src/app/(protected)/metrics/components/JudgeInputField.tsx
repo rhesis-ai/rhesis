@@ -31,7 +31,7 @@ const SEGMENTS: Segment<JudgeInputValue>[] = [
   {
     value: JUDGE_INPUT.INPUT_OUTPUT,
     label: JUDGE_INPUT_LABELS[JUDGE_INPUT.INPUT_OUTPUT],
-    icon: getMetricTargetIcon(METRIC_TARGET.TURN),
+    icon: getMetricTargetIcon(METRIC_TARGET.REPLY),
   },
   {
     value: JUDGE_INPUT.TRACE,

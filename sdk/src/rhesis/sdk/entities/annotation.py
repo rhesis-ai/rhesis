@@ -81,13 +81,13 @@ def _refuse_tuning_case(entity_type: Union[AnnotatableEntity, str], metric: Opti
         )
 
 
-def _target(metric: Optional[str], turn: Optional[Union[int, str]]) -> tuple:
-    if metric and turn is not None:
-        raise ValueError("An annotation targets a metric or a turn, not both")
+def _target(metric: Optional[str], reply: Optional[Union[int, str]]) -> tuple:
+    if metric and reply is not None:
+        raise ValueError("An annotation targets a metric or a reply, not both")
     if metric:
         return "metric", metric
-    if turn is not None:
-        return "turn", turn_reference(turn)
+    if reply is not None:
+        return "reply", reply_reference(reply)
     return None, None
 
 
@@ -141,19 +141,19 @@ def resolve_verdict(verdict: Union[Verdict, str], client: Optional[APIClient] = 
     )
 
 
-def turn_reference(turn: Union[int, str]) -> str:
-    """The canonical reference for a turn, e.g. ``2`` or ``"turn 2"`` -> ``"Turn 2"``.
+def reply_reference(reply: Union[int, str]) -> str:
+    """The canonical reference for a reply, e.g. ``2`` or ``"reply 2"`` -> ``"Reply 2"``.
 
     The stored reference is what the platform groups and displays a judgement by:
     ``annotation_summary`` keys entries as ``"{target_type}:{reference}"``, so a
-    turn recorded as ``"2"`` becomes a second entry for the same turn rather than
+    reply recorded as ``"2"`` becomes a second entry for the same reply rather than
     superseding the first. The backend applies the override either way, since it
     reads the digits out, which is exactly what would make the mismatch quiet.
     """
-    digits = re.sub(r"\D", "", str(turn))
+    digits = re.sub(r"\D", "", str(reply))
     if not digits:
-        raise ValueError(f"Could not read a turn number from {turn!r}. Expected 2 or 'Turn 2'.")
-    return f"Turn {int(digits)}"
+        raise ValueError(f"Could not read a reply number from {reply!r}. Expected 2 or 'Reply 2'.")
+    return f"Reply {int(digits)}"
 
 
 class AnnotationUser(BaseModel):
@@ -194,7 +194,7 @@ class Annotation(BaseEntity):
     against the parent as much as against the annotation.
 
     ``target_type`` / ``target_reference`` say what within the parent is being
-    judged: the entity itself, one ``metric`` by name, or one ``turn``. Leave
+    judged: the entity itself, one ``metric`` by name, or one ``reply``. Leave
     them unset for an entity-level judgement and the backend fills in the right
     entity-level target for the parent type.
     """
@@ -250,7 +250,7 @@ class Annotation(BaseEntity):
         Responses carry the target flat as ``target_type`` / ``target_reference``,
         but the write endpoints take it nested under ``target``. Sending the flat
         pair would be accepted and silently ignored, leaving an annotation
-        targeted at the whole entity rather than the metric or turn it named, so
+        targeted at the whole entity rather than the metric or reply it named, so
         the remap happens here rather than at each call site.
 
         The parent and the verdict are required to create, not to update, so
@@ -373,7 +373,7 @@ class Annotations(BaseCollection):
         comment: Optional[str] = None,
         *,
         metric: Optional[str] = None,
-        turn: Optional[Union[int, str]] = None,
+        reply: Optional[Union[int, str]] = None,
         attributes: Optional[Dict[str, Any]] = None,
     ) -> Annotation:
         """Record a judgement, naming the verdict rather than resolving a status id.
@@ -382,7 +382,7 @@ class Annotations(BaseCollection):
         parent's row id. A span's row id addresses that span; to judge a whole
         trace by its OTEL hex id, use ``create_for_trace_id``.
 
-        ``metric`` and ``turn`` are mutually exclusive: an annotation judges one
+        ``metric`` and ``reply`` are mutually exclusive: an annotation judges one
         thing. Naming neither judges the parent as a whole.
         """
         return cls._record(
@@ -390,7 +390,7 @@ class Annotations(BaseCollection):
             verdict,
             comment,
             metric=metric,
-            turn=turn,
+            reply=reply,
             attributes=attributes,
             entity_id=str(entity_id),
         )
@@ -403,7 +403,7 @@ class Annotations(BaseCollection):
         comment: Optional[str] = None,
         *,
         metric: Optional[str] = None,
-        turn: Optional[Union[int, str]] = None,
+        reply: Optional[Union[int, str]] = None,
     ) -> Annotation:
         """Record a judgement on a whole trace, given its OTEL hex ``trace_id``.
 
@@ -411,7 +411,7 @@ class Annotations(BaseCollection):
         needs the row id. Raises if the trace has not been ingested yet.
         """
         return cls._record(
-            AnnotatableEntity.TRACE, verdict, comment, metric=metric, turn=turn, trace_id=trace_id
+            AnnotatableEntity.TRACE, verdict, comment, metric=metric, reply=reply, trace_id=trace_id
         )
 
     @classmethod
@@ -422,12 +422,12 @@ class Annotations(BaseCollection):
         comment: Optional[str],
         *,
         metric: Optional[str],
-        turn: Optional[Union[int, str]],
+        reply: Optional[Union[int, str]],
         attributes: Optional[Dict[str, Any]] = None,
         entity_id: Optional[str] = None,
         trace_id: Optional[str] = None,
     ) -> Annotation:
-        target_type, reference = _target(metric, turn)
+        target_type, reference = _target(metric, reply)
         _refuse_tuning_case(entity_type, metric)
         annotation = Annotation(
             entity_type=str(entity_type),

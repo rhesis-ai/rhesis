@@ -58,11 +58,14 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { runTestsTagged } from '@/utils/test-run-utils';
-import { sortedTurnCounts } from '@/constants/test-facets';
+import {
+  simulationFilterValue,
+  sortedMessageCounts,
+} from '@/constants/test-facets';
 import {
   resultAsk,
-  resultFacet,
-  resultSentTurns,
+  resultHasSimulation,
+  resultSentMessages,
 } from '@/utils/result-summary';
 
 interface TabPanelProps {
@@ -201,8 +204,8 @@ export default function TestRunMainView({
     commentCountRange: { min: 0, max: 20 },
     taskFilter: 'all',
     taskCountRange: { min: 0, max: 10 },
-    facet: '',
-    turnCounts: [],
+    simulation: '',
+    messageCounts: [],
   });
 
   const testResults = useMemo(() => {
@@ -220,8 +223,8 @@ export default function TestRunMainView({
     [testResults]
   );
 
-  const availableTurnCounts = useMemo(
-    () => sortedTurnCounts(testResults.map(resultSentTurns)),
+  const availableMessageCounts = useMemo(
+    () => sortedMessageCounts(testResults.map(resultSentMessages)),
     [testResults]
   );
 
@@ -322,14 +325,16 @@ export default function TestRunMainView({
       });
     }
 
-    if (filter.facet) {
-      const facet = filter.facet;
-      filtered = filtered.filter(test => resultFacet(test) === facet);
+    if (filter.simulation) {
+      const wanted = simulationFilterValue(filter.simulation);
+      filtered = filtered.filter(test => resultHasSimulation(test) === wanted);
     }
 
-    if (filter.turnCounts.length > 0) {
-      const turnCounts = new Set(filter.turnCounts);
-      filtered = filtered.filter(test => turnCounts.has(resultSentTurns(test)));
+    if (filter.messageCounts.length > 0) {
+      const messageCounts = new Set(filter.messageCounts);
+      filtered = filtered.filter(test =>
+        messageCounts.has(resultSentMessages(test))
+      );
     }
 
     return filtered;
@@ -647,7 +652,7 @@ export default function TestRunMainView({
           onFilterChange={handleFilterChange}
           availableRequirements={requirements}
           availableMetrics={availableMetrics}
-          availableTurnCounts={availableTurnCounts}
+          availableMessageCounts={availableMessageCounts}
           isDownloading={isDownloading}
           onDownload={handleDownload}
           onCompare={handleCompare}

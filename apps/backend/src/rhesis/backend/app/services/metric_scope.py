@@ -1,9 +1,9 @@
 """The metrics that judge a test: every scope's, together.
 
-A test is judged by its project's default metrics, its requirement's, its set's and its own,
-de-duplicated by id. A run that picked metrics replaces the first three with its picks; the
-test's own metrics still run, as they belong to the test. Each metric keeps one scope
-(``_PRECEDENCE``), so a plan can say why it ran.
+A test is judged by its project's default metrics, its requirement's, its set's, the project
+metrics attached to it and its own, de-duplicated by id. A run that picked metrics replaces
+the first three with its picks; attached and own metrics still run, as they belong to the
+test. Each metric keeps one scope (``_PRECEDENCE``), so a plan can say why it ran.
 """
 
 import logging
@@ -166,6 +166,7 @@ class MetricScopes:
         self._set_metrics: Optional[List[Metric]] = None
         self._by_requirement: Dict[Any, List[Metric]] = {}
         self._defaults_by_project: Dict[Any, List[Metric]] = {}
+        self._attached: Dict[Any, List[Metric]] = {}
 
     def _query(self):
         # Loaded with what building a metric's config reads.
@@ -226,6 +227,38 @@ class MetricScopes:
             for requirement_id, metrics in found.items():
                 self._by_requirement[requirement_id] = _valid(metrics)
 
+    def attached_metrics(self, test: Any) -> List[Metric]:
+        """The project metrics attached to ``test``."""
+        test_id = getattr(test, "id", None)
+        if not test_id:
+            return []
+        if test_id not in self._attached:
+            self.load_attached_metrics([test])
+        return self._attached.get(test_id, [])
+
+    def load_attached_metrics(self, tests: Iterable[Any]) -> None:
+        """What ``attached_metrics`` returns for each of ``tests``, in one query per project."""
+        from rhesis.backend.app.models.test import test_metric_association as link
+
+        wanted: Dict[Any, set] = {}
+        for test in tests:
+            test_id = getattr(test, "id", None)
+            if test_id and test_id not in self._attached:
+                wanted.setdefault(self._project_of(test), set()).add(test_id)
+        for project_id, ids in wanted.items():
+            self._bind(project_id)
+            found: Dict[Any, List[Metric]] = {test_id: [] for test_id in ids}
+            rows = (
+                self._query()
+                .join(link, link.c.metric_id == Metric.id)
+                .filter(link.c.test_id.in_(ids))
+                .add_columns(link.c.test_id)
+            )
+            for metric, test_id in rows:
+                found[test_id].append(metric)
+            for test_id, metrics in found.items():
+                self._attached[test_id] = _valid(metrics)
+
     def defaults(self, project_id: Any) -> List[Metric]:
         """The project's default metrics: its own, and the organization's."""
         if project_id not in self._defaults_by_project:
@@ -273,6 +306,8 @@ class MetricScopes:
                 add(ScopedMetric(MetricScope.TEST_SET, row=row))
             for row in self.requirement_metrics(getattr(test, "requirement_id", None)):
                 add(ScopedMetric(MetricScope.REQUIREMENT, row=row))
+        for row in self.attached_metrics(test):
+            add(ScopedMetric(MetricScope.TEST, row=row))
         for metric in getattr(test, "metrics", None) or []:
             config = _test_metric_config(metric)
             if config is not None:

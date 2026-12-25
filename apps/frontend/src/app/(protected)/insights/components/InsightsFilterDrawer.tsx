@@ -51,11 +51,10 @@ import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
 import {
-  FACET_OPTIONS,
-  sortedTurnCounts,
-  turnCountLabel,
+  SIMULATION_FILTER_TITLE,
+  messageCountLabel,
+  sortedMessageCounts,
 } from '@/constants/test-facets';
-import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type InsightsDrawerFilters = Pick<
   InsightsFilters,
@@ -63,8 +62,8 @@ export type InsightsDrawerFilters = Pick<
   | 'requirementIds'
   | 'impactIds'
   | 'statusIds'
-  | 'facets'
-  | 'sentTurns'
+  | 'hasSimulation'
+  | 'sentMessages'
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
@@ -76,8 +75,8 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   requirementIds: null,
   impactIds: null,
   statusIds: null,
-  facets: null,
-  sentTurns: null,
+  hasSimulation: null,
+  sentMessages: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
@@ -104,10 +103,10 @@ function countRequirementOnlyFilters(f: InsightsDrawerFilters): number {
   if (isOptionalFilterActive(f.statusIds)) {
     count += 1;
   }
-  if (isOptionalFilterActive(f.facets)) {
+  if (isOptionalFilterActive(f.hasSimulation)) {
     count += 1;
   }
-  if (isOptionalFilterActive(f.sentTurns)) {
+  if (isOptionalFilterActive(f.sentMessages)) {
     count += 1;
   }
   if (f.includeExperiments) {
@@ -142,11 +141,12 @@ export function hasActiveInsightsDrawerFilters(
 
 const selectSx = filterDrawerSelectSx;
 
-const FACET_FILTER_OPTIONS = FACET_OPTIONS.map(option => ({
-  id: option.value,
-  name: option.label,
-}));
-const ALL_FACET_IDS = FACET_FILTER_OPTIONS.map(option => option.id);
+// The values the Insights `has_simulation` filter takes.
+const SIMULATION_FILTER_OPTIONS = [
+  { id: 'true', name: 'Has' },
+  { id: 'false', name: 'Has not' },
+];
+const ALL_SIMULATION_IDS = SIMULATION_FILTER_OPTIONS.map(option => option.id);
 
 const experimentCheckboxSx = {
   p: '9px',
@@ -163,8 +163,8 @@ interface InsightsFilterDrawerProps {
   projectEndpoints: Endpoint[];
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
-  /** Every count of written turns sent in the runs. */
-  turnOptions?: number[];
+  /** Every count of written messages sent in the runs. */
+  messageOptions?: number[];
   onApply: (filters: InsightsDrawerFilters) => void;
   /** Which sections apply to the view behind the drawer. */
   scope?: InsightsFilterScope;
@@ -177,7 +177,7 @@ export default function InsightsFilterDrawer({
   projectEndpoints,
   endpointsLoading,
   requirementOptions,
-  turnOptions = [],
+  messageOptions = [],
   onApply,
   scope = 'requirements',
 }: InsightsFilterDrawerProps) {
@@ -227,28 +227,28 @@ export default function InsightsFilterDrawer({
   );
 
   // A count the applied filter keeps stays on offer, so it can be unchecked.
-  const turnCheckboxOptions = React.useMemo(
+  const messageCheckboxOptions = React.useMemo(
     () =>
-      sortedTurnCounts([
-        ...turnOptions,
-        ...(filters.sentTurns ?? []).map(Number).filter(Number.isInteger),
-      ]).map(count => ({ id: String(count), name: turnCountLabel(count) })),
-    [turnOptions, filters.sentTurns]
+      sortedMessageCounts([
+        ...messageOptions,
+        ...(filters.sentMessages ?? []).map(Number).filter(Number.isInteger),
+      ]).map(count => ({ id: String(count), name: messageCountLabel(count) })),
+    [messageOptions, filters.sentMessages]
   );
 
-  const allTurnIds = React.useMemo(
-    () => turnCheckboxOptions.map(option => option.id),
-    [turnCheckboxOptions]
+  const allMessageIds = React.useMemo(
+    () => messageCheckboxOptions.map(option => option.id),
+    [messageCheckboxOptions]
   );
 
-  const checkedFacetIds = React.useMemo(
-    () => checkedIdsFromOptionalFilter(ALL_FACET_IDS, draft.facets),
-    [draft.facets]
+  const checkedSimulationIds = React.useMemo(
+    () => checkedIdsFromOptionalFilter(ALL_SIMULATION_IDS, draft.hasSimulation),
+    [draft.hasSimulation]
   );
 
-  const checkedTurnIds = React.useMemo(
-    () => checkedIdsFromOptionalFilter(allTurnIds, draft.sentTurns),
-    [allTurnIds, draft.sentTurns]
+  const checkedMessageIds = React.useMemo(
+    () => checkedIdsFromOptionalFilter(allMessageIds, draft.sentMessages),
+    [allMessageIds, draft.sentMessages]
   );
 
   const checkedRequirementIds = React.useMemo(
@@ -380,24 +380,30 @@ export default function InsightsFilterDrawer({
     [allImpactIds, setDraft]
   );
 
-  const handleCheckedFacetIdsChange = React.useCallback(
+  const handleCheckedSimulationIdsChange = React.useCallback(
     (checkedIds: string[]) => {
       setDraft(prev => ({
         ...prev,
-        facets: idsFromCheckedSelectionOptional(ALL_FACET_IDS, checkedIds),
+        hasSimulation: idsFromCheckedSelectionOptional(
+          ALL_SIMULATION_IDS,
+          checkedIds
+        ),
       }));
     },
     [setDraft]
   );
 
-  const handleCheckedTurnIdsChange = React.useCallback(
+  const handleCheckedMessageIdsChange = React.useCallback(
     (checkedIds: string[]) => {
       setDraft(prev => ({
         ...prev,
-        sentTurns: idsFromCheckedSelectionOptional(allTurnIds, checkedIds),
+        sentMessages: idsFromCheckedSelectionOptional(
+          allMessageIds,
+          checkedIds
+        ),
       }));
     },
-    [allTurnIds, setDraft]
+    [allMessageIds, setDraft]
   );
 
   const handleIncludeExperimentsChange = React.useCallback(
@@ -514,22 +520,22 @@ export default function InsightsFilterDrawer({
           />
 
           <InsightsStatusFilterSection
-            title={SPEC_COPY.RUNS_AS}
-            options={FACET_FILTER_OPTIONS}
-            checkedIds={checkedFacetIds}
-            onCheckedIdsChange={handleCheckedFacetIdsChange}
+            title={SIMULATION_FILTER_TITLE}
+            options={SIMULATION_FILTER_OPTIONS}
+            checkedIds={checkedSimulationIds}
+            onCheckedIdsChange={handleCheckedSimulationIdsChange}
           />
 
           <InsightsStatusFilterSection
-            title={SPEC_COPY.WRITTEN_TURNS_SENT}
+            title="Written messages sent"
             // One count is no choice, unless a filter on it needs undoing.
             options={
-              turnCheckboxOptions.length > 1 || filters.sentTurns !== null
-                ? turnCheckboxOptions
+              messageCheckboxOptions.length > 1 || filters.sentMessages !== null
+                ? messageCheckboxOptions
                 : []
             }
-            checkedIds={checkedTurnIds}
-            onCheckedIdsChange={handleCheckedTurnIdsChange}
+            checkedIds={checkedMessageIds}
+            onCheckedIdsChange={handleCheckedMessageIdsChange}
           />
         </>
       )}

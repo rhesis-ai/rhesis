@@ -17,15 +17,15 @@ describe('testsList filters', () => {
     );
   });
 
-  it('maps the facet to whether a test simulates', () => {
-    expect(buildListFilter(testsList, { ...empty, facet: 'simulated' })).toBe(
-      'simulate eq true'
-    );
-    expect(buildListFilter(testsList, { ...empty, facet: 'scripted' })).toBe(
-      'simulate eq false'
+  it('maps the simulation filter to has_simulation', () => {
+    expect(buildListFilter(testsList, { ...empty, simulation: 'has' })).toBe(
+      'has_simulation eq true'
     );
     expect(
-      buildListFilter(testsList, { ...empty, facet: 'all' })
+      buildListFilter(testsList, { ...empty, simulation: 'has_not' })
+    ).toBe('has_simulation eq false');
+    expect(
+      buildListFilter(testsList, { ...empty, simulation: 'all' })
     ).toBeUndefined();
   });
 

@@ -8,7 +8,7 @@ import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
 import {
   assertInsightsTestRunIdsWithinLimit,
   buildRequirementColumns,
-  buildTurnOptions,
+  buildMessageOptions,
   fetchRequirementInsights,
   fetchTestRunsForEndpoint,
   MAX_INSIGHTS_TEST_RUN_IDS,
@@ -442,7 +442,7 @@ describe('requirement-insights-utils', () => {
   });
 
   describe('how the tests run', () => {
-    function fakeFactory(turnRows: InsightsRow[]) {
+    function fakeFactory(messageRows: InsightsRow[]) {
       const getInsightsQuery = jest.fn(async (request: InsightsQueryRequest) =>
         Object.fromEntries(
           Object.keys(request).map(label => [
@@ -451,7 +451,7 @@ describe('requirement-insights-utils', () => {
               entity: request[label].entity,
               dimensions: [],
               measures: [],
-              rows: label === 'turnCounts' ? turnRows : [],
+              rows: label === 'messageCounts' ? messageRows : [],
             },
           ])
         )
@@ -462,28 +462,28 @@ describe('requirement-insights-utils', () => {
       return { factory, getInsightsQuery };
     }
 
-    it('lists each turn count once, in order, skipping nulls', () => {
+    it('lists each message count once, in order, skipping nulls', () => {
       expect(
-        buildTurnOptions([
-          { sent_turns: 3 },
-          { sent_turns: 1 },
-          { sent_turns: null },
-          { sent_turns: 1 },
+        buildMessageOptions([
+          { sent_messages: 3 },
+          { sent_messages: 1 },
+          { sent_messages: null },
+          { sent_messages: 1 },
         ])
       ).toEqual([1, 3]);
     });
 
-    it('narrows the results and metrics, but not the turn options', async () => {
+    it('narrows the results and metrics, but not the message options', async () => {
       const { factory, getInsightsQuery } = fakeFactory([
-        { sent_turns: 2, count: 1 },
-        { sent_turns: 0, count: 4 },
+        { sent_messages: 2, count: 1 },
+        { sent_messages: 0, count: 4 },
       ]);
       const result = await fetchRequirementInsights(
         {
           ...DEFAULT_INSIGHTS_FILTERS,
           endpointId: 'ep-1',
-          facets: ['scripted'],
-          sentTurns: ['2'],
+          hasSimulation: ['false'],
+          sentMessages: ['2'],
         },
         ['run-1'],
         factory
@@ -492,25 +492,30 @@ describe('requirement-insights-utils', () => {
       const request = getInsightsQuery.mock.calls[0][0];
       for (const label of ['summary', 'requirements', 'metrics']) {
         expect(request[label].filters).toEqual(
-          expect.objectContaining({ facet: ['scripted'], sent_turns: ['2'] })
+          expect.objectContaining({
+            has_simulation: ['false'],
+            sent_messages: ['2'],
+          })
         );
       }
-      expect(request.turnCounts.group_by).toEqual(['sent_turns']);
-      expect(request.turnCounts.filters).toEqual({ test_run_ids: ['run-1'] });
-      expect(result.turnOptions).toEqual([0, 2]);
+      expect(request.messageCounts.group_by).toEqual(['sent_messages']);
+      expect(request.messageCounts.filters).toEqual({
+        test_run_ids: ['run-1'],
+      });
+      expect(result.messageOptions).toEqual([0, 2]);
     });
 
     it('shows nothing when every turn count is unchecked', async () => {
       const { factory, getInsightsQuery } = fakeFactory([]);
       const result = await fetchRequirementInsights(
-        { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1', sentTurns: [] },
+        { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1', sentMessages: [] },
         ['run-1'],
         factory
       );
 
       expect(
         getInsightsQuery.mock.calls[0][0].summary.filters
-      ).not.toHaveProperty('sent_turns');
+      ).not.toHaveProperty('sent_messages');
       expect(result.summary.total).toBe(0);
       expect(result.columns).toEqual([]);
     });

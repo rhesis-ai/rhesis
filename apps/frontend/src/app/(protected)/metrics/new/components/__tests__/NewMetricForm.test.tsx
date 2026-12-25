@@ -61,15 +61,15 @@ jest.mock('@/hooks/useLookups', () => ({
 
 const mockTargetChoices = [
   {
-    on: 'turn',
-    label: 'Each turn',
+    on: 'reply',
+    label: 'Each reply',
     description: 'Each exchange.',
     per_span: false,
   },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
-    description: 'The whole conversation.',
+    description: 'The whole test.',
     per_span: false,
   },
   {
@@ -164,7 +164,7 @@ describe('NewMetricForm target', () => {
   it('defaults to each turn', async () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
 
-    expect(screen.getByRole('button', { name: 'Each turn' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Each reply' })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
@@ -172,7 +172,7 @@ describe('NewMetricForm target', () => {
     const payload = await submit();
 
     expect(payload.config).toEqual({
-      target: { on: 'turn' },
+      target: { on: 'reply' },
       judge_input: 'input_output',
     });
     expect(payload).not.toHaveProperty('metric_scope');
@@ -223,14 +223,12 @@ describe('NewMetricForm target', () => {
         key: 'Enter',
       }
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'The whole conversation' })
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'The whole test' }));
     fillRequiredFields();
     const payload = await submit();
 
     expect(payload.config).toEqual({
-      target: { on: 'conversation' },
+      target: { on: 'test' },
       judge_input: 'input_output',
     });
   });
@@ -339,7 +337,7 @@ describe('NewMetricForm judge input', () => {
     const payload = await submit();
 
     expect(payload.config).toEqual({
-      target: { on: 'turn' },
+      target: { on: 'reply' },
       judge_input: 'trace',
     });
   });
@@ -416,7 +414,7 @@ describe('NewMetricForm rule', () => {
         field: 'duration_ms',
         op: '<=',
         value: 5000,
-        target: { on: 'turn' },
+        target: { on: 'reply' },
       },
     });
     expect(payload).not.toHaveProperty('model_id');
@@ -455,11 +453,11 @@ describe('NewMetricForm rule', () => {
     ).not.toBeInTheDocument();
     expect(
       within(targets()).queryByRole('button', {
-        name: 'The whole conversation',
+        name: 'The whole test',
       })
     ).not.toBeInTheDocument();
     expect(
-      within(targets()).getByRole('button', { name: 'Each turn' })
+      within(targets()).getByRole('button', { name: 'Each reply' })
     ).toHaveAttribute('aria-pressed', 'true');
 
     nameIt();
@@ -467,7 +465,7 @@ describe('NewMetricForm rule', () => {
     expect(payload).toMatchObject({
       class_name: 'ResponseRule',
       ground_truth_required: true,
-      config: { match: 'exact', target: { on: 'turn' } },
+      config: { match: 'exact', target: { on: 'reply' } },
     });
   });
 });

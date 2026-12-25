@@ -89,7 +89,7 @@ const TARGET_OPTIONS: { label: string; value: AnnotationTargetType }[] = [
   ANNOTATION_TARGET_TYPES.TEST_RESULT,
   ANNOTATION_TARGET_TYPES.TRACE,
   ANNOTATION_TARGET_TYPES.METRIC,
-  ANNOTATION_TARGET_TYPES.TURN,
+  ANNOTATION_TARGET_TYPES.REPLY,
 ].map(value => ({ label: ANNOTATION_TARGET_LABELS[value], value }));
 
 const textFieldSx = filterDrawerTextFieldSx;

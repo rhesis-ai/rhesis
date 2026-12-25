@@ -889,7 +889,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -916,7 +916,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -941,7 +941,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -968,7 +968,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -995,7 +995,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1022,7 +1022,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1050,7 +1050,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1082,7 +1082,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1109,7 +1109,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1136,7 +1136,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1163,7 +1163,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1190,7 +1190,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -1217,7 +1217,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1244,7 +1244,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1271,7 +1271,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1298,7 +1298,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1325,7 +1325,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1352,7 +1352,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1379,7 +1379,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1406,7 +1406,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1433,7 +1433,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1460,7 +1460,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -1487,7 +1487,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -2014,7 +2014,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -2079,7 +2079,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -2144,7 +2144,7 @@
             ],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             }
         },
@@ -2216,7 +2216,7 @@
             "requirements": [],
             "config": {
                 "target": {
-                    "on": "conversation"
+                    "on": "test"
                 }
             },
             "project_default": true
@@ -2243,7 +2243,7 @@
                 "op": "<=",
                 "value": 5000,
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         },
@@ -2319,7 +2319,7 @@
             "config": {
                 "match": "exact",
                 "target": {
-                    "on": "turn"
+                    "on": "reply"
                 }
             }
         }

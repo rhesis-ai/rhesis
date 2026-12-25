@@ -1,12 +1,12 @@
-"""The exchange an annotation judged: what went in and what came back, with the turns before it.
+"""The exchange an annotation judged: what went in and what came back, with the ones before it.
 
-Best effort, in a few batched reads. A test result reads its turns through one of them: the
-turn a turn annotation names, the first turn a metric's judge pointed at, or else its first
-sent turn; or every turn, for a metric that judges the conversation. A result with no turn
-reads its test's first sent turn and the stored output. A trace reads the
+Best effort, in a few batched reads. A test result reads its exchanges through one of them:
+the reply a reply annotation names, the first one a metric's judge pointed at, or else its
+first sent message; or every exchange, for a metric that judges the whole test. A result with
+no messages reads its test's first sent message and the stored output. A trace reads the
 conversation attributes on the annotated span, or on the first root span of its trace that
 carries them, falling back to the endpoint's result for the reply. A test reads its first
-sent turn; it has no reply of its own.
+sent message; it has no reply of its own.
 """
 
 import json
@@ -54,13 +54,13 @@ def _ids_of(annotations: Sequence[models.Annotation], entity_type: EntityType) -
 
 
 def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]:
-    """The turn a conversation's annotation is about, or None for the whole conversation.
+    """The 1-based reply a conversation's annotation is about, or None for the whole one.
 
-    A metric annotation takes the first turn that metric's judge based its verdict on;
+    A metric annotation takes the first reply that metric's judge based its verdict on;
     ``metrics`` is the result's stored metrics dict (``entries_by_test_result``).
     """
     reference = annotation.target_reference or ""
-    if annotation.target_type == AnnotationTarget.TURN.value:
+    if annotation.target_type == AnnotationTarget.REPLY.value:
         return parse_turn_number(reference)
     if annotation.target_type != AnnotationTarget.METRIC.value:
         return None
@@ -73,19 +73,23 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
 
 
 def _conversation(test_output: Any, turn: Optional[int], whole: bool) -> Optional[Conversation]:
-    """A result's turns, through the one named by its 1-based number (the first sent turn
-    when unnamed), or every turn when ``whole``. A lone reply is a conversation of one turn.
-    None when no turn ran."""
+    """A result's exchanges, through the one named by its 1-based number (the first sent one
+    when unnamed), or every exchange when ``whole``. A lone reply is a conversation of one
+    exchange. None when nothing ran."""
     output = stored_output(test_output)
-    if output is None or not output.turns:
+    if output is None or not output.messages:
         return None
-    turns = output.turns
+    users = output.user_messages
     if not whole:
-        by_number = {t.index + 1: t for t in turns}
-        chosen = by_number.get(turn) if turn is not None else None
-        chosen = chosen or (output.sent_turns or turns)[0]
-        turns = [t for t in turns if t.index <= chosen.index]
-    return [(_text(t.input), _text(t.reply)) for t in turns]
+        places = {m.place for m in users}
+        sent = [m.place for m in users if m.sent] or sorted(places)
+        last = turn - 1 if turn is not None and turn - 1 in places else sent[0]
+        users = [m for m in users if m.place <= last]
+    exchanges = []
+    for user in users:
+        reply = output.reply_to(user.place)
+        exchanges.append((_text(user.content), _text(reply.content) if reply else None))
+    return exchanges
 
 
 def _test_result_conversations(
@@ -147,7 +151,7 @@ def _trace_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
 def _test_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
     exchanges = {}
     for test_id, test in get_tests_by_id(db, ids).items():
-        exchanges[test_id] = (_text(first_exchange(test.turns)[0]), None)
+        exchanges[test_id] = (_text(first_exchange(test.messages, test.expect_data)[0]), None)
     return exchanges
 
 
@@ -155,7 +159,7 @@ def conversations_for(
     db: Session, annotations: Sequence[models.Annotation], whole: bool = False
 ) -> Dict[uuid.UUID, Conversation]:
     """``{annotation_id: [(input, output), ...]}``, ending with the exchange the annotation
-    judged; every turn of a conversation when ``whole``. A trace or a test is one exchange,
+    judged; every exchange of a conversation when ``whole``. A trace or a test is one exchange,
     ``(None, None)`` when nothing can be found."""
     by_entity: Dict[uuid.UUID, Exchange] = {}
     by_entity.update(_trace_exchanges(db, _ids_of(annotations, EntityType.TRACE)))

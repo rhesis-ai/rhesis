@@ -14,7 +14,7 @@ A target picks the units a metric judges. Pick one `on`:
 {% endfor %}
 Pick the step the description is about: a tool call, retrieval, model call, agent run or
 guardrail check. Pick it even when the catalogue lists no span of that kind: the platform then
-says what the endpoint must report, so never fall back to `turn` for a step. Use `turn` for the replies, `conversation` or `run` only when the description
+says what the endpoint must report, so never fall back to `reply` for a step. Use `reply` for the replies, `test` or `run` only when the description
 is about the whole of it. Use `span` only when the description spans several kinds; its conditions must then name
 the kinds. A description about one kind of step ("each refund tool call") always takes that
 step's preset, here `tool_call`, even when the catalogue has no such spans.
@@ -22,8 +22,8 @@ step's preset, here `tool_call`, even when the catalogue has no such spans.
 ## What the traces carry (the catalogue)
 
 Read from the project's latest traces (`traces` says how many). Each kind lists the fields its spans carry, the share
-of its spans that carry each, and its values. A `turn` target's conditions read the fields
-listed under `turns`, each turn's root span.
+of its spans that carry each, and its values. A `reply` target's conditions read the fields
+listed under `replies`, the root span of each reply's exchange.
 
 ```json
 {{ catalogue }}
@@ -38,7 +38,7 @@ conditions, or put it in `not_mapped`. Never both.
 A condition is a `field`, an `op` and `values`:
 - `field` is a field the catalogue lists under the kind the target judges, exactly as written.
   A condition reads the judged span's own fields only: a key that the catalogue lists under
-  another kind (such as a key on the turn's root span when the target judges tool calls) does
+  another kind (such as a key on a reply's root span when the target judges tool calls) does
   not count. Put that phrase in `not_mapped` and say where the key is set.
 - `op` is one of: {{ ops | join(", ") }}.
 - `values` are values exactly as the catalogue lists them. Never write a value that isn't

@@ -1,6 +1,6 @@
 /**
  * Expected tool calls, which the Tool Call Trajectory metric compares runs with. Mirrors
- * the SDK's `ExpectedToolCall`; a test keeps them on its turns' and its own `expect`.
+ * the SDK's `ExpectedToolCall`; a test keeps them in `expect`, for the whole test and per reply.
  */
 
 export interface ExpectedToolCall {

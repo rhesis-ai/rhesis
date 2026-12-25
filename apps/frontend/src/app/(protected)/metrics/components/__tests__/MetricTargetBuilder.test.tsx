@@ -18,17 +18,17 @@ import type { SpanAttributeCatalogue } from '@/utils/api-client/interfaces/telem
 
 const mockChoices: MetricTargetChoice[] = [
   {
-    on: 'turn',
-    label: 'Each turn',
+    on: 'reply',
+    label: 'Each reply',
     description: 'Each exchange.',
     per_span: false,
-    noun: 'turn',
+    noun: 'reply',
     noun_plural: 'turns',
   },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
-    description: 'The whole conversation.',
+    description: 'The whole test.',
     per_span: false,
   },
   {
@@ -252,7 +252,7 @@ function Harness({
   estimateFor?: MetricEstimateSubject;
 }) {
   const [draft, setDraft] = React.useState<TargetDraft>(() =>
-    draftFromTarget(initial, 'turn')
+    draftFromTarget(initial, 'reply')
   );
   return (
     <MetricTargetBuilder
@@ -281,7 +281,7 @@ const openMatches = () =>
 
 describe('MetricTargetBuilder', () => {
   it('asks what to judge with one segmented control, the step standing for every preset', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     const group = screen.getByRole('group', {
       name: 'What should this metric judge?',
     });
@@ -290,16 +290,16 @@ describe('MetricTargetBuilder', () => {
         .getAllByRole('button')
         .map(b => b.textContent)
     ).toEqual([
-      'Each turn',
-      'The whole conversation',
+      'Each reply',
+      'The whole test',
       'A step inside your agent',
       'Describe',
     ]);
-    expect(segment('Each turn')).toHaveAttribute('aria-pressed', 'true');
+    expect(segment('Each reply')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('adds the whole run and custom spans as segments under More targets', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     const more = screen.getByRole('button', { name: 'More targets' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more);
@@ -313,7 +313,7 @@ describe('MetricTargetBuilder', () => {
   });
 
   it('picks a step as a tool call first, then asks its kind and which one', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     fireEvent.click(segment('A step inside your agent'));
     const kinds = screen.getByRole('group', { name: 'Kind of step' });
     expect(
@@ -362,8 +362,8 @@ describe('MetricTargetBuilder', () => {
     settled(undefined);
     render(
       <Harness
-        initial={{ on: 'turn' }}
-        saved={{ on: 'turn' }}
+        initial={{ on: 'reply' }}
+        saved={{ on: 'reply' }}
         savedSummary="each turn"
       />
     );
@@ -385,7 +385,7 @@ describe('MetricTargetBuilder', () => {
           aggregate: 'share',
           min_share: 0.9,
         }}
-        saved={{ on: 'turn' }}
+        saved={{ on: 'reply' }}
         savedSummary="each turn"
       />
     );
@@ -401,7 +401,7 @@ describe('MetricTargetBuilder', () => {
   });
 
   it('previews only a complete draft', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
     fireEvent.click(segment('Custom spans'));
     // The new empty condition row makes the draft incomplete.
@@ -433,13 +433,13 @@ describe('MetricTargetBuilder', () => {
   });
 
   it('offers Refine only for targets with several units', () => {
-    const { unmount } = render(<Harness initial={{ on: 'conversation' }} />);
+    const { unmount } = render(<Harness initial={{ on: 'test' }} />);
     expect(
       screen.queryByTestId('target-refine-toggle')
     ).not.toBeInTheDocument();
     unmount();
 
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     openRefine();
     expect(screen.getByTestId('target-refine-where')).toHaveTextContent(
       'Only turns where…No conditions'
@@ -561,7 +561,7 @@ describe('MetricTargetBuilder', () => {
   });
 
   it('can save after custom spans left an empty row and the whole run was chosen', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
+    render(<Harness initial={{ on: 'reply' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
     fireEvent.click(segment('Custom spans'));
     expect(screen.getAllByTestId('target-condition-row')).toHaveLength(1);
@@ -921,7 +921,7 @@ describe('MetricTargetBuilder switching targets', () => {
   it('announces the removal and returns focus to the chosen target on Undo', () => {
     jest.useFakeTimers();
     render(<Harness initial={{ on: 'tool_call', name: 'issue_refund' }} />);
-    fireEvent.click(segment('Each turn'));
+    fireEvent.click(segment('Each reply'));
     expect(mockAnnounce).toHaveBeenCalledWith(
       expect.stringContaining('Name "issue_refund"')
     );
@@ -972,10 +972,10 @@ describe('MetricTargetBuilder switching targets', () => {
       const [draft, setDraft] = React.useState<TargetDraft>(() =>
         draftFromTarget(
           {
-            on: 'turn',
+            on: 'reply',
             where: [{ field: 'name', op: 'matches', value: '\\d{6}' }],
           },
-          'turn'
+          'reply'
         )
       );
       return (
@@ -1278,7 +1278,7 @@ describe('MetricTargetBuilder describe mode', () => {
   it('refuses a target the metric cannot take, and keeps the draft', () => {
     const conversation: MetricTargetDescription = {
       ...DESCRIBED,
-      target: { on: 'conversation' },
+      target: { on: 'test' },
       not_mapped: [],
     };
     mockDescribe.mutate.mockImplementation(
@@ -1289,8 +1289,8 @@ describe('MetricTargetBuilder describe mode', () => {
     );
     render(
       <MetricTargetBuilder
-        choices={mockChoices.filter(c => c.on !== 'conversation')}
-        value={draftFromTarget(null, 'turn')}
+        choices={mockChoices.filter(c => c.on !== 'test')}
+        value={draftFromTarget(null, 'reply')}
         onChange={jest.fn()}
       />
     );
@@ -1377,7 +1377,7 @@ describe('MetricTargetBuilder describe mode', () => {
     render(
       <MetricTargetBuilder
         choices={mockChoices}
-        value={draftFromTarget(null, 'turn')}
+        value={draftFromTarget(null, 'reply')}
         onChange={onChange}
       />
     );
@@ -1413,7 +1413,7 @@ describe('MetricTargetBuilder describe mode', () => {
       'Describe what to judge, then press Generate.'
     );
 
-    fireEvent.click(segment(/Each turn/));
+    fireEvent.click(segment(/Each reply/));
     expect(
       screen.queryByTestId('target-describe-input')
     ).not.toBeInTheDocument();
@@ -1469,12 +1469,12 @@ describe('MetricTargetBuilder describe mode', () => {
     fireEvent.mouseDown(
       within(screen.getByTestId('target-frame-judges')).getByRole('combobox')
     );
-    fireEvent.click(screen.getByRole('option', { name: 'Each turn' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Each reply' }));
 
     expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
     expect(
       within(screen.getByTestId('target-frame-judges')).getByRole('combobox')
-    ).toHaveTextContent('Each turn');
+    ).toHaveTextContent('Each reply');
     expect(screen.queryByTestId('target-step-kind')).not.toBeInTheDocument();
     expect(screen.getByTestId('target-describe-frame')).toBeInTheDocument();
   });
@@ -1486,7 +1486,7 @@ describe('MetricTargetBuilder describe mode', () => {
         choices={mockChoices}
         value={draftFromTarget(
           { on: 'tool_call', name: 'issue_refund' },
-          'turn',
+          'reply',
           'each refund'
         )}
         onChange={onChange}
@@ -1582,7 +1582,7 @@ describe('MetricTargetBuilder describe mode', () => {
     const { container } = render(
       <MetricTargetBuilder
         choices={mockChoices}
-        value={draftFromTarget({ on: 'tool_call' }, 'turn', 'each refund')}
+        value={draftFromTarget({ on: 'tool_call' }, 'reply', 'each refund')}
         onChange={jest.fn()}
       />
     );

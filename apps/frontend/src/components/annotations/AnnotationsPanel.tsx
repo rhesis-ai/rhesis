@@ -148,7 +148,7 @@ export default function AnnotationsPanel({
     () => sorted.find(a => a.target_type === ENTITY_LEVEL_TARGETS[entityType]),
     [sorted, entityType]
   );
-  // Stands in for the human verdict when only a metric or a turn is annotated.
+  // Stands in for the human verdict when only a metric or a reply is annotated.
   const partLevel = useMemo(
     () =>
       entityLevel?.status?.name

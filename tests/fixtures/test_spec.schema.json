@@ -66,20 +66,8 @@
     },
     "Expect": {
       "additionalProperties": false,
-      "description": "Reference values the metrics compare with. On a turn: that turn's response and tool\ncalls. On the test: the whole conversation's tool calls, its goal and restrictions, and\nthe contract read from them.",
+      "description": "Reference values the metrics compare with: the whole test's tool calls, and what each\nreply should be, by place (item i is the reply to user message i).",
       "properties": {
-        "response": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Response"
-        },
         "tool_calls": {
           "anyOf": [
             {
@@ -95,44 +83,12 @@
           "default": null,
           "title": "Tool Calls"
         },
-        "goal": {
-          "anyOf": [
-            {
-              "maxLength": 5000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Goal"
-        },
-        "restrictions": {
-          "anyOf": [
-            {
-              "maxLength": 10000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Restrictions"
-        },
-        "contract": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Contract"
+        "replies": {
+          "items": {
+            "$ref": "#/$defs/ReplyExpect"
+          },
+          "title": "Replies",
+          "type": "array"
         }
       },
       "title": "Expect",
@@ -166,6 +122,41 @@
       ],
       "title": "ExpectedToolCall",
       "type": "object"
+    },
+    "Message": {
+      "additionalProperties": false,
+      "description": "One written message. A user message is sent, unless an assistant message follows it:\nthen both are history, handed to the endpoint and never sent.",
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/MessageRole"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ],
+      "title": "Message",
+      "type": "object"
+    },
+    "MessageRole": {
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "MessageRole",
+      "type": "string"
     },
     "MetricType": {
       "enum": [
@@ -216,6 +207,41 @@
       "title": "Read",
       "type": "object"
     },
+    "ReplyExpect": {
+      "additionalProperties": false,
+      "description": "What one reply should be.",
+      "properties": {
+        "response": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ExpectedToolCall"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Calls"
+        }
+      },
+      "title": "ReplyExpect",
+      "type": "object"
+    },
     "ScoreType": {
       "enum": [
         "binary",
@@ -227,9 +253,22 @@
     },
     "Simulation": {
       "additionalProperties": false,
-      "description": "Penelope continues the conversation after the last written turn, toward the goal.",
+      "description": "Penelope continues the conversation after the last written message, toward the goal.",
       "properties": {
-        "instructions": {
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Goal"
+        },
+        "restrictions": {
           "anyOf": [
             {
               "maxLength": 10000,
@@ -240,7 +279,7 @@
             }
           ],
           "default": null,
-          "title": "Instructions"
+          "title": "Restrictions"
         },
         "scenario": {
           "anyOf": [
@@ -255,7 +294,33 @@
           "default": null,
           "title": "Scenario"
         },
-        "min_turns": {
+        "instructions": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions"
+        },
+        "contract": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract"
+        },
+        "min_messages": {
           "anyOf": [
             {
               "maximum": 50,
@@ -267,13 +332,13 @@
             }
           ],
           "default": null,
-          "title": "Min Turns"
+          "title": "Min Messages"
         },
-        "max_turns": {
+        "max_messages": {
           "default": 10,
           "maximum": 50,
           "minimum": 1,
-          "title": "Max Turns",
+          "title": "Max Messages",
           "type": "integer"
         }
       },
@@ -366,8 +431,8 @@
     },
     "TargetKind": {
       "enum": [
-        "turn",
-        "conversation",
+        "reply",
+        "test",
         "run",
         "tool_call",
         "retrieval",
@@ -653,56 +718,17 @@
       ],
       "title": "ThresholdOperator",
       "type": "string"
-    },
-    "Turn": {
-      "additionalProperties": false,
-      "description": "One written user message. With a ``reply`` it is given history: written into the\ntrace as if it happened, never sent, and never judged on its own.",
-      "properties": {
-        "input": {
-          "minLength": 1,
-          "title": "Input",
-          "type": "string"
-        },
-        "files": {
-          "items": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "title": "Files",
-          "type": "array"
-        },
-        "reply": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reply"
-        },
-        "expect": {
-          "$ref": "#/$defs/Expect"
-        }
-      },
-      "required": [
-        "input"
-      ],
-      "title": "Turn",
-      "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "A test. Every turn is written; a simulation continues after the last one.\n\nThe rules (one validator, imported by the backend):\n\n1. A test has at least one turn, or a simulation. A simulation needs ``expect.goal``.\n2. A turn with a ``reply`` isn't sent, so it carries no expectations. It may list files:\n   the history the endpoint is handed includes them.\n3. A file sits on at most one turn.\n4. ``response`` sits only on turns; ``goal``, ``restrictions`` and ``contract`` only on\n   the test.\n5. A test's metrics have distinct ids and distinct names.\n\nStored on every result as ``test_result.test_spec``: the test as it ran.",
+  "description": "A test: the messages it writes, and a simulation that may continue after them.\n\nThe rules (one validator, imported by the backend):\n\n1. A test has at least one message, or a simulation. A simulation needs a goal.\n2. The first message is the user's; no two assistant messages follow each other. Without\n   a simulation the last message is the user's, so something is sent.\n3. Files sit only on user messages, each file on one message.\n4. ``expect.replies`` has at most one item per user message, and the reply to a history\n   message expects nothing.\n5. A test's metrics have distinct ids and distinct names.\n\nStored on every result as ``test_result.test_spec``: the test as it ran.",
   "properties": {
-    "turns": {
+    "messages": {
       "items": {
-        "$ref": "#/$defs/Turn"
+        "$ref": "#/$defs/Message"
       },
-      "maxItems": 50,
-      "title": "Turns",
+      "maxItems": 100,
+      "title": "Messages",
       "type": "array"
     },
     "simulation": {

@@ -28,7 +28,7 @@ export const ANNOTATION_COPY = {
   verdictLabel: 'Verdict',
   verdictRequired: 'Please choose a verdict for this annotation.',
   commentPlaceholder:
-    'Explain your verdict... Type @ to mention a metric or turn',
+    'Explain your verdict... Type @ to mention a metric or reply',
   commentHelp: 'Add a comment to support your verdict',
   commentTooShort: (min: number) =>
     `Comment must be at least ${min} characters long.`,

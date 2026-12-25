@@ -1,7 +1,7 @@
 """Building and reading ``test_result.test_output`` (``rhesis.sdk.spec.TestOutput``).
 
-A run records each turn from the endpoint's processed response; readers parse the stored
-JSON once and ask the model.
+A run records each exchange (a user message and its reply) from the endpoint's processed
+response; readers parse the stored JSON once and ask the model.
 """
 
 import logging
@@ -19,12 +19,14 @@ from rhesis.backend.app.utils.response_extractor import (
 from rhesis.sdk.spec import (
     EndpointFailure,
     ErrorKind,
-    OutputTurn,
+    MessageRole,
+    MessageSource,
+    OutputMessage,
     RunError,
     SentFile,
     StopReason,
     TestOutput,
-    TurnSource,
+    upgrade_output,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,7 +50,7 @@ _FAILURE_DETAILS = ("request", "response_headers", "uri", "duration_ms", "contex
 
 
 def failure_of(result: Dict[str, Any]) -> EndpointFailure:
-    """An invoker failure (``ErrorResponse`` as a dict) as the turn records it."""
+    """An invoker failure (``ErrorResponse`` as a dict) as the reply records it."""
     message = result.get("output") or result.get("message") or result.get("error")
     content = result.get("response_content")
     details = {key: result[key] for key in _FAILURE_DETAILS if result.get(key) is not None}
@@ -66,7 +68,7 @@ def failure_of(result: Dict[str, Any]) -> EndpointFailure:
 
 
 def _sent_file(file: Any) -> SentFile:
-    """A file sent with a turn: a ``File`` row, or a file dict Penelope passed on."""
+    """A file sent with a message: a ``File`` row, or a file dict Penelope passed on."""
     if isinstance(file, dict):
         return SentFile(
             id=_uuid(file.get("id")),
@@ -96,64 +98,84 @@ def storable(text: Optional[str]) -> Optional[str]:
     return text.replace("\x00", "\\0") if text else text
 
 
-def turn_of(
-    index: int,
-    source: TurnSource,
+Exchange = Tuple[OutputMessage, OutputMessage]
+
+
+def user_message(
+    place: int,
+    source: MessageSource,
+    text: Optional[str],
+    files: List[Any] = (),
+    span_id: Optional[str] = None,
+    reasoning: Optional[str] = None,
+) -> OutputMessage:
+    return OutputMessage(
+        role=MessageRole.USER,
+        place=place,
+        source=source,
+        content=storable(text),
+        files=[_sent_file(f) for f in files or []],
+        span_id=span_id,
+        reasoning=reasoning or None,
+    )
+
+
+def exchange_of(
+    place: int,
+    source: MessageSource,
     text: str,
     response: Dict[str, Any],
     files: List[Any] = (),
     span_id: Optional[str] = None,
-) -> Tuple[OutputTurn, List[Dict[str, Any]]]:
-    """A sent turn from the endpoint's processed response, and the files it returned (stored
-    as files on the result, never inline)."""
-    sent = [_sent_file(f) for f in files or []]
+) -> Tuple[Exchange, List[Dict[str, Any]]]:
+    """A sent user message and its reply from the endpoint's processed response, and the
+    files it returned (stored as files on the result, never inline)."""
+    user = user_message(place, source, text, files, span_id)
     if is_endpoint_failure(response):
-        turn = OutputTurn(
-            index=index,
+        reply = OutputMessage(
+            role=MessageRole.ASSISTANT,
+            place=place,
             source=source,
-            input=storable(text),
-            files=sent,
             span_id=span_id,
             error=failure_of(response),
         )
-        return turn, []
+        return (user, reply), []
     extra = {k: v for k, v in response.items() if k not in _RESPONSE_KEYS and v is not None}
     context = response.get("context")
-    turn = OutputTurn(
-        index=index,
+    reply = OutputMessage(
+        role=MessageRole.ASSISTANT,
+        place=place,
         source=source,
-        input=storable(text),
-        reply=storable(extract_response_with_fallback(response)),
-        files=sent,
+        content=storable(extract_response_with_fallback(response)),
         span_id=span_id,
         context=normalize_context_to_list(context) if context else None,
         metadata=response.get("metadata") if isinstance(response.get("metadata"), dict) else None,
         tool_calls=_tool_calls(response.get("tool_calls")),
         fields=extra or None,
     )
-    return turn, list(response.get("output_files") or [])
+    return (user, reply), list(response.get("output_files") or [])
 
 
-def endpoint_error(turn: OutputTurn, response: Dict[str, Any]) -> RunError:
-    """The error of a run stopped by ``turn``'s failed call."""
+def endpoint_error(reply: OutputMessage, response: Dict[str, Any]) -> RunError:
+    """The error of a run stopped by ``reply``'s failed call."""
     summary = summarize_endpoint_failure(response) or {}
-    message = summary.get("summary") or (turn.error.message if turn.error else "")
+    message = summary.get("summary") or (reply.error.message if reply.error else "")
     return RunError(
         kind=ErrorKind.ENDPOINT,
         message=message or "The endpoint call failed",
-        turn_index=turn.index,
+        place=reply.place,
     )
 
 
 def error_output(
     kind: ErrorKind,
     message: str,
-    turns: Optional[List[OutputTurn]] = None,
+    messages: Optional[List[OutputMessage]] = None,
     **fields: Any,
 ) -> TestOutput:
     """An output that stopped on an error before or around its conversation."""
     return TestOutput(
-        turns=turns or [],
+        messages=messages or [],
         stop_reason=StopReason.ERROR,
         error=RunError(kind=kind, message=message),
         **fields,
@@ -165,7 +187,8 @@ def stored_output(value: Any) -> Optional[TestOutput]:
     if not isinstance(value, dict):
         return None
     try:
-        return TestOutput.model_validate(value)
+        # A row a rolling upgrade wrote in the old shape still reads.
+        return TestOutput.model_validate(upgrade_output(value))
     except ValidationError:
         logger.warning("A stored test output does not read as TestOutput", exc_info=True)
         return None

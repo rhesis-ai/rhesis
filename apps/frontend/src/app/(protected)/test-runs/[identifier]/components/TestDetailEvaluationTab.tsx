@@ -260,7 +260,7 @@ function TurnJudgedAgainst({ basis }: { basis: TurnBasis }) {
         component="h4"
         fontWeight={600}
       >
-        {SPEC_COPY.TURN(turn - 1)}
+        {SPEC_COPY.REPLY(turn - 1)}
       </Typography>
       {expectedResponse && (
         <SectionField label={SPEC_COPY.EXPECTED_RESPONSE}>
@@ -378,7 +378,7 @@ function notScoredText(
   if (runError?.kind === ERROR_KIND.SIMULATION) {
     return {
       title: 'Not scored: the conversation was stopped before it finished',
-      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Conversation tab for the turns that did run.',
+      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Messages tab for the messages that did run.',
       detail: runError.message,
     };
   }
@@ -390,7 +390,7 @@ function notScoredText(
         endpointFailure.statusCode !== undefined
           ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
           : 'Not scored: target endpoint did not return a response',
-      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Conversation tab for what the endpoint returned.',
+      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Messages tab for what the endpoint returned.',
     };
   }
   // Not run, or the run or its judging failed.
@@ -457,7 +457,7 @@ export default function TestDetailEvaluationTab({
     [test, metricsSource]
   );
 
-  // The sent turns shown in the conversation view, so "All turns" means those.
+  // The sent turns shown in the conversation view, so "All replies" means those.
   const turnCount = sentTurns || undefined;
 
   // metric name -> the annotation on that metric. The summary is already

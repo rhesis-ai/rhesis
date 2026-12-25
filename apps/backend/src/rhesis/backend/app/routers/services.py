@@ -384,7 +384,7 @@ async def generate_tests_endpoint(
     _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_GENERATION)),
 ):
     """
-    Generate scripted tests, simulated tests or both (``facet``).
+    Generate tests with or without a simulation (``simulations``).
 
     Args:
         request: The request containing the prompt, number of tests, and optional sources
@@ -416,7 +416,7 @@ async def generate_tests_endpoint(
             num_tests=request.num_tests,
             sources=request.sources,
             model_id=model_id_str,
-            facet=request.facet,
+            simulations=request.simulations,
             project_id=str(request.project_id) if request.project_id else None,
         )
 
@@ -453,7 +453,7 @@ def test_pipeline_endpoint(
                 organization_id=organization_id,
                 project_id=(str(request.project_id) if request.project_id else None),
                 previous_messages=request.previous_messages,
-                facet=request.facet,
+                simulations=request.simulations,
                 num_tests=request.num_tests,
                 sources=request.sources,
                 model_id=model_id_str,

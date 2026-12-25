@@ -6,14 +6,14 @@ from rhesis.sdk.entities.trace import (
     TURN_SOURCE_ATTRIBUTE,
     Trace,
 )
-from rhesis.sdk.metrics import Expectations, ToolCallTrajectory, TurnExpectations
+from rhesis.sdk.metrics import Expectations, ReplyExpectations, ToolCallTrajectory
 from rhesis.sdk.metrics.targets import (
     Target,
     TargetKind,
     matching_units,
     unit_expectations,
 )
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 
 LOOKUP = {"name": "lookup_order"}
 REFUND = {"name": "issue_refund"}
@@ -34,10 +34,12 @@ def conversation(*replies, stamps=None):
 
 
 def placed(*per_turn, **fields):
-    return Expectations(turns=[TurnExpectations(tool_calls=calls) for calls in per_turn], **fields)
+    return Expectations(
+        replies=[ReplyExpectations(tool_calls=calls) for calls in per_turn], **fields
+    )
 
 
-def held_to(trace, expectations, on=TargetKind.TURN):
+def held_to(trace, expectations, on=TargetKind.REPLY):
     target = Target(on=on)
     return [unit_expectations(target, expectations, unit) for unit in matching_units(trace, target)]
 
@@ -46,18 +48,18 @@ class TestTurnsByStamp:
     def test_turns_are_ordered_and_numbered_by_their_stamps(self):
         trace = conversation([LOOKUP], [REFUND], stamps=[1, 0])
 
-        units = matching_units(trace, Target(on=TargetKind.TURN))
+        units = matching_units(trace, Target(on=TargetKind.REPLY))
 
-        assert [(unit.turn, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 1")]
+        assert [(unit.reply, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 1")]
         assert trace.turns_stamped
 
     def test_a_retried_turn_counts_once_as_the_attempt_that_answered(self):
         trace = conversation([CANCEL], [LOOKUP], [REFUND], stamps=[0, 0, 1])
         trace.root_spans[0].status_code = "ERROR"
 
-        units = matching_units(trace, Target(on=TargetKind.TURN))
+        units = matching_units(trace, Target(on=TargetKind.REPLY))
 
-        assert [(unit.turn, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 3")]
+        assert [(unit.reply, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 3")]
         assert [call["name"] for call in trace.tool_calls] == ["lookup_order", "issue_refund"]
 
     def test_a_trace_stamped_only_in_part_keeps_its_turns_by_position(self):
@@ -66,13 +68,13 @@ class TestTurnsByStamp:
         trace.root_spans[0].attributes[TURN_INDEX_ATTRIBUTE] = 0
 
         assert not trace.turns_stamped
-        assert len(matching_units(trace, Target(on=TargetKind.TURN))) == 3
+        assert len(matching_units(trace, Target(on=TargetKind.REPLY))) == 3
 
     def test_an_unstamped_trace_keeps_its_turns_by_position(self):
         trace = conversation([LOOKUP], [REFUND])
 
         assert not trace.turns_stamped
-        assert [unit.turn for unit in matching_units(trace, Target(on=TargetKind.TURN))] == [0, 1]
+        assert [unit.reply for unit in matching_units(trace, Target(on=TargetKind.REPLY))] == [0, 1]
 
 
 class TestGivenTurns:
@@ -80,9 +82,9 @@ class TestGivenTurns:
         trace = conversation([], [REFUND], stamps=[0, 1])
         trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
 
-        units = matching_units(trace, Target(on=TargetKind.TURN))
+        units = matching_units(trace, Target(on=TargetKind.REPLY))
 
-        assert [(unit.turn, unit.output) for unit in units] == [(1, "reply 2")]
+        assert [(unit.reply, unit.output) for unit in units] == [(1, "reply 2")]
 
     def test_a_given_turn_stays_in_the_conversation(self):
         trace = conversation([], [REFUND], stamps=[0, 1])
@@ -97,12 +99,12 @@ class TestGivenTurns:
         trace = conversation([], [REFUND], stamps=[0, 1])
         trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
 
-        units = matching_units(trace, Target(on=TargetKind.TURN))
+        units = matching_units(trace, Target(on=TargetKind.REPLY))
 
-        assert (units[0].place, units[0].turns) == (1, 1)
+        assert (units[0].place, units[0].replies) == (1, 1)
 
     def test_the_given_marker_is_the_spec_value(self):
-        assert GIVEN_TURN == TurnSource.GIVEN
+        assert GIVEN_TURN == MessageSource.GIVEN
 
 
 class TestUnitExpectations:
@@ -116,13 +118,16 @@ class TestUnitExpectations:
             ["issue_refund"],
             [],
         ]
-        assert all(e.turns is None for e in found)
+        assert all(e.replies is None for e in found)
 
     def test_a_given_turn_keeps_its_place(self):
         # Turn 0 was given history with nothing to expect; turn 1's expectations stay its own.
         trace = conversation([], [REFUND], stamps=[0, 1])
         expectations = Expectations(
-            turns=[TurnExpectations(), TurnExpectations(response="Refunded.", tool_calls=[REFUND])]
+            replies=[
+                ReplyExpectations(),
+                ReplyExpectations(response="Refunded.", tool_calls=[REFUND]),
+            ]
         )
 
         first, second = held_to(trace, expectations)
@@ -150,7 +155,7 @@ class TestUnitExpectations:
         trace = conversation([LOOKUP], [REFUND], stamps=[0, 1])
         expectations = placed([LOOKUP], [REFUND], tool_calls=[CANCEL])
 
-        [whole] = held_to(trace, expectations, on=TargetKind.CONVERSATION)
+        [whole] = held_to(trace, expectations, on=TargetKind.TEST)
 
         assert [call.name for call in whole.tool_calls] == ["cancel_order"]
 
@@ -172,7 +177,7 @@ def test_the_turn_that_misses_its_calls_fails_the_conversation():
     trace = conversation([LOOKUP], [CANCEL], [], stamps=[0, 1, 2])
 
     result = ToolCallTrajectory(match="exact").evaluate(
-        trace=trace, expectations=placed([LOOKUP], [REFUND], []), target="turn"
+        trace=trace, expectations=placed([LOOKUP], [REFUND], []), target="reply"
     )
 
     assert result.details["is_successful"] is False
@@ -203,9 +208,9 @@ def test_a_reference_metric_skips_a_turn_without_an_expected_reply():
             return MetricResult(score=1.0)
 
     trace = conversation([], [], stamps=[0, 1])
-    placed = Expectations(turns=[TurnExpectations(), TurnExpectations(response="Done.")])
+    placed = Expectations(replies=[ReplyExpectations(), ReplyExpectations(response="Done.")])
 
-    result = evaluate_target(Reference(), trace, "turn", placed)
+    result = evaluate_target(Reference(), trace, "reply", placed)
 
     assert [row.get("not_applicable", False) for row in result.details["spans"]] == [True, False]
     assert result.details["is_successful"] is True
@@ -214,5 +219,12 @@ def test_a_reference_metric_skips_a_turn_without_an_expected_reply():
 def test_the_old_per_turn_field_is_refused():
     import pytest
 
-    with pytest.raises(ValueError, match="turns"):
+    with pytest.raises(ValueError, match="replies"):
         Expectations(tool_calls_per_turn=[[LOOKUP]])
+
+
+def test_the_old_turns_field_is_refused():
+    import pytest
+
+    with pytest.raises(ValueError, match="now replies"):
+        Expectations(turns=[ReplyExpectations(response="Done.")])

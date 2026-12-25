@@ -1,10 +1,10 @@
 import type {
   Expect,
-  Facet,
+  Message,
   Simulation,
   TestSpec,
-  Turn,
 } from '@/utils/api-client/interfaces/test-spec';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import type { TestOutput } from '@/utils/api-client/interfaces/test-results';
 import { UUID } from 'crypto';
 import { Tag } from './tag';
@@ -54,6 +54,17 @@ export interface TestBase extends Partial<TestSpec> {
   test_parameters?: Record<string, unknown> | null;
   origin?: TestOrigin | null;
   language_code?: string | null;
+  /** Project metrics attached to this test, on top of its set's or requirement's. */
+  attached_metric_ids?: UUID[];
+}
+
+/** A project metric attached to a test, as the test read returns it. */
+export interface AttachedMetric {
+  id: UUID;
+  name: string;
+  description?: string | null;
+  backend?: string | null;
+  score_type?: string | null;
 }
 
 export interface TestCreate extends TestBase {
@@ -74,6 +85,7 @@ export interface Test extends TestBase {
 }
 
 export interface TestDetail extends Test {
+  attached_metrics?: AttachedMetric[];
   user?: UserReference;
   assignee?: UserReference;
   owner?: UserReference;
@@ -130,15 +142,15 @@ export interface ConversationMessage {
 export interface ConversationToTestRequest {
   messages: ConversationMessage[];
   endpoint_id?: string;
-  /** Scripted keeps the turns, earlier ones as history; simulated drafts a goal. Default simulated. */
-  facet?: Facet;
+  /** False keeps the messages, earlier ones as history; true drafts a simulation goal. Default true. */
+  has_simulation?: boolean;
 }
 
 export interface ConversationTestExtractionResponse {
   requirement: string;
   // A topic path
   topic: string;
-  turns: Turn[];
+  messages: Message[];
   simulation: Simulation | null;
   expect: Expect;
 }
@@ -146,6 +158,46 @@ export interface ConversationTestExtractionResponse {
 export interface TestFacets {
   requirements: string[];
   topics: string[];
-  /** Which facets the tests in scope have. */
-  facets: Facet[];
+  /** Which `has_simulation` values the tests in scope have. */
+  has_simulation?: boolean[];
+  /** Older backends: "scripted" and/or "simulated". */
+  facets?: string[];
+}
+
+export const EVALUATION_SOURCE_KIND = {
+  TEST_SET: 'test_set',
+  REQUIREMENT: 'requirement',
+  TEST: 'test',
+} as const;
+export type EvaluationSourceKind =
+  (typeof EVALUATION_SOURCE_KIND)[keyof typeof EVALUATION_SOURCE_KIND];
+
+/** Where a metric judging a test comes from. */
+export interface EvaluationSource {
+  kind: EvaluationSourceKind;
+  id?: string | null;
+  name?: string | null;
+  /** A metric written on the test itself, rather than an attached project metric. */
+  own?: boolean;
+}
+
+/** A metric that judges a test, as `GET /tests/{id}/evaluation` lists it. */
+export interface EvaluationMetric {
+  id: string;
+  name: string;
+  description?: string | null;
+  backend?: string | null;
+  score_type?: string | null;
+  class_name?: string | null;
+  requires_ground_truth?: boolean | null;
+  target?: MetricTarget | null;
+  /** The reference values it reads: `response`, `tool_calls`, `goal`. */
+  needs?: string[] | null;
+}
+
+export interface TestEvaluationEntry {
+  metric: EvaluationMetric;
+  sources: EvaluationSource[];
+  /** A metric written on the test itself. */
+  own?: boolean;
 }

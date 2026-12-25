@@ -17,8 +17,8 @@ function makeFilter(statusFilter: StatusFilter = 'all'): FilterState {
     commentCountRange: { min: 0, max: 0 },
     taskFilter: 'all',
     taskCountRange: { min: 0, max: 0 },
-    facet: '',
-    turnCounts: [],
+    simulation: '',
+    messageCounts: [],
   };
 }
 

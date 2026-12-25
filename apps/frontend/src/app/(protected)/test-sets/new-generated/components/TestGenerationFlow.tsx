@@ -16,7 +16,7 @@ import {
   ChipState,
 } from './shared/types';
 import { generatedTestToSample, sampleText } from './shared/samples';
-import { facetOf } from '@/utils/test-spec';
+import { hasSimulation } from '@/utils/test-spec';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -28,10 +28,10 @@ import {
 import { Model } from '@/utils/api-client/interfaces/model';
 import { Source } from '@/utils/api-client/interfaces/source';
 import {
-  GENERATION_FACET_STORAGE_KEY,
-  normalizeGenerationFacet,
-  type GenerationFacet,
-} from '@/constants/generation-facet';
+  GENERATION_SIMULATIONS_STORAGE_KEY,
+  normalizeGenerationSimulations,
+  GenerationSimulations,
+} from '@/constants/generation-simulations';
 import TestInputScreen from './TestInputScreen';
 import TestGenerationInterface from './TestGenerationInterface';
 import GenerationConfirmation from './GenerationConfirmation';
@@ -50,7 +50,7 @@ const createEmptyChips = (): ConfigChips => {
 };
 
 interface SampleRequest {
-  facet: GenerationFacet;
+  simulations: GenerationSimulations;
   activeRequirements: string[];
   activeTopics: string[];
   description: string;
@@ -84,7 +84,7 @@ const requestSamples = async (
     },
     num_tests: request.numTests,
     sources: request.sources,
-    facet: request.facet,
+    simulations: request.simulations,
     ...(request.modelId ? { model_id: request.modelId } : {}),
   });
 
@@ -135,9 +135,9 @@ export default function TestGenerationFlow({
     typeof window !== 'undefined' &&
     sessionStorage.getItem('selectedTemplateId') !== null;
 
-  const storedFacet =
+  const storedSimulations =
     typeof window !== 'undefined'
-      ? sessionStorage.getItem(GENERATION_FACET_STORAGE_KEY)
+      ? sessionStorage.getItem(GENERATION_SIMULATIONS_STORAGE_KEY)
       : null;
 
   // Navigation State - start with null to prevent premature rendering
@@ -147,8 +147,8 @@ export default function TestGenerationFlow({
   const [mode, setMode] = useState<GenerationMode | null>(
     hasTemplate ? 'template' : 'ai'
   );
-  const [facet, setFacet] = useState<GenerationFacet>(
-    normalizeGenerationFacet(storedFacet)
+  const [simulations, setSimulations] = useState<GenerationSimulations>(
+    normalizeGenerationSimulations(storedSimulations)
   );
 
   // Data State
@@ -218,18 +218,24 @@ export default function TestGenerationFlow({
     }
   }, [initialModels, initialSources]);
 
-  const handleFacetChange = useCallback((newFacet: GenerationFacet) => {
-    setFacet(newFacet);
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(GENERATION_FACET_STORAGE_KEY, newFacet);
-    }
-    // Reset flow so the user configures fresh for the new choice
-    setCurrentScreen('input');
-    setConfigChips(createEmptyChips());
-    setTestSamples([]);
-    setChatMessages([]);
-    setDescription('');
-  }, []);
+  const handleSimulationsChange = useCallback(
+    (nextSimulations: GenerationSimulations) => {
+      setSimulations(nextSimulations);
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem(
+          GENERATION_SIMULATIONS_STORAGE_KEY,
+          nextSimulations
+        );
+      }
+      // Reset flow so the user configures fresh for the new choice
+      setCurrentScreen('input');
+      setConfigChips(createEmptyChips());
+      setTestSamples([]);
+      setChatMessages([]);
+      setDescription('');
+    },
+    []
+  );
 
   const generationQuota = useQuotaGate(QuotaResource.TEST_GENERATION);
   const asQuotaError = useQuotaErrorHandler();
@@ -323,7 +329,7 @@ export default function TestGenerationFlow({
           {
             prompt: template.prompt,
             project_id: selectedProjectId || undefined,
-            facet,
+            simulations,
             num_tests: 5,
             sources: selectedSources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -345,7 +351,7 @@ export default function TestGenerationFlow({
     };
 
     initializeFromTemplate();
-    // selectedProjectId, selectedSources, facet, selectedModelId intentionally excluded - template init runs once on mount
+    // selectedProjectId, selectedSources, simulations, selectedModelId intentionally excluded - template init runs once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, handlePipelineEvent, asQuotaError, generationQuota.message]);
 
@@ -398,7 +404,7 @@ export default function TestGenerationFlow({
           {
             prompt: desc,
             project_id: selectedProjectId || undefined,
-            facet,
+            simulations,
             num_tests: 5,
             sources: sources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -418,7 +424,7 @@ export default function TestGenerationFlow({
     },
     [
       show,
-      facet,
+      simulations,
       selectedProjectId,
       selectedModelId,
       handlePipelineEvent,
@@ -457,7 +463,7 @@ export default function TestGenerationFlow({
         {
           prompt: description,
           project_id: selectedProjectId || undefined,
-          facet,
+          simulations,
           num_tests: 5,
           sources: selectedSources.length > 0 ? selectedSources : undefined,
           model_id: selectedModelId || undefined,
@@ -479,7 +485,7 @@ export default function TestGenerationFlow({
     selectedProjectId,
     selectedSources,
     configChips,
-    facet,
+    simulations,
     selectedModelId,
     handlePipelineEvent,
     show,
@@ -513,9 +519,11 @@ export default function TestGenerationFlow({
           .filter(c => c.active)
           .map(c => c.label);
 
-        // Regenerate one sample of the same facet, guided by the rating.
+        // Regenerate one sample of the same simulations, guided by the rating.
         const newSamples = await requestSamples(servicesClient, {
-          facet: facetOf(sample.spec),
+          simulations: hasSimulation(sample.spec)
+            ? GenerationSimulations.ALL
+            : GenerationSimulations.NONE,
           activeRequirements,
           activeTopics,
           description: `${description}\n\nGenerate an improved test case based on this feedback: ${feedback}`,
@@ -655,7 +663,7 @@ export default function TestGenerationFlow({
                 chip_states: chipStates,
               },
             ],
-            facet,
+            simulations,
             num_tests: 5,
             sources: selectedSources.length > 0 ? selectedSources : undefined,
             model_id: selectedModelId || undefined,
@@ -692,7 +700,7 @@ export default function TestGenerationFlow({
       show,
       configChips,
       chatMessages,
-      facet,
+      simulations,
       handlePipelineEvent,
       asQuotaError,
       generationQuota.message,
@@ -737,7 +745,7 @@ export default function TestGenerationFlow({
         .map(c => c.label);
 
       const newSamples = await requestSamples(servicesClient, {
-        facet,
+        simulations,
         activeRequirements,
         activeTopics,
         description,
@@ -764,7 +772,7 @@ export default function TestGenerationFlow({
     selectedSources,
     selectedModelId,
     project,
-    facet,
+    simulations,
     show,
     asQuotaError,
     generationQuota.message,
@@ -810,7 +818,7 @@ export default function TestGenerationFlow({
         project_name: project?.name,
         requirements: activeRequirements,
         purposes: activeTopics,
-        facet,
+        simulations,
         response_generation: 'prompt_only',
         test_coverage: testCoverage,
         samples: testSamples.map(sample => ({
@@ -837,7 +845,7 @@ export default function TestGenerationFlow({
         batch_size: 20,
         sources: selectedSources,
         name: testSetName.trim(),
-        facet,
+        simulations,
         project_id: selectedProjectId,
         ...(selectedModelId ? { model_id: selectedModelId } : {}),
       };
@@ -846,7 +854,7 @@ export default function TestGenerationFlow({
 
       // Clean up sessionStorage
       if (typeof window !== 'undefined') {
-        sessionStorage.removeItem(GENERATION_FACET_STORAGE_KEY);
+        sessionStorage.removeItem(GENERATION_SIMULATIONS_STORAGE_KEY);
         sessionStorage.removeItem('selectedTemplateId');
       }
 
@@ -875,7 +883,7 @@ export default function TestGenerationFlow({
     selectedModelId,
     selectedProjectId,
     project,
-    facet,
+    simulations,
     router,
     show,
   ]);
@@ -884,7 +892,7 @@ export default function TestGenerationFlow({
   const handleBackToTests = useCallback(() => {
     // Clean up sessionStorage when navigating away
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(GENERATION_FACET_STORAGE_KEY);
+      sessionStorage.removeItem(GENERATION_SIMULATIONS_STORAGE_KEY);
       sessionStorage.removeItem('selectedTemplateId');
     }
     router.push('/test-sets');
@@ -937,8 +945,8 @@ export default function TestGenerationFlow({
       case 'input':
         return (
           <TestInputScreen
-            facet={facet}
-            onFacetChange={handleFacetChange}
+            simulations={simulations}
+            onSimulationsChange={handleSimulationsChange}
             onContinue={handleContinueFromInput}
             initialDescription={description}
             selectedSourceIds={selectedSourceIds}
@@ -960,7 +968,7 @@ export default function TestGenerationFlow({
       case 'interface':
         return (
           <TestGenerationInterface
-            facet={facet}
+            simulations={simulations}
             configChips={configChips}
             testSamples={testSamples}
             chatMessages={chatMessages}
@@ -989,7 +997,7 @@ export default function TestGenerationFlow({
       case 'confirmation':
         return (
           <GenerationConfirmation
-            facet={facet}
+            simulations={simulations}
             configChips={configChips}
             testSetName={testSetName}
             numTests={numTests}

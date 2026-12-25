@@ -7,13 +7,14 @@ from pydantic import BaseModel, model_validator
 
 #: The old test shape's fields and what replaced each.
 REPLACED_TEST_FIELDS: Mapping[str, str] = {
-    "prompt": "turns: each turn's input, with expect.response for the expected answer",
-    "prompt_id": "turns",
-    "test_type": "simulation: a test with a simulation is simulated, one without runs its turns",
+    "turns": "messages: [{role, content, files}], each reply's expectations in expect.replies",
+    "prompt": "messages: a user message, with expect.replies for the expected answer",
+    "prompt_id": "messages",
+    "test_type": "simulation: a test either has a simulation or sends its written messages",
     "test_type_id": "simulation",
     "test_configuration": (
-        "simulation (instructions, scenario, min_turns, max_turns) and expect (goal, "
-        "restrictions, tool_calls)"
+        "simulation (goal, restrictions, scenario, instructions, min_messages, max_messages) "
+        "and expect (tool_calls, replies)"
     ),
     "category": "topic: the category is the topic path's first level",
     "priority": "tags: tag the test, such as priority:high",
@@ -44,9 +45,9 @@ class RefusesOldTestFields(RefusesReplaced):
     replaced_fields = REPLACED_TEST_FIELDS
 
 
-#: A test set's old type: a set holds scripted and simulated tests alike.
+#: A test set's old type: a set holds tests with and without a simulation alike.
 REPLACED_TEST_SET_FIELDS: Mapping[str, str] = {
-    "test_set_type": "the tests' own shape: a set holds scripted and simulated tests alike",
+    "test_set_type": "the tests' own shape: a set holds tests with and without a simulation",
     "test_set_type_id": "the tests' own shape",
 }
 

@@ -1,50 +1,61 @@
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { FACET, type TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import {
   resultAnswer,
   resultAsk,
-  resultFacet,
-  resultRunsAs,
-  resultSentTurns,
+  resultGoal,
+  resultHasSimulation,
+  resultSentMessages,
 } from '@/utils/result-summary';
 
 function result(fields: Partial<TestResultDetail>): TestResultDetail {
   return { id: 'r-1', ...fields } as TestResultDetail;
 }
 
-const oneTurn: TestSpec = {
-  turns: [
-    { input: 'What is the refund window?', expect: { response: '30 days' } },
-  ],
-  expect: {},
+const oneMessage: TestSpec = {
+  messages: [{ role: 'user', content: 'What is the refund window?' }],
+  expect: { replies: [{ response: '30 days' }] },
   metrics: [],
 };
 
 const simulated: TestSpec = {
-  turns: [{ input: 'Hi', reply: 'Hello' }],
-  simulation: { max_turns: 5 },
-  expect: { goal: 'Get a refund' },
+  messages: [
+    { role: 'user', content: 'Hi' },
+    { role: 'assistant', content: 'Hello' },
+  ],
+  simulation: {
+    max_messages: 5,
+    goal: 'Get a refund',
+    restrictions: 'No promises',
+  },
+  expect: {},
   metrics: [],
 };
 
 describe('result-summary', () => {
-  it('reads a stored one-turn spec', () => {
+  it('reads a stored one-message spec', () => {
     const r = result({
-      test_spec: oneTurn,
+      test_spec: oneMessage,
       test_output: {
-        turns: [
+        messages: [
           {
-            index: 0,
+            role: 'user',
+            place: 0,
             source: 'script',
-            input: 'What is the refund window?',
-            reply: 'Thirty days',
+            content: 'What is the refund window?',
+          },
+          {
+            role: 'assistant',
+            place: 0,
+            source: 'script',
+            content: 'Thirty days',
           },
         ],
         stop_reason: 'script_ended',
       },
     });
-    expect(resultFacet(r)).toBe(FACET.SCRIPTED);
+    expect(resultHasSimulation(r)).toBe(false);
     expect(resultAsk(r)).toEqual({
       label: SPEC_COPY.USER_SAYS,
       text: 'What is the refund window?',
@@ -52,26 +63,37 @@ describe('result-summary', () => {
     expect(resultAnswer(r)).toBe('Thirty days');
   });
 
-  it('reads a simulated spec as asking for its goal', () => {
+  it('reads a simulation as asking for its goal', () => {
     const r = result({
       test_spec: simulated,
       test_output: {
-        turns: [
-          { index: 0, source: 'given', input: 'Hi', reply: 'Hello' },
+        messages: [
+          { role: 'user', place: 0, source: 'given', content: 'Hi' },
+          { role: 'assistant', place: 0, source: 'given', content: 'Hello' },
           {
-            index: 1,
+            role: 'user',
+            place: 1,
             source: 'simulated',
-            input: 'A refund, please',
-            reply: 'Refund granted',
+            content: 'A refund, please',
+          },
+          {
+            role: 'assistant',
+            place: 1,
+            source: 'simulated',
+            content: 'Refund granted',
           },
         ],
         stop_reason: 'goal_achieved',
       },
     });
-    expect(resultFacet(r)).toBe(FACET.SIMULATED);
+    expect(resultHasSimulation(r)).toBe(true);
     expect(resultAsk(r)).toEqual({
       label: SPEC_COPY.GOAL,
       text: 'Get a refund',
+    });
+    expect(resultGoal(r)).toEqual({
+      goal: 'Get a refund',
+      restrictions: 'No promises',
     });
     expect(resultAnswer(r)).toBe('Refund granted');
   });
@@ -81,35 +103,24 @@ describe('result-summary', () => {
     expect(resultAsk(r).text).toBe('');
   });
 
-  it('reads a result with no stored spec but simulated turns as a simulation', () => {
+  it('reads a result with no stored spec but simulated messages as a simulation', () => {
     const r = result({
       test_output: {
-        turns: [{ index: 0, source: 'simulated', input: 'Hi', reply: 'Hey' }],
-        stop_reason: 'max_turns',
-      },
-    });
-    expect(resultFacet(r)).toBe(FACET.SIMULATED);
-  });
-
-  it('reads one given turn and its follow-up as scripted', () => {
-    const r = result({
-      test_spec: oneTurn,
-      test_output: {
-        turns: [
-          { index: 0, source: 'given', input: 'Hi', reply: 'Hello' },
-          { index: 1, source: 'script', input: 'Refund?', reply: 'Yes' },
+        messages: [
+          { role: 'user', place: 0, source: 'simulated', content: 'Hi' },
+          { role: 'assistant', place: 0, source: 'simulated', content: 'Hey' },
         ],
-        stop_reason: 'script_ended',
+        stop_reason: 'max_messages',
       },
     });
-    expect(resultFacet(r)).toBe(FACET.SCRIPTED);
+    expect(resultHasSimulation(r)).toBe(true);
   });
 
   it('reads no answer from a test that sent nothing', () => {
     const r = result({
-      test_spec: oneTurn,
+      test_spec: oneMessage,
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'error',
         error: { kind: 'not_run', message: 'Not run' },
       },
@@ -117,31 +128,18 @@ describe('result-summary', () => {
     expect(resultAnswer(r)).toBe('');
   });
 
-  it('counts only the written turns a test sends', () => {
+  it('counts only the written user messages a test sends', () => {
     const r = result({
       test_spec: {
-        turns: [
-          { input: 'Hi', reply: 'Hello' },
-          { input: 'Refund?' },
-          { input: 'Thanks' },
+        messages: [
+          { role: 'user', content: 'Hi' },
+          { role: 'assistant', content: 'Hello' },
+          { role: 'user', content: 'Refund?' },
         ],
         expect: {},
         metrics: [],
       },
     });
-    expect(resultSentTurns(r)).toBe(2);
-    expect(resultRunsAs(r)).toBe('Scripted, 2 turns');
-  });
-
-  it('words how a test runs as the test page does', () => {
-    expect(resultRunsAs(result({ test_spec: simulated }))).toBe('Simulated');
-    expect(
-      resultRunsAs(
-        result({ test_spec: { ...simulated, turns: [{ input: 'Hi' }] } })
-      )
-    ).toBe('Simulated, 1 turn');
-    expect(resultRunsAs(result({ test_spec: oneTurn }))).toBe(
-      'Scripted, 1 turn'
-    );
+    expect(resultSentMessages(r)).toBe(1);
   });
 });

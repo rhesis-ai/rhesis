@@ -137,7 +137,7 @@ export default function MetricCard({
 }
 
 const PLACEHOLDER_TARGET_CHOICES: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
 ];
 
 /** A loading view's cards: the real card in skeleton mode, with typical values. */
@@ -151,8 +151,8 @@ export function MetricCardPlaceholders() {
           description=""
           backend="rhesis"
           scoreType="numeric"
-          target={{ on: 'turn' }}
-          targetSummary="each turn"
+          target={{ on: 'reply' }}
+          targetSummary="each reply"
           targetChoices={PLACEHOLDER_TARGET_CHOICES}
           usedIn={[]}
           showUsage

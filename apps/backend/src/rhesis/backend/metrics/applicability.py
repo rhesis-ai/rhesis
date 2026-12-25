@@ -24,27 +24,44 @@ logger = logging.getLogger(__name__)
 
 _NATIVE_BACKENDS = ("rhesis", "custom")
 
+#: Target kinds saved before targets were named after messages, and their names now.
+RENAMED_TARGETS = {"turn": "reply", "conversation": "test"}
+
+
+def _history_places(messages: List[Any]) -> set:
+    """Places of the user messages an assistant message follows: history, never sent."""
+    places, place = set(), -1
+    for message in messages:
+        if message.get("role") == "user":
+            place += 1
+        elif place >= 0:
+            places.add(place)
+    return places
+
 
 def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) -> "Expectations":
     """``TestSpec.expectations`` read from the test's columns, tolerating rows that break a
     spec rule. ``contract`` is what the goal judge reads besides."""
-    from rhesis.sdk.metrics import Expectations, TurnExpectations
+    from rhesis.sdk.metrics import Expectations, ReplyExpectations
 
-    turns = [
+    messages = [m for m in test.messages or [] if isinstance(m, dict)]
+    stored = (test.expect_data or {}).get("replies") or []
+    count = sum(1 for m in messages if m.get("role") == "user")
+    replies = []
+    for place in range(count):
+        expect = stored[place] if place < len(stored) and isinstance(stored[place], dict) else {}
         # An empty expected response is none, as is an empty goal.
-        TurnExpectations(
-            response=(turn.get("expect") or {}).get("response") or None,
-            tool_calls=(turn.get("expect") or {}).get("tool_calls"),
+        replies.append(
+            ReplyExpectations(
+                response=expect.get("response") or None, tool_calls=expect.get("tool_calls")
+            )
         )
-        for turn in test.turns or []
-    ]
+    simulates = getattr(test, "simulate", False)
     return Expectations.of_test(
-        turns,
-        scripted=not getattr(test, "simulate", False),
+        replies,
+        scripted=not simulates,
         tool_calls=(test.expect_data or {}).get("tool_calls"),
-        given={
-            place for place, turn in enumerate(test.turns or []) if turn.get("reply") is not None
-        },
+        given=_history_places(messages),
         goal=test.goal or None,
         instructions=getattr(test, "instructions", None) or None,
         restrictions=test.restrictions or None,
@@ -102,16 +119,18 @@ def _stored_target(metric: Any) -> Any:
 
 
 def own_target(metric: Any) -> Optional[str]:
-    """What the metric's own target judges (``"turn"``, ...); None when it sets none."""
+    """What the metric's own target judges (``"reply"``, ...); None when it sets none."""
     target = _stored_target(metric)
     if isinstance(target, dict):
         target = target.get("on")
     target = getattr(target, "value", target)
-    return target if isinstance(target, str) and target else None
+    if not (isinstance(target, str) and target):
+        return None
+    return RENAMED_TARGETS.get(target, target)
 
 
 def metric_target(metric: Any) -> Optional[str]:
-    """What the metric judges (``"turn"``, ``"conversation"``, ...): its own target, else its
+    """What the metric judges (``"reply"``, ``"test"``, ...): its own target, else its
     default; None when neither is known."""
     return own_target(metric) or default_target(metric)
 
@@ -168,6 +187,17 @@ def _compares_with_response(metric: Any) -> bool:
     return getattr(metric, "requires_ground_truth", False) is True
 
 
+def metric_needs(metric: Any) -> list[str]:
+    """What a test must give for the metric to judge it: the expectations it compares with
+    (``response``, ``tool_calls``) and what else it reads from the test (``goal``)."""
+    cls = metric_class(metric)
+    needs = list(getattr(cls, "REQUIRED_EXPECTATIONS", ()))
+    if "response" not in needs and _compares_with_response(metric):
+        needs.append("response")
+    needs += [n for n in getattr(cls, "TEST_NEEDS", ()) if n not in needs]
+    return [str(getattr(n, "value", n)) for n in needs]
+
+
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
     required = list(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
@@ -179,9 +209,9 @@ def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Op
 def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
     if getattr(expectations, field, None) is not None:
         return True
-    # One turn's counts: a unit without its own is the metric's to report.
-    turns = getattr(expectations, "turns", None) or ()
-    return any(getattr(turn, field, None) is not None for turn in turns)
+    # One reply's counts: a unit without its own is the metric's to report.
+    replies = getattr(expectations, "replies", None) or ()
+    return any(getattr(reply, field, None) is not None for reply in replies)
 
 
 def lacks_what_it_needs(metric: Any, expectations: Optional[Expectations]) -> bool:
@@ -292,8 +322,8 @@ _NO_TEXT_REASON = (
     "through Rhesis, or record its input and output on the root span "
     "(rhesis.conversation.input and rhesis.conversation.output)."
 )
-# Targets whose text is the turn's or the whole trace's, not a span's own.
-_WHOLE_TURN_TARGETS = (None, "turn", "run", "conversation")
+# Targets whose text is the reply's or the whole trace's, not a span's own.
+_WHOLE_TURN_TARGETS = (None, "reply", "run", "test")
 
 
 def without_text(metrics: List[Any]) -> tuple[List[Any], Dict[str, Dict[str, Any]]]:
@@ -311,24 +341,24 @@ def without_text(metrics: List[Any]) -> tuple[List[Any], Dict[str, Dict[str, Any
     return kept, results
 
 
-#: Targets judged once on the whole trace, which need no turn placed.
-_WHOLE_TRACE_TARGETS = ("conversation", "run")
+#: Targets judged once on the whole trace, which need no reply placed.
+_WHOLE_TRACE_TARGETS = ("test", "run")
 _TURN_INDEX = TestExecutionContext.SpanAttributes.TURN_INDEX
 
 
 def reads_turns(metric: Any, expectations: Optional[Expectations]) -> bool:
-    """Whether the metric needs each turn's place: it judges turns, picks spans by their
-    turn, or holds a span to its turn's expectations."""
+    """Whether the metric needs each reply's place: it judges replies, picks spans by their
+    place, or holds a span to its reply's expectations."""
     target = metric_target(metric)
     if target in _WHOLE_TRACE_TARGETS:
         return False
-    if target == "turn":
+    if target == "reply":
         return True
     stored = _stored_target(metric)
     where = stored.get("where") if isinstance(stored, dict) else None
     if any(_TURN_INDEX in str((c or {}).get("field", "")) for c in where or ()):
         return True
-    return getattr(expectations, "turns", None) is not None
+    return getattr(expectations, "replies", None) is not None
 
 
 def without_turn_stamps(

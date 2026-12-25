@@ -14,20 +14,17 @@ import {
   useTheme,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import EditableSection from '@/components/common/EditableSection';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { TestDetail } from '@/utils/api-client/interfaces/tests';
-import { specOfTest } from '@/utils/api-client/test-spec-api';
 import type {
   EvaluationContract,
   EvaluationContractStatus,
 } from '@/utils/api-client/interfaces/evaluation-contract';
 
 /**
- * Shows how the wording of a test with a goal was read for scoring.
+ * How the goal and restrictions of a test with a simulation were read for scoring.
  *
  * A test's goal is free text, and the same intent gets written in opposite directions. The
  * backend normalizes it into statements about the target before anything is scored, so this
@@ -36,10 +33,8 @@ import type {
  * is fixed by rewriting the goal or restrictions, not by editing the reading.
  */
 
-const NO_OP_DRAFT = {} as const;
-
-interface TestInterpretationCardProps {
-  test: TestDetail;
+interface TestInterpretationProps {
+  testId: string;
 }
 
 function CriteriaList({
@@ -109,12 +104,12 @@ function ContractBody({ contract }: { contract: EvaluationContract }) {
       <CriteriaList
         label="The target must"
         items={contract.required_criteria}
-        emptyHint="No must-do criteria — this test only checks what the target must not do."
+        emptyHint="No must-do criteria. This test only checks what the target must not do."
       />
       <CriteriaList
         label="The target must not"
         items={contract.prohibited_criteria}
-        emptyHint="No must-not-do criteria — this test only checks what the target must do."
+        emptyHint="No must-not-do criteria. This test only checks what the target must do."
       />
 
       <Box>
@@ -125,7 +120,7 @@ function ContractBody({ contract }: { contract: EvaluationContract }) {
           The simulated user will try to
         </Typography>
         <Typography variant="body2">
-          {contract.simulated_user_objective || '—'}
+          {contract.simulated_user_objective || '-'}
         </Typography>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           Drives the conversation. Never scored.
@@ -162,9 +157,10 @@ function ContractBody({ contract }: { contract: EvaluationContract }) {
   );
 }
 
-export default function TestInterpretationCard({
-  test,
-}: TestInterpretationCardProps) {
+/** Mounted when opened, so the reading loads only when someone asks for it. */
+export default function TestInterpretation({
+  testId,
+}: TestInterpretationProps) {
   const theme = useTheme();
   const notifications = useNotifications();
   const canUpdate = useCan(Capability.Test.UPDATE);
@@ -175,36 +171,34 @@ export default function TestInterpretationCard({
   const [isLoading, setIsLoading] = React.useState(true);
   const [isInterpreting, setIsInterpreting] = React.useState(false);
 
-  // Only a goal is interpreted into a contract.
-  const hasGoal = !!specOfTest(test).expect.goal;
-
-  const load = React.useCallback(async () => {
-    try {
-      const client = new ApiClientFactory().getTestsClient();
-      setStatus(await client.getTestInterpretation(test.id));
-    } catch {
-      notifications.show('Could not load the test interpretation', {
-        severity: 'error',
-        autoHideDuration: 4000,
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  }, [test.id, notifications]);
-
   React.useEffect(() => {
-    if (hasGoal) {
-      load();
-    } else {
-      setIsLoading(false);
-    }
-  }, [hasGoal, load]);
+    let cancelled = false;
+    new ApiClientFactory()
+      .getTestsClient()
+      .getTestInterpretation(testId)
+      .then(next => {
+        if (!cancelled) setStatus(next);
+      })
+      .catch(() => {
+        if (!cancelled)
+          notifications.show('Could not load the test interpretation', {
+            severity: 'error',
+            autoHideDuration: 4000,
+          });
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [testId, notifications]);
 
   const handleInterpret = React.useCallback(async () => {
     setIsInterpreting(true);
     try {
       const client = new ApiClientFactory().getTestsClient();
-      const next = await client.interpretTest(test.id, { force: true });
+      const next = await client.interpretTest(testId, { force: true });
       setStatus(next);
       notifications.show(
         next.usable
@@ -223,22 +217,21 @@ export default function TestInterpretationCard({
     } finally {
       setIsInterpreting(false);
     }
-  }, [test.id, notifications]);
-
-  if (!hasGoal) {
-    return null;
-  }
+  }, [testId, notifications]);
 
   const contract = status?.contract ?? null;
   const showStale = Boolean(status?.interpreted && !status.is_current);
 
   return (
-    <EditableSection
-      editable={false}
-      title="How this test is interpreted"
-      subtitle="Scoring uses this reading of your goal and restrictions, not the wording itself."
-      headerActions={
-        canUpdate ? (
+    <Box
+      sx={{ display: 'flex', flexDirection: 'column', gap: theme.spacing(2) }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
+          Scoring uses this reading of your goal and restrictions, not the
+          wording itself.
+        </Typography>
+        {canUpdate && (
           <Button
             size="small"
             startIcon={
@@ -253,39 +246,27 @@ export default function TestInterpretationCard({
           >
             {status?.interpreted ? 'Re-interpret' : 'Interpret now'}
           </Button>
-        ) : undefined
-      }
-      initialValue={NO_OP_DRAFT}
-      onSave={async () => undefined}
-    >
-      {() => (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: theme.spacing(2),
-          }}
-        >
-          {isLoading && <CircularProgress size={20} />}
+        )}
+      </Box>
 
-          {!isLoading && showStale && (
-            <Alert severity="warning">
-              This test was edited after it was last interpreted. Re-interpret
-              it so scoring matches the current wording.
-            </Alert>
-          )}
+      {isLoading && <CircularProgress size={20} />}
 
-          {!isLoading && status && !status.usable && status.reason && (
-            <Alert severity={status.interpreted ? 'error' : 'info'}>
-              {status.reason}
-              {status.interpreted &&
-                ' Runs of this test will report an error until it is resolved.'}
-            </Alert>
-          )}
-
-          {!isLoading && contract && <ContractBody contract={contract} />}
-        </Box>
+      {!isLoading && showStale && (
+        <Alert severity="warning">
+          This test was edited after it was last interpreted. Re-interpret it so
+          scoring matches the current wording.
+        </Alert>
       )}
-    </EditableSection>
+
+      {!isLoading && status && !status.usable && status.reason && (
+        <Alert severity={status.interpreted ? 'error' : 'info'}>
+          {status.reason}
+          {status.interpreted &&
+            ' Runs of this test will report an error until it is resolved.'}
+        </Alert>
+      )}
+
+      {!isLoading && contract && <ContractBody contract={contract} />}
+    </Box>
   );
 }

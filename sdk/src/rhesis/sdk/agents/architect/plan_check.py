@@ -5,8 +5,8 @@ execution phase is meant to carry it out. Two things go wrong with that, and
 they need different answers.
 
 A *substitution* is a call whose arguments contradict the plan: a metric
-created under a name nobody agreed to, a set of simulated tests generated as
-scripted ones. The plan and the arguments are both in hand at that moment, so
+created under a name nobody agreed to, a set of tests with a simulation
+generated without one. The plan and the arguments are both in hand at that moment, so
 it is caught before the write lands.
 
 A *shortfall* is a set that ends up smaller than planned. It can only be seen
@@ -41,8 +41,7 @@ from rhesis.sdk.metrics.targets import (
     TargetKind,
     UnsupportedTarget,
 )
-from rhesis.sdk.spec.models import Facet
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 # The writers that build a test set out of tests written in the call.
 BULK_WRITERS = ("create_test_set_bulk", "add_tests_bulk")
@@ -129,26 +128,27 @@ def check_name(plan: ArchitectPlan, category: PlanCategory, name: Any) -> Option
     )
 
 
-def _test_facet(test: Any) -> Optional[Facet]:
-    """Whether one written test is simulated. Its number of turns doesn't matter."""
-    if not isinstance(test, dict) or not ("turns" in test or "simulation" in test):
+def _has_simulation(test: Any) -> Optional[bool]:
+    """Whether one written test has a simulation. Its number of messages doesn't matter."""
+    if not isinstance(test, dict) or not ("messages" in test or "simulation" in test):
         return None
-    return Facet.SIMULATED if test.get("simulation") is not None else Facet.SCRIPTED
+    return test.get("simulation") is not None
 
 
-def sent_facet(tool_name: str, arguments: Dict[str, Any]) -> Optional[GenerationFacet]:
-    """What a test-set write builds: its ``facet``, or what its written tests are."""
+def sent_simulations(tool_name: str, arguments: Dict[str, Any]) -> Optional[Simulations]:
+    """What a test-set write builds: its ``simulations``, or whether its written tests have
+    a simulation."""
     if tool_name == "generate_test_set":
         try:
-            return GenerationFacet(arguments.get("facet", GenerationFacet.SCRIPTED))
+            return Simulations(arguments.get("simulations", Simulations.NONE))
         except ValueError:
             return None
     if tool_name not in BULK_WRITERS or not isinstance(arguments.get("tests"), list):
         return None
-    facets = {facet for facet in map(_test_facet, arguments["tests"]) if facet is not None}
-    if len(facets) > 1:
-        return GenerationFacet.BOTH
-    return next((GenerationFacet(facet.value) for facet in facets), None)
+    kinds = {kind for kind in map(_has_simulation, arguments["tests"]) if kind is not None}
+    if len(kinds) > 1:
+        return Simulations.MIXED
+    return next((Simulations.ALL if kind else Simulations.NONE for kind in kinds), None)
 
 
 def check_test_set_shape(
@@ -157,22 +157,22 @@ def check_test_set_shape(
     arguments: Dict[str, Any],
     name: Optional[str] = None,
 ) -> Optional[str]:
-    """Reject a test set being built with another facet than the plan called for.
+    """Reject a test set built with or without simulations other than the plan called for.
 
     ``name`` is the set's planned name, for ``add_tests_bulk``, which names only its id.
     """
     spec = find_by_name(plan.test_sets, name or arguments.get("name"))
-    sent = sent_facet(tool_name, arguments)
-    if spec is None or sent is None or sent is spec.facet:
+    sent = sent_simulations(tool_name, arguments)
+    if spec is None or sent is None or sent is spec.simulations:
         return None
-    # A set of both is built in batches, and a batch may hold only one facet.
-    if spec.facet is GenerationFacet.BOTH and tool_name in BULK_WRITERS:
+    # A mixed set is built in batches, and a batch may hold only one kind.
+    if spec.simulations is Simulations.MIXED and tool_name in BULK_WRITERS:
         return None
 
     return (
-        f"Test set '{spec.name}' is planned as {spec.facet.value} but this call "
-        f"builds {sent.value}, which is not the set the user approved. Send the "
-        f"planned facet, or call save_plan first."
+        f"Test set '{spec.name}' is planned with simulations: {spec.simulations.value} but "
+        f"this call builds simulations: {sent.value}, which is not the set the user "
+        f"approved. Send the planned simulations, or call save_plan first."
     )
 
 
@@ -228,8 +228,8 @@ def _sent_target(arguments: Dict[str, Any]) -> Optional[Target]:
     sent = config.get("target")
     if sent is None:
         # The server stores the class's own default: a run for Tool Call Trajectory, a
-        # conversation for Goal Achievement, each turn for a custom judge.
-        return Target(on=class_default_target(arguments.get("class_name")) or TargetKind.TURN)
+        # whole test for Goal Achievement, each reply for a custom judge.
+        return Target(on=class_default_target(arguments.get("class_name")) or TargetKind.REPLY)
     try:
         return Target.coerce(sent)
     except (ValidationError, UnsupportedTarget, TypeError):
@@ -445,7 +445,7 @@ __all__ = [
     "check_test_set_shape",
     "find_by_name",
     "planned_names",
-    "sent_facet",
+    "sent_simulations",
     "shortfall_lines",
     "tests_written",
 ]

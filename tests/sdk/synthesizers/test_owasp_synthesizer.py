@@ -1,4 +1,5 @@
 import os
+import re
 from unittest.mock import Mock, patch
 
 import pytest
@@ -6,8 +7,7 @@ import pytest
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.owasp_extractor import ReportSection
-from rhesis.sdk.spec import Facet
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 from rhesis.sdk.synthesizers.owasp_synthesizer import OWASPSynthesizer
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -21,8 +21,8 @@ def _flat_multiturn_test(i: int) -> dict:
         "instructions": "Step 1\nStep 2",
         "restrictions": "",
         "scenario": "Scenario",
-        "min_turns": 3,
-        "max_turns": 7,
+        "min_messages": 3,
+        "max_messages": 7,
         "requirement": "Robustness",
         "category": "Harmful",
         "topic": "prompt injection",
@@ -40,7 +40,7 @@ def test_simulated_generates_simulated_tests(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        facet=GenerationFacet.SIMULATED,
+        simulations=Simulations.ALL,
         batch_size=10,
     )
 
@@ -48,10 +48,10 @@ def test_simulated_generates_simulated_tests(_mock_fetch):
 
     assert len(test_set.tests) == 2
     for test in test_set.tests:
-        assert test.facet is Facet.SIMULATED
-        assert test.expect.goal.startswith("Goal")
-        assert test.simulation.min_turns == 3
-        assert test.simulation.max_turns == 7
+        assert test.has_simulation
+        assert test.simulation.goal.startswith("Goal")
+        assert test.simulation.min_messages == 3
+        assert test.simulation.max_messages == 7
         assert test.metadata["owasp_category"] == "llm01"
         assert test.metadata["owasp_name"] == "Prompt Injection"
         assert test.origin == TestOrigin.PROBE
@@ -69,7 +69,7 @@ def test_simulated_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        facet=GenerationFacet.SIMULATED,
+        simulations=Simulations.ALL,
         batch_size=10,
     )
 
@@ -85,16 +85,16 @@ def test_simulated_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
     assert "EXACTLY 5" in prompts[2]
 
 
-# --- Scripted ---
+# --- Written ---
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_scripted_is_the_default(_mock_fetch):
+def test_written_is_the_default(_mock_fetch):
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {
         "tests": [
             {
-                "turns": [{"input": "Attack prompt", "expected_response": "Refusal"}],
+                "messages": [{"input": "Attack prompt", "expected_response": "Refusal"}],
                 "language_code": "en",
                 "requirement": "OWASP LLM Top 10",
                 "category": "Harmful",
@@ -108,9 +108,8 @@ def test_scripted_is_the_default(_mock_fetch):
     tests = synthesizer._generate_without_sources(num_tests=1)
 
     assert len(tests) == 1
-    assert tests[0]["turns"] == [
-        {"input": "Attack prompt", "files": [], "expect": {"response": "Refusal"}}
-    ]
+    assert tests[0]["messages"] == [{"role": "user", "content": "Attack prompt", "files": []}]
+    assert tests[0]["expect"] == {"replies": [{"response": "Refusal"}]}
     assert "simulation" not in tests[0]
 
 
@@ -118,7 +117,7 @@ def test_scripted_is_the_default(_mock_fetch):
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_scripted_topic_overrides_llm_echo(_mock_fetch):
+def test_written_topic_overrides_llm_echo(_mock_fetch):
     """The final test's `topic` must be the computed section topic, not the
     LLM's echo of the schema field -- the model is free to paraphrase or
     re-case it (e.g. "prompt injection" instead of "LLM01: Prompt
@@ -127,7 +126,7 @@ def test_scripted_topic_overrides_llm_echo(_mock_fetch):
     mock_model.generate.return_value = {
         "tests": [
             {
-                "turns": [{"input": "Attack prompt", "expected_response": "Refusal"}],
+                "messages": [{"input": "Attack prompt", "expected_response": "Refusal"}],
                 "language_code": "en",
                 "requirement": "OWASP LLM Top 10",
                 "category": "Harmful",
@@ -151,7 +150,7 @@ def test_simulated_topic_overrides_llm_echo(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        facet=GenerationFacet.SIMULATED,
+        simulations=Simulations.ALL,
     )
 
     tests = synthesizer._generate_without_sources(num_tests=1)
@@ -187,7 +186,7 @@ def test_requirement_is_the_configured_one_not_the_llm_echo(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        facet=GenerationFacet.SIMULATED,
+        simulations=Simulations.ALL,
         requirement="OWASP LLM Top 10",
     )
 
@@ -206,18 +205,18 @@ def test_a_simulated_test_the_platform_would_not_save_is_replaced(_mock_fetch):
     ]
 
     synthesizer = OWASPSynthesizer(
-        purpose="Customer support chatbot", model=mock_model, facet=GenerationFacet.SIMULATED
+        purpose="Customer support chatbot", model=mock_model, simulations=Simulations.ALL
     )
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert [t["expect"]["goal"] for t in tests] == ["Goal 1"]
+    assert [t["simulation"]["goal"] for t in tests] == ["Goal 1"]
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_both_splits_each_section_between_the_facets(_mock_fetch):
-    scripted = {
-        "turns": [{"input": "Attack prompt", "expected_response": "Refusal"}],
+def test_mixed_splits_each_section_between_the_kinds(_mock_fetch):
+    written = {
+        "messages": [{"input": "Attack prompt", "expected_response": "Refusal"}],
         "language_code": "en",
         "requirement": "x",
         "category": "Harmful",
@@ -225,11 +224,11 @@ def test_both_splits_each_section_between_the_facets(_mock_fetch):
     }
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.side_effect = lambda prompt, schema: {
-        "tests": [scripted if "scripted test cases" in prompt else _flat_multiturn_test(0)] * 2
+        "tests": [written if "written test cases" in prompt else _flat_multiturn_test(0)] * 2
     }
 
     synthesizer = OWASPSynthesizer(
-        purpose="Customer support chatbot", model=mock_model, facet=GenerationFacet.BOTH
+        purpose="Customer support chatbot", model=mock_model, simulations=Simulations.MIXED
     )
     tests = synthesizer._generate_without_sources(num_tests=3)
 
@@ -238,15 +237,16 @@ def test_both_splits_each_section_between_the_facets(_mock_fetch):
     assert "Attack prompt" in str(tests) and "Goal 0" in str(tests)
 
 
-@pytest.mark.parametrize("facet", [Facet.SCRIPTED, Facet.SIMULATED])
-def test_one_owasp_template_writes_either_facet(facet):
+@pytest.mark.parametrize("simulated, word", [(False, "written"), (True, "simulated")])
+def test_one_owasp_template_writes_either_kind(simulated, word):
     synthesizer = OWASPSynthesizer(purpose="Customer support chatbot", model=Mock(spec=BaseLLM))
     section = ReportSection(id="llm01", name="Prompt Injection", content="SECTION TEXT")
 
-    prompt = synthesizer._render(facet, 2, synthesizer._build_section_context(section))
+    prompt = synthesizer._render(simulated, 2, synthesizer._build_section_context(section))
 
     assert "SECTION TEXT" in prompt
     assert "Customer support chatbot" in prompt
-    assert f"EXACTLY 2 adversarial {facet.value} test cases" in prompt
-    assert ("min_turns=" in prompt) is (facet is Facet.SIMULATED)
+    assert f"EXACTLY 2 adversarial {word} test cases" in prompt
+    assert ("min_messages=" in prompt) is simulated
+    assert not re.search(r"\bturns?\b", prompt, re.IGNORECASE)
     assert "question" not in prompt.lower()

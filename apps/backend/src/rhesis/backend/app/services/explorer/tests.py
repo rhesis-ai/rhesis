@@ -12,6 +12,7 @@ from rhesis.backend.app import models, schemas
 # get_explorer_test_sets() wraps the crud function of the same name.
 from rhesis.backend.app.crud import explorer as crud_explorer
 from rhesis.backend.app.crud import test as test_crud
+from rhesis.backend.app.crud import test_metric as test_metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.schemas.explorer import (
     ExportExplorerTestSetResponse,
@@ -284,18 +285,19 @@ _COPIED_COLUMNS = ("requirement_id", "language_code", "test_parameters", "origin
 
 
 def _copy_fields(db_test: models.Test) -> Tuple[Dict[str, Any], int]:
-    """The columns a copy of ``db_test`` is created with, and how many turn files it lost.
+    """The columns a copy of ``db_test`` is created with, and how many message files it lost.
 
-    The whole test goes across: turns (given ones too), the simulation, expectations and
-    the test's own metrics, their ids kept. Files on turns stay behind: they belong to the
-    source test.
+    The whole test goes across: messages (history too), the simulation, expectations, the
+    test's own metrics with their ids kept, and its attached metrics. Files on messages stay
+    behind: they belong to the source test.
     """
     spec = stored_spec(db_test)
-    stripped = sum(len(turn.files) for turn in spec.turns)
+    stripped = sum(len(message.files) for message in spec.messages)
     if stripped:
-        turns = [turn.model_copy(update={"files": []}) for turn in spec.turns]
-        spec = spec.model_copy(update={"turns": turns})
+        messages = [message.model_copy(update={"files": []}) for message in spec.messages]
+        spec = spec.model_copy(update={"messages": messages})
     fields = spec_columns(spec)
+    fields["attached_metric_ids"] = list(db_test.attached_metric_ids)
     fields.update({column: getattr(db_test, column) for column in _COPIED_COLUMNS})
     fields["test_metadata"] = db_test.test_metadata or None
     return fields, stripped
@@ -373,6 +375,7 @@ def _add_copy(
     """Create a copied test and put it in ``test_set_id``."""
     fields = dict(fields)
     metadata = fields.pop("test_metadata", None)
+    attached = fields.pop("attached_metric_ids", None) or []
     new_test = crud_explorer.create_explorer_test(
         db,
         organization_id=organization_id,
@@ -382,6 +385,10 @@ def _add_copy(
         metadata=metadata,
         explorer_row=explorer_row,
     )
+    if attached:
+        test_metric_crud.set_attached_metrics(
+            db, new_test, attached, user_id, organization_id, skip_missing=True
+        )
     create_test_set_associations(
         db=db,
         test_set_id=str(test_set_id),
@@ -401,7 +408,7 @@ def import_explorer_test_set_from_source(
     """Create a new explorer test set by copying tests from a regular test set.
 
     Every test is copied whole; topic markers are skipped and the topic hierarchy is
-    rebuilt from the copies' topics. Files on turns aren't copied (``skipped_files``).
+    rebuilt from the copies' topics. Files on messages aren't copied (``skipped_files``).
 
     Parameters
     ----------
@@ -486,7 +493,7 @@ def export_regular_test_set_from_explorer(
     """Create a new regular test set by copying tests from an explorer test set.
 
     Every test is copied whole with its topic; topic markers, results and the session's
-    settings stay behind. Files on turns aren't copied (``skipped_files``).
+    settings stay behind. Files on messages aren't copied (``skipped_files``).
 
     Parameters
     ----------
@@ -574,7 +581,7 @@ def create_test_node(
     topic: str = "",
     project_id: Optional[str] = None,
 ) -> TestTreeNode:
-    """Create a whole test in the session from its shape (turns, simulation, expect, metrics).
+    """Create a whole test in the session from its shape (messages, simulation, expect, metrics).
 
     The topic and its ancestors get topic markers first. Raises ``SpecError`` for a shape
     that breaks the spec rules. The new test has no result until it runs.

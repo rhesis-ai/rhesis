@@ -21,7 +21,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import TableRowsIcon from '@mui/icons-material/TableRows';
 import ReplayIcon from '@mui/icons-material/Replay';
-import type { Facet } from '@/utils/api-client/interfaces/test-spec';
+import type { SimulationFilter } from '@/constants/test-facets';
 import GridToolbar, {
   PrimarySegmentedPills,
 } from '@/components/common/GridToolbar';
@@ -50,10 +50,10 @@ export interface FilterState {
   commentCountRange: { min: number; max: number };
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
   taskCountRange: { min: number; max: number };
-  /** Scripted or simulated; '' for both. */
-  facet: Facet | '';
-  /** Written turns sent; empty for any. */
-  turnCounts: number[];
+  /** Has a simulation or not; '' for either. */
+  simulation: SimulationFilter | '';
+  /** Written user messages sent; empty for any. */
+  messageCounts: number[];
 }
 
 interface TestRunFilterBarProps {
@@ -62,7 +62,7 @@ interface TestRunFilterBarProps {
   availableRequirements: Array<{ id: string; name: string }>;
   availableMetrics: Array<{ name: string; description?: string }>;
   /** The distinct written-turn counts among the run's results. */
-  availableTurnCounts?: number[];
+  availableMessageCounts?: number[];
   onDownload: () => void;
   onCompare: () => void;
   canCompare?: boolean;
@@ -88,7 +88,7 @@ export default function TestRunFilterBar({
   onFilterChange,
   availableRequirements,
   availableMetrics,
-  availableTurnCounts = [],
+  availableMessageCounts = [],
   onDownload,
   onCompare,
   canCompare = true,
@@ -162,7 +162,7 @@ export default function TestRunFilterBar({
       filters={drawerFilters}
       availableRequirements={availableRequirements}
       availableMetrics={availableMetrics}
-      availableTurnCounts={availableTurnCounts}
+      availableMessageCounts={availableMessageCounts}
       onApply={handleDrawerApply}
     />
   );

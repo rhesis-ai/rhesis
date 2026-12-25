@@ -86,7 +86,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             threshold_operator (Union[ThresholdOperator, str], optional): Operator for comparing
                 score to threshold. Can be a ThresholdOperator enum or string. Defaults to None.
             target (Optional[Union[str, Dict[str, Any]]], optional): What the metric judges in
-                a trace, such as "turn" or {"on": "tool_call", "name": "issue_refund"}. Kept
+                a trace, such as "reply" or {"on": "tool_call", "name": "issue_refund"}. Kept
                 with the metric when it is pushed. Defaults to the metric's own default.
             model (Optional[str], optional): The language model to use for evaluation.
                 If None, uses the default model. Defaults to None.

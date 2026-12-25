@@ -15,6 +15,7 @@ from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import endpoint as endpoint_crud
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud import test as test_crud
+from rhesis.backend.app.crud import test_metric as test_metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.dependencies import (
     get_tenant_context,
@@ -33,6 +34,11 @@ from rhesis.backend.app.services.test import (
     resolve_test_entity_names,
 )
 from rhesis.backend.app.services.test_interpretation import contract_status, ensure_contract
+from rhesis.backend.app.services.test_metric import (
+    attached_ids_of,
+    evaluation_of_test,
+    save_attached_metrics,
+)
 from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
@@ -72,13 +78,35 @@ def create_test(
 ):
     """Create a new test."""
     organization_id, user_id = tenant_context
+    data = test.model_dump()
+    attached = _attached_ids(db, data, organization_id)
     try:
-        test_data = resolve_test_entity_names(db, test.model_dump(), organization_id, user_id)
+        test_data = resolve_test_entity_names(db, data, organization_id, user_id)
     except SpecError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    return test_crud.create_test(
+    db_test = test_crud.create_test(
         db=db, test=test_data, organization_id=organization_id, user_id=user_id
     )
+    _save_attached(db, db_test, attached, user_id, organization_id)
+    return db_test
+
+
+def _attached_ids(db: Session, data: dict, organization_id: str):
+    try:
+        return attached_ids_of(db, data, organization_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+def _save_attached(db: Session, db_test, metric_ids, user_id, organization_id) -> None:
+    if metric_ids is None or db_test is None:
+        return
+    try:
+        save_attached_metrics(db, db_test, metric_ids, user_id, organization_id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(e))
+    db.commit()
 
 
 @router.post("/bulk", response_model=schemas.TestBulkCreateResponse)
@@ -94,8 +122,9 @@ def create_tests_bulk(
     {
         "tests": [
             {
-                "turns": [{"input": "What the user says", "expect": {"response": "Optional"}}],
-                "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
+                "messages": [{"role": "user", "content": "What the user says"}],
+                "expect": {"replies": [{"response": "Optional"}]},
+                "simulation": null,  # Or {"goal": ..., "max_messages": ...} to simulate
                 "expect": {},  # Test-level: goal, restrictions, tool_calls
                 "metrics": [],  # The test's own metrics
                 "requirement": "Requirement name",
@@ -211,7 +240,7 @@ def extract_test_from_conversation_endpoint(
             db=db,
             messages=request.messages,
             user=current_user,
-            facet=request.facet,
+            has_simulation=request.has_simulation,
         )
     except ModelNotConfiguredError as e:
         # Save-as-test has always answered 400, deployment default included.
@@ -237,7 +266,7 @@ def read_tests(
     select: str | None = Query(
         None,
         alias="$select",
-        description="Comma-separated list of fields to return (e.g. id,turns,requirement)",
+        description="Comma-separated list of fields to return (e.g. id,messages,requirement)",
     ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
@@ -414,15 +443,101 @@ def update_test(
     if db_test is None:
         raise HTTPException(status_code=404, detail="Test not found")
 
+    data = test.model_dump(exclude_unset=True)
+    attached = _attached_ids(db, data, organization_id)
     try:
-        test_data = resolve_test_entity_names(
-            db, test.model_dump(exclude_unset=True), organization_id, user_id, existing=db_test
-        )
+        test_data = resolve_test_entity_names(db, data, organization_id, user_id, existing=db_test)
     except SpecError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    return test_crud.update_test(
+    updated = test_crud.update_test(
         db=db, test_id=test_id, test=test_data, organization_id=organization_id, user_id=user_id
     )
+    _save_attached(db, updated, attached, user_id, organization_id)
+    return updated
+
+
+def _visible_test(db: Session, test_id: UUID, organization_id: str, user_id: str):
+    """The test, or a 404; a metric's tuning cases are reachable only through their metric."""
+    db_test = test_crud.get_test(
+        db, test_id=test_id, organization_id=organization_id, user_id=user_id
+    )
+    if db_test is None or db_test.metric_id is not None:
+        raise HTTPException(status_code=404, detail="Test not found")
+    return db_test
+
+
+@router.get(
+    "/{test_id}/evaluation",
+    response_model=List[schemas.TestEvaluationMetric],
+    **capability(Permission.Test.READ),
+)
+def read_test_evaluation(
+    test_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Every metric a run without picked metrics judges this test with, and where each comes
+    from: the project's defaults, each test set holding it, its requirement, the project
+    metrics attached to it, and its own."""
+    organization_id, user_id = tenant_context
+    db_test = _visible_test(db, test_id, organization_id, user_id)
+    return evaluation_of_test(db, db_test, organization_id, user_id)
+
+
+@router.post(
+    "/{test_id}/metrics/{metric_id}",
+    response_model=List[schemas.TestEvaluationMetric],
+    **capability(Permission.Test.UPDATE),
+)
+def attach_metric_to_test(
+    test_id: UUID,
+    metric_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Attach a project metric to this test: runs judge the test with it on top of its test
+    set's or requirement's metrics. Returns the test's evaluation."""
+    organization_id, user_id = tenant_context
+    db_test = _visible_test(db, test_id, organization_id, user_id)
+    try:
+        added = test_metric_crud.attach_metric(
+            db, db_test.id, metric_id, current_user.id, current_user.organization_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if not added:
+        raise HTTPException(status_code=400, detail="Metric is already attached to this test")
+    db.commit()
+    return evaluation_of_test(db, db_test, organization_id, user_id)
+
+
+@router.delete(
+    "/{test_id}/metrics/{metric_id}",
+    response_model=List[schemas.TestEvaluationMetric],
+    **capability(Permission.Test.UPDATE),
+)
+def detach_metric_from_test(
+    test_id: UUID,
+    metric_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Detach a project metric from this test. Returns the test's evaluation."""
+    organization_id, user_id = tenant_context
+    db_test = _visible_test(db, test_id, organization_id, user_id)
+    try:
+        removed = test_metric_crud.detach_metric(
+            db, db_test.id, metric_id, current_user.organization_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if not removed:
+        raise HTTPException(status_code=400, detail="Metric is not attached to this test")
+    db.commit()
+    return evaluation_of_test(db, db_test, organization_id, user_id)
 
 
 @router.delete("/{test_id}", response_model=schemas.Test)
@@ -488,20 +603,20 @@ async def execute_test_endpoint(
     **Two execution modes:**
 
     1. **Existing test**: Provide `test_id` to execute an existing test
-    2. **Inline test**: Describe the test by its `turns`, `simulation`, `expect` and
+    2. **Inline test**: Describe the test by its `messages`, `simulation`, `expect` and
        `metrics`, optionally with `requirement` and `topic`
 
     **Parameters:**
     - `test_id`: Optional UUID of existing test
     - `endpoint_id`: Required UUID of endpoint to execute against
     - `evaluate_metrics`: Whether to evaluate and return the metrics (default: True)
-    - `turns`, `simulation`, `expect`, `metrics`: The inline test (if test_id not provided)
+    - `messages`, `simulation`, `expect`, `metrics`: The inline test (if test_id not provided)
     - `requirement`, `topic`: Optional labels of an inline test
 
     **Returns:**
     - `test_id`: Test identifier
     - `execution_time`: Execution time in milliseconds
-    - `test_output`: The turns that ran and why the conversation stopped (always returned)
+    - `test_output`: The messages that ran and why the conversation stopped (always returned)
     - `test_metrics`: Evaluated metrics (only if evaluate_metrics=True)
     - `status`: Pass/Fail/Error/Pending status
 
@@ -515,21 +630,21 @@ async def execute_test_endpoint(
       "evaluate_metrics": true
     }
 
-    // Execute an inline scripted test
+    // Execute an inline written test
     {
       "endpoint_id": "uuid-here",
       "evaluate_metrics": true,
-      "turns": [{"input": "What is 2+2?", "expect": {"response": "4"}}],
+      "messages": [{"role": "user", "content": "What is 2+2?"}],
+      "expect": {"replies": [{"response": "4"}]},
       "requirement": "Mathematical Reasoning",
       "topic": "Math › Arithmetic"
     }
 
-    // Execute an inline simulated test
+    // Execute an inline test with a simulation
     {
       "endpoint_id": "uuid-here",
       "evaluate_metrics": true,
-      "simulation": {"max_turns": 10, "min_turns": 5},
-      "expect": {"goal": "Book a flight to Paris"},
+      "simulation": {"goal": "Book a flight to Paris", "max_messages": 10, "min_messages": 5},
       "requirement": "Task Completion",
       "topic": "Booking › Travel"
     }

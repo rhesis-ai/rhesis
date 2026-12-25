@@ -1,49 +1,53 @@
-import {
-  FACET,
-  type Facet,
-  type TestSpec,
-} from '@/utils/api-client/interfaces/test-spec';
-import { facetOf } from '@/utils/test-spec';
-import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+/**
+ * The one distinction between tests the UI shows: whether a test has a simulation. Filters
+ * offer "Simulation: has / has not"; the API filters on `has_simulation`.
+ */
 
-/** How a test runs, as the UI names it: no simulation, or a simulated user carries on. */
-export const FACET_LABELS: Record<Facet, string> = {
-  [FACET.SCRIPTED]: 'Scripted',
-  [FACET.SIMULATED]: 'Simulated',
-};
+/** The OData field for whether a test has a simulation. */
+export const HAS_SIMULATION_FIELD = 'has_simulation';
 
-export const facetLabel = (spec: Pick<TestSpec, 'simulation'>): string =>
-  FACET_LABELS[facetOf(spec)];
+export const SIMULATION_FILTER = {
+  HAS: 'has',
+  HAS_NOT: 'has_not',
+} as const;
+export type SimulationFilter =
+  (typeof SIMULATION_FILTER)[keyof typeof SIMULATION_FILTER];
 
-/** A count of written turns sent, as filters show it. */
-export const turnCountLabel = (count: number): string =>
-  count === 0 ? SPEC_COPY.NO_WRITTEN_TURNS : SPEC_COPY.TURN_COUNT(count);
+export const SIMULATION_FILTER_TITLE = 'Simulation';
 
-/** Distinct turn counts, ascending. */
-export const sortedTurnCounts = (counts: Iterable<number>): number[] =>
-  [...new Set(counts)].sort((a, b) => a - b);
-
-/** How a test runs, as "Runs as" shows it: "Scripted, 2 turns" or "Simulated". */
-export const runsAsLabel = (facet: Facet, sentTurns: number): string =>
-  sentTurns
-    ? `${FACET_LABELS[facet]}, ${SPEC_COPY.TURN_COUNT(sentTurns)}`
-    : FACET_LABELS[facet];
-
-export const FACET_OPTIONS: { label: string; value: Facet }[] = Object.values(
-  FACET
-).map(value => ({ label: FACET_LABELS[value], value }));
-
-export const FACET_PILL_TABS: { label: string; value: string }[] = [
-  { label: 'All', value: 'all' },
-  ...FACET_OPTIONS,
+export const SIMULATION_FILTER_OPTIONS: {
+  label: string;
+  value: SimulationFilter;
+}[] = [
+  { label: 'Has', value: SIMULATION_FILTER.HAS },
+  { label: 'Has not', value: SIMULATION_FILTER.HAS_NOT },
 ];
 
-/** The test column that says whether a test simulates. */
-export const SIMULATE_COLUMN = 'simulate';
+export function isSimulationFilter(value: unknown): value is SimulationFilter {
+  return value === SIMULATION_FILTER.HAS || value === SIMULATION_FILTER.HAS_NOT;
+}
 
-/** The OData clause for a facet, or none for "all". */
-export function facetClause(facet: string): string | undefined {
-  if (facet === FACET.SIMULATED) return `${SIMULATE_COLUMN} eq true`;
-  if (facet === FACET.SCRIPTED) return `${SIMULATE_COLUMN} eq false`;
+/** The `has_simulation` value a filter asks for, or undefined for either. */
+export function simulationFilterValue(filter: string): boolean | undefined {
+  if (filter === SIMULATION_FILTER.HAS) return true;
+  if (filter === SIMULATION_FILTER.HAS_NOT) return false;
   return undefined;
 }
+
+/** The OData clause for a simulation filter, or none for either. */
+export function simulationClause(filter: string): string | undefined {
+  const value = simulationFilterValue(filter);
+  return value === undefined
+    ? undefined
+    : `${HAS_SIMULATION_FIELD} eq ${value}`;
+}
+
+/** A count of user messages sent, as filters show it. */
+export const messageCountLabel = (count: number): string =>
+  count === 0
+    ? 'No written messages'
+    : `${count} message${count === 1 ? '' : 's'}`;
+
+/** Distinct message counts, ascending. */
+export const sortedMessageCounts = (counts: Iterable<number>): number[] =>
+  [...new Set(counts)].sort((a, b) => a - b);

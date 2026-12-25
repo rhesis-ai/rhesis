@@ -5,7 +5,7 @@ import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
  * Reading the annotations a test result carries on its own payload.
  *
  * Only two questions are asked of this: has anyone annotated this result at
- * all, and which metric or turn annotation is the latest. Both are answered from
+ * all, and which metric or reply annotation is the latest. Both are answered from
  * `annotation_summary` without a request, which is what lets the results grid
  * and the tests table render an indicator per row synchronously. Anything
  * needing full rows (comments, `permitted_actions`, resolve state) fetches them
@@ -115,7 +115,7 @@ function isExplicitTestLevelAnnotation(
   return !commentMentionsAnyMetric(result, annotation.comments ?? '');
 }
 
-/** Latest annotation on a metric or a turn of a test result, if any. */
+/** Latest annotation on a metric or a reply of a test result, if any. */
 export function getLatestPartAnnotationForResult(
   result: TestResultDetail
 ): ResultAnnotation | undefined {
@@ -125,7 +125,7 @@ export function getLatestPartAnnotationForResult(
   for (const annotation of getResultAnnotations(result)) {
     const onPart =
       annotation.target_type === ANNOTATION_TARGET_TYPES.METRIC ||
-      annotation.target_type === ANNOTATION_TARGET_TYPES.TURN;
+      annotation.target_type === ANNOTATION_TARGET_TYPES.REPLY;
     if (
       !onPart &&
       !commentMentionsAnyMetric(result, annotation.comments ?? '')

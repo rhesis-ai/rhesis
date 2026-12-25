@@ -19,7 +19,7 @@ import { BORDER_RADIUS } from '@/styles/theme';
 export interface MentionOption {
   id: string;
   display: string;
-  type: 'user' | 'metric' | 'turn';
+  type: 'user' | 'metric' | 'reply';
 }
 
 /**
@@ -48,19 +48,19 @@ interface MentionTextInputProps {
 }
 
 interface ExtendedSuggestionDataItem extends SuggestionDataItem {
-  type: 'user' | 'metric' | 'turn';
+  type: 'user' | 'metric' | 'reply';
 }
 
 const GROUP_LABELS: Record<string, string> = {
   user: 'Users',
   metric: 'Metrics',
-  turn: 'Turns',
+  reply: 'Replies',
 };
 
 const TYPE_ORDER: Record<string, number> = {
   user: 0,
   metric: 1,
-  turn: 2,
+  reply: 2,
 };
 
 export default function MentionTextInput({
@@ -69,7 +69,7 @@ export default function MentionTextInput({
   mentionableUsers = [],
   mentionableMetrics = [],
   mentionableTurns = [],
-  placeholder = 'Type @ to mention users, metrics, or turns...',
+  placeholder = 'Type @ to mention users, metrics, or replies...',
   label,
   minRows = 4,
   disabled = false,
@@ -92,9 +92,9 @@ export default function MentionTextInput({
         type: 'metric' as const,
       })),
       ...mentionableTurns.map(t => ({
-        id: `turn:${t.id}`,
+        id: `reply:${t.id}`,
         display: t.display,
-        type: 'turn' as const,
+        type: 'reply' as const,
       })),
     ];
     items.sort(
@@ -203,14 +203,14 @@ export default function MentionTextInput({
   }, []);
 
   const mentionTypeMap = useMemo(() => {
-    const map = new Map<string, 'user' | 'metric' | 'turn'>();
+    const map = new Map<string, 'user' | 'metric' | 'reply'>();
     const regex =
-      /@\[([^\]]+)\]\(((?:user|metric|turn):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
+      /@\[([^\]]+)\]\(((?:user|metric|reply):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
     let match;
     while ((match = regex.exec(value)) !== null) {
       map.set(
         `@${match[1]}`,
-        match[2].split(':')[0] as 'user' | 'metric' | 'turn'
+        match[2].split(':')[0] as 'user' | 'metric' | 'reply'
       );
     }
     return map;
@@ -425,12 +425,12 @@ export function getMentionTypeStyles(theme: {
     colors: {
       user: theme.palette.success.main,
       metric: theme.palette.primary.main,
-      turn: theme.palette.info.main,
+      reply: theme.palette.info.main,
     },
     backgrounds: {
       user: alpha(theme.palette.success.main, bgOpacity),
       metric: alpha(theme.palette.primary.main, bgOpacity),
-      turn: alpha(theme.palette.info.main, bgOpacity),
+      reply: alpha(theme.palette.info.main, bgOpacity),
     },
   };
 }
@@ -445,7 +445,7 @@ export function renderMentionText(
   typeBackgrounds: Record<string, string>
 ): React.ReactNode {
   const mentionRegex =
-    /@\[([^\]]+)\]\(((?:user|metric|turn):.+?)\)(?=\s|@\[|$)/g;
+    /@\[([^\]]+)\]\(((?:user|metric|reply|turn):.+?)\)(?=\s|@\[|$)/g;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match;
@@ -456,7 +456,12 @@ export function renderMentionText(
     }
     const display = match[1];
     const id = match[2];
-    const type = id.split(':')[0] as 'user' | 'metric' | 'turn';
+    // Comments written before replies were named say "turn".
+    const raw = id.split(':')[0];
+    const type = (raw === 'turn' ? 'reply' : raw) as
+      | 'user'
+      | 'metric'
+      | 'reply';
 
     parts.push(
       <Box
@@ -504,7 +509,7 @@ export interface InferredTarget {
 
 /**
  * Infer what an annotation targets from the mention markup in its comment:
- * the first `@metric` or `@turn` mention, or the whole entity when there is
+ * the first `@metric` or `@reply` mention, or the whole entity when there is
  * none.
  *
  * `entityLevelTarget` is required because the fallback differs per parent --
@@ -517,7 +522,7 @@ export function inferAnnotationTarget(
   entityLevelTarget: AnnotationTargetType
 ): InferredTarget {
   const mentionRegex =
-    /@\[([^\]]+)\]\(((?:metric|turn):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
+    /@\[([^\]]+)\]\(((?:metric|reply|turn):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
   let match;
 
   while ((match = mentionRegex.exec(text)) !== null) {
@@ -528,8 +533,8 @@ export function inferAnnotationTarget(
     if (type === ANNOTATION_TARGET_TYPES.METRIC) {
       return { type: ANNOTATION_TARGET_TYPES.METRIC, reference: display };
     }
-    if (type === ANNOTATION_TARGET_TYPES.TURN) {
-      return { type: ANNOTATION_TARGET_TYPES.TURN, reference: display };
+    if (type === ANNOTATION_TARGET_TYPES.REPLY || type === 'turn') {
+      return { type: ANNOTATION_TARGET_TYPES.REPLY, reference: display };
     }
   }
 

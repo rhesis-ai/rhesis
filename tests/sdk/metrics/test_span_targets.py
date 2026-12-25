@@ -240,7 +240,7 @@ def test_a_bad_condition_is_named_by_its_place_in_where():
     with pytest.raises(ValidationError) as caught:
         Target.coerce(
             {
-                "on": "turn",
+                "on": "reply",
                 "where": [
                     {"field": "channel", "op": "==", "value": "web"},
                     {"field": "name", "op": "matches", "value": r"\d{6}"},
@@ -260,7 +260,7 @@ def test_a_bad_condition_is_named_by_its_place_in_where():
 
 def test_where_is_a_list_of_conditions():
     with pytest.raises(ValueError, match="where is a list of conditions"):
-        Target.coerce({"on": "turn", "where": {"channel": "web"}})
+        Target.coerce({"on": "reply", "where": {"channel": "web"}})
 
 
 def test_a_kind_written_as_a_preset_is_the_span_kind():
@@ -279,7 +279,7 @@ def test_a_kind_written_as_a_preset_is_the_span_kind():
             "add a condition on name",
         ),
         ({"on": "run", "read": {"input": "x"}}, "read is for a target with several units"),
-        ({"on": "conversation", "where": [{"field": "x", "op": "exists"}]}, "where is for"),
+        ({"on": "test", "where": [{"field": "x", "op": "exists"}]}, "where is for"),
         ({"on": "tool_call", "read": {}}, "names an input, an output or both"),
         ({"on": "tool_call", "read": {"input": "event:"}}, "needs an event name"),
     ],
@@ -347,7 +347,7 @@ def test_a_named_preset_picks_what_its_span_target_picks():
 
 
 def test_turns_and_whole_traces_stay_as_they_are():
-    for on in ("turn", "conversation", "run"):
+    for on in ("reply", "test", "run"):
         assert Target(on=on).expand() == Target(on=on)
 
 
@@ -395,13 +395,13 @@ def test_a_missing_attribute_meets_not_equal():
 def test_turn_conditions_read_the_turn_root():
     kept = Target.coerce(
         {
-            "on": "turn",
+            "on": "reply",
             "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "web"}],
         }
     )
     dropped = Target.coerce(
         {
-            "on": "turn",
+            "on": "reply",
             "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "app"}],
         }
     )
@@ -419,7 +419,7 @@ def test_select_is_what_the_platform_judges():
     assert len(selected) == 1
 
 
-@pytest.mark.parametrize("target", ["tool_call", "turn", "run"])
+@pytest.mark.parametrize("target", ["tool_call", "reply", "run"])
 def test_evaluate_unit_gives_what_evaluate_target_gives_each_unit(target):
     class Recording(BaseMetric):
         def __init__(self):
@@ -469,7 +469,7 @@ def test_read_names_attributes_events_and_the_turn():
         kind="tool_call", name="lookup_order", read=("ai.tool.output", None)
     )
     by_event = Target.spans(kind="retrieval", read={"output": "event:ai.retrieval.query"})
-    turn = Target.coerce({"on": "turn", "read": {"input": "rhesis.reported.metadata.channel"}})
+    turn = Target.coerce({"on": "reply", "read": {"input": "rhesis.reported.metadata.channel"}})
 
     [unit] = by_attribute.select(support_trace())
     assert (unit.input, unit.output) == ('{"total": 49}', '{"total": 49}')
@@ -512,8 +512,8 @@ def test_read_of_something_missing_gives_no_text():
             "each span where `app.customer_tier` is `gold`",
             "each span where `app.customer_tier` is `gold`",
         ),
-        (Target(on="turn"), "each turn", "each turn"),
-        (Target(on="conversation"), "the conversation", "the conversation"),
+        (Target(on="reply"), "each reply", "each reply"),
+        (Target(on="test"), "the whole test", "the whole test"),
         (Target(on="run"), "the whole run", "the whole run"),
         (
             Target(on="tool_call", name="issue_refund"),
@@ -550,9 +550,9 @@ def test_read_of_something_missing_gives_no_text():
             "each span where `ai.tool.name` is `a`",
         ),
         (
-            Target(on="turn", aggregate="share", min_share=0.9),
-            "each turn (at least 90% of turns must pass)",
-            "each turn (at least 90% of turns must pass)",
+            Target(on="reply", aggregate="share", min_share=0.9),
+            "each reply (at least 90% of replies must pass)",
+            "each reply (at least 90% of replies must pass)",
         ),
         (
             Target(on="tool_call", name="issue_refund", aggregate="any"),
@@ -579,11 +579,11 @@ def test_describe(target, words, short):
 @pytest.mark.parametrize(
     ("target", "words", "rule"),
     [
-        (Target(on="turn"), "each turn", "All turns must pass."),
+        (Target(on="reply"), "each reply", "All replies must pass."),
         (
-            Target(on="turn", aggregate="share", min_share=0.9),
-            "each turn",
-            "At least 90% of turns must pass.",
+            Target(on="reply", aggregate="share", min_share=0.9),
+            "each reply",
+            "At least 90% of replies must pass.",
         ),
         (
             Target(on="tool_call", name="issue_refund", aggregate="any"),
@@ -595,7 +595,7 @@ def test_describe(target, words, short):
             "each span where `kind` is `tool.invoke` or `retrieval`",
             "All spans must pass.",
         ),
-        (Target(on="conversation"), "the conversation", None),
+        (Target(on="test"), "the whole test", None),
         (Target(on="run"), "the whole run", None),
     ],
 )

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
 import Grid from '@mui/material/Grid';
-import { TextField } from '@mui/material';
+import { Box, Link as MuiLink, TextField, Typography } from '@mui/material';
 import BaseFreesoloAutocomplete, {
   AutocompleteOption,
 } from '@/components/common/BaseFreesoloAutocomplete';
@@ -21,10 +21,10 @@ import { useQuery } from '@tanstack/react-query';
 import { requirementKeys, topicKeys } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { SECTION_SPACING } from '@/styles/theme-constants';
-import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
-import { runsAsLabel } from '@/constants/test-facets';
-import { specOfTest } from '@/utils/api-client/test-spec-api';
-import { facetOf, writtenTurnCount } from '@/utils/test-spec';
+import NextLink from 'next/link';
+import { format } from 'date-fns';
+import StatusChip from '@/components/common/StatusChip';
+import type { TestExecutionHistoryRow } from '@/components/tests/test-execution-history';
 
 interface TestDetailOption {
   id: UUID;
@@ -41,18 +41,70 @@ interface MetadataDraft {
 
 interface TestMetadataCardProps {
   test: TestDetail;
+  /** The test's newest result, from the execution history; undefined while loading. */
+  lastRun?: TestExecutionHistoryRow | null;
   onUpdate?: () => void;
+}
+
+const DATE_FORMAT = 'd MMM yyyy';
+const DATE_TIME_FORMAT = 'd MMM yyyy, HH:mm';
+
+function CreatedBy({ test }: { test: TestDetail }) {
+  const date = test.created_at
+    ? format(new Date(test.created_at), DATE_FORMAT)
+    : null;
+  return (
+    <ViewField label="Created by">
+      <Typography variant="body2" component="span">
+        {test.user?.name || '-'}
+        {date && (
+          <Typography variant="body2" component="span" color="text.secondary">
+            {` · ${date}`}
+          </Typography>
+        )}
+      </Typography>
+    </ViewField>
+  );
+}
+
+function LastRun({ row }: { row: TestExecutionHistoryRow | null | undefined }) {
+  return (
+    <ViewField label="Last run" value={row === null ? 'Not run yet' : '…'}>
+      {row ? (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            flexWrap: 'wrap',
+          }}
+        >
+          <MuiLink
+            component={NextLink}
+            href={`/test-runs/${row.testRunId}`}
+            underline="hover"
+            variant="body2"
+          >
+            {row.testRunName}
+          </MuiLink>
+          <StatusChip status={row.status} label={row.status} size="small" />
+          <Typography variant="body2" color="text.secondary">
+            {format(new Date(row.executedAt), DATE_TIME_FORMAT)}
+          </Typography>
+        </Box>
+      ) : undefined}
+    </ViewField>
+  );
 }
 
 export default function TestMetadataCard({
   test,
+  lastRun,
   onUpdate,
 }: TestMetadataCardProps) {
   const router = useRouter();
   const notifications = useNotifications();
   const canEditTest = useCan(Capability.Test.UPDATE);
-  const spec = specOfTest(test);
-  const runsAs = runsAsLabel(facetOf(spec), writtenTurnCount(spec));
   const { status } = useSession();
 
   const apiFactory = React.useMemo(() => new ApiClientFactory(), []);
@@ -136,8 +188,7 @@ export default function TestMetadataCard({
           columnSpacing={isEditing ? 2 : '30px'}
           rowSpacing={SECTION_SPACING.betweenFields}
         >
-          {/* Row 1: Requirement, Type, Topic, Language */}
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {isEditing ? (
               <BaseFreesoloAutocomplete
                 options={requirements}
@@ -172,21 +223,7 @@ export default function TestMetadataCard({
             )}
           </Grid>
 
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            {isEditing ? (
-              <TextField
-                fullWidth
-                label={SPEC_COPY.RUNS_AS}
-                value={runsAs}
-                variant="outlined"
-                disabled
-              />
-            ) : (
-              <ViewField label={SPEC_COPY.RUNS_AS} value={runsAs} />
-            )}
-          </Grid>
-
-          <Grid size={{ xs: 12, sm: 6, md: 6 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {isEditing ? (
               <BaseFreesoloAutocomplete
                 options={topics}
@@ -217,7 +254,7 @@ export default function TestMetadataCard({
             )}
           </Grid>
 
-          <Grid size={{ xs: 12, sm: 6, md: 6 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {isEditing ? (
               <TextField
                 fullWidth
@@ -232,6 +269,17 @@ export default function TestMetadataCard({
               <ViewField label="Language" value={draft.language_code} />
             )}
           </Grid>
+
+          {!isEditing && (
+            <>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <CreatedBy test={test} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 8 }}>
+                <LastRun row={lastRun} />
+              </Grid>
+            </>
+          )}
         </Grid>
       )}
     </EditableSection>

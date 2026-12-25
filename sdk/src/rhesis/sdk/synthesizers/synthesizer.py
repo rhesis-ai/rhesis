@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, List, Optional, Union
 
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.base import TestSetSynthesizer
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 if TYPE_CHECKING:
     from rhesis.sdk.services.chunker import ChunkingStrategy
@@ -28,7 +28,7 @@ class Synthesizer(TestSetSynthesizer):
         model: Optional[Union[str, BaseLLM]] = None,
         chunking_strategy: Optional[ChunkingStrategy] = None,
         harmful: bool = False,
-        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
+        simulations: Union[Simulations, str] = Simulations.NONE,
     ):
         """
         Initialize the synthesizer.
@@ -41,7 +41,7 @@ class Synthesizer(TestSetSynthesizer):
             model: The model to use for generation
             chunking_strategy: Strategy for chunking source content
             harmful: If True, generate adversarial/harmful test cases
-            facet: Scripted tests, simulated tests, or both
+            simulations: Which tests have a simulation: none, all, or mixed
         """
 
         super().__init__(
@@ -50,7 +50,7 @@ class Synthesizer(TestSetSynthesizer):
             sources=sources,
             chunking_strategy=chunking_strategy,
             harmful=harmful,
-            facet=facet,
+            simulations=simulations,
         )
         self.prompt = prompt
         self.requirements = requirements

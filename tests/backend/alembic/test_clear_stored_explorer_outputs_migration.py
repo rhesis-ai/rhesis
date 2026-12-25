@@ -43,7 +43,7 @@ def make_test(admin_test_db, test_org_id, authenticated_user_id):
 
     def make(metadata, explorer_row=True, project_id=project.id):
         row = models.Test(
-            turns=[{"input": "What is the capital of France?"}],
+            messages=[{"role": "user", "content": "What is the capital of France?"}],
             test_metadata=metadata,
             explorer_row=explorer_row,
             organization_id=test_org_id,

@@ -25,8 +25,8 @@ def _run(judge, response, **kwargs):
 
 def test_its_targets():
     assert supported_targets(TrajectoryJudge) == [
-        TargetKind.TURN,
-        TargetKind.CONVERSATION,
+        TargetKind.REPLY,
+        TargetKind.TEST,
         TargetKind.RUN,
         TargetKind.AGENT,
     ]
@@ -86,11 +86,11 @@ def test_without_expected_calls_it_reads_the_criteria():
 
 def test_each_turn_is_held_to_its_own_expected_calls():
     _, calls = _run(
-        TrajectoryJudge(target="turn"),
+        TrajectoryJudge(target="reply"),
         {"score": 1.0, "reason": "ok"},
         trace=conversation_trace(),
         expectations={
-            "turns": [
+            "replies": [
                 {"tool_calls": [{"name": "lookup_order"}]},
                 {"tool_calls": [{"name": "issue_refund"}]},
             ]
@@ -123,7 +123,7 @@ def test_registered_in_the_factory():
 
 def test_model_calls_per_unit():
     _, calls = _run(
-        TrajectoryJudge(target="turn"),
+        TrajectoryJudge(target="reply"),
         {"score": 1.0, "reason": "ok"},
         trace=conversation_trace(),
     )

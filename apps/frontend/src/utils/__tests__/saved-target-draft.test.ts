@@ -9,9 +9,9 @@ import {
 } from '@/utils/metric-target-draft';
 
 const CHOICES: MetricTargetChoice[] = [
-  { on: 'turn', label: 'Each turn', description: '', per_span: false },
+  { on: 'reply', label: 'Each reply', description: '', per_span: false },
   {
-    on: 'conversation',
+    on: 'test',
     label: 'The conversation',
     description: '',
     per_span: false,
@@ -35,8 +35,8 @@ describe('saved targets in the target draft', () => {
   it('follows a saved target and keeps the pass rule', () => {
     const draft = {
       ...draftFromTarget(
-        { on: 'turn', aggregate: 'share', min_share: 0.9 },
-        'turn'
+        { on: 'reply', aggregate: 'share', min_share: 0.9 },
+        'reply'
       ),
     };
     const next = followSavedTarget(draft, SAVED, CHOICES);
@@ -49,21 +49,21 @@ describe('saved targets in the target draft', () => {
   });
 
   it('drops the pass rule when the saved kind is judged once', () => {
-    const draft = draftFromTarget({ on: 'turn', aggregate: 'any' }, 'turn');
+    const draft = draftFromTarget({ on: 'reply', aggregate: 'any' }, 'reply');
     const next = followSavedTarget(
       draft,
-      { ...SAVED, target: { on: 'conversation' } },
+      { ...SAVED, target: { on: 'test' } },
       CHOICES
     );
     expect(next.aggregate).toBe('all');
   });
 
   it('sends the saved target, null to detach, nothing otherwise', () => {
-    const following = draftFromTarget(REFUND, 'turn', null, {
+    const following = draftFromTarget(REFUND, 'reply', null, {
       id: 's-1' as UUID,
       name: 'x',
     });
-    const own = draftFromTarget(REFUND, 'turn');
+    const own = draftFromTarget(REFUND, 'reply');
     expect(savedTargetConfig(following, false)).toEqual({
       saved_target_id: 's-1',
     });

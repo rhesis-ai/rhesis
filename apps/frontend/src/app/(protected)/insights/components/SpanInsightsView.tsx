@@ -89,7 +89,7 @@ function BreakdownRow({ item }: { item: SpanBreakdownItem }) {
 }
 
 /**
- * A per-span or per-turn metric broken down by span name, agent or span kind, from the
+ * A per-span or per-reply metric broken down by span name, agent or span kind, from the
  * `metric_unit` insights entity, for test runs, production or both. It answers "which
  * tool fails this metric" where the requirement view stops at "the metric failed".
  */
@@ -176,7 +176,7 @@ export default function SpanInsightsView({
       }}
     >
       <Typography variant="body2" color="text.secondary">
-        Where a metric judged on each tool call, retrieval or turn passes and
+        Where a metric judged on each tool call, retrieval or reply passes and
         fails.
       </Typography>
 
@@ -229,8 +229,8 @@ export default function SpanInsightsView({
         </Box>
       ) : metrics.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          No metric judged single spans or turns in this scope. Set a metric to
-          run on each tool call, retrieval or turn to see where it fails.
+          No metric judged single spans or replies in this scope. Set a metric
+          to run on each tool call, retrieval or reply to see where it fails.
         </Typography>
       ) : items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">

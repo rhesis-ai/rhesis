@@ -173,10 +173,10 @@ describe('resultHasAnyHumanAnnotation', () => {
     expect(resultHasAnyHumanAnnotation(result)).toBe(true);
   });
 
-  it('is true when only a turn is annotated', () => {
+  it('is true when only a reply is annotated', () => {
     const result = makeResult({
       annotation_summary: summaryOf(
-        makeAnnotation({ target_type: 'turn', reference: '1' })
+        makeAnnotation({ target_type: 'reply', reference: 'Reply 1' })
       ),
     });
 
