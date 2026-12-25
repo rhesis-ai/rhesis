@@ -96,7 +96,7 @@ current target.
 - `end_conversation()` marks the conversation of the call in progress as over. Called while the endpoint answers the last turn, it sets `rhesis.conversation.ended` on the turn's root span, and the platform judges the conversation's metrics as soon as that turn is stored instead of after the quiet period.
 - `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
 - `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.
-- `TestRuns.list_batches()` lists batches of runs, newest first, narrowed by `test_set_tag` or `schedule_id`. Reading one batch was already possible with `TestRuns.get_batch()`; finding the batches to read was not.
+- `TestSets.execute_batch()` runs several test sets, or every set carrying a tag, as one batch of runs sharing a `batch_id`. `TestRuns.get_batch()` reads a batch's runs and totals, and `TestRuns.list_batches()` lists batches, newest first, narrowed by `test_set_tag` or `schedule_id`.
 - `TestSet.test_tags()` gives the tags on a set's tests, each with how many tests carry it, which is where the names for `tests_tagged` come from.
 - `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_batch()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
 
@@ -125,7 +125,6 @@ current target.
 - `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
 - A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.
 - The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
-- **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
 
 ### Fixed
 
@@ -170,7 +169,6 @@ current target.
 ### Removed
 
 - `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
-- `rhesis mcp` no longer reads `RHESIS_MCP_URL`. Choose the instance per repo with `rhesis init --cloud` or `rhesis init --local --url <API URL>`.
 
 ## [0.23.1] - 2026-11-28
 
@@ -196,7 +194,6 @@ current target.
 
 - `TestSet.execute()` takes `tests_tagged`, a list of tag names. Only the set's tests carrying any of them run.
 - Enabled test run scheduling capabilities for the Architect agent.
-- `TestSets.execute_group()` runs several test sets, or every set carrying a tag, as one group of runs sharing a `batch_id`. `TestRuns.get_group()` reads a group's runs and totals.
 
 ### Changed
 

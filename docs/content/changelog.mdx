@@ -38,7 +38,7 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - **Target conditions structure**: Target `where` conditions must be formatted as a list of condition objects. Direct key-value attribute maps are refused.
 - **Portable regular expressions**: The `matches` operator in rule settings and target conditions only accepts regular expressions compatible with both Python and Postgres. Patterns with non-portable constructs (such as `\d`, `\w`, lookbehinds, or possessive quantifiers) are rejected on save.
 - **Target choices and connector status API formats**: `GET /metrics/targets` now returns an object containing targets, operators, special fields, readers, and event prefixes instead of a list. `GET /connector/status/{project_id}` updated its response structure to report connected functions per environment across backend replicas.
-- **Runs started together are batches**: what the MCP tools and SDK called a group is a batch everywhere. `execute_test_set_group` is `execute_test_set_batch` and `get_test_run_group` is `get_test_run_batch`; in the SDK, `TestSets.execute_group()` is `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()` and `TestRuns.list_groups()` is `TestRuns.list_batches()`.
+- **An MCP tool is renamed**: `execute_test_set_group`, which runs several test sets together, is now `execute_test_set_batch`.
 - **Conversational judges became numeric judges**: a migration turns every `ConversationalJudge` metric into a `NumericJudge` with the conversation target, so its target can be changed to a turn or a step. `ConversationalJudge` and `GoalAchievementJudge` now default to `MetricType.CUSTOM_PROMPT`.
 - **A token belongs to a project**: `POST /tokens/` refuses a request that names no project, and app (OAuth) tokens can no longer mint or refresh keys at all.
 
@@ -68,7 +68,7 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 **The `rhesis` command line**
 - **Sign in and set up**: `rhesis login`, `logout` and `whoami` sign in through the browser, and `rhesis init` keeps the instance and project per repository in `.rhesis/settings.local.json`.
 - **Serve and run an agent**: `rhesis serve <module:function>` starts an agent for Rhesis and `rhesis run` takes the branch's test set and the function the checkout serves, runs each test three times and prints the cost and the verdict against the baseline.
-- **Connect a checkout**: `rhesis connect` writes the env file, sends the code a run was made on (commit, branch and changed file hashes, never their contents), and `--otlp` writes a bridge for an agent not written in Python.
+- **Connect a checkout**: `rhesis connect` writes the env file, and `--otlp` writes a bridge for an agent not written in Python. The SDK connector sends the code a run was made on (commit, branch and changed file hashes, never their contents).
 - **Probes and effects**: `@probe` registers a function that reads the state a test may change, called before and after each test, and a target takes `on: effect` to judge what changed.
 
 **Knowledge from Confluence and monday.com**
@@ -85,9 +85,8 @@ Metric scopes are gone, and the breaking changes below say what replaces them. S
 - An errored test counts as failed everywhere a run's pass rate is read, including reports, schedule notifications, a test set's last run and the run's progress line.
 - Trace retention and evaluation sampling are set per organization through `PATCH /organizations/settings` and per project, and the retention sweep skips every span of a trace that carries a live annotation.
 - OTLP trace ingest, its GenAI translation and the conversation-turn join moved from the Enterprise package into core.
-- Token scopes are enforced in core as well as Enterprise, with every authorization decision intersected against the token's scopes.
 - A test set can name its judges on `POST /test_sets/bulk`, so a test needs no requirement to be judged, and `POST /metrics/targets/describe` reads a target from a description against the project's traces.
-- Trace totals read from usage rows in one statement, enrichment is stored once per trace rather than per span, and a migration drops five indexes that repeated another's columns.
+- Trace totals read from usage rows in one statement, enrichment is stored once per trace rather than per span, and a migration drops five trace indexes that other indexes already cover.
 
 ### Frontend Highlights
 
