@@ -152,6 +152,7 @@ class GarakSyncPreviewResponse(BaseModel):
     new_version: str = Field(..., description="Latest Garak version")
     to_add: int = Field(..., description="Number of new tests to add")
     to_remove: int = Field(..., description="Number of tests to remove")
+    to_update: int = Field(0, description="Number of tests whose prompt or detector notes changed")
     unchanged: int = Field(..., description="Number of unchanged tests")
     probe_class: Optional[str] = Field(None, description="Probe class name")
     module_name: Optional[str] = Field(None, description="Module name")

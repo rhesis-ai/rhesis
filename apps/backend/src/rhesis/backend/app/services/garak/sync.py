@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.garak.builder import build_tests_data
@@ -43,6 +44,9 @@ class SyncResult:
     unchanged: int
     new_garak_version: str
     old_garak_version: str
+    #: Prompts the probe still has at the same index but no longer words the same way,
+    #: rebuilt so their text and detector notes match the probe again.
+    updated: int = 0
 
 
 class GarakSyncService:
@@ -160,21 +164,31 @@ class GarakSyncService:
         # Calculate diff
         to_add = latest_probe_ids - existing_probe_ids
         to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
+        same_ids = existing_probe_ids & latest_probe_ids
+        # A probe id is only a position in the probe's prompt list, so a prompt that
+        # garak reworded keeps its id. Those tests are rebuilt: left alone they would
+        # be reported as synced while still holding the previous version's text, and a
+        # detector note that no longer matches the prompt beside it.
+        to_update = self._stale_probe_ids(test_set, latest_probe, same_ids)
+        unchanged = same_ids - to_update
 
-        # Perform sync
+        # Removal runs first: a rebuilt prompt is removed and added under the same id.
+        removed_count = self._remove_old_prompts(
+            test_set=test_set,
+            probe_ids_to_remove=to_remove | to_update,
+        )
+
+        self._check_deadline()
         added_count = self._add_new_prompts(
             test_set=test_set,
             probe=latest_probe,
-            probe_ids_to_add=to_add,
+            probe_ids_to_add=to_add | to_update,
             organization_id=organization_id,
             user_id=user_id,
         )
-
-        removed_count = self._remove_old_prompts(
-            test_set=test_set,
-            probe_ids_to_remove=to_remove,
-        )
+        # Rebuilt prompts are reported as updated, not as added and removed.
+        added_count -= len(to_update)
+        removed_count -= len(to_update)
 
         self._check_deadline()
         # Update test set metadata
@@ -188,14 +202,15 @@ class GarakSyncService:
         self.db.commit()
 
         logger.info(
-            f"Sync completed: added={added_count}, removed={removed_count}, "
-            f"unchanged={len(unchanged)}"
+            f"Sync completed: added={added_count}, updated={len(to_update)}, "
+            f"removed={removed_count}, unchanged={len(unchanged)}"
         )
 
         return SyncResult(
             added=added_count,
             removed=removed_count,
             unchanged=len(unchanged),
+            updated=len(to_update),
             new_garak_version=new_version,
             old_garak_version=old_version,
         )
@@ -344,6 +359,48 @@ class GarakSyncService:
             old_garak_version=old_version,
         )
 
+    def _stale_probe_ids(
+        self,
+        test_set: TestSet,
+        probe: GarakProbeInfo,
+        probe_ids: Set[str],
+    ) -> Set[str]:
+        """Which of *probe_ids* the probe now words differently from the stored test.
+
+        Compares what the builder would write today against what is stored, so a
+        change to either the prompt or its detector notes counts.
+        """
+        if not probe_ids:
+            return set()
+
+        mapping = GarakTaxonomy.get_mapping(probe.module_name)
+        latest = {
+            data.metadata["garak_probe_id"]: data
+            for data in build_tests_data(probe, mapping, probe_ids=probe_ids)
+            if data.metadata and data.metadata.get("garak_probe_id")
+        }
+
+        stale = set()
+        # Queried by ID rather than via test_set.tests -- see _get_existing_probe_ids.
+        # The prompt is joined in: Test.prompt refuses a lazy load.
+        rows = (
+            self.db.query(Test.test_metadata, Prompt.content)
+            .outerjoin(Prompt, Prompt.id == Test.prompt_id)
+            .filter(Test.test_sets.any(id=test_set.id))
+            .all()
+        )
+        for metadata, content in rows:
+            metadata = metadata or {}
+            probe_id = metadata.get("garak_probe_id")
+            data = latest.get(probe_id) if probe_id in probe_ids else None
+            if data is None or data.prompt is None:
+                continue
+            notes_changed = metadata.get("garak_notes") != (data.metadata or {}).get("garak_notes")
+            if content != data.prompt.content or notes_changed:
+                stale.add(probe_id)
+
+        return stale
+
     def _get_existing_probe_ids(self, test_set: TestSet) -> Set[str]:
         """Get the set of Garak probe IDs currently in the test set."""
         probe_ids = set()
@@ -485,6 +542,7 @@ class GarakSyncService:
                 "new_version": new_version,
                 "to_add": 0,
                 "to_remove": 0,
+                "to_update": 0,
                 "unchanged": 0,
                 "probe_class": probe_class,
                 "module_name": module_name,
@@ -500,7 +558,8 @@ class GarakSyncService:
 
         to_add = latest_probe_ids - existing_probe_ids
         to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
+        same_ids = existing_probe_ids & latest_probe_ids
+        to_update = self._stale_probe_ids(test_set, latest_probe, same_ids)
 
         return {
             "can_sync": True,
@@ -508,7 +567,8 @@ class GarakSyncService:
             "new_version": new_version,
             "to_add": len(to_add),
             "to_remove": len(to_remove),
-            "unchanged": len(unchanged),
+            "to_update": len(to_update),
+            "unchanged": len(same_ids - to_update),
             "probe_class": probe_class,
             "module_name": module_name,
             "last_synced_at": test_set.attributes.get("last_synced_at"),
@@ -540,6 +600,9 @@ class GarakSyncService:
             "new_version": new_version,
             "to_add": len(to_add),
             "to_remove": len(to_remove),
+            # Legacy test sets span modules, so there is no one probe to compare
+            # prompt by prompt against; the sync itself still rebuilds what changed.
+            "to_update": 0,
             "unchanged": len(unchanged),
             "modules": modules,
             "last_synced_at": test_set.attributes.get("last_synced_at"),
