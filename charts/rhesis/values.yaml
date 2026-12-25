@@ -532,6 +532,10 @@ otelCollector:
     enabled: false
     className: "internal"
     annotations:
+      # Per client IP. An instance sends a batch every few seconds; over the limit it
+      # gets a 503, which OpenTelemetry exporters retry later.
+      nginx.ingress.kubernetes.io/limit-rps: "10"
+      nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
     host: ""
