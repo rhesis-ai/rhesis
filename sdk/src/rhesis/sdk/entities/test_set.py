@@ -4,7 +4,7 @@ import logging
 import uuid as uuid_mod
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Union
 
 from jinja2 import Template
 from pydantic import BaseModel, field_validator
@@ -14,11 +14,19 @@ from rhesis.sdk.entities import BaseEntity, Endpoint
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.entities.prompt import Prompt
-from rhesis.sdk.entities.run_metrics import MetricRef, resolve_metric_id, run_metric
+from rhesis.sdk.entities.run_metrics import (
+    MetricRef,
+    metric_id_of,
+    metric_list,
+    run_metric,
+)
 from rhesis.sdk.entities.test import Test
 from rhesis.sdk.enums import ExecutionMode, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.models.base import BaseLLM
+
+if TYPE_CHECKING:
+    from rhesis.sdk.metrics.metric import Metric
 
 
 class CheckResult(BaseModel):
@@ -225,33 +233,10 @@ class TestSet(BaseEntity):
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _resolve_metric_id(
-        self,
-        metric: Union[Dict[str, Any], str],
-        client: Optional[APIClient] = None,
-    ) -> str:
-        """Resolve a single metric reference to an ID.
-
-        Accepts:
-            - A dict with an ``"id"`` key
-            - A UUID string (used directly)
-            - A metric name string (looked up via ``GET /metrics``)
-
-        Args:
-            metric: Metric reference (dict, UUID string, or name).
-            client: Optional shared APIClient instance.
-        """
-        if isinstance(metric, dict):
-            mid = metric.get("id")
-            if not mid:
-                raise ValueError("Metric dict must contain an 'id' key")
-            return str(mid)
-        return resolve_metric_id(str(metric), client)
-
     def _resolve_metrics(self, metrics: List[MetricRef]) -> List[Dict[str, Any]]:
         """Resolve a mixed list of metric dicts / names, keeping each run target."""
         client = APIClient()
-        return [run_metric(m, client) for m in metrics]
+        return [run_metric(m, client) for m in metric_list(metrics)]
 
     def _resolve_run_id(self, run: Union[str, Any]) -> str:
         """Resolve a test run reference to an ID.
@@ -281,7 +266,7 @@ class TestSet(BaseEntity):
         self,
         *,
         mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
-        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        metrics: Optional[List[MetricRef]] = None,
         reference_test_run_id: Optional[str] = None,
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
@@ -326,7 +311,7 @@ class TestSet(BaseEntity):
         self,
         endpoint: Endpoint,
         *,
-        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        metrics: Optional[List[MetricRef]] = None,
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
     ) -> PreflightResult:
@@ -402,7 +387,7 @@ class TestSet(BaseEntity):
         experiment: Optional[Any] = None,
         parameters: Optional[Dict[str, Any]] = None,
         mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
-        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        metrics: Optional[List[MetricRef]] = None,
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
         experiment_id: Optional[str] = None,
@@ -427,7 +412,7 @@ class TestSet(BaseEntity):
                 ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
             metrics: Optional list of metrics for this execution.
                 Overrides test set and requirement metrics.  Each item
-                is a metric name or id, or a dict with ``"id"`` or
+                is a ``Metric``, its name or id, or a dict with ``"id"`` or
                 ``"name"`` and an optional ``"target"`` that replaces the
                 metric's saved target for this run (a preset such as
                 ``"retrieval"``, a target dict, or a ``Target``).
@@ -514,7 +499,7 @@ class TestSet(BaseEntity):
         run: Optional[Union[str, Any]] = None,
         *,
         mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
-        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        metrics: Optional[List[MetricRef]] = None,
         evaluation_model_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Re-score outputs from an existing test run.
@@ -769,12 +754,11 @@ class TestSet(BaseEntity):
     # ------------------------------------------------------------------
 
     @handle_http_errors
-    def get_metrics(self) -> Optional[List[Dict[str, Any]]]:
+    def get_metrics(self) -> List["Metric"]:
         """Get metrics associated with this test set.
 
         Returns:
-            A list of metric dicts, or an empty list if none are
-            assigned.
+            The test set's metrics, or an empty list if it has none.
 
         Raises:
             ValueError: If test set ID is not set.
@@ -783,21 +767,23 @@ class TestSet(BaseEntity):
         if not self.id:
             raise ValueError("Test set ID must be set before fetching metrics")
 
+        from rhesis.sdk.metrics.stored import metrics_from_stored
+
         client = APIClient()
-        return client.send_request(
+        response = client.send_request(
             endpoint=self.endpoint,
             method=Methods.GET,
             url_params=f"{self.id}/metrics",
         )
+        return metrics_from_stored(response)
 
     @handle_http_errors
-    def add_metric(self, metric: Union[Dict[str, Any], str]) -> Optional[List[Dict[str, Any]]]:
+    def add_metric(self, metric: MetricRef) -> List["Metric"]:
         """Add a metric to this test set.
 
         Args:
-            metric: The metric to add.  Accepts a dict with an
-                ``"id"`` key, a UUID string, or a metric name string
-                (resolved via the ``/metrics`` API).
+            metric: The metric to add: a ``Metric``, its name or id, or a dict
+                with an ``"id"`` key.
 
         Returns:
             The updated list of metrics on this test set.
@@ -810,34 +796,34 @@ class TestSet(BaseEntity):
         if not self.id:
             raise ValueError("Test set ID must be set before adding metrics")
 
-        metric_id = self._resolve_metric_id(metric)
+        metric_id = metric_id_of(metric)
+        from rhesis.sdk.metrics.stored import metrics_from_stored
+
         client = APIClient()
-        return client.send_request(
+        response = client.send_request(
             endpoint=self.endpoint,
             method=Methods.POST,
             url_params=f"{self.id}/metrics/{metric_id}",
         )
+        return metrics_from_stored(response)
 
-    def add_metrics(
-        self, metrics: List[Union[Dict[str, Any], str]]
-    ) -> Optional[List[Dict[str, Any]]]:
+    def add_metrics(self, metrics: List[MetricRef]) -> List["Metric"]:
         """Add multiple metrics to this test set.
 
         Args:
-            metrics: A list where each item can be a dict, UUID
-                string, or metric name string.
+            metrics: The metrics, each as :meth:`add_metric` takes it.
 
         Returns:
             The updated list of metrics on this test set after all
             additions.
         """
-        result = None
-        for metric in metrics:
+        result: List["Metric"] = []
+        for metric in metric_list(metrics):
             result = self.add_metric(metric)
         return result
 
     @handle_http_errors
-    def remove_metric(self, metric: Union[Dict[str, Any], str]) -> Optional[List[Dict[str, Any]]]:
+    def remove_metric(self, metric: MetricRef) -> List["Metric"]:
         """Remove a metric from this test set.
 
         Accepts the same input types as :meth:`add_metric`.
@@ -853,29 +839,29 @@ class TestSet(BaseEntity):
         if not self.id:
             raise ValueError("Test set ID must be set before removing metrics")
 
-        metric_id = self._resolve_metric_id(metric)
+        metric_id = metric_id_of(metric)
+        from rhesis.sdk.metrics.stored import metrics_from_stored
+
         client = APIClient()
-        return client.send_request(
+        response = client.send_request(
             endpoint=self.endpoint,
             method=Methods.DELETE,
             url_params=f"{self.id}/metrics/{metric_id}",
         )
+        return metrics_from_stored(response)
 
-    def remove_metrics(
-        self, metrics: List[Union[Dict[str, Any], str]]
-    ) -> Optional[List[Dict[str, Any]]]:
+    def remove_metrics(self, metrics: List[MetricRef]) -> List["Metric"]:
         """Remove multiple metrics from this test set.
 
         Args:
-            metrics: A list where each item can be a dict, UUID
-                string, or metric name string.
+            metrics: The metrics, each as :meth:`add_metric` takes it.
 
         Returns:
             The updated list of metrics on this test set after all
             removals.
         """
-        result = None
-        for metric in metrics:
+        result: List["Metric"] = []
+        for metric in metric_list(metrics):
             result = self.remove_metric(metric)
         return result
 
@@ -1666,7 +1652,7 @@ class TestSets(BaseCollection):
         tag: Optional[str] = None,
         experiments: Optional[List[Any]] = None,
         mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
-        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        metrics: Optional[List[MetricRef]] = None,
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,

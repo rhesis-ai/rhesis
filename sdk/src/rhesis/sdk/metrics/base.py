@@ -25,6 +25,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, TypeVar, Union
 
 from pydantic import BaseModel, Field
 
+from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 from rhesis.sdk.models.base import BaseModel as SdkModel
 from rhesis.sdk.models.factory import get_model
@@ -181,7 +182,7 @@ def resolve_metric_model(
     return resolved
 
 
-class BaseMetric(ABC):
+class BaseMetric(Metric):
     """Base class for all evaluation metrics."""
 
     # The model kinds this metric can judge with; metrics that can use a decision model add it.

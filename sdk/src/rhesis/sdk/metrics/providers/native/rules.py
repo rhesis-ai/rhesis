@@ -40,7 +40,14 @@ from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.native.serialization import fetch_metric, send_metric
 from rhesis.sdk.metrics.saved_targets import SavedTargetReference, take_pushed_saved_target
 from rhesis.sdk.metrics.targets import ResultKey, check_target
-from rhesis.sdk.metrics.utils import MetricConfigKey, SavedTargetField, metric_push_body
+from rhesis.sdk.metrics.utils import (
+    MetricConfigKey,
+    SavedTargetField,
+    metric_push_body,
+    remember_settings,
+    set_explanation,
+    take_edits,
+)
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -200,6 +207,7 @@ class FieldRule(TraceRule):
         that means the same in Postgres, without nested repeats. A ValueError names what is
         wrong; when the API refuses it, a ``RhesisAPIError`` gives the API's message."""
         settings = self.validate_config(self.settings)
+        take_edits(self)
         if self.config.target is not None:
             check_target(self, self.config.target)
         body = metric_push_body(self.config, updating=self.id is not None)
@@ -209,6 +217,7 @@ class FieldRule(TraceRule):
         if self.id is None and isinstance(response, dict) and "id" in response:
             self.id = self.config.id = response["id"]
         take_pushed_saved_target(self, response)
+        remember_settings(self)
 
     @classmethod
     def pull(cls, name: Optional[str] = None, nano_id: Optional[str] = None) -> "FieldRule":
@@ -238,6 +247,7 @@ class FieldRule(TraceRule):
             target=target,
             id=str(metric["id"]) if metric.get("id") else None,
         )
+        set_explanation(rule, metric.get("explanation"))
         return rule
 
     @classmethod

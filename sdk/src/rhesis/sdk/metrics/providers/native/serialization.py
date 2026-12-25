@@ -13,9 +13,15 @@ from dataclasses import asdict
 from typing import Any, Dict, Optional, TypeVar
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
-from rhesis.sdk.entities.base_entity import handle_http_errors
+from rhesis.sdk.entities.base_entity import handle_http_errors, odata_text
 from rhesis.sdk.metrics.base import MetricConfig
-from rhesis.sdk.metrics.utils import backend_config_to_sdk_config, metric_push_body
+from rhesis.sdk.metrics.utils import (
+    backend_config_to_sdk_config,
+    metric_push_body,
+    remember_settings,
+    set_explanation,
+    take_edits,
+)
 
 T = TypeVar("T")
 
@@ -24,10 +30,6 @@ class SerializationMixin:
     """Mixin providing serialization methods for judge metrics."""
 
     config: MetricConfig  # Expected to be set by the class using this mixin
-
-    def __repr__(self) -> str:
-        """String representation of the metric."""
-        return str(self.to_config())
 
     def to_config(self) -> MetricConfig:
         """
@@ -64,7 +66,9 @@ class SerializationMixin:
         if config.saved_target is not None and "target" in init_params:
             filtered_params["target"] = config.saved_target
 
-        return cls(**filtered_params)
+        metric = cls(**filtered_params)
+        set_explanation(metric, config.explanation)
+        return metric
 
     def to_dict(self) -> Dict[str, Any]:
         """
@@ -118,7 +122,7 @@ def fetch_metric(
     found = APIClient().send_request(
         Endpoints.METRICS,
         Methods.GET,
-        params={"$filter": f"{filter_field} eq '{filter_value}'"},
+        params={"$filter": f"{filter_field} eq {odata_text(filter_value)}"},
     )
     if not found:
         raise ValueError(f"No metric found with {filter_field} {filter_value}")
@@ -139,12 +143,12 @@ class BackendSyncMixin:
     @handle_http_errors
     def push(self) -> None:
         """
-        Push the metric to the backend.
+        Push the metric to the backend, with any settings changed since it was created.
 
         Raises:
             RhesisAPIError: If the API refuses it, with the API's message.
         """
-        config = metric_push_body(self.to_config(), updating=self.id is not None)
+        config = metric_push_body(take_edits(self), updating=self.id is not None)
         response = send_metric(config, self.id)
         if not isinstance(response, dict):
             return
@@ -155,25 +159,7 @@ class BackendSyncMixin:
         from rhesis.sdk.metrics.saved_targets import take_pushed_saved_target
 
         take_pushed_saved_target(self, response)
-
-    def get_annotations(self):
-        """Every judgement people have left about this metric.
-
-        Two kinds come back, told apart by the parent they hang off. A judgement
-        on this metric within a test result or trace says the metric got that one
-        case wrong. A metric tuning judgement, on a ``Test``, is someone assessing
-        what the metric said about a tuning case, which is the feedback that
-        drives improving it.
-
-        Resolved by id where this metric has one, falling back to its name for a
-        metric that has not been pushed yet.
-        """
-        from rhesis.sdk.entities.annotation import Annotations
-
-        identifier = self.id or getattr(self, "name", None)
-        if not identifier:
-            raise ValueError("Metric must have an id or a name to get annotations")
-        return Annotations.for_metric(str(identifier))
+        remember_settings(self)
 
     @classmethod
     def pull(cls: type[T], name: Optional[str] = None, nano_id: Optional[str] = None) -> T:

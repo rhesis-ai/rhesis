@@ -1,0 +1,115 @@
+"""``Metric`` and ``Metrics`` against a running backend: what is saved is what comes back."""
+
+import pytest
+
+from rhesis.sdk.entities import Requirement
+from rhesis.sdk.entities.test_set import TestSet
+from rhesis.sdk.enums import TestType
+from rhesis.sdk.metrics import (
+    CategoricalJudge,
+    FieldRule,
+    GoalAchievementJudge,
+    Metric,
+    Metrics,
+    NumericJudge,
+)
+
+
+def clarity(name="Clarity", **settings):
+    return Metric(
+        **{
+            "name": name,
+            "evaluation_prompt": "Is the answer easy to understand?",
+            "categories": ["clear", "unclear"],
+            "passing_categories": ["clear"],
+            **settings,
+        }
+    )
+
+
+def test_each_kind_comes_back_as_saved(db_cleanup):
+    saved = [
+        clarity(target="conversation", explanation="Readers understand it."),
+        Metric(name="Quality", evaluation_prompt="How good?", min_score=0, max_score=10),
+        GoalAchievementJudge(name="Goal", evaluation_prompt="Was the goal reached?"),
+        FieldRule(field="duration_ms", op="<=", value=5000, name="Fast"),
+    ]
+    for metric in saved:
+        metric.push()
+
+    found = {metric.name: metric for metric in Metrics.all()}
+    for metric in saved:
+        assert type(found[metric.name]) is type(metric)
+        assert found[metric.name].id == metric.id
+    assert isinstance(found["Clarity"], CategoricalJudge)
+    assert isinstance(found["Quality"], NumericJudge)
+    assert found["Clarity"].categories == ["clear", "unclear"]
+    assert found["Clarity"].target == {"on": "conversation"}
+    assert found["Quality"].threshold == 5
+
+
+def test_editing_and_deleting(db_cleanup):
+    clarity().push()
+    metric = Metrics.pull(name="clarity")
+    metric.evaluation_prompt = "Would a beginner understand it?"
+    metric.categories = ["clear", "partly clear", "unclear"]
+    metric.push()
+
+    again = Metrics.pull(id=metric.id)
+    assert again.evaluation_prompt == "Would a beginner understand it?"
+    assert again.categories == ["clear", "partly clear", "unclear"]
+
+    assert again.delete() is True
+    assert metric.id not in [m.id for m in Metrics.all()]
+    assert again.delete() is False
+
+
+def test_all_goes_past_the_first_page(db_cleanup):
+    names = {f"Metric {n}" for n in range(105)}
+    for name in names:
+        clarity(name).push()
+    assert names <= {metric.name for metric in Metrics.all()}
+
+
+def test_names_with_an_apostrophe_and_shared_names(db_cleanup):
+    quoted = clarity("User's tone")
+    quoted.push()
+    assert Metrics.pull(name="User's tone").id == quoted.id
+
+    first, second = clarity("Twice"), clarity("Twice")
+    first.push()
+    second.push()
+    requirement = Requirement(name="Clear answers", description="d")
+    requirement.push()
+    with pytest.raises(ValueError, match="More than one") as refused:
+        requirement.add_metric("Twice")
+    assert first.id in str(refused.value) and second.id in str(refused.value)
+
+
+def test_on_a_requirement_and_a_test_set(db_cleanup):
+    metric = clarity()
+    metric.push()
+    requirement = Requirement(name="Clear answers", description="d")
+    requirement.push()
+    test_set = TestSet(
+        name="Metric objects",
+        description="d",
+        short_description="d",
+        test_set_type=TestType.SINGLE_TURN,
+        tests=[
+            {
+                "category": "c",
+                "topic": "t",
+                "requirement": "Clear answers",
+                "prompt": {"content": "Hello?"},
+            }
+        ],
+    )
+    test_set.push()
+
+    for owner in (requirement, test_set):
+        owner.add_metric(metric)
+        (attached,) = owner.get_metrics()
+        assert (type(attached), attached.id) == (CategoricalJudge, metric.id)
+        owner.remove_metric(attached)
+        assert owner.get_metrics() == []

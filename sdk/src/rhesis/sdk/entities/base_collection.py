@@ -3,7 +3,7 @@ from typing import Any, Generic, Optional, Type, TypeVar
 from requests.exceptions import HTTPError
 
 from rhesis.sdk.clients import APIClient, Endpoints, HTTPStatus, Methods
-from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
+from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors, odata_text
 
 T = TypeVar("T", bound=BaseEntity)
 
@@ -17,6 +17,11 @@ class BaseCollection(Generic[T]):
 
     endpoint: Endpoints
     entity_class: Type[T]
+
+    @classmethod
+    def _from_api(cls, record: Any) -> T:
+        """One record of a response, keeping only the fields the entity has."""
+        return cls.entity_class.model_validate(record)
 
     @classmethod
     def all(cls, filter: Optional[str] = None) -> Optional[list[Any]]:
@@ -38,9 +43,7 @@ class BaseCollection(Generic[T]):
             params=params,
         )
 
-        # Validate response using Pydantic - automatically filters fields not in the schema
-        validated_instances = [cls.entity_class.model_validate(item) for item in response]
-        return validated_instances
+        return [cls._from_api(item) for item in response]
 
     @classmethod
     @handle_http_errors
@@ -62,8 +65,7 @@ class BaseCollection(Generic[T]):
         )
 
         if response and len(response) > 0:
-            # Validate response using Pydantic - automatically filters fields not in the schema
-            return cls.entity_class.model_validate(response[0])
+            return cls._from_api(response[0])
         return None
 
     @classmethod
@@ -99,7 +101,7 @@ class BaseCollection(Generic[T]):
             response = client.send_request(
                 endpoint=cls.endpoint,
                 method=Methods.GET,
-                params={"$filter": f"tolower(name) eq '{name.lower()}'"},
+                params={"$filter": f"tolower(name) eq {odata_text(name.lower())}"},
             )
             if isinstance(response, list):
                 if len(response) == 0:
@@ -119,9 +121,7 @@ class BaseCollection(Generic[T]):
                     )
                 response = response[0]
 
-        # Validate response using Pydantic - automatically filters fields not in the schema
-        validated_instance = cls.entity_class.model_validate(response)
-        return validated_instance
+        return cls._from_api(response)
 
     @classmethod
     def exists(cls, id: str) -> bool:

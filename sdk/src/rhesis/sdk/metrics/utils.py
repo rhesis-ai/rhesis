@@ -2,10 +2,11 @@
 import asyncio
 import inspect
 import logging
-from dataclasses import asdict
+from copy import copy
+from dataclasses import asdict, fields, replace
 from enum import StrEnum
 from functools import wraps
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
 
 import tenacity
 
@@ -141,6 +142,39 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
             config["metric_type"] = MetricType(metric_type)
 
     return config
+
+
+def remember_settings(metric: Any) -> None:
+    """Note the settings a metric has now, for ``take_edits`` to tell what changed since."""
+    names = (field.name for field in fields(metric.config) if field.name != "id")
+    held = {name: getattr(metric, name) for name in names if hasattr(metric, name)}
+    metric._remembered = held, copy(metric.config)
+
+
+def set_explanation(metric: Any, explanation: Optional[str]) -> None:
+    """The judges take no ``explanation`` when created, so it is set on them afterwards."""
+    metric.explanation = metric.config.explanation = explanation
+    remember_settings(metric)
+
+
+def take_edits(metric: Any) -> MetricConfig:
+    """The metric's config with what changed since it was made, on the metric
+    (``metric.threshold = 8``) or on its config. Both hold the result, checked as when
+    creating a metric."""
+    held, config = metric._remembered
+    edits = {k: getattr(metric, k) for k, v in held.items() if getattr(metric, k) != v}
+    if not edits and metric.config == config:
+        return metric.config
+    if "target" in edits:
+        # A target of its own replaces the saved target the metric followed.
+        edits.setdefault("saved_target", None)
+    metric.config = replace(metric.config, **edits)
+    for name in held:
+        value = getattr(metric.config, name)
+        if name in edits or value != getattr(config, name):
+            setattr(metric, name, value)
+    remember_settings(metric)
+    return metric.config
 
 
 def metric_push_body(config: MetricConfig, updating: bool) -> Dict[str, Any]:
