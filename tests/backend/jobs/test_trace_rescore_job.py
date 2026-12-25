@@ -2,6 +2,7 @@
 
 import threading
 from concurrent.futures import Executor, ThreadPoolExecutor
+from itertools import permutations
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 
 from rhesis.backend.app.constants import JobType, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
-from rhesis.backend.app.schemas.rescore_metadata import parse_rescore_metadata
+from rhesis.backend.app.schemas.rescore_metadata import RescoreVerdict, parse_rescore_metadata
 from rhesis.backend.app.services.job_deadlines import job_time_limits
 from rhesis.backend.app.utils.deadline import JobTimeLimitExceeded
 from rhesis.backend.celery.queues import TASK_ROUTES
@@ -25,6 +26,9 @@ from rhesis.backend.jobs.tracking import job_type_for
 
 ARGS = ("project-1", "org-1", ["m1"])
 MODULE = "rhesis.backend.jobs.telemetry.rescore"
+
+PASSED, FAILED, ERROR = RescoreVerdict.PASSED, RescoreVerdict.FAILED, RescoreVerdict.ERROR
+INCONCLUSIVE, NOT_APPLICABLE = RescoreVerdict.INCONCLUSIVE, RescoreVerdict.NOT_APPLICABLE
 
 
 def _judged(outcomes):
@@ -78,19 +82,26 @@ class TestTheJob:
         assert judged.call_args.args[-2] == ["m1"]
         assert isinstance(judged.call_args.args[-1], Executor)
 
-    def test_each_metric_keeps_its_own_passed_and_failed_count(self):
+    def test_each_metric_keeps_its_own_counts(self):
         outcomes = [
-            (TraceOutcome.RESCORED, {"Tone": True, "Grounded": False}),
-            (TraceOutcome.RESCORED, {"Tone": False}),
+            (TraceOutcome.RESCORED, {"Tone": PASSED, "Grounded": FAILED}),
+            (TraceOutcome.RESCORED, {"Tone": FAILED, "Grounded": NOT_APPLICABLE}),
+            (TraceOutcome.RESCORED, {"Tone": ERROR, "Grounded": NOT_APPLICABLE}),
+            (TraceOutcome.RESCORED, {"Tone": NOT_APPLICABLE}),
         ]
 
-        _, progress, _ = _run_job(["a", "b"], outcomes)
+        _, progress, _ = _run_job(["a", "b", "c", "d"], outcomes)
 
         counts = progress.metadata.call_args.args[0]["metric_counts"]
         assert counts == {
-            "Tone": {"passed": 1, "failed": 1},
-            "Grounded": {"passed": 0, "failed": 1},
+            "Tone": {"passed": 1, "failed": 1, "error": 1, "not_applicable": 1},
+            "Grounded": {"passed": 0, "failed": 1, "error": 0, "not_applicable": 2},
         }
+
+    def test_an_inconclusive_metric_is_not_counted(self):
+        _, progress, _ = _run_job(["a"], [(TraceOutcome.RESCORED, {"Tone": INCONCLUSIVE})])
+
+        assert progress.metadata.call_args.args[0]["metric_counts"] == {}
 
     def test_stopping_it_ends_the_job_cancelled_and_judges_no_more(self):
         """Cancelling is cooperative. Without a check the job would keep judging, which is
@@ -115,8 +126,8 @@ class TestTheJob:
     def test_the_counts_it_writes_parse_back_as_the_metadata_schema(self):
         """The drawer reads this JSONB, so one schema defines what goes in and comes out."""
         outcomes = [
-            (TraceOutcome.RESCORED, {"Tone": True}),
-            (TraceOutcome.RESCORED, {"Tone": False}),
+            (TraceOutcome.RESCORED, {"Tone": PASSED}),
+            (TraceOutcome.RESCORED, {"Tone": FAILED}),
         ]
         _, progress, _ = _run_job(["a", "b"], outcomes)
 
@@ -126,6 +137,13 @@ class TestTheJob:
         assert parsed.failed == 0
         assert parsed.metric_counts["Tone"].passed == 1
         assert parsed.metric_counts["Tone"].failed == 1
+
+    def test_counts_saved_before_errors_were_counted_still_parse(self):
+        saved = {"rescored": 3, "metric_counts": {"Tone": {"passed": 1, "failed": 1}}}
+
+        tone = parse_rescore_metadata(saved).metric_counts["Tone"]
+
+        assert (tone.passed, tone.failed, tone.error, tone.not_applicable) == (1, 1, 0, 0)
 
     def test_a_metric_deleted_meanwhile_stops_the_job(self):
         with pytest.raises(RescoreStopped, match="None of the chosen metrics"):
@@ -329,6 +347,27 @@ class TestTurnsTogether:
 
 @pytest.mark.unit
 class TestOneTrace:
+    @pytest.mark.parametrize(
+        "units, verdict",
+        [
+            ((PASSED, ERROR, NOT_APPLICABLE), PASSED),
+            ((FAILED, ERROR, PASSED), FAILED),
+            ((ERROR, NOT_APPLICABLE, INCONCLUSIVE), ERROR),
+            ((INCONCLUSIVE, NOT_APPLICABLE, NOT_APPLICABLE), INCONCLUSIVE),
+            ((NOT_APPLICABLE, NOT_APPLICABLE, NOT_APPLICABLE), NOT_APPLICABLE),
+        ],
+    )
+    def test_a_metric_has_one_verdict_whatever_order_its_units_come_in(self, units, verdict):
+        """Two turns and the conversation. A unit it judged decides, then one it errored on."""
+        for order in permutations(units):
+            phases = [
+                {"status": "success", "span_id": f"span-{i}", "verdicts": {"Tone": unit}}
+                for i, unit in enumerate(order)
+            ]
+            _, patches = _phases([("r1", True), ("r2", True)], phases[:2], phases[2:])
+
+            assert _verdicts_of(patches) == {"Tone": verdict}
+
     def test_each_turn_then_the_conversation_then_stale_results_go(self):
         order, patches = _phases([("r1", True), ("r2", True)])
 

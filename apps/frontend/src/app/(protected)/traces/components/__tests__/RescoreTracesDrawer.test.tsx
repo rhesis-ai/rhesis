@@ -43,6 +43,35 @@ jest.mock('@/components/common/SelectMetricsDialog', () => ({
     ) : null,
 }));
 
+// The strip is a canvas, so its cells are also written out for the tests to read.
+jest.mock(
+  '@/app/(protected)/test-runs/[identifier]/components/summary/VerdictStrip',
+  () => {
+    const { default: Strip } = jest.requireActual(
+      '@/app/(protected)/test-runs/[identifier]/components/summary/VerdictStrip'
+    );
+    return {
+      __esModule: true,
+      default: (props: { cellsAt: (t: number) => string[] }) => (
+        <>
+          <Strip {...props} />
+          <span data-testid="cells" hidden>
+            {props.cellsAt(0).join(' ')}
+          </span>
+        </>
+      ),
+    };
+  }
+);
+
+/** How many cells of each state the strip at `index` shows. */
+function cellCounts(index: number): Record<string, number> {
+  const counts: Record<string, number> = {};
+  const cells = screen.getAllByTestId('cells')[index].textContent ?? '';
+  for (const cell of cells.split(' ')) counts[cell] = (counts[cell] ?? 0) + 1;
+  return counts;
+}
+
 const REQUEST = { project_id: 'p-1', environment: 'production' };
 const COUNTS = {
   traces: 40,
@@ -453,6 +482,46 @@ describe('RescoreTracesDrawer', () => {
         name: 'Answer Relevancy: 20 of 40 traces judged, 20 passed, 0 failed',
       })
     ).toBeInTheDocument();
+  });
+
+  it('shows the traces a metric errored on or had nothing to judge on', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({
+        status: 'completed',
+        is_terminal: true,
+        progress_current: 40,
+        job_metadata: {
+          rescored: 40,
+          failed: 0,
+          metric_counts: {
+            Tone: { passed: 30, failed: 5, error: 2, not_applicable: 3 },
+            // Saved before errored and not applicable traces were counted.
+            'Answer Relevancy': { passed: 34, failed: 4 },
+          },
+        },
+      })
+    );
+    render();
+
+    await confirm();
+
+    expect(
+      await screen.findByText('35 judged, 2 errored, 3 not applicable')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: 'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 2 errored, 3 not applicable',
+      })
+    ).toBeInTheDocument();
+    expect(cellCounts(1)).toEqual({ passed: 30, failed: 5, error: 2, na: 3 });
+    expect(screen.getByText('38 judged')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: 'Answer Relevancy: 38 of 40 traces judged, 34 passed, 4 failed',
+      })
+    ).toBeInTheDocument();
+    expect(cellCounts(0)).toEqual({ passed: 34, failed: 4, pending: 2 });
   });
 
   it('warns before judging the whole project, and says so on the button', async () => {

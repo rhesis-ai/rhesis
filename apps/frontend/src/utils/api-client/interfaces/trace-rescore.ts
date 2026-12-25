@@ -42,10 +42,13 @@ export const RESCORE_COUNT = {
   FAILED: 'failed',
 } as const;
 
-/** One metric's verdicts so far, as the job reports them. */
+/** One metric's results so far, in traces, as the job reports them. */
 export interface RescoreMetricCount {
   passed: number;
   failed: number;
+  /** Missing, like `not_applicable`, from the counts of older jobs. */
+  error?: number;
+  not_applicable?: number;
 }
 
 /**

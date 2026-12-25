@@ -111,7 +111,7 @@ function metricsOf(job: Job | undefined): RescoredMetric[] | null {
     .map(name => ({ id: name, name }));
 }
 
-/** Each metric's verdicts so far, as the job records them under its name. */
+/** Each metric's results so far, as the job records them under its name. */
 function metricCounts(job: Job | undefined): Record<string, MetricProgress> {
   const raw = metadataOf(job).metric_counts;
   if (!raw || typeof raw !== 'object') return {};
@@ -122,6 +122,8 @@ function metricCounts(job: Job | undefined): Record<string, MetricProgress> {
         name,
         passed: Number(value.passed) || 0,
         failed: Number(value.failed) || 0,
+        error: Number(value.error) || 0,
+        notApplicable: Number(value.not_applicable) || 0,
       };
     }
   }

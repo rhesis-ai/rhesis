@@ -29,7 +29,11 @@ from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.telemetry import NotFirstRootError, root_span_rows
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.schemas.rescore_metadata import RescoreMetadata, RescoreMetricCount
+from rhesis.backend.app.schemas.rescore_metadata import (
+    RescoreMetadata,
+    RescoreMetricCount,
+    RescoreVerdict,
+)
 from rhesis.backend.app.services.job_deadlines import TRACE_RESCORE_TIME_LIMIT
 from rhesis.backend.app.services.telemetry.evaluation_context import build_evaluator
 from rhesis.backend.app.services.telemetry.evaluation_results import (
@@ -60,6 +64,16 @@ SUCCESS = "success"
 #: cancelled rather than failed.
 CANCELLED = "cancelled"
 
+#: Which result a trace shows when a metric's units differ: the highest. A unit it could judge
+#: outranks one it could not, and not applicable stands only when every unit was.
+_VERDICT_RANK = {
+    RescoreVerdict.NOT_APPLICABLE: 0,
+    RescoreVerdict.INCONCLUSIVE: 1,
+    RescoreVerdict.ERROR: 2,
+    RescoreVerdict.PASSED: 3,
+    RescoreVerdict.FAILED: 4,
+}
+
 
 class TraceOutcome(StrEnum):
     RESCORED = "rescored"
@@ -71,21 +85,20 @@ class TraceOutcome(StrEnum):
 
 @dataclass
 class Tally:
-    """What the job has judged so far: traces by outcome, and each metric's verdicts."""
+    """What the job has judged so far: traces by outcome, and each metric's results."""
 
     counts: Dict[TraceOutcome, int] = field(
         default_factory=lambda: {outcome: 0 for outcome in TraceOutcome}
     )
     metrics: Dict[str, RescoreMetricCount] = field(default_factory=dict)
 
-    def add(self, outcome: TraceOutcome, verdicts: Dict[str, bool]) -> None:
+    def add(self, outcome: TraceOutcome, verdicts: Dict[str, RescoreVerdict]) -> None:
         self.counts[outcome] += 1
-        for name, passed in verdicts.items():
+        for name, verdict in verdicts.items():
+            if verdict is RescoreVerdict.INCONCLUSIVE:
+                continue
             row = self.metrics.setdefault(name, RescoreMetricCount())
-            if passed:
-                row.passed += 1
-            else:
-                row.failed += 1
+            setattr(row, verdict.value, getattr(row, verdict.value) + 1)
 
     @property
     def done(self) -> int:
@@ -167,10 +180,10 @@ def _phase(run: Callable[..., Dict[str, Any]], *args: Any, **kwargs: Any) -> Dic
     return _with_one_retry(lambda: run(*args, force=True, **kwargs))
 
 
-def _merge_verdicts(into: Dict[str, bool], phase: Dict[str, Any]) -> None:
+def _merge_verdicts(into: Dict[str, RescoreVerdict], phase: Dict[str, Any]) -> None:
     """Fold one phase's verdicts in. A metric fails the trace if it failed any unit it judged."""
-    for name, passed in (phase.get("verdicts") or {}).items():
-        into[name] = into.get(name, True) and bool(passed)
+    for name, verdict in (phase.get("verdicts") or {}).items():
+        into[name] = max(into.get(name, verdict), verdict, key=_VERDICT_RANK.__getitem__)
 
 
 def _judged_turns(
@@ -211,12 +224,12 @@ def rescore_trace(
     organization_id: str,
     metric_ids: List[str],
     turns: Optional[Executor] = None,
-) -> Tuple[TraceOutcome, Dict[str, bool]]:
+) -> Tuple[TraceOutcome, Dict[str, RescoreVerdict]]:
     """Judge the chosen metrics again on one trace, phase by phase, then drop their results
     from the phases that didn't judge them. Stops at the token limit with the old results
     left wherever nothing new was written. Returns the outcome and each metric's verdict
     for the trace."""
-    verdicts: Dict[str, bool] = {}
+    verdicts: Dict[str, RescoreVerdict] = {}
     if not _quota_left(trace_id, project_id, organization_id):
         return TraceOutcome.QUOTA_EXCEEDED, verdicts
     roots = _roots(trace_id, project_id, organization_id)
@@ -241,7 +254,9 @@ def rescore_trace(
     return TraceOutcome.RESCORED, verdicts
 
 
-def _judged(trace_id: str, deadline: Deadline, *args: Any) -> Tuple[TraceOutcome, Dict[str, bool]]:
+def _judged(
+    trace_id: str, deadline: Deadline, *args: Any
+) -> Tuple[TraceOutcome, Dict[str, RescoreVerdict]]:
     # Checked per trace: the queue can take long enough to outlive the job's own limit.
     if deadline.expired():
         return TraceOutcome.NOT_STARTED, {}
@@ -279,7 +294,7 @@ def _as_judged(
     trace_ids: List[str],
     args: Tuple[Any, ...],
     stopping: Callable[[], bool],
-) -> Iterator[Tuple[TraceOutcome, Dict[str, bool]]]:
+) -> Iterator[Tuple[TraceOutcome, Dict[str, RescoreVerdict]]]:
     """Judge every trace, yielding each result the moment it lands rather than in the order
     the traces were submitted.
 

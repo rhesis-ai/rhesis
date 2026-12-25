@@ -159,7 +159,7 @@ def _mock_metric_model(name: str = "m1") -> MagicMock:
 
 
 @pytest.mark.unit
-def test_only_a_metric_that_judged_the_phase_has_a_verdict():
+def test_each_metric_says_what_it_came_to_in_the_phase():
     judge = {"backend": "rhesis", "class_name": "NumericJudge"}
     judged = {
         "metrics": {
@@ -172,10 +172,19 @@ def test_only_a_metric_that_judged_the_phase_has_a_verdict():
             "not applicable": {"is_successful": False, "not_applicable": True},
             "inconclusive": {"is_successful": None, "score": 3.0},
             "not a bool": {"is_successful": "false", "score": 0.0},
+            "not an entry": "boom",
         }
     }
 
-    assert _verdicts(judged) == {"passed": True, "failed": False}
+    assert _verdicts(judged) == {
+        "passed": "passed",
+        "failed": "failed",
+        "crashed": "error",
+        "timed out": "error",
+        "not applicable": "not_applicable",
+        "inconclusive": "inconclusive",
+        "not a bool": "inconclusive",
+    }
 
 
 @pytest.mark.unit

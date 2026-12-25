@@ -1,6 +1,6 @@
 """A production re-score through the real turn evaluations and write path with real commits:
-the token limit partway through a trace loses no stored result, and the job counts only what
-its metrics judged."""
+the token limit partway through a trace loses no stored result, and the job counts each trace
+once per metric, by what the metric came to."""
 
 import json
 import uuid
@@ -185,18 +185,30 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
 PASSED = {"is_successful": True, "score": 5.0}
 FAILED = {"is_successful": False, "score": 0.0}
 TIMED_OUT = MetricResultBuilder.timeout(backend="rhesis", name=NAME, class_name="NumericJudge")
+NOTHING_TO_JUDGE = MetricResultBuilder.success(
+    score=None,
+    reason="Nothing to judge.",
+    is_successful=None,
+    backend="rhesis",
+    name=NAME,
+    class_name="NumericJudge",
+    extra={"not_applicable": True},
+)
 
 
 @pytest.mark.parametrize(
-    "turns, counts",
+    "turns, counted",
     [
-        pytest.param([PASSED, TIMED_OUT], {NAME: {"passed": 1, "failed": 0}}, id="pass-timeout"),
-        pytest.param([FAILED, TIMED_OUT], {NAME: {"passed": 0, "failed": 1}}, id="fail-timeout"),
-        pytest.param([PASSED, FAILED], {NAME: {"passed": 0, "failed": 1}}, id="pass-fail"),
-        pytest.param([TIMED_OUT, TIMED_OUT], {}, id="every-turn-timed-out"),
+        pytest.param([PASSED, TIMED_OUT], "passed", id="pass-timeout"),
+        pytest.param([FAILED, TIMED_OUT], "failed", id="fail-timeout"),
+        pytest.param([PASSED, FAILED], "failed", id="pass-fail"),
+        pytest.param([TIMED_OUT, TIMED_OUT], "error", id="every-turn-timed-out"),
+        pytest.param([PASSED, NOTHING_TO_JUDGE], "passed", id="pass-not-applicable"),
+        pytest.param([TIMED_OUT, NOTHING_TO_JUDGE], "error", id="timeout-not-applicable"),
+        pytest.param([NOTHING_TO_JUDGE, NOTHING_TO_JUDGE], "not_applicable", id="nothing-to-judge"),
     ],
 )
-def test_the_job_counts_only_the_turns_a_metric_judged(conversation, turns, counts):
+def test_the_job_counts_a_trace_once_by_what_its_turns_came_to(conversation, turns, counted):
     """The turns run together, so which one times out is not fixed; the counts don't depend
     on it."""
     org_id, project_id, metric_id, trace_id, _roots = conversation
@@ -216,4 +228,6 @@ def test_the_job_counts_only_the_turns_a_metric_judged(conversation, turns, coun
         result = rescore_traces.run([trace_id], [metric_id])
 
     assert (result["rescored"], result["failed"]) == (1, 0)
-    assert metadata.call_args.args[0]["metric_counts"] == counts
+    counts = metadata.call_args.args[0]["metric_counts"]
+    above_zero = {name: {k: n for k, n in row.items() if n} for name, row in counts.items()}
+    assert above_zero == {NAME: {counted: 1}}
