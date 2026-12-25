@@ -175,6 +175,8 @@ class TestTheSdksMetricFollowsTheseRules:
             {**_BY_CATEGORY, "judge_input": "trace", "trace_text_max_chars": 5000},
             _BY_SCORE,
             {**_JUDGE, "threshold": 0.7},
+            {**_BY_CATEGORY, "requires_ground_truth": True},
+            {**_BY_SCORE, "requires_ground_truth": True, "target": {"on": "run"}},
             *({**_BY_SCORE, "threshold_operator": op} for op in ("=", "!=", "<", ">", "<=", ">=")),
             *({**_BY_CATEGORY, "target": target} for target in _TARGETS),
             *({**_BY_SCORE, "target": target} for target in _TARGETS),
@@ -184,6 +186,7 @@ class TestTheSdksMetricFollowsTheseRules:
         metric = Metric(**settings)
         body = metric_push_body(metric.config, updating=False)
         saved = MetricCreate(**body)
+        assert saved.ground_truth_required is settings.get("requires_ground_truth", False)
         assert saved.config["target"] == (settings.get("target") or {"on": "turn"})
 
     @pytest.mark.parametrize(
@@ -193,6 +196,8 @@ class TestTheSdksMetricFollowsTheseRules:
             {**_BY_CATEGORY, "passing_categories": ["Clear"]},
             {**_BY_SCORE, "threshold": 11},
             {**_BY_SCORE, "min_score": 10},
+            {**_BY_SCORE, "requires_ground_truth": True, "target": {"on": "conversation"}},
+            {**_BY_SCORE, "requires_ground_truth": True, "target": {"on": "tool_call"}},
             {**_BY_SCORE, "threshold_operator": "=>"},
             {**_BY_CATEGORY, "judge_input": "traces"},
             {**_BY_CATEGORY, "judge_input": "trace", "trace_text_max_chars": 5},
@@ -202,6 +207,7 @@ class TestTheSdksMetricFollowsTheseRules:
     def test_what_the_api_refuses_it_refuses_first(self, settings):
         fields = dict(settings)
         fields["score_type"] = "categorical" if "categories" in settings else "numeric"
+        fields["ground_truth_required"] = fields.pop("requires_ground_truth", False)
         fields["config"] = {
             key: fields.pop(key)
             for key in ("target", "judge_input", "trace_text_max_chars")

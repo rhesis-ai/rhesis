@@ -643,6 +643,46 @@ class TestSameName:
         assert platform.sent[0][0] == "PUT"
 
 
+class TestReferenceAnswer:
+    """``requires_ground_truth``: whether it judges only tests with a reference answer."""
+
+    @pytest.mark.parametrize("settings", [CLARITY, SCORED])
+    def test_it_is_saved_read_and_changed(self, api, settings):
+        api.side_effect = platform = Platform()
+        Metric(**settings, requires_ground_truth=True).push()
+        ((_, body),) = platform.sent
+        assert body["ground_truth_required"] is True
+
+        record = {**stored(body["class_name"]), **body, "backend_type": None, "metric_type": None}
+        platform.records.append(record)
+        metric = Metrics.pull(name=body["name"])
+        assert metric.requires_ground_truth is True
+        metric.description = "Changed"
+        metric.push()
+        metric.requires_ground_truth = False
+        metric.push()
+        assert [b["ground_truth_required"] for _, b in platform.sent] == [True, True, False]
+
+    @pytest.mark.parametrize("make", [Metric, CategoricalJudge])
+    def test_it_is_off_unless_asked_for(self, api, make):
+        api.side_effect = platform = Platform()
+        metric = make(**CLARITY, model=Judge("clear"))
+        metric.push()
+        assert platform.sent[0][1]["ground_truth_required"] is False
+        assert metric.evaluate(input="q", output="a").score == "clear"
+
+    def test_other_kinds_leave_the_stored_one_alone(self, api):
+        api.side_effect = platform = Platform()
+        GoalAchievementJudge(name="Goal").push()
+        assert "ground_truth_required" not in platform.sent[0][1]
+
+    def test_a_target_without_one_is_refused(self):
+        with pytest.raises(ValueError, match="must be 'turn' or 'run', not 'conversation'"):
+            Metric(**CLARITY, target="conversation", requires_ground_truth=True)
+        with pytest.raises(ValueError, match="must be True or False, not 'yes'"):
+            Metric(**CLARITY, requires_ground_truth="yes")
+
+
 class TestModelSavedWithTheMetric:
     @pytest.fixture(autouse=True)
     def openai_key(self, monkeypatch):
@@ -796,8 +836,7 @@ class TestOnTraces:
     )
     def test_same_verdict_and_prompts(self, api, settings, judge, score, target, judge_input):
         settings = {**settings, "target": target, "judge_input": judge_input}
-        extra = {"requires_ground_truth": False} if judge is CategoricalJudge else {}
-        metric, direct = Metric(**settings), judge(**settings, **extra)
+        metric, direct = Metric(**settings), judge(**settings)
         api.return_value = response({"id": METRIC_ID})
         metric.push()
         body = api.call_args.kwargs["json"]

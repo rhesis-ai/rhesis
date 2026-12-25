@@ -58,6 +58,20 @@ clarity.push()`}
 
 A model given by name, such as `model="openai/gpt-4o"`, judges only when you call `evaluate()`. On your machine, a saved model needs its API key in your environment, since the platform never sends keys back.
 
+## Judge against a reference answer
+
+A metric reads a test's reference answer when there is one. When it makes no sense without one, add `requires_ground_truth=True`. A test without a reference answer is then left out, rather than judged on guesswork:
+
+<CodeBlock filename="reference.py" language="python">
+{`Metric(
+    name="Matches the reference",
+    evaluation_prompt="Does the answer say the same as the reference answer?",
+    categories=["same", "different"],
+    passing_categories=["same"],
+    requires_ground_truth=True,
+)`}
+</CodeBlock>
+
 ## Metric types
 
 - **[Judges](/sdk/metrics/judges)** ask an LLM to judge what their target picks against criteria you write: a turn, the whole conversation, the whole run or a step such as a tool call. Goal Achievement checks whether a conversation reached its goal.

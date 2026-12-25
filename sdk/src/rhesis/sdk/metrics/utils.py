@@ -57,6 +57,12 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     config.pop("id", None)
     config.pop("nano_id", None)
 
+    # Only from the judges that hold them: another class's False would replace a stored True.
+    if config.get("class_name") in _OWN_JUDGES:
+        config["ground_truth_required"] = config.pop("requires_ground_truth", None)
+    if config.get("class_name") == "CategoricalJudge":
+        config["context_required"] = config.pop("requires_context", None)
+
     if config.get("passing_categories"):
         config["reference_score"] = config.get("passing_categories")[0]
     else:

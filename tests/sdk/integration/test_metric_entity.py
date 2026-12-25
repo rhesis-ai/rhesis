@@ -183,3 +183,12 @@ def test_a_saved_target_by_name_drops_the_old_pass_rule(db_cleanup):
     metric = Metrics.pull(name="Clarity")
     assert metric.saved_target.name == "Refund calls"
     assert "min_share" not in metric.config.target
+
+
+def test_a_reference_answer_is_saved(db_cleanup):
+    clarity(requires_ground_truth=True).push()
+    metric = Metrics.pull(name="Clarity")
+    assert metric.requires_ground_truth is True
+    metric.requires_ground_truth = False
+    metric.push()
+    assert Metrics.pull(name="Clarity").requires_ground_truth is False
