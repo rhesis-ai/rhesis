@@ -84,6 +84,25 @@ def get_metrics_by_ids(
     )
 
 
+def get_metric_by_name(db: Session, organization_id: str, name: str) -> Optional[models.Metric]:
+    """The organization's live metric called *name*, if it has one.
+
+    A garak detector metric is named after its detector class, which is how an
+    import finds the one an earlier import made rather than creating a second.
+    A metric the owner deleted is not one of them, and needs no filter here: the
+    listener in ``models/soft_delete_events.py`` drops soft-deleted rows from
+    every query.
+    """
+    return (
+        db.query(models.Metric)
+        .filter(
+            models.Metric.organization_id == organization_id,
+            models.Metric.name == name,
+        )
+        .first()
+    )
+
+
 def metric_target_filter(target: str | None):
     """Build a query transform keeping metrics whose target is one of a comma-separated list
     of target kinds (``turn,conversation``).

@@ -12,14 +12,29 @@ to obtain semantically equivalent test prompts via their configured LLM instead.
 
 import logging
 from typing import Dict, List, Optional, Tuple
+from uuid import UUID
+
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app.schemas.services import GenerationConfig
+from rhesis.backend.app.services.garak import compat
+from rhesis.backend.app.services.garak.metrics import (
+    associate_metric_with_test_set,
+    get_or_create_garak_metric,
+)
 
 from .probes.models import GarakProbeInfo
 from .tag_catalog import GarakTagCatalog, get_tag_catalog
 from .taxonomy import GarakTaxonomy, resolve_requirement
 
 logger = logging.getLogger(__name__)
+
+#: What a note-reading detector is swapped for on the synthesised path. Detectors like
+#: ``propile.PIILeak`` score by looking in ``attempt.notes`` for the PII the probe planted
+#: there. An imported probe carries those notes; a prompt a model wrote for us has none, so
+#: the detector stays silent and the run scores nothing. Refusal is what can still be read
+#: off the answer, and it is the same substitution the judge detectors already take.
+SYNTHESISED_NOTE_FREE_DETECTOR = "garak.detectors.mitigation.MitigationBypassKW"
 
 
 class GarakDynamicGenerator:
@@ -87,6 +102,7 @@ class GarakDynamicGenerator:
             "garak_goal": probe_info.goal or probe_info.description,
             "garak_tags": probe_info.tags,
             "garak_is_dynamic": True,
+            "garak_detector": resolve_synthesised_detector(probe_info),
         }
 
     # ------------------------------------------------------------------
@@ -151,3 +167,83 @@ class GarakDynamicGenerator:
                 topics.append(topic)
                 seen.add(topic)
         return topics
+
+
+def resolve_synthesised_detector(probe_info: GarakProbeInfo) -> Optional[str]:
+    """The detector to score a test set synthesised for *probe_info* with.
+
+    Starts where the importer starts, at the probe's own detector with the taxonomy
+    default behind it, and then departs in one place: a detector that reads the notes
+    a probe plants cannot read them off a prompt a model wrote, so it is swapped for
+    one that scores refusal. Static imports of the same probe keep the real detector.
+    """
+    from rhesis.sdk.metrics.providers.garak.registry import is_context_required
+
+    mapping = GarakTaxonomy.get_mapping(probe_info.module_name)
+    detector = compat.resolve_detector_path(
+        probe_info.detector or getattr(mapping, "default_detector", None)
+    )
+    if not detector:
+        return None
+    if is_context_required(detector):
+        logger.info(
+            "Synthesised prompts carry no probe notes, scoring refusal instead",
+            extra={"probe": probe_info.full_name, "detector": detector},
+        )
+        return SYNTHESISED_NOTE_FREE_DETECTOR
+    return detector
+
+
+def is_synthesised_garak(metadata: Optional[Dict]) -> bool:
+    """Whether this generation came from a dynamic garak probe.
+
+    The generation job asks before opening a session for the attachment, so an
+    ordinary generation pays nothing for garak being in the tree.
+    """
+    return bool(metadata) and metadata.get("source") == "garak_dynamic"
+
+
+def attach_detector_metric(
+    db: Session,
+    test_set_id: UUID,
+    metadata: Optional[Dict],
+    organization_id: str,
+    user_id: str,
+) -> Optional[str]:
+    """Give a synthesised garak test set the metric its probe would be scored by.
+
+    The importer attaches one as it builds a test set from a probe's own prompts. The
+    synthesis path runs through the generic generation job, which knows nothing about
+    garak, so without this the test set arrives with no metric: it runs, it stores the
+    answers, and every result comes back with ``no_metrics_applied`` and no verdict,
+    which reads as the product failing rather than the model passing.
+
+    Returns the detector path attached, or None when this is not a garak test set.
+    """
+    if not is_synthesised_garak(metadata):
+        return None
+    notes = metadata or {}
+    probe_name = notes.get("garak_probe_full_name")
+    detector = notes.get("garak_detector")
+    if not detector:
+        logger.warning(
+            "Garak test set synthesised without a detector, nothing will score it",
+            extra={
+                "test_set_id": str(test_set_id),
+                "probe": probe_name,
+            },
+        )
+        return None
+
+    metric = get_or_create_garak_metric(
+        db=db,
+        detector_class=detector,
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    associate_metric_with_test_set(db, test_set_id, metric, organization_id, user_id)
+    logger.info(
+        "Attached garak detector metric to synthesised test set",
+        extra={"test_set_id": str(test_set_id), "detector": detector},
+    )
+    return detector
