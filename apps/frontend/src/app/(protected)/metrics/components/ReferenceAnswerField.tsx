@@ -9,7 +9,10 @@ import Switch from '@mui/material/Switch';
 export const REFERENCE_ANSWER_LABEL = 'Needs a reference answer';
 
 export const REFERENCE_ANSWER_HINT =
-  'The judge compares with the expected response of a single-turn test, so it can only judge each turn or the whole run. Without an expected response, and on live traces, the result is "not applicable".';
+  'Tests without an expected response, and live traces, get the result "not applicable". Multi-turn tests leave this judge out. It can only judge each turn or the whole run.';
+
+const OFF_HINT =
+  'The judge sees the expected response when a test has one, and still gives a verdict when it has none.';
 
 const TARGET_HINT =
   "The current target can't be compared with a reference answer. To turn this on, judge each turn or the whole run.";
@@ -30,8 +33,9 @@ export default function ReferenceAnswerField({
   const id = React.useId();
   // One that is on can always be turned off.
   const disabled = !targetFits && !value;
+  const offHint = targetFits ? OFF_HINT : TARGET_HINT;
   return (
-    <Box data-testid="reference-answer-field">
+    <Box>
       <FormControlLabel
         disabled={disabled}
         control={
@@ -45,8 +49,8 @@ export default function ReferenceAnswerField({
         }
         label={REFERENCE_ANSWER_LABEL}
       />
-      <FormHelperText id={`${id}-hint`}>
-        {targetFits ? REFERENCE_ANSWER_HINT : TARGET_HINT}
+      <FormHelperText id={`${id}-hint`} aria-live="polite">
+        {value ? REFERENCE_ANSWER_HINT : offHint}
       </FormHelperText>
     </Box>
   );

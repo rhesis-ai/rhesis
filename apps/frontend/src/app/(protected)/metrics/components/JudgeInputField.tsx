@@ -160,7 +160,7 @@ export function JudgeInputSection({
     <EditableSectionCard
       editable={editable && !traceOnly}
       title="Judge input"
-      subtitle="What the judge reads and compares with"
+      subtitle="What the judge reads and needs"
       initialValue={stored}
       onSave={handleSave}
     >

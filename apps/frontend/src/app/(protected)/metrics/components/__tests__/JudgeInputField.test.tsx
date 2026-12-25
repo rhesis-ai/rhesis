@@ -78,9 +78,13 @@ describe('JudgeInputSection', () => {
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
-    fireEvent.click(
-      screen.getByRole('switch', { name: 'Needs a reference answer' })
-    );
+    const field = screen.getByRole('switch', {
+      name: 'Needs a reference answer',
+    });
+    // Off doesn't hide the expected response from the judge.
+    expect(field).toHaveAccessibleDescription(/sees the expected response/);
+    fireEvent.click(field);
+    expect(field).toHaveAccessibleDescription(/"not applicable"/);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /save/i }));
     });

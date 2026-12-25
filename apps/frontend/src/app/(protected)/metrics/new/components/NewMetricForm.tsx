@@ -168,14 +168,6 @@ function ruleOrAllTargets(
   return isRule ? ruleTargetChoices(rule.ruleClass, allTargets) : allTargets;
 }
 
-/** The presets plus "Custom spans" when any of them judges single spans. */
-function withCustomSpans(
-  choices: MetricTargetChoice[],
-  groundTruthRequired = false
-): MetricTargetChoice[] {
-  return offeredTargetsWithCustom(choices, { groundTruthRequired });
-}
-
 const steps = NEW_METRIC_STEPS;
 
 interface NewMetricFormProps {
@@ -229,9 +221,9 @@ export default function NewMetricForm({
     React.useState<TargetApiError | null>(null);
   const targetChoices = React.useMemo(
     () =>
-      withCustomSpans(
+      offeredTargetsWithCustom(
         ruleOrAllTargets(isRule, formData.rule, allTargets),
-        !isRule && formData.ground_truth_required
+        { groundTruthRequired: formData.ground_truth_required }
       ),
     [allTargets, isRule, formData.rule, formData.ground_truth_required]
   );
@@ -251,7 +243,9 @@ export default function NewMetricForm({
 
   const handleRuleChange = (rule: RuleDraft) => {
     setFormData(prev => {
-      const choices = withCustomSpans(ruleOrAllTargets(true, rule, allTargets));
+      const choices = offeredTargetsWithCustom(
+        ruleOrAllTargets(true, rule, allTargets)
+      );
       // A target the new kind of rule can't take falls back to each turn.
       const target =
         choices.length === 0 || choices.some(c => c.on === prev.target.on)
