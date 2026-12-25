@@ -13,10 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Garak's package hallucination detectors (`PythonPypi`, `RubyGems`, `JavaScriptNpm` and the rest) now score with the metric's judge model and name the packages it does not recognise. They reported "not implemented" before.
-
 ### Fixed
 
 - In contract scoring, `GoalAchievementJudge` still matches a verdict to its criterion when the judge copies the prompt's `R1.` / `P1.` label or changes trailing punctuation, instead of placing it by its position in the reply.
