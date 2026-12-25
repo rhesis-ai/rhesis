@@ -227,15 +227,7 @@ async def _generate_suggestions_stream(
 
     yield {"type": "meta", "num_examples_used": sample_size}
 
-    try:
-        token_stream = model.generate_stream(
-            prompt=prompt_text,
-            schema=response_model,
-        )
-    except Exception as e:
-        logger.error("LLM streaming generation failed: %s", e, exc_info=True)
-        raise ValueError(f"LLM generation failed: {stream_error_message(e)}") from e
-
+    token_stream = model.generate_stream(prompt=prompt_text, schema=response_model)
     parser = IncrementalJsonArrayParser()
 
     async for chunk in token_stream:
@@ -420,8 +412,8 @@ async def suggestion_pipeline_stream(
              "diversity_scores": [float|null, ...]|null}`` (scores match sorted order)
       - ``{"type": "output_summary", "generated": int, "total": int}``
       - ``{"type": "eval_summary", "evaluated": int, "total": int}``
-      - ``{"type": "error", "message": str}`` (pipeline-level failure before
-             any suggestion could be produced -- e.g. quota exhaustion)
+      - ``{"type": "error", "message": str}`` (generation failed, before or
+             after some suggestions were sent; those still get their events)
       - ``{"type": "done"}``
     """
     generate_embeddings = generate_embeddings and get_application_settings().embeddings_enabled
@@ -587,37 +579,45 @@ async def suggestion_pipeline_stream(
     suggestion_index = 0
     logger.info("[%s] idx=%02d generation_start", _ts(), suggestion_index)
 
-    async for event in suggestion_gen:
-        if event.get("type") == "meta":
-            num_examples_used = event.get("num_examples_used", 0)
-            continue
+    try:
+        async for event in suggestion_gen:
+            if event.get("type") == "meta":
+                num_examples_used = event.get("num_examples_used", 0)
+                continue
 
-        text = (event.get("input") or "").strip()
-        topic_val = event.get("topic", "")
-        idx = suggestion_index
-        suggestion_index += 1
-        suggestion = {"topic": topic_val, "input": text}
-        suggestions.append(suggestion)
+            text = (event.get("input") or "").strip()
+            topic_val = event.get("topic", "")
+            idx = suggestion_index
+            suggestion_index += 1
+            suggestion = {"topic": topic_val, "input": text}
+            suggestions.append(suggestion)
 
-        logger.info("[%s] idx=%02d generation_stop", _ts(), idx)
-        if idx < num_suggestions - 1:
-            logger.info("[%s] idx=%02d generation_start", _ts(), idx + 1)
+            logger.info("[%s] idx=%02d generation_stop", _ts(), idx)
+            if idx < num_suggestions - 1:
+                logger.info("[%s] idx=%02d generation_start", _ts(), idx + 1)
 
-        yield _ndjson({"type": "suggestion", "index": idx, "topic": topic_val, "input": text})
-        await anyio.sleep(0)
-
-        # Spawn embedding task
-        if embedder and text:
-            fanout.spawn(_embed_one(idx, text))
-
-        # Spawn endpoint invocation immediately
-        if text:
-            fanout.spawn(_invoke_one(idx, text))
-
-        # Drain any ready events (embedding, output, evaluation)
-        for ready_event in fanout.drain_ready():
-            yield _ndjson(ready_event)
+            yield _ndjson({"type": "suggestion", "index": idx, "topic": topic_val, "input": text})
             await anyio.sleep(0)
+
+            # Spawn embedding task
+            if embedder and text:
+                fanout.spawn(_embed_one(idx, text))
+
+            # Spawn endpoint invocation immediately
+            if text:
+                fanout.spawn(_invoke_one(idx, text))
+
+            # Drain any ready events (embedding, output, evaluation)
+            for ready_event in fanout.drain_ready():
+                yield _ndjson(ready_event)
+                await anyio.sleep(0)
+    except Exception as e:
+        logger.error("Suggestion generation failed: %s", e, exc_info=True)
+        yield _ndjson({"type": "error", "message": stream_error_message(e)})
+        if not suggestions:
+            yield _ndjson({"type": "done"})
+            return
+        # The suggestions already sent still get their outputs and evaluations.
 
     logger.info("[%s] all generation_stop (%d suggestions)", _ts(), len(suggestions))
 

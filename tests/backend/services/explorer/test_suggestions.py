@@ -388,6 +388,44 @@ class TestSuggestionPipelineStream:
         assert by_type["eval_summary"] == [{"type": "eval_summary", "evaluated": 2, "total": 2}]
         assert events[-1]["type"] == "done"
 
+    @pytest.mark.parametrize("sent", [[], [("", "first")]])
+    async def test_generation_failure_midway_is_reported(
+        self, test_db: Session, test_org_id, authenticated_user_id, sent
+    ):
+        """The stream reports the failure, and still finishes the suggestions already sent."""
+
+        async def failing_stream():
+            async for event in _fake_suggestion_stream(sent):
+                yield event
+            raise RuntimeError("secret")
+
+        mock_invoker = MagicMock()
+        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
+        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
+        with (
+            patch(_GENERATE_SUGGESTIONS_PATCH, new=AsyncMock(return_value=failing_stream())),
+            patch(_INVOKER_PATCH, return_value=mock_invoker),
+            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
+            patch(_RUN_METRICS_PATCH, new=run_metrics),
+        ):
+            events = await _collect(
+                suggestion_pipeline_stream(
+                    db=test_db,
+                    test_set_identifier="some-test-set",
+                    organization_id=test_org_id,
+                    user_id=authenticated_user_id,
+                    endpoint_id=str(uuid.uuid4()),
+                    metric_names=["Correctness"],
+                    num_suggestions=2,
+                )
+            )
+
+        types = [e["type"] for e in events]
+        assert [e["message"] for e in events if e["type"] == "error"] == [public_message(500)]
+        assert types.count("output") == types.count("evaluation") == len(sent)
+        assert ("suggestions_done" in types) == bool(sent)
+        assert types[-1] == "done"
+
     async def test_output_failure_skips_evaluation_for_that_item(
         self, test_db: Session, test_org_id, authenticated_user_id
     ):
