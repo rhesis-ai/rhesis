@@ -65,7 +65,7 @@ def _judge(settings: Dict[str, Any], by_category: bool) -> "Metric":
         settings["categories"] = list(settings["categories"])
         if not isinstance(settings["passing_categories"], str):
             settings["passing_categories"] = list(settings["passing_categories"])
-        return CategoricalJudge(requires_ground_truth=False, **settings)
+        return CategoricalJudge(**settings)
     from rhesis.sdk.metrics.base import MetricType
     from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 
@@ -125,6 +125,7 @@ class Metric(metaclass=_MetricMeta):
         target: Any = None,
         judge_input: Optional[Union["JudgeInput", str]] = None,
         trace_text_max_chars: Optional[int] = None,
+        requires_ground_truth: Optional[bool] = None,
         model: Any = None,
     ):
         """
@@ -147,6 +148,7 @@ class Metric(metaclass=_MetricMeta):
             target: What it judges, such as ``"turn"`` (the default) or ``"conversation"``.
             judge_input: What it reads: ``"input_output"`` (the default) or ``"trace"``.
             trace_text_max_chars: The most characters of trace text it reads.
+            requires_ground_truth: True when it judges only tests with a reference answer.
             model: The model that judges. One saved on the platform, from
                 ``Models.pull(name=...)``, is saved with the metric and judges in runs too. A
                 name such as ``"openai/gpt-4o"`` judges only with ``evaluate()``.

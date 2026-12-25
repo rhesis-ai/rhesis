@@ -34,7 +34,7 @@ Each thing a target picks is judged as its own trace: the span and everything un
 - `conversation` runs only on **Multi-Turn** tests. It never runs on Single-Turn tests.
 - Every other target runs on Single-Turn and Multi-Turn tests alike.
 - On a Multi-Turn test, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- A metric with `ground_truth_required` is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target.
+- A metric with `ground_truth_required` is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target. On a Single-Turn test without an expected response, and on live traces, its result is not applicable: give those tests an expected response.
 
 **Rule:** every requirement on a **Single-Turn** test set needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
 

@@ -33,6 +33,7 @@ from rhesis.backend.app.schemas.telemetry import (
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
+from rhesis.backend.metrics.applicability import required_expectations
 
 #: Traces open at once.
 RESCORE_CONCURRENCY = 5
@@ -115,16 +116,14 @@ def _rescored_metric_rows(
 def _metric_warnings(rows: List[models.Metric]) -> List[str]:
     """One line per chosen metric a stored trace cannot feed, as preflight does for a run.
 
-    A trace carries no reference answer, and trace evaluation builds no expectations, so a
-    metric that needs one is judged against an empty answer instead of being refused. The
-    verdict it returns means nothing, which is worth saying before the judging is paid for.
-    These are warnings, not refusals: the person picked the metric and may know better.
+    A trace carries no reference answer, so a metric that needs one gives no verdict on it.
+    These are warnings, not refusals: the other metrics still judge the traces.
     """
     return [
         f"{row.name or row.class_name} needs a reference answer to compare against, which a "
-        "stored trace does not carry. It would be judged against an empty one."
+        "stored trace does not carry. Its result will be not applicable."
         for row in rows
-        if row.ground_truth_required
+        if "response" in required_expectations(row)
     ]
 
 

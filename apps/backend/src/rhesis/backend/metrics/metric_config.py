@@ -9,7 +9,7 @@ from rhesis.backend.app.schemas.metric_types import ScoreType
 from rhesis.backend.metrics.inputs import EvaluationInputs
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.utils import diagnose_invalid_metric
-from rhesis.sdk.metrics import BaseMetric, Expectations, MetricConfig, MetricResult
+from rhesis.sdk.metrics import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.targets import a_evaluate_target, evaluate_target
 from rhesis.sdk.metrics.utils import backend_config_to_sdk_config
 
@@ -59,8 +59,7 @@ def evaluate_metric(
     """Run the metric on what its target names, or as it declares when it has none."""
     if target is None:
         return metric.evaluate(**build_metric_evaluate_params(metric, inputs))
-    expectations = _expectations_for(metric, inputs.expectations)
-    return evaluate_target(metric, inputs.load_trace(), target, expectations, verdict)
+    return evaluate_target(metric, inputs.load_trace(), target, inputs.expectations, verdict)
 
 
 async def a_evaluate_metric(
@@ -72,8 +71,8 @@ async def a_evaluate_metric(
     """Async ``evaluate_metric``."""
     if target is None:
         return await metric.a_evaluate(**build_metric_evaluate_params(metric, inputs))
-    expectations = _expectations_for(metric, inputs.expectations)
-    return await a_evaluate_target(metric, inputs.load_trace(), target, expectations, verdict)
+    trace = inputs.load_trace()
+    return await a_evaluate_target(metric, trace, target, inputs.expectations, verdict)
 
 
 def build_metric_evaluate_params(metric: BaseMetric, inputs: EvaluationInputs) -> Dict[str, Any]:
@@ -85,25 +84,9 @@ def build_metric_evaluate_params(metric: BaseMetric, inputs: EvaluationInputs) -
         "input": lambda: inputs.input_text,
         "output": lambda: inputs.output_text,
         "trace": inputs.load_trace,
-        "expectations": lambda: _expectations_for(metric, inputs.expectations),
+        "expectations": lambda: inputs.expectations,
     }
     return {name: read() for name, read in values.items() if name in params}
-
-
-def _expectations_for(metric: BaseMetric, expectations: Optional[Expectations]) -> Expectations:
-    """The expectations a metric is scored against.
-
-    A metric that requires a reference answer gets an empty one when the test has none
-    (conversations, production traces), as it always has. TBE 3 reports these as not
-    applicable instead.
-    """
-    if not getattr(metric, "requires_ground_truth", False):
-        return expectations
-    if expectations is None:
-        return Expectations(response="")
-    if expectations.response is None:
-        return expectations.model_copy(update={"response": ""})
-    return expectations
 
 
 #: Generic fallback for a numeric metric row that never had a threshold set.

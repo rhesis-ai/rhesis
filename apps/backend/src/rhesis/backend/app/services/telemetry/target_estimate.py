@@ -40,14 +40,14 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
 )
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.user_model_utils import model_name_for
-from rhesis.backend.metrics.applicability import metric_class, metric_target
+from rhesis.backend.metrics.applicability import metric_class, metric_target, missing_expectation
 from rhesis.backend.metrics.metric_config import (
     NOT_SETTINGS,
     TARGET_KEY,
     metric_model_to_config,
 )
 from rhesis.sdk.entities.trace import Span, Trace
-from rhesis.sdk.metrics import Expectations, MetricConfig
+from rhesis.sdk.metrics import MetricConfig
 from rhesis.sdk.metrics.targets import (
     MAX_JUDGED_SPANS,
     PER_UNIT,
@@ -284,17 +284,11 @@ def judged_units(trace: Trace, target: Target, units: Sequence[Unit]) -> Tuple[L
     return judged, any(len(group) > MAX_JUDGED_SPANS for group in groups.values())
 
 
-def _expectations(metric: Any) -> Optional[Expectations]:
-    """An empty reference answer for a metric that needs one, as evaluation gives it on a
-    trace without a test."""
-    return Expectations(response="") if getattr(metric, "requires_ground_truth", False) else None
-
-
 def _run_on(metric: Any, target: Target, unit: Unit) -> str:
     """Run the metric on one unit: ``"sent"`` when it sent a prompt, ``"skipped"`` when it
     judged without one, ``"failed"`` when it raised first."""
     try:
-        evaluate_unit(metric, target, unit, _expectations(metric))
+        evaluate_unit(metric, target, unit, None)
     except _Recorded:
         return "sent"
     except Exception:
@@ -308,6 +302,10 @@ def _render(estimated: EstimatedMetric, target: Target, units: Sequence[Unit]) -
     from rhesis.backend.metrics.strategies.local import prepare_metrics
 
     rendered = _Rendered(sampled=len(units))
+    if missing_expectation(estimated.config, None):
+        # A live trace has nothing to compare with, so evaluation asks no model.
+        rendered.not_applicable = len(units)
+        return rendered
     recorder = _RecordingModel(estimated.model or "")
     prepared = prepare_metrics([estimated.config], model=recorder)
     if not prepared:

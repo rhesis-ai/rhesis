@@ -3,8 +3,8 @@
 A metric that can't judge a test is not applicable to it, rather than scored or failed. A
 metric judging the conversation on a single-turn test, or comparing with a reference answer
 on a conversation (which has none), is left out. A metric comparing with an expectation the
-test doesn't have (a trajectory metric on a test without expected tool calls) gets a
-not-applicable result saying so.
+test doesn't have (a judge needing a reference answer, a trajectory metric without expected
+tool calls) gets a not-applicable result saying so, as it does on a live trace, which has none.
 """
 
 from __future__ import annotations
@@ -156,9 +156,25 @@ def fits(metric: Any, conversation: bool) -> bool:
     return misfit_reason(metric, conversation) is None
 
 
+def required_expectations(metric: Any) -> tuple[str, ...]:
+    """The expectations the metric can't judge without: its class's, and a reference answer
+    when its settings need one."""
+    required = tuple(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    if "response" in required or _is_code_metric(metric) or not _compares_with_response(metric):
+        return required
+    return (*required, "response")
+
+
+def _is_code_metric(metric: Any) -> bool:
+    """A metric run by the application that defines it. Reading ``expectations`` sets its
+    reference-answer flag, but it may read another one, or do without."""
+    backend, class_name = _backend_and_class(metric)
+    return backend == "sdk" or (bool(class_name) and _builtin_class(metric) is None)
+
+
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    required = required_expectations(metric)
     return next((f for f in required if not _has_expectation(expectations, f)), None)
 
 
@@ -184,6 +200,9 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
 
     name = getattr(metric, "name", None) or getattr(metric, "class_name", None) or "metric"
     backend = getattr(metric, "backend", None)
+    extra = {"not_applicable": True, MetricEntryKey.TARGET.value: metric_target(metric)}
+    if metric_id := getattr(metric, "id", None):
+        extra[MetricEntryKey.METRIC_ID.value] = str(metric_id)
     return name, MetricResultBuilder.success(
         score=None,
         reason=reason,
@@ -191,31 +210,28 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
         backend=str(getattr(backend, "value", backend) or "rhesis"),
         name=name,
         class_name=getattr(metric, "class_name", None) or "",
-        extra={"not_applicable": True, MetricEntryKey.TARGET.value: metric_target(metric)},
+        extra=extra,
     )
 
 
-_MISSING_REASONS = {
-    "response": "The test has no expected response, so there is nothing to compare with.",
-    "tool_calls": "The test has no expected tool calls, so there is nothing to compare with.",
-}
+_EXPECTATION_NOUNS = {"response": "expected response", "tool_calls": "expected tool calls"}
 
 
 def not_applicable_results(
     metrics: List[Any], expectations: Optional[Expectations], conversation: bool = False
 ) -> Dict[str, Dict[str, Any]]:
-    """Not-applicable results for the metrics a test leaves out only because it lacks an
-    expectation they compare with, keyed by name. A metric left out for its target stays
-    out, and production traces (no expectations at all) get none."""
-    if expectations is None:
-        return {}
+    """Not-applicable results for the metrics left out only because the test, or a live trace
+    (no expectations at all), lacks an expectation they compare with, keyed by name. A metric
+    left out for its target stays out."""
+    judged = "A live trace" if expectations is None else "The test"
     results: Dict[str, Dict[str, Any]] = {}
     for metric in metrics:
         missing = missing_expectation(metric, expectations)
         if missing is None or not fits(metric, conversation):
             continue
+        noun = _EXPECTATION_NOUNS.get(missing, f"expected {missing}")
         name, result = _not_applicable(
-            metric, _MISSING_REASONS.get(missing, f"The test has no expected {missing}.")
+            metric, f"{judged} has no {noun}, so there is nothing to compare with."
         )
         results[name] = result
     return results

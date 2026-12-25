@@ -66,7 +66,7 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import fits, misfit_reason
+from rhesis.backend.metrics.applicability import fits, misfit_reason, required_expectations
 
 logger = logging.getLogger(__name__)
 
@@ -778,10 +778,10 @@ def _check_metric_endpoint_issues(
             issues.append(
                 f"{name} requires context but endpoint response mapping has no context field"
             )
-        if m.ground_truth_required and missing_ground_truth_count > 0:
+        if missing_ground_truth_count > 0 and "response" in required_expectations(m):
             issues.append(
-                f"{name} requires ground truth but {missing_ground_truth_count} of "
-                f"{total_tests} test(s) have no expected_response"
+                f"{name} needs an expected response, and {missing_ground_truth_count} of "
+                f"{total_tests} test(s) have none. It is not applicable to those."
             )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
@@ -877,7 +877,7 @@ def _metric_compatibility_result(
     # Ground-truth coverage only applies to single-turn tests: multi-turn tests
     # have prompt_id=NULL so the Prompt join would undercount. Skip the query
     # entirely when no metric needs it.
-    needs_ground_truth = any(m.ground_truth_required for m in fitting)
+    needs_ground_truth = any("response" in required_expectations(m) for m in fitting)
     if needs_ground_truth and not is_multi_turn:
         total_tests = (
             db.query(test_test_set_association.c.test_id)
