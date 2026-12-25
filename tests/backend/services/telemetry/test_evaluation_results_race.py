@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.outcomes import Verdict
+from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.annotation import create_annotation
 from rhesis.backend.app.services.telemetry import evaluation_results
 from rhesis.backend.app.services.telemetry.span_metrics import span_trace_metrics
@@ -124,12 +125,9 @@ def _race(conversation, turn_passed, conversation_passed):
 
 def _stored(span_row_id):
     """The span's served ``trace_metrics`` (from its rows) and its verdict."""
-    admin = AdminSessionLocal()
-    try:
+    with bypass_tenant_filter(), AdminSessionLocal() as admin:
         span = admin.get(models.Trace, span_row_id)
         return span_trace_metrics(admin, span), span.verdict
-    finally:
-        admin.close()
 
 
 @pytest.fixture
