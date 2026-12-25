@@ -172,7 +172,13 @@ def resolve_metric_model(
     supported_model_types: tuple = (BaseLLM,),
 ) -> JudgeModel:
     """Build the metric's model and refuse a kind of model the metric can't judge with."""
-    resolved = get_model(model) if model is None or isinstance(model, str) else model
+    from rhesis.sdk.entities.model import Model
+    from rhesis.sdk.metrics.saved_model import model_to_judge_with
+
+    if isinstance(model, Model):
+        resolved = model_to_judge_with(model)
+    else:
+        resolved = get_model(model) if model is None or isinstance(model, str) else model
     # Only real models of the wrong kind are refused; duck-typed stand-ins pass as before.
     if isinstance(resolved, SdkModel) and not isinstance(resolved, supported_model_types):
         raise UnsupportedModelType(

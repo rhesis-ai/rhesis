@@ -2,7 +2,9 @@
 
 import pytest
 
+from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities import Requirement
+from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics import (
@@ -77,9 +79,13 @@ def test_names_with_an_apostrophe_and_shared_names(db_cleanup):
     quoted.push()
     assert Metrics.pull(name="User's tone").id == quoted.id
 
-    first, second = clarity("Twice"), clarity("Twice")
+    first, second = clarity("Twice"), clarity("Once")
     first.push()
     second.push()
+    # push() refuses a taken name; the app and the API don't.
+    APIClient().send_request(
+        Endpoints.METRICS, Methods.PUT, {"name": "Twice"}, url_params=second.id
+    )
     requirement = Requirement(name="Clear answers", description="d")
     requirement.push()
     with pytest.raises(ValueError, match="More than one") as refused:
@@ -132,3 +138,30 @@ def test_a_target_no_trace_matches_is_warned_about(db_cleanup):
     with pytest.warns(UserWarning, match="app.tier"):
         clarity(target=target).push()
     assert Metrics.pull(name="Clarity").target == target.to_config()
+
+
+def test_a_taken_name_and_overwriting_it(db_cleanup):
+    clarity(description="Old", target="conversation").push()
+    with pytest.raises(ValueError, match="already exists"):
+        clarity().push()
+
+    clarity(evaluation_prompt="New").push(overwrite=True)
+    (metric,) = Metrics.all(filter="name eq 'Clarity'")
+    assert metric.evaluation_prompt == "New"
+    assert not metric.description
+    assert metric.target == {"on": "turn"}
+
+
+def test_a_model_saved_with_the_metric(db_cleanup):
+    Model(name="Judge", provider="openai", model_name="gpt-4o", key="sk-test").push()
+    judge = Models.pull(name="Judge")
+    clarity(model=judge).push()
+
+    metric = Metrics.pull(name="Clarity")
+    assert metric.model_id == judge.id
+    metric.description = "Changed"
+    metric.push()
+    assert Metrics.pull(name="Clarity").model_id == judge.id
+    metric.model = None
+    metric.push()
+    assert Metrics.pull(name="Clarity").model_id is None

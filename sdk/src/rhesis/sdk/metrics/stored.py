@@ -12,6 +12,7 @@ from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import Backend, ScoreType
 from rhesis.sdk.metrics.metric import Metric
+from rhesis.sdk.metrics.saved_model import note_saved
 from rhesis.sdk.metrics.utils import MetricConfigKey, backend_config_to_sdk_config
 
 logger = logging.getLogger(__name__)
@@ -91,7 +92,9 @@ def metric_from_stored(record: Dict[str, Any]) -> Metric:
     be used in runs, and ``evaluate()`` loads it or says why it can't."""
     if type_value(record.get("backend_type")) in _NATIVE:
         try:
-            return _load_native(record)
+            metric = _load_native(record)
+            note_saved(metric, record)
+            return metric
         except Exception as e:
             logger.debug("Metric %s is listed without its class: %s", record.get("id"), e)
     return Metric._from_stored(record)

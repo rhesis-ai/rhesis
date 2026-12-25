@@ -30,7 +30,33 @@ test_set.execute(endpoint, metrics=[clarity])`}
 
 `Metric` checks its settings when you create it and lists everything that needs fixing in one error. To change a saved metric, set what should change and push it again: `clarity.categories = [...]`, then `clarity.push()`, which checks the changes the same way. Setting a text or the target to `None` clears it or puts back its default. When the platform notices something it doesn't refuse, such as a target condition no recent trace matches, `push()` shows it as a warning. `clarity.delete()` removes it from the platform. Judges and field rules can be saved this way; create and change the other kinds on the platform.
 
-Every metric is a `Metric`, so ready-made ones are used the same way. `Metrics` also lists metrics that can't run on your machine, such as the [code metrics](/docs/metrics/code-metrics) of another application. They work in test runs, and `evaluate()` says why they can't run locally. The `model` you give a metric judges only with `evaluate()`; in test runs the platform uses the model chosen there.
+Every metric is a `Metric`, so ready-made ones are used the same way. `Metrics` also lists metrics that can't run on your machine, such as the [code metrics](/docs/metrics/code-metrics) of another application. They work in test runs, and `evaluate()` says why they can't run locally.
+
+## Run a script again
+
+`push()` refuses a name that another metric already has, so you don't end up with two metrics of the same name. In a script that runs more than once, replace the settings of the saved metric instead:
+
+<CodeBlock filename="rerun.py" language="python">
+{`clarity.push(overwrite=True)`}
+</CodeBlock>
+
+The metric keeps its id, and stays on the requirements and test sets that use it.
+
+## Choose the model that judges
+
+Without a `model`, a metric judges with your default evaluation model. Give it a [model saved on the platform](/sdk/entities/models), and the model is saved with the metric and judges in test runs too:
+
+<CodeBlock filename="model.py" language="python">
+{`from rhesis.sdk.entities import Models
+
+clarity.model = Models.pull(name="My Judge")
+clarity.push()
+
+clarity.model = None  # back to the default model
+clarity.push()`}
+</CodeBlock>
+
+A model given by name, such as `model="openai/gpt-4o"`, judges only when you call `evaluate()`. On your machine, a saved model needs its API key in your environment, since the platform never sends keys back.
 
 ## Metric types
 

@@ -4,6 +4,7 @@ import copy
 import inspect
 import json
 import os
+import re
 import subprocess
 import sys
 from unittest.mock import MagicMock, patch
@@ -11,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.run_metrics import resolve_metric_id, run_metric
 from rhesis.sdk.entities.test_set import TestSet
@@ -447,6 +449,167 @@ class TestWrongChanges:
         metric.description = "New"
         metric.push()
         assert api.call_args.kwargs["json"]["description"] == "New"
+
+
+class TestChangesInPlace:
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda metric: metric.categories.append("vague"),
+            lambda metric: metric.config.categories.append("vague"),
+        ],
+    )
+    def test_they_are_saved(self, api, change):
+        api.return_value = response([stored()])
+        metric = Metrics.pull(name="Clarity")
+        change(metric)
+        metric.push()
+        assert "vague" in api.call_args.kwargs["json"]["categories"]
+
+    def test_they_are_checked(self, api):
+        metric = Metric(**CLARITY)
+        metric.categories.append("clear")
+        with pytest.raises(ValueError, match="same answer twice"):
+            metric.push()
+
+
+class Platform:
+    """The metrics route, kept in memory."""
+
+    def __init__(self, *records):
+        self.records = list(records)
+        self.sent = []
+
+    def __call__(self, method, url, json=None, params=None, **_):
+        if method == "GET":
+            name = re.search(r"eq '(.*)'", params["$filter"])[1].replace("''", "'")
+            return response([r for r in self.records if r["name"].lower() == name])
+        self.sent.append((method, json))
+        return response({"id": METRIC_ID if method == "POST" else url.rsplit("/", 1)[-1]})
+
+
+class TestSameName:
+    def test_a_taken_name_is_refused(self, api):
+        api.side_effect = platform = Platform(stored(name="CLARITY"))
+        with pytest.raises(ValueError, match="already exists") as refused:
+            Metric(**CLARITY).push()
+        assert METRIC_ID in str(refused.value) and "overwrite=True" in str(refused.value)
+        assert platform.sent == []
+
+    def test_a_free_name_is_created_with_overwrite_too(self, api):
+        api.side_effect = platform = Platform()
+        Metric(**CLARITY).push(overwrite=True)
+        assert [method for method, _ in platform.sent] == ["POST"]
+
+    def test_overwriting_leaves_nothing_of_the_old_one(self, api):
+        api.side_effect = platform = Platform(
+            stored(description="Old", evaluation_steps="Old", model_id="m-1")
+        )
+        metric = Metric(**CLARITY)
+        metric.push(overwrite=True)
+        ((method, body),) = platform.sent
+        assert method == "PUT"
+        assert metric.id == METRIC_ID
+        assert body["description"] == body["evaluation_steps"] == ""
+        assert body["config"]["target"] == {"on": "turn"}
+        assert body["model_id"] is None
+
+    def test_overwriting_one_of_several_is_refused(self, api):
+        api.side_effect = Platform(stored(), stored(id="other"))
+        with pytest.raises(ValueError, match="2 metrics are named"):
+            Metric(**CLARITY).push(overwrite=True)
+
+    def test_overwriting_another_kind_is_refused(self, api):
+        api.side_effect = Platform(stored("NumericJudge"))
+        with pytest.raises(ValueError, match="another kind"):
+            Metric(**CLARITY).push(overwrite=True)
+
+    def test_renaming_to_a_taken_name_is_refused_each_time(self, api):
+        api.side_effect = platform = Platform(stored(), stored(id="other", name="Tone"))
+        metric = Metrics.pull(name="Clarity")
+        metric.name = "Tone"
+        for _ in range(2):
+            with pytest.raises(ValueError, match="can't be renamed to 'Tone'"):
+                metric.push()
+        metric.name = "Brevity"
+        metric.push()
+        assert platform.sent[0][1]["name"] == "Brevity"
+
+    def test_a_saved_metric_is_pushed_again(self, api):
+        api.side_effect = platform = Platform()
+        metric = Metric(**CLARITY)
+        metric.push()
+        platform.records.append(stored())
+        metric.push()
+        assert [method for method, _ in platform.sent] == ["POST", "PUT"]
+
+    def test_a_rule(self, api):
+        api.side_effect = platform = Platform(stored("FieldRule", name="Fast"))
+        rule = FieldRule(field="duration_ms", op="<", value=1000, target="turn", name="Fast")
+        with pytest.raises(ValueError, match="already exists"):
+            rule.push()
+        rule.push(overwrite=True)
+        assert platform.sent[0][0] == "PUT"
+
+
+class TestModelSavedWithTheMetric:
+    @pytest.fixture
+    def model(self):
+        return Model(id="m-1", name="Judge", provider="openai", model_name="gpt-4o", key="sk")
+
+    def test_it_is_saved_and_judges_here_too(self, api, model):
+        api.side_effect = platform = Platform()
+        metric = Metric(**CLARITY, model=model)
+        assert metric.model.get_model_name() == "OpenAILLM: openai/gpt-4o"
+        metric.push()
+        assert platform.sent[0][1]["model_id"] == metric.model_id == "m-1"
+
+    def test_a_model_named_by_text_is_not(self, api):
+        api.side_effect = platform = Platform()
+        Metric(**CLARITY, model="openai/gpt-4o").push()
+        assert "model_id" not in platform.sent[0][1]
+
+    def test_changing_and_clearing_it(self, api, model):
+        api.side_effect = platform = Platform(stored(model_id="m-0"))
+        metric = Metrics.pull(name="Clarity")
+        assert metric.model_id == "m-0"
+        metric.push()
+        metric.model = "openai/gpt-4o"  # only here
+        metric.push()
+        metric.model = model
+        metric.push()
+        metric.model = None
+        metric.push()
+        bodies = [body for _, body in platform.sent]
+        assert ["model_id" in body for body in bodies] == [False, False, True, True]
+        assert [body["model_id"] for body in bodies[2:]] == ["m-1", None]
+
+    def test_one_not_saved_yet_is_refused(self, api, model):
+        api.side_effect = Platform()
+        model.id = None
+        with pytest.raises(ValueError, match="'Judge' is not saved yet"):
+            Metric(**CLARITY, model=model).push()
+
+    def test_one_this_machine_has_no_key_for(self, api, monkeypatch):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        api.side_effect = platform = Platform()
+        model = Model(id="m-1", name="Judge", provider="anthropic", model_name="claude")
+        metric = Metric(**CLARITY, model=model)
+        metric.push()
+        assert platform.sent[0][1]["model_id"] == "m-1"
+        reason = metric.evaluate(input="q", output="a").details["reason"]
+        assert "ANTHROPIC_API_KEY is not set" in reason and "Test runs" in reason
+
+    def test_an_embedding_model_is_refused(self, model):
+        model.model_name, model.model_type = "text-embedding-3-small", "embedding"
+        with pytest.raises(ValueError, match="can't judge with"):
+            Metric(**CLARITY, model=model)
+
+    def test_a_pulled_model_knows_its_provider(self, api):
+        api.return_value = response(
+            [{"id": "m-1", "name": "J", "model_name": "x", "provider_type": {"type_value": "jev"}}]
+        )
+        assert Models.pull(name="J").provider == "jev"
 
 
 class TestClearing:

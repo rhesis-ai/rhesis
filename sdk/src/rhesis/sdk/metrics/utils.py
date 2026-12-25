@@ -2,7 +2,7 @@
 import asyncio
 import inspect
 import logging
-from copy import copy
+from copy import deepcopy
 from dataclasses import asdict, fields, replace
 from enum import StrEnum
 from functools import wraps
@@ -21,6 +21,10 @@ _CLEARABLE_TEXT = (
     "evaluation_examples",
     "explanation",
 )
+
+
+#: The classes ``Metric(...)`` makes.
+_OWN_JUDGES = ("CategoricalJudge", "NumericJudge")
 
 
 class MetricConfigKey(StrEnum):
@@ -156,7 +160,8 @@ def remember_settings(metric: Any) -> None:
     """Note the settings a metric has now, for ``take_edits`` to tell what changed since."""
     names = (field.name for field in fields(metric.config) if field.name != "id")
     held = {name: getattr(metric, name) for name in names if hasattr(metric, name)}
-    metric._remembered = held, copy(metric.config)
+    # By value, so that metric.categories.append(...) counts as a change.
+    metric._remembered = deepcopy(held), deepcopy(metric.config)
 
 
 def set_explanation(metric: Any, explanation: Optional[str]) -> None:
@@ -165,29 +170,40 @@ def set_explanation(metric: Any, explanation: Optional[str]) -> None:
     remember_settings(metric)
 
 
+def _cleared(metric: Any, name: str) -> Any:
+    """What to send for a setting with no value: empty or its default, as the API reads a null
+    in an update as "not sent"."""
+    from rhesis.sdk.metrics.targets import default_target
+    from rhesis.sdk.metrics.trace_text import TRACE_TEXT_MAX_CHARS
+
+    if name in _CLEARABLE_TEXT:
+        return ""
+    if name == "trace_text_max_chars":
+        return TRACE_TEXT_MAX_CHARS
+    return default_target(metric) if name == "target" else None
+
+
+def replacing(metric: Any, config: MetricConfig) -> MetricConfig:
+    """``config`` to replace another metric's settings with, leaving none of the old ones."""
+    names = [*_CLEARABLE_TEXT, "trace_text_max_chars"]
+    if config.saved_target is None:
+        names.append("target")
+    unset = [name for name in names if getattr(config, name, "") is None]
+    return replace(config, **{name: _cleared(metric, name) for name in unset})
+
+
 def take_edits(metric: Any) -> MetricConfig:
     """The metric's config with what changed since it was made, on the metric
     (``metric.threshold = 8``) or on its config. Both hold the result, checked as when
     creating a metric."""
-    from rhesis.sdk.metrics.targets import default_target
-    from rhesis.sdk.metrics.trace_text import TRACE_TEXT_MAX_CHARS
-
     held, config = metric._remembered
     edits = {k: getattr(metric, k) for k, v in held.items() if getattr(metric, k) != v}
     if not edits and metric.config == config:
         return metric.config
     if edits:
         _check_edits(metric, held, edits)
-    # The API reads a null as "not sent" on an update, so what was cleared is sent as empty
-    # or as the default.
-    for name, value in edits.items():
-        if value is None and name in _CLEARABLE_TEXT:
-            edits[name] = ""
-        elif value is None and name == "trace_text_max_chars":
-            edits[name] = TRACE_TEXT_MAX_CHARS
+    edits = {k: _cleared(metric, k) if v is None else v for k, v in edits.items()}
     if "target" in edits:
-        if edits["target"] is None:
-            edits["target"] = default_target(metric)
         # A target of its own replaces the saved target the metric followed.
         edits.setdefault("saved_target", None)
     metric.config = replace(metric.config, **edits)
@@ -204,7 +220,7 @@ def _check_edits(metric: Any, held: Dict[str, Any], edits: Dict[str, Any]) -> No
     from rhesis.sdk.metrics.metric import METRIC_SETTINGS
     from rhesis.sdk.metrics.metric_input import check_changes
 
-    if metric.class_name not in ("CategoricalJudge", "NumericJudge"):
+    if metric.class_name not in _OWN_JUDGES:
         return
     after = {**held, **edits}
     if "target" not in edits:  # A followed saved target is checked where it is defined.

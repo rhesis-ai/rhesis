@@ -197,6 +197,7 @@ def _range_problems(settings: Dict[str, Any], operator: Any) -> Iterator[str]:
 
 
 def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
+    from rhesis.sdk.entities.model import Model
     from rhesis.sdk.metrics.providers.native.configs import check_judge_input
     from rhesis.sdk.models.base import BaseModel as SdkModel
 
@@ -208,9 +209,12 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
         yield problem
     model = settings.get("model")
     if model is not None and not (
-        isinstance(model, (str, SdkModel)) or callable(getattr(model, "generate", None))
+        isinstance(model, (str, SdkModel, Model)) or callable(getattr(model, "generate", None))
     ):
-        yield f"model must be a model or its name, such as 'openai/gpt-4o', not {model!r}"
+        yield (
+            "model must be a model or its name, such as Models.pull(name=...) or "
+            f"'openai/gpt-4o', not {model!r}"
+        )
     elif isinstance(model, str) and not model.strip():
         yield "model can't be empty. Leave it out for the default model"
 

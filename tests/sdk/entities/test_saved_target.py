@@ -82,6 +82,8 @@ class FakeAPI:
         }
 
     def _metrics(self, method, body):
+        if method == "GET":  # whether the name is taken
+            return 200, []
         stored = dict(body)
         name = stored.pop("saved_target_name", None)
         saved = next((s for s in self.saved.values() if s["name"] == name), None)

@@ -97,6 +97,10 @@ class Metric(metaclass=_MetricMeta):
     name: Optional[str] = None
     description: Optional[str] = None
     class_name: Optional[str] = None
+    #: The model saved with it, which judges in runs on the platform. None for the default.
+    model_id: Optional[str] = None
+    # Its name and model on the platform, once saved there.
+    _saved: tuple = (None, None)
 
     # Never runs: ``Metric(...)`` builds a subclass, which has its own. It declares what
     # ``Metric(...)`` takes.
@@ -142,7 +146,9 @@ class Metric(metaclass=_MetricMeta):
             target: What it judges, such as ``"turn"`` (the default) or ``"conversation"``.
             judge_input: What it reads: ``"input_output"`` (the default) or ``"trace"``.
             trace_text_max_chars: The most characters of trace text it reads.
-            model: The model that judges, when it is evaluated with ``evaluate()``.
+            model: The model that judges. One saved on the platform, from
+                ``Models.pull(name=...)``, is saved with the metric and judges in runs too. A
+                name such as ``"openai/gpt-4o"`` judges only with ``evaluate()``.
         """
 
     def __repr__(self) -> str:
@@ -155,6 +161,8 @@ class Metric(metaclass=_MetricMeta):
             )
         if "_remembered" in vars(self) and not key.startswith("_") and not hasattr(self, key):
             _refuse_unknown_setting(self, key)
+        if key == "model" and "_remembered" in vars(self):
+            value = _model_to_set(self, value)
         super().__setattr__(key, value)
 
     @classmethod
@@ -191,6 +199,7 @@ class Metric(metaclass=_MetricMeta):
             backend=type_value(record.get("backend_type")),
             metric_type=type_value(record.get("metric_type")),
             target=(record.get("config") or {}).get("target"),
+            model_id=str(record["model_id"]) if record.get("model_id") else None,
         )
         return metric
 
@@ -228,14 +237,18 @@ class Metric(metaclass=_MetricMeta):
             raise ValueError("Metric must have an id or a name to get annotations")
         return Annotations.for_metric(str(identifier))
 
-    def push(self) -> None:
-        """Save the metric, with any settings changed since it was created."""
+    def push(self, overwrite: bool = False) -> None:
+        """Save the metric, with any settings changed since it was created.
+
+        A ValueError says when another metric has its name. ``overwrite=True`` replaces that
+        one's settings with this one's, so that a script can be run again.
+        """
         if not _can_push(self):
             raise NotImplementedError(
                 f"{self.class_name or type(self).__name__} metrics can't be saved from the SDK. "
                 "Create or change them on the platform."
             )
-        super().push()
+        super().push(overwrite=overwrite)
 
     def delete(self) -> bool:
         """Delete the metric from the platform. False when it is already gone."""
@@ -269,6 +282,18 @@ def _refuse_unknown_setting(metric: Metric, key: str) -> None:
         )
     if hint := did_you_mean(key, METRIC_SETTINGS):
         raise AttributeError(f"Metric has no setting {key!r}.{hint}")
+
+
+def _model_to_set(metric: Metric, model: Any) -> Any:
+    from rhesis.sdk.metrics.base import BaseLLM, resolve_metric_model
+
+    if not getattr(metric, "REQUIRES_MODEL", True):
+        return model
+    if model is None:  # back to the default model, on the platform too
+        metric.model_id = None
+    return resolve_metric_model(
+        model, metric.name, getattr(metric, "SUPPORTED_MODEL_TYPES", (BaseLLM,))
+    )
 
 
 def _can_push(metric: Metric) -> bool:
