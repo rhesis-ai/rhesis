@@ -238,6 +238,9 @@ empty list, so stored traces can be judged without changing what the project doe
 - If the organization reaches its model token limit, the re-score stops and says how many traces
   it finished. A trace it stopped in keeps its old results wherever no new one was written.
 - When it ends, the dialog says how many traces were re-scored and how many could not be.
+- The drawer counts a trace once per metric, and one failing turn makes it failed.
+  [Insights](/sdk/insights) counts every turn. For a conversation with one passing and one failing
+  turn, the drawer shows 1 failed and Insights shows a 50% pass rate.
 
 The API takes `POST /telemetry/rescore` with `trace_ids` or the filters `since`, `until`,
 `environment` and `test_run_id`, `metric_ids` for the metrics to judge with (any available in

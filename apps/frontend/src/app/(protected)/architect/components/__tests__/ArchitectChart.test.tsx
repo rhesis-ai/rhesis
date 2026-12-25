@@ -25,6 +25,23 @@ function mockFakeChart(name: string) {
     );
   };
 }
+function mockFakeRadar({
+  radar,
+  series,
+}: {
+  radar: { metrics: string[] };
+  series: Array<{ label: string; data: number[]; color: string }>;
+}) {
+  return (
+    <ul data-testid="radar">
+      {series.map(s => (
+        <li key={s.label} data-color={s.color}>
+          {`${s.label}: ${radar.metrics.map((m, i) => `${m} ${s.data[i]}`).join(', ')}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
 jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
 }));
@@ -36,7 +53,7 @@ jest.mock('@mui/x-charts/ScatterChart', () => ({
   ScatterChart: mockFakeChart('scatter'),
 }));
 jest.mock('@mui/x-charts/RadarChart', () => ({
-  RadarChart: mockFakeChart('radar'),
+  RadarChart: mockFakeRadar,
 }));
 jest.mock('@mui/x-charts/ChartsReferenceLine', () => ({
   ChartsReferenceLine: () => null,
@@ -175,6 +192,91 @@ describe('ArchitectChart', () => {
     renderChart({ ...topics, truncated: true });
 
     expect(screen.getByText('Showing the first 2 rows.')).toBeInTheDocument();
+  });
+});
+
+describe('ArchitectChart radar', () => {
+  const byMetric: ArchitectChartSpec = {
+    title: 'Metric profile',
+    chart_type: 'radar',
+    x: 'metric',
+    measures: [{ key: 'pass_rate', kind: 'rate' }],
+    rows: [
+      { metric: 'Fluency', pass_rate: 80 },
+      { metric: 'Tone', pass_rate: null },
+      { metric: 'Safety', pass_rate: 0 },
+      { metric: 'Accuracy', pass_rate: 60 },
+    ],
+  };
+
+  it('names a metric without a value instead of drawing it at 0', () => {
+    renderChart(byMetric);
+
+    expect(screen.getByTestId('radar')).toHaveTextContent(
+      /^Pass rate: Fluency 80, Safety 0, Accuracy 60$/
+    );
+    expect(screen.getByText('Not drawn, no data: Tone')).toBeVisible();
+  });
+
+  it('lets screen readers reach the note, outside the image', () => {
+    renderChart(byMetric);
+
+    expect(
+      screen.getByRole('img', {
+        name: 'Metric profile. Radar chart of pass rate by metric, 4 categories. Use Show data for the values.',
+      })
+    ).toBeInTheDocument();
+    const note = screen.getByText('Not drawn, no data: Tone');
+    expect(note.closest('[role="img"], [aria-hidden]')).toBeNull();
+  });
+
+  it('keeps the colors of the series that are drawn', () => {
+    const { series } = lightTheme.chartPalettes.architect;
+    renderChart({
+      ...byMetric,
+      series: 'endpoint',
+      rows: [
+        { metric: 'Fluency', endpoint: 'Bot A', pass_rate: null },
+        { metric: 'Fluency', endpoint: 'Bot B', pass_rate: 70 },
+        { metric: 'Fluency', endpoint: 'Bot C', pass_rate: 50 },
+      ],
+    });
+
+    const colors = screen
+      .getAllByRole('listitem', { hidden: true })
+      .map(item => [item.textContent, item.dataset.color]);
+    expect(colors).toEqual([
+      ['Bot B: Fluency 70', series[1]],
+      ['Bot C: Fluency 50', series[2]],
+    ]);
+    expect(screen.getByText('Not drawn, no data: Bot A')).toBeVisible();
+  });
+
+  it('shows only the note when no metric has a value', () => {
+    renderChart({
+      ...byMetric,
+      rows: byMetric.rows.map(row => ({ ...row, pass_rate: null })),
+    });
+
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Not drawn, no data: Fluency, Tone, Safety, Accuracy')
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Show data' })
+    ).toBeInTheDocument();
+  });
+
+  it('adds no note when every metric has a value, or to other charts', () => {
+    const complete = byMetric.rows.filter(row => row.pass_rate !== null);
+    const { unmount } = renderChart({ ...byMetric, rows: complete });
+    expect(screen.getByTestId('radar')).toBeInTheDocument();
+    expect(screen.queryByText(/no data/)).not.toBeInTheDocument();
+    unmount();
+
+    renderChart({ ...byMetric, chart_type: 'bar' });
+    expect(screen.getByTestId('bar')).toBeInTheDocument();
+    expect(screen.queryByText(/no data/)).not.toBeInTheDocument();
   });
 });
 
