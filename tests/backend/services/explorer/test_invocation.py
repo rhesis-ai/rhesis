@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.database import _SCOPE_KEY
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.scope import RequestScope
 from rhesis.backend.app.services.explorer.invocation import NO_OUTPUT, EndpointInvoker
 
@@ -118,7 +119,7 @@ class TestEndpointInvoker:
             output, error = await invoker.invoke("some input")
 
         assert output == ""
-        assert error == "endpoint exploded"
+        assert error == public_message(500)
 
     async def test_inner_sessions_inherit_project_scope(
         self, test_db: Session, test_org_id, authenticated_user_id

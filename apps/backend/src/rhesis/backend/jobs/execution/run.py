@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud import test_run as test_run_crud
+from rhesis.backend.app.error_handlers import UserFacingError
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
@@ -17,7 +18,7 @@ from rhesis.backend.jobs.enums import RunStatus
 logger = logging.getLogger(__name__)
 
 
-class TestExecutionError(Exception):
+class TestExecutionError(UserFacingError):
     """Exception raised for errors during test execution."""
 
     pass

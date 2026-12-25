@@ -21,6 +21,7 @@ from rhesis.backend.app.constants import (
     TestSetType,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models import Prompt, TestSet
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.outcomes import run_pass_rate
@@ -720,7 +721,7 @@ def get_last_completed_test_run(
     }
 
 
-class NothingToRun(ValueError):
+class NothingToRun(UserFacingValueError):
     """A test set that exists and is readable, but holds no test this run would execute.
 
     A ``ValueError`` so a single run still refuses exactly as before. A batch catches it
@@ -753,7 +754,7 @@ def resolve_execution_targets(
         test_set_identifier, db, organization_id=str(current_user.organization_id)
     )
     if db_test_set is None:
-        raise ValueError(f"Test Set not found with identifier: {test_set_identifier}")
+        raise UserFacingValueError(f"Test Set not found with identifier: {test_set_identifier}")
     logger.info(f"Successfully resolved test set: {db_test_set.name} (ID: {db_test_set.id})")
 
     db_endpoint = endpoint_crud.get_endpoint(
@@ -765,7 +766,7 @@ def resolve_execution_targets(
     if not db_endpoint:
         from rhesis.backend.app.database import no_project_scope_hint
 
-        raise ValueError(f"Endpoint not found: {endpoint_id}{no_project_scope_hint(db)}")
+        raise UserFacingValueError(f"Endpoint not found: {endpoint_id}{no_project_scope_hint(db)}")
     logger.info(f"Successfully verified endpoint: {db_endpoint.name} (ID: {db_endpoint.id})")
 
     _validate_user_access(current_user, db_test_set, db_endpoint)

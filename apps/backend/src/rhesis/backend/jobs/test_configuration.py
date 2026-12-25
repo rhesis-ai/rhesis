@@ -325,7 +325,9 @@ def execute_test_configuration(self, test_configuration_id: str, test_run_id: st
                 "warning", "Maximum retries reached, giving up", max_retries=self.max_retries
             )
             # Raise a specific error that should not trigger retry
-            raise TestExecutionError(f"Failed after {self.max_retries} retries: {str(e)}") from e
+            raise TestExecutionError(
+                f"Failed after {self.max_retries} retries: {stream_error_message(e)}"
+            ) from e
 
         # Re-raise the original error to trigger retry behavior from BaseJob
         raise

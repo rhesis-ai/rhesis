@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.config.settings import get_application_settings
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.explorer import GenerateSuggestionsResponse, SuggestedTest
 from rhesis.backend.app.services.explorer.evaluation import (
@@ -163,7 +164,7 @@ def _prepare_suggestion_context(
         test_set_identifier, db, organization_id=organization_id
     )
     if db_test_set is None:
-        raise ValueError(f"Test set not found: {test_set_identifier}")
+        raise UserFacingValueError(f"Test set not found: {test_set_identifier}")
 
     tests = _get_test_set_tests_from_db(db, db_test_set.id, organization_id, user_id)
     eligible = _build_eligible_tests(tests, topic=topic)
@@ -233,7 +234,7 @@ async def _generate_suggestions_stream(
         )
     except Exception as e:
         logger.error("LLM streaming generation failed: %s", e, exc_info=True)
-        raise ValueError(f"LLM generation failed: {e}") from e
+        raise ValueError(f"LLM generation failed: {stream_error_message(e)}") from e
 
     parser = IncrementalJsonArrayParser()
 
@@ -333,7 +334,7 @@ async def generate_suggestions(
         raw_output = await model.a_generate(prompt=prompt_text, schema=response_model)
     except Exception as e:
         logger.error(f"LLM generation failed: {e}", exc_info=True)
-        raise ValueError(f"LLM generation failed: {e}") from e
+        raise ValueError(f"LLM generation failed: {stream_error_message(e)}") from e
 
     if not isinstance(raw_output, dict):
         raise ValueError("LLM returned unexpected response type (expected structured object)")

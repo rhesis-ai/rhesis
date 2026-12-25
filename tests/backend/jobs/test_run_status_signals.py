@@ -16,6 +16,7 @@ from kombu import Connection
 
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.test_configuration import TestConfiguration
@@ -150,7 +151,7 @@ def test_a_failed_job_fails_its_run(queued_run):
 
     status, attributes = queued_run.stored()
     assert status == attributes["status"] == RunStatus.FAILED.value
-    assert attributes["error"] == "worker lost"
+    assert attributes["error"] == public_message(500)
 
 
 @pytest.mark.integration

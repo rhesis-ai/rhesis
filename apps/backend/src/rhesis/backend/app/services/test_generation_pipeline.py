@@ -17,6 +17,7 @@ from rhesis.backend.app.constants import REQUIREMENT_LIST_KEY, TestSetType
 from rhesis.backend.app.crud import model as model_crud
 from rhesis.backend.app.crud import requirement as requirement_crud
 from rhesis.backend.app.crud.project import get_project
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.services import (
@@ -93,7 +94,7 @@ def _fetch_db_context(
     if project_id:
         project = get_project(db=db, project_id=project_id, organization_id=organization_id)
         if not project:
-            raise ValueError(f"Project with id {project_id} not found or not accessible")
+            raise UserFacingValueError(f"Project with id {project_id} not found or not accessible")
         project_name = project.name
         project_description = project.description
 

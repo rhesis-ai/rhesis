@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_application_settings
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, QuotaVerdict
 from rhesis.backend.app.services.explorer import (
@@ -134,7 +135,7 @@ class TestInvokeEndpointForSuggestionsStream:
         assert by_index[0]["output"] == "fine"
         assert by_index[0]["error"] is None
         assert by_index[1]["output"] == ""
-        assert by_index[1]["error"] == "endpoint exploded"
+        assert by_index[1]["error"] == public_message(500)
         assert summary == {"type": "summary", "generated": 1, "total": 2}
 
     async def test_empty_suggestions_emits_only_summary(
@@ -278,7 +279,7 @@ class TestEvaluateSuggestionsStream:
         summary = next(e for e in events if e["type"] == "summary")
 
         assert item["label"] == "error"
-        assert item["error"] == "metric exploded"
+        assert item["error"] == public_message(500)
         assert summary == {"type": "summary", "evaluated": 0, "total": 1}
 
     async def test_empty_suggestions_emits_only_summary(
@@ -319,7 +320,7 @@ class TestEvaluateSuggestionsStream:
             )
 
         error = next(e for e in events if e["type"] == "error")
-        assert "evaluation model down" in error["message"]
+        assert error["message"] == public_message(500)
         assert events[-1] == {"type": "summary", "evaluated": 0, "total": 1}
 
 
@@ -548,7 +549,7 @@ class TestSuggestionPipelineStream:
             )
 
         error = next(e for e in events if e["type"] == "error")
-        assert "model unreachable" in error["message"]
+        assert error["message"] == public_message(500)
         assert "suggestion" not in {e["type"] for e in events}
         assert events[-1] == {"type": "done"}
 

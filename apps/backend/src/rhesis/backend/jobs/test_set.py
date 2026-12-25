@@ -8,6 +8,7 @@ from rhesis.backend.app.constants import TestSetType
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.database import get_db_with_tenant_variables
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
@@ -124,11 +125,10 @@ def count_test_sets(self):
 # Helper functions for test set generation and saving
 
 
-class GeneratedTestsUnsavable(ValueError):
+class GeneratedTestsUnsavable(UserFacingValueError):
     """None of the generated tests fit the schema a saved test must meet.
 
-    A ValueError for callers that already handle those, but caught before the generic
-    handler, which reads "invalid" in a message as a model-settings problem.
+    A ValueError for callers that already handle those.
     """
 
 
@@ -178,16 +178,6 @@ def _convert_generated_tests(self, test_set) -> list:
     return converted
 
 
-def _unsavable_failure(
-    self, error: GeneratedTestsUnsavable, test_set_id, org_id: str, user_id: str
-) -> ValueError:
-    """Record a generation whose tests could not be saved; return the error to raise."""
-    self.log_with_context("error", "Generated tests could not be saved", error=str(error))
-    if test_set_id:
-        _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, str(error))
-    return ValueError(f"Test set generation failed: {error}")
-
-
 def _save_test_set_to_database(
     self,
     test_set,
@@ -210,7 +200,7 @@ def _save_test_set_to_database(
         so no manual mapping is needed.
     """
     if not test_set.tests:
-        raise ValueError("No tests to save. Please add tests to the test set first.")
+        raise UserFacingValueError("No tests to save. Please add tests to the test set first.")
 
     converted_tests = _convert_generated_tests(self, test_set)
 
@@ -354,7 +344,7 @@ def _attach_tests_to_existing_test_set(
         The updated TestSet ORM model
     """
     if not sdk_test_set.tests:
-        raise ValueError("No tests to save. Please add tests to the test set first.")
+        raise UserFacingValueError("No tests to save. Please add tests to the test set first.")
 
     # Resolve test_set_type string
     if sdk_test_set.test_set_type:
@@ -381,7 +371,7 @@ def _attach_tests_to_existing_test_set(
             test_set_query = QueryBuilder(db, TestSet).with_deleted().filter_by_id(test_set_uuid)
             db_test_set = _check_and_raise_if_deleted(test_set_query, TestSet, test_set_uuid, False)
         if db_test_set is None:
-            raise ValueError(f"TestSet with id {test_set_id!r} not found in database")
+            raise UserFacingValueError(f"TestSet with id {test_set_id!r} not found in database")
 
         bulk_create_tests(
             db=db,
@@ -624,7 +614,9 @@ def generate_and_save_test_set(
         resolved_type = TestSetType.from_string(test_type) if test_type else None
         if resolved_type is None:
             valid = [t.value for t in TestSetType]
-            raise ValueError(f"Unsupported test_type {test_type!r}. Valid values: {valid}")
+            raise UserFacingValueError(
+                f"Unsupported test_type {test_type!r}. Valid values: {valid}"
+            )
         test_type = resolved_type.value
 
         from rhesis.sdk.synthesizers import ConfigSynthesizer, MultiTurnSynthesizer
@@ -719,41 +711,12 @@ def generate_and_save_test_set(
         if test_set_id:
             _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, str(e))
         raise
-    except GeneratedTestsUnsavable as e:
-        raise _unsavable_failure(self, e, test_set_id, org_id, user_id) from e
     except ValueError as e:
-        error_msg = str(e)
-        error_msg_lower = error_msg.lower()
-
+        public_error = stream_error_message(e)
+        self.log_with_context("error", "Configuration error", error=str(e))
         if test_set_id:
-            _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, error_msg)
-
-        # Check for various model configuration issues. Deliberately not matching on
-        # a bare "model" -- nearly every LLM-related error mentions "model" somewhere,
-        # so that keyword mislabeled transient failures (e.g. a scaled-to-zero
-        # Polyphemus instance timing out) as "check your Models settings".
-        if any(
-            keyword in error_msg_lower
-            for keyword in [
-                "api_key",
-                "not set",
-                "not configured",
-                "api key",
-                "authentication",
-                "provider",
-                "not supported",
-                "not found",
-                "invalid",
-            ]
-        ):
-            self.log_with_context("error", "User model configuration error", error=error_msg)
-            raise ValueError(
-                f"Cannot generate tests due to a problem with your configured model: {error_msg}. "
-                "Please check your model settings in the Models page."
-            )
-        # Other configuration errors
-        self.log_with_context("error", "Configuration error", error=error_msg)
-        raise ValueError(f"Test set generation failed: {error_msg}")
+            _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, public_error)
+        raise ValueError(f"Test set generation failed: {public_error}")
     except Exception as e:
         self.log_with_context("error", "Task failed", error=str(e))
         error_msg = stream_error_message(e)
@@ -948,7 +911,7 @@ def generate_and_save_owasp_test_set(
     except ValueError as e:
         error_msg = str(e)
         self.log_with_context("error", "User model configuration error", error=error_msg)
-        raise ValueError(f"OWASP test set generation failed: {error_msg}")
+        raise ValueError(f"OWASP test set generation failed: {stream_error_message(e)}")
     except Exception as e:
         self.log_with_context("error", "Task failed", error=str(e))
         error_msg = stream_error_message(e)
