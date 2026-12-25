@@ -110,10 +110,10 @@ jobs:
 
           ## How the release process works
           1. The current pull request contains the version changes in the configuration files and changelogs
-          2. Correct the component changelogs, then run \"[Release] Update release notes\" on the release branch. It adds what landed since and redrafts the docs changelog from your corrections. Review that, and delete the draft markers.
+          2. Read the release notes section below, and approve this pull request if it's right. To correct something, edit the component changelog on the release branch; the docs follow by themselves.
           3. Check if the version changes are correct
           4. Check if the SDK and backend tests pass
-          5. Give the team time for review and hotfixes. Hotfixes must be merged into the release branch. Update the release notes again after the last one.
+          5. Give the team time for review and hotfixes. Hotfixes must be merged into the release branch. The release notes pick them up, and a comment here says if there is something new to read.
           6. Once the release branch is approved, run the \"[Release] 3. Deploy and publish\" workflow. **The workflow must be run on the release branch.** It deploys the images staging tested to production, tags the release, which uploads the new version of the SDK to PyPI, and then merges this PR into main.
 
 
@@ -123,14 +123,7 @@ jobs:
           - Changelog updated
           - Release branch created
 
-          ## What the changelogs leave out
-          <details><summary>Check these decisions while reviewing the changelogs</summary>
-
-          ~~~~text
-          $(head -c 50000 /tmp/release_review.txt)
-          ~~~~
-
-          </details>
+          $(cat /tmp/release_review.md)
           "
 
           gh pr create --title "$PR_TITLE" \

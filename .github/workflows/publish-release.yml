@@ -3,14 +3,14 @@ on:
   workflow_dispatch:  # Allows manual triggering
     inputs:
       skip_notes_check:
-        description: "Release even if the notes are unreviewed or miss changes"
+        description: "Release even if the notes are not approved or miss changes"
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-# One release, in a fixed order, once its notes are complete and reviewed:
+# One release, in a fixed order, once its notes are complete and approved:
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
 #   2. promote-images      copy the images stg tested into prd's registry, same digests
 #   3. deploy-prd          pin the rhesis chart to this commit and set the image
@@ -25,6 +25,9 @@ jobs:
   check-release-notes:
     if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # the approval of the release pull request
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -40,8 +43,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
-      - name: Check the release notes are complete and reviewed
+      - name: Check the release notes are complete and approved
         if: ${{ !inputs.skip_notes_check }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/release --check-notes
           scripts/check-release-notes-reviewed.py

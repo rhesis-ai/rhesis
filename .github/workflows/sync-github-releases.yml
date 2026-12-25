@@ -1,0 +1,44 @@
+# When a changelog entry of a released version is corrected on main, updates its GitHub release too.
+name: "[Release] Sync GitHub releases"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'CHANGELOG.md'
+      - '**/CHANGELOG.md'
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Commit to look for corrections since"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # edits releases
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Update the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since || github.event.before }}
+        run: python3 .github/release --sync-releases "$SINCE"
