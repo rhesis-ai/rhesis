@@ -808,8 +808,8 @@ traces gets more pods before CPU climbs.
 Each queue number is the count of waiting jobs that justifies one more replica. A worker pod
 already holds the jobs it is running (with `WORKER_LAYOUT=split`, 24 test runs, up to 256 trace
 evaluations and one CPU-bound job), so the queue only holds overflow. These numbers assume the
-split layout, which uses about 2 GiB per pod under load, so set the worker's
-`resources.limits.memory` to at least 3Gi (the default is 1Gi). The default `combined` layout
+split layout, which uses up to about 3 GiB per pod under load, so set the worker's
+`resources.limits.memory` to 4Gi (the default is 3Gi). The default `combined` layout
 runs 8 jobs at a time per pod (`config.celeryWorkerConcurrency`) plus 2 Architect jobs, so give its
 queues lower numbers.
 
