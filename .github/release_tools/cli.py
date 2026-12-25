@@ -60,6 +60,16 @@ Publish Mode:
         action="store_true",
         help="Create git tags and GitHub releases from current release branch",
     )
+    parser.add_argument(
+        "--update-notes",
+        action="store_true",
+        help="On a release branch, add later changes to the notes and redraft the docs changelog",
+    )
+    parser.add_argument(
+        "--check-notes",
+        action="store_true",
+        help="On a release branch, fail if the notes miss a change or the docs are out of date",
+    )
 
     return parser
 
@@ -139,6 +149,11 @@ def main():
         except Exception as e:
             error(f"Unexpected error during publish: {e}")
             sys.exit(1)
+    if args.update_notes or args.check_notes:
+        key = args.gemini_key or os.environ.get("GEMINI_API_KEY", "")
+        processor = ReleaseProcessor(repo_root, args.dry_run, key)
+        done = processor.update_notes() if args.update_notes else processor.check_notes()
+        sys.exit(0 if done else 1)
     if args.bump_config_file:
         bump_config_file = args.bump_config_file
         bump_config_file = Path(repo_root, bump_config_file)

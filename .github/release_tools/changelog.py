@@ -13,81 +13,47 @@ from release_tools.config import (
     PLATFORM_CHANGELOG,
     format_component_name,
 )
-from release_tools.git_ops import get_commits_since_tag, get_last_tag
+from release_tools.entries import SECTIONS, UPGRADE_NOTES_HEADING
 from release_tools.utils import call_gemini_api, info, success, warn
 
 UNRELEASED_MARKER = "## [Unreleased]"
-UPGRADE_NOTES_HEADING = "### Upgrading a self-hosted deployment"
+VERSION_HEADING = re.compile(r"^## \[([^\]]+)\]")
+PLATFORM_RELEASE_HEADING = "### Platform Release"
+SUMMARY_HEADING = "### Summary of Changes"
+DERIVED_HEADINGS = (PLATFORM_RELEASE_HEADING, SUMMARY_HEADING)
 NO_UPGRADE_NOTES = "None. No configuration or infrastructure changes are needed."
-
-
-def generate_changelog_with_llm(
-    api_key: str,
-    component: str,
-    version: str,
-    commits: List[Dict[str, str]],
-    last_tag: Optional[str],
-    handwritten: str = "",
-) -> Optional[str]:
-    """Generate changelog using Gemini API"""
-    if not api_key:
-        warn(f"No Gemini API key available. Skipping LLM changelog generation for {component}")
-        return None
-
-    commits_text = "\n".join(
-        [f"- {commit['message']} ({commit['hash'][:8]}, {commit['author']})" for commit in commits]
-    )
-
-    prompt = f"""Generate a professional changelog entry for version {version} of the {format_component_name(component)} component in a software project.
-
-Based on these commits since the last release{f" ({last_tag})" if last_tag else ""}:
-
-{commits_text}
-
-Please format the output as a markdown changelog section following the 'Keep a Changelog' format. Include appropriate categories like Added, Changed, Fixed, Removed, etc. Be concise but informative. Focus on user-facing changes and improvements.
-
-Do NOT include the version header line (## [version] - date) - only return the content sections (### Added, ### Changed, etc.).
-
-Return ONLY the changelog content without any additional text or explanations."""
-
-    if handwritten:
-        prompt += f"""
-
-These entries were written by hand for this release and will be included as they are. Leave out
-the changes they already describe:
-
-{handwritten}"""
-
-    return call_gemini_api(api_key, prompt)
+# A person deletes this from each generated section once they have checked it.
+NO_CHANGES = "No changes in this release."
+DRAFT_MARKER = "<!-- TODO: review and edit this draft -->"
 
 
 def generate_component_summary_with_llm(
     api_key: str,
     component: str,
     version: str,
-    commits: List[Dict[str, str]],
-    last_tag: Optional[str],
+    notes: str,
 ) -> Optional[str]:
     """Generate a brief component summary for platform changelog using Gemini API"""
     if not api_key:
         warn(f"No Gemini API key available. Skipping LLM summary generation for {component}")
         return None
 
-    commits_text = "\n".join(
-        [f"- {commit['message']} ({commit['hash'][:8]}, {commit['author']})" for commit in commits]
-    )
+    prompt = f"""Generate a brief bullet point summary of changes for version {version} of the
+{format_component_name(component)} component.
 
-    prompt = f"""Generate a brief bullet point summary of changes for version {version} of the {format_component_name(component)} component.
+Use only what this changelog entry says:
 
-Based on these commits since the last release{f" ({last_tag})" if last_tag else ""}:
+{notes}
 
-{commits_text}
-
-Focus on the most important user-facing changes and improvements. Format as 2-4 bullet points using simple dashes (-). Keep each point concise and informative.
+Focus on what matters most to users. Format as 2-4 bullet points using simple dashes (-). Keep each
+point concise and informative, in plain words, without pull request numbers.
 
 Return ONLY the bullet points without any additional text or explanations."""
 
     return call_gemini_api(api_key, prompt)
+
+
+GENERATION_FAILED = "- TODO: changelog generation failed"
 
 
 def placeholder_entry(component: str) -> str:
@@ -96,7 +62,7 @@ def placeholder_entry(component: str) -> str:
     Never fabricate the section from commit subjects -- it reads as real prose, and two releases
     shipped it before anyone noticed.
     """
-    return f"- TODO: changelog generation failed for {component}; write this section by hand.\n"
+    return f"{GENERATION_FAILED} for {component}; write this section by hand.\n"
 
 
 def _unreleased_bounds(lines: List[str], changelog_path: Path) -> tuple[int, int]:
@@ -111,6 +77,13 @@ def _unreleased_bounds(lines: List[str], changelog_path: Path) -> tuple[int, int
         len(lines),
     )
     return start, end
+
+
+def unreleased_in(text: str) -> str:
+    """What a changelog's text has under [Unreleased], or an empty string."""
+    lines = text.split("\n")
+    bounds = _entry_bounds(lines, "Unreleased")
+    return "\n".join(lines[bounds[0] + 1 : bounds[1]]).strip() if bounds else ""
 
 
 def read_unreleased(changelog_path: Path) -> str:
@@ -148,16 +121,18 @@ def _sections(text: str) -> List[Tuple[Optional[str], List[str]]]:
 def merge_entries(handwritten: str, generated: str) -> str:
     """Put the hand-written entries under the matching ### headings of the generated ones.
 
-    Hand-written entries go first under a shared heading; headings only they use follow.
+    Hand-written entries go first under a shared heading. Sections follow the order of SECTIONS,
+    after any text without a heading and before headings of their own.
     """
     handwritten_sections = _sections(handwritten)
     # The LLM is told to leave these out but still copies some back verbatim (0.23.0).
     handwritten_bullets = {
         line.strip() for _, lines in handwritten_sections for line in lines if line.startswith("- ")
     }
-    remaining = {
-        (heading or "").lower(): (heading, lines) for heading, lines in handwritten_sections
-    }
+    remaining: Dict[str, Tuple[Optional[str], List[str]]] = {}
+    for heading, lines in handwritten_sections:
+        # A heading can appear twice, and both parts have to survive.
+        remaining.setdefault((heading or "").lower(), (heading, []))[1].extend(lines)
     merged = []
     for heading, lines in _sections(generated):
         lines = [line for line in lines if line.strip() not in handwritten_bullets]
@@ -166,6 +141,9 @@ def merge_entries(handwritten: str, generated: str) -> str:
             continue
         merged.append((heading, own + lines))
     merged.extend(remaining.values())
+
+    order = {f"### {name}".lower(): n for n, name in enumerate(SECTIONS)}
+    merged.sort(key=lambda s: order.get(s[0].lower(), len(SECTIONS)) if s[0] else -1)
 
     return "\n\n".join(
         f"{heading}\n\n" + "\n".join(lines) if heading else "\n".join(lines)
@@ -176,8 +154,7 @@ def merge_entries(handwritten: str, generated: str) -> str:
 def take_upgrade_notes(changelog_path: Path) -> str:
     """Cut the hand-written upgrade notes out of [Unreleased] and return them.
 
-    The LLM can't tell from commit subjects what a self-hoster has to change, so these come from
-    the PRs that need them. Returns an empty string when no PR wrote any.
+    Returns an empty string when there are none.
     """
     lines = changelog_path.read_text().split("\n")
     start, end = _unreleased_bounds(lines, changelog_path)
@@ -205,10 +182,56 @@ def _insert_under_unreleased(changelog_path: Path, entry: str) -> None:
     changelog_path.write_text("\n".join(lines))
 
 
+def _entry_bounds(lines: List[str], version: str) -> Optional[Tuple[int, int]]:
+    """Line range of a version's entry: its heading, and the next version heading or EOF."""
+    names = [
+        (i, m.group(1).lstrip("v"))
+        for i, line in enumerate(lines)
+        if (m := VERSION_HEADING.match(line))
+    ]
+    start = next((i for i, name in names if name == version.strip().lstrip("v")), None)
+    if start is None:
+        return None
+    return start, next((i for i, _ in names if i > start), len(lines))
+
+
+def reopen_entry(changelog_path: Path, version: str) -> Optional[bool]:
+    """Move a version's entry back under [Unreleased], to write it again with later changes.
+
+    What the tool derives from other text is dropped. Returns whether the entry was still an
+    unreviewed draft, or None when the version has no entry.
+    """
+    lines = changelog_path.read_text().split("\n")
+    bounds = _entry_bounds(lines, version)
+    if bounds is None:
+        return None
+    start, end = bounds
+    body = "\n".join(lines[start + 1 : end])
+    del lines[start:end]
+
+    kept = []
+    for heading, section in _sections(body.replace(DRAFT_MARKER, "")):
+        text = "\n".join(section).strip()
+        if heading in DERIVED_HEADINGS or text in ("", NO_CHANGES, NO_UPGRADE_NOTES):
+            continue
+        kept.append(f"{heading}\n\n{text}" if heading else text)
+
+    _, insert_at = _unreleased_bounds(lines, changelog_path)
+    if kept:
+        lines[insert_at:insert_at] = "\n\n".join(kept).split("\n") + [""]
+    changelog_path.write_text("\n".join(lines))
+    return DRAFT_MARKER in body
+
+
 def update_component_changelog(
-    component: str, new_version: str, body: str, repo_root: Path, dry_run: bool = False
+    component: str,
+    new_version: str,
+    body: str,
+    repo_root: Path,
+    dry_run: bool = False,
+    draft: bool = True,
 ) -> bool:
-    """Write the new version's entry: the [Unreleased] entries plus the generated body."""
+    """Write the new version's entry: the [Unreleased] entries plus `body`."""
     if component not in COMPONENTS:
         warn(f"No changelog path defined for component: {component}")
         return False
@@ -238,8 +261,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         changelog_path.write_text(header)
 
     date = datetime.now().strftime("%Y-%m-%d")
-    entries = merge_entries(take_unreleased(changelog_path), body)
-    _insert_under_unreleased(changelog_path, f"## [{new_version}] - {date}\n\n{entries}\n")
+    entries = merge_entries(take_unreleased(changelog_path), body) or NO_CHANGES
+    _insert_under_unreleased(
+        changelog_path,
+        f"## [{new_version}] - {date}\n\n{f'{DRAFT_MARKER}\n\n' if draft else ''}{entries}\n",
+    )
     success(f"Updated changelog: {COMPONENTS[component].changelog_path}")
     return True
 
@@ -250,8 +276,12 @@ def update_platform_changelog(
     api_key: str,
     repo_root: Path,
     dry_run: bool = False,
+    upgrade_notes: str = "",
 ) -> bool:
-    """Update platform changelog"""
+    """Write the platform entry as a draft, from the component entries already written.
+
+    `upgrade_notes` replaces the hand-written upgrade steps, which it already includes.
+    """
     if dry_run:
         info(f"Would update platform changelog: {PLATFORM_CHANGELOG}")
         info("Platform changelog would include LLM-generated summaries for each component")
@@ -263,7 +293,9 @@ def update_platform_changelog(
     # Generate platform changelog entry
     platform_entry = f"""## [{new_version}] - {date}
 
-### Platform Release
+{DRAFT_MARKER}
+
+{PLATFORM_RELEASE_HEADING}
 
 This release includes the following component versions:
 """
@@ -273,27 +305,28 @@ This release includes the following component versions:
         if component != "platform":
             platform_entry += f"- **{format_component_name(component)} {version}**\n"
 
-    summary = "\n### Summary of Changes\n\n"
+    summary = f"\n{SUMMARY_HEADING}\n\n"
 
     # Generate summaries for each component
     for component, version in component_versions.items():
         if component != "platform":
-            # Get commit history for this component
-            last_tag = get_last_tag(component)
-            commits = get_commits_since_tag(component, last_tag)
+            path = repo_root / COMPONENTS[component].changelog_path
+            notes = extract_release_notes(path.read_text(), version) if path.exists() else ""
+            generated = [line for line in notes.splitlines() if line.startswith("- ")]
+            failed = [line for line in generated if line.startswith(GENERATION_FAILED)]
 
             component_name = format_component_name(component)
             summary += f"**{component_name} v{version}:**\n"
 
             component_summary = None
-            if api_key and commits:
+            if len(generated) > len(failed):
                 component_summary = generate_component_summary_with_llm(
-                    api_key, component, version, commits, last_tag
+                    api_key, component, version, notes
                 )
 
             if component_summary:
                 summary += f"{component_summary}\n\n"
-            elif commits:
+            elif generated:
                 summary += f"{placeholder_entry(component)}\n"
             else:
                 summary += "Initial release or no significant changes.\n\n"
@@ -307,9 +340,10 @@ This release includes the following component versions:
 
     summary += "\n"
 
-    # Cut [Unreleased] only now, after the git calls above, so a failure leaves it intact.
+    # Cut [Unreleased] only now, after the calls above, so a failure leaves it intact.
     # Every release says whether self-hosters must act, so "None" is a statement, not a gap.
-    upgrade_notes = take_upgrade_notes(changelog_path) or NO_UPGRADE_NOTES
+    handwritten_steps = take_upgrade_notes(changelog_path)
+    upgrade_notes = upgrade_notes or handwritten_steps or NO_UPGRADE_NOTES
     platform_entry += f"\n{UPGRADE_NOTES_HEADING}\n\n{upgrade_notes}\n"
     handwritten = take_unreleased(changelog_path)
     if handwritten:
@@ -329,23 +363,15 @@ DOCS_UPGRADE_LINK = (
     "(https://github.com/rhesis-ai/rhesis/blob/main/CHANGELOG.md) before upgrading. "
     "See [Upgrading](/self-hosting/upgrading)."
 )
-VERSION_HEADING = re.compile(r"^## \[([^\]]+)\]")
 
 
 def upgrade_notes_for(text: str, version: str) -> str:
     """The self-host upgrade steps a platform changelog entry records, or "" when it says none."""
     lines = text.splitlines()
-    wanted = version.strip().lstrip("v")
-    versions = [
-        (i, m.group(1).lstrip("v"))
-        for i, line in enumerate(lines)
-        if (m := VERSION_HEADING.match(line))
-    ]
-    starts = [i for i, name in versions if name == wanted]
-    if not starts:
+    bounds = _entry_bounds(lines, version)
+    if bounds is None:
         return ""
-    start = starts[0]
-    end = next((i for i, _ in versions if i > start), len(lines))
+    start, end = bounds
     heading = next(
         (i for i in range(start, end) if lines[i].strip() == UPGRADE_NOTES_HEADING), None
     )
@@ -424,7 +450,7 @@ def extract_release_notes(text: str, version: str) -> str:
         name = section_version.lstrip("v").lower()
         if name != "unreleased" and name != wanted:
             continue
-        body = "\n".join(lines).strip()
+        body = "\n".join(lines).replace(f"{DRAFT_MARKER}\n\n", "").strip()
         # A bare heading has no release notes for the model to read.
         if body and body != lines[0].strip():
             selected.append(body)
@@ -475,6 +501,7 @@ def _docs_changelog_prompt(
     component_changelogs: Dict[str, str],
     style_reference: str,
     upgrade_notes: str = "",
+    current: str = "",
 ) -> str:
     component_sections = []
     for component in DOCS_COMPONENT_ORDER:
@@ -503,6 +530,16 @@ details the steps don't state. The caller adds the link to the full steps."""
         f"\n\nUpgrade steps for self-hosted deployments:\n{upgrade_notes}" if upgrade_notes else ""
     )
 
+    current_entry = (
+        f"""
+
+This is the current entry, which people have edited. Keep its text wherever the component changelogs
+still support it. Change, add or remove only what they contradict, add or no longer say:
+{current}"""
+        if current
+        else ""
+    )
+
     return f"""You are drafting one entry for the Rhesis aggregated docs changelog.
 
 Version: {version}
@@ -521,18 +558,67 @@ Only real breaking changes; omit the section if there are none.
 ### Featured Capabilities
 Group related changes under bold short headings. Prefer user-visible capabilities over internal
 refactors.
-{highlight_instruction}{self_hosting_instruction}
+{highlight_instruction}
+In these sections, leave out whatever a section above already says.{self_hosting_instruction}
 
 Use only the component changelogs that are present. Do not add sections for components that were
 not part of this release. Do not add a `## [version]` heading, a date, or a TODO comment.
 Return only the body, with no preamble or code fence.
+End every bullet with the pull requests it comes from, as the changelogs do: (#12, #34). They are
+removed before publishing.
 
 Existing docs changelog style reference:
 {style_reference}
 
 Component changelogs:
-{chr(10).join(component_sections)}{upgrade_steps}
+{chr(10).join(component_sections)}{upgrade_steps}{current_entry}
 """
+
+
+CHANGE_NAME = re.compile(r"#\d+")
+CITATION = re.compile(r"[ \t]*\((?:#\d+|[0-9a-f]{9})(?:, (?:#\d+|[0-9a-f]{9}))*\)")
+BREAKING_HEADING = "### Breaking Changes"
+
+
+def _match_changelogs(content: str, component_changelogs: Dict[str, str], review: List[str]) -> str:
+    """Hold the docs entry to the changelogs by the pull requests both name, then drop the numbers.
+
+    A breaking change the docs leave out is added as the changelog words it.
+    """
+    known = {name for notes in component_changelogs.values() for name in CHANGE_NAME.findall(notes)}
+    for line in content.splitlines():
+        unknown = [name for name in CHANGE_NAME.findall(line) if name not in known]
+        if line.startswith("- ") and unknown:
+            review.append(f"Not in the changelogs ({', '.join(unknown)}): {line[2:]}")
+
+    sections = _sections(content)
+    told = {
+        name
+        for heading, lines in sections
+        if heading == BREAKING_HEADING
+        for name in CHANGE_NAME.findall("\n".join(lines))
+    }
+    missing = [
+        line
+        for notes in component_changelogs.values()
+        for heading, lines in _sections(notes)
+        if heading == BREAKING_HEADING
+        for line in lines
+        if (names := CHANGE_NAME.findall(line)) and not told.intersection(names)
+    ]
+    if missing:
+        review.append(f"{len(missing)} breaking changes were added from the changelogs.")
+        if not any(heading == BREAKING_HEADING for heading, _ in sections):
+            after = next((n for n, (h, _) in enumerate(sections) if h == "### Summary"), -1)
+            sections.insert(after + 1, (BREAKING_HEADING, []))
+        for heading, lines in sections:
+            if heading == BREAKING_HEADING:
+                lines += missing
+        content = "\n\n".join(
+            f"{heading}\n\n" + "\n".join(lines) if heading else "\n".join(lines)
+            for heading, lines in sections
+        )
+    return CITATION.sub("", content)
 
 
 def generate_docs_changelog_with_llm(
@@ -542,12 +628,15 @@ def generate_docs_changelog_with_llm(
     repo_root: Path,
     component_versions: Optional[Dict[str, str]] = None,
     upgrade_notes: str = "",
+    current: str = "",
+    review: Optional[List[str]] = None,
 ) -> Optional[str]:
     """Generate the body of the aggregated docs changelog entry.
 
     The caller supplies only the components that were released; the Platform Release manifest is
     added here from the versions, not generated by the model, and so is the link to the upgrade
-    steps when `upgrade_notes` has any.
+    steps when `upgrade_notes` has any. `current` is the entry to update, if there is one. What the
+    person reviewing it should look at is added to `review`.
     """
     if not api_key:
         warn("No Gemini API key; skipping docs changelog draft")
@@ -557,9 +646,20 @@ def generate_docs_changelog_with_llm(
         return None
 
     prompt = _docs_changelog_prompt(
-        version, component_changelogs, _docs_style_reference(repo_root), upgrade_notes
+        version, component_changelogs, _docs_style_reference(repo_root), upgrade_notes, current
     )
     content = call_gemini_api(api_key, prompt)
+    if content:
+        content = call_gemini_api(
+            api_key,
+            f"""{prompt}
+
+This entry was drafted from the instructions above. Check every statement in it against the
+component changelogs and the upgrade steps: names, conditions, what is new and what changed. Correct
+what they don't support, say each thing once, and return the whole entry in the same format.
+
+{content}""",
+        )
     if not content:
         warn("No docs changelog draft generated")
         return None
@@ -571,6 +671,7 @@ def generate_docs_changelog_with_llm(
         content = rest.lstrip() if separator else ""
     if not content:
         return None
+    content = _match_changelogs(content, component_changelogs, [] if review is None else review)
     # The model leaves out the blank line after a heading in some runs; past entries always have it.
     content = re.sub(r"(?m)^(### .+)\n(?=\S)", r"\1\n\n", _mdx_safe(content))
     if upgrade_notes:
@@ -591,13 +692,31 @@ def docs_placeholder_entry(
     return _with_self_hosting(entry, version) if upgrade_notes else entry
 
 
+def docs_entry(repo_root: Path, version: str) -> str:
+    """The docs entry a version already has, without its heading and fixed parts, or ""."""
+    path = repo_root / DOCS_CHANGELOG
+    lines = path.read_text().splitlines() if path.exists() else []
+    bounds = _entry_bounds(lines, version)
+    if bounds is None:
+        return ""
+    body = "\n".join(lines[bounds[0] + 1 : bounds[1]])
+    body = body.replace(DOCS_DRAFT_MARKER, "").replace(
+        DOCS_UPGRADE_LINK.format(version=version), ""
+    )
+    return "\n\n".join(
+        f"{heading}\n\n" + "\n".join(section) if heading else "\n".join(section)
+        for heading, section in _sections(body)
+        if heading != PLATFORM_RELEASE_HEADING
+    )
+
+
 def update_docs_changelog(
     new_version: str,
     entry: str,
     repo_root: Path,
     dry_run: bool = False,
 ) -> bool:
-    """Insert a draft entry before the newest released docs section."""
+    """Insert a draft entry above the newest docs section, replacing the version's own if any."""
     if not entry.strip():
         warn("Refusing to insert an empty docs changelog entry")
         return False
@@ -621,6 +740,14 @@ def update_docs_changelog(
         return True
 
     lines = path.read_text().splitlines()
+    if bounds := _entry_bounds(lines, new_version):
+        start, end = bounds
+        # The next entry's draft marker sits above its heading, inside this range.
+        if end < len(lines) and lines[end - 1].strip() == DOCS_DRAFT_MARKER:
+            end -= 1
+        if start and lines[start - 1].strip() == DOCS_DRAFT_MARKER:
+            start -= 1
+        del lines[start:end]
     first_released = next(
         (
             index
