@@ -22,7 +22,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 - Importing a test set now writes rows in batches instead of one at a time. Each row was inserted on its own and then read back, so a large import spent most of its time waiting on the database rather than doing work. Importing the largest Garak probe went from 19,524 database statements to 246.
 - Helm chart: slow requests are no longer cut off after 60 seconds, ingress-nginx's default. The ingress read timeout is now 310 seconds for the frontend and Polyphemus, and 7260 for the API. A `proxy-read-timeout` annotation in your own values file still wins.
-- Helm chart: the telemetry collector ingress takes 10 requests per second from each client, with bursts of 50. Exporters retry what goes over. Change it with `limit-rps` and `limit-burst-multiplier` under `otelCollector.ingress.annotations`. The collector's memory guard now follows the container's memory limit.
+- Helm chart: the telemetry collector ingress takes 10 requests per second from each client, with bursts of 50. Exporters retry what goes over. Change it with `nginx.ingress.kubernetes.io/limit-rps` and `nginx.ingress.kubernetes.io/limit-burst-multiplier` under `otelCollector.ingress.annotations`. The collector's memory guard now follows the container's memory limit.
 
 ## [0.24.0] - 2026-12-18
 
