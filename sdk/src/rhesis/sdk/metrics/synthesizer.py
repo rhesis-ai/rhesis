@@ -170,8 +170,16 @@ class GeneratedMetric(BaseModel):
     def _score_fields_match_score_type(self) -> "GeneratedMetric":
         """The rules the platform applies when saving a metric, so a generated one saves.
 
-        Mirrors ``check_score_fields`` in the backend's ``schemas/metric_types.py``.
+        Mirrors ``MetricCreate`` in the backend: ``check_score_fields`` and
+        ``check_categories`` in ``schemas/metric_types.py``, and a name that isn't empty.
         """
+        if not self.name.strip():
+            raise ValueError("name can't be empty")
+        categories = [category.strip().lower() for category in self.categories or []]
+        if "" in categories:
+            raise ValueError("a category can't be empty")
+        if len(set(categories)) < len(categories):
+            raise ValueError(f"categories lists one twice: {self.categories}")
         if self.score_type == ScoreType.NUMERIC:
             bounds = ("min_score", "max_score", "threshold")
             missing = [f for f in bounds if getattr(self, f) is None]

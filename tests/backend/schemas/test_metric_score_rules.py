@@ -43,6 +43,15 @@ INVALID = [
     {**CATEGORICAL, "passing_categories": ["pass"]},
 ]
 
+#: Refused by ``MetricCreate``, beside ``check_score_fields``.
+INVALID_ON_CREATE = [
+    {**CATEGORICAL, "categories": ["Pass", "Fail", "Pass"]},
+    {**CATEGORICAL, "categories": ["Pass", "Fail", " pass"]},
+    {**CATEGORICAL, "categories": ["Pass", "Fail", " "]},
+    {**CATEGORICAL, "name": ""},
+    {**NUMERIC, "name": "  "},
+]
+
 _TEXT = {
     "name": "Language",
     "description": "Checks the language.",
@@ -106,21 +115,28 @@ class TestSchemasApplyTheRules:
         with pytest.raises(ValidationError, match="passing_categories must be among"):
             MetricUpdate(categories=["Pass", "Fail"], passing_categories=["Maybe"])
 
+    def test_update_refuses_an_empty_name(self):
+        with pytest.raises(ValidationError, match="name can't be empty"):
+            MetricUpdate(name=" ")
+        assert MetricUpdate(description="No name sent").name is None
+
     def test_update_of_one_field_is_not_checked_against_the_rest(self):
         assert MetricUpdate(threshold=0.9).threshold == 0.9
 
 
 @pytest.mark.unit
 class TestTheSdkMirrorsTheRules:
-    @pytest.mark.parametrize("fields", VALID + INVALID)
+    @pytest.mark.parametrize("fields", VALID + INVALID + INVALID_ON_CREATE)
     def test_generated_metric_agrees_with_the_save_rules(self, fields):
+        fields = {**_TEXT, **fields}
         try:
-            check_score_fields(fields["score_type"], **_score_args(fields))
+            MetricCreate(**fields)
             saves = True
-        except ValueError:
+        except ValidationError:
             saves = False
+        assert saves == (fields in [{**_TEXT, **valid} for valid in VALID])
         try:
-            GeneratedMetric(**_TEXT, **fields)
+            GeneratedMetric(**fields)
             generated = True
         except ValidationError:
             generated = False
