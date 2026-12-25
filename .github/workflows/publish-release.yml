@@ -181,22 +181,15 @@ jobs:
           fi
 
           git add "${FILES[@]}"
-          git commit -m "chore(dev): pin prd Application targetRevisions to $GITHUB_SHA"
-
-          # main can advance between the checkout above and this push; retry on
-          # non-fast-forward by rebasing onto the new tip.
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              echo "promoted_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "Push rejected (attempt $attempt) — rebasing onto origin/main and retrying..."
-            git fetch origin main
-            git rebase origin/main
-            sleep 2
-          done
-          echo "Push failed after 3 attempts."
-          exit 1
+          # Through a pull request, not a push: main requires the DCO check and DCO
+          # only runs on pull requests, so a direct push can never satisfy it.
+          PROMOTED=$(.github/scripts/commit-to-main.sh \
+            "chore/pin-prd-${GITHUB_SHA:0:12}" \
+            "chore(dev): pin prd Application targetRevisions to ${GITHUB_SHA:0:12}" \
+            "Pins every prd Application to $GITHUB_SHA, the commit this release deploys.")
+          # The squash commit, not main's tip: another merge can land between the two,
+          # and prd-base selfHeals against whatever commit it is pinned to.
+          echo "promoted_sha=$PROMOTED" >> "$GITHUB_OUTPUT"
 
       - name: Pin prd-base to the promoted commit and sync
         env:
