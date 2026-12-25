@@ -6,8 +6,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from release_tools import changelog, changes, entries
-from release_tools.changelog import DOCS_DRAFT_MARKER, DRAFT_MARKER, UPGRADE_NOTES_HEADING
+from release_tools import changelog, changes, entries, git_ops, processor, publish
+from release_tools.changelog import UPGRADE_NOTES_HEADING
 from release_tools.changes import (
     DEPLOYED_PATHS,
     NOTES_TRAILER,
@@ -15,6 +15,7 @@ from release_tools.changes import (
     collect_changes,
     list_commits,
 )
+from release_tools.claims import ClaimChecker
 from release_tools.config import COMPONENTS, get_component_paths
 from release_tools.entries import (
     CONFIRM_SCHEMA,
@@ -139,6 +140,11 @@ def _check(repo: Repo) -> bool:
     return ReleaseProcessor(repo.path).check_notes()
 
 
+class NoDoubts:
+    def doubts(self, text: str) -> list[str]:
+        return []
+
+
 def _entry(text: str, version: str = "0.2.0") -> str:
     return text.split(f"## [{version}]")[1].split("\n## [")[0]
 
@@ -154,19 +160,16 @@ def test_a_release_writes_every_changelog_as_a_draft(repo):
 
     backend = _entry(repo.read(f"{BACKEND}/CHANGELOG.md"))
     assert "### Added\n\n- Add batches. (#2)" in backend
-    assert DRAFT_MARKER in backend
     assert changelog.NO_CHANGES in _entry(repo.read("apps/frontend/CHANGELOG.md"))
-    assert DRAFT_MARKER in _entry(repo.read("CHANGELOG.md"))
     docs = repo.read("docs/content/changelog.mdx")
     assert "- Add batches." in docs and "#2" not in docs
-    assert f"{DOCS_DRAFT_MARKER}\n## [0.2.0]" in docs
+    assert "\n## [0.2.0]" in docs
 
 
 def test_an_update_adds_later_changes_and_keeps_corrections(repo):
     _release(repo)
     path = f"{BACKEND}/CHANGELOG.md"
     _replace(repo, path, "- Add batches. (#2)", "- Batches run several test sets. (#2)")
-    _replace(repo, path, f"{DRAFT_MARKER}\n\n", "")
     repo.commit("Correct the notes")
     repo.commit("Add schedules (#3)", **{f"{BACKEND}/schedules.py": "new"})
     assert not _check(repo)
@@ -178,41 +181,102 @@ def test_an_update_adds_later_changes_and_keeps_corrections(repo):
     entry = _entry(text)
     assert "- Batches run several test sets. (#2)\n- Add schedules. (#3)" in entry
     assert entry.count("### Added") == 1 and "Add batches" not in entry
-    assert DRAFT_MARKER in entry
     docs = repo.read("docs/content/changelog.mdx")
     assert "Batches run several test sets." in docs and "Add batches" not in docs
-    assert docs.count("## [0.2.0]") == 1 and docs.count(DOCS_DRAFT_MARKER) == 1
+    assert docs.count("## [0.2.0]") == 1
     platform = _entry(repo.read("CHANGELOG.md"))
     assert platform.count(changelog.SUMMARY_HEADING) == 1
     assert platform.count(UPGRADE_NOTES_HEADING) == 1
     assert _check(repo)
 
 
-def test_an_update_without_changes_leaves_a_reviewed_entry_reviewed(repo):
+def test_an_update_with_nothing_new_changes_nothing(repo, monkeypatch, tmp_path):
     _release(repo)
+    output = tmp_path / ".git" / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    assert ReleaseProcessor(repo.path, gemini_api_key="key").update_notes()
+
+    assert repo.git("status", "--porcelain") == ""
+    assert not output.exists()
+
+
+def test_a_lost_entry_stops_the_update_and_the_check(repo):
     path = f"{BACKEND}/CHANGELOG.md"
-    _replace(repo, path, f"{DRAFT_MARKER}\n\n", "")
-    repo.commit("Review the backend notes")
     before = repo.read(path)
-
-    _update(repo)
-
-    assert repo.read(path) == before
-
-
-def test_the_check_wants_the_docs_drafted_from_the_corrected_changelog(repo):
     _release(repo)
-    path = f"{BACKEND}/CHANGELOG.md"
-    _replace(repo, path, f"{DRAFT_MARKER}\n\n", "")
-    repo.commit("Review the notes")
-    assert _check(repo), "removing the marker changes nothing the docs were drafted from"
+    repo.commit("Resolve a conflict the wrong way", **{path: before})
 
-    _replace(repo, path, "Add batches.", "Batches run several test sets.")
+    assert not _check(repo)
+    assert not ReleaseProcessor(repo.path, gemini_api_key="key").update_notes()
+
+
+def test_an_update_the_model_fails_on_is_not_kept(repo, monkeypatch, tmp_path):
+    _release(repo)
+    repo.commit("Add schedules (#3)", **{f"{BACKEND}/schedules.py": "new"})
+    output = tmp_path / ".git" / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(entries, "call_gemini_api", lambda *args, **kwargs: None)
+
+    assert not ReleaseProcessor(repo.path, gemini_api_key="key").update_notes()
+    assert not output.exists()
+
+
+def test_the_docs_follow_a_corrected_changelog(repo):
+    _release(repo)
+    _replace(repo, f"{BACKEND}/CHANGELOG.md", "Add batches.", "Batches run several test sets.")
     repo.commit("Correct the notes")
     assert not _check(repo)
 
     _update(repo)
+
+    assert "Batches run several test sets." in repo.read("docs/content/changelog.mdx")
     assert _check(repo)
+
+
+def test_a_breaking_change_waits_for_an_approval_of_these_notes(repo, monkeypatch):
+    approved = []
+    monkeypatch.setattr(processor, "team_approvals", lambda root: approved)
+    repo.commit("Remove groups (#3)", **{f"{BACKEND}/groups.py": "gone"})
+    release = _release(repo)
+    assert "Remove groups." in release._to_read()
+    assert not _check(repo)
+
+    approved.append(repo.git("rev-parse", "HEAD"))
+    assert _check(repo)
+
+    # Something new that nobody has to read keeps the approval
+    repo.commit("Add schedules (#4)", **{f"{BACKEND}/schedules.py": "new"})
+    _update(repo)
+    assert _check(repo)
+
+    repo.commit("Remove tags (#5)", **{f"{BACKEND}/tags.py": "gone"})
+    _update(repo)
+    assert not _check(repo)
+    approved.append(repo.git("rev-parse", "HEAD"))
+    assert _check(repo)
+
+
+def test_only_team_members_can_approve(monkeypatch, tmp_path):
+    def review(login, role, state, commit):
+        return {
+            "author": {"login": login},
+            "authorAssociation": role,
+            "state": state,
+            "commit": {"oid": commit},
+        }
+
+    reviews = [
+        review("bot", "NONE", "APPROVED", "a"),
+        review("ann", "MEMBER", "APPROVED", "b"),
+        review("ann", "MEMBER", "COMMENTED", "c"),
+        review("bo", "MEMBER", "APPROVED", "d"),
+        review("bo", "MEMBER", "CHANGES_REQUESTED", "e"),
+    ]
+    answer = subprocess.CompletedProcess([], 0, json.dumps({"reviews": reviews}), "")
+    monkeypatch.setattr(git_ops.subprocess, "run", lambda *args, **kwargs: answer)
+
+    assert git_ops.team_approvals(tmp_path) == ["b"]
 
 
 def test_the_check_passes_when_a_failed_publish_is_run_again(repo):
@@ -220,6 +284,63 @@ def test_the_check_passes_when_a_failed_publish_is_run_again(repo):
     repo.commit("Add schedules (#3)", **{f"{BACKEND}/schedules.py": "new"})
     repo.git("tag", "v0.2.0")
     assert _check(repo)
+
+
+def test_an_entry_the_code_contradicts_is_corrected_or_flagged(repo, monkeypatch):
+    """`old_groups` never shipped, so no reader can be told it was removed."""
+    monkeypatch.setattr(processor, "team_approvals", lambda root: [])
+    repo.commit("Removed `old_groups` (#3)", **{f"{BACKEND}/groups.py": "def new_groups(): ..."})
+    corrections = iter(["Added `new_groups`."])
+
+    def model(api_key, prompt, max_tokens=None, schema=None):
+        if "can't be found in the code" in prompt:
+            text = next(corrections, "Removed `old_groups`.")
+            return {"section": "Added", "text": text}
+        return _model(api_key, prompt, schema=schema)
+
+    monkeypatch.setattr(entries, "call_gemini_api", model)
+    changes_now = collect_changes(repo.path, "v0.1.0", [BACKEND])
+    checker = ClaimChecker(repo.path, "v0.1.0", [BACKEND])
+    write = lambda: write_entries("key", "backend", changes_now, "", "- TODO", checker).text  # noqa: E731
+
+    assert "- Added `new_groups`. (#3)" in write()
+    assert "- Removed `old_groups`. (#3) <!-- CHECK: old_groups is not in v0.1.0" in write()
+
+
+def test_a_flagged_entry_is_shown_and_its_note_is_not_published(repo):
+    release = _release(repo)
+    path = f"{BACKEND}/CHANGELOG.md"
+    _replace(repo, path, "- Add batches. (#2)", "- Add batches. (#2) <!-- CHECK: x is not in y -->")
+
+    assert "**Check:** x is not in y" in release._to_read()
+    assert "CHECK" not in publish.get_changelog_content(repo.path / path)
+    assert "CHECK" not in changelog.extract_release_notes(repo.read(path), "0.2.0")
+
+
+def test_a_corrected_entry_updates_its_github_release(repo, monkeypatch):
+    path = "sdk/CHANGELOG.md"
+    text = "# Log\n\n## [Unreleased]\n\n## [0.2.0] - 2026-01-02\n\n- Wrong\n\n"
+    text += "## [0.1.0] - 2026-01-01\n\n- Old\n"
+    base = repo.commit("Release notes", **{path: text})
+    repo.write(
+        path,
+        text.replace("Wrong", "Right").replace(
+            "## [0.2.0]", "## [0.3.0] - 2026-01-03\n\n- New\n\n## [0.2.0]"
+        ),
+    )
+    calls = []
+    real = subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] != "gh":
+            return real(command, **kwargs)
+        calls.append((command[3], kwargs["input"]))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(publish.subprocess, "run", run)
+
+    assert publish.sync_releases(repo.path, base)
+    assert calls == [("sdk-v0.2.0", "- Right")]
 
 
 def test_an_update_keeps_upgrade_steps_and_numbers_new_ones_after_them(repo):
@@ -323,7 +444,9 @@ def test_merged_entries_keep_every_pull_request_and_forgotten_ones_stay(monkeypa
     }
     monkeypatch.setattr(entries, "call_gemini_api", _merging(answer))
 
-    written = write_entries("key", "backend", [_change(n) for n in range(1, 5)], "", "- TODO")
+    written = write_entries(
+        "key", "backend", [_change(n) for n in range(1, 5)], "", "- TODO", NoDoubts()
+    )
 
     assert written.text == "### Added\n\n- Change 2. (#2)\n\n### Fixed\n\n- Both fixed. (#1, #3)"
     assert written.review == ["Left out (#4): Never released. Change 4."]
@@ -333,7 +456,9 @@ def test_an_entry_is_dropped_only_when_a_second_look_agrees(monkeypatch):
     answer = {"merged": [], "dropped": [{"entry": 0, "reason": "Repeats another one."}]}
     monkeypatch.setattr(entries, "call_gemini_api", _merging(answer, leave_out=False))
 
-    written = write_entries("key", "backend", [_change(1)], "### Added\n\n- Tags", "- TODO")
+    written = write_entries(
+        "key", "backend", [_change(1)], "### Added\n\n- Tags", "- TODO", NoDoubts()
+    )
 
     assert "- Change 1. (#1)" in written.text
     assert written.review == []
@@ -346,7 +471,12 @@ def test_a_change_the_model_fails_on_is_named_in_a_placeholder(monkeypatch):
     monkeypatch.setattr(entries, "call_gemini_api", model)
 
     written = write_entries(
-        "key", "backend", [_change(1), _change(2)], "", changelog.placeholder_entry("backend")
+        "key",
+        "backend",
+        [_change(1), _change(2)],
+        "",
+        changelog.placeholder_entry("backend"),
+        NoDoubts(),
     )
 
     assert "by hand. (#2)" in written.text and "- Change 1. (#1)" in written.text

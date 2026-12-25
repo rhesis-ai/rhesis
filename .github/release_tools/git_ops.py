@@ -3,13 +3,17 @@ Git operations for the Rhesis release tool.
 """
 
 import hashlib
+import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from .config import follows_platform
 from .utils import error, info, success, warn
+
+TEAM_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")
 
 
 def _version_key(tag: str) -> List[int]:
@@ -36,6 +40,24 @@ def get_last_tag(component: str, before: Optional[str] = None) -> Optional[str]:
     if before:
         tags = [tag for tag in tags if _version_key(tag) < _version_key(before)]
     return max(tags, key=_version_key, default=None)
+
+
+def team_approvals(repo_root: Path) -> List[str]:
+    """The commits at which team members approved this branch's pull request.
+
+    A later request for changes takes a person's approval back. Review bots have no team role.
+    """
+    result = subprocess.run(
+        ["gh", "pr", "view", "--json", "reviews"], cwd=repo_root, capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        warn(f"Could not read the pull request's reviews: {result.stderr.strip()}")
+        return []
+    latest = {}
+    for review in json.loads(result.stdout)["reviews"]:
+        if review["authorAssociation"] in TEAM_ROLES and review["state"] != "COMMENTED":
+            latest[review["author"]["login"]] = review
+    return [r["commit"]["oid"] for r in latest.values() if r["state"] == "APPROVED"]
 
 
 def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> str:
