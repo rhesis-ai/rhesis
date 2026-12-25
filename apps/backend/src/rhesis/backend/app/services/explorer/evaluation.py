@@ -13,6 +13,7 @@ from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.annotation import get_annotations_for_tests
 from rhesis.backend.app.crud.explorer import set_explorer_test_metadata
 from rhesis.backend.app.crud.metric import get_metrics
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.explorer import (
     EvaluateFailedItem,
@@ -169,7 +170,7 @@ def resolve_sdk_metrics(
     found_names = {m.name for m in resolved}
     missing = [n for n in metric_names if n not in found_names]
     if missing:
-        raise ValueError(f"Metric does not exist: {', '.join(missing)}")
+        raise UserFacingValueError(f"Metric does not exist: {', '.join(missing)}")
 
     model = resolve_model(db, user_id, "evaluation")
     text_model = text_model_for(db, user_id, model)
@@ -194,7 +195,7 @@ def resolve_sdk_metrics(
             logger.warning(f"Failed to create SDK metric {class_name}: {exc}")
 
     if not sdk_metrics:
-        raise ValueError("No valid SDK metrics could be created")
+        raise UserFacingValueError("No valid SDK metrics could be created")
 
     return sdk_metrics
 

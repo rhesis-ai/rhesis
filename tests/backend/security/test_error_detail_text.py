@@ -4,16 +4,26 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from rhesis.backend.app import models
-from rhesis.backend.app.error_handlers import public_message
+from rhesis.backend.app.error_handlers import (
+    PublicHTTPException,
+    UserFacingValueError,
+    public_message,
+)
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.services import recycle as recycle_service
 from rhesis.backend.app.services import test as test_service
 from rhesis.backend.app.services import test_set as test_set_service
 from rhesis.backend.app.services.explorer.invocation import EndpointInvoker
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
+from rhesis.backend.app.services.test_set import NothingToRun
+from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
+from rhesis.backend.app.utils.model_errors import ModelConfigurationError, describe_model_error
+from rhesis.backend.jobs.execution.run import TestExecutionError
+from rhesis.sdk.models.base import ModelCallRefused
 
 APP = "rhesis.backend.app"
 SQL = "INSERT INTO test_test_set (secret_column)"
@@ -28,8 +38,41 @@ def test_database_error_becomes_the_generic_message(error):
     assert stream_error_message(error) == public_message(500)
 
 
-def test_provider_error_keeps_its_text():
-    assert stream_error_message(RuntimeError("invalid API key")) == "invalid API key"
+class ProviderError(Exception):
+    status_code = 401
+
+
+def test_unknown_error_becomes_the_generic_message():
+    assert stream_error_message(RuntimeError("secret")) == public_message(500)
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_provider_error_is_described_without_its_text(wrap):
+    error = ProviderError("Incorrect API key provided: secret")
+    if wrap:
+        error = _wrapped(error, ValueError(f"LLM generation failed: {error}"))
+    assert stream_error_message(error) == describe_model_error(ProviderError())
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (UserFacingValueError("Metric does not exist: x"), "Metric does not exist: x"),
+        (NothingToRun("Add tests first."), "Add tests first."),
+        (TestExecutionError("0 tests"), "0 tests"),
+        (ItemDeletedException("Endpoint", "e1"), "Endpoint with ID e1 has been deleted"),
+        (ModelConfigurationError("Pick a model."), "Pick a model."),
+        (ModelCallRefused("Daily capacity."), "Daily capacity."),
+        (HTTPException(404, detail="Source not found"), "Source not found"),
+        (HTTPException(400, detail={"message": "No model"}), "No model"),
+        (PublicHTTPException(503, detail="No workers"), "No workers"),
+        (HTTPException(500, detail="secret"), public_message(500)),
+        (TimeoutError("secret"), public_message(504)),
+    ],
+)
+def test_only_text_written_for_the_user_is_kept(error, expected):
+    assert stream_error_message(error) == expected
+    assert stream_error_message(_wrapped(error, RuntimeError("secret"))) == expected
 
 
 @pytest.mark.parametrize("error", DB_ERRORS)

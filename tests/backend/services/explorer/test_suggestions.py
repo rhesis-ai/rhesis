@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_application_settings
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, QuotaVerdict
 from rhesis.backend.app.services.explorer import (
@@ -134,7 +135,7 @@ class TestInvokeEndpointForSuggestionsStream:
         assert by_index[0]["output"] == "fine"
         assert by_index[0]["error"] is None
         assert by_index[1]["output"] == ""
-        assert by_index[1]["error"] == "endpoint exploded"
+        assert by_index[1]["error"] == public_message(500)
         assert summary == {"type": "summary", "generated": 1, "total": 2}
 
     async def test_empty_suggestions_emits_only_summary(
@@ -278,7 +279,7 @@ class TestEvaluateSuggestionsStream:
         summary = next(e for e in events if e["type"] == "summary")
 
         assert item["label"] == "error"
-        assert item["error"] == "metric exploded"
+        assert item["error"] == public_message(500)
         assert summary == {"type": "summary", "evaluated": 0, "total": 1}
 
     async def test_empty_suggestions_emits_only_summary(
@@ -319,7 +320,7 @@ class TestEvaluateSuggestionsStream:
             )
 
         error = next(e for e in events if e["type"] == "error")
-        assert "evaluation model down" in error["message"]
+        assert error["message"] == public_message(500)
         assert events[-1] == {"type": "summary", "evaluated": 0, "total": 1}
 
 
@@ -386,6 +387,44 @@ class TestSuggestionPipelineStream:
         assert by_type["output_summary"] == [{"type": "output_summary", "generated": 2, "total": 2}]
         assert by_type["eval_summary"] == [{"type": "eval_summary", "evaluated": 2, "total": 2}]
         assert events[-1]["type"] == "done"
+
+    @pytest.mark.parametrize("sent", [[], [("", "first")]])
+    async def test_generation_failure_midway_is_reported(
+        self, test_db: Session, test_org_id, authenticated_user_id, sent
+    ):
+        """The stream reports the failure, and still finishes the suggestions already sent."""
+
+        async def failing_stream():
+            async for event in _fake_suggestion_stream(sent):
+                yield event
+            raise RuntimeError("secret")
+
+        mock_invoker = MagicMock()
+        mock_invoker.invoke_traced = AsyncMock(return_value=("an answer", None, None))
+        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
+        with (
+            patch(_GENERATE_SUGGESTIONS_PATCH, new=AsyncMock(return_value=failing_stream())),
+            patch(_INVOKER_PATCH, return_value=mock_invoker),
+            patch(_RESOLVE_METRICS_PATCH, return_value=[]),
+            patch(_RUN_METRICS_PATCH, new=run_metrics),
+        ):
+            events = await _collect(
+                suggestion_pipeline_stream(
+                    db=test_db,
+                    test_set_identifier="some-test-set",
+                    organization_id=test_org_id,
+                    user_id=authenticated_user_id,
+                    endpoint_id=str(uuid.uuid4()),
+                    metric_names=["Correctness"],
+                    num_suggestions=2,
+                )
+            )
+
+        types = [e["type"] for e in events]
+        assert [e["message"] for e in events if e["type"] == "error"] == [public_message(500)]
+        assert types.count("output") == types.count("evaluation") == len(sent)
+        assert ("suggestions_done" in types) == bool(sent)
+        assert types[-1] == "done"
 
     async def test_output_failure_skips_evaluation_for_that_item(
         self, test_db: Session, test_org_id, authenticated_user_id
@@ -548,7 +587,7 @@ class TestSuggestionPipelineStream:
             )
 
         error = next(e for e in events if e["type"] == "error")
-        assert "model unreachable" in error["message"]
+        assert error["message"] == public_message(500)
         assert "suggestion" not in {e["type"] for e in events}
         assert events[-1] == {"type": "done"}
 

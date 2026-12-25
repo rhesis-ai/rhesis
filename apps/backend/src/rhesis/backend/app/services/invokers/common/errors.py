@@ -122,6 +122,7 @@ class EndpointInvocationError(Exception):
         error_response: Optional[Any] = None,
     ):
         super().__init__(message)
+        self.message = message
         self.transient = transient
         self.status_code = status_code
         self.error_type = error_type

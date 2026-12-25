@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import test_configuration as test_configuration_crud
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 
 
@@ -17,9 +18,11 @@ def get_test_configuration(
     )
 
     if not test_config:
-        raise ValueError(f"Test configuration {test_configuration_id} not found")
+        raise UserFacingValueError(f"Test configuration {test_configuration_id} not found")
 
     if not test_config.test_set_id:
-        raise ValueError(f"Test configuration {test_configuration_id} has no test set assigned")
+        raise UserFacingValueError(
+            f"Test configuration {test_configuration_id} has no test set assigned"
+        )
 
     return test_config

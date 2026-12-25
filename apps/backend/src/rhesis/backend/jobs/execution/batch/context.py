@@ -19,6 +19,7 @@ from rhesis.backend.app.config.settings import (
     PER_TEST_TIMEOUT_MARGIN,
     get_job_limit_settings,
 )
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_configuration import TestConfiguration
@@ -435,7 +436,7 @@ def prefetch_execution_context(
         project_id=project_id or None,
     )
     if not endpoint:
-        raise ValueError(f"Endpoint {test_config.endpoint_id} not found")
+        raise UserFacingValueError(f"Endpoint {test_config.endpoint_id} not found")
 
     # Prime auth token
     from rhesis.backend.app.services.invokers.auth.manager import AuthenticationManager

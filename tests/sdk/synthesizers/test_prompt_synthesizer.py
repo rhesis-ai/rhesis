@@ -342,6 +342,31 @@ def test_max_consecutive_failures_raises(mock_generate_batch, _mock_parallel):
 
 @patch.object(PromptSynthesizer, "_generate_parallel_batches", return_value=[])
 @patch.object(PromptSynthesizer, "_generate_batch")
+def test_final_error_keeps_the_batch_exception_as_its_cause(mock_generate_batch, _mock_parallel):
+    error = RuntimeError("rate limited")
+    mock_generate_batch.side_effect = error
+
+    with pytest.raises(ValueError, match="rate limited") as raised:
+        PromptSynthesizer(prompt="Generate tests")._generate_without_sources(num_tests=1)
+
+    assert raised.value.__cause__ is error
+    assert raised.value.reason is None
+
+
+@patch.object(PromptSynthesizer, "_generate_parallel_batches", return_value=[])
+def test_a_later_error_response_replaces_an_earlier_exception(_mock_parallel):
+    model = Mock(spec=BaseLLM)
+    model.generate.side_effect = [RuntimeError("rate limited"), *[{"error": "Try later."}] * 2]
+
+    with pytest.raises(ValueError, match="Try later.") as raised:
+        PromptSynthesizer(prompt="Generate tests", model=model)._generate_without_sources(1)
+
+    assert raised.value.reason == "Try later."
+    assert raised.value.__cause__ is None
+
+
+@patch.object(PromptSynthesizer, "_generate_parallel_batches", return_value=[])
+@patch.object(PromptSynthesizer, "_generate_batch")
 def test_batch_size_reduction_on_exception(mock_generate_batch, _mock_parallel):
     """Test that exceptions in _generate_batch trigger batch size reduction."""
     small_batch = [
