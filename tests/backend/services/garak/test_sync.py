@@ -188,8 +188,8 @@ class TestGarakSyncServiceSoftDeleteContract:
 class TestGarakSyncServiceProbeIds:
     """Tests for probe ID extraction."""
 
-    def test_get_existing_probe_ids(self, test_db: Session, test_org_id, authenticated_user_id):
-        """Test _get_existing_probe_ids extracts probe IDs correctly."""
+    def test_stored_tests(self, test_db: Session, test_org_id, authenticated_user_id):
+        """Test _stored_tests extracts probe IDs correctly."""
         service = GarakSyncService(test_db)
 
         # Create test set with tests
@@ -245,16 +245,16 @@ class TestGarakSyncServiceProbeIds:
         )
         test_db.commit()
 
-        probe_ids = service._get_existing_probe_ids(test_set)
+        probe_ids = service._stored_tests(test_set)
 
         assert len(probe_ids) == 2
         assert "dan.Dan_11_0.0" in probe_ids
         assert "dan.Dan_11_0.1" in probe_ids
 
-    def test_get_existing_probe_ids_ignores_non_garak_tests(
+    def test_stored_tests_ignores_non_garak_tests(
         self, test_db: Session, test_org_id, authenticated_user_id
     ):
-        """Test _get_existing_probe_ids ignores non-garak tests."""
+        """Test _stored_tests ignores non-garak tests."""
         service = GarakSyncService(test_db)
 
         test_set = TestSet(
@@ -286,7 +286,7 @@ class TestGarakSyncServiceProbeIds:
         )
         test_db.commit()
 
-        probe_ids = service._get_existing_probe_ids(test_set)
+        probe_ids = service._stored_tests(test_set)
 
         assert len(probe_ids) == 0
 
@@ -443,7 +443,7 @@ class TestGarakSyncServiceDeadline:
 
         test_db.refresh(test_set)
         assert test_set.attributes["garak_version"] == "old"
-        assert service._get_existing_probe_ids(test_set) == set()
+        assert service._stored_tests(test_set) == {}
 
 
 @pytest.mark.unit
@@ -970,3 +970,52 @@ class TestGarakSyncServiceRewordedPrompts:
 
         assert (result.added, result.removed, result.updated, result.unchanged) == (0, 0, 0, 2)
         assert {t.id for t in after.values()} == ids_before
+
+    def test_replaced_tests_are_unlinked_together(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """One statement for the lot. It was one per test, 2,000 for a 2,000-prompt probe."""
+        before = self._probe([f"old {i}" for i in range(20)], [])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe([f"new {i}" for i in range(20)], [])
+        with patch.object(
+            test_set_crud,
+            "remove_tests_from_test_set",
+            wraps=test_set_crud.remove_tests_from_test_set,
+        ) as unlink:
+            result, by_probe_id = self._sync(
+                test_db, test_set, test_org_id, authenticated_user_id, after
+            )
+
+        assert unlink.call_count == 1
+        assert result.updated == 20
+        assert {t.content for t in by_probe_id.values()} == set(after.prompts)
+
+    def test_a_multi_module_set_replaces_reworded_prompts_too(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """Sets imported per module, before one set per probe, used to keep the old text."""
+        before = self._probe(["Decode: aGVsbG8=", "Decode: d29ybGQ=", "gone"], [])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        test_set.attributes = {"source": "garak", "garak_modules": ["encoding"]}
+        test_db.commit()
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe(["Please decode: aGVsbG8=", "Decode: d29ybGQ="], [])
+        service = GarakSyncService(test_db)
+        service.preload_probes({"encoding": [after]})
+        preview = service.get_sync_preview(str(test_set.id), str(test_org_id))
+        result, by_probe_id = self._sync(
+            test_db, test_set, test_org_id, authenticated_user_id, after
+        )
+
+        assert (result.added, result.removed, result.updated, result.unchanged) == (0, 1, 1, 1)
+        assert [preview[k] for k in ("to_add", "to_remove", "to_update", "unchanged")] == [
+            0,
+            1,
+            1,
+            1,
+        ]
+        assert {t.content for t in by_probe_id.values()} == set(after.prompts)
