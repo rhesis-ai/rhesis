@@ -15,6 +15,7 @@ from rhesis.backend.app.services.annotation_override.trace import (
     _apply_metric_override,
     _get_all_trace_metric_values,
     apply_override,
+    automated_outcome,
     recalculate_overall_status,
     revert_override,
 )
@@ -281,6 +282,20 @@ class TestRecalculateOverallStatus:
 
         recalculate_overall_status(trace)
         mock_apply.assert_called_once_with(trace, Execution.OK, Verdict.PASS)
+
+    @patch("rhesis.backend.app.services.annotation_override.trace._apply_outcome")
+    def test_the_error_outlives_the_review(self, mock_apply):
+        crashed = {"is_successful": False, "error": "judge timed out"}
+        trace = MagicMock()
+        trace.trace_metrics = {"turn_metrics": {"metrics": {"m1": dict(crashed)}}}
+        _apply_metric_override(trace, "m1", True, "review-1", "user-1", "now")
+
+        assert automated_outcome(trace.trace_metrics) == (Execution.ERROR, None)
+
+        revert_override(MagicMock(), trace, "metric", "m1", "review-1", None)
+
+        assert trace.trace_metrics["turn_metrics"]["metrics"]["m1"] == crashed
+        mock_apply.assert_called_once_with(trace, Execution.ERROR, None)
 
 
 class TestTraceWithoutMetrics:

@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from .changelog import DRAFT_MARKER
 from .config import COMPONENTS, follows_platform, format_component_name
 from .utils import error, find_repository_root, info, log, success, warn
 from .version import get_current_version
@@ -125,7 +126,7 @@ def get_changelog_content(changelog_path: Path) -> str:
     match = re.search(pattern, content, re.MULTILINE | re.DOTALL)
     if not match:
         raise ValueError(f"{changelog_path} has no '## [version] - date' section to release from")
-    return match.group(3)
+    return match.group(3).replace(f"{DRAFT_MARKER}\n\n", "")
 
 
 def create_github_release(

@@ -25,6 +25,7 @@ import {
   GridRowModel,
 } from '@mui/x-data-grid';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
+import { PrimarySegmentedPills } from '@/components/common/GridToolbar';
 import SectionCard from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import GridBadge from '@/components/common/GridBadge';
@@ -50,6 +51,7 @@ import {
   WarningAmberIcon,
 } from '@/components/icons';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { toWholePercent, wilsonInterval } from '@/utils/wilson-interval';
 import type { UUID } from 'crypto';
 import type {
   Metric,
@@ -62,6 +64,7 @@ import type {
   MetricTuningCase,
   MetricTuningCaseCreate,
   MetricTuningImprovement,
+  MetricTuningOutcome,
   MetricTuningRun,
 } from '@/utils/api-client/interfaces/metric-tuning';
 import MetricTuningCaseDialog from './MetricTuningCaseDialog';
@@ -70,6 +73,14 @@ import MetricTuningRejectDialog from './MetricTuningRejectDialog';
 
 /** How often to re-read a run that is still going. */
 const RUN_POLL_INTERVAL_MS = 3000;
+
+const CASE_FILTERS: Record<'all' | MetricTuningOutcome, string> = {
+  all: 'All cases',
+  rejected: 'Rejected by reviewer',
+  errored: 'Metric error',
+  unannotated: 'Unannotated',
+  accepted: 'Accepted by reviewer',
+};
 
 const ACCEPTED_HINT = 'You accepted this verdict. Press again to re-accept it.';
 
@@ -92,6 +103,9 @@ const IMPROVE_WHILE_RUNNING_HINT =
 
 const NO_AGREEMENT_HINT =
   'Agreement is the share of judged cases you accepted. Nothing has been judged yet, so there is no share to report — a set nobody has looked at is not a set the metric got right.';
+
+const AGREEMENT_HINT =
+  'The 95% interval is where the true share could plausibly sit, given how few or many cases were judged. The tile turns green once the low end is above 66%, so a handful of accepted cases is not enough.';
 
 /** Two-line clamp for free text in a grid cell, as the test run grids use. */
 const CELL_TEXT_SX = {
@@ -356,7 +370,9 @@ function InvalidatedMark() {
  * produces a plausible figure meaning something other than what its reader
  * thinks — a set nobody looked at reading as perfect, or a flaky provider
  * reading as a bad metric. The judged count sits under the number for the same
- * reason, so three out of three does not read like a solved problem.
+ * reason, so three out of three does not read like a solved problem. Green
+ * follows the low end of the interval for that reason too. Red still follows the
+ * share itself: one accepted case is too little to call good, not a bad metric.
  */
 function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
   const {
@@ -369,7 +385,16 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
     disagreements_in_runs: inRuns,
   } = agreement;
   const total = judged + unannotated + errored;
-  const percent = ratio === null ? null : Math.round(ratio * 100);
+  const percent = ratio === null ? null : toWholePercent(ratio);
+  const interval = wilsonInterval(accepted, judged);
+  const low = interval && toWholePercent(interval.low);
+  const high = interval && toWholePercent(interval.high);
+  // Non-breaking, so a narrow tile wraps before the interval, not inside it.
+  const interval95 = `95% interval ${low}% to ${high}%`.replaceAll(
+    ' ',
+    '\u00a0'
+  );
+  const isGood = low !== null && low > 66;
 
   const outstanding = [
     unannotated > 0 ? `${unannotated} unannotated` : null,
@@ -383,19 +408,19 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
   return (
     <Grid container spacing={3} sx={{ mb: 3 }}>
       <Grid size={size}>
-        <Box title={percent === null ? NO_AGREEMENT_HINT : undefined}>
+        <Box title={percent === null ? NO_AGREEMENT_HINT : AGREEMENT_HINT}>
           <SummaryCard
             title="Agreement"
             value={percent === null ? '—' : `${percent}%`}
             subtitle={
               percent === null
                 ? 'Nothing judged yet'
-                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted`
+                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, ${interval95}`
             }
             icon={
               percent === null ? (
                 <TuneIcon />
-              ) : percent > 66 ? (
+              ) : isGood ? (
                 <CheckCircleIcon />
               ) : percent >= 33 ? (
                 <WarningAmberIcon />
@@ -406,7 +431,7 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
             color={
               percent === null
                 ? 'info'
-                : percent > 66
+                : isGood
                   ? 'success'
                   : percent >= 33
                     ? 'warning'
@@ -590,6 +615,8 @@ export default function MetricTuningTab({
   const [cases, setCases] = useState<MetricTuningCase[]>(
     initialData?.cases ?? []
   );
+  const [caseFilter, setCaseFilter] =
+    useState<keyof typeof CASE_FILTERS>('all');
   // The whole metric, because the Improve dialog shows the current fields beside
   // the proposed ones and the grid needs the score type to render a verdict.
   const [metric, setMetric] = useState<Metric | null>(
@@ -1027,6 +1054,9 @@ export default function MetricTuningTab({
     c => c.outcome === 'unannotated' && Boolean(c.result?.verdict)
   );
 
+  const filteredCases =
+    caseFilter === 'all' ? cases : cases.filter(c => c.outcome === caseFilter);
+
   const isRunning = run?.status === 'running';
   // Improve reads the comments on rejections, so without one there is nothing
   // for it to read. Only rejections that still stand count — the API refuses on
@@ -1090,7 +1120,7 @@ export default function MetricTuningTab({
             {isRunning ? 'Running…' : 'Run metric'}
           </Button>
         )}
-        {canEdit && (
+        {canEdit && caseFilter === 'all' && (
           <Button
             variant="outlined"
             startIcon={<CheckIcon />}
@@ -1160,8 +1190,24 @@ export default function MetricTuningTab({
                 then goes away again when the metric turns out to have no cases
                 is worse than one that arrives with the rows it acts on. */}
             {cases.length > 0 && actions}
+            {cases.length > 0 && (
+              <Box role="group" aria-label="Case outcome" sx={{ mb: 2 }}>
+                <PrimarySegmentedPills
+                  mode="single"
+                  tabs={Object.entries(CASE_FILTERS).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                  activeValue={caseFilter}
+                  onSingleChange={value => {
+                    setCaseFilter(value as keyof typeof CASE_FILTERS);
+                    setPaginationModel(current => ({ ...current, page: 0 }));
+                  }}
+                />
+              </Box>
+            )}
             <BaseDataGrid
-              rows={cases as unknown as GridRowModel[]}
+              rows={filteredCases as unknown as GridRowModel[]}
               columns={columns}
               columnGroupingModel={columnGroupingModel}
               loading={loading}

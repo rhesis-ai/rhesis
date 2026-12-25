@@ -1,7 +1,7 @@
 # Frontend Makefile
 # Mimics the validation script behavior with focus on errors only
 
-.PHONY: help lint lint-fast clean format format-check type-check eslint test test-coverage build install docker-up docker-down docker-clean test-e2e test-e2e-ci
+.PHONY: help lint lint-fast clean format format-check type-check eslint test test-coverage build install docker-up docker-down docker-clean test-e2e test-e2e-ci docker-up-garak docker-down-garak test-e2e-garak test-e2e-garak-all test-e2e-garak-dynamic
 
 # Default target
 help:
@@ -114,6 +114,9 @@ E2E_DOCKER_ENV = BACKEND_URL=http://localhost:$(BACKEND_E2E_PORT) \
 	FRONTEND_URL=http://localhost:3000
 
 # Live-backend Playwright args — @mocked specs run only via test-e2e-local
+# The Quick Start token the E2E backend accepts, same as the dev seed script.
+E2E_LOCAL_TOKEN = rh-local-token
+
 E2E_DOCKER_GREP = --grep "@sanity|@crud|@a11y" --grep-invert "@mocked"
 
 # E2E tests (starts docker automatically)
@@ -136,6 +139,41 @@ test-e2e-ci-no-build: docker-up-no-build
 # Run only @sanity smoke tests (faster, cross-browser)
 test-e2e-smoke: docker-up
 	$(E2E_DOCKER_ENV) npx playwright test --grep "@sanity" --grep-invert "@mocked"
+
+# The garak journey. Its own compose profile, because importing a probe and
+# running a test set are both Celery jobs: the ordinary E2E stack has no worker
+# and nothing for a run to call.
+docker-up-garak:
+	docker compose -f ../../tests/docker-compose.frontend.yml --profile garak up -d --build --wait
+
+docker-down-garak:
+	docker compose -f ../../tests/docker-compose.frontend.yml --profile garak down
+
+test-e2e-garak: docker-up-garak
+	$(E2E_DOCKER_ENV) npx playwright test --project=garak
+
+# Playwright needs the probe names at collection time to give each probe its own
+# test, and the names come from the running backend, so they are written out
+# first. Gitignored: it is a snapshot of whichever garak is installed.
+tests/e2e/.garak/probes.json:
+	@mkdir -p tests/e2e/.garak
+	curl -fsS -H "Authorization: Bearer $(E2E_LOCAL_TOKEN)" \
+		http://localhost:$(BACKEND_E2E_PORT)/garak/probes > $@
+
+# The whole catalogue. Imports every probe and scores a sample of each, so it
+# takes a while -- for a garak upgrade, not for a pull request.
+test-e2e-garak-all: docker-up-garak
+	@rm -f tests/e2e/.garak/probes.json
+	$(MAKE) tests/e2e/.garak/probes.json
+	$(E2E_DOCKER_ENV) GARAK_E2E_JUDGE=$(if $(GEMINI_API_KEY),1,0) \
+		npx playwright test --project=garak-catalogue
+
+# The 14 dynamic probes, synthesised rather than imported. Needs a real
+# generation model: export GEMINI_API_KEY before running it.
+test-e2e-garak-dynamic: docker-up-garak
+	@rm -f tests/e2e/.garak/probes.json
+	$(MAKE) tests/e2e/.garak/probes.json
+	$(E2E_DOCKER_ENV) npx playwright test --project=garak-dynamic
 
 # Local E2E without Docker — mocks API in-browser; auth seeded locally.
 test-e2e-local:

@@ -192,14 +192,15 @@ def _record_jira_issue_on_task(
     user_id: str,
 ) -> None:
     """Write the created issue back onto the task. Runs in a worker thread."""
-    if not task.task_metadata:
-        task.task_metadata = {}
-
-    task.task_metadata["jira_issue"] = {
-        "issue_key": response_data["issue_key"],
-        "issue_url": response_data["issue_url"],
-        "tool_id": tool_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+    # A new dict: SQLAlchemy misses in-place edits to a JSON dict.
+    task.task_metadata = {
+        **(task.task_metadata or {}),
+        "jira_issue": {
+            "issue_key": response_data["issue_key"],
+            "issue_url": response_data["issue_url"],
+            "tool_id": tool_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        },
     }
 
     task_crud.update_task(

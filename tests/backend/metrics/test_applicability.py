@@ -67,6 +67,22 @@ class TestEveryTargetFitsEveryTest:
         assert not applies(trajectory, None)
         assert applies(trajectory, Expectations(tool_calls=CALLS))
 
+    def test_a_garak_metric_judges_each_turn(self):
+        """What the importer stores for every garak detector metric.
+
+        A garak detector scores one response, so it runs on each turn of a conversation.
+        """
+        garak = MetricConfig(
+            class_name="GarakDetectorMetric",
+            backend="garak",
+            name="MitigationBypassKW",
+            score_type="numeric",
+            evaluation_prompt="garak.detectors.mitigation.MitigationBypassKW",
+            target={"on": "turn"},
+        )
+
+        assert metric_target(garak) == "turn"
+
     def test_a_turns_own_expectation_counts(self):
         trajectory = config("ToolCallTrajectory")
         placed = Expectations(turns=[TurnExpectations(), TurnExpectations(tool_calls=CALLS)])

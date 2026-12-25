@@ -68,10 +68,10 @@ const batch = {
   previous_batch_id: null,
 } as unknown as TestRunBatchDetail;
 
-const show = () =>
+const show = (overrides: Partial<TestRunBatchDetail> = {}) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <BatchPageClient batchId="b1" initialBatch={batch} />
+      <BatchPageClient batchId="b1" initialBatch={{ ...batch, ...overrides }} />
     </QueryClientProvider>
   );
 
@@ -102,6 +102,19 @@ describe('BatchPageClient run again', () => {
       })
     );
     expect(mockPush).toHaveBeenCalledWith('/test-runs/batches/b2');
+  });
+
+  it('waits for a batch that is still running', async () => {
+    show({ status: 'Progress' });
+
+    const button = screen.getByRole('button', { name: 'Run again' });
+    expect(button).toBeDisabled();
+
+    // The button sits in a span so hovering still reaches the tooltip.
+    await userEvent.hover(button.parentElement as HTMLElement);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'This batch is still running. It can be run again once it has finished.'
+    );
   });
 
   it('offers no Run again without the right to run tests', () => {

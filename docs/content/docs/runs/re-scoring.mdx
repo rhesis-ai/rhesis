@@ -53,20 +53,50 @@ turn metrics not judged. See [Results](/docs/results#not-judged).
 
 To judge stored production traces again, click **Re-score traces** above the
 [traces table](/docs/tracing). It is offered on the active project, to members who can update its
-traces, and not while the table is filtered to a test run.
+traces.
 
-The re-score takes the newest production traces that match the table's project, environment and time
-range, up to 500. Traces a run produced are left out. Search and the other filters don't narrow it,
-and the dialog names any of them that are set. The dialog shows how many traces it covers, with their
-turns and conversations, and lets you pick the **Metrics**. Confirm with **Re-score**, and the dialog
-shows the progress and links the new run.
+The drawer shows how many traces the re-score covers, and of how many matching ones when there are
+more than 500, with their turns and conversations, and the metrics it will judge with. Confirm to
+start it, and the drawer shows one strip per metric as the verdicts land. A trace the metric errored
+on, or found nothing to judge on, is counted apart from the judged ones, as **errored** or **not
+applicable**. If only some turns of a conversation errored, its verdict comes from the others. When it
+ends, the drawer says how many traces were re-scored and how many could not be, and links the new run.
+
+### Choosing the traces
+
+Three scopes sit at the top of the drawer:
+
+- **These filters**, the default, takes the newest traces matching the table's project, environment
+  and time range. Search and the other filters don't narrow it, and the drawer names any of them that
+  are set.
+- **Selected** takes only the traces ticked in the table. Turn on **Select traces** to tick them.
+  Opening the drawer with rows ticked starts on this scope, and clearing the selection falls back to
+  the filters.
+- **Everything** takes the whole project, whatever the table is filtered to. The drawer says how many
+  traces match before you confirm, and the button reads **Re-score anyway**.
+
+Every scope is capped at 500 traces, the newest first. Traces a run produced are left out. When the
+table is filtered by a test run, the drawer re-scores that run instead, by the metrics that judge its
+tests.
+
+### Choosing the metrics
+
+The drawer starts with the project's own trace metrics and lets you change the list. **Add metric**
+picks from the metrics available in the project, the same list its **Metrics** page shows, so a metric
+that isn't one of its trace metrics can judge these traces once without joining that list; what judges
+new traces afterwards is unchanged. A project with no trace metrics of its own starts with an empty
+list.
 
 - Each metric is judged on its saved target. To re-score with a new target, change the target on the
   metric first.
-- **Evaluation Model** in the dialog picks the judge; by default the project's evaluation model judges.
+- A metric that needs a reference answer to compare against is flagged before you start, since a stored
+  production trace carries none. The re-score still runs if you want it to.
+- **Evaluation Model** in the drawer picks the judge; by default the project's evaluation model judges.
 - The window's end is fixed when it starts.
 - A trace's own verdict in the traces table still comes from live scoring, and the trace view shows
   the newest result for each metric.
+- The job runs on the worker and keeps going when you close the drawer. Opening the drawer again picks
+  the job back up, and **Stop** asks it to stop where it is.
 - If the organization reaches its model token limit, the re-score stops and its run reads **Partial**.
 
 ## Reviewers' verdicts carry over
@@ -88,7 +118,8 @@ and errored tests** and **Parameter versions** don't apply to it.
   `evaluation_model_id`, and answers with the new `test_run_id` and the `source_run_id`.
   `POST /telemetry/rescore` re-scores a project's (`project_id`) production traces: `trace_ids`, or
   `since`, `until`, `environment` and `filter` (target conditions a turn must meet), with optional
-  `metric_ids`, `evaluation_model_id` and `dry_run` to count without starting anything. With
+  `metric_ids` (any available in the project), `evaluation_model_id` and `dry_run` to count without
+  starting anything; on a dry run, `running_job_id` names a re-score already under way. With
   `test_run_id` it re-scores that run instead, and takes `metrics` with targets.
 - SDK: [`TestSet.rescore()`](/sdk/execution#re-scoring-existing-outputs) and
   [`Traces.rescore()`](/sdk/entities/traces).

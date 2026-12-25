@@ -210,7 +210,7 @@ export default function TestSetHeaderActions({
         open={executeDrawerOpen}
         onClose={() => setExecuteDrawerOpen(false)}
         onExecuted={handleExecuted}
-        data={{ testSetId }}
+        data={{ testSetId, testSetName }}
       />
 
       <DeleteModal
@@ -232,7 +232,7 @@ export default function TestSetHeaderActions({
         <DialogContent>
           <DialogContentText>
             {garakPreview
-              ? `This will add ${garakPreview.to_add} and remove ${garakPreview.to_remove} tests (${garakPreview.unchanged} unchanged). New version: ${garakPreview.new_version}.`
+              ? `This will add ${garakPreview.to_add}, replace ${garakPreview.to_update} and remove ${garakPreview.to_remove} tests (${garakPreview.unchanged} unchanged). New version: ${garakPreview.new_version}.`
               : 'Ready to sync from Garak.'}
           </DialogContentText>
         </DialogContent>

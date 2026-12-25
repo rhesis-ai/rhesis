@@ -10,7 +10,7 @@ whole as its turn arrives. ``judged_in_phase`` holds the rule.
 import logging
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Collection, Dict, List, Optional
 
 from celery.exceptions import SoftTimeLimitExceeded
 from psycopg.errors import DeadlockDetected
@@ -18,9 +18,12 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
+from rhesis.backend.app.schemas.rescore_metadata import RescoreVerdict
+from rhesis.backend.app.services.metric_results import effective_verdict, entry_error
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     CONVERSATION_PHASE,
     TRACE_PHASE,
@@ -123,6 +126,24 @@ def _turn_trace_loader(
     return load
 
 
+def _verdict(entry: Dict[str, Any]) -> RescoreVerdict:
+    if entry.get(MetricEntryKey.NOT_APPLICABLE.value):
+        return RescoreVerdict.NOT_APPLICABLE
+    passed = effective_verdict(entry)
+    if passed is not None:
+        return RescoreVerdict.PASSED if passed else RescoreVerdict.FAILED
+    return RescoreVerdict.ERROR if entry_error(entry) else RescoreVerdict.INCONCLUSIVE
+
+
+def _verdicts(judged: Dict[str, Any]) -> Dict[str, RescoreVerdict]:
+    """What each metric came to in one phase, for the counts a re-score reports."""
+    return {
+        str(name): _verdict(entry)
+        for name, entry in (judged.get("metrics") or {}).items()
+        if isinstance(entry, dict)
+    }
+
+
 def _judge(
     evaluator: Any,
     metric_configs: List[Any],
@@ -201,8 +222,14 @@ def evaluate_turn_trace_metrics(
         has_conversation = bool(root_span.conversation_id) or (
             not rescoring and may_join_conversation(db, root_span)
         )
-        # A re-score judges the conversation itself.
-        schedules_conversation = has_conversation and not rescoring
+        # A re-score judges the conversation itself. With no metric that waits for the
+        # conversation, scheduling would only tell the trace to wait for a run that
+        # reports nothing.
+        schedules_conversation = (
+            has_conversation
+            and not rescoring
+            and _has_conversation_metrics(db, organization_id, project_id, config, metric_ids)
+        )
         # The app marked this turn the conversation's last (``end_conversation`` in the SDK).
         conversation_ended = bool((root_span.attributes or {}).get(CONVERSATION_ENDED_KEY))
         metric_configs, invalid_metrics = project_metric_configs(
@@ -273,6 +300,7 @@ def evaluate_turn_trace_metrics(
             "trace_id": trace_id,
             "span_id": root_span.span_id,
             "metrics_count": len(turn_metrics.get("metrics", {})),
+            "verdicts": _verdicts(turn_metrics),
         }
 
     except (IOError, ConnectionError, SoftTimeLimitExceeded, OSError) as e:
@@ -382,6 +410,7 @@ def evaluate_conversation_trace_metrics(
             "trace_id": trace_id,
             "span_id": root_spans[0].span_id,
             "metrics_count": len(conversation_metrics.get("metrics", {})),
+            "verdicts": _verdicts(conversation_metrics),
         }
 
     except (IOError, ConnectionError, SoftTimeLimitExceeded, OSError) as e:
@@ -409,6 +438,32 @@ def evaluate_conversation_trace_metrics(
 
     finally:
         db.close()
+
+
+def _has_conversation_metrics(
+    db: Session,
+    organization_id: str,
+    project_id: str,
+    config: Dict[str, Any],
+    metric_ids: Optional[Collection[str]],
+) -> bool:
+    """Whether any of the project's metrics wait for the conversation to go quiet.
+
+    An invalid one counts, as it does in the conversation evaluation itself, which
+    records its error rather than skipping the run.
+    """
+    try:
+        metric_configs, invalid_metrics = project_metric_configs(
+            db, organization_id, project_id, config, CONVERSATION_PHASE, metric_ids
+        )
+    except Exception:
+        # An extra wait costs less than an evaluation that never runs, so schedule.
+        logger.warning(
+            f"Could not read conversation metrics for project {project_id}; scheduling anyway",
+            exc_info=True,
+        )
+        return True
+    return bool(metric_configs or invalid_metrics)
 
 
 def _schedule_debounced_conversation_eval(

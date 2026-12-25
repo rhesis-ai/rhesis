@@ -1,3 +1,5 @@
+import uuid
+
 from nanoid import generate
 from sqlalchemy import (
     Column,
@@ -17,8 +19,19 @@ custom_alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXY
 
 @as_declarative()
 class Base:
+    # eager_defaults=False and the Python-side id below are what let SQLAlchemy write
+    # a flush of N rows as one statement. Undoing either is silent and costly; both are
+    # checked by tests/backend/utils/test_bulk_insert_batching.py, which explains why.
+    __mapper_args__ = {"eager_defaults": False}
+
     id = Column(
-        GUID(), primary_key=True, index=True, unique=True, server_default=text("gen_random_uuid()")
+        GUID(),
+        primary_key=True,
+        index=True,
+        unique=True,
+        default=uuid.uuid4,
+        # Kept for inserts that do not go through the ORM.
+        server_default=text("gen_random_uuid()"),
     )
     nano_id = Column(
         String, unique=True, default=lambda: generate(size=12, alphabet=custom_alphabet)

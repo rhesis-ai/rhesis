@@ -174,9 +174,7 @@ class TestAuthenticateClient:
             client_id="brain",
             client_secret_hash=hash_client_secret("right"),
         )
-        result = authenticate_client(
-            _fake_db(row), org_id, "brain", "wrong"
-        )
+        result = authenticate_client(_fake_db(row), org_id, "brain", "wrong")
         assert result is None
 
     def test_disabled_client_returns_none(self) -> None:

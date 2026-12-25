@@ -25,7 +25,6 @@ from decimal import Decimal
 from typing import Any, List, Optional, Sequence
 
 from sqlalchemy import (
-    Float,
     Numeric,
     Text,
     and_,
@@ -77,9 +76,8 @@ _CONVERSATION_OUTPUT = ConversationContext.SpanAttributes.CONVERSATION_OUTPUT
 #: The whitespace ``NUMBER_TEXT`` allows around a number, and all the cast is left to trim:
 #: ASCII only, so text the pattern takes is always a numeric Postgres can read.
 _NUMBER_SPACE = " \t\n\r\f\v"
-#: A float's range: past the largest a number is infinite; below the smallest it is 0.
+#: Keep the existing finite-float upper bound, without rounding admitted numbers.
 _FLOAT_MAX = Decimal(repr(sys.float_info.max))
-_FLOAT_TINY = Decimal("1e-320")
 
 _JSONB_NUMBER = "number"
 _JSONB_STRING = "string"
@@ -98,7 +96,10 @@ class _Field:
     """True when the span has the value; the other columns are read only then."""
     text: Any
     number: Optional[Any]
-    """The value as a finite float, NULL when it isn't one; None for a field never numeric."""
+    """The exact numeric value admitted by the float-range checks, NULL otherwise.
+
+    None for a field that is never numeric.
+    """
     any_case: bool = False
     """Status compares without regard to case."""
 
@@ -108,31 +109,29 @@ class _Field:
 # ---------------------------------------------------------------------------
 
 
-def _as_float(value) -> Any:
-    """A numeric as the float Python would read it: NULL past a float's range, 0 below it."""
+def _as_number(value) -> Any:
+    """An exact numeric, or NULL past the existing finite-float upper bound."""
     size = func.abs(value)
     return case(
         (size > literal(_FLOAT_MAX, Numeric), None),
-        (size < literal(_FLOAT_TINY, Numeric), literal(0.0, Float)),
-        else_=cast(value, Float),
+        else_=value,
     )
 
 
 def _text_number(value) -> Any:
-    """Text as a number the way ``conditions.number`` reads it, NULL when it isn't one.
+    """Text as an exact number after the SDK's numeric-input checks, NULL otherwise.
 
     ``NUMBER_TEXT`` is the SDK's own pattern: ASCII digits, an exponent of at most four
     digits and at most ``NUMBER_TEXT_LIMIT`` characters, so the cast never fails."""
     readable = and_(func.length(value) <= NUMBER_TEXT_LIMIT, value.op("~")(NUMBER_TEXT))
     cleaned = func.btrim(value, _NUMBER_SPACE)
-    return case((readable, _as_float(cast(cleaned, Numeric))))
+    return case((readable, _as_number(cast(cleaned, Numeric))))
 
 
-def _number(value: Any) -> Optional[float]:
-    """``conditions.number`` of a value the target compares with; an integer too large for a
-    float is no number, rather than an ``OverflowError``."""
+def _number(value: Any) -> Optional[Decimal]:
+    """The exact comparison value when the SDK admits it as a finite-float input."""
     try:
-        return number(value)
+        return Decimal(str(value)) if number(value) is not None else None
     except (OverflowError, ValueError):
         return None
 
@@ -161,7 +160,7 @@ def _attribute(trace, key: str) -> _Field:
     kind = func.jsonb_typeof(value)
     as_text = _json_text(trace, key)
     number_value = case(
-        (kind == _JSONB_NUMBER, _as_float(cast(value, Numeric))),
+        (kind == _JSONB_NUMBER, _as_number(cast(value, Numeric))),
         (kind == _JSONB_STRING, _text_number(as_text)),
     )
     return _Field(func.coalesce(kind != _JSONB_NULL, false()), as_text, number_value)
@@ -178,7 +177,8 @@ def _field(trace, field: str) -> _Field:
         return _Field(true(), trace.span_name, _text_number(trace.span_name))
     recorded = not_(_reported(trace))
     if field == SpecialField.DURATION_MS:
-        return _Field(recorded, cast(trace.duration_ms, Text), trace.duration_ms)
+        duration_text = cast(trace.duration_ms, Text)
+        return _Field(recorded, duration_text, _as_number(cast(duration_text, Numeric)))
     if field == SpecialField.STATUS:
         return _Field(recorded, _status(trace), None, any_case=True)
     return _attribute(trace, field.removeprefix(ATTRIBUTE_PREFIX))

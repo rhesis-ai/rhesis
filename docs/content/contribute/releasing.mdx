@@ -18,9 +18,19 @@ Run `[Release] 2. Create and deploy (stg)`.
 
 This bumps the version files, generates the changelogs, creates a `release/*` branch, and opens a pull request against `main`. Pushing that branch triggers a staging deploy, so the release is on staging by the time the workflow finishes.
 
+The changelogs are drafts. An AI model writes them from the description and the diff of each pull request, and the pull request lists what it left out and why.
+
 ### Review on staging
 
-Check the generated changelogs and the version changes in the pull request, and give the team time to test the release on staging.
+Check the version changes in the pull request, and give the team time to test the release on staging.
+
+Then review the release notes, in this order:
+
+1. Correct the component changelogs, such as `sdk/CHANGELOG.md`, on the release branch.
+2. Run `[Release] Update release notes` on the release branch. It adds what landed since the notes were written, keeps your corrections, and redrafts the platform and docs changelogs from them.
+3. Review the platform and docs changelogs, and delete the draft marker from every entry you have checked.
+
+Run the workflow again whenever something lands on the release branch or you correct a component changelog. Each run pushes to the release branch, so it deploys staging again.
 
 Before releasing, run the release scenarios on the release branch. In Claude Code, ask for the `release-scenarios` skill; the steps are in [`tests/scenarios/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/tests/scenarios/README.md). The skill runs the scenarios on a fresh install, with and without a real model, then again on the last release's data after upgrading it (`--from upgrade`, which catches a migration that breaks existing data), and checks a new user's `./rh start` (`--install`). Fix every regression they find before releasing.
 
@@ -31,7 +41,7 @@ Before releasing, run the release scenarios on the release branch. In Claude Cod
 
 ### Deploy production and publish
 
-Switch to the release branch and run `[Release] 3. Deploy and publish` from it. The jobs run in this order, and each one waits for the previous one:
+Switch to the release branch and run `[Release] 3. Deploy and publish` from it. It first checks that the release notes are reviewed, cover every change on the branch, and match the docs changelog. In an emergency, `skip_notes_check` releases without that check. The jobs then run in this order, and each one waits for the previous one:
 
 1. Pins prd's ArgoCD Applications under `kubernetes/clusters/prd/` to this release's commit and syncs them. See [`kubernetes/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/kubernetes/README.md#production-promotion-gate) for why prd config is pinned to a commit instead of the release branch name.
 2. Copies the images staging ran into the production registry, unchanged, so production runs exactly what was tested.
@@ -52,6 +62,26 @@ If the deploy fails, nothing is tagged or published apart from an SDK published 
 To redeploy or roll back production later, run `[Build & Deploy] All for K8s` with environment `prd` from the commit you want.
 
 </Steps>
+
+## Release a patch
+
+If everything on `main` is ready to ship, run the steps above with a `patch` bump.
+
+If it isn't, cut the patch from the last release instead:
+
+1. Create a branch from that release's tag and cherry-pick the fix onto it:
+
+   ```bash
+   git switch -c hotfix/judge-timeout v0.24.0
+   git cherry-pick -x <commit>
+   git push -u origin hotfix/judge-timeout
+   ```
+
+2. Run `[Release] 1. Set up release config` and `[Release] 2. Create and deploy (stg)` on the `hotfix/` branch, with a `patch` bump. The branch name has to start with `hotfix/`.
+3. Continue on the new release branch as usual, from the staging review on.
+4. Merge the release pull request into `main` by hand. The workflow leaves it open, because it conflicts with `main`, at least on the version numbers and changelogs. Resolve the conflicts on another branch, because pushing to the release branch deploys staging again.
+
+Any patch deploys the whole platform to production, even when only one component got a new version.
 
 ## Verify the release
 

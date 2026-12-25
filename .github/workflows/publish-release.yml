@@ -6,8 +6,15 @@ on:
         description: 'Publish the SDK to PyPI before deploying (when the new backend refuses older SDKs)'
         type: boolean
         default: false
+      skip_notes_check:
+        description: "Release even if the notes are unreviewed or miss changes"
+        type: boolean
+        default: false
 
-# One release, in a fixed order:
+permissions:
+  contents: read
+
+# One release, in a fixed order, once its notes are complete and reviewed:
 #   0. publish-sdk-first   only with publish_sdk_first: tag and release the SDK,
 #                          then wait until PyPI serves it
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
@@ -20,9 +27,35 @@ on:
 # Nothing public goes out unless prd is healthy. To redeploy or roll back prd
 # later, run deploy-all-k8s.yml with environment: prd.
 jobs:
+  # First, because publishing copies the notes to GitHub releases after prd is already live.
+  check-release-notes:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Check the release notes are complete and reviewed
+        if: ${{ !inputs.skip_notes_check }}
+        run: |
+          python3 .github/release --check-notes
+          scripts/check-release-notes-reviewed.py
+
   # Runs on every release and skips its steps instead, because a skipped job
   # would skip every job that needs it.
   publish-sdk-first:
+    needs: [check-release-notes]
     if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -101,8 +134,8 @@ jobs:
   # and pinning prd-base to that commit keeps prd-base's own source of truth
   # self-consistent from the moment it's synced.
   promote-prd-config:
-    if: startsWith(github.ref, 'refs/heads/release/')
     needs: [publish-sdk-first]
+    if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: arc-runner-prd
     permissions:
       contents: none

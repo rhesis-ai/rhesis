@@ -130,6 +130,8 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   useSpanAttributeCatalogue: () => ({ data: undefined }),
   useDescribeTarget: () => mockDescribe,
   useMetricTargetPreview: (...args: unknown[]) => mockPreview(...args),
+  useTargetWords: () => ({ data: undefined, error: null, pending: false }),
+  usePreloadTargetWords: () => undefined,
 }));
 mockPreview.mockReturnValue({
   data: undefined,

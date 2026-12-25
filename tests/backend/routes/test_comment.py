@@ -109,7 +109,9 @@ class TestCommentEntityRelationships(CommentTestMixin, BaseEntityTests):
         requirement_id = requirement["id"]
 
         # Create comment for the requirement
-        comment_data = CommentDataFactory.sample_data(entity_id=requirement_id, entity_type="Requirement")
+        comment_data = CommentDataFactory.sample_data(
+            entity_id=requirement_id, entity_type="Requirement"
+        )
         comment = comment_factory.create(comment_data)
 
         assert comment["entity_id"] == requirement_id
@@ -136,7 +138,9 @@ class TestCommentEntityRelationships(CommentTestMixin, BaseEntityTests):
         comment2 = comment_factory.create(comment_data_2)
 
         # Get comments by entity
-        response = comment_factory.client.get(self.endpoints.by_entity("Requirement", requirement_id))
+        response = comment_factory.client.get(
+            self.endpoints.by_entity("Requirement", requirement_id)
+        )
 
         assert response.status_code == status.HTTP_200_OK
         comments = response.json()
@@ -159,7 +163,9 @@ class TestCommentEntityRelationships(CommentTestMixin, BaseEntityTests):
         requirement_id = requirement["id"]
 
         # Get comments by entity (should be empty)
-        response = comment_factory.client.get(self.endpoints.by_entity("Requirement", requirement_id))
+        response = comment_factory.client.get(
+            self.endpoints.by_entity("Requirement", requirement_id)
+        )
 
         assert response.status_code == status.HTTP_200_OK
         comments = response.json()
@@ -521,7 +527,8 @@ class TestCommentPerformance(CommentTestMixin, BaseEntityTests):
 
         # Test pagination
         response = comment_factory.client.get(
-            self.endpoints.by_entity("Requirement", requirement["id"]), params={"limit": 10, "skip": 0}
+            self.endpoints.by_entity("Requirement", requirement["id"]),
+            params={"limit": 10, "skip": 0},
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -530,7 +537,8 @@ class TestCommentPerformance(CommentTestMixin, BaseEntityTests):
 
         # Get second page
         response = comment_factory.client.get(
-            self.endpoints.by_entity("Requirement", requirement["id"]), params={"limit": 10, "skip": 10}
+            self.endpoints.by_entity("Requirement", requirement["id"]),
+            params={"limit": 10, "skip": 10},
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -579,7 +587,9 @@ class TestCommentPerformance(CommentTestMixin, BaseEntityTests):
         requirement_id = requirement["id"]
 
         # Create a comment for the requirement
-        comment_data = CommentDataFactory.sample_data(entity_id=requirement_id, entity_type="Requirement")
+        comment_data = CommentDataFactory.sample_data(
+            entity_id=requirement_id, entity_type="Requirement"
+        )
         comment = comment_factory.create(comment_data)
         comment_id = comment["id"]
 

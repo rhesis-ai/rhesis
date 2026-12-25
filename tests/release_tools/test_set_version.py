@@ -101,8 +101,8 @@ def test_a_set_release_writes_the_repo_version_and_its_changelog(tmp_path, monke
         "update_version_file",
         lambda component, version, root, dry_run: written.setdefault(component, version),
     )
-    monkeypatch.setattr(processor, "get_last_tag", lambda component: "sdk-v0.23.1")
-    monkeypatch.setattr(processor, "get_commits_since_tag", lambda component, tag: [])
+    monkeypatch.setattr(processor, "get_last_tag", lambda component, before: "sdk-v0.23.1")
+    monkeypatch.setattr(processor, "collect_changes", lambda *args: [])
 
     release = ReleaseProcessor(tmp_path, dry_run=False, gemini_api_key="", no_branch=True)
     release.component_bumps = {"sdk": "set"}

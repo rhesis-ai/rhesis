@@ -188,6 +188,6 @@ class TestResolveRhesisSystemModel:
 
         assert result is platform_llm
         try_platform.assert_called_once_with(
-            db, "org-1", "rhesis", "default", "language", metered=True
+            db, "org-1", "rhesis", "default", "language", metered=True, timeout=300
         )
         env_get_model.assert_not_called()

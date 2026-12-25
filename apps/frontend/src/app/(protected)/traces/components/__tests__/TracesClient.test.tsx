@@ -71,7 +71,11 @@ jest.mock('../RescoreTracesDrawer', () => ({
 // context and offer the switch, the re-score button and one clickable row.
 function MockSwitch() {
   const { TracesToolbarContext } = jest.requireActual('../TracesToolbar');
-  const { onViewChange, onRescore } = React.useContext(
+  // The real control, so these tests drive the switch people actually see.
+  const SelectionModeToggle = jest.requireActual(
+    '@/components/common/SelectionModeToggle'
+  ).default;
+  const { onViewChange, onRescore, selection } = React.useContext(
     TracesToolbarContext
   ) as any;
   return (
@@ -82,6 +86,13 @@ function MockSwitch() {
           <button onClick={() => onViewChange('spans')}>Spans</button>
         </>
       )}
+      {selection && (
+        <SelectionModeToggle
+          checked={selection.checked}
+          onChange={selection.onChange}
+          label={selection.label}
+        />
+      )}
       {onRescore && <button onClick={onRescore}>Re-score traces</button>}
     </>
   );
@@ -89,10 +100,17 @@ function MockSwitch() {
 
 jest.mock('../TracesTable', () => ({
   __esModule: true,
-  default: ({ onRowClick, loading }: any) => (
-    <div data-testid="traces-table" data-loading={String(loading)}>
+  default: ({ onRowClick, loading, selectable, onSelectedIdsChange }: any) => (
+    <div
+      data-testid="traces-table"
+      data-loading={String(loading)}
+      data-selectable={String(Boolean(selectable))}
+    >
       <MockSwitch />
       <button onClick={() => onRowClick('trace-9', 'proj-1')}>trace row</button>
+      <button onClick={() => onSelectedIdsChange(['trace-9', 'trace-8'])}>
+        tick two traces
+      </button>
     </div>
   ),
 }));
@@ -180,6 +198,70 @@ describe('TracesClient re-score', () => {
       'Takes the newest production traces matching this project and environment production. ' +
         "It doesn't apply the endpoint filter."
     );
+  });
+
+  it('re-scores the traces ticked in the list, and starts on that scope', () => {
+    render(<TracesClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'tick two traces' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Re-score traces' }));
+
+    const props = mockRescoreProps.mock.calls[0][0];
+    expect(props.scope).toBe('selected');
+    expect(props.selectedCount).toBe(2);
+    expect(props.request).toEqual({
+      project_id: 'proj-1',
+      trace_ids: ['trace-9', 'trace-8'],
+    });
+  });
+
+  it('hides the tick boxes until the toolbar switch asks for them', () => {
+    render(<TracesClient />);
+
+    expect(screen.getByTestId('traces-table')).toHaveAttribute(
+      'data-selectable',
+      'false'
+    );
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Select traces' }));
+
+    expect(screen.getByTestId('traces-table')).toHaveAttribute(
+      'data-selectable',
+      'true'
+    );
+  });
+
+  it('offers the switch only where a re-score is on offer', () => {
+    const { rerender } = render(<TracesClient />);
+
+    expect(
+      screen.getByRole('switch', { name: 'Select traces' })
+    ).toBeInTheDocument();
+
+    mockCan.mockReturnValue(false);
+    rerender(<TracesClient />);
+
+    expect(screen.queryByRole('switch', { name: 'Select traces' })).toBeNull();
+    expect(screen.getByTestId('traces-table')).toHaveAttribute(
+      'data-selectable',
+      'false'
+    );
+  });
+
+  it('drops the ticked rows when the switch goes off', () => {
+    render(<TracesClient />);
+
+    const toggle = screen.getByRole('switch', { name: 'Select traces' });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'tick two traces' }));
+    // Switching off hides the column, so a selection left behind would scope the
+    // next re-score to rows nobody can see.
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Re-score traces' }));
+
+    const props = mockRescoreProps.mock.calls[0][0];
+    expect(props.scope).toBe('filters');
+    expect(props.selectedCount).toBe(0);
   });
 
   it('is offered only with permission to update traces', () => {

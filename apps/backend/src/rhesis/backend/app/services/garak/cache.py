@@ -44,7 +44,7 @@ class GarakProbeCache:
     # Increment this whenever the structure of cached probe data changes so that
     # stale entries (missing new fields like is_dynamic / has_dynamic_probes) are
     # automatically invalidated and regenerated on next access.
-    SCHEMA_VERSION = 6  # v6: list-valued triggers are no longer stringified
+    SCHEMA_VERSION = 7  # v7: garak 0.18, seeded sampling, notes read from minted attempts
 
     # Class-level memory cache (shared across instances within a process)
     _memory_cache: ClassVar[Dict[str, Dict]] = {}

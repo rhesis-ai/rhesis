@@ -17,7 +17,7 @@ import pytest
 
 
 class TestLookupSessionForTask:
-    @patch("rhesis.backend.jobs.architect.progress._get_redis")
+    @patch("rhesis.backend.app.services.architect.waits.get_redis")
     def test_returns_session_id_when_key_present(self, mock_get_redis):
         from rhesis.backend.jobs.architect.progress import lookup_session_for_task
 
@@ -30,7 +30,7 @@ class TestLookupSessionForTask:
         assert lookup_session_for_task("task-abc") == "sess-123"
         mock_redis.get.assert_called_once_with("arch:task:task-abc")
 
-    @patch("rhesis.backend.jobs.architect.progress._get_redis")
+    @patch("rhesis.backend.app.services.architect.waits.get_redis")
     def test_returns_none_when_key_missing(self, mock_get_redis):
         from rhesis.backend.jobs.architect.progress import lookup_session_for_task
 
@@ -40,7 +40,7 @@ class TestLookupSessionForTask:
 
         assert lookup_session_for_task("task-missing") is None
 
-    @patch("rhesis.backend.jobs.architect.progress._get_redis")
+    @patch("rhesis.backend.app.services.architect.waits.get_redis")
     def test_returns_none_on_invalid_json(self, mock_get_redis):
         from rhesis.backend.jobs.architect.progress import lookup_session_for_task
 
@@ -50,7 +50,7 @@ class TestLookupSessionForTask:
 
         assert lookup_session_for_task("task-bad") is None
 
-    @patch("rhesis.backend.jobs.architect.progress._get_redis")
+    @patch("rhesis.backend.app.services.architect.waits.get_redis")
     def test_returns_none_when_session_id_missing(self, mock_get_redis):
         from rhesis.backend.jobs.architect.progress import lookup_session_for_task
 
@@ -60,7 +60,7 @@ class TestLookupSessionForTask:
 
         assert lookup_session_for_task("task-no-sid") is None
 
-    @patch("rhesis.backend.jobs.architect.progress._get_redis")
+    @patch("rhesis.backend.app.services.architect.waits.get_redis")
     def test_returns_none_on_redis_failure(self, mock_get_redis):
         from rhesis.backend.jobs.architect.progress import lookup_session_for_task
 

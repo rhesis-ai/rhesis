@@ -236,4 +236,3 @@ class TestAuthTransactionManagement:
         assert db_token2 is not None
         assert db_token1.last_used_at is not None
         assert db_token2.last_used_at is not None
-

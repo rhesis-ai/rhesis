@@ -321,7 +321,6 @@ class TestModelUpdates(ModelTestMixin, BaseEntityTests):
         assert updated_model["endpoint"] == update_data["endpoint"]
         assert updated_model["id"] == model["id"]  # ID should remain the same
 
-
     def test_update_model_key_security(self, model_factory):
         """🔒 Test updating model API key (key is not returned in response)"""
         # Create a model

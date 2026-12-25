@@ -4,10 +4,12 @@ from unittest.mock import Mock, patch
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from rhesis.sdk.models.factory import get_model
 from rhesis.sdk.models.providers.polyphemus import (
     DEFAULT_POLYPHEMUS_URL,
     PolyphemusLLM,
 )
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 
 def test_polyphemus_defaults():
@@ -475,6 +477,20 @@ class TestPolyphemusLLM:
         assert call_args.args[0] == f"{custom_url}/generate"
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_trailing_slash_in_base_url_is_stripped(self, mock_post):
+        """A trailing slash in base_url must not produce a double slash"""
+        mock_post.return_value = Mock()
+        mock_post.return_value.json.return_value = {}
+
+        llm = PolyphemusLLM(api_key="test_key", base_url="https://custom.url/")
+
+        llm.create_completion(messages=[{"role": "user", "content": "Test"}])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate"
+
+        llm.create_batch_completion(requests_list=[])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate_batch"
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_create_completion_includes_headers(self, mock_post):
         """Test create_completion includes authorization headers"""
         mock_response = Mock()
@@ -494,6 +510,42 @@ class TestPolyphemusLLM:
         assert headers["Authorization"] == f"Bearer {api_key}"
         assert headers["Content-Type"] == "application/json"
         assert headers["accept"] == "application/json"
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_respects_scoped_timeout(self, mock_post):
+        """Verify that the scoped timeout reaches the HTTP request."""
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "choices": [{"message": {"content": "ok"}}]
+        }
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+
+        with scoped_request_timeout(lambda: 150.0):
+            result = llm.generate("hi")
+
+        assert result == "ok"
+        assert mock_post.call_args.kwargs["timeout"] == 150.0
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
+
+    @pytest.mark.asyncio
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    async def test_a_generate_respects_scoped_timeout(self, mock_post):
+        """Verify that the scoped timeout survives the worker thread."""
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "choices": [{"message": {"content": "ok"}}]
+        }
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+
+        with scoped_request_timeout(lambda: 150.0):
+            result = await llm.a_generate("hi")
+
+        assert result == "ok"
+        assert mock_post.call_args.kwargs["timeout"] == 150.0
 
 
 class TestGenerateBatch:
@@ -772,6 +824,40 @@ class TestGenerateBatch:
 
         called_url = mock_post.call_args.args[0]
         assert called_url == f"{custom_url}/generate_batch"
+
+    @pytest.mark.parametrize("method", ["generate", "generate_batch"])
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_get_model_timeout_reaches_request(self, mock_post, method):
+        """A timeout given to get_model applies to the HTTP requests."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_post.return_value = mock_response
+
+        llm = get_model(provider="polyphemus", api_key="test_key", timeout=120)
+        getattr(llm, method)("hi" if method == "generate" else ["hi"])
+
+        assert mock_post.call_args.kwargs["timeout"] == 120
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_batch_respects_scoped_timeout(self, mock_post):
+        """Verify that the scoped timeout reaches the batch HTTP request."""
+        mock_response = Mock()
+        mock_response.json.return_value = self._make_batch_response(["ok"])
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+
+        with scoped_request_timeout(lambda: 150.0):
+            results = llm.generate_batch(["hi"])
+
+        assert results == ["ok"]
+        assert mock_post.call_args.kwargs["timeout"] == 150.0
+
+        # Ensure the timeout is not forwarded in the API payload.
+        payload = mock_post.call_args.kwargs["json"]
+        assert "timeout" not in payload
+        assert all("timeout" not in req for req in payload["requests"])
 
 
 class TestCreateBatchCompletion:

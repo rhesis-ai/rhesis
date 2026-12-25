@@ -624,8 +624,9 @@ tools:
     requires_confirmation: false
     description: >
       Start a new batch with each run of a batch run again, as
-      run_test_run_again does for one run. With failures_only, only the runs
-      that had failed or errored tests start. Response has batch_id and each
+      run_test_run_again does for one run. A batch of a set tag runs the sets
+      carrying that tag now. With failures_only, only the runs that had
+      failed or errored tests start. Response has batch_id and each
       new run's test_run_id.
     parameters:
       batch_id:
@@ -2178,7 +2179,9 @@ tools:
       max_score). Group by source for production versus tests, and by target
       for what the metric judged. count leaves out not applicable results
       (nothing to judge); the not_applicable measure counts them. Report them
-      apart from failures, never as failures. Production rows have no
+      apart from failures, never as failures. Errored results (such as a judge
+      that timed out) are in count but in neither passed nor failed, so read
+      failures from failed, never from count - passed. Production rows have no
       requirement, topic, test_run, test_set or endpoint.
       entity="metric_unit" -- one row per span or turn a per-span or per-turn
       metric judged, such as each tool call, retrieval, model call, agent run,
@@ -2971,7 +2974,8 @@ tools:
       test_run_id (each result is judged as its test read when it ran, by
       the metrics of every scope or the metric_ids picked), or production
       traces with trace_ids or a window (since, until, environment,
-      filter), judged by the project's trace metrics. A reviewer's
+      filter), judged by the project's trace metrics or the metric_ids
+      picked. A reviewer's
       override is carried onto the new result for the same metric, and the
       result says when the new automated verdict disagrees with it.
       PREREQUISITES: project_id; test_run_id from list_test_runs, or
@@ -2979,9 +2983,12 @@ tools:
       first. CHAIN: call with dry_run true first and tell the user the
       counts (traces, and matched when more traces match than are
       re-scored; turns, conversations, metrics), then call again without
-      it. The response has test_run_id and task_id: poll get_job_status
-      with the task_id, then read the new run like any other (get_test_run,
-      list_test_results; production results in get_trace).
+      it. Report every line of warnings as it stands before re-scoring:
+      each names a chosen metric a stored trace cannot feed, and
+      re-scoring still runs. The response has test_run_id and task_id:
+      poll get_job_status with the task_id, then read the new run like any
+      other (get_test_run, list_test_results; production results in
+      get_trace).
     parameters:
       project_id:
         description: "REQUIRED. The project of the test run or traces."
@@ -3006,8 +3013,10 @@ tools:
       metric_ids:
         description: >
           Optional. For a test run, the metrics to judge with (every scope's
-          when left out). For production traces, the project trace metrics
-          to judge with (every one when left out).
+          when left out). For production traces, any metric available in the
+          project, from list_metrics, whether or not it judges traces with
+          them (its trace metrics when left out). Judging one here does not
+          add it to the project's trace metrics.
       metrics:
         description: >
           Optional, for a test run only, in place of metric_ids. Entries

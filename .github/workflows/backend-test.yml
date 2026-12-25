@@ -38,6 +38,9 @@ env:
   # Only PYTHONPATH is needed here for module resolution in CI
   PYTHONPATH: ${{ github.workspace }}/apps/backend/src:${{ github.workspace }}
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Backend tests
@@ -119,6 +122,65 @@ jobs:
   # Fresh install as a migration owner without SUPERUSER or BYPASSRLS, which is
   # all managed Postgres (RDS, Cloud SQL, Azure) offers. Compared against a
   # BYPASSRLS install: RLS flags, policies and seed data must match.
+  migrations-against-data:
+    name: New migrations over seeded data
+    # Needs a base ref to tell which revisions the branch adds.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Cache uv dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-uv-backend-${{ hashFiles('apps/backend/uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-backend-
+
+      - name: Install dependencies
+        run: uv sync --extra all --extra cpu --extra ee
+        working-directory: apps/backend
+
+      # The other migration jobs replay the chain against an empty database, where a backfill
+      # that loops over organizations finds none and never runs a statement. This seeds the
+      # schema as the base branch leaves it, then applies only what the branch adds.
+      - name: Replay the branch's migrations over seeded data
+        run: uv run --extra all --extra cpu --extra ee python scripts/check_migrations_against_data.py
+        working-directory: apps/backend
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          BASE_REF: origin/${{ github.base_ref }}
+
   managed-postgres-migrations:
     name: Migrations without BYPASSRLS (managed Postgres)
     runs-on: ubuntu-latest

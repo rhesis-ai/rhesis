@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "monday": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "-p", "@mondaydotcomorg/agent-toolkit@5.80.5",
+        "-p", "@mondaydotcomorg/monday-api-mcp@3.3.1",
+        "mcp-server-monday-api"
+      ],
+      "env": {
+        "MONDAY_TOKEN": {{ MONDAY_TOKEN | tojson }},
+        "MONDAY_READONLYMODE": "true"
+      }
+    }
+  }
+}

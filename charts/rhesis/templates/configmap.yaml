@@ -107,6 +107,9 @@ data:
   OPENAI_MODEL_NAME: {{ .Values.config.openAiModelName | quote }}
   DEFAULT_GENERATION_MODEL: {{ .Values.config.defaultGenerationModel | quote }}
   DEFAULT_EVALUATION_MODEL: {{ .Values.config.defaultEvaluationModel | quote }}
+  JUDGE_CALL_TIMEOUT: {{ .Values.config.judgeCallTimeout | quote }}
+  EVALUATION_TIMEOUT: {{ .Values.config.evaluationTimeout | quote }}
+  MAX_EVALUATION_TIMEOUT: {{ .Values.config.maxEvaluationTimeout | quote }}
   DEFAULT_EXECUTION_MODEL: {{ .Values.config.defaultExecutionModel | quote }}
   DEFAULT_EMBEDDING_MODEL: {{ .Values.config.defaultEmbeddingModel | quote }}
 

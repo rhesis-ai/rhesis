@@ -36,6 +36,9 @@ export const EXPLORER_COPY = {
   RUN_FAILED: 'Failed to start the run.',
   ADD_TEST: 'Add test',
   ADD_TEST_TITLE: 'Add Test',
+  /** The inline box's button, named apart from the one that opens the dialog. */
+  ADD_THIS_TEST: 'Add this test',
+  TEST_INPUT: 'Test input',
   ADD_FAILED: 'Failed to add the test.',
   SUGGEST: 'Suggest tests',
   SEARCH: 'Search tests…',
@@ -47,7 +50,6 @@ export const EXPLORER_COPY = {
     'The test runs once it is added. Open it from the grid to add more turns, given history or a simulation.',
   CANCEL: 'Cancel',
   CREATE: 'Create',
-  CREATING: 'Creating…',
 } as const;
 
 /** The tests of a tree, without its topic markers. */

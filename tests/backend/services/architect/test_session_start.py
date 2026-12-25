@@ -39,9 +39,7 @@ class TestStartSessionWithMessage:
             patch(
                 "rhesis.backend.app.services.architect.session_start.architect_crud"
             ) as mock_crud,
-            patch(
-                "rhesis.backend.jobs.architect.architect_chat_task"
-            ) as mock_task,
+            patch("rhesis.backend.jobs.architect.architect_chat_task") as mock_task,
         ):
             start_session_with_message(
                 db=db,
@@ -52,9 +50,7 @@ class TestStartSessionWithMessage:
             )
 
             mock_crud.create_architect_message.assert_called_once()
-            message_arg = mock_crud.create_architect_message.call_args.kwargs[
-                "message"
-            ]
+            message_arg = mock_crud.create_architect_message.call_args.kwargs["message"]
             assert message_arg.role == "user"
             assert message_arg.content.startswith("Summarize insights")
             assert str(message_arg.session_id) == str(session_id)

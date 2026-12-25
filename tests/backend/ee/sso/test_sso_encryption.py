@@ -66,8 +66,6 @@ class TestSSOEncryption:
         assert result is False
 
         # Re-apply env for other tests
-        monkeypatch.setenv(
-            "SSO_ENCRYPTION_KEY", "9KgQ8O8Dx3xfUejfiAwkDgYMqD_2vekaNYw2WvqvJdw="
-        )
+        monkeypatch.setenv("SSO_ENCRYPTION_KEY", "9KgQ8O8Dx3xfUejfiAwkDgYMqD_2vekaNYw2WvqvJdw=")
         _get_sso_fernet.cache_clear()
         get_security_settings.cache_clear()

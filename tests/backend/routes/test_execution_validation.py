@@ -34,9 +34,7 @@ class TestGenerationModelValidation:
 
     def test_validate_generation_model_success(self, test_db, authenticated_user):
         """Test that validation passes with valid generation model."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
             mock_validate.return_value = None  # No exception means success
 
             # Should not raise any exception
@@ -46,9 +44,7 @@ class TestGenerationModelValidation:
 
     def test_validate_generation_model_missing_api_key(self, test_db, authenticated_user):
         """Test validation raises 400 with specific message for missing API key."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
             mock_validate.side_effect = _own_model_broken(
                 "API key not found for provider 'anthropic'. Please configure your model settings."
             )
@@ -63,9 +59,7 @@ class TestGenerationModelValidation:
 
     def test_validate_generation_model_unsupported_provider(self, test_db, authenticated_user):
         """Test validation raises 400 with specific message for unsupported provider."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
             mock_validate.side_effect = _own_model_broken("Unknown provider: fake_llm")
 
             with pytest.raises(HTTPException) as exc_info:
@@ -176,12 +170,8 @@ class TestErrorMessageContent:
 
     def test_api_key_error_mentions_configuration(self, test_db, authenticated_user):
         """Test API key errors guide users to configuration."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
-            mock_validate.side_effect = _own_model_broken(
-                "API key not found for provider 'openai'"
-            )
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
+            mock_validate.side_effect = _own_model_broken("API key not found for provider 'openai'")
 
             with pytest.raises(HTTPException) as exc_info:
                 validate_generation_model(db=test_db, current_user=authenticated_user)
@@ -192,12 +182,8 @@ class TestErrorMessageContent:
 
     def test_provider_error_mentions_supported_providers(self, test_db, authenticated_user):
         """Test provider errors mention the issue with provider configuration."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
-            mock_validate.side_effect = _own_model_broken(
-                "Unsupported provider: fake_provider"
-            )
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
+            mock_validate.side_effect = _own_model_broken("Unsupported provider: fake_provider")
 
             with pytest.raises(HTTPException) as exc_info:
                 validate_generation_model(db=test_db, current_user=authenticated_user)
@@ -210,9 +196,7 @@ class TestErrorMessageContent:
 
     def test_model_name_error_is_specific(self, test_db, authenticated_user):
         """Test model name errors are specific about the issue."""
-        with patch(
-            "rhesis.backend.app.utils.execution_validation.validate_model"
-        ) as mock_validate:
+        with patch("rhesis.backend.app.utils.execution_validation.validate_model") as mock_validate:
             mock_validate.side_effect = _own_model_broken(
                 "Model 'gpt-10' not found in provider 'openai'"
             )

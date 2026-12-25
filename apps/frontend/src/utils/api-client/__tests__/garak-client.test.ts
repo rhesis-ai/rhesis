@@ -99,6 +99,7 @@ describe('GarakClient', () => {
         new_version: '0.9',
         to_add: 2,
         to_remove: 0,
+        to_update: 1,
         unchanged: 5,
         last_synced_at: null,
       })
@@ -115,6 +116,7 @@ describe('GarakClient', () => {
       makeFetch({
         added: 2,
         removed: 0,
+        updated: 1,
         unchanged: 5,
         new_garak_version: '0.9',
         old_garak_version: '0.8',

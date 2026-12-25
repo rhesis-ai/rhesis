@@ -23,6 +23,7 @@ from rhesis.backend.app.schemas.explorer_metadata import (
     parse_explorer_adaptive_settings,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder
+from rhesis.backend.app.utils.sql_like import escape_like_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +293,7 @@ def find_unused_test_set_name(db: Session, organization_id: str, base_name: str)
         A name not currently used by any test set in the organization.
     """
     # LIKE wildcards in base_name would widen the match, so escape them.
-    escaped = base_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    escaped = escape_like_pattern(base_name)
 
     rows = (
         db.query(models.TestSet.name)

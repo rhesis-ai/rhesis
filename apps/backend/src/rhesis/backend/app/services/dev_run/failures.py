@@ -18,7 +18,13 @@ from sqlalchemy import and_, false, func, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DevRunError, FailureKind, MetricResultLevel
+from rhesis.backend.app.constants import (
+    DevRunError,
+    FailureKind,
+    MetricEntryKey,
+    MetricResultLevel,
+)
+from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
 from rhesis.backend.app.outcomes import Execution
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.services.test_output import stored_output
@@ -119,6 +125,8 @@ def _what(failure: Failure, limit: int) -> Optional[str]:
 
 
 def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
+    """The metric results that failed, and those that errored: their rows have no verdict."""
+    unjudged = get_unjudged_metrics_for_run(db, test_run_id)
     table, result = models.MetricResult, models.TestResult
     rows = db.execute(
         select(table, result.test_id, result.repeat_index)
@@ -126,11 +134,17 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
         .where(
             table.test_run_id == test_run_id,
             table.deleted_at.is_(None),
-            table.is_successful == false(),
+            table.is_successful.isnot(True),
             table.not_applicable == false(),
         )
         .order_by(table.occurred_at, table.unit_index)
     ).all()
+    rows = [
+        (row, *rest)
+        for row, *rest in rows
+        if row.is_successful is False
+        or unjudged.get((str(row.test_result_id), row.metric_name)) == MetricEntryKey.ERROR
+    ]
     # A per-span metric's combined row repeats what its failing units say.
     with_units = {
         (row.test_result_id, row.metric_name)

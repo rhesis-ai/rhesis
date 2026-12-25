@@ -1,5 +1,7 @@
 name: "[Build & Push] K8s Image (reusable)"
 
+# Callers must grant `id-token: write`: the push logs in keylessly as
+# deploy-ci-<env> (terraform/infrastructure/modules/deploy-ci/gcp).
 on:
   workflow_call:
     inputs:
@@ -40,12 +42,16 @@ on:
         description: 'Resolved image tag (override or short git SHA)'
         value: ${{ jobs.build.outputs.tag }}
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write  # keyless login as deploy-ci-<env>
     outputs:
       tag: ${{ steps.set-tag.outputs.tag }}
 
@@ -58,47 +64,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve GCP credentials and authenticate
-        env:
-          GCP_SA_KEY_DEV: ${{ secrets.GCP_SA_KEY_DEV }}
-          GCP_SA_KEY_STG: ${{ secrets.GCP_SA_KEY_STG }}
-          GCP_SA_KEY_PRD: ${{ secrets.GCP_SA_KEY_PRD }}
+      - name: Resolve registry project
         run: |
-          SA_KEY_PATH="${RUNNER_TEMP}/sa-key.json"
-          echo "SA_KEY_PATH=$SA_KEY_PATH" >> "$GITHUB_ENV"
-          # EXIT trap: cleans up if this step fails. Auth runs in this same step so the
-          # key is not deleted before gcloud can read it (unlike a separate auth step).
-          trap 'rm -f "$SA_KEY_PATH"' EXIT
-
-          if [ -z "$ENVIRONMENT" ]; then
-            echo "ERROR: ENVIRONMENT is not set"
-            exit 1
-          fi
-
-          # Pre-create with restricted permissions before writing the secret into it.
-          install -m 600 /dev/null "$SA_KEY_PATH"
-
-          if [ "$ENVIRONMENT" = "dev" ]; then
-            echo "$GCP_SA_KEY_DEV" > "$SA_KEY_PATH"
-            echo "PROJECT_ID=${{ secrets.TF_PROJECT_ID_DEV }}" >> "$GITHUB_ENV"
-            echo "REGISTRY_HOST=europe-west4-docker.pkg.dev" >> "$GITHUB_ENV"
-          elif [ "$ENVIRONMENT" = "stg" ]; then
-            echo "$GCP_SA_KEY_STG" > "$SA_KEY_PATH"
-            echo "PROJECT_ID=${{ secrets.TF_PROJECT_ID_STG }}" >> "$GITHUB_ENV"
-            echo "REGISTRY_HOST=europe-west4-docker.pkg.dev" >> "$GITHUB_ENV"
-          elif [ "$ENVIRONMENT" = "prd" ]; then
-            echo "$GCP_SA_KEY_PRD" > "$SA_KEY_PATH"
-            echo "PROJECT_ID=${{ secrets.TF_PROJECT_ID_PRD }}" >> "$GITHUB_ENV"
-            echo "REGISTRY_HOST=europe-west4-docker.pkg.dev" >> "$GITHUB_ENV"
-          else
-            echo "ERROR: Unknown ENVIRONMENT: $ENVIRONMENT"
-            exit 1
-          fi
-
-          gcloud auth activate-service-account --key-file="$SA_KEY_PATH"
-          # Credentials live in gcloud config; remove key before later steps (build/push).
-          rm -f "$SA_KEY_PATH"
-          trap - EXIT
+          case "$ENVIRONMENT" in
+            dev) PROJECT_ID="${{ secrets.TF_PROJECT_ID_DEV }}" ;;
+            stg) PROJECT_ID="${{ secrets.TF_PROJECT_ID_STG }}" ;;
+            prd) PROJECT_ID="${{ secrets.TF_PROJECT_ID_PRD }}" ;;
+            *) echo "ERROR: Unknown ENVIRONMENT: '$ENVIRONMENT'"; exit 1 ;;
+          esac
+          echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
+          echo "REGISTRY_HOST=europe-west4-docker.pkg.dev" >> "$GITHUB_ENV"
 
       - name: Set registry and tag
         run: |
@@ -119,9 +94,6 @@ jobs:
       - id: set-tag
         name: Expose resolved tag as output
         run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${{ env.REGISTRY_HOST }}" --quiet
 
       - name: Build Container
         run: |
@@ -157,6 +129,21 @@ jobs:
       #     ignore-unfixed: true
       #     version: v0.69.2
 
+      # After the build, so the build can't use the token.
+      - name: Log in as deploy-ci
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ inputs.environment == 'prd' && secrets.DEPLOY_CI_SA_PRD || inputs.environment == 'stg' && secrets.DEPLOY_CI_SA_STG || secrets.DEPLOY_CI_SA_DEV }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Log in to Artifact Registry
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: echo "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$REGISTRY_HOST"
+
       - name: Push Container
         run: |
           docker push "$REGISTRY/$IMAGE:$TAG"
@@ -164,9 +151,3 @@ jobs:
           echo "Digest: $DIGEST"
           echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
           echo "Pushed $REGISTRY/$IMAGE:$TAG ($DIGEST)"
-
-      # Safety net for SIGKILL on the credentials step (trap cannot fire on SIGKILL).
-      # Key is deleted inside the credentials step on normal/SIGTERM paths; this covers forced kills.
-      - name: Cleanup SA key
-        if: always()
-        run: rm -f "${SA_KEY_PATH:-${RUNNER_TEMP}/sa-key.json}"

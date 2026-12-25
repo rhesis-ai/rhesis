@@ -41,9 +41,9 @@ class EntityType(Enum):
         return entity_type
 
 
-#: Prefix on the synthetic user message the architect monitor sends when it
-#: auto-resumes a session after the background tasks it was awaiting finish.
-#: Shared because three places key off it: the monitor builds the message, the
+#: Prefix on the synthetic user message that auto-resumes a session once the
+#: background work it was waiting for has finished. Shared because three
+#: places key off it: ``services/architect/waits.py`` builds the message, the
 #: runner routes it to the auto-resume handler, and the notification catalog
 #: uses it to tell a plan-concluding turn from an ordinary interactive one.
 ARCHITECT_RESUME_PREFIX = "[TASK_COMPLETED]"
@@ -261,6 +261,7 @@ class ProjectAttributeKey(str, Enum):
     CONVERSATION_QUIET_SECONDS = "conversation_quiet_seconds"
     TRACE_SAMPLING_RATE = "trace_sampling_rate"
     TRACE_RETENTION_DAYS = "trace_retention_days"
+    EVALUATION_TIMEOUT = "evaluation_timeout"
 
 
 class TraceMetricsKey(str, Enum):
@@ -516,6 +517,8 @@ class MetricEntryKey(str, Enum):
 
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"
+    ERROR = "error"
+    """Why the metric could not judge; its score and verdict are then placeholders."""
     REASON = "reason"
     TARGET = "target"
     SPANS = "spans"
@@ -532,7 +535,6 @@ class MetricEntryKey(str, Enum):
     """The id of the metric that produced the entry, stamped by the evaluator."""
     RELEVANT_SPANS = "relevant_spans"
     """The spans a judge reading the trace cited, each ``{index, span_id, kind, name}``."""
-    ERROR = "error"
 
 
 class MetricConfigKey(str, Enum):

@@ -690,7 +690,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         # still load the Test row for the FK, which can trigger after_update and enqueue
         # for the parent. We only assert that TestResult (user_id=None) is not enqueued.
         test_db.expunge(db_scripted_test)
-        mock_instance.enqueue_embedding.reset_mock()
+        mock_instance.enqueue_embeddings.reset_mock()
 
         test_result = models.TestResult(
             test_id=db_scripted_test.id,
@@ -706,9 +706,10 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_db.refresh(test_result)
         assert test_result.user_id is None
         test_result_enqueues = [
-            c
-            for c in mock_instance.enqueue_embedding.call_args_list
-            if c.kwargs.get("entity_type") == "TestResult"
+            entity
+            for call in mock_instance.enqueue_embeddings.call_args_list
+            for entity in call.args[0]
+            if entity["entity_type"] == "TestResult"
         ]
         assert not test_result_enqueues, (
             f"user_id=None TestResult should not enqueue embedding; got {test_result_enqueues!r}"
@@ -745,12 +746,12 @@ class TestEmbeddableMixinEmbeddingListeners:
         )
         test_db.add(test_result)
         test_db.commit()
-        mock_instance.enqueue_embedding.reset_mock()
+        mock_instance.enqueue_embeddings.reset_mock()
 
         test_result.test_output = reply("after update").dumped()
         test_db.commit()
 
-        mock_instance.enqueue_embedding.assert_not_called()
+        mock_instance.enqueue_embeddings.assert_not_called()
 
 
 @pytest.mark.integration
@@ -872,9 +873,10 @@ class TestTestResultMetricReasons:
         test_db.commit()
 
         texts = [
-            c.kwargs["searchable_text"]
-            for c in mock_instance.enqueue_embedding.call_args_list
-            if c.kwargs.get("entity_id") == str(test_result.id)
+            entity["searchable_text"]
+            for call in mock_instance.enqueue_embeddings.call_args_list
+            for entity in call.args[0]
+            if entity["entity_id"] == str(test_result.id)
         ]
         assert len(texts) == 1
         assert "The answer names the wrong capital." in texts[0]

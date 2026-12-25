@@ -50,6 +50,14 @@ def test_mcp_test_connection_validates_shortcut_credentials():
     assert "SHORTCUT_API_TOKEN" in exc_info.value.detail
 
 
+def test_mcp_test_connection_validates_monday_credentials():
+    with pytest.raises(HTTPException) as exc_info:
+        _validate_mcp_test_connection_request("monday", {}, None)
+
+    assert exc_info.value.status_code == 400
+    assert "MONDAY_TOKEN" in exc_info.value.detail
+
+
 def test_mcp_test_connection_validates_linear_credentials():
     with pytest.raises(HTTPException) as exc_info:
         _validate_mcp_test_connection_request("linear", {}, None)

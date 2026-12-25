@@ -9,11 +9,7 @@ import {
   isRequirementRowExpandable,
 } from '../utils/requirement-insights-utils';
 import RequirementColumn from './RequirementColumn';
-
-const REQUIREMENT_GRID_COLUMNS = {
-  xs: '1fr',
-  md: '1fr 1fr 1fr',
-} as const;
+import { INSIGHTS_GRID_COLUMNS } from './insights-grid';
 
 interface RequirementInsightsRowProps {
   row: RequirementInsightColumn[];
@@ -56,7 +52,7 @@ export default function RequirementInsightsRow({
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: REQUIREMENT_GRID_COLUMNS,
+          gridTemplateColumns: INSIGHTS_GRID_COLUMNS,
           gap: 1.25,
           alignItems: 'stretch',
         }}

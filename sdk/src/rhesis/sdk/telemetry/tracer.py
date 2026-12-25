@@ -12,6 +12,7 @@ from typing import Any, Optional
 from opentelemetry import trace
 
 from rhesis.sdk.telemetry.code_location import code_attributes
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.sdk.telemetry.retrieval import record_documents, record_query, retrieval_query
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext as ConvContextConstants
@@ -60,17 +61,6 @@ def _via_connector() -> bool:
     from rhesis.sdk.decorators.direct_call import via_connector
 
     return via_connector()
-
-
-def _capture_content() -> bool:
-    """Whether spans may carry the call's content: its arguments, result and turn input.
-    Setting ``RHESIS_DISABLE_CONTENT_CAPTURE`` to a truthy value (``1``/``true``/``yes``/``on``)
-    turns it off; any other value, or leaving it unset, keeps it on. Counts, timing and status
-    stay either way."""
-    # Imported here: the integrations package imports every integration.
-    from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
-
-    return content_capture_enabled()
 
 
 #: The root span of the call in progress, which a turn's conversation attributes go on.
@@ -367,7 +357,7 @@ class Tracer:
             span: OpenTelemetry span
             result: Function result to serialize and capture
         """
-        if not _capture_content():
+        if not content_capture_enabled():
             return
         serialized_result = self._serialize_arg_for_trace(result)
         result_str = (
@@ -411,7 +401,7 @@ class Tracer:
         span.set_attribute(AIAttributes.FUNCTION_KWARGS_COUNT, len(kwargs))
         span.set_attributes(code_attributes(func))
 
-        capture = _capture_content()
+        capture = content_capture_enabled()
 
         # Capture function inputs
         if capture:
@@ -536,7 +526,7 @@ class Tracer:
 
                 # Set mapped input on the turn-root span (independent of conv_id
                 # so first-turn captures input even before conversation_id exists)
-                if is_root and _capture_content():
+                if is_root and content_capture_enabled():
                     mapped_input = get_conversation_mapped_input()
                     if mapped_input:
                         span.set_attribute(
@@ -663,7 +653,7 @@ class Tracer:
 
             # Set mapped input on the turn-root span (independent of conv_id
             # so first-turn captures input even before conversation_id exists)
-            if is_root and _capture_content():
+            if is_root and content_capture_enabled():
                 mapped_input = get_conversation_mapped_input()
                 if mapped_input:
                     span.set_attribute(

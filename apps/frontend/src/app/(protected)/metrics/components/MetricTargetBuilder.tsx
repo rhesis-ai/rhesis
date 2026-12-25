@@ -5,6 +5,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
+import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -17,8 +18,10 @@ import {
   TARGET_AVAILABILITY_DAYS,
   TARGET_PREVIEW_TRACES,
   useMetricTargetPreview,
+  usePreloadTargetWords,
   useSpanAttributeCatalogue,
   useTargetAvailability,
+  useTargetWords,
 } from '@/hooks/useMetricTargetBuilder';
 import { AGENT_NAME_ATTRIBUTE } from '@/constants/span-types';
 import { readActiveProjectId } from '@/utils/active-project';
@@ -143,6 +146,7 @@ const REFINE_ROW = {
 } as const;
 type RefineRowKey = (typeof REFINE_ROW)[keyof typeof REFINE_ROW];
 
+const NO_TARGETS: MetricTarget[] = [];
 const NO_READERS: ReaderChoice[] = [];
 const NO_OPERATORS: ConditionOperatorChoice[] = [];
 const NO_SPECIAL_FIELDS: SpecialFieldChoice[] = [];
@@ -235,7 +239,6 @@ export default function MetricTargetBuilder({
     !!savedTarget && targetKey(target) === targetKey(savedTarget);
   // Nothing is asked before the options arrive: the draft can still change then.
   const asked = options && !problem ? target : null;
-  const askedKey = asked ? targetKey(asked) : '';
 
   const [matchesOpen, setMatchesOpen] = React.useState(false);
   const availability = useTargetAvailability(
@@ -271,28 +274,33 @@ export default function MetricTargetBuilder({
     ready: !matchesOpen || endpointId !== undefined || !projectId,
   });
 
-  // The summary doesn't depend on the endpoint or the estimate, so it stays
-  // while opening the matches reads again.
-  const lastWords = React.useRef<{
-    key: string;
-    summary: string | null;
-    passRule: string | null;
-  } | null>(null);
-  if (asked && preview.data && !preview.targetStale) {
-    lastWords.current = {
-      key: askedKey,
-      summary: preview.data.target_summary ?? null,
-      passRule: preview.data.pass_rule_summary ?? null,
-    };
-  }
-  const words =
-    !problem && lastWords.current?.key === askedKey ? lastWords.current : null;
+  // The words come from the target itself, so they need no traces and no
+  // endpoint; the preview is left to the counts. Without a project the editor
+  // promises the summary once the metric is saved, so it asks for none.
+  const words = useTargetWords(projectId ? asked : null);
+  // Each segment's own target, so the one a click switches to is already worded
+  // when it is picked. Preloaded together, in one request that reads nothing.
+  const choiceTargets = React.useMemo(() => {
+    if (!options || !projectId) return NO_TARGETS;
+    return registry
+      .filter(choice => choice.on !== draft.on)
+      .map(choice => switchTarget(draft, choice.on, registry, operators).draft)
+      .filter(next => !draftProblem(next, allTargets, operators))
+      .map(next => targetFromDraft(next, allTargets, operators))
+      .filter((target): target is MetricTarget => target !== null);
+  }, [options, projectId, registry, draft, operators, allTargets]);
+  usePreloadTargetWords(choiceTargets);
   // A saved summary has the pass rule in it, so then there is none apart.
-  const summary: TargetSummary | null = words?.summary
-    ? { target: words.summary, passRule: words.passRule }
-    : matchesSaved && savedSummary
+  const savedWords: TargetSummary | null =
+    matchesSaved && savedSummary
       ? { target: savedSummary, passRule: null }
       : null;
+  const summary: TargetSummary | null = words.data
+    ? {
+        target: words.data.target_summary,
+        passRule: words.data.pass_rule_summary ?? null,
+      }
+    : savedWords;
   const summaryKey = summary ? `${summary.target}|${summary.passRule}` : '';
 
   React.useEffect(() => {
@@ -560,9 +568,33 @@ export default function MetricTargetBuilder({
     : null;
   const noSummaryText =
     problem ??
+    // With a project the words are read on their own, so this is reached only
+    // when that reading failed.
     (projectId
-      ? 'The summary appears with the preview.'
+      ? 'The summary could not be read.'
       : 'The summary appears once the metric is saved.');
+  // A target no one has worded yet leaves a gap before its summary. A line the
+  // shape of the summary holds the block still through the gap, rather than a
+  // sentence the reader takes in and the summary then replaces.
+  const summaryComing =
+    !summary && !problem && !!projectId && (!options || words.pending);
+  const summaryPlaceholder = (secondLine: boolean) =>
+    summaryComing ? (
+      <Box aria-busy="true" data-testid="target-summary-wait">
+        <Typography variant="body1">
+          <Skeleton width="60%" />
+        </Typography>
+        {secondLine && (
+          <Typography variant="body2">
+            <Skeleton width="45%" />
+          </Typography>
+        )}
+      </Box>
+    ) : (
+      <Typography variant="body2" color="text.secondary">
+        {noSummaryText}
+      </Typography>
+    );
 
   const conditionsEditor = (
     name: { label: string } | { labelledBy: string }
@@ -596,11 +628,8 @@ export default function MetricTargetBuilder({
       );
     }
     if (!summary) {
-      return (
-        <Typography variant="body2" color="text.secondary">
-          {noSummaryText}
-        </Typography>
-      );
+      // Per unit a second line follows the summary, so the gap has one too.
+      return summaryPlaceholder(perUnit);
     }
     return (
       <>
@@ -929,9 +958,8 @@ export default function MetricTargetBuilder({
               .
             </Typography>
           ) : (
-            <Typography variant="body2" color="text.secondary">
-              {noSummaryText}
-            </Typography>
+            // The "not applicable" line below stands whatever the summary says.
+            summaryPlaceholder(false)
           )}
           {perUnit && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -985,7 +1013,7 @@ export default function MetricTargetBuilder({
       onClose={() => setSaveOpen(false)}
       target={asked}
       summary={summary?.target ?? null}
-      suggestedName={preview.targetStale ? null : preview.data?.suggested_name}
+      suggestedName={words.data?.suggested_name ?? null}
       description={draft.note?.trim() || null}
       onSaved={saved => {
         focusNext.current = 'edit';

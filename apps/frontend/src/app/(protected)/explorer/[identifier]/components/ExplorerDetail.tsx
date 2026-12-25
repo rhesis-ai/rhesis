@@ -48,6 +48,7 @@ import {
 import BaseDataGrid from '@/components/common/BaseDataGrid';
 import { GridToolbar as AppGridToolbar } from '@/components/common/GridToolbar';
 import BaseDrawer from '@/components/common/BaseDrawer';
+import { isImeComposing } from '@/utils/keyboard';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
@@ -556,7 +557,7 @@ function AddTopicDialog({
             setError('');
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !submitting) {
+            if (e.key === 'Enter' && !submitting && !isImeComposing(e)) {
               handleSubmit();
             }
           }}
@@ -673,7 +674,7 @@ function RenameTopicDialog({
             setError('');
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !submitting) {
+            if (e.key === 'Enter' && !submitting && !isImeComposing(e)) {
               handleSubmit();
             }
           }}
@@ -724,39 +725,40 @@ function AddTestDialog({
 }: AddTestDialogProps) {
   const [input, setInput] = useState('');
   const [selectedTopic, setSelectedTopic] = useState(topic || '');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const errorId = useId();
   const inputInvalid = !!error && !input.trim();
+
+  // A fast double press runs both handlers before React re-renders, so a flag
+  // in state would still be false for the second. A ref changes at once.
+  const submitted = useRef(false);
+  useEffect(() => {
+    if (open) submitted.current = false;
+  }, [open]);
 
   // Sync default topic when dialog opens with a new topic
   const handleOpen = () => {
     setSelectedTopic(topic || '');
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (submitted.current) return;
     const trimmedInput = input.trim();
     if (!trimmedInput) {
       setError(SPEC_COPY.USER_SAYS_REQUIRED);
       return;
     }
+    submitted.current = true;
 
-    setSubmitting(true);
-    setError('');
-    try {
-      await onSubmit({
-        ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
-        turns: [{ input: trimmedInput }],
-      });
-      // Reset form
-      setInput('');
-      setSelectedTopic('');
-      onClose();
-    } catch (err) {
-      setError((err as Error).message || EXPLORER_COPY.ADD_FAILED);
-    } finally {
-      setSubmitting(false);
-    }
+    const data: TestNodeCreate = {
+      ...(selectedTopic.trim() && { topic: selectedTopic.trim() }),
+      turns: [{ input: trimmedInput }],
+    };
+    setSelectedTopic('');
+    handleClose();
+    // Starting the run takes a while, so the dialog doesn't wait for it; the
+    // page reports a failure.
+    void onSubmit(data);
   };
 
   const handleClose = () => {
@@ -796,7 +798,6 @@ function AddTestDialog({
             setSelectedTopic(e.target.value);
             setError('');
           }}
-          disabled={submitting}
           sx={{ mt: 1 }}
           SelectProps={{ native: true }}
           InputLabelProps={{ shrink: true }}
@@ -822,7 +823,6 @@ function AddTestDialog({
             setInput(e.target.value);
             setError('');
           }}
-          disabled={submitting}
           error={inputInvalid}
           slotProps={{
             htmlInput: {
@@ -835,15 +835,13 @@ function AddTestDialog({
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose} disabled={submitting}>
-          {EXPLORER_COPY.CANCEL}
-        </Button>
+        <Button onClick={handleClose}>{EXPLORER_COPY.CANCEL}</Button>
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={submitting || !input.trim()}
+          disabled={!input.trim()}
         >
-          {submitting ? EXPLORER_COPY.CREATING : EXPLORER_COPY.CREATE}
+          {EXPLORER_COPY.CREATE}
         </Button>
       </DialogActions>
     </Dialog>
@@ -861,10 +859,13 @@ function InlineAddTest({
   const notifications = useNotifications();
   const [value, setValue] = useState('');
   const [processing, setProcessing] = useState(false);
+  // Guards against a double press, as the dialog's ref does.
+  const adding = useRef(false);
 
   const submit = async () => {
     const input = value.trim();
-    if (!input || processing) return;
+    if (!input || adding.current) return;
+    adding.current = true;
     setProcessing(true);
     try {
       await onAdd({ turns: [{ input }], ...(topic ? { topic } : {}) });
@@ -875,6 +876,7 @@ function InlineAddTest({
         { severity: 'error' }
       );
     } finally {
+      adding.current = false;
       setProcessing(false);
     }
   };
@@ -888,15 +890,15 @@ function InlineAddTest({
         value={value}
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') void submit();
+          if (e.key === 'Enter' && !isImeComposing(e)) void submit();
         }}
         disabled={processing}
-        slotProps={{ htmlInput: { 'aria-label': EXPLORER_COPY.INLINE_ADD } }}
+        slotProps={{ htmlInput: { 'aria-label': EXPLORER_COPY.TEST_INPUT } }}
       />
-      <Tooltip title={EXPLORER_COPY.ADD_TEST}>
+      <Tooltip title={EXPLORER_COPY.ADD_THIS_TEST}>
         <span>
           <IconButton
-            aria-label={EXPLORER_COPY.ADD_TEST}
+            aria-label={EXPLORER_COPY.ADD_THIS_TEST}
             color="primary"
             onClick={() => void submit()}
             disabled={processing || !value.trim()}
@@ -1808,6 +1810,18 @@ export default function ExplorerDetail({
     await startRun([created.id]);
   };
 
+  /** The dialog has closed by now, so the page says why a test wasn't added. */
+  const addFromDialog = async (data: TestNodeCreate) => {
+    try {
+      await addAndRun(data);
+    } catch (err) {
+      notifications.show(
+        err instanceof Error ? err.message : EXPLORER_COPY.ADD_FAILED,
+        { severity: 'error' }
+      );
+    }
+  };
+
   /** Accepted suggestions are created; reload them and run them together. */
   const handleSuggestionsAccepted = useCallback(
     async (testIds: string[]) => {
@@ -2570,7 +2584,7 @@ export default function ExplorerDetail({
         <AddTestDialog
           open={addTestDialogOpen}
           onClose={() => setAddTestDialogOpen(false)}
-          onSubmit={addAndRun}
+          onSubmit={addFromDialog}
           topic={selectedTopicForApi}
           topics={topics}
         />

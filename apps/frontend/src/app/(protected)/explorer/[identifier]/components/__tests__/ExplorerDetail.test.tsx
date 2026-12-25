@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -55,17 +56,23 @@ jest.mock('next-auth/react', () => ({
   }),
 }));
 
-jest.mock('@/components/common/NotificationContext', () => ({
-  useNotifications: () => ({ show: mockShow, close: jest.fn() }),
-}));
+jest.mock('@/components/common/NotificationContext', () => {
+  // One object, as the real context gives: a new one each render re-runs effects.
+  const notifications = {
+    show: (...args: unknown[]) => mockShow(...args),
+    close: jest.fn(),
+  };
+  return { useNotifications: () => notifications };
+});
 
 jest.mock('@/components/common/Can', () => ({
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useCan: () => true,
 }));
 
-jest.mock('@/hooks/useEndpoints', () => ({
-  useEndpointOptions: () => ({
+jest.mock('@/hooks/useEndpoints', () => {
+  // Stable, as the real hook's memoized options are: they feed an effect.
+  const result = {
     options: [
       {
         endpointId: 'endpoint-1',
@@ -76,8 +83,9 @@ jest.mock('@/hooks/useEndpoints', () => ({
       },
     ],
     isLoading: false,
-  }),
-}));
+  };
+  return { useEndpointOptions: () => result };
+});
 
 jest.mock('@/app/(protected)/metrics/[identifier]/MetricDetailView', () => ({
   MetricDetailView: () => null,
@@ -318,5 +326,85 @@ describe('ExplorerDetail', () => {
     renderDetail();
     fireEvent.click(screen.getByText('Cancel a booking'));
     expect(screen.getByText('Editing simulated')).toBeInTheDocument();
+  });
+
+  describe('adding a test', () => {
+    const CREATED: TestNode = { ...QUESTION, id: 'new', result: null };
+
+    beforeEach(() => {
+      mockCreateTest.mockResolvedValue(CREATED);
+    });
+
+    /** Both presses land before React re-renders, which userEvent would not do. */
+    const pressTwice = (button: HTMLElement) =>
+      act(async () => {
+        button.click();
+        button.click();
+      });
+
+    async function fillDialog(input: string) {
+      await screen.findByText('Support › REST');
+      fireEvent.click(screen.getByRole('button', { name: 'Add test' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('What the user says'), {
+        target: { value: input },
+      });
+      return within(dialog).getByRole('button', { name: 'Create' });
+    }
+
+    it('closes the dialog at once and creates one test on a double press', async () => {
+      // The server never answers: the dialog must not wait for it.
+      mockCreateTest.mockReturnValue(new Promise(() => {}));
+      renderDetail();
+
+      await pressTwice(await fillDialog('Only once'));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      );
+      expect(mockCreateTest).toHaveBeenCalledTimes(1);
+      expect(mockCreateTest).toHaveBeenCalledWith('set-1', {
+        turns: [{ input: 'Only once' }],
+      });
+    });
+
+    it('lets another test be added after one already was', async () => {
+      renderDetail();
+      for (const input of ['First', 'Second']) {
+        fireEvent.click(await fillDialog(input));
+        await waitFor(() =>
+          expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        );
+      }
+      expect(mockCreateTest).toHaveBeenCalledTimes(2);
+    });
+
+    it('says on the page why a test could not be added', async () => {
+      mockCreateTest.mockRejectedValue(new Error('No room left'));
+      renderDetail();
+
+      fireEvent.click(await fillDialog('Lost'));
+
+      await waitFor(() =>
+        expect(mockShow).toHaveBeenCalledWith('No room left', {
+          severity: 'error',
+        })
+      );
+    });
+
+    it('adds one test on a double press of the inline box, then another', async () => {
+      renderDetail();
+      const box = screen.getByLabelText('Test input');
+      const add = screen.getByRole('button', { name: 'Add this test' });
+
+      fireEvent.change(box, { target: { value: 'Inline' } });
+      await pressTwice(add);
+      expect(mockCreateTest).toHaveBeenCalledTimes(1);
+
+      await waitFor(() => expect(box).toHaveValue(''));
+      fireEvent.change(box, { target: { value: 'Again' } });
+      fireEvent.click(add);
+      await waitFor(() => expect(mockCreateTest).toHaveBeenCalledTimes(2));
+    });
   });
 });

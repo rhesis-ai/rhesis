@@ -201,7 +201,9 @@ class TestRequirementTags(RequirementTestMixin, BaseEntityTests):
         assert assign_response.status_code == status.HTTP_200_OK
         tag_id = assign_response.json()["id"]
 
-        remove_response = requirement_factory.client.delete(f"/tags/Requirement/{requirement_id}/{tag_id}")
+        remove_response = requirement_factory.client.delete(
+            f"/tags/Requirement/{requirement_id}/{tag_id}"
+        )
         assert remove_response.status_code == status.HTTP_200_OK
 
         get_response = requirement_factory.client.get(self.endpoints.get(requirement_id))

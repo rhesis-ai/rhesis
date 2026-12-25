@@ -75,6 +75,15 @@ def create_token(
     if not name:
         raise HTTPException(status_code=400, detail="Name is required")
 
+    # A key without a project sees only org-level rows, so it can do strictly less than a
+    # project one, which reads its project's rows and the org's. Nothing asks for that, and
+    # the connector refuses such a key, so don't mint one by omission.
+    if project_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="A token belongs to a project. Choose one first, or send it in X-Project-Id.",
+        )
+
     principal = resolve_principal_from_request(current_user, request)
     requested_scopes = _requested_scopes(data, principal)
 

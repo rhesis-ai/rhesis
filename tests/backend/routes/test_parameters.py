@@ -73,9 +73,7 @@ def _sample_schema_payload() -> dict:
 class TestParametersSchemaRoundTrip:
     """The schema PUT/GET pair is the single editor-server contract."""
 
-    def test_get_default_empty_schema(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_get_default_empty_schema(self, authenticated_client: TestClient, db_project) -> None:
         response = authenticated_client.get(_project_url(db_project.id))
 
         assert response.status_code == status.HTTP_200_OK
@@ -89,18 +87,12 @@ class TestParametersSchemaRoundTrip:
     ) -> None:
         payload = _sample_schema_payload()
 
-        put_resp = authenticated_client.put(
-            _project_url(db_project.id), json=payload
-        )
+        put_resp = authenticated_client.put(_project_url(db_project.id), json=payload)
         assert put_resp.status_code == status.HTTP_200_OK
         put_body = put_resp.json()
-        assert [f["name"] for f in put_body["fields"]] == [
-            f["name"] for f in payload["fields"]
-        ]
+        assert [f["name"] for f in put_body["fields"]] == [f["name"] for f in payload["fields"]]
         # Round-trip the typed defaults back as discriminator dicts.
-        temperature_field = next(
-            f for f in put_body["fields"] if f["name"] == "temperature"
-        )
+        temperature_field = next(f for f in put_body["fields"] if f["name"] == "temperature")
         assert temperature_field["default"] == {"type": "number", "value": 0.7}
 
         get_resp = authenticated_client.get(_project_url(db_project.id))
@@ -111,23 +103,15 @@ class TestParametersSchemaRoundTrip:
         self, authenticated_client: TestClient, db_project
     ) -> None:
         # First PUT: full schema.
-        first = authenticated_client.put(
-            _project_url(db_project.id), json=_sample_schema_payload()
-        )
+        first = authenticated_client.put(_project_url(db_project.id), json=_sample_schema_payload())
         assert first.status_code == status.HTTP_200_OK
         assert len(first.json()["fields"]) > 1
 
         # Second PUT: replace with a much smaller schema. The previous
         # fields must not linger — this is the whole point of "single
         # PUT replaces the whole schema".
-        replacement = {
-            "fields": [
-                {"name": "only_field", "type": "string", "required": True}
-            ]
-        }
-        second = authenticated_client.put(
-            _project_url(db_project.id), json=replacement
-        )
+        replacement = {"fields": [{"name": "only_field", "type": "string", "required": True}]}
+        second = authenticated_client.put(_project_url(db_project.id), json=replacement)
         assert second.status_code == status.HTTP_200_OK
         body = second.json()
         assert [f["name"] for f in body["fields"]] == ["only_field"]
@@ -142,27 +126,21 @@ class TestParametersSchemaRoundTrip:
                 {"name": "dup", "type": "integer"},
             ]
         }
-        response = authenticated_client.put(
-            _project_url(db_project.id), json=payload
-        )
+        response = authenticated_client.put(_project_url(db_project.id), json=payload)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
     def test_put_rejects_enum_without_options(
         self, authenticated_client: TestClient, db_project
     ) -> None:
         payload = {"fields": [{"name": "broken_enum", "type": "enum"}]}
-        response = authenticated_client.put(
-            _project_url(db_project.id), json=payload
-        )
+        response = authenticated_client.put(_project_url(db_project.id), json=payload)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
     def test_put_rejects_non_snake_case_name(
         self, authenticated_client: TestClient, db_project
     ) -> None:
         payload = {"fields": [{"name": "NotSnakeCase", "type": "string"}]}
-        response = authenticated_client.put(
-            _project_url(db_project.id), json=payload
-        )
+        response = authenticated_client.put(_project_url(db_project.id), json=payload)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
@@ -170,17 +148,13 @@ class TestParametersSchemaRoundTrip:
 class TestParametersSchemaTenantIsolation:
     """Cross-tenant safety: an unknown project id surfaces as 404."""
 
-    def test_unknown_project_returns_404(
-        self, authenticated_client: TestClient
-    ) -> None:
+    def test_unknown_project_returns_404(self, authenticated_client: TestClient) -> None:
         # A random UUID is unreachable from this org — we expect 404
         # (not 403) so existence isn't leaked across projects.
         response = authenticated_client.get(_project_url(uuid.uuid4()))
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_put_unknown_project_returns_404(
-        self, authenticated_client: TestClient
-    ) -> None:
+    def test_put_unknown_project_returns_404(self, authenticated_client: TestClient) -> None:
         response = authenticated_client.put(
             _project_url(uuid.uuid4()),
             json={"fields": []},

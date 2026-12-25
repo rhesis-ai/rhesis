@@ -107,6 +107,7 @@ from rhesis.backend.app.services.telemetry.providers import (
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import bulk_update, clean_strings_recursive
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include, resolve_chain
+from rhesis.backend.app.utils.sql_like import escape_like_pattern
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import TestExecutionContext
 
@@ -900,11 +901,6 @@ def get_trace_id_for_conversation(
     return result[0] if result else None
 
 
-def _escape_like_pattern(term: str) -> str:
-    """Escape SQL LIKE wildcards in user-provided search text."""
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _build_trace_search_conditions(pattern: str):
     """Case-insensitive substring match across common trace text fields."""
     from rhesis.backend.app.services.invokers.tracing import EndpointAttributes
@@ -1308,7 +1304,7 @@ def _trace_set_filters(
         endpoint_traces = _endpoint_trace_ids(root_filters, endpoint_uuid).subquery()
         clauses.append(_trace_id_in(select(endpoint_traces.c.trace_id)))
     if search and search.strip():
-        pattern = f"%{_escape_like_pattern(search.strip())}%"
+        pattern = f"%{escape_like_pattern(search.strip())}%"
         search_filters = [
             models.Trace.organization_id == org_uuid,
             _build_trace_search_conditions(pattern),

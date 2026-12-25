@@ -63,9 +63,7 @@ class TestCheckRequestShape:
 
     def test_rejects_wrong_subject_token_type(self) -> None:
         with pytest.raises(TokenExchangeError) as exc:
-            _check_request_shape(
-                _valid_payload(subject_token_type="urn:ietf:other")
-            )
+            _check_request_shape(_valid_payload(subject_token_type="urn:ietf:other"))
         assert exc.value.error == "invalid_request"
 
     def test_rejects_missing_subject_token(self) -> None:

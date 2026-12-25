@@ -58,9 +58,7 @@ class TestSdkInvokerTimeout:
                 return_value=rpc_result,
             ) as mock_rpc,
         ):
-            await invoker.invoke(
-                Mock(), endpoint, {"input": "hi"}, test_execution_context=None
-            )
+            await invoker.invoke(Mock(), endpoint, {"input": "hi"}, test_execution_context=None)
             call_kwargs = mock_rpc.call_args
             assert call_kwargs.kwargs.get("timeout") == 180.0
 
@@ -84,9 +82,7 @@ class TestSdkInvokerTimeout:
                 return_value=rpc_result,
             ) as mock_rpc,
         ):
-            await invoker.invoke(
-                Mock(), endpoint, {"input": "hi"}, test_execution_context=None
-            )
+            await invoker.invoke(Mock(), endpoint, {"input": "hi"}, test_execution_context=None)
             call_kwargs = mock_rpc.call_args
             assert call_kwargs.kwargs.get("timeout") == SDK_FUNCTION_TIMEOUT
 
@@ -110,8 +106,6 @@ class TestSdkInvokerTimeout:
                 return_value=ws_result,
             ) as mock_ws,
         ):
-            await invoker.invoke(
-                Mock(), endpoint, {"input": "hi"}, test_execution_context=None
-            )
+            await invoker.invoke(Mock(), endpoint, {"input": "hi"}, test_execution_context=None)
             call_kwargs = mock_ws.call_args
             assert call_kwargs.kwargs.get("timeout") == 60.0

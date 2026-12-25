@@ -14,9 +14,7 @@ from fastapi.testclient import TestClient
 class TestGetTestTestSets:
     """Tests for GET /tests/{test_id}/test_sets"""
 
-    def test_returns_empty_list_when_no_test_sets(
-        self, authenticated_client: TestClient, db_test
-    ):
+    def test_returns_empty_list_when_no_test_sets(self, authenticated_client: TestClient, db_test):
         """Returns an empty list when the test has no linked test sets."""
         response = authenticated_client.get(f"/tests/{db_test.id}/test_sets")
         assert response.status_code == status.HTTP_200_OK
@@ -45,14 +43,10 @@ class TestGetTestTestSets:
         response = authenticated_client.get(f"/tests/{fake_id}/test_sets")
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_pagination_limit(
-        self, authenticated_client: TestClient, db_test_set_with_tests
-    ):
+    def test_pagination_limit(self, authenticated_client: TestClient, db_test_set_with_tests):
         """Pagination limit parameter is respected."""
         test_id = db_test_set_with_tests.tests[0].id
-        response = authenticated_client.get(
-            f"/tests/{test_id}/test_sets?skip=0&limit=1"
-        )
+        response = authenticated_client.get(f"/tests/{test_id}/test_sets?skip=0&limit=1")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert len(data) <= 1

@@ -1,8 +1,8 @@
 """Metric tuning — a metric's own cases, runs over them, and annotations of the results.
 
-Mounted under ``/metrics`` with ``resource="metric"``, so the four existing
-``metric:read|create|update|delete`` capabilities cover these routes and no
-capability catalog migration is needed. Kept in its own file rather than added to
+Mounted under ``/metrics`` with ``resource="metric"``, so the existing
+``metric:read`` and ``metric:update`` (every write) capabilities cover these
+routes and no capability catalog migration is needed. Kept in its own file rather than added to
 ``routers/metric.py`` so the feature can be removed by deleting one file and one
 import.
 
@@ -157,7 +157,14 @@ def read_tuning_cases(
     return service.list_tuning_cases(db, metric, organization_id)
 
 
-@router.post("/{metric_id}/tuning/cases", response_model=MetricTuningCase, status_code=201)
+# Changing a metric's cases edits the metric, so these routes take metric:update,
+# not the create/delete that POST and DELETE default to.
+@router.post(
+    "/{metric_id}/tuning/cases",
+    response_model=MetricTuningCase,
+    status_code=201,
+    **capability(Permission.Metric.UPDATE),
+)
 def create_tuning_case(
     metric_id: UUID,
     body: MetricTuningCaseCreate,
@@ -174,7 +181,11 @@ def create_tuning_case(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.put("/{metric_id}/tuning/cases/{case_id}", response_model=MetricTuningCase)
+@router.put(
+    "/{metric_id}/tuning/cases/{case_id}",
+    response_model=MetricTuningCase,
+    **capability(Permission.Metric.UPDATE),
+)
 def update_tuning_case(
     metric_id: UUID,
     case_id: UUID,
@@ -190,7 +201,10 @@ def update_tuning_case(
     return service.update_tuning_case(db, metric, db_test, body)
 
 
-@router.delete("/{metric_id}/tuning/cases/{case_id}")
+@router.delete(
+    "/{metric_id}/tuning/cases/{case_id}",
+    **capability(Permission.Metric.UPDATE),
+)
 def delete_tuning_case(
     metric_id: UUID,
     case_id: UUID,

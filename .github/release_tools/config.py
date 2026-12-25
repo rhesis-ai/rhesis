@@ -3,6 +3,7 @@ Configuration for the Rhesis release tool including component definitions.
 """
 
 from pathlib import PurePosixPath
+from typing import List, Sequence
 
 
 class ComponentConfig:
@@ -14,11 +15,14 @@ class ComponentConfig:
         config_type: str,
         changelog_path: str,
         follows_platform: bool = False,
+        ships_with: Sequence[str] = (),
     ):
         self.config_file = config_file
         self.config_type = config_type
         self.changelog_path = changelog_path
         self.follows_platform = follows_platform
+        # Directories outside its own whose code users get with this component
+        self.ships_with = tuple(ships_with)
 
     @property
     def path(self) -> str:
@@ -48,11 +52,14 @@ COMPONENTS = {
         "package",
         "apps/frontend/CHANGELOG.md",
         follows_platform=True,
+        ships_with=["ee/frontend"],
     ),
     "polyphemus": ComponentConfig(
         "apps/polyphemus/pyproject.toml", "pyproject", "apps/polyphemus/CHANGELOG.md"
     ),
-    "sdk": ComponentConfig("sdk/pyproject.toml", "pyproject", "sdk/CHANGELOG.md"),
+    "sdk": ComponentConfig(
+        "sdk/pyproject.toml", "pyproject", "sdk/CHANGELOG.md", ships_with=["packages/rhesis"]
+    ),
     "ee-backend": ComponentConfig(
         "ee/backend/pyproject.toml", "pyproject", "ee/backend/CHANGELOG.md"
     ),
@@ -92,11 +99,11 @@ def platform_followers() -> list[str]:
     return [name for name, config in COMPONENTS.items() if config.follows_platform]
 
 
-def get_component_path(component: str) -> str:
-    """Directory to scope git operations to; the platform spans the whole repository"""
+def get_component_paths(component: str) -> List[str]:
+    """Directories whose changes belong in the component's changelog; the platform spans all"""
     if component in COMPONENTS:
-        return COMPONENTS[component].path
-    return "."
+        return [COMPONENTS[component].path, *COMPONENTS[component].ships_with]
+    return ["."]
 
 
 def format_component_name(component: str) -> str:

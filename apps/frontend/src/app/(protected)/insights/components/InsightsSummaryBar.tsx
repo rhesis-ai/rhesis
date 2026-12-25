@@ -15,6 +15,8 @@ interface InsightsSummaryBarProps {
   summary: PassFailStats | null;
   endpointName?: string;
   loading?: boolean;
+  /** What the figures count, when it is not whole test results. */
+  noun?: string;
 }
 
 // One shared scale (constants/outcomes.ts). This widget used to band at
@@ -28,6 +30,7 @@ export default function InsightsSummaryBar({
   summary,
   endpointName,
   loading = false,
+  noun,
 }: InsightsSummaryBarProps) {
   const passRate = summary?.pass_rate ?? 0;
   const passed = summary?.passed ?? 0;
@@ -69,7 +72,7 @@ export default function InsightsSummaryBar({
               variant="caption"
               sx={{ color: 'text.disabled', fontWeight: 400 }}
             >
-              {formatInsightsSummaryDetail(passed, total, failed)}
+              {formatInsightsSummaryDetail(passed, total, failed, noun)}
               {endpointName ? ` · ${endpointName}` : ''}
             </Typography>
           </>

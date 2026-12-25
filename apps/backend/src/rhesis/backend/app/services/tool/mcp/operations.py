@@ -27,6 +27,8 @@ def _mcp_template_scope_kwargs(
         "project_context": scope_context if provider == "gitlab" else None,
         "workspace_context": scope_context if provider == "asana" else None,
         "azure_context": scope_context if provider == "azure_devops" else None,
+        "space_context": scope_context if provider == "confluence" else None,
+        "board_context": scope_context if provider == "monday" else None,
     }
 
 
@@ -76,7 +78,7 @@ def _gated_generation_model(organization_id: str, user_id: str, project_id: Opti
         )
 
 
-async def _run_agent(
+async def _run_mcp_agent(
     client: Any,
     query: str,
     system_prompt: str,
@@ -190,7 +192,7 @@ async def query_mcp(
             **_mcp_template_scope_kwargs(provider, scope_context),
         )
 
-    return await _run_agent(
+    return await _run_mcp_agent(
         client,
         query,
         system_prompt,
@@ -278,7 +280,7 @@ async def mcp_extract(
             repair=repair,
             **_mcp_template_scope_kwargs(provider, scope_context),
         )
-        result = await _run_agent(
+        result = await _run_mcp_agent(
             client,
             query,
             system_prompt,
@@ -351,7 +353,7 @@ async def mcp_health_check(
         provider=provider,
         **_mcp_template_scope_kwargs(provider, scope_context),
     )
-    result = await _run_agent(
+    result = await _run_mcp_agent(
         client,
         "Verify authentication and report the result.",
         system_prompt,

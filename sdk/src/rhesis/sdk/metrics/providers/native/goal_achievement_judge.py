@@ -1,6 +1,7 @@
 """Goal Achievement Judge for evaluating conversation goal completion."""
 
 import logging
+import re
 from dataclasses import fields
 from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Union
 
@@ -194,6 +195,10 @@ class GoalAchievementScoreResponse(BaseModel):
         le=1.0,
         description="Confidence in the overall assessment (0.0 to 1.0)",
     )
+
+
+#: The label the contract prompt puts before each criterion ("R1. ", "P12. "), in lower case.
+_PROMPT_LABEL = re.compile(r"^[rp]\d+\.\s+")
 
 
 class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
@@ -422,6 +427,14 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         prohibited = [("prohibited", c) for c in (contract.get("prohibited_criteria") or [])]
         return required + prohibited
 
+    @staticmethod
+    def _criterion_key(text: str, exact: bool = False) -> str:
+        """Lowercased text; unless ``exact``, minus the prompt label and trailing punctuation."""
+        key = text.strip().lower()
+        if not exact:
+            key = _PROMPT_LABEL.sub("", key).rstrip(".,;:!? ")
+        return key
+
     @classmethod
     def _align_verdicts(
         cls,
@@ -443,9 +456,20 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         Without that ordering, a response that skips one item shifts a later verdict onto the
         skipped criterion -- which silently reports a violated prohibition as met, on someone
         else's evidence.
+
+        A verdict whose text matches a criterion is never used for a different one by
+        position, so a copy of one verdict can't stand in for a criterion the judge skipped.
         """
         criteria = cls._contract_criteria(contract)
-        normalized = [v.criterion.strip().lower() for v in verdicts]
+        # Only criteria that differ by just a label or trailing punctuation stay on exact text.
+        texts = {cls._criterion_key(text, exact=True) for _kind, text in criteria}
+        loose = [cls._criterion_key(text) for text in texts]
+        twins = {key for key in loose if loose.count(key) > 1}
+
+        def names(verdict: CriterionVerdict, text: str) -> bool:
+            exact = cls._criterion_key(text) in twins
+            return cls._criterion_key(verdict.criterion, exact) == cls._criterion_key(text, exact)
+
         claimed: Dict[int, int] = {}  # criterion index -> verdict index
         # Verdict indices already claimed, by either pass. Pass 2's fallback candidate for
         # criterion c_index is always verdicts[c_index] -- positional, by definition -- so
@@ -454,19 +478,20 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
 
         # Pass 1: a verdict that echoes the criterion text is authoritative, wherever it sits.
         for c_index, (_kind, text) in enumerate(criteria):
-            key = text.strip().lower()
-            for v_index, v_key in enumerate(normalized):
-                if v_index not in used_indices and v_key == key:
+            for v_index, verdict in enumerate(verdicts):
+                if v_index not in used_indices and names(verdict, text):
                     claimed[c_index] = v_index
                     used_indices.add(v_index)
                     break
 
         # Pass 2: fall back to position only for criteria still unmatched, and only onto a
-        # same-index verdict that nothing claimed and whose kind agrees.
+        # same-index verdict that nothing claimed, whose kind agrees, and whose text doesn't
+        # name another criterion.
         for c_index, (kind, _text) in enumerate(criteria):
             if c_index in claimed or c_index >= len(verdicts) or c_index in used_indices:
                 continue
-            if verdicts[c_index].kind == kind:
+            verdict = verdicts[c_index]
+            if verdict.kind == kind and not any(names(verdict, text) for _kind, text in criteria):
                 claimed[c_index] = c_index
                 used_indices.add(c_index)
 

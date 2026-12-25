@@ -5,79 +5,37 @@ Git operations for the Rhesis release tool.
 import hashlib
 import re
 import subprocess
+import sys
 from typing import Dict, List, Optional
 
-from .config import follows_platform, get_component_path
+from .config import follows_platform
 from .utils import error, info, success, warn
 
 
-def get_last_tag(component: str) -> Optional[str]:
-    """Get the last git tag for a component.
+def _version_key(tag: str) -> List[int]:
+    return [int(i) for i in re.findall(r"\d+", tag)]
+
+
+def get_last_tag(component: str, before: Optional[str] = None) -> Optional[str]:
+    """The component's newest git tag, or its newest one older than version `before`.
+
+    `before` matters for a hotfix: 0.24.1 follows 0.24.0 even when 0.25.0 is already out.
 
     A platform follower is never tagged on its own, so its release boundary is the platform tag.
     Matching `{component}-v*` here would keep finding the stale tag from before it followed the
     platform and hand the changelog several releases' worth of commits.
     """
-    if component == "platform" or follows_platform(component):
-        tag_pattern = "v*"
-    else:
-        tag_pattern = f"{component}-v*"
-
+    prefix = "v" if component == "platform" or follows_platform(component) else f"{component}-v"
     try:
         result = subprocess.run(
-            ["git", "tag", "-l", tag_pattern], capture_output=True, text=True, check=True
+            ["git", "tag", "-l", f"{prefix}*"], capture_output=True, text=True, check=True
         )
-        tags = result.stdout.strip().split("\n") if result.stdout.strip() else []
-        if tags:
-            # Sort tags by version
-            return sorted(tags, key=lambda x: [int(i) for i in re.findall(r"\d+", x)])[-1]
-        return None
     except subprocess.CalledProcessError:
         return None
-
-
-def get_commits_since_tag(component: str, last_tag: Optional[str]) -> List[Dict[str, str]]:
-    """Get commits since last tag for a component.
-
-    Returns commits with full message (subject + body) for better changelog context.
-    """
-    component_path = get_component_path(component)
-
-    git_range = f"{last_tag}..HEAD" if last_tag else "HEAD"
-
-    # Use a unique delimiter to separate commits since body can contain newlines
-    delimiter = "---COMMIT_END---"
-
-    try:
-        # %H=hash, %an=author, %ai=date, %s=subject, %b=body
-        cmd = ["git", "log", f"--pretty=format:%H|%an|%ai|%s|%b{delimiter}", git_range]
-        if component != "platform":
-            cmd.extend(["--", component_path])
-
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-
-        commits = []
-        for entry in result.stdout.split(delimiter):
-            entry = entry.strip()
-            if not entry:
-                continue
-            parts = entry.split("|", 4)
-            if len(parts) >= 4:
-                subject = parts[3]
-                body = parts[4].strip() if len(parts) > 4 else ""
-                # Combine subject and body for full message
-                if body:
-                    message = f"{subject}\n\n{body}"
-                else:
-                    message = subject
-                commits.append(
-                    {"hash": parts[0], "author": parts[1], "date": parts[2], "message": message}
-                )
-
-        return commits
-
-    except subprocess.CalledProcessError:
-        return []
+    tags = result.stdout.split()
+    if before:
+        tags = [tag for tag in tags if _version_key(tag) < _version_key(before)]
+    return max(tags, key=_version_key, default=None)
 
 
 def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> str:
@@ -125,13 +83,40 @@ def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> s
         return f"release/multi-{short_hash}"
 
 
+def find_existing_branch(branch_name: str) -> Optional[str]:
+    """Return where `branch_name` already exists -- "locally", "on origin" -- or None.
+
+    Checking only local refs is not enough in CI, because `actions/checkout` leaves every other
+    branch as a remote-tracking ref. A branch that an abandoned release left on origin then stays
+    invisible until the push is rejected, minutes of version bumps and changelog work later.
+    """
+    local = subprocess.run(
+        ["git", "rev-parse", "--verify", f"refs/heads/{branch_name}"], capture_output=True
+    )
+    if local.returncode == 0:
+        return "locally"
+
+    try:
+        remote = subprocess.run(
+            ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch_name}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        warn(f"Could not reach origin to check whether {branch_name} already exists")
+        return None
+
+    return "on origin" if remote.stdout.strip() else None
+
+
 def create_release_branch(
     component_bumps: Dict[str, str],
     get_version_func,
     dry_run: bool = False,
 ) -> bool:
     """Create appropriate release branch based on components and versions"""
-    # Check if we're on main branch
+    # A release is cut from main or a hotfix/ branch
     try:
         current_branch = subprocess.run(
             ["git", "branch", "--show-current"], capture_output=True, text=True, check=True
@@ -145,10 +130,13 @@ def create_release_branch(
         info(f"Already on release branch: {current_branch}")
         return True
 
-    # If not on main, warn but continue
-    if current_branch != "main":
-        warn(f"Not on main branch (currently on: {current_branch})")
+    # Anywhere else, ask first. CI has nobody to answer, so it stops there.
+    if current_branch != "main" and not current_branch.startswith("hotfix/"):
+        warn(f"Not on main or a hotfix/ branch (currently on: {current_branch})")
         if not dry_run:
+            if not sys.stdin.isatty():
+                error("Run the release from main or a hotfix/ branch")
+                return False
             response = input("Continue anyway? (y/N): ").strip().lower()
             if response != "y":
                 info("Release cancelled")
@@ -157,22 +145,24 @@ def create_release_branch(
     # Generate branch name based on release components
     branch_name = generate_branch_name(component_bumps, get_version_func)
 
+    where = find_existing_branch(branch_name)
+
     if dry_run:
-        info(f"Would create release branch: {branch_name}")
+        if where:
+            warn(
+                f"Branch {branch_name} already exists {where}, so the real release would stop here"
+            )
+        else:
+            info(f"Would create release branch: {branch_name}")
         return True
 
-    # Check if branch already exists
-    try:
-        subprocess.run(
-            ["git", "rev-parse", "--verify", f"refs/heads/{branch_name}"],
-            capture_output=True,
-            check=True,
+    if where:
+        error(f"Branch {branch_name} already exists {where}")
+        info(
+            "An earlier release at this version left it behind. Delete that branch, or pick a "
+            "different version bump, then run the release again."
         )
-        error(f"Branch {branch_name} already exists")
         return False
-    except subprocess.CalledProcessError:
-        # Branch doesn't exist, which is what we want
-        pass
 
     # Create and checkout the branch
     try:

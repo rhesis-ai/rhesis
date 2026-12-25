@@ -147,9 +147,7 @@ def _commit_version(
 class TestExperimentHeaderCRUD:
     """Create / read / patch / delete on experiment header rows."""
 
-    def test_create_defaults_to_private(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_create_defaults_to_private(self, authenticated_client: TestClient, db_project) -> None:
         body = _create_experiment(authenticated_client, db_project.id)
         assert body["visibility"] == "private"
         assert body["versions_count"] == 0
@@ -203,9 +201,7 @@ class TestExperimentHeaderCRUD:
             status.HTTP_410_GONE,
         )
 
-    def test_get_unknown_experiment_is_404(
-        self, authenticated_client: TestClient
-    ) -> None:
+    def test_get_unknown_experiment_is_404(self, authenticated_client: TestClient) -> None:
         response = authenticated_client.get(_experiment_url(uuid.uuid4()))
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -285,9 +281,7 @@ class TestExperimentVersions:
         listing = authenticated_client.get(_versions_url(created["id"]))
         assert len(listing.json()) == 2
 
-    def test_invalid_value_type_is_422(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_invalid_value_type_is_422(self, authenticated_client: TestClient, db_project) -> None:
         _seed_schema(authenticated_client, db_project.id)
         created = _create_experiment(authenticated_client, db_project.id)
         # temperature is a number; sending a string should fail
@@ -304,9 +298,7 @@ class TestExperimentVersions:
             status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
-    def test_get_specific_version(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_get_specific_version(self, authenticated_client: TestClient, db_project) -> None:
         _seed_schema(authenticated_client, db_project.id)
         created = _create_experiment(authenticated_client, db_project.id)
         committed, _ = _commit_version(
@@ -314,19 +306,13 @@ class TestExperimentVersions:
             created["id"],
             values={"temperature": 0.9},
         )
-        single = authenticated_client.get(
-            f"{_versions_url(created['id'])}/{committed['version']}"
-        )
+        single = authenticated_client.get(f"{_versions_url(created['id'])}/{committed['version']}")
         assert single.status_code == status.HTTP_200_OK
         assert single.json()["version"] == committed["version"]
 
-    def test_get_unknown_version_is_404(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_get_unknown_version_is_404(self, authenticated_client: TestClient, db_project) -> None:
         created = _create_experiment(authenticated_client, db_project.id)
-        response = authenticated_client.get(
-            f"{_versions_url(created['id'])}/v_nope"
-        )
+        response = authenticated_client.get(f"{_versions_url(created['id'])}/v_nope")
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
@@ -339,9 +325,7 @@ class TestExperimentVersions:
 class TestProjectEnvironments:
     """Environments are movable pointers; binding has guard rails."""
 
-    def test_environments_default_empty(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_environments_default_empty(self, authenticated_client: TestClient, db_project) -> None:
         response = authenticated_client.get(_environments_url(db_project.id))
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"environments": {}}
@@ -352,9 +336,7 @@ class TestProjectEnvironments:
         _seed_schema(authenticated_client, db_project.id)
         # Private experiments cannot be promoted — this is the
         # "environments point only at shared experiments" plan-locked rule.
-        private_exp = _create_experiment(
-            authenticated_client, db_project.id, name="priv"
-        )
+        private_exp = _create_experiment(authenticated_client, db_project.id, name="priv")
         committed, _ = _commit_version(
             authenticated_client,
             private_exp["id"],
@@ -391,9 +373,7 @@ class TestProjectEnvironments:
         assert bind.status_code == status.HTTP_200_OK
         assert "default" in bind.json()["environments"]
 
-        unbind = authenticated_client.delete(
-            _environment_url(db_project.id, "default")
-        )
+        unbind = authenticated_client.delete(_environment_url(db_project.id, "default"))
         assert unbind.status_code == status.HTTP_200_OK
         assert "default" not in unbind.json()["environments"]
 
@@ -448,9 +428,7 @@ class TestProjectEnvironments:
         response = authenticated_client.delete(_experiment_url(exp["id"]))
         assert response.status_code == status.HTTP_200_OK
 
-        envs = authenticated_client.get(
-            f"/projects/{db_project.id}/parameters/environments"
-        )
+        envs = authenticated_client.get(f"/projects/{db_project.id}/parameters/environments")
         pointer = envs.json()["environments"].get("default")
         assert pointer is None
 
@@ -484,17 +462,11 @@ class TestEnvironmentNameRules:
     requirement is locked in here too.
     """
 
-    def _shared_pointer(
-        self, client: TestClient, project_id
-    ) -> dict:
+    def _shared_pointer(self, client: TestClient, project_id) -> dict:
         """Create a shared experiment + version usable as a bind target."""
         _seed_schema(client, project_id)
-        exp = _create_experiment(
-            client, project_id, name="bindable", visibility="shared"
-        )
-        committed, _ = _commit_version(
-            client, exp["id"], values={"temperature": 0.7}
-        )
+        exp = _create_experiment(client, project_id, name="bindable", visibility="shared")
+        committed, _ = _commit_version(client, exp["id"], values={"temperature": 0.7})
         return {"experiment_id": exp["id"], "version": committed["version"]}
 
     @pytest.mark.parametrize(
@@ -519,9 +491,7 @@ class TestEnvironmentNameRules:
         name: str,
     ) -> None:
         pointer = self._shared_pointer(authenticated_client, db_project.id)
-        response = authenticated_client.put(
-            _environment_url(db_project.id, name), json=pointer
-        )
+        response = authenticated_client.put(_environment_url(db_project.id, name), json=pointer)
         assert response.status_code == status.HTTP_200_OK, response.text
         assert name in response.json()["environments"]
 
@@ -554,9 +524,7 @@ class TestEnvironmentNameRules:
         name: str,
     ) -> None:
         pointer = self._shared_pointer(authenticated_client, db_project.id)
-        response = authenticated_client.put(
-            _environment_url(db_project.id, name), json=pointer
-        )
+        response = authenticated_client.put(_environment_url(db_project.id, name), json=pointer)
         # Some shapes (e.g. ``"qa/west"``) are rejected by the router
         # before the pattern check because the slash changes the URL
         # shape; FastAPI returns 404 then. Anything that does reach the
@@ -579,9 +547,7 @@ class TestEnvironmentNameRules:
         # A name that nothing was ever bound to. DELETE returns the
         # current (unchanged) state with 200 — not 404 — because the
         # operation is idempotent.
-        response = authenticated_client.delete(
-            _environment_url(db_project.id, "never-bound")
-        )
+        response = authenticated_client.delete(_environment_url(db_project.id, "never-bound"))
         assert response.status_code == status.HTTP_200_OK
         assert "never-bound" not in response.json()["environments"]
 
@@ -661,9 +627,7 @@ class TestRegisterEnvironment:
             "version": committed["version"],
         }
 
-    def test_register_duplicate_is_409(
-        self, authenticated_client: TestClient, db_project
-    ) -> None:
+    def test_register_duplicate_is_409(self, authenticated_client: TestClient, db_project) -> None:
         first = authenticated_client.post(
             _environments_url(db_project.id),
             json={"name": "qa"},
@@ -759,9 +723,7 @@ class TestRegisterEnvironment:
             _environments_url(db_project.id),
             json={"name": "qa"},
         )
-        delete = authenticated_client.delete(
-            _environment_url(db_project.id, "qa")
-        )
+        delete = authenticated_client.delete(_environment_url(db_project.id, "qa"))
         assert delete.status_code == status.HTTP_200_OK
         assert "qa" not in delete.json()["environments"]
 

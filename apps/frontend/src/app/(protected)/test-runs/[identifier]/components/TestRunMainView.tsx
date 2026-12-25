@@ -45,6 +45,7 @@ import {
 import { useTestRunDetailData } from '../hooks/useTestRunDetailData';
 import { useLiveTestRun } from '@/hooks/useLiveTestRun';
 import { useTestRunAnnotations } from '../hooks/useTestRunAnnotations';
+import { isImeComposing } from '@/utils/keyboard';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
 import {
@@ -607,7 +608,7 @@ export default function TestRunMainView({
           value={renameValue}
           onChange={e => setRenameValue(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault();
               void handleRenameSubmit();
             }

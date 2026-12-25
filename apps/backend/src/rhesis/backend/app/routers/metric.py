@@ -583,6 +583,33 @@ def preview_metric_target(
         ) from None
 
 
+@router.post(
+    "/targets/words",
+    response_model=List[schemas.TargetWords],
+    **capability(Permission.Telemetry.READ),
+)
+def word_metric_targets(
+    body: schemas.TargetWordsRequest,
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Each target in words, in the order asked: what a metric with it judges, its pass rule
+    as a sentence, and a name for it if it is saved. The words come from the target alone, so
+    this reads no traces and no database, and an editor can ask for the choices it offers
+    before anyone picks one. 422 says what is wrong with the first target it cannot read."""
+    return [_target_words(_preview_target(target, missing=_NULL_TARGET)) for target in body.targets]
+
+
+def _target_words(target: Any) -> schemas.TargetWords:
+    """``target`` in words, as a preview words it."""
+    return schemas.TargetWords(
+        # The pass rule comes on its own, so the app says it once.
+        target_summary=target.describe(pass_rule=False),
+        target_summary_short=target.describe(short=True, pass_rule=False),
+        pass_rule_summary=target.describe_pass_rule(),
+        suggested_name=target.suggested_name(),
+    )
+
+
 _NOTHING_TO_READ = (
     "There are no recent traces to read the description against. Send traces from the "
     "endpoint, or build the target yourself."

@@ -142,8 +142,8 @@ export default function AnnotationDrawer({
   const [improveChoice, setImproveChoice] = useState<boolean | null>(null);
   const [changingRequirement, setChangingRequirement] = useState(false);
   const notifications = useNotifications();
-  // The tuning-case route takes metric:create, like adding a case on the metric.
-  const canAddTuningCase = useCan(Capability.Metric.CREATE);
+  // The tuning-case route takes metric:update, like adding a case on the metric.
+  const canAddTuningCase = useCan(Capability.Metric.UPDATE);
   const originalRequirementId = annotation?.requirement_id
     ? String(annotation.requirement_id)
     : null;

@@ -81,6 +81,19 @@ class TestOrganizationSettingsRead:
 
         assert response.status_code != status.HTTP_422_UNPROCESSABLE_ENTITY
 
+    def test_includes_evaluation_timeout_limits(self, authenticated_client):
+        with patch("rhesis.backend.app.routers.organization.get_job_limit_settings") as settings:
+            settings.return_value.evaluation_timeout = 900
+            settings.return_value.max_evaluation_timeout = 2400
+
+            response = authenticated_client.get(SETTINGS_ENDPOINT)
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+
+        assert data["evaluation_timeout_default_seconds"] == 900
+        assert data["evaluation_timeout_max_seconds"] == 2400
+
 
 class TestOrganizationSettingsUpdate:
     """PATCH /organizations/settings"""

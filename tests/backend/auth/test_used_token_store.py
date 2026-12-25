@@ -99,12 +99,8 @@ class TestClaimTokenJti:
             mock_mgr.is_available = True
             mock_mgr.client = mock_redis
 
-            await claim_token_jti(
-                "shared-jti", ttl_seconds=300, namespace="https://idp-a/"
-            )
-            await claim_token_jti(
-                "shared-jti", ttl_seconds=300, namespace="https://idp-b/"
-            )
+            await claim_token_jti("shared-jti", ttl_seconds=300, namespace="https://idp-a/")
+            await claim_token_jti("shared-jti", ttl_seconds=300, namespace="https://idp-b/")
             await claim_token_jti("shared-jti", ttl_seconds=300)  # default ns
 
         assert mock_redis.set.call_count == 3

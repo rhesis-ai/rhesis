@@ -22,7 +22,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import AISpanAttributes, MetricResultLevel
+from rhesis.backend.app.constants import AISpanAttributes, MetricEntryKey, MetricResultLevel
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.scope import bypass_tenant_filter
@@ -822,26 +822,34 @@ def get_metric_verdicts_for_run(
     return query.all()
 
 
-def get_not_applicable_metrics_for_run(
+def get_unjudged_metrics_for_run(
     db: Session, test_run_id: uuid.UUID, organization_id: str | None = None
-) -> set[Tuple[str, str]]:
-    """``(test_result_id, metric name)`` of each metric result in the run that was not
-    applicable: it has no verdict, and isn't a score without a threshold either."""
+) -> Dict[Tuple[str, str], MetricEntryKey]:
+    """Why each metric result in the run that reached no verdict has none, by
+    ``(test_result_id, metric name)``: it was not applicable, or it errored. A score without
+    a threshold is neither, and is left out."""
     rows = models.MetricResult
+    # The JSON values Python reads as false are no error, as in classify_metrics. JSON null is
+    # spelled out: the column binds None as SQL NULL, which makes NOT IN match nothing.
+    falsy = [JSONB.NULL, "", False, 0, [], {}]
+    errored = rows.details[MetricEntryKey.ERROR.value].notin_(falsy)
     query = (
-        db.query(rows.test_result_id, rows.metric_name)
+        db.query(rows.test_result_id, rows.metric_name, rows.not_applicable)
         .join(models.TestResult, models.TestResult.id == rows.test_result_id)
         .filter(
             models.TestResult.test_run_id == test_run_id,
             models.TestResult.deleted_at.is_(None),
             rows.level == MetricResultLevel.METRIC.value,
-            rows.not_applicable.is_(True),
+            or_(rows.not_applicable.is_(True), errored),
             rows.deleted_at.is_(None),
         )
     )
     if organization_id:
         query = query.filter(models.TestResult.organization_id == uuid.UUID(str(organization_id)))
-    return {(str(result_id), name) for result_id, name in query.all()}
+    return {
+        (str(result_id), name): MetricEntryKey.NOT_APPLICABLE if skipped else MetricEntryKey.ERROR
+        for result_id, name, skipped in query.all()
+    }
 
 
 def test_has_planned_metrics(

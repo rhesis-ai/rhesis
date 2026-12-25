@@ -242,24 +242,74 @@ class TestBatchAgain:
     def test_a_new_batch_with_each_runs_settings(self, test_db, owner, run, launch):
         _, user, _ = owner
         run.run_config = {"execution_mode": "Parallel"}
-        run.attributes = {"batch_id": "old", "batch_set_tag": "nightly"}
+        run.attributes = {"batch_id": "old", "batch_name": "old-name"}
 
         out = run_batch_again(test_db, user, [run, run])
 
         assert out["batch_id"] != "old"
         attributes = [c.kwargs["attributes"] for c in launch.prepare.call_args_list]
+        (name,) = {a.pop("batch_name") for a in attributes}
+        assert name and name != "old-name"
         assert attributes == [
-            {
-                "batch_id": out["batch_id"],
-                "batch_size": 2,
-                "batch_index": i,
-                "batch_set_tag": "nightly",
-            }
-            for i in range(2)
+            {"batch_id": out["batch_id"], "batch_size": 2, "batch_index": i} for i in range(2)
         ]
         launch.capacity.assert_called_once()
         assert launch.capacity.call_args.kwargs["slots"] == 2
         assert len(out["members"]) == 2
+
+    @pytest.fixture
+    def tagged(self, test_db, run):
+        """The run as a batch of the tag "nightly"; its set lost the tag, another carries it."""
+        owner = {"organization_id": run.organization_id, "user_id": run.user_id}
+        run.attributes = {"batch_id": "old", "batch_set_tag": "nightly"}
+        run.run_config = {"execution_mode": "Sequential", "metrics": [{"id": "m", "name": "M"}]}
+        now, empty = (
+            models.TestSet(name=name, project_id=run.test_set.project_id, **owner)
+            for name in ("Now", "Empty")
+        )
+        test = models.Test(turns=[{"input": "Hi"}], **owner)
+        tag = models.Tag(name="nightly", **owner)
+        test_db.add_all([now, empty, test, tag])
+        test_db.flush()
+        for test_set in (now, empty):
+            test_db.add(
+                models.TaggedItem(
+                    tag_id=tag.id, entity_id=test_set.id, entity_type="TestSet", **owner
+                )
+            )
+        test_db.execute(
+            models.test_test_set_association.insert().values(
+                test_id=test.id, test_set_id=now.id, **owner
+            )
+        )
+        test_db.flush()
+        return now
+
+    def test_a_batch_of_a_tag_runs_the_sets_carrying_it_now(
+        self, test_db, owner, run, launch, tagged
+    ):
+        _, user, _ = owner
+
+        run_batch_again(test_db, user, [run])
+
+        (call,) = launch.prepare.call_args_list
+        assert call.kwargs["test_set"].id == tagged.id
+        assert call.kwargs["run_config"]["execution_mode"] == "Sequential"
+        assert call.kwargs["run_config"]["metrics"] == [{"id": "m", "name": "M"}]
+        assert call.kwargs["attributes"]["batch_set_tag"] == "nightly"
+        assert [s["test_set"] for s in call.kwargs["attributes"]["batch_skipped"]] == ["Empty"]
+
+    def test_failures_of_a_tag_batch_run_in_the_sets_they_failed_in(
+        self, test_db, owner, run, launch, tagged
+    ):
+        _, user, _ = owner
+        failed = _results(test_db, run, [("ok", "fail")])
+
+        run_batch_again(test_db, user, [run], failures_only=True)
+
+        (call,) = launch.prepare.call_args_list
+        assert call.kwargs["test_set"].id == run.test_set_id
+        assert call.kwargs["run_config"]["only_test_ids"] == failed
 
     def test_failures_only_leaves_out_runs_without_failures(self, test_db, owner, run, launch):
         _, user, _ = owner

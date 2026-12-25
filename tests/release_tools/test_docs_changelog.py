@@ -132,7 +132,6 @@ def test_docs_uses_a_jsx_comment_for_mdx(tmp_path):
 
 
 def test_processor_only_reads_components_in_this_release(tmp_path, monkeypatch):
-    from release_tools import changelog as changelog_mod
     from release_tools import processor as processor_mod
 
     _docs_repo(
@@ -150,14 +149,12 @@ def test_processor_only_reads_components_in_this_release(tmp_path, monkeypatch):
 
     captured = {}
 
-    def fake_generate(
-        api_key, version, changelogs, repo_root, component_versions=None, upgrade_notes=""
-    ):
+    def fake_generate(api_key, version, changelogs, repo_root, component_versions=None, **kwargs):
         captured["changelogs"] = changelogs
         captured["versions"] = component_versions
         return "### Summary\n\nA focused release.\n"
 
-    monkeypatch.setattr(changelog_mod, "generate_docs_changelog_with_llm", fake_generate)
+    monkeypatch.setattr(processor_mod, "generate_docs_changelog_with_llm", fake_generate)
     processor = processor_mod.ReleaseProcessor(tmp_path)
     processor.component_versions = {
         "platform": "0.23.0",
@@ -175,13 +172,12 @@ def test_processor_only_reads_components_in_this_release(tmp_path, monkeypatch):
 
 
 def test_processor_dry_run_does_not_call_the_model(tmp_path, monkeypatch):
-    from release_tools import changelog as changelog_mod
     from release_tools import processor as processor_mod
 
     def fail(*args, **kwargs):
         raise AssertionError("dry run must not call Gemini")
 
-    monkeypatch.setattr(changelog_mod, "generate_docs_changelog_with_llm", fail)
+    monkeypatch.setattr(processor_mod, "generate_docs_changelog_with_llm", fail)
     processor = processor_mod.ReleaseProcessor(tmp_path, dry_run=True, gemini_api_key="key")
     processor.component_versions = {"platform": "0.23.0", "backend": "0.23.0"}
 
@@ -391,7 +387,6 @@ def test_docs_placeholder_links_the_upgrade_steps():
 
 
 def test_processor_passes_the_platform_upgrade_steps(tmp_path, monkeypatch):
-    from release_tools import changelog as changelog_mod
     from release_tools import processor as processor_mod
 
     _docs_repo(tmp_path, "# Rhesis Changelog\n\n## [0.22.0] - 2026-11-19\n\n- Old release\n")
@@ -406,7 +401,7 @@ def test_processor_passes_the_platform_upgrade_steps(tmp_path, monkeypatch):
         captured["upgrade_notes"] = upgrade_notes
         return None
 
-    monkeypatch.setattr(changelog_mod, "generate_docs_changelog_with_llm", fake_generate)
+    monkeypatch.setattr(processor_mod, "generate_docs_changelog_with_llm", fake_generate)
     processor = processor_mod.ReleaseProcessor(tmp_path)
     processor.component_versions = {"platform": "0.23.0", "backend": "0.23.0"}
 

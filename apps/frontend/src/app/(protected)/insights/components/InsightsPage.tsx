@@ -19,7 +19,9 @@ import SpanInsightsView from './SpanInsightsView';
 import {
   SPAN_GROUP,
   SPAN_GROUP_OPTIONS,
+  SPAN_SOURCE,
   type SpanGroup,
+  type SpanSource,
 } from '../utils/span-insights';
 import InsightsFailedTestsFab from './InsightsFailedTestsFab';
 import InsightsSummarizeFab from './InsightsSummarizeFab';
@@ -77,6 +79,9 @@ export default function InsightsPage({
     SPAN_GROUP.SPAN_NAME
   );
   const [spanSearch, setSpanSearch] = useState('');
+  // Which results the span tab counts. It lives here, not in the view, so the
+  // drawer can offer it beside the page's other filters.
+  const [spanSource, setSpanSource] = useState<SpanSource>(SPAN_SOURCE.BOTH);
   const onSpanTab = activeTab === SPAN_TAB_INDEX;
   const { activeProject } = useActiveProject();
   const gate = usePageAuthGate({
@@ -433,6 +438,8 @@ export default function InsightsPage({
                       setSpanGroupBy(value as SpanGroup),
                     pillGroupLabel: 'Break down by',
                     filterScope: 'spans' as const,
+                    spanSource,
+                    onSpanSourceChange: setSpanSource,
                   }
                 : {})}
               showExpandToggle={
@@ -469,6 +476,8 @@ export default function InsightsPage({
                 filters={filters}
                 enabled={!skeleton && gate.allowed && !!filters.endpointId}
                 groupBy={spanGroupBy}
+                source={spanSource}
+                endpointName={selectedEndpointName}
                 searchQuery={spanSearch}
               />
             )}

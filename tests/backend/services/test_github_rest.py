@@ -22,16 +22,12 @@ class TestParseGithubUrl:
         assert branch is None
 
     def test_blob_url_extracts_branch_and_path(self):
-        api_url, branch = _parse_github_url(
-            "https://github.com/owner/repo/blob/dev/src/app.py"
-        )
+        api_url, branch = _parse_github_url("https://github.com/owner/repo/blob/dev/src/app.py")
         assert api_url == "https://api.github.com/repos/owner/repo/contents/src/app.py"
         assert branch == "dev"
 
     def test_tree_url_extracts_branch_and_dir(self):
-        api_url, branch = _parse_github_url(
-            "https://github.com/owner/repo/tree/feature/docs"
-        )
+        api_url, branch = _parse_github_url("https://github.com/owner/repo/tree/feature/docs")
         assert api_url == "https://api.github.com/repos/owner/repo/contents/docs"
         assert branch == "feature"
 
@@ -152,9 +148,7 @@ class TestGithubFetch:
 
         with patch("httpx.AsyncClient.get", new=fake_get):
             # include_children=False → dir entry is skipped, only the file fetched
-            sources = await client.fetch_all(
-                "https://github.com/o/r", include_children=False
-            )
+            sources = await client.fetch_all("https://github.com/o/r", include_children=False)
         assert len(sources) == 1
         assert sources[0].title == "a.py"
         assert sources[0].content == "a content"

@@ -1,4 +1,3 @@
-import os
 from typing import List, Optional
 
 from rhesis.sdk.models.defaults import (
@@ -6,6 +5,7 @@ from rhesis.sdk.models.defaults import (
     DEFAULT_LANGUAGE_MODELS,
     model_name_from_id,
 )
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 
 # Imported through the provider module so a slim install gets its "install [all]" error.
 from rhesis.sdk.models.providers.litellm import LiteLLM, LiteLLMEmbedder, litellm
@@ -54,9 +54,7 @@ class BedrockLLM(LiteLLM):
         **kwargs,
     ):
         # Without a key LiteLLM would sign with whatever AWS credentials the process has.
-        api_key = api_key or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
-        if not api_key:
-            raise ValueError("AWS_BEARER_TOKEN_BEDROCK is not set")
+        api_key = resolve_api_key(api_key, "AWS_BEARER_TOKEN_BEDROCK")
 
         super().__init__(
             self.PROVIDER + "/" + model_name,
@@ -98,6 +96,8 @@ class BedrockEmbedder(LiteLLMEmbedder):
             (e.g. ``"amazon.titan-embed-text-v2:0"``).
         api_key: Bedrock API key. Falls back to ``AWS_BEARER_TOKEN_BEDROCK``.
         dimensions: Output vector size (Titan V2: 256, 512, or 1024).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Raises:
         ValueError: If neither ``api_key`` nor ``AWS_BEARER_TOKEN_BEDROCK`` is set.
@@ -114,15 +114,17 @@ class BedrockEmbedder(LiteLLMEmbedder):
         model_name: str = DEFAULT_EMBEDDING_MODEL_NAME,
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
+        api_base: Optional[str] = None,
+        **kwargs,
     ):
-        api_key = api_key or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
-        if not api_key:
-            raise ValueError("AWS_BEARER_TOKEN_BEDROCK is not set")
+        api_key = resolve_api_key(api_key, "AWS_BEARER_TOKEN_BEDROCK")
 
         super().__init__(
             model_name=self.PROVIDER + "/" + model_name,
             api_key=api_key,
             dimensions=dimensions,
+            api_base=api_base,
+            **kwargs,
         )
 
     @classmethod

@@ -54,18 +54,14 @@ class SourceTestMixin:
         """
         data = SourceDataFactory.sample_data()
         if client is not None:
-            data["source_type_id"] = find_or_create_type_lookup_id(
-                client, "SourceType", "Document"
-            )
+            data["source_type_id"] = find_or_create_type_lookup_id(client, "SourceType", "Document")
         return data
 
     def get_minimal_data(self, client=None) -> Dict[str, Any]:
         """Return minimal source data using factory. See get_sample_data re: client."""
         data = SourceDataFactory.minimal_data()
         if client is not None:
-            data["source_type_id"] = find_or_create_type_lookup_id(
-                client, "SourceType", "Document"
-            )
+            data["source_type_id"] = find_or_create_type_lookup_id(client, "SourceType", "Document")
         return data
 
     def get_update_data(self) -> Dict[str, Any]:

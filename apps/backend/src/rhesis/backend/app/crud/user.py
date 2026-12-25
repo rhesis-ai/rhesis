@@ -36,12 +36,13 @@ from datetime import datetime
 from typing import List, Optional, Union
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.org_membership_hook import on_user_org_assigned
+from rhesis.backend.app.models.audit_capture import SKIP_AUDIT
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.utils.crud_utils import get_item, get_items
@@ -127,6 +128,20 @@ def update_user(db: Session, user_id: uuid.UUID, user: schemas.UserUpdate) -> Op
 
     # Transaction commit/rollback is handled by the session context manager
     return db_user
+
+
+def replace_password_hash(db: Session, user_id: uuid.UUID, old_hash: str, new_hash: str) -> None:
+    """Swap ``old_hash`` for ``new_hash``, unless the password changed in the meantime.
+
+    Matching on the old hash keeps a login from undoing a concurrent password reset.
+    The password stays the same, so the audit log doesn't record a change.
+    """
+    db.execute(
+        update(models.User)
+        .where(models.User.id == user_id, models.User.password_hash == old_hash)
+        .values(password_hash=new_hash)
+        .execution_options(**{SKIP_AUDIT: True})
+    )
 
 
 def delete_user(

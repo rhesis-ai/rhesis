@@ -50,9 +50,7 @@ class TestSystemFieldFiltering:
 
         # Simulate SDK invoker filtering (this is where system fields are actually filtered)
         system_fields = {"organization_id", "user_id"}
-        filtered_context = {
-            k: v for k, v in context.items() if k not in system_fields
-        }
+        filtered_context = {k: v for k, v in context.items() if k not in system_fields}
 
         # After SDK invoker filtering, system fields should be removed
         assert "organization_id" not in filtered_context, "SDK invoker should filter system fields!"

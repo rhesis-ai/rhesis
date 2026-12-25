@@ -220,6 +220,9 @@ def _prepare_update_data(
     data.pop("id", None)
     data.pop("nano_id", None)
 
+    # The creator is immutable: ":own" permissions such as task:delete:own compare against it.
+    data.pop("user_id", None)
+
     # Token scopes are mint-time-only: the SP9 "scopes ⊆ issuer" + chained-mint
     # guard runs only at creation (routers/token.py). Stripping scopes here makes
     # them immutable across every update path (PUT, refresh, …) so a token's
@@ -264,7 +267,11 @@ def _create_db_item_with_transaction(
 
     db.add(db_item)
     _flush_with_fk_guard(db, model)  # Flush to get the ID and other generated values
-    db.refresh(db_item)  # Refresh to ensure we have all generated values
+    # One SELECT, so the caller gets a fully loaded row to serialise. Base sets
+    # eager_defaults=False, so the insert returns the id but not created_at or
+    # updated_at; without this they would each lazy-load on first access. Creating
+    # many rows at once goes through stage_item instead, which skips all of this.
+    db.refresh(db_item)
 
     # Note: commit parameter is kept for backward compatibility but transaction
     # management is now handled by get_db_with_tenant_variables() context manager
@@ -594,6 +601,15 @@ def get_items_detail(
     return [items_by_id[item_id] for item_id in ordered_ids if item_id in items_by_id]
 
 
+def _require_tenant_context(model: Type[T], organization_id: str | None) -> None:
+    """Refuse to create a tenant-owned row with no organization to own it."""
+    exempt_models = ["User", "Organization", "Token"]
+    if model.__name__ in exempt_models:
+        return
+    if "organization_id" in inspect(model).columns.keys() and not organization_id:
+        raise ValueError(f"organization_id is required for creating {model.__name__}")
+
+
 def create_item(
     db: Session,
     model: Type[T],
@@ -619,15 +635,7 @@ def create_item(
     Raises:
         ValueError: If organization_id or user_id is required but not provided
     """
-    # Check if model has organization_id field and it's required
-    columns = inspect(model).columns.keys()
-    model_name = model.__name__
-
-    # Skip validation for models that don't require organization context
-    exempt_models = ["User", "Organization", "Token"]
-    if model_name not in exempt_models:
-        if "organization_id" in columns and not organization_id:
-            raise ValueError(f"organization_id is required for creating {model_name}")
+    _require_tenant_context(model, organization_id)
 
     # Prepare data for creation using direct tenant context
     prepared_data = _prepare_item_data(model, item_data, organization_id, user_id)
@@ -635,6 +643,32 @@ def create_item(
 
     # Create item directly without session variable overhead
     return _create_db_item_with_transaction(db, model, prepared_data, commit=commit)
+
+
+def stage_item(
+    db: Session,
+    model: Type[T],
+    item_data: Union[Dict[str, Any], BaseModel],
+    organization_id: str | None = None,
+    user_id: str | None = None,
+) -> T:
+    """Validate and add an item to the session, leaving the flush to the caller.
+
+    The same checks as :func:`create_item`, without the write. Stage a batch of rows
+    and flush once, and SQLAlchemy sends the batch as one statement.
+
+    The id is assigned here so the caller can wire up rows that reference it before
+    anything is flushed. The row is not refreshed, so columns the caller did not
+    supply, ``created_at`` among them, load on first access.
+    """
+    _require_tenant_context(model, organization_id)
+    prepared_data = _prepare_item_data(model, item_data, organization_id, user_id)
+    validate_foreign_references(db, model, prepared_data, organization_id, user_id)
+
+    prepared_data.setdefault("id", uuid.uuid4())
+    db_item = model(**prepared_data)
+    db.add(db_item)
+    return db_item
 
 
 def update_item(
@@ -679,7 +713,6 @@ def update_item(
     # Prepare update data with tenant context
     update_data = _prepare_update_data(db, model, item_data)
 
-    # Auto-populate tenant fields if provided (for updates that should update these fields)
     if organization_id is not None:
         columns = inspect(model).columns.keys()
         if "organization_id" in columns:
@@ -689,14 +722,6 @@ def update_item(
                 logger.debug(
                     f"update_item - Auto-populating organization_id: '{organization_id}' for update"
                 )
-
-    if user_id is not None:
-        columns = inspect(model).columns.keys()
-        if "user_id" in columns:
-            user_uuid = safe_uuid_convert(user_id)
-            if user_uuid:
-                update_data["user_id"] = user_uuid
-                logger.debug(f"update_item - Auto-populating user_id: '{user_id}' for update")
 
     validate_foreign_references(db, model, update_data, organization_id, user_id)
 

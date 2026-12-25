@@ -2,6 +2,7 @@ import os
 from typing import Optional
 
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
+from rhesis.sdk.models.providers._api_key import resolve_api_key
 from rhesis.sdk.models.providers.litellm import LiteLLM
 
 DEFAULT_MODEL = DEFAULT_LANGUAGE_MODELS["azure"]
@@ -46,9 +47,7 @@ class AzureOpenAILLM(LiteLLM):
         api_version: Optional[str] = None,
         **kwargs,
     ):
-        api_key = api_key or os.getenv("AZURE_API_KEY")
-        if api_key is None:
-            raise ValueError("AZURE_API_KEY is not set")
+        api_key = resolve_api_key(api_key, "AZURE_API_KEY")
 
         api_base = api_base or os.getenv("AZURE_API_BASE")
         if api_base is None:

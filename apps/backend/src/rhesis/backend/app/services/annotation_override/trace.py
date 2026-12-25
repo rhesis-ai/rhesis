@@ -28,6 +28,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     revert_entry,
 )
 from rhesis.backend.app.services.metric_results import (
+    ORIGINAL_ERROR_KEY,
     ORIGINAL_VALUE_KEY,
     OVERRIDE_KEY,
     owning_session,
@@ -42,10 +43,6 @@ from rhesis.backend.app.services.telemetry.span_metrics import (
 from rhesis.backend.app.services.test_result_status import test_result_status_id
 
 logger = logging.getLogger(__name__)
-
-#: Keys of a metric entry's error, and of the error an override set aside.
-ERROR_KEY = "error"
-ORIGINAL_ERROR_KEY = "original_error"
 
 
 def _status_id(db: Session, organization_id: Any, name: str) -> Optional[str]:
@@ -310,7 +307,7 @@ def _automated_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
         return entry
     automated = {**entry, MetricEntryKey.IS_SUCCESSFUL.value: override[ORIGINAL_VALUE_KEY]}
     if override.get(ORIGINAL_ERROR_KEY) is not None:
-        automated[ERROR_KEY] = override[ORIGINAL_ERROR_KEY]
+        automated[MetricEntryKey.ERROR.value] = override[ORIGINAL_ERROR_KEY]
     return automated
 
 

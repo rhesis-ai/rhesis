@@ -241,7 +241,7 @@ class BaseEntity(BaseModel):
             filename: Path to write the CSV file.
         """
         data = self.model_dump(mode="json")
-        with open(filename, "w", newline="") as f:
+        with open(filename, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=data.keys())
             writer.writeheader()
             writer.writerow(data)
@@ -256,7 +256,7 @@ class BaseEntity(BaseModel):
         Returns:
             An instance of the entity populated with data from the first row.
         """
-        with open(filename, "r", newline="") as f:
+        with open(filename, "r", newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             row = next(reader)
         return cls(**row)

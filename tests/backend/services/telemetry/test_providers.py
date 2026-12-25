@@ -176,10 +176,12 @@ class TestModelCostFallback:
 
     def test_gateway_providers_are_skipped(self):
         """vercel_ai_gateway accepts any model and tells us nothing."""
-        cost = _make_model_cost([
-            ("vercel_ai_gateway/cohere/command-r", "vercel_ai_gateway"),
-            ("cohere_chat/command-r", "cohere_chat"),
-        ])
+        cost = _make_model_cost(
+            [
+                ("vercel_ai_gateway/cohere/command-r", "vercel_ai_gateway"),
+                ("cohere_chat/command-r", "cohere_chat"),
+            ]
+        )
         with _force_fallback(cost):
             assert provider_for_model("command-r") == "cohere"
 
@@ -191,10 +193,12 @@ class TestModelCostFallback:
 
     def test_suffix_match_beats_date_suffix(self):
         """An exact suffix hit in the first pass wins over a date-suffix in the second."""
-        cost = _make_model_cost([
-            ("some-model-v2", "provider_a"),
-            ("openai/some-model", "openai"),
-        ])
+        cost = _make_model_cost(
+            [
+                ("some-model-v2", "provider_a"),
+                ("openai/some-model", "openai"),
+            ]
+        )
         with _force_fallback(cost):
             assert provider_for_model("some-model") == "openai"
 

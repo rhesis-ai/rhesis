@@ -10,6 +10,8 @@ import CloudOutlined from '@mui/icons-material/CloudOutlined'
 import IntegrationInstructionsOutlined from '@mui/icons-material/IntegrationInstructionsOutlined'
 import PlayCircleOutlined from '@mui/icons-material/PlayCircleOutlined'
 import BarChartOutlined from '@mui/icons-material/BarChartOutlined'
+import CenterFocusStrongOutlined from '@mui/icons-material/CenterFocusStrongOutlined'
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined'
 import { InfoCard } from './InfoCard'
 
 const ZoneHeader = ({ title, subtitle }) => (
@@ -140,6 +142,12 @@ export const PlatformStructureMap = () => {
                   description="A judge or rule on the project, a requirement, a test set or one test."
                   link="/docs/metrics"
                 />
+                <InfoCard
+                  icon={CenterFocusStrongOutlined}
+                  title="Target"
+                  description="The conversation, turn, or spans a metric judges."
+                  link="/docs/metrics/targets"
+                />
               </div>
             </div>
           </div>
@@ -190,7 +198,7 @@ export const PlatformStructureMap = () => {
 
         {/* Results zone */}
         <div style={zoneStyle}>
-          <ZoneHeader title="Results" subtitle="What you get after a run" />
+          <ZoneHeader title="Results" subtitle="From a test run, or from production traffic" />
           <div style={twoColStyle}>
             <InfoCard
               icon={PlayCircleOutlined}
@@ -204,6 +212,12 @@ export const PlatformStructureMap = () => {
               description="Dashboard across runs: trends, pass rates by requirement."
               link="/docs/results-overview"
             />
+            <InfoCard
+              icon={AccountTreeOutlined}
+              title="Trace"
+              description="One request your app handled, step by step. Metrics judge its spans."
+              link="/docs/metrics/trace-metrics"
+            />
           </div>
         </div>
       </div>
@@ -216,8 +230,8 @@ export const PlatformStructureMap = () => {
           lineHeight: 1.5,
         }}
       >
-        Solid flow: test set → endpoint → test run. Metrics score each test result after the
-        response returns.
+        Solid flow: test set → endpoint → test run. Metrics score each unit their target picks, in a
+        test run and in the traces production sends.
       </p>
     </div>
   )

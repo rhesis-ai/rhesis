@@ -3,7 +3,8 @@ import {
   SPAN_SOURCE,
   buildSpanInsightsQueries,
   spanBreakdownItems,
-  spanMetricNames,
+  spanMetricsByGroup,
+  spanSummaryStats,
 } from '../span-insights';
 import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
 
@@ -15,30 +16,28 @@ const filters = {
 };
 
 describe('buildSpanInsightsQueries', () => {
-  it('lists the metrics, and breaks the chosen one down on the metric_unit entity', () => {
+  it('asks for the totals, the groups, and the metrics in each group', () => {
     const queries = buildSpanInsightsQueries({
       filters,
       source: SPAN_SOURCE.TESTS,
       groupBy: SPAN_GROUP.AGENT,
-      metric: 'Refund Policy',
     });
-    expect(queries.metrics).toMatchObject({
+    const scope = {
+      sources: ['test'],
+      endpoint_ids: ['endpoint-1'],
+      test_run_ids: ['run-1'],
+    };
+    expect(queries.summary).toEqual({
       entity: 'metric_unit',
-      group_by: ['metric'],
-      months: 1,
-    });
-    expect(queries.breakdown).toEqual({
-      entity: 'metric_unit',
-      group_by: ['agent'],
+      group_by: [],
       measures: ['passed', 'failed', 'not_applicable'],
       months: 1,
-      filters: {
-        sources: ['test'],
-        endpoint_ids: ['endpoint-1'],
-        test_run_ids: ['run-1'],
-        metric_names: ['Refund Policy'],
-      },
+      filters: scope,
     });
+    expect(queries.breakdown).toMatchObject({ group_by: ['agent'] });
+    // Metric is a breakdown here, not a filter, so no query narrows to one.
+    expect(queries.metrics).toMatchObject({ group_by: ['agent', 'metric'] });
+    expect(queries.breakdown?.filters).toEqual(scope);
   });
 
   it('narrows production results by time only, and both by nothing else', () => {
@@ -46,20 +45,15 @@ describe('buildSpanInsightsQueries', () => {
       filters,
       source: SPAN_SOURCE.PRODUCTION,
       groupBy: SPAN_GROUP.SPAN_NAME,
-      metric: 'Refund Policy',
     });
-    expect(production.breakdown?.filters).toEqual({
-      sources: ['trace'],
-      metric_names: ['Refund Policy'],
-    });
+    expect(production.breakdown?.filters).toEqual({ sources: ['trace'] });
+
     const both = buildSpanInsightsQueries({
       filters,
       source: SPAN_SOURCE.BOTH,
       groupBy: SPAN_GROUP.SPAN_NAME,
-      metric: null,
     });
-    expect(both.metrics.filters).toEqual({});
-    expect(both.breakdown).toBeUndefined();
+    expect(both.summary?.filters).toEqual({});
   });
 });
 
@@ -81,10 +75,35 @@ describe('span breakdown rows', () => {
     expect(items[0]).toMatchObject({ passed: 2, failed: 7, notApplicable: 1 });
     expect(items[2].passRate).toBeNull();
   });
+});
 
-  it('reads the metric names the picker offers', () => {
+describe('spanSummaryStats', () => {
+  it('counts only the units that reached a verdict', () => {
     expect(
-      spanMetricNames([{ metric: 'A' }, { metric: null }, { metric: 'B' }])
-    ).toEqual(['A', 'B']);
+      spanSummaryStats([{ passed: 9, failed: 1, not_applicable: 5 }])
+    ).toEqual({ total: 10, passed: 9, failed: 1, pass_rate: 90 });
+  });
+
+  it('is null with no row, and rates nothing judged at zero', () => {
+    expect(spanSummaryStats([])).toBeNull();
+    expect(spanSummaryStats([{ passed: 0, failed: 0 }])?.pass_rate).toBe(0);
+  });
+});
+
+describe('spanMetricsByGroup', () => {
+  it('keys the metrics by their group name, worst first', () => {
+    const byGroup = spanMetricsByGroup(
+      [
+        { agent: 'claims', metric: 'Politeness', passed: 9, failed: 1 },
+        { agent: 'claims', metric: 'Refund Policy', passed: 1, failed: 9 },
+        { agent: null, metric: 'Politeness', passed: 4, failed: 0 },
+      ],
+      SPAN_GROUP.AGENT
+    );
+    expect(byGroup.get('claims')?.map(m => m.name)).toEqual([
+      'Refund Policy',
+      'Politeness',
+    ]);
+    expect(byGroup.get('No agent')?.map(m => m.name)).toEqual(['Politeness']);
   });
 });

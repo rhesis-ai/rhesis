@@ -163,4 +163,23 @@ describe('TracesTable conversation waiting to go quiet', () => {
     expect(badge).toHaveTextContent('Waiting for quiet · in 4 minutes');
     expect(await axe(badge)).toHaveNoViolations();
   });
+
+  it('marks the verdict as standing only so far', async () => {
+    renderTable({}, [waiting]);
+
+    // In words, not in styling: a reader who cannot see the difference still gets it.
+    const badge = await screen.findByTestId('verdict-so-far');
+    expect(badge).toHaveTextContent('Pass so far');
+    expect(screen.queryByText('Pass')).not.toBeInTheDocument();
+    expect(await axe(badge)).toHaveNoViolations();
+  });
+
+  it('states the verdict plainly once nothing is pending', async () => {
+    const { conversation_quiet_until: _pending, ...settled } = waiting;
+    renderTable({}, [settled]);
+
+    expect(await screen.findByText('Pass')).toBeInTheDocument();
+    expect(screen.queryByText('Pass so far')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('conversation-quiet')).not.toBeInTheDocument();
+  });
 });

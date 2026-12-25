@@ -120,6 +120,8 @@ _TEST_ENV_VARS = {
     # Off by default in deployments. On here so the embedding tests cover the feature;
     # the tests of the off path switch it off themselves.
     "EMBEDDINGS_ENABLED": "true",
+    # A query on a tenant table with no organization bound raises instead of finding nothing.
+    "RHESIS_SCOPE_STRICT_MODE": "1",
     # Blank, so a developer's .env can't send real mail or turn on the email-verification
     # lock (it is SMTP-gated). Tests that need either switch it on themselves.
     "SMTP_HOST": "",

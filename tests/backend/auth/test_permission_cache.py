@@ -556,9 +556,7 @@ class TestRevocationTiming(_AuthzCacheTestBase):
         db = MagicMock()
         db.execute.return_value = None
 
-        with patch(
-            "rhesis.backend.app.services.project_membership._set_default_project_if_empty"
-        ):
+        with patch("rhesis.backend.app.services.project_membership._set_default_project_if_empty"):
             enroll_user_in_project(db, USER_ID, PROJECT_ID, ORG_ID)
 
         # Cache must be busted.

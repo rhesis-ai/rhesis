@@ -4,8 +4,10 @@
 -- and tests/backend/testcontainers_setup.py.
 -- Variables: app_user, app_pass, admin_user (the role that runs migrations and owns the tables).
 
+-- Skipped if the role appeared since migrate.sh looked, e.g. a second migrate job.
 SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD %L',
-              :'app_user', :'app_pass') \gexec
+              :'app_user', :'app_pass')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
 
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), :'app_user') \gexec
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec

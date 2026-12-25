@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from rhesis.sdk.models.providers.gemini import (
     DEFAULT_MODEL_NAME,
+    GeminiEmbedder,
     GeminiLLM,
 )
 
@@ -47,6 +48,37 @@ class TestGeminiLLM:
         with patch.dict(os.environ, {}, clear=True):
             with pytest.raises(ValueError, match="GEMINI_API_KEY or GOOGLE_API_KEY is not set"):
                 GeminiLLM()
+
+    @pytest.mark.parametrize("blank_key", ["", "   ", "\t\n"])
+    def test_init_blank_gemini_key_falls_back_to_google_api_key(self, blank_key):
+        """Blank or whitespace GEMINI_API_KEY falls back to GOOGLE_API_KEY."""
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": blank_key, "GOOGLE_API_KEY": "google_api_key"},
+            clear=True,
+        ):
+            llm = GeminiLLM()
+            assert llm.api_key == "google_api_key"
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""},
+            {"GEMINI_API_KEY": "   "},
+            {"GEMINI_API_KEY": "   ", "GOOGLE_API_KEY": " \t "},
+        ],
+    )
+    def test_init_blank_env_keys_raise_error(self, env):
+        """Blank or whitespace-only env keys raise ValueError."""
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValueError, match="GEMINI_API_KEY or GOOGLE_API_KEY is not set"):
+                GeminiLLM()
+
+    def test_init_blank_explicit_api_key_raises_error_when_env_unset(self):
+        """Whitespace-only explicit api_key raises ValueError when env is unset."""
+        with patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="GEMINI_API_KEY or GOOGLE_API_KEY is not set"):
+                GeminiLLM(api_key="   ")
 
     def test_init_with_custom_model(self):
         """Test initialization with custom model name"""
@@ -188,3 +220,36 @@ class TestGeminiLLM:
             extra_headers={"Connection": "close"},
             timeout=300,
         )
+
+
+class TestGeminiEmbedder:
+    @pytest.mark.parametrize("blank_key", ["", "   ", "\t\n"])
+    def test_init_blank_gemini_key_falls_back_to_google_api_key(self, blank_key):
+        """Blank or whitespace GEMINI_API_KEY falls back to GOOGLE_API_KEY."""
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": blank_key, "GOOGLE_API_KEY": "google_api_key"},
+            clear=True,
+        ):
+            embedder = GeminiEmbedder()
+            assert embedder.api_key == "google_api_key"
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""},
+            {"GEMINI_API_KEY": "   "},
+            {"GEMINI_API_KEY": "   ", "GOOGLE_API_KEY": " \t "},
+        ],
+    )
+    def test_init_blank_env_keys_raise_error(self, env):
+        """Blank or whitespace-only env keys raise ValueError."""
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValueError, match="GEMINI_API_KEY or GOOGLE_API_KEY is not set"):
+                GeminiEmbedder()
+
+    def test_init_blank_explicit_api_key_raises_error_when_env_unset(self):
+        """Whitespace-only explicit api_key raises ValueError when env is unset."""
+        with patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="GEMINI_API_KEY or GOOGLE_API_KEY is not set"):
+                GeminiEmbedder(api_key="   ")

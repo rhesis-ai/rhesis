@@ -9,10 +9,14 @@ wrong here -- ``"multi_turn"`` and ``"multi-turn"`` both resolve to
 ``Multi-Turn``, and numeric strings coerce to integers. Rejecting those
 locally would invent failures the server would have accepted, which is the
 opposite of the point.
+
+The one type this does act on is an argument the model JSON-encoded, which
+``parse_encoded_arguments`` decodes rather than reports.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional
 
@@ -112,3 +116,58 @@ def find_placeholder_ids(arguments: Dict[str, Any]) -> Optional[str]:
                     "tool in a later step, after the create has returned its id."
                 )
     return None
+
+
+# The JSON types worth decoding from a string. Scalars are left alone, since
+# "0.5" for a number is what the API already coerces, and reading a plain string
+# as encoded would mangle any description that happens to open with a brace.
+_ENCODED_TYPES: Dict[str, type] = {"object": dict, "array": list}
+
+
+def parse_encoded_arguments(
+    arguments: Dict[str, Any],
+    input_schema: Optional[Dict[str, Any]],
+) -> List[str]:
+    """Decode arguments the model JSON-encoded, in place. Returns the names fixed.
+
+    The whole argument object is presented to the model as a JSON string (see
+    ``ToolArguments``), which teaches it to encode a nested object the same way,
+    so a field declared as an object arrives as ``'{"threshold": 0.5}'`` and the
+    server answers 422. The model reads that and sends the call again, a step
+    later, having changed nothing but the quoting.
+
+    Only a string that parses to the type the schema declares is replaced. A
+    field that could legitimately be a string, one that parses to something
+    else, and one that is not JSON at all are all left for validation to report.
+    """
+    if not arguments or not isinstance(input_schema, dict):
+        return []
+    properties = input_schema.get("properties")
+    if not isinstance(properties, dict):
+        return []
+
+    fixed: List[str] = []
+    for key, value in arguments.items():
+        if not isinstance(value, str):
+            continue
+        spec = properties.get(key)
+        if not isinstance(spec, dict):
+            continue
+        # A field with alternatives may accept the string as written.
+        if any(alt in spec for alt in ("anyOf", "oneOf", "allOf")):
+            continue
+        # A declared ["object", "null"] is a list, which is no kind of dict key.
+        declared = spec.get("type")
+        if not isinstance(declared, str):
+            continue
+        expected = _ENCODED_TYPES.get(declared)
+        if expected is None:
+            continue
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(parsed, expected):
+            arguments[key] = parsed
+            fixed.append(key)
+    return fixed

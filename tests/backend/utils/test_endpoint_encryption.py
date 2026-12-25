@@ -18,11 +18,12 @@ class EndpointEncryptionDataFactory(BaseDataFactory):
     def minimal_data(cls, test_db=None, test_organization=None, db_user=None) -> dict:
         """Generate minimal endpoint data with required FKs"""
         data = {"name": fake.company() + " API", "connection_type": "REST", "url": fake.url()}
-        
+
         # Add required FK fields if fixtures provided
         if test_db and test_organization and db_user:
             # Create a project for the endpoint (required FK)
             from rhesis.backend.app.models import Project
+
             project = Project(
                 name=f"Encryption Test Project {fake.uuid4()}",
                 organization_id=test_organization.id,
@@ -37,12 +38,14 @@ class EndpointEncryptionDataFactory(BaseDataFactory):
             # INSERT's RETURNING, so the session has to be pointed at it.
             scope_to_project(test_db, project.id)
 
-            data.update({
-                "project_id": project.id,
-                "organization_id": test_organization.id,
-                "user_id": db_user.id,
-            })
-        
+            data.update(
+                {
+                    "project_id": project.id,
+                    "organization_id": test_organization.id,
+                    "user_id": db_user.id,
+                }
+            )
+
         return data
 
     @classmethod
@@ -95,7 +98,9 @@ class TestEndpointEncryption:
     def test_auth_token_encrypted_in_db(self, test_db, encryption_key, test_organization, db_user):
         """Test that auth_token is encrypted when stored in database"""
         # Create endpoint using factory
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -114,9 +119,13 @@ class TestEndpointEncryption:
         test_db.refresh(endpoint)
         assert endpoint.auth_token == endpoint_data["auth_token"]
 
-    def test_client_secret_encrypted_in_db(self, test_db, encryption_key, test_organization, db_user):
+    def test_client_secret_encrypted_in_db(
+        self, test_db, encryption_key, test_organization, db_user
+    ):
         """Test that client_secret is encrypted when stored"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -132,7 +141,9 @@ class TestEndpointEncryption:
 
     def test_last_token_encrypted_in_db(self, test_db, encryption_key, test_organization, db_user):
         """Test that last_token is encrypted when stored"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -147,7 +158,9 @@ class TestEndpointEncryption:
 
     def test_none_values_handled(self, test_db, encryption_key, test_organization, db_user):
         """Test that None values work correctly"""
-        endpoint_data = EndpointEncryptionDataFactory.minimal_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.minimal_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -159,7 +172,9 @@ class TestEndpointEncryption:
 
     def test_update_encrypted_field(self, test_db, encryption_key, test_organization, db_user):
         """Test updating encrypted fields"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -180,7 +195,9 @@ class TestEndpointEncryption:
 
     def test_client_id_not_encrypted(self, test_db, encryption_key, test_organization, db_user):
         """Test that client_id is NOT encrypted (it's public)"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -192,9 +209,13 @@ class TestEndpointEncryption:
         assert result[0] == endpoint_data["client_id"]
         assert not is_encrypted(result[0])
 
-    def test_all_encrypted_fields_together(self, test_db, encryption_key, test_organization, db_user):
+    def test_all_encrypted_fields_together(
+        self, test_db, encryption_key, test_organization, db_user
+    ):
         """Test that all three encrypted fields work together"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -218,7 +239,9 @@ class TestEndpointEncryption:
 
     def test_empty_string_handled(self, test_db, encryption_key, test_organization, db_user):
         """Test that empty strings are handled correctly"""
-        endpoint_data = EndpointEncryptionDataFactory.minimal_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.minimal_data(
+            test_db, test_organization, db_user
+        )
         endpoint_data["auth_token"] = ""
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
@@ -229,7 +252,9 @@ class TestEndpointEncryption:
 
     def test_update_from_none_to_value(self, test_db, encryption_key, test_organization, db_user):
         """Test updating a field from None to a value"""
-        endpoint_data = EndpointEncryptionDataFactory.minimal_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.minimal_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()
@@ -253,7 +278,9 @@ class TestEndpointEncryption:
 
     def test_update_from_value_to_none(self, test_db, encryption_key, test_organization, db_user):
         """Test updating a field from a value to None"""
-        endpoint_data = EndpointEncryptionDataFactory.sample_data(test_db, test_organization, db_user)
+        endpoint_data = EndpointEncryptionDataFactory.sample_data(
+            test_db, test_organization, db_user
+        )
         endpoint = Endpoint(**endpoint_data)
         test_db.add(endpoint)
         test_db.commit()

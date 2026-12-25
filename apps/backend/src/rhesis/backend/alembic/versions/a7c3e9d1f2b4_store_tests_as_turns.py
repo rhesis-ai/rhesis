@@ -9,7 +9,7 @@ The old columns (``prompt_id``, ``test_configuration``, ``test_type_id``) stay u
 reader has moved.
 
 Revision ID: a7c3e9d1f2b4
-Revises: b77fefdf5475
+Revises: b1f7a3c9e204
 Create Date: 2026-12-03
 """
 
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "a7c3e9d1f2b4"
-down_revision: Union[str, None] = "b77fefdf5475"
+down_revision: Union[str, None] = "b1f7a3c9e204"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -103,7 +103,7 @@ _SCRIPTED = (
     """
     UPDATE test t SET
         turns = jsonb_build_array(jsonb_build_object(
-            'input', btrim(p.content, E' \\t\\r\\n'),
+            'input', p.content,
             'files', COALESCE((
                 SELECT jsonb_agg(CAST(f.id AS text) ORDER BY f.position, f.created_at)
                 FROM file f
@@ -132,7 +132,7 @@ _TUNING_CASES = (
     """
     UPDATE test t SET
         turns = jsonb_build_array(jsonb_build_object(
-            'input', btrim(c.payload ->> 'input', E' \\t\\r\\n'),
+            'input', c.payload ->> 'input',
             'reply', COALESCE(btrim(c.payload ->> 'output', E' \\t\\r\\n'), '')
         ))
     FROM (SELECT p.id,

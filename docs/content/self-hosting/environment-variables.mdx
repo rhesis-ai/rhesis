@@ -53,7 +53,10 @@ A reverse proxy, ingress or load balancer in front of Rhesis needs these rules:
 |---|---|---|---|
 | Frontend (`FRONTEND_URL`) | `/ws` (exact) | backend, port 8080 | WebSocket upgrade allowed, read timeout of several minutes or more |
 | Frontend (`FRONTEND_URL`) | `/` | frontend, port 3000 | Must append the client to `X-Forwarded-For` |
-| API host | `/` | backend, port 8080 | For API clients only; browsers never call it. WebSocket upgrade allowed for the SDK connector (`/connector`). A read timeout at least `MAX_ENDPOINT_TIMEOUT` if clients call `Endpoint.invoke()` on slow endpoints; ingress-nginx defaults to 60 seconds |
+| API host | `/` | backend, port 8080 | For API clients only; browsers never call it. WebSocket upgrade allowed for the SDK connector (`/connector`). A read timeout at least `MAX_ENDPOINT_TIMEOUT` if clients call `Endpoint.invoke()` on slow endpoints; ingress-nginx defaults to 60 seconds, and the Helm chart raises it to 7260 |
+
+A CDN in front of these hosts has its own limit. Cloudflare, for example, ends a request that gets no
+response within 125 seconds, and only Enterprise zones can raise that.
 
 Rhesis reads the client IP from the right-most `X-Forwarded-For` entry, so put exactly one proxy in
 front of the frontend. With two (for example a CDN, then a load balancer), every user shows the inner
@@ -379,7 +382,10 @@ rejected.
 | `MAX_INVOKE_ATTEMPTS` | Most attempts per endpoint call, first try included | `10` |
 | `MAX_INVOKE_RETRY_WAIT` | Longest wait between endpoint call attempts, in seconds | `300` |
 | `MAX_RECOVERY_ROUNDS` | Most extra passes over tests that failed with a transient error | `3` |
-| `EXECUTION_TIME_LIMIT` | Seconds after which a test run stops; unfinished tests are recorded as errors | `MAX_PER_TEST_TIMEOUT` + 900 (at least `6600`) |
+| `EXECUTION_TIME_LIMIT` | Seconds after which a test run stops; unfinished tests are recorded as errors | `MAX_PER_TEST_TIMEOUT` + `EVALUATION_TIMEOUT` + 300 (at least `6600`) |
+| `JUDGE_CALL_TIMEOUT` | Maximum timeout for an individual judge LLM request, in seconds | `300` |
+| `EVALUATION_TIMEOUT` | Default time budget for local metric evaluation, including judge requests and retries, in seconds | `600` |
+| `MAX_EVALUATION_TIMEOUT` | Maximum project-level evaluation timeout override, in seconds | `3600` |
 | `EXPLORATION_TIME_LIMIT` | Seconds after which an endpoint exploration stops | `3600` |
 | `GENERATION_TIME_LIMIT` | Seconds after which a test set generation stops | `7200` |
 | `METRIC_TUNING_TIME_LIMIT` | Seconds after which a metric tuning run stops; cases already judged keep their results | `3600` |
@@ -387,6 +393,28 @@ rejected.
 | `MAX_ACTIVE_JOBS_PER_ORG` | Test runs, generations, Garak imports, explorations and tuning runs an organization may have queued or running at once (`0` turns the cap off) | `10` |
 | `IMPORT_MAX_SESSIONS_PER_ORG` | File imports an organization may have open at once | `5` |
 | `RHESIS_PROBE_TIMEOUT_S` | How long a run waits for one probe read from an agent connected through the SDK, in seconds. A probe that doesn't answer in time is recorded as failed for that test. Set it on the worker | `10` |
+
+For metric evaluation timeouts, Docker Compose reads the environment variables
+above. The corresponding Helm values are `config.judgeCallTimeout`,
+`config.evaluationTimeout`, and `config.maxEvaluationTimeout`.
+
+Increasing `EVALUATION_TIMEOUT` also increases the derived execution time limit
+unless `EXECUTION_TIME_LIMIT` is explicitly set. Keep the Docker Compose
+`WORKER_STOP_GRACE_PERIOD` and Helm `workers[].terminationGracePeriodSeconds`
+above the effective execution time limit plus 300 seconds.
+
+Projects may override the deployment's evaluation timeout in their project
+settings. Leaving the setting empty inherits `EVALUATION_TIMEOUT`.
+
+Project-level overrides must be positive whole numbers. The effective override
+is capped by `MAX_EVALUATION_TIMEOUT`. If the ceiling is lowered, existing
+stored overrides are preserved, but evaluations use the lower ceiling.
+This ceiling applies to project overrides, not the deployment default.
+
+The project evaluation timeout does not override the server's overall
+`EXECUTION_TIME_LIMIT`. Deployments supporting extended evaluation timeouts
+may need to increase the execution limit and corresponding worker shutdown
+grace periods.
 
 ## Scheduled test runs
 

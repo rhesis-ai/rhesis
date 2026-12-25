@@ -567,33 +567,21 @@ def _process_pending_embedding_jobs(session: Session) -> None:
     from rhesis.backend.app.database import get_db_with_tenant_variables
     from rhesis.backend.app.services.embedding.services import EmbeddingService
 
+    # One session per tenant, not per row: an import commits thousands of rows at once.
+    by_tenant: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for job in jobs:
+        tenant = (job["organization_id"], job["user_id"], job.get("project_id") or "")
+        by_tenant.setdefault(tenant, []).append(job)
+
+    for (organization_id, user_id, project_id), tenant_jobs in by_tenant.items():
         try:
-            with get_db_with_tenant_variables(
-                job["organization_id"],
-                job["user_id"],
-                job.get("project_id") or "",
-            ) as db:
-                embedding_service = EmbeddingService(db)
-                embedding_service.enqueue_embedding(
-                    entity_type=job["entity_type"],
-                    entity_id=job["entity_id"],
-                    searchable_text=job["searchable_text"],
-                    user_id=job["user_id"],
-                    organization_id=job["organization_id"],
+            with get_db_with_tenant_variables(organization_id, user_id, project_id) as db:
+                queued = EmbeddingService(db).enqueue_embeddings(
+                    tenant_jobs, user_id=user_id, organization_id=organization_id
                 )
-                logger.debug(
-                    "Deferred embedding: enqueue_embedding submitted for %s id=%s",
-                    job["entity_type"],
-                    job["entity_id"],
-                )
+                logger.debug("Deferred embedding: queued %d of %d", queued, len(tenant_jobs))
         except Exception as e:
-            logger.error(
-                "Error running deferred embedding for %s %s: %s",
-                job.get("entity_type"),
-                job.get("entity_id"),
-                e,
-            )
+            logger.error("Error running %d deferred embedding(s): %s", len(tenant_jobs), e)
 
 
 # Event listeners for embedding generation

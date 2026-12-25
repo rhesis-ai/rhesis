@@ -175,6 +175,11 @@ config:
   # Default LLM providers (format: provider/model). See apps/backend/.../constants.py
   defaultGenerationModel: "rhesis/rhesis"
   defaultEvaluationModel: "rhesis/rhesis"
+  # Metric evaluation timeouts, in seconds.
+  judgeCallTimeout: 300
+  evaluationTimeout: 600
+  # Maximum project-level evaluation timeout override, in seconds.
+  maxEvaluationTimeout: 3600
   defaultExecutionModel: "rhesis/rhesis"
   defaultEmbeddingModel: "vertex_ai/text-embedding-005"
 
@@ -228,12 +233,16 @@ backend:
     repository: rhesis-backend
     tag: ""
   replicas: 1
+  # Building the garak probe listing peaks at about 900Mi on its own, so the old
+  # 1Gi limit left nothing for the app around it and the pod was OOM-killed the
+  # first time anyone opened the import drawer. These match values-stg.yaml, the
+  # smallest deployment we run.
   resources:
     requests:
-      memory: "512Mi"
+      memory: "1Gi"
       cpu: "250m"
     limits:
-      memory: "1Gi"
+      memory: "2Gi"
       cpu: "500m"
   hpa:
     enabled: false
@@ -282,6 +291,9 @@ backend:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      # nginx's default is 60s. Longer than the SDK waits for a slow endpoint
+      # (MAX_ENDPOINT_TIMEOUT 7200 + 30), so the app's own timeout answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "7260"
     host: ""
     tlsSecretName: "rhesis-backend-tls"
   env: []
@@ -297,7 +309,11 @@ backend:
       enabled: true
       backoffLimit: 1
       # Hard cap on one run; a stuck upgrade fails the sync instead of hanging.
-      activeDeadlineSeconds: 900
+      # Must stay below SYNC_TIMEOUT in .github/scripts/argocd-sync.sh, which waits on
+      # this Job: if the sync gives up first it calls a healthy migration dead. An upgrade
+      # that crosses several releases applies every migration at once, so the cap is the
+      # worst such run, not a typical one.
+      activeDeadlineSeconds: 1800
       resources:
         requests:
           memory: "512Mi"
@@ -338,6 +354,9 @@ frontend:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # nginx's default is 60s. Just over the frontend proxy's own limit
+      # (LONG_REQUEST_LIMIT_SECONDS, 300), so its error message answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-frontend-tls"
   env: []
@@ -353,12 +372,17 @@ workers:
       repository: rhesis-worker
       tag: ""
     replicas: 1
+    # A worker sits at about 1.5Gi before it does anything: the backend app is
+    # loaded in the parent and in each prefork child. A garak import then adds a
+    # few hundred Mi more in whichever child picks it up. The old 1Gi limit was
+    # under the idle figure, so the pod was OOM-killed under load. These match
+    # values-stg.yaml, the smallest deployment we run.
     resources:
       requests:
-        memory: "512Mi"
+        memory: "2Gi"
         cpu: "100m"
       limits:
-        memory: "1Gi"
+        memory: "3Gi"
         cpu: "250m"
     hpa:
       enabled: false
@@ -482,6 +506,8 @@ polyphemus:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # Just over the 300s the SDK waits for a model (DEFAULT_LLM_TIMEOUT).
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-polyphemus-tls"
   env: []
@@ -515,6 +541,10 @@ otelCollector:
     enabled: false
     className: "internal"
     annotations:
+      # Per client IP. An instance sends a batch every few seconds; over the limit it
+      # gets a 503, which OpenTelemetry exporters retry later.
+      nginx.ingress.kubernetes.io/limit-rps: "10"
+      nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
     host: ""

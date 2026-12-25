@@ -14,10 +14,12 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.services.evaluation_settings import resolve_project_evaluation_timeout
 from rhesis.backend.app.services.telemetry.evaluation_trace import (
     evaluation_trace_loader,
     with_turn_texts,
 )
+from rhesis.backend.app.services.test_output import storable
 from rhesis.backend.app.utils.garak_nul_escape import decode_notes
 from rhesis.backend.metrics.applicability import stated_expectations, without_turn_stamps
 from rhesis.backend.metrics.evaluator import MetricEvaluator
@@ -243,7 +245,7 @@ async def a_evaluate_test(
     hasn't written yet, which the trace includes until it has. Raises ``NotJudged`` for a
     stale or unusable stored contract.
     """
-    metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata))
+    metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata, shown=storable))
     if not metrics:
         return {}
     contract = None
@@ -353,4 +355,5 @@ def evaluator_for(
         ),
         require_model=True,
         unreported_targets=unreported_targets(endpoint) if endpoint else {},
+        evaluation_timeout=resolve_project_evaluation_timeout(db, project_id),
     )

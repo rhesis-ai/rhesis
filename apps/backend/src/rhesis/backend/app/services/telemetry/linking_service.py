@@ -9,7 +9,7 @@ The service uses a shared implementation to avoid code duplication.
 """
 
 import logging
-from typing import List, Optional, Tuple
+from typing import List, NamedTuple, Optional, Set, Tuple
 from uuid import UUID
 
 from rhesis.telemetry.constants import TestExecutionContext
@@ -23,6 +23,14 @@ from rhesis.backend.app.crud.telemetry import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class _TestContext(NamedTuple):
+    """The test execution a span belongs to: what its test result is found by."""
+
+    test_run_id: str
+    test_id: str
+    repeat_index: int
 
 
 class TraceLinkingService:
@@ -117,39 +125,24 @@ class TraceLinkingService:
             organization_id: Organization UUID string
 
         Returns:
-            Number of traces linked (0 if no test context or test result not found)
+            Number of spans linked (0 if no test context or test result not found)
         """
-        if not spans:
-            return 0
-        contexts = {
-            (span.test_run_id, span.test_id, _repeat_of(span))
-            for span in spans
-            if span.test_run_id and span.test_id
-        }
+        # One batch can hold the spans of several tests. Sorted, so workers linking the same
+        # tests at once lock their spans in the same order.
         return sum(
-            self._link_late(str(run_id), str(test_id), repeat, organization_id)
-            for run_id, test_id, repeat in contexts
+            self._link_late_spans(test, organization_id) for test in sorted(_tests_of(spans))
         )
 
-    def _link_late(
-        self, test_run_id: str, test_id: str, repeat_index: int, organization_id: str
-    ) -> int:
-        """Link one test execution's spans, if its result is stored yet."""
-        test_result = self._find_test_result(
-            test_run_id=test_run_id,
-            test_id=test_id,
-            organization_id=organization_id,
-            repeat_index=repeat_index,
-        )
+    def _link_late_spans(self, test: _TestContext, organization_id: str) -> int:
+        """Link one test's spans to its result, if it has one already."""
+        test_result = self._find_test_result(**test._asdict(), organization_id=organization_id)
         if not test_result:
-            logger.debug(f"[LINKING] No result yet for run={test_run_id}, test={test_id}")
+            logger.debug(f"[LINKING] Test result not found yet for incoming batch: {test}")
             return 0
         return self._find_and_link(
-            test_run_id=test_run_id,
-            test_id=test_id,
+            **test._asdict(),
             test_result_id=str(test_result.id),
             organization_id=organization_id,
-            repeat_index=repeat_index,
         )
 
     def _find_test_result(
@@ -232,6 +225,15 @@ class TraceLinkingService:
         from rhesis.backend.app.services.metric_results import link_test_result_rows
 
         link_test_result_rows(self.db, test_result_id)
+
+
+def _tests_of(spans: List[models.Trace]) -> Set[_TestContext]:
+    """The test executions the spans belong to. Spans outside a test are left out."""
+    return {
+        _TestContext(str(span.test_run_id), str(span.test_id), _repeat_of(span))
+        for span in spans
+        if span.test_run_id and span.test_id
+    }
 
 
 def _repeat_of(span: models.Trace) -> int:

@@ -88,9 +88,7 @@ class TestAnalyse:
     """Tests for the single-LLM-call analysis."""
 
     @pytest.mark.asyncio
-    async def test_analyse_returns_auto_configure_result(
-        self, service, mock_llm, sample_result
-    ):
+    async def test_analyse_returns_auto_configure_result(self, service, mock_llm, sample_result):
         mock_llm.a_generate.return_value = sample_result
         request = AutoConfigureRequest(input_text="openai.chat.completions.create(...)")
 
@@ -102,9 +100,7 @@ class TestAnalyse:
         mock_llm.a_generate.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_analyse_passes_url_to_template(
-        self, service, mock_llm, sample_result
-    ):
+    async def test_analyse_passes_url_to_template(self, service, mock_llm, sample_result):
         mock_llm.a_generate.return_value = sample_result
         request = AutoConfigureRequest(
             input_text="some code",

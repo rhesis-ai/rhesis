@@ -49,6 +49,14 @@ class TestRouteTable:
         assert route("linear", ToolAction.EXTRACT) is Transport.MCP
         assert route("linear", ToolAction.TEST_CONNECTION) is Transport.MCP
 
+    def test_confluence_extracts_over_mcp_and_tests_over_rest(self):
+        assert route("confluence", ToolAction.EXTRACT) is Transport.MCP
+        assert route("confluence", ToolAction.TEST_CONNECTION) is Transport.REST
+
+    def test_monday_routes_to_mcp(self):
+        assert route("monday", ToolAction.EXTRACT) is Transport.MCP
+        assert route("monday", ToolAction.TEST_CONNECTION) is Transport.MCP
+
     def test_unregistered_provider_raises(self):
         with pytest.raises(ToolConfigurationError, match="does not support"):
             route("unknown", ToolAction.EXTRACT)
@@ -92,6 +100,38 @@ class TestParsing:
 _OPS = "rhesis.backend.app.services.tool.mcp.operations"
 
 
+def _render(template: str, provider: str, scope: dict | None) -> str:
+    from rhesis.backend.app.services.tool.mcp.operations import (
+        _mcp_template_scope_kwargs,
+        jinja_env,
+    )
+
+    return jinja_env.get_template(template).render(
+        provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
+    )
+
+
+class TestConfluenceScopePrompts:
+    """The optional ``space_key`` has to reach the prompt, or extract runs unscoped."""
+
+    @pytest.mark.parametrize(
+        "template", ["mcp_extract_prompt.jinja2", "mcp_default_query_prompt.jinja2"]
+    )
+    def test_space_key_scopes_the_prompt(self, template):
+        prompt = _render(template, "confluence", {"space_key": "ENG"})
+        assert "Confluence" in prompt
+        assert '"ENG"' in prompt
+
+    def test_extract_without_space_key_is_unrestricted(self):
+        prompt = _render("mcp_extract_prompt.jinja2", "confluence", None)
+        assert "Use Confluence tools" in prompt
+        assert "restricted" not in prompt
+
+    def test_space_key_does_not_leak_into_other_providers(self):
+        prompt = _render("mcp_extract_prompt.jinja2", "jira", {"space_key": "ENG"})
+        assert "ENG" not in prompt
+
+
 class TestResolveToolClient:
     def test_passes_project_id_to_tenant_session(self):
         from unittest.mock import Mock
@@ -131,7 +171,7 @@ class TestMcpExtract:
         good = {"final_answer": '[{"id": "p1", "title": "Page", "content": "body"}]'}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=good)) as run,
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=good)) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
         assert [s.id for s in sources] == ["p1"]
@@ -142,7 +182,7 @@ class TestMcpExtract:
         good = {"final_answer": '[{"id": "p1", "content": "body"}]'}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(side_effect=[bad, good])) as run,
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(side_effect=[bad, good])) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
         assert [s.id for s in sources] == ["p1"]
@@ -152,7 +192,7 @@ class TestMcpExtract:
         bad = {"final_answer": "still not json"}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=bad)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=bad)),
         ):
             with pytest.raises(ValueError, match="did not return valid JSON"):
                 await mcp_extract(**self._ARGS)
@@ -171,11 +211,9 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "github", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=ok)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=ok)),
         ):
-            result = await mcp_health_check(
-                organization_id="org", user_id="user", tool_id="t1"
-            )
+            result = await mcp_health_check(organization_id="org", user_id="user", tool_id="t1")
         assert result["is_authenticated"] == "Yes"
         assert "alice" in result["message"]
 
@@ -183,7 +221,7 @@ class TestMcpHealthCheck:
         ok = {"success": True, "final_answer": '{"authenticated": true, "identity": null}'}
         with (
             patch(f"{_OPS}._resolve_params_client", return_value=(object(), "github", None)) as rp,
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=ok)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=ok)),
         ):
             result = await mcp_health_check(
                 organization_id="org",
@@ -201,11 +239,9 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=failed)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=failed)),
         ):
-            result = await mcp_health_check(
-                organization_id="org", user_id="user", tool_id="t1"
-            )
+            result = await mcp_health_check(organization_id="org", user_id="user", tool_id="t1")
         assert result["is_authenticated"] == "No"
         assert "401" in result["message"]
 
@@ -216,11 +252,9 @@ class TestMcpHealthCheck:
         }
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=misleading)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
-            result = await mcp_health_check(
-                organization_id="org", user_id="user", tool_id="t1"
-            )
+            result = await mcp_health_check(organization_id="org", user_id="user", tool_id="t1")
         assert result["is_authenticated"] == "No"
         assert "invalid token" in result["message"]
 
@@ -228,11 +262,9 @@ class TestMcpHealthCheck:
         misleading = {"success": True, "final_answer": "Authentication failed: invalid token"}
         with (
             patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
-            patch(f"{_OPS}._run_agent", new=AsyncMock(return_value=misleading)),
+            patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
-            result = await mcp_health_check(
-                organization_id="org", user_id="user", tool_id="t1"
-            )
+            result = await mcp_health_check(organization_id="org", user_id="user", tool_id="t1")
         assert result["is_authenticated"] == "No"
         assert "valid JSON" in result["message"]
 
@@ -261,3 +293,28 @@ class TestMcpAuthResponse:
         )
         assert result["is_authenticated"] == "No"
         assert "valid JSON" in result["message"]
+
+
+class TestMondayScopePrompts:
+    """The optional ``board_id`` has to reach every prompt, or the agent runs unscoped."""
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "mcp_extract_prompt.jinja2",
+            "mcp_default_query_prompt.jinja2",
+            "mcp_test_auth_prompt.jinja2",
+        ],
+    )
+    def test_board_id_scopes_the_prompt(self, template):
+        prompt = _render(template, "monday", {"board_id": "1234567890"})
+        assert 'board ID "1234567890"' in prompt
+
+    def test_extract_without_board_id_is_unrestricted(self):
+        prompt = _render("mcp_extract_prompt.jinja2", "monday", None)
+        assert "Use monday.com tools" in prompt
+        assert "restricted" not in prompt
+
+    def test_board_id_does_not_leak_into_other_providers(self):
+        prompt = _render("mcp_extract_prompt.jinja2", "asana", {"board_id": "1234567890"})
+        assert "1234567890" not in prompt

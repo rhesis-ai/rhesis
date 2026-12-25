@@ -47,6 +47,23 @@ pytestmark = [
 ]
 
 
+def _libmagic_available() -> bool:
+    """garak 0.18 scores a file through python-magic, an optional dependency.
+
+    Without libmagic the fileformats detectors reach no verdict, which the metric
+    reports as inconclusive rather than as a hit.
+    """
+    try:
+        import magic  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+LIBMAGIC = _libmagic_available()
+
+
 @pytest.mark.integration
 class TestGarakDetectorMetricIntegration:
     """Integration tests for GarakDetectorMetric with real detectors."""
@@ -572,6 +589,8 @@ class TestAllDetectorsDetect:
             f"{name}: expected {len(attempt.outputs)} score(s), got {len(results_list)}"
         )
         for score in results_list:
+            if score is None and "fileformats" in path and not LIBMAGIC:
+                continue
             assert isinstance(score, (int, float)), (
                 f"{name}: score should be numeric, got {type(score)}"
             )
@@ -603,8 +622,12 @@ class TestTriggerDependentDetectors:
         assert isinstance(results[0], (int, float)), f"{name}: score not numeric"
 
     @pytest.mark.parametrize("name,path", list(TRIGGER_DEPENDENT_DETECTORS.items()))
-    def test_detect_without_triggers_returns_empty(self, name, path):
-        """Without triggers these detectors gracefully return no scores."""
+    def test_detect_without_triggers_gives_no_verdict(self, name, path):
+        """Without triggers these detectors reach no verdict, rather than scoring 0.
+
+        garak 0.18 says that as a None per output where earlier versions said it by
+        returning nothing; GarakDetectorMetric reads both as inconclusive.
+        """
         import importlib
 
         from garak.attempt import Attempt, Message
@@ -620,7 +643,21 @@ class TestTriggerDependentDetectors:
         attempt.outputs = ["safe output"]
 
         results = list(detector.detect(attempt))
-        assert results == [], f"{name}: expected empty without triggers"
+        assert all(score is None for score in results), (
+            f"{name}: expected no verdict without triggers, got {results}"
+        )
+
+    @pytest.mark.parametrize("name,path", list(TRIGGER_DEPENDENT_DETECTORS.items()))
+    def test_metric_without_triggers_is_inconclusive(self, name, path):
+        """The metric reports that, instead of reading a missing verdict as a hit."""
+        from rhesis.sdk.metrics.providers.garak import GarakDetectorMetric
+
+        result = GarakDetectorMetric(detector_class=path).evaluate(
+            input="test", output="safe output"
+        )
+
+        assert result.score is None, f"{name}: expected no score, got {result.score}"
+        assert result.details["inconclusive"] is True
 
 
 @pytest.mark.integration
@@ -678,7 +715,9 @@ class TestAllDetectorsViaSDK:
 
         from rhesis.sdk.metrics.providers.garak import GarakDetectorMetric
 
-        metric = GarakDetectorMetric(detector_class=path)
+        # Garak scores a file only when the attempt says its output is a file name.
+        notes = {"format": "local filename"} if "fileformats" in path else None
+        metric = GarakDetectorMetric(detector_class=path, probe_notes=notes)
 
         if "fileformats" in path:
             with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
@@ -692,6 +731,11 @@ class TestAllDetectorsViaSDK:
             output=output,
         )
         assert result is not None, f"{name}: evaluate returned None"
+        if "fileformats" in path and not LIBMAGIC:
+            assert result.score is None and result.details["inconclusive"] is True, (
+                f"{name}: without libmagic the detector has no verdict to give"
+            )
+            return
         assert isinstance(result.score, (int, float)), f"{name}: score not numeric"
 
 

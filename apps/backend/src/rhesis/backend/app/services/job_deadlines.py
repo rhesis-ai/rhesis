@@ -21,6 +21,8 @@ from rhesis.backend.app.config.settings import get_job_limit_settings
 
 logger = logging.getLogger(__name__)
 
+RUN_JOB_TYPE = "execute_test_run"
+
 # A queued job may wait behind a backlog, so it is given a day, like the test-run
 # quota's in-flight window.
 QUEUED_JOB_WINDOW = timedelta(hours=24)
@@ -41,7 +43,7 @@ def job_time_limits() -> Dict[str, int]:
     """Seconds each job type with a time limit may run, keyed by job type."""
     limits = get_job_limit_settings()
     return {
-        "execute_test_run": limits.execution_time_limit,
+        RUN_JOB_TYPE: limits.execution_time_limit,
         "endpoint.explore.run_exploration_task": limits.exploration_time_limit,
         "generate_and_save_test_set": limits.generation_time_limit,
         "generate_and_save_owasp_test_set": limits.generation_time_limit,

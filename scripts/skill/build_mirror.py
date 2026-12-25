@@ -53,6 +53,10 @@ CLOUD_API_URL = "https://api.rhesis.ai"
 ICON = Path(__file__).with_name("icon.png")
 # Cursor finds mcp.json at the plugin root; Claude Code reads .mcp.json, so they don't clash.
 CURSOR_MCP_FILE = "mcp.json"
+# Claude Code only, declared in its plugin.json. Not hooks/hooks.json, which Cursor would also load.
+HOOKS_DIR = Path(__file__).with_name("hooks")
+SECRET_HOOK = "block_secret_reads.py"
+CLAUDE_HOOKS_FILE = "hooks/claude-code.json"
 
 CONTRIBUTING = f"""# Contributing
 
@@ -70,6 +74,7 @@ All paths below are in [`{SOURCE_REPO}`]({SOURCE_URL}).
 |---|---|
 | Skill instructions, references, MCP guidance | `skills/<skill>/` |
 | Plugin manifests, README banner, this file | `scripts/skill/build_mirror.py` |
+| Plugin hooks | `scripts/skill/hooks/` |
 | Bug reports, feature requests | [Open an issue]({SOURCE_URL}/issues) |
 
 ## Local development
@@ -94,6 +99,7 @@ def build_claude_plugin() -> dict:
         # skills/ at the plugin root is scanned by default, so no `skills` field is needed.
         # .mcp.json is not at the plugin root, so that one must be declared.
         "mcpServers": f"./skills/{MAIN_SKILL}/.mcp.json",
+        "hooks": f"./{CLAUDE_HOOKS_FILE}",
         # The address .mcp.json connects to. Sign-in is OAuth through /mcp, so no key is asked.
         "userConfig": {
             "rhesis_url": {
@@ -105,6 +111,22 @@ def build_claude_plugin() -> dict:
                 ),
                 "default": CLOUD_API_URL,
             }
+        },
+    }
+
+
+def build_claude_hooks() -> dict:
+    """Refuse reads of .env and key files from the first tool call, before any skill loads."""
+    command = f'python3 "${{CLAUDE_PLUGIN_ROOT}}/hooks/{SECRET_HOOK}"'
+    return {
+        "description": "Keep .env and key files out of the chat",
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": "Read|Grep|Bash",
+                    "hooks": [{"type": "command", "command": command, "timeout": 10}],
+                }
+            ]
         },
     }
 
@@ -189,6 +211,8 @@ def main() -> int:
     write_json(out / ".claude-plugin" / "plugin.json", build_claude_plugin())
     write_json(out / ".claude-plugin" / "marketplace.json", build_marketplace())
     shutil.copyfile(ICON, out / ".claude-plugin" / "icon.png")
+    write_json(out / CLAUDE_HOOKS_FILE, build_claude_hooks())
+    shutil.copyfile(HOOKS_DIR / SECRET_HOOK, out / "hooks" / SECRET_HOOK)
     write_json(out / ".cursor-plugin" / "plugin.json", build_cursor_plugin())
     write_json(out / CURSOR_MCP_FILE, build_cursor_mcp())
 

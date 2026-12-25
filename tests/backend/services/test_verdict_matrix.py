@@ -427,9 +427,11 @@ class TestGetVerdictMatrix:
         [
             ({"is_successful": None, "score": None, "not_applicable": True}, "X"),
             ({"is_successful": None, "score": 0.4}, "S"),
+            ({"is_successful": False, "score": 0.0, "error": "rate limited"}, "E"),
+            ({"is_successful": False, "score": 0.0, "error": None}, "F"),
         ],
     )
-    def test_a_not_applicable_result_reads_as_not_applicable(
+    def test_a_result_reads_as_what_it_is(
         self, test_db: Session, verdict_matrix_setup, result, cell
     ):
         setup = verdict_matrix_setup

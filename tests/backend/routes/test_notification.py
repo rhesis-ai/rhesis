@@ -172,6 +172,21 @@ class TestMarkRead:
         assert summary["test-sets"]["unread"] == 1
         assert summary["test-runs"]["unread"] == 1
 
+    def test_empty_ids_with_section_marks_nothing(
+        self, authenticated_client: TestClient, test_db, test_org_id, authenticated_user_id
+    ):
+        """An empty id list narrows to nothing, it does not drop the id filter."""
+        _make_notification(test_db, user_id=authenticated_user_id, organization_id=test_org_id)
+
+        response = authenticated_client.post(
+            "/notifications/read", json={"section": "test-sets", "notification_ids": []}
+        )
+        assert response.status_code == 200
+        assert response.json()["updated"] == 0
+
+        summary = authenticated_client.get("/notifications/summary").json()["sections"]
+        assert summary["test-sets"]["unread"] == 1
+
     def test_requires_section_or_ids(self, authenticated_client: TestClient):
         response = authenticated_client.post("/notifications/read", json={})
         assert response.status_code == 400

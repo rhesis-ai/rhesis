@@ -31,9 +31,11 @@ from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_OUTPUT_KEY,
     _schedule_debounced_conversation_eval,
     _turn_trace_loader,
+    _verdicts,
     evaluate_conversation_trace_metrics,
     evaluate_turn_trace_metrics,
 )
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.sdk.entities.trace import Trace
 
 LOAD_METRICS = "rhesis.backend.app.services.telemetry.evaluation_context.load_project_trace_metrics"
@@ -158,6 +160,35 @@ def _mock_metric_model(name: str = "m1") -> MagicMock:
     m.ground_truth_required = False
     m.context_required = False
     return m
+
+
+@pytest.mark.unit
+def test_each_metric_says_what_it_came_to_in_the_phase():
+    judge = {"backend": "rhesis", "class_name": "NumericJudge"}
+    judged = {
+        "metrics": {
+            "passed": {"is_successful": True, "score": 5.0},
+            "failed": {"is_successful": False, "score": 0.0},
+            "crashed": MetricResultBuilder.error(
+                reason="boom", error="boom", name="crashed", **judge
+            ),
+            "timed out": MetricResultBuilder.timeout(name="timed out", **judge),
+            "not applicable": {"is_successful": False, "not_applicable": True},
+            "inconclusive": {"is_successful": None, "score": 3.0},
+            "not a bool": {"is_successful": "false", "score": 0.0},
+            "not an entry": "boom",
+        }
+    }
+
+    assert _verdicts(judged) == {
+        "passed": "passed",
+        "failed": "failed",
+        "crashed": "error",
+        "timed out": "error",
+        "not applicable": "not_applicable",
+        "inconclusive": "inconclusive",
+        "not a bool": "inconclusive",
+    }
 
 
 @pytest.mark.unit
@@ -347,8 +378,11 @@ class TestEvaluateTurnTraceMetrics:
             mock_eval_cls.return_value.evaluate.return_value = eval_results
             evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
 
-        mock_load.assert_called_once()
-        assert mock_load.call_args.kwargs["phase"] == "turn"
+        # The conversation phase is read first, to see whether anything waits on it.
+        assert [c.kwargs["phase"] for c in mock_load.call_args_list] == [
+            "conversation",
+            "turn",
+        ]
         mock_schedule.assert_called_once_with(
             TRACE_ID, PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
         )
@@ -379,6 +413,38 @@ class TestEvaluateTurnTraceMetrics:
 
         assert mock_load.call_args.kwargs["phase"] == "turn"
         mock_schedule.assert_called_once()
+
+    def test_no_conversation_metric_schedules_nothing(self):
+        """A project whose metrics all judge a turn has nothing to run once the
+        conversation goes quiet, so the trace must not be left saying it waits."""
+        project = _mock_project()
+        root = _mock_root_span(conversation_id="conv-1")
+        status = _mock_status_row()
+        db = _db_mock_turn(project, root, status)
+
+        def by_phase(*_args, **kwargs):
+            return [] if kwargs.get("phase") == "conversation" else [_mock_metric_model()]
+
+        with (
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
+                return_value=db,
+            ),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, side_effect=by_phase),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval",
+            ) as mock_schedule,
+        ):
+            mock_eval_cls.return_value.evaluate.return_value = {"m1": {"is_successful": True}}
+            result = evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        # The turn itself is still judged; only the wait is dropped.
+        assert result["status"] == "success"
+        mock_schedule.assert_not_called()
 
     def test_project_disabled(self):
         project = _mock_project({"enabled": False, "metric_ids": ["m1-id"]})

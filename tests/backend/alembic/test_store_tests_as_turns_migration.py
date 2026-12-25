@@ -196,7 +196,7 @@ class TestUpgrade:
         assert row["language_code"] == "de"
         assert row["turns"] == [
             {
-                "input": "Hello?",
+                "input": "  Hello?  ",
                 "files": [str(first), str(second)],
                 "expect": {"response": "Hi", "tool_calls": [{"name": "lookup"}]},
             }

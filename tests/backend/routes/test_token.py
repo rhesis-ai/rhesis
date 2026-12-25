@@ -34,6 +34,27 @@ from .fixtures.data_factories import TokenDataFactory
 fake = Faker()
 
 
+@pytest.fixture(autouse=True)
+def token_project(authenticated_client, test_db, monkeypatch):
+    """A token belongs to a project, so these requests carry one, as the app's do."""
+    from contextlib import contextmanager
+
+    from rhesis.backend.app import dependencies
+
+    @contextmanager
+    def _on_test_db(*_args, **_kwargs):
+        # The project check opens a session of its own, which can't see this project.
+        yield test_db
+
+    monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _on_test_db)
+    created = authenticated_client.post(
+        APIEndpoints.PROJECTS.create, json={"name": f"tokens-{uuid.uuid4().hex[:8]}"}
+    )
+    assert created.status_code == status.HTTP_200_OK, created.text
+    authenticated_client.headers["X-Project-Id"] = created.json()["id"]
+    return created.json()["id"]
+
+
 class TokenTestMixin:
     """Enhanced token test mixin using factory system"""
 
