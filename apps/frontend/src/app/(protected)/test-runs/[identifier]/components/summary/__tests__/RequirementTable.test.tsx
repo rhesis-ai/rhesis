@@ -655,6 +655,24 @@ describe('RequirementTable', () => {
     });
   });
 
+  it('outlines the N/A and Error legend swatches, as the strip does', () => {
+    renderWithClock(
+      <RequirementTable
+        matrix={makeMatrix()}
+        density="shape"
+        onDensityChange={jest.fn()}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    for (const label of ['N/A', 'Error']) {
+      expect(screen.getByText(label).previousSibling).toHaveStyle({
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        borderStyle: 'solid',
+      });
+    }
+  });
+
   it('distinguishes Generating from Evaluating by opacity, since they share a hue', () => {
     renderWithClock(
       <RequirementTable
