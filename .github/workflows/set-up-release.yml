@@ -99,8 +99,14 @@ jobs:
           echo "Commit message: $COMMIT_MSG"
 
           git add release_config.json
+          if [ "$GITHUB_REF_NAME" != main ]; then
+            # A hotfix/ branch keeps its config to itself: step 2 reads it there
+            git commit -s -m "$COMMIT_MSG"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+            exit 0
+          fi
           # Through a pull request, not a push: main requires the DCO check and DCO
           # only runs on pull requests, so a direct push can never satisfy it.
           .github/scripts/commit-to-main.sh \
             "chore/release-config-${GITHUB_RUN_ID}" \
-            "Update release config: $COMMIT_MSG" > /dev/null
+            "$COMMIT_MSG" > /dev/null

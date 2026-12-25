@@ -18,6 +18,11 @@ BODY="${3:-}"
 # Everything below logs to stderr; fd 3 carries the one line callers read.
 exec 3>&1 1>&2
 
+# From any other branch, the pull request would bring that branch's commits along.
+if [ "$(git branch --show-current)" != main ]; then
+  echo "::error::commit-to-main.sh starts from main, not $(git branch --show-current)."
+  exit 1
+fi
 git checkout -b "$BRANCH"
 if [ -n "$BODY" ]; then
   git commit -s -m "$SUBJECT" -m "$BODY"
@@ -42,18 +47,30 @@ if [ -z "$PR" ]; then
   exit 1
 fi
 
-# A just-opened pull request has no checks yet, and gh treats that as a failure
-# rather than something to wait for, so give them a moment to register first.
-for _ in $(seq 1 20); do
-  [ "$(gh pr checks "$PR" --json name --jq 'length' 2>/dev/null || echo 0)" -gt 0 ] && break
+# main requires DCO and lint. DCO is done in a second and lint registers only after the
+# jobs it sums up, so "nothing is pending" can be true before lint exists: wait until
+# both have passed and nothing else is running. The review bot is left out; it isn't
+# required, and a release shouldn't stop because it is down.
+checks() {
+  gh pr checks "$PR" --json name,bucket \
+    --jq ".[] | select(.name != \"peqy\") | select($1) | .name" 2>/dev/null || true
+}
+for attempt in $(seq 1 120); do
+  FAILED=$(checks '.bucket == "fail" or .bucket == "cancel"')
+  if [ -n "$FAILED" ]; then
+    echo "::error::Checks failed on #$PR, so nothing was written to main: ${FAILED//$'\n'/, }"
+    exit 1
+  fi
+  PASSED=$(checks '(.name == "DCO" or .name == "lint") and .bucket == "pass"' | sort -u | wc -l)
+  if [ "$PASSED" -eq 2 ] && [ -z "$(checks '.bucket == "pending"')" ]; then
+    break
+  fi
+  if [ "$attempt" -eq 120 ]; then
+    echo "::error::DCO and lint didn't pass on #$PR in time, so nothing was written to main."
+    exit 1
+  fi
   sleep 15
 done
-
-# Wait for every check, not only the one main requires.
-if ! gh pr checks "$PR" --watch --interval 30; then
-  echo "::error::Checks failed on #$PR, so nothing was written to main."
-  exit 1
-fi
 
 # Squash is the only merge method main allows, and GitHub rebuilds the message from
 # the branch, which drops the trailer, so pass the sign-off back in explicitly.
