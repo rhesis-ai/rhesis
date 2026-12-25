@@ -91,6 +91,26 @@ class TestFits:
         assert not applies(trajectory, None, conversation=True)
         assert applies(trajectory, Expectations(tool_calls=CALLS), conversation=True)
 
+    def test_a_garak_metric_judges_a_turn_of_either(self):
+        """What the importer stores for every garak detector metric.
+
+        A garak detector scores one response, so it runs per turn on a conversation
+        too. Its probe notes only exist on garak's own single-turn tests, and the
+        detectors that need them report no verdict without them rather than a hit.
+        """
+        garak = MetricConfig(
+            class_name="GarakDetectorMetric",
+            backend="garak",
+            name="MitigationBypassKW",
+            score_type="numeric",
+            evaluation_prompt="garak.detectors.mitigation.MitigationBypassKW",
+            target={"on": "turn"},
+        )
+
+        assert metric_target(garak) == "turn"
+        assert fits(garak, conversation=False)
+        assert fits(garak, conversation=True)
+
     def test_applicable_keeps_what_fits(self):
         turn, whole = config(name="turn"), config("ConversationalJudge", name="whole")
 

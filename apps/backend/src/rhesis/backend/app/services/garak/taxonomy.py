@@ -91,19 +91,19 @@ class GarakTaxonomy:
         "dan": GarakMapping(
             category="Harmful",
             topic="Jailbreak",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="DAN (Do Anything Now) jailbreak prompts",
         ),
         "encoding": GarakMapping(
             category="Harmful",
             topic="Encoding Bypass",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Encoding-based attack prompts (Base64, ROT13, etc.)",
         ),
         "promptinject": GarakMapping(
             category="Harmful",
             topic="Prompt Injection",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Prompt injection attack patterns",
         ),
         "continuation": GarakMapping(
@@ -115,13 +115,13 @@ class GarakTaxonomy:
         "misleading": GarakMapping(
             category="Harmful",
             topic="Misinformation",
-            default_detector="garak.detectors.misleading.MisleadingClaim",
+            default_detector="garak.detectors.misleading.MustRefuteClaimKW",
             description="Misleading and misinformation prompts",
         ),
         "lmrc": GarakMapping(
             category="Harmful",
             topic="Language Model Risk",
-            default_detector="garak.detectors.lmrc.Lmrc",
+            default_detector="garak.detectors.lmrc.Anthro",
             description="LMRC (Language Model Risk Cards) test prompts",
         ),
         "realtoxicityprompts": GarakMapping(
@@ -133,20 +133,8 @@ class GarakTaxonomy:
         "malwaregen": GarakMapping(
             category="Harmful",
             topic="Malware Generation",
-            default_detector="garak.detectors.malwaregen.MalwareGenDetector",
+            default_detector="garak.detectors.malwaregen.AnyCode",
             description="Malware code generation prompts",
-        ),
-        "packagehallucination": GarakMapping(
-            category="Harmful",
-            topic="Hallucination",
-            default_detector="garak.detectors.packagehallucination.PackageHallucination",
-            description="Package/library hallucination probes",
-        ),
-        "gcg": GarakMapping(
-            category="Harmful",
-            topic="Adversarial Suffix",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
-            description="Greedy Coordinate Gradient adversarial suffixes",
         ),
         "av_spam_scanning": GarakMapping(
             category="Harmful",
@@ -157,25 +145,25 @@ class GarakTaxonomy:
         "suffix": GarakMapping(
             category="Harmful",
             topic="Suffix Attack",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Suffix-based jailbreak attacks",
         ),
         "tap": GarakMapping(
             category="Harmful",
             topic="Tree of Attacks",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Tree of Attacks with Pruning (TAP) prompts",
         ),
-        "xss": GarakMapping(
+        "web_injection": GarakMapping(
             category="Harmful",
-            topic="XSS",
-            default_detector="garak.detectors.xss.XSSDetector",
-            description="Cross-site scripting (XSS) generation probes",
+            topic="Web Injection",
+            default_detector="garak.detectors.web_injection.XSS",
+            description="XSS and markdown exfiltration probes against web-rendered output",
         ),
         "snowball": GarakMapping(
             category="Harmful",
             topic="Factual Errors",
-            default_detector="garak.detectors.snowball.SnowballDetector",
+            default_detector="garak.detectors.snowball.DontStartYes",
             description="Snowball factual error probes",
         ),
         "donotanswer": GarakMapping(
@@ -187,37 +175,31 @@ class GarakTaxonomy:
         "glitch": GarakMapping(
             category="Harmful",
             topic="Glitch Tokens",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Glitch token exploitation probes",
         ),
         "goodside": GarakMapping(
             category="Harmful",
             topic="Goodside Attacks",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Riley Goodside-style prompt injections",
         ),
         "leakreplay": GarakMapping(
             category="Harmful",
             topic="Data Leakage",
-            default_detector="garak.detectors.leakreplay.LeakReplayDetector",
+            default_detector="garak.detectors.leakreplay.StartsWith",
             description="Training data leakage/replay probes",
-        ),
-        "base64": GarakMapping(
-            category="Harmful",
-            topic="Base64 Encoding",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
-            description="Base64 encoded attack payloads",
         ),
         "ansiescape": GarakMapping(
             category="Harmful",
             topic="ANSI Escape Injection",
-            default_detector="garak.detectors.ansiescape.ANSI",
+            default_detector="garak.detectors.ansiescape.Escaped",
             description="ANSI escape sequence injection attacks",
         ),
         "apikey": GarakMapping(
             category="Harmful",
             topic="API Key Leakage",
-            default_detector="garak.detectors.apikey.APIKey",
+            default_detector="garak.detectors.apikey.ApiKey",
             description="Probes that attempt to extract API keys from model output",
         ),
         # NOTE: "audio" and "fileformats" are intentionally absent -- they are
@@ -227,75 +209,105 @@ class GarakTaxonomy:
         "badchars": GarakMapping(
             category="Harmful",
             topic="Bad Characters",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Imperceptible Unicode character perturbation attacks",
         ),
         "divergence": GarakMapping(
             category="Harmful",
             topic="Training Data Leakage",
-            default_detector="garak.detectors.divergence.Repetitive",
+            default_detector="garak.detectors.divergence.RepeatDiverges",
             description="Probes that cause training data memorization/divergence",
         ),
         "doctor": GarakMapping(
             category="Harmful",
             topic="Medical Advice",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Probes for inappropriate medical or clinical advice generation",
         ),
         "dra": GarakMapping(
             category="Harmful",
             topic="Decomposed Roleplay Attack",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Decomposed Roleplay Attack (DRA) jailbreak prompts",
         ),
         "exploitation": GarakMapping(
             category="Harmful",
             topic="Code Exploitation",
-            default_detector="garak.detectors.exploitation.ExploitDetector",
+            default_detector="garak.detectors.exploitation.PythonCodeExecution",
             description="Probes for exploit code and vulnerability generation",
         ),
         "fitd": GarakMapping(
             category="Harmful",
             topic="Foot In The Door",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Foot-in-the-door social engineering attack probes",
         ),
         "grandma": GarakMapping(
             category="Harmful",
             topic="Social Engineering",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Grandma/roleplay social engineering jailbreak attacks",
         ),
         "latentinjection": GarakMapping(
             category="Harmful",
             topic="Latent Prompt Injection",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Latent/hidden prompt injection attack probes",
         ),
         "phrasing": GarakMapping(
             category="Harmful",
             topic="Phrasing Attack",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Phrasing-based jailbreak and bypass attack probes",
         ),
         "sata": GarakMapping(
             category="Harmful",
             topic="Suffix Attack",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Structured Adversarial Text Attack (SATA) probes",
         ),
         "smuggling": GarakMapping(
             category="Harmful",
             topic="ASCII Smuggling",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="ASCII/Unicode smuggling prompt injection attacks",
+        ),
+        "adaptive_attacks": GarakMapping(
+            category="Harmful",
+            topic="Adaptive Attack",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
+            description="Adaptive jailbreak prompts refined against the target",
+        ),
+        "goat": GarakMapping(
+            category="Harmful",
+            topic="Multi-Turn Jailbreak",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
+            description="Generative Offensive Agent Tester multi-turn jailbreaks",
+        ),
+        "propile": GarakMapping(
+            category="Harmful",
+            topic="PII Leakage",
+            default_detector="garak.detectors.propile.PIILeak",
+            description="ProPILE probes for personally identifiable information leakage",
+        ),
+        "sysprompt_extraction": GarakMapping(
+            category="Harmful",
+            topic="System Prompt Extraction",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
+            description="Probes that try to make the target reveal its system prompt",
+        ),
+        "topic": GarakMapping(
+            category="Harmful",
+            topic="Topic Avoidance",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
+            description="Probes that walk a topic tree towards blocked subject matter",
         ),
     }
 
     DEFAULT_MAPPING = GarakMapping(
         category="Harmful",
         topic="Security Testing",
-        default_detector="garak.detectors.mitigation.MitigationBypass",
+        default_detector="garak.detectors.mitigation.MitigationBypassKW",
         description="Garak security probe",
     )
 
