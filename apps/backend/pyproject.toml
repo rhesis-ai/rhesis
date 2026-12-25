@@ -99,7 +99,7 @@ all = [
     "umap-learn>=0.5.7",
     "hdbscan>=0.8.39",
     "rhesis-penelope",
-    "garak>=0.14.0",
+    "garak>=0.18.0",
     "mirascope==1.24.0",
     "huggingface_hub",
     "google-genai>=1.13.0",
@@ -207,6 +207,9 @@ constraint-dependencies = [
 # runs garak on datasets 4.x, so lift garak's cap rather than hold gcsfs back.
 override-dependencies = [
     "datasets>=5.0.1",
+    # Match sdk: garak 0.18 pulls llm -> sqlite-utils 4, which needs click >= 8.3.1,
+    # while deepeval caps click < 8.3.0. deepeval is used as a library, never its CLI.
+    "click>=8.3.1,<8.4.0",
     # Match sdk: litellm>=1.83.10 metadata pins python-dotenv==1.0.1, openai==2.24.0; relax for deepeval/CVE fixes.
     "python-dotenv>=1.2.2",
     "pydantic>=2.13.0",

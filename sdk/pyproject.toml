@@ -60,7 +60,7 @@ huggingface = [
 
 # Garak LLM vulnerability scanner integration
 garak = [
-    "garak>=0.14.0",
+    "garak>=0.18.0",
 ]
 
 # Framework integrations for auto-instrumentation
@@ -172,7 +172,7 @@ dev = [
     "pyright>=1.1.407",
     "psycopg[binary]==3.3.6", # to match the version in the backend
     "pytest-cov>=7.0.0",
-    "garak>=0.14.0",
+    "garak>=0.18.0",
     "rhesis-penelope",
     "virtualenv>=21.14.9",
     # Microsoft Agent Framework subpackages installed in dev so the integration
@@ -297,6 +297,10 @@ constraint-dependencies = [
 override-dependencies = [
     "datasets>=5.0.1",
     "transformers>=5.0.0",
+    # garak 0.18 pulls llm -> sqlite-utils 4, which needs click >= 8.3.1, while
+    # deepeval caps click < 8.3.0. Rhesis uses deepeval as a library, never its CLI,
+    # so the cap only blocks the resolution. 8.4 is deepeval's own upper bound.
+    "click>=8.3.1,<8.4.0",
     # litellm 1.83.10+ metadata pins python-dotenv==1.0.1, pydantic==2.12.5, openai==2.24.0;
     # relax for deepeval and CVE fixes.
     "python-dotenv>=1.2.2",
