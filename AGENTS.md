@@ -68,10 +68,11 @@ description. The release tool copies them into the platform release notes.
 
 ## Changelogs
 
-**Don't edit a `CHANGELOG.md` or `docs/content/changelog.mdx` in a feature or fix PR.** The release
-tool writes them from PR descriptions and diffs when a release is cut, and CI refuses new text under
-`## [Unreleased]`. So the PR description has to say what changes for users: what happened before,
-what happens now, and what breaks. `penelope/CHANGELOG.md` is the exception: it's still by hand.
+**Don't edit a `CHANGELOG.md` or `docs/content/changelog.mdx` in a feature or fix PR.** When a
+release is cut, the release tool writes them with an AI model (Gemini) from PR descriptions and
+diffs, and CI refuses new text under `## [Unreleased]`. So the PR description has to say what
+changes for users: what happened before, what happens now, and what breaks.
+`penelope/CHANGELOG.md` is the exception: it's still by hand.
 
 ## Worktrees
 
