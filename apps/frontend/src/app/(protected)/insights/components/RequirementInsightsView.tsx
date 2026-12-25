@@ -62,11 +62,13 @@ export default function RequirementInsightsView({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <InsightsSummaryBar
-        summary={summary}
-        endpointName={endpointName}
-        loading={isLoading}
-      />
+      {!error && (
+        <InsightsSummaryBar
+          summary={summary}
+          endpointName={endpointName}
+          loading={isLoading}
+        />
+      )}
 
       {error && <Alert severity="error">{error}</Alert>}
 

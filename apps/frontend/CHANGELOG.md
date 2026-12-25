@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Insights After a Failed Load**: when the results for an endpoint or filter can't be loaded, the page shows only the error instead of keeping the previous endpoint's numbers next to it.
 - **Tuning Case Buttons Match Permissions**: "Add as tuning case" on a requirement's examples and the tuning option in the annotation drawer show for everyone who can edit metrics, like the metric's Tuning tab.
 
 ## [0.24.0] - 2026-12-18
