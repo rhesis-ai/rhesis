@@ -2,7 +2,7 @@
 """Fail while generated release notes still carry a marker meant for a person to clear.
 
 The release tool writes changelogs with a model and leaves two kinds of marker behind: a draft
-marker on the docs entry, asking someone to read what the model wrote, and a placeholder where
+marker on each entry, asking someone to read what the model wrote, and a placeholder where
 generation failed outright. Both are meant to be cleared before the release PR merges, and
 nothing checked that they were. `placeholder_entry` says two releases shipped a placeholder
 before anyone noticed, and 0.24.0 reached review with the draft marker still in place.
@@ -16,7 +16,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / ".github"))
 
-from release_tools.changelog import DOCS_DRAFT_MARKER, placeholder_entry  # noqa: E402
+from release_tools.changelog import (  # noqa: E402
+    DOCS_DRAFT_MARKER,
+    DRAFT_MARKER,
+    placeholder_entry,
+)
 from release_tools.config import (  # noqa: E402
     COMPONENTS,
     DOCS_CHANGELOG,
@@ -31,10 +35,12 @@ def markers_in(text: str) -> list[tuple[int, str, str]]:
     """Every marker in one changelog, as (line number, what it is, the line)."""
     found = []
     for lineno, line in enumerate(text.splitlines(), 1):
-        if DOCS_DRAFT_MARKER in line:
-            found.append((lineno, "an unreviewed draft marker", DOCS_DRAFT_MARKER))
+        if DOCS_DRAFT_MARKER in line or DRAFT_MARKER in line:
+            found.append((lineno, "an unreviewed draft marker", line.strip()))
         elif GENERATION_FAILED in line:
             found.append((lineno, "a failed generation placeholder", line.strip()))
+        elif line.startswith(("<<<<<<< ", ">>>>>>> ")):
+            found.append((lineno, "an unresolved merge conflict", line.strip()))
     return found
 
 
