@@ -715,7 +715,9 @@ class TestAllDetectorsViaSDK:
 
         from rhesis.sdk.metrics.providers.garak import GarakDetectorMetric
 
-        metric = GarakDetectorMetric(detector_class=path)
+        # Garak scores a file only when the attempt says its output is a file name.
+        notes = {"format": "local filename"} if "fileformats" in path else None
+        metric = GarakDetectorMetric(detector_class=path, probe_notes=notes)
 
         if "fileformats" in path:
             with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
