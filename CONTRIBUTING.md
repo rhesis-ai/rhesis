@@ -78,8 +78,14 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 - [ ] Code follows our coding standards
 - [ ] Tests added/updated for changes
 - [ ] Documentation updated if needed
+- [ ] The description says what changes for users (see [Changelogs](#changelogs))
 - [ ] All CI checks pass
 
+## Changelogs
+
+Please don't edit a `CHANGELOG.md`. When we cut a release, an AI model writes the changelogs from each pull request's description and diff, and we check them before they're published.
+
+So your description matters: say what changes for users, meaning what happened before, what happens now, and whether anything breaks. If people who host Rhesis themselves have to do something, add the steps under `### Upgrading a self-hosted deployment`.
 
 ## Questions or Need Help?
 

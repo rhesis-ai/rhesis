@@ -4,17 +4,39 @@ Main release processing logic for the Rhesis release tool.
 
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Optional, Tuple
 
 from release_tools.changelog import (
-    generate_changelog_with_llm,
+    DOCS_COMPONENT_ORDER,
+    docs_entry,
+    docs_placeholder_entry,
+    extract_release_notes,
+    generate_docs_changelog_with_llm,
     placeholder_entry,
     read_unreleased,
+    reopen_entry,
     update_component_changelog,
+    update_docs_changelog,
     update_platform_changelog,
+    upgrade_notes_for,
 )
-from release_tools.config import COMPONENTS, PLATFORM_CHANGELOG, SET_VERSION, platform_followers
-from release_tools.git_ops import create_release_branch, get_commits_since_tag, get_last_tag
+from release_tools.changes import (
+    DEPLOYED_PATHS,
+    SELF_HOSTING_PATHS,
+    collect_changes,
+    file_at,
+    last_notes_commit,
+    list_commits,
+)
+from release_tools.config import (
+    COMPONENTS,
+    PLATFORM_CHANGELOG,
+    SET_VERSION,
+    get_component_paths,
+    platform_followers,
+)
+from release_tools.entries import write_entries, write_upgrade_steps
+from release_tools.git_ops import create_release_branch, get_last_tag
 from release_tools.publish import generate_tag_name, get_remote_tags
 from release_tools.utils import check_prerequisites, error, info, log, success, warn
 from release_tools.version import bump_version, get_current_version, update_version_file
@@ -38,6 +60,9 @@ class ReleaseProcessor:
         # Component versions and bumps
         self.component_versions: Dict[str, str] = {}
         self.component_bumps: Dict[str, str] = {}
+
+        # What the model decided for each component, for the person reviewing the release
+        self.review: Dict[str, List[str]] = {}
 
     def check_prerequisites(self) -> bool:
         """Check if all prerequisites are met"""
@@ -82,15 +107,6 @@ class ReleaseProcessor:
 
     def _update_docs_changelog(self, platform_version: str) -> bool:
         """Draft the aggregated docs changelog from the components in this release."""
-        from release_tools.changelog import (
-            DOCS_COMPONENT_ORDER,
-            docs_placeholder_entry,
-            extract_release_notes,
-            generate_docs_changelog_with_llm,
-            update_docs_changelog,
-            upgrade_notes_for,
-        )
-
         if self.dry_run:
             info(f"Would generate docs changelog draft for platform v{platform_version}")
             return True
@@ -130,6 +146,8 @@ class ReleaseProcessor:
             self.repo_root,
             component_versions,
             upgrade_notes=upgrade_notes,
+            current=docs_entry(self.repo_root, platform_version),
+            review=self.review.setdefault("docs", []),
         )
         if not entry:
             warn("Writing a visible TODO placeholder for the docs changelog")
@@ -201,64 +219,161 @@ class ReleaseProcessor:
             ):
                 return False
 
-            # Get commit history
-            last_tag = get_last_tag(component)
-            commits = get_commits_since_tag(component, last_tag)
-
-            info(f"Last tag for {component}: {last_tag or '(none)'}")
-
-            if commits:
-                info(f"Found {len(commits)} commits since last release")
-            else:
-                info("No commits found since last release")
-
-            # The platform changelog is written once, after every component
-            if component != "platform":
-                if not self._write_component_changelog(component, new_version, commits, last_tag):
-                    return False
-
-            info(f"Version and changelog updated for {component} v{new_version}")
-
-            success(f"Completed release for {component} v{new_version}")
+            success(f"Updated the version of {component} to v{new_version}")
             print()
 
-        # Handle platform changelog if platform was included
-        if "platform" in self.component_bumps:
-            platform_version = self.component_versions.get("platform")
-            if platform_version:
-                update_platform_changelog(
-                    self.component_versions,
-                    platform_version,
-                    self.gemini_api_key,
-                    self.repo_root,
-                    self.dry_run,
-                )
-                if not self._update_docs_changelog(platform_version):
-                    warn("Docs changelog draft was not written; continuing with the release")
+        return self._write_notes()
 
+    def _write_notes(self, since: Optional[str] = None) -> bool:
+        """Write every changelog of this release, from the changes after `since` if it is given."""
+        for component in self.component_versions:
+            if component != "platform" and not self._write_component_changelog(component, since):
+                return False
+
+        # The platform and docs entries sum up the component changelogs, so they come last.
+        platform_version = self.component_versions.get("platform")
+        if platform_version:
+            update_platform_changelog(
+                self.component_versions,
+                platform_version,
+                self.gemini_api_key,
+                self.repo_root,
+                self.dry_run,
+                upgrade_notes=self._upgrade_steps(since),
+            )
+            if not self._update_docs_changelog(platform_version):
+                warn("Docs changelog draft was not written; continuing with the release")
+
+        self._write_review()
         return True
 
-    def _write_component_changelog(
-        self, component: str, new_version: str, commits: list, last_tag: str | None
-    ) -> bool:
-        handwritten = ""
-        if component in COMPONENTS:
-            handwritten = read_unreleased(self.repo_root / COMPONENTS[component].changelog_path)
+    def _base_tag(self, component: str) -> Optional[str]:
+        return get_last_tag(component, before=self.component_versions[component])
 
-        body = None
-        if self.gemini_api_key:
-            llm_content = generate_changelog_with_llm(
-                self.gemini_api_key, component, new_version, commits, last_tag, handwritten
-            )
-            if llm_content:
-                body = llm_content.strip()
-
-        if body is None:
-            body = placeholder_entry(component).rstrip()
-
-        return update_component_changelog(
-            component, new_version, body, self.repo_root, self.dry_run
+    def _upgrade_steps(self, since: Optional[str]) -> str:
+        """What self-hosters have to do, across the whole repository."""
+        if self.dry_run:
+            return ""
+        path = self.repo_root / PLATFORM_CHANGELOG
+        handwritten = upgrade_notes_for(path.read_text(), "Unreleased")
+        changes = collect_changes(self.repo_root, self._base_tag("platform"), DEPLOYED_PATHS, since)
+        written = write_upgrade_steps(
+            self.gemini_api_key, changes, handwritten, placeholder_entry("the upgrade steps")
         )
+        self.review["self-hosting"] = written.review
+
+        noted = [f"{path}/" for c in self.component_versions for path in get_component_paths(c)]
+        self.review["in no changelog of this release"] = [
+            f"{c.name} {c.subject}"
+            for c in changes
+            if not any(file.startswith(tuple(noted)) for file in c.files)
+        ]
+        return written.text
+
+    def _write_review(self) -> None:
+        """Save the model's decisions, for the workflow to put in the pull request."""
+        lines = []
+        for name, decisions in self.review.items():
+            if decisions:
+                lines += [f"{name}:", *(f"- {' '.join(d.split())}" for d in decisions), ""]
+        Path("/tmp/release_review.txt").write_text("\n".join(lines))
+
+    def _write_component_changelog(self, component: str, since: Optional[str]) -> bool:
+        changes = collect_changes(
+            self.repo_root, self._base_tag(component), get_component_paths(component), since
+        )
+        info(f"{component}: {len(changes)} changes to describe")
+        path = self.repo_root / COMPONENTS[component].changelog_path
+        if self.dry_run:
+            for change in changes:
+                info(f"  {change.name} {change.subject}")
+            return True
+
+        version = self.component_versions[component]
+        was_draft = reopen_entry(path, version) if since else True
+        written = write_entries(
+            self.gemini_api_key,
+            component,
+            changes,
+            read_unreleased(path),
+            placeholder_entry(component),
+        )
+        self.review[component] = written.review
+        return update_component_changelog(
+            component,
+            version,
+            written.text,
+            self.repo_root,
+            draft=bool(was_draft or written.text),
+        )
+
+    def _load_open_release(self) -> bool:
+        """Set the versions this branch is about to release: the ones with notes and no tag yet."""
+        for component in ["platform", *COMPONENTS]:
+            version = get_current_version(component, self.repo_root)
+            path = COMPONENTS[component].changelog_path if component != "platform" else None
+            text = (self.repo_root / (path or PLATFORM_CHANGELOG)).read_text()
+            # The newest tag up to and including this version
+            newest = get_last_tag(component, before=f"{version}.0") or ""
+            if f"## [{version}]" in text and not newest.endswith(f"v{version}"):
+                self.component_versions[component] = version
+        return bool(self.component_versions)
+
+    def _last_notes(self) -> Optional[Tuple[str, str]]:
+        written = last_notes_commit(
+            self.repo_root, self._base_tag(next(iter(self.component_versions)))
+        )
+        if written is None:
+            error("No commit on this branch says what its release notes cover")
+        return written
+
+    def update_notes(self) -> bool:
+        """Add what landed since the notes were written, and redraft what sums them up."""
+        if not self.check_prerequisites():
+            return False
+        if not self._load_open_release():
+            error("No version here is waiting to be released. Run this on a release branch.")
+            return False
+        written = self._last_notes()
+        if written is None:
+            return False
+        if "platform" in self.component_versions and not self.dry_run:
+            reopen_entry(self.repo_root / PLATFORM_CHANGELOG, self.component_versions["platform"])
+        return self._write_notes(since=written[1])
+
+    def check_notes(self) -> bool:
+        """Whether the notes cover every change, and the docs were drafted from their final text."""
+        if not self._load_open_release():
+            info("Every version here is already tagged, so its notes are out")
+            return True
+        written = self._last_notes()
+        if written is None:
+            return False
+        notes_commit, through = written
+
+        problems = []
+        for component, version in self.component_versions.items():
+            platform = component == "platform"
+            paths = SELF_HOSTING_PATHS if platform else get_component_paths(component)
+            late = list_commits(self.repo_root, self._base_tag(component), paths, since=through)
+            problems += [f"{component}: not in the notes yet: {subject}" for _, subject in late]
+            if platform or "platform" not in self.component_versions:
+                continue
+            path = COMPONENTS[component].changelog_path
+            drafted_from = file_at(self.repo_root, notes_commit, path)
+            now = (self.repo_root / path).read_text()
+            if extract_release_notes(drafted_from, version) != extract_release_notes(now, version):
+                problems.append(f"{path} was edited after the docs changelog was drafted from it")
+
+        for problem in problems:
+            error(problem)
+        if problems:
+            info(
+                "Run '[Release] Update release notes' on this branch, then review what it changed."
+            )
+            return False
+        success("The release notes cover every change on this branch")
+        return True
 
     def run(self, component_bumps: Dict[str, str]) -> bool:
         """Main entry point"""
