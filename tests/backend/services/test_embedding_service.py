@@ -505,6 +505,32 @@ class TestEmbeddingService:
         assert queued == 2
         assert test_db.execute(text("SELECT 1")).scalar() == 1
 
+    @patch.object(EmbeddingService, "_execute_sync")
+    @patch.object(EmbeddingService, "_enqueue_async", side_effect=ConnectionError("down"))
+    def test_a_failure_keeps_what_the_fallback_already_wrote(
+        self, _enqueue, mock_execute, test_db, user_with_embedding_model
+    ):
+        """With no broker each embedding is written here, on the one shared session."""
+        user_id = str(user_with_embedding_model.id)
+        organization_id = str(user_with_embedding_model.organization_id)
+        name = f"written-{uuid.uuid4()}"
+
+        def write_then_fail(*_args, **_kwargs):
+            if mock_execute.call_count == 1:
+                test_db.add(models.Tag(name=name, organization_id=organization_id))
+                test_db.flush()
+            else:
+                test_db.execute(text("SELECT 1 / 0"))
+
+        mock_execute.side_effect = write_then_fail
+
+        EmbeddingService(test_db).enqueue_embeddings(
+            _entities(2), user_id=user_id, organization_id=organization_id
+        )
+
+        assert mock_execute.call_count == 2
+        assert test_db.query(models.Tag).filter_by(name=name).count() == 1
+
 
 @pytest.mark.unit
 class TestDeferredEmbeddings:

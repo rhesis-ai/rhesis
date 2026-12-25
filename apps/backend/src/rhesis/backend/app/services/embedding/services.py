@@ -178,7 +178,11 @@ class EmbeddingService(AsyncService):
                     user_id=str(user_id),
                     organization_id=str(organization_id),
                 )
-                queued += was_async
+                if was_async:
+                    queued += 1
+                else:
+                    # Written here rather than by a worker: keep it if a later one fails.
+                    self.db.commit()
             except Exception as e:
                 logger.error(
                     "Embedding generation failed for %s %s: %s",
