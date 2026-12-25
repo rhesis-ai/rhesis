@@ -45,6 +45,7 @@ import {
 } from '@/constants/model-types';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import {
+  fitsReferenceAnswer,
   formatMetricTarget,
   METRIC_TARGET,
   offeredTargetsWithCustom,
@@ -69,6 +70,9 @@ import MetricTargetBuilder, {
 } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
 import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
 import JudgeInputField from '@/app/(protected)/metrics/components/JudgeInputField';
+import ReferenceAnswerField, {
+  REFERENCE_ANSWER_LABEL,
+} from '@/app/(protected)/metrics/components/ReferenceAnswerField';
 import {
   JUDGE_INPUT,
   JUDGE_INPUT_LABELS,
@@ -123,6 +127,7 @@ interface MetricFormData {
   model_id: string;
   target: TargetDraft;
   judge_input: JudgeInputValue;
+  ground_truth_required: boolean;
   rule: RuleDraft;
 }
 
@@ -144,6 +149,7 @@ const initialFormData: MetricFormData = {
   model_id: '',
   target: draftFromTarget(null, METRIC_TARGET.TURN),
   judge_input: JUDGE_INPUT.INPUT_OUTPUT,
+  ground_truth_required: false,
   rule: initialRuleDraft,
 };
 
@@ -163,8 +169,11 @@ function ruleOrAllTargets(
 }
 
 /** The presets plus "Custom spans" when any of them judges single spans. */
-function withCustomSpans(choices: MetricTargetChoice[]): MetricTargetChoice[] {
-  return offeredTargetsWithCustom(choices);
+function withCustomSpans(
+  choices: MetricTargetChoice[],
+  groundTruthRequired = false
+): MetricTargetChoice[] {
+  return offeredTargetsWithCustom(choices, { groundTruthRequired });
 }
 
 const steps = NEW_METRIC_STEPS;
@@ -218,10 +227,13 @@ export default function NewMetricForm({
     React.useState<TargetApiError | null>(null);
   const [saveTargetError, setSaveTargetError] =
     React.useState<TargetApiError | null>(null);
-  // The form has no "ground truth required" field, so only a rule narrows this.
   const targetChoices = React.useMemo(
-    () => withCustomSpans(ruleOrAllTargets(isRule, formData.rule, allTargets)),
-    [allTargets, isRule, formData.rule]
+    () =>
+      withCustomSpans(
+        ruleOrAllTargets(isRule, formData.rule, allTargets),
+        !isRule && formData.ground_truth_required
+      ),
+    [allTargets, isRule, formData.rule, formData.ground_truth_required]
   );
   const spanKinds = React.useMemo(
     () => allTargets.filter(choice => choice.per_span),
@@ -491,6 +503,7 @@ export default function NewMetricForm({
                 ? formData.threshold_operator
                 : undefined,
             explanation: formData.explanation || '',
+            ground_truth_required: formData.ground_truth_required,
             metric_type_id: typeLookups[0].id as UUID,
             backend_type_id: backendTypes[0].id as UUID,
             model_id: formData.model_id
@@ -665,6 +678,15 @@ export default function NewMetricForm({
           setFormData(prev => ({ ...prev, judge_input }))
         }
       />
+      <Box sx={{ mt: 3 }}>
+        <ReferenceAnswerField
+          value={formData.ground_truth_required}
+          targetFits={fitsReferenceAnswer(formData.target.on, allTargets)}
+          onChange={ground_truth_required =>
+            setFormData(prev => ({ ...prev, ground_truth_required }))
+          }
+        />
+      </Box>
       <Typography
         id={`${a11yId}-explanation`}
         variant="body1"
@@ -1519,6 +1541,18 @@ export default function NewMetricForm({
             The judge reads
           </Typography>
           <Typography>{JUDGE_INPUT_LABELS[formData.judge_input]}</Typography>
+        </Box>
+        <Box sx={{ mb: 3 }}>
+          <Typography
+            variant="subtitle2"
+            color="text.secondary"
+            sx={{ fontWeight: 'medium', mb: 1 }}
+          >
+            {REFERENCE_ANSWER_LABEL}
+          </Typography>
+          <Typography>
+            {formData.ground_truth_required ? 'Yes' : 'No'}
+          </Typography>
         </Box>
         <Box>
           <Typography

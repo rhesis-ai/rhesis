@@ -189,6 +189,11 @@ its default. See [Metric Targets](/docs/metrics/targets).
 Choose what [the judge reads](/docs/metrics/trace-judges), then write the **Result explanation**:
 instructions for how the LLM should explain its scoring rationale.
 
+Turn on **Needs a reference answer** when the judge makes no sense without a test's expected
+response, such as "says the same as the expected answer". It then judges each turn or the whole run
+of single-turn tests. A test without an expected response, or a live trace, gets the result "not
+applicable". You can change it later under **Judge input** on the metric's page.
+
 ```text
 Example: "Explain which specific parts were accurate or inaccurate, citing evidence from the provided context."
 ```
