@@ -79,6 +79,8 @@ def python_breaks(repo_root: Path, last_tag: str, module: str, source: str) -> L
         place, what = match.groups()
         parameter = re.search(r"\((\w+)\)$", place)
         name = parameter.group(1) if parameter else place.rsplit(".", 1)[-1]
+        if name.startswith("__"):
+            continue  # Python calls these itself, and inherits them when a class drops its own
         # "Public object was removed" and "Parameter was removed" are one change to a reader
         kind = "removed" if what.endswith("was removed") else what[0].lower() + what[1:]
         found.append((name, kind, place))

@@ -306,7 +306,7 @@ def _removed_in(item: Break, changes: List[Change], checker: ClaimChecker) -> Li
     the class has to have it before the change and not after.
     """
     name = re.escape(re.split(r"[ ./]", item.name.rstrip("/{}"))[-1])
-    candidates = [c for c in changes if re.search(rf"(?m)^-.*(?<!\w){name}(?!\w)", c.diff)]
+    candidates = [c for c in changes if re.search(rf"(?m)^-(?!-- ).*(?<!\w){name}(?!\w)", c.diff)]
     fields = [place.split(".") for place in item.places if re.fullmatch(r"\w+\.\w+", place)]
     if not fields:
         return candidates

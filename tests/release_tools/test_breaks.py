@@ -95,9 +95,14 @@ def test_removed_settings_are_found_once_per_block(tmp_path):
 
 def test_a_removed_parameter_is_one_break_for_all_classes(tmp_path):
     """With the real griffe, which CI has through uv."""
-    code = "class {0}:\n    def __init__(self, scope=None, size=1): ...\n\n\n"
+    code = "class {0}:\n    def __init__(self, scope=None, size=1): ...\n"
+    code += "    def __repr__(self): ...\n\n\n"
     before = code.format("A") + code.format("B") + "def helper(): ...\n"
-    after = before.replace("scope=None, ", "").replace("def helper(): ...\n", "")
+    after = (
+        before.replace("    def __repr__(self): ...\n", "")
+        .replace("scope=None, ", "")
+        .replace("def helper(): ...\n", "")
+    )
     repo = _two_releases(
         tmp_path, {"src/shop/__init__.py": before}, {"src/shop/__init__.py": after}
     )
@@ -152,8 +157,14 @@ def test_a_break_nothing_explains_is_flagged(monkeypatch, answer):
 
 
 def test_a_change_that_only_mentions_the_name_gets_no_credit(monkeypatch):
-    told = _tell(monkeypatch, {"reason": "", "affects_readers": True, "text": "`scope` is gone."})
-    assert told.entries[0].changes == ["#7"]
+    answer = {"reason": "", "affects_readers": True, "text": "`scope` is gone."}
+    assert _tell(monkeypatch, answer).entries[0].changes == ["#7"]
+
+    # A file name in a diff's header is not a removed line
+    moved = Change("c" * 40, "Edit (#9)", "Edit", [], "--- a/apps/get_log.py\n-x\n", pr=9)
+    monkeypatch.setattr(entries, "call_gemini_api", lambda *args, **kwargs: None)
+    tool = Break("get_log", "MCP tool removed", ["get_log"])
+    assert tell_breaks("key", "rules", [tool], [moved], Classes()).entries[0].changes == []
 
 
 def test_breaks_with_one_cause_share_an_entry(monkeypatch):
