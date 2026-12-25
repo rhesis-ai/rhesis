@@ -6,9 +6,8 @@ from types import MethodType
 from typing import Any, Dict, List, Optional
 
 from rhesis.sdk._extras import requires_full_sdk
-from rhesis.sdk.clients import APIClient, Endpoints, Methods
+from rhesis.sdk.clients import Endpoints
 from rhesis.sdk.entities.base_collection import BaseCollection
-from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import Backend, ScoreType
 from rhesis.sdk.metrics.metric import Metric
@@ -16,9 +15,6 @@ from rhesis.sdk.metrics.saved_model import note_saved
 from rhesis.sdk.metrics.utils import MetricConfigKey, backend_config_to_sdk_config
 
 logger = logging.getLogger(__name__)
-
-#: The most records the API returns at once.
-_PAGE_SIZE = 100
 
 _NATIVE = (Backend.RHESIS, Backend.CUSTOM, None)
 _FRAMEWORKS = (Backend.DEEPEVAL, Backend.GARAK)
@@ -119,23 +115,3 @@ class Metrics(BaseCollection[Metric]):
     @classmethod
     def _from_api(cls, record: Dict[str, Any]) -> Metric:
         return metric_from_stored(record)
-
-    @classmethod
-    @handle_http_errors
-    def all(cls, filter: Optional[str] = None) -> List[Metric]:
-        """Every metric, or every one matching the OData ``filter``."""
-        client = APIClient()
-        params: Dict[str, Any] = {"$filter": filter} if filter else {}
-        records: Dict[str, Dict[str, Any]] = {}
-        skip = 0
-        while True:
-            page = client.send_request(
-                Endpoints.METRICS,
-                Methods.GET,
-                params={**params, "skip": skip, "limit": _PAGE_SIZE},
-            )
-            # By id: a metric saved while reading shifts the pages.
-            records.update((str(record["id"]), record) for record in page)
-            if len(page) < _PAGE_SIZE:
-                return metrics_from_stored(list(records.values()))
-            skip += _PAGE_SIZE

@@ -27,6 +27,7 @@ class BaseCollection(Generic[T]):
         return cls.entity_class.model_validate(record)
 
     @classmethod
+    @handle_http_errors
     def all(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> list[Any]:
         """Retrieve all records from the API for the given endpoint, reading every page.
 
@@ -56,8 +57,7 @@ class BaseCollection(Generic[T]):
                 break
             skip, previous = skip + _PAGE_SIZE, ids
 
-        # Validate response using Pydantic - automatically filters fields not in the schema
-        return [cls.entity_class.model_validate(record) for record in records.values()][:limit]
+        return [cls._from_api(record) for record in records.values()][:limit]
 
     @classmethod
     @handle_http_errors
