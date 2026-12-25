@@ -4,8 +4,10 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from rhesis.backend.app.services.garak.cache import GarakProbeCache
+from rhesis.backend.app.services.garak.probes import GarakProbeService
 
 
 @pytest.fixture(autouse=True)
@@ -125,3 +127,43 @@ class TestGarakProbeCacheReadReplicaRuntime:
         await GarakProbeCache.get("0.1.0")
 
         assert cache_key in GarakProbeCache._memory_cache
+
+
+@pytest.mark.unit
+class TestWarmupClaim:
+    """Backend processes start together; one builds the probe listing for all of them."""
+
+    @staticmethod
+    def _service(monkeypatch):
+        service = GarakProbeService()
+        build = AsyncMock()
+        monkeypatch.setattr(service, "enumerate_probe_modules_cached", build)
+        return service, build
+
+    @pytest.mark.asyncio
+    async def test_only_the_first_process_builds(self, monkeypatch):
+        client = AsyncMock()
+        client.set.side_effect = [True, None]
+        GarakProbeCache._redis_client = client
+        service, build = self._service(monkeypatch)
+
+        assert await service.warm_cache() is True
+        assert await service.warm_cache() is True
+
+        build.assert_awaited_once()
+        assert client.set.await_args.kwargs == {
+            "nx": True,
+            "ex": GarakProbeCache.WARMUP_CLAIM_TTL,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("redis_down", [False, True])
+    async def test_builds_when_there_is_no_redis_to_claim_with(self, monkeypatch, redis_down):
+        if redis_down:
+            GarakProbeCache._redis_client = AsyncMock()
+            GarakProbeCache._redis_client.set.side_effect = RedisConnectionError("down")
+        service, build = self._service(monkeypatch)
+
+        assert await service.warm_cache() is True
+
+        build.assert_awaited_once()

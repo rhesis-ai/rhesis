@@ -633,12 +633,10 @@ class GarakProbeService:
         # then reads the now-warm cache instead of repeating it
         # (double-checked below).
         #
-        # Cross-process coordination (multiple gunicorn workers starting
-        # simultaneously) is handled naturally: the first worker to finish
-        # writes to the shared Redis L2 cache, and the other workers' L2
-        # check (inside the lock) hits that entry before they start their
-        # own enumeration. The startup pre-warm in main.py runs in the
-        # background, so an early request can still land here and wait.
+        # Across processes, the first to finish writes to the shared Redis L2
+        # cache, and one process does the startup pre-warm (warm_cache). A
+        # request that lands in another process before that finishes still
+        # enumerates here.
         async with _get_enumeration_lock():
             cached_data = await GarakProbeCache.get(self.garak_version)
             if cached_data:
@@ -711,7 +709,7 @@ class GarakProbeService:
         before the first user request.
 
         Returns:
-            True if cache was warmed successfully, False otherwise
+            True if the cache is warm or being warmed, False otherwise
         """
         from rhesis.backend.app.services.garak.cache import GarakProbeCache
 
@@ -720,6 +718,10 @@ class GarakProbeService:
             cached_data = await GarakProbeCache.get(self.garak_version)
             if cached_data:
                 # Cache already warm - enumerate_probe_modules_cached will log details
+                return True
+
+            if not await GarakProbeCache.claim_warmup(self.garak_version):
+                logger.info("Garak probe cache is being warmed by another process")
                 return True
 
             # Generate and cache (this will log summary)

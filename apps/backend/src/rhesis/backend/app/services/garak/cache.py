@@ -41,6 +41,7 @@ class GarakProbeCache:
 
     CACHE_KEY_PREFIX = "garak:probes"
     CACHE_TTL = 86400 * 7  # 7 days - probes rarely change within a version
+    WARMUP_CLAIM_TTL = 300  # outlasts one enumeration on a slow CPU
     # Increment this whenever the structure of cached probe data changes so that
     # stale entries (missing new fields like is_dynamic / has_dynamic_probes) are
     # automatically invalidated and regenerated on next access.
@@ -182,6 +183,22 @@ class GarakProbeCache:
     def _cache_key(cls, garak_version: str) -> str:
         """Generate cache key for a specific garak version."""
         return f"{cls.CACHE_KEY_PREFIX}:v{garak_version}:modules"
+
+    @classmethod
+    async def claim_warmup(cls, garak_version: str) -> bool:
+        """Whether this process should build the listing at startup.
+
+        Every gunicorn worker starts at once and building takes hundreds of MB, so only the
+        first to claim it does. Without Redis there is nothing to share, so each one builds.
+        """
+        if not cls._redis_client:
+            return True
+        key = f"{cls._cache_key(garak_version)}:warming"
+        try:
+            return bool(await cls._redis_client.set(key, "1", nx=True, ex=cls.WARMUP_CLAIM_TTL))
+        except (redis.RedisError, OSError) as e:
+            logger.debug(f"Garak probe cache: could not claim the warm-up ({e})")
+            return True
 
     @classmethod
     async def get(cls, garak_version: str) -> Optional[Dict[str, Any]]:
