@@ -6,7 +6,7 @@ Jupyter notebooks and scripts demonstrating key Rhesis SDK features and integrat
 
 - **`end-to-end.ipynb`** - Complete workflow: generate, manage, execute, and evaluate tests
 - **`config-synthesizer.ipynb`** - Structured test generation with ConfigSynthesizer
-- **`metrics.ipynb`** - Custom evaluation metrics with CategoricalJudge and NumericJudge
+- **`metrics.ipynb`** - Create your own metrics with `Metric`
 - **`penelope/`** - Penelope testing framework examples (requires repo clone):
   - `endpoint-testing.ipynb` - Test live endpoints through Rhesis platform
   - `langchain-integration.ipynb` - Test LangChain chains and agents
