@@ -402,7 +402,7 @@ export default function AuthPageShell({ children }: AuthPageShellProps) {
           color: t.muted,
         }}
       >
-        © 2026 {productName}
+        © {new Date().getFullYear()} {productName}
       </Box>
     </Box>
   );
