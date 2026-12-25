@@ -127,8 +127,16 @@ RUN apt-get update && \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
+# PYTHONHASHSEED is pinned for every stage that runs Python, not just the worker.
+# Around 40 garak probes build their corpus from a set and then sample it down, and
+# a set of strings iterates in hash-seed order, so an unpinned process draws a
+# different sample on each start. The backend serves the probe listing and fills the
+# probe cache while the worker does the import: when the two disagree, the drawer
+# advertises one prompt count and the import produces another, and a later sync sees
+# changes nobody made.
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONHASHSEED=0
 
 RUN adduser --disabled-password --gecos '' rhesis-user && \
     chown rhesis-user:rhesis-user /app
@@ -266,8 +274,8 @@ COPY --chown=rhesis-user:rhesis-user --chmod=755 apps/worker/health_server.py /a
 
 USER rhesis-user
 
-ENV PYTHONHASHSEED=0 \
-    PYTHONMALLOC=malloc \
+# PYTHONHASHSEED comes from base-runtime.
+ENV PYTHONMALLOC=malloc \
     MALLOC_TRIM_THRESHOLD_=100000 \
     MALLOC_MMAP_THRESHOLD_=131072 \
     MALLOC_TOP_PAD_=131072 \
