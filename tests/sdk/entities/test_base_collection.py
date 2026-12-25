@@ -72,6 +72,16 @@ def test_all_stops_at_the_limit():
         assert len(TestBaseCollection.all(limit=1)) == 1
 
 
+def test_all_when_records_are_created_while_reading():
+    """100 or more new records push already read ones onto the next page."""
+    route = _route(_records(250))
+    shifted = _route([{"id": f"new{n}", "name": "new"} for n in range(120)] + _records(250))
+    responses = [route, shifted, shifted, shifted]
+    with patch("requests.request", side_effect=lambda **kw: responses.pop(0)(**kw)):
+        found = {entity.id for entity in TestBaseCollection.all()}
+    assert {str(n) for n in range(250)} <= found
+
+
 def test_all_with_a_route_that_does_not_page():
     with patch("requests.request", side_effect=_route(_records(130), pages=False)) as mock_request:
         assert len(TestBaseCollection.all()) == 130

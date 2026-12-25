@@ -42,19 +42,19 @@ class BaseCollection(Generic[T]):
         params: dict[str, Any] = {"$filter": filter} if filter else {}
         # By id: a record created while reading shifts the pages.
         records: dict[str, Any] = {}
-        skip = 0
+        skip, previous = 0, None
         while limit is None or len(records) < limit:
             page = client.send_request(
                 endpoint=cls.endpoint,
                 method=Methods.GET,
                 params={**params, "skip": skip, "limit": _PAGE_SIZE},
             )
-            known = len(records)
-            records.update((str(record["id"]), record) for record in page)
-            # Nothing new: a route that returns everything at once, whatever the page.
-            if len(page) < _PAGE_SIZE or len(records) == known:
+            ids = [str(record["id"]) for record in page]
+            records.update(zip(ids, page, strict=True))
+            # The same page again: a route that returns everything at once.
+            if len(page) < _PAGE_SIZE or ids == previous:
                 break
-            skip += _PAGE_SIZE
+            skip, previous = skip + _PAGE_SIZE, ids
 
         # Validate response using Pydantic - automatically filters fields not in the schema
         return [cls.entity_class.model_validate(record) for record in records.values()][:limit]
