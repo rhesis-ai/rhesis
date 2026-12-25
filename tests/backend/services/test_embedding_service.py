@@ -1,17 +1,36 @@
 """Tests for EmbeddingService with async/sync orchestration."""
 
 import inspect
+import uuid
+from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestType
-from rhesis.backend.app.models import Category, Prompt, Requirement, Test, Topic, TypeLookup
+from rhesis.backend.app.models import (
+    Category,
+    Prompt,
+    Requirement,
+    Test,
+    Topic,
+    TypeLookup,
+    mixins,
+)
 from rhesis.backend.app.models.enums import ModelType
 from rhesis.backend.app.services.embedding.services import EmbeddingService
 from rhesis.backend.jobs.embedding import generate_embedding_task
+
+
+def _entities(n: int) -> list[dict[str, str]]:
+    return [
+        {"entity_type": "Test", "entity_id": str(uuid.uuid4()), "searchable_text": f"text {i}"}
+        for i in range(n)
+    ]
 
 
 @pytest.fixture
@@ -447,6 +466,74 @@ class TestEmbeddingService:
 
         assert result is False
         mock_execute.assert_called_once()
+
+    @patch.object(EmbeddingService, "_enqueue_async")
+    def test_enqueue_many_checks_the_model_once(
+        self, mock_enqueue, test_db, user_with_embedding_model
+    ):
+        service = EmbeddingService(test_db)
+        entities = _entities(5)
+
+        with patch.object(service, "_usable_model_id", wraps=service._usable_model_id) as check:
+            queued = service.enqueue_embeddings(
+                entities,
+                user_id=str(user_with_embedding_model.id),
+                organization_id=str(user_with_embedding_model.organization_id),
+            )
+
+        assert queued == 5
+        assert check.call_count == 1
+        assert [c.kwargs["entity_id"] for c in mock_enqueue.call_args_list] == [
+            e["entity_id"] for e in entities
+        ]
+
+    @patch.object(EmbeddingService, "_execute_sync")
+    @patch.object(EmbeddingService, "_enqueue_async")
+    def test_one_failing_entity_does_not_stop_the_rest(
+        self, mock_enqueue, mock_execute, test_db, user_with_embedding_model
+    ):
+        mock_enqueue.side_effect = [None, ConnectionError("Broker unavailable"), None]
+        # A real database error: without a rollback the session is unusable afterwards.
+        mock_execute.side_effect = lambda *a, **k: test_db.execute(text("SELECT 1 / 0"))
+
+        queued = EmbeddingService(test_db).enqueue_embeddings(
+            _entities(3),
+            user_id=str(user_with_embedding_model.id),
+            organization_id=str(user_with_embedding_model.organization_id),
+        )
+
+        assert queued == 2
+        assert test_db.execute(text("SELECT 1")).scalar() == 1
+
+
+@pytest.mark.unit
+class TestDeferredEmbeddings:
+    """What the ``after_commit`` listener does with the rows a commit saved."""
+
+    def test_one_session_per_tenant(self, test_db):
+        """An import saves thousands of rows in one commit; it used to open one for each."""
+        jobs = [
+            {**entity, "organization_id": "org", "user_id": user, "project_id": project}
+            for user, project in (("ann", None), ("bo", "p1"))
+            for entity in _entities(4)
+        ]
+        committed = SimpleNamespace(info={mixins._PENDING_EMBEDDING_JOBS_KEY: jobs})
+        sessions = []
+
+        @contextmanager
+        def open_session(*tenant):
+            sessions.append(tenant)
+            yield test_db
+
+        with (
+            patch("rhesis.backend.app.database.get_db_with_tenant_variables", open_session),
+            patch.object(EmbeddingService, "enqueue_embeddings", return_value=4) as enqueue,
+        ):
+            mixins._process_pending_embedding_jobs(committed)
+
+        assert sessions == [("org", "ann", ""), ("org", "bo", "p1")]
+        assert [c.args[0] for c in enqueue.call_args_list] == [jobs[:4], jobs[4:]]
+        assert committed.info == {}
 
 
 @pytest.mark.unit
