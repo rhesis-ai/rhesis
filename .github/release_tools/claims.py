@@ -5,7 +5,7 @@ Checks what a changelog entry says about names in the code, without a model.
 import re
 import subprocess
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Iterator, List, Optional, Set
 
 from release_tools.changes import NOT_EVIDENCE
 
@@ -16,6 +16,11 @@ OLD_NAME = re.compile(
     r"|\b[Rr]e(?:moved|named) (?:the )?`([^`]+)`"
     r"|no longer reads `([^`]+)`"
 )
+
+
+def _inline_names(text: str) -> Set[str]:
+    """The names in a text, in backticks or not."""
+    return {name for word in re.findall(r"[\w.]+", text) for name in _names(word)}
 
 
 def _names(code: str) -> Iterator[str]:
@@ -64,3 +69,38 @@ class ClaimChecker:
             if not any(self._exists(name, ref, ["."]) for ref in ("HEAD", self.last_tag))
         ]
         return found
+
+    def never_shipped(self, text: str) -> List[str]:
+        """Names in the text that are in neither release, such as one a later change replaced."""
+        if not self.last_tag:
+            return []
+        names = sorted(_inline_names(text))
+        refs = (self.last_tag, "HEAD")
+        return [n for n in names if not any(self._exists(n, ref, self.paths) for ref in refs)]
+
+    def not_released(self, new: str, old: str) -> List[str]:
+        """Names a correction brings in that are not in the component as it is released now."""
+        names = sorted(_inline_names(new) - _inline_names(old))
+        return [name for name in names if not self._exists(name, "HEAD", self.paths)]
+
+    def shipped_line(self, line: str) -> bool:
+        """Whether a line of a diff was in the component's code in the release before."""
+        code = re.sub(r"^[+\- ]", "", line.strip("\n")).strip()
+        if not self.last_tag or len(code) < 10:
+            return False
+        found = subprocess.run(
+            [
+                "git",
+                "grep",
+                "-q",
+                "-F",
+                "-e",
+                code,
+                self.last_tag,
+                "--",
+                *self.paths,
+                *NOT_EVIDENCE,
+            ],
+            cwd=self.repo_root,
+        )
+        return found.returncode == 0

@@ -26,6 +26,13 @@ from release_tools.entries import (
 )
 from release_tools.git_ops import get_last_tag
 from release_tools.processor import ReleaseProcessor
+from release_tools.reviewer import (
+    CHOICE_SCHEMA,
+    LIST_SCHEMA,
+    REVIEW_SCHEMA,
+    leave_out_repeated_steps,
+    review,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -89,10 +96,14 @@ def repo(tmp_path, monkeypatch) -> Repo:
     return repo
 
 
-def _model(api_key, prompt, max_tokens=None, schema=None):
+def _model(api_key, prompt, max_tokens=None, schema=None, model=None):
     """Says one thing per change, taken from its commit subject."""
     if schema is MERGE_SCHEMA:
         return {"merged": [], "dropped": []}
+    if schema is REVIEW_SCHEMA:
+        return {"problem": "none", "explanation": "", "quote": "", "section": "Added", "text": ""}
+    if schema is LIST_SCHEMA:
+        return {"repeats": [], "contradictions": []}
     if schema is ENTRIES_SCHEMA:
         if "Look only for changes to behavior" in prompt:
             return {"entries": []}
@@ -106,7 +117,7 @@ def _model(api_key, prompt, max_tokens=None, schema=None):
     return {"steps": steps, "reason": "It changes a setting."}
 
 
-def _docs_model(api_key, prompt, max_tokens=None, schema=None):
+def _docs_model(api_key, prompt, max_tokens=None, schema=None, model=None):
     """Repeats the component changelogs' bullets, leaving out the breaking ones."""
     if "Component changelogs:" not in prompt:
         return "- A summary."
@@ -148,6 +159,15 @@ def _check(repo: Repo) -> bool:
 class NoDoubts:
     def doubts(self, text: str) -> list[str]:
         return []
+
+    def not_released(self, new: str, old: str) -> list[str]:
+        return []
+
+    def never_shipped(self, text: str) -> list[str]:
+        return []
+
+    def shipped_line(self, line: str) -> bool:
+        return True
 
 
 def _entry(text: str, version: str = "0.2.0") -> str:
@@ -303,7 +323,7 @@ def test_an_entry_the_code_contradicts_is_corrected_or_flagged(repo, monkeypatch
     repo.commit("Removed `old_groups` (#3)", **{f"{BACKEND}/groups.py": "def new_groups(): ..."})
     corrections = iter(["Added `new_groups`."])
 
-    def model(api_key, prompt, max_tokens=None, schema=None):
+    def model(api_key, prompt, max_tokens=None, schema=None, model=None):
         if "can't be found in the code" in prompt:
             text = next(corrections, "Removed `old_groups`.")
             return {"section": "Added", "text": text}
@@ -437,7 +457,7 @@ def _change(number: int, diff: str = "diff") -> Change:
 
 
 def _merging(answer, leave_out=True):
-    def model(api_key, prompt, max_tokens=None, schema=None):
+    def model(api_key, prompt, max_tokens=None, schema=None, model=None):
         if schema is CONFIRM_SCHEMA:
             return {"only_in_this_entry": "nothing", "leave_out": leave_out}
         return answer if schema is MERGE_SCHEMA else _model(api_key, prompt, schema=schema)
@@ -476,7 +496,7 @@ def test_an_entry_is_dropped_only_when_a_second_look_agrees(monkeypatch):
 
 
 def test_a_change_the_model_fails_on_is_named_in_a_placeholder(monkeypatch):
-    def model(api_key, prompt, max_tokens=None, schema=None):
+    def model(api_key, prompt, max_tokens=None, schema=None, model=None):
         return None if "Change 2" in prompt else _model(api_key, prompt, schema=schema)
 
     monkeypatch.setattr(entries, "call_gemini_api", model)
@@ -504,3 +524,139 @@ def test_without_a_model_upgrade_steps_are_a_placeholder_not_none(monkeypatch):
 def test_both_parts_of_a_repeated_heading_survive_a_merge():
     merged = changelog.merge_entries("### Added\n\n- One\n\n### Added\n\n- Two", "### Fixed\n\n- X")
     assert merged == "### Added\n\n- One\n- Two\n\n### Fixed\n\n- X"
+
+
+QUOTE = "+    timeout: float = 30"
+
+
+def _review(
+    monkeypatch, texts, found=None, better="new", repeats=(), checker=None, clashes=(), covered=True
+):
+    """Review entries about changes 1, 2, ... whose diffs all hold QUOTE."""
+    answers = found or {}
+
+    def model(api_key, prompt, max_tokens=None, schema=None, model=None):
+        if schema is REVIEW_SCHEMA:
+            text = re.search(r"^\[\w+\] (.+)$", prompt, re.M).group(1)
+            fine = {"problem": "none", "explanation": "", "quote": "", "section": "Fixed"}
+            return {**fine, "text": text, **answers.get(text, {})}
+        if schema is CHOICE_SCHEMA:
+            first = re.search(r"^A: \[\w+\] (.+)$", prompt, re.M).group(1)
+            is_new = first not in texts
+            return {"reason": "", "better": "A" if is_new == (better == "new") else "B"}
+        if schema is LIST_SCHEMA:
+            return {"repeats": list(repeats), "contradictions": list(clashes)}
+        return {"only_in_this_entry": "nothing", "leave_out": covered}
+
+    monkeypatch.setattr(entries, "call_gemini_api", model)
+    written = [entries.Entry("Fixed", text, [f"#{n}"]) for n, text in enumerate(texts, 1)]
+    made = [_change(n, diff=f"{QUOTE}\n") for n in range(1, len(texts) + 1)]
+    return review("key", "rules", written, made, "", checker or NoDoubts())
+
+
+def _finding(text, quote=QUOTE, problem="wrong_fact"):
+    return {"problem": problem, "explanation": "The default is 30.", "quote": quote, "text": text}
+
+
+def test_the_reviewer_corrects_what_it_can_prove(monkeypatch):
+    found = {"It waits 60 s.": _finding("It waits 30 s.")}
+
+    result = _review(monkeypatch, ["It waits 60 s.", "Right."], found)
+
+    assert [e.text for e in result.entries] == ["It waits 30 s.", "Right."]
+    assert result.entries[0].changes == ["#1"] and not result.entries[0].doubts
+    assert "Before: It waits 60 s." in result.log[0]
+
+
+def test_a_correction_without_proof_is_flagged_not_made(monkeypatch):
+    found = {"It waits 60 s.": _finding("It waits 30 s.", quote="+ something not in the diff")}
+
+    entry = _review(monkeypatch, ["It waits 60 s."], found).entries[0]
+
+    assert entry.text == "It waits 60 s."
+    assert "CHECK: the reviewer says wrong fact" in entry.line()
+
+
+def test_the_writer_can_disagree_with_the_reviewer(monkeypatch):
+    found = {"It waits 30 s.": _finding("It waits 60 s.")}
+
+    result = _review(monkeypatch, ["It waits 30 s."], found, better="old")
+
+    assert result.entries[0].text == "It waits 30 s." and not result.entries[0].doubts
+    assert "the writer disagreed" in result.log[0]
+
+
+class Knows(NoDoubts):
+    """A checker for a release that has `new_name` and never shipped `draft_name`."""
+
+    def not_released(self, new, old):
+        return ["draft_name"] if "draft_name" in new else []
+
+    def never_shipped(self, text):
+        return ["draft_name"] if "draft_name" in text else []
+
+
+def test_a_name_that_never_shipped_cannot_come_back(monkeypatch):
+    renamed = "Added `new_name`."
+    back = {renamed: _finding("Added `draft_name`.")}
+    breaks = {renamed: _finding("Renamed.", problem="hidden_break")}
+    breaks[renamed]["explanation"] = "`draft_name` was renamed."
+
+    for found in (back, breaks):
+        entry = _review(monkeypatch, [renamed], found, checker=Knows()).entries[0]
+        assert entry.text == renamed and not entry.doubts
+
+
+def test_a_made_up_entry_goes_only_when_another_tells_the_same(monkeypatch):
+    """Another entry about the same pull request is not enough: it can tell something else."""
+    found = {"Added streaming.": _finding("Added a timeout.", problem="invented")}
+    texts = ["Added streaming.", "Unrelated."]
+
+    told = _review(monkeypatch, texts, found, covered=True)
+    assert [e.text for e in told.entries] == ["Unrelated."]
+
+    new = _review(monkeypatch, texts, found, covered=False)
+    assert [e.text for e in new.entries] == ["Added a timeout.", "Unrelated."]
+
+
+class NothingShipped(NoDoubts):
+    def shipped_line(self, line: str) -> bool:
+        return False
+
+
+def test_only_what_shipped_can_break(monkeypatch):
+    text = "Added a list of conditions."
+    found = {
+        text: {
+            **_finding("Takes a list now.", problem="hidden_break"),
+            "section": "Breaking Changes",
+        }
+    }
+
+    kept = _review(monkeypatch, [text], found, checker=NothingShipped())
+    assert kept.entries[0].text == text and not kept.entries[0].doubts
+
+    moved = _review(monkeypatch, [text], found)
+    assert moved.entries[0].section == "Breaking Changes"
+
+
+def test_repeats_go_and_contradictions_are_flagged(monkeypatch):
+    # Each names the other: only one of them may go
+    repeats = [{"entry": 0, "same_as": 1}, {"entry": 1, "same_as": 0}]
+    clashes = [{"entry": 2, "with": "D"}]
+
+    result = _review(monkeypatch, ["A", "B", "C", "D"], repeats=repeats, clashes=clashes)
+
+    kept = [e.text for e in result.entries]
+    assert len([t for t in kept if t in "AB"]) == 1
+    assert "contradicts: D" in next(e for e in result.entries if e.text == "C").line()
+
+
+def test_an_upgrade_step_already_written_is_left_out(monkeypatch):
+    _review(monkeypatch, ["x"], repeats=[{"entry": 1, "same_as": -1}])
+
+    steps, log = leave_out_repeated_steps(
+        "key", ["New step", "Raise memory"], "1. Raise the memory."
+    )
+
+    assert steps == ["New step"] and len(log) == 1
