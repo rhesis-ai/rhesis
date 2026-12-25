@@ -1129,8 +1129,8 @@ class Traces(BaseCollection):
         return cls._paged({k: v for k, v in filters.items() if v is not None}, limit)
 
     @classmethod
-    def all(cls, filter: Optional[str] = None) -> List[Trace]:
-        """Every trace in scope, newest first.
+    def all(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> List[Trace]:
+        """Every trace in scope, or the ``limit`` newest, newest first.
 
         The list route takes named filters rather than OData, so ``filter`` is
         refused instead of being sent and ignored.
@@ -1141,7 +1141,7 @@ class Traces(BaseCollection):
                 "for example Traces.query(test_run_id=...) or "
                 "Traces.query(status_code='ERROR')."
             )
-        return cls.query()
+        return cls.query(limit=limit)
 
     @classmethod
     def first(cls) -> Optional[Trace]:

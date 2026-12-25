@@ -30,18 +30,52 @@ class TestBaseCollection(BaseCollection):
     entity_class = MockEntity
 
 
-@patch("requests.request")
-def test_all(mock_request):
-    TestBaseCollection.all()
+def _route(records, pages=True):
+    """A list route over ``records``; ``pages=False`` returns them all, whatever is asked."""
 
-    mock_request.assert_called_once_with(
-        method="GET",
-        url="http://test:8000/test",
-        headers={**backend_headers("rh-test-token"), "Content-Type": "application/json"},
-        json=None,
-        params=None,
-        timeout=DEFAULT_API_TIMEOUT,
-    )
+    def request(params, **_):
+        start = params["skip"] if pages else 0
+        end = start + params["limit"] if pages else None
+        response = MagicMock()
+        response.json.return_value = records[start:end]
+        return response
+
+    return request
+
+
+def _records(count):
+    return [{"id": str(n), "name": f"n{n}"} for n in range(count)]
+
+
+@pytest.mark.parametrize("count, requests_sent", [(0, 1), (99, 1), (100, 2), (250, 3)])
+def test_all_reads_every_page(count, requests_sent):
+    with patch("requests.request", side_effect=_route(_records(count))) as mock_request:
+        found = TestBaseCollection.all()
+
+    assert [entity.id for entity in found] == [str(n) for n in range(count)]
+    assert mock_request.call_count == requests_sent
+
+
+def test_all_sends_the_filter_with_each_page():
+    with patch("requests.request", side_effect=_route(_records(150))) as mock_request:
+        TestBaseCollection.all(filter="name ne 'x'")
+
+    assert [call.kwargs["params"] for call in mock_request.call_args_list] == [
+        {"$filter": "name ne 'x'", "skip": skip, "limit": 100} for skip in (0, 100)
+    ]
+
+
+def test_all_stops_at_the_limit():
+    with patch("requests.request", side_effect=_route(_records(500))) as mock_request:
+        assert len(TestBaseCollection.all(limit=120)) == 120
+        assert mock_request.call_count == 2
+        assert len(TestBaseCollection.all(limit=1)) == 1
+
+
+def test_all_with_a_route_that_does_not_page():
+    with patch("requests.request", side_effect=_route(_records(130), pages=False)) as mock_request:
+        assert len(TestBaseCollection.all()) == 130
+    assert mock_request.call_count == 2
 
 
 @patch("requests.request")

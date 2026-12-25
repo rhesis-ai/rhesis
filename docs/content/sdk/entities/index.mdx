@@ -63,6 +63,8 @@ first = TestSets.first()`}
 
 `pull(name=...)` raises `ValueError` if the name matches no record or more than one.
 
+`all()` reads every page, which takes a while for a long history such as test results. Narrow it down with a filter, or pass `limit` for the newest ones: `TestResults.all(limit=50)`.
+
 ## Filtering results
 
 Pass an OData filter string to `all()`:

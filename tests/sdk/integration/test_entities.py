@@ -1,13 +1,14 @@
-import pytest
 import time
 import uuid
+
+import pytest
 from requests import HTTPError
 
-from rhesis.sdk.entities.requirement import Requirement
-from rhesis.sdk.entities.category import Category
+from rhesis.sdk.entities.category import Categories, Category
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.status import Status
 from rhesis.sdk.entities.test_configuration import TestConfiguration
 from rhesis.sdk.entities.test_run import TestRun
@@ -1135,3 +1136,14 @@ def test_test_without_test_parameters(db_cleanup):
     pulled = test.pull()
 
     assert pulled.test_parameters is None or pulled.test_parameters == {}
+
+
+def test_all_goes_past_the_first_page(db_cleanup):
+    names = {f"Page test {n}" for n in range(105)}
+    for name in names:
+        Category(name=name, description="d").push()
+
+    found = [category.name for category in Categories.all(filter="contains(name, 'Page test')")]
+    assert len(found) == 105 and set(found) == names
+    newest = Categories.all(filter="contains(name, 'Page test')", limit=3)
+    assert [category.name for category in newest] == found[:3]

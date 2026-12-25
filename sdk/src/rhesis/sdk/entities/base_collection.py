@@ -7,6 +7,9 @@ from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors, odat
 
 T = TypeVar("T", bound=BaseEntity)
 
+#: The most records the API returns at once.
+_PAGE_SIZE = 100
+
 
 class BaseCollection(Generic[T]):
     """Base class for API collection interactions.
@@ -24,26 +27,37 @@ class BaseCollection(Generic[T]):
         return cls.entity_class.model_validate(record)
 
     @classmethod
-    def all(cls, filter: Optional[str] = None) -> Optional[list[Any]]:
-        """Retrieve all records from the API for the given endpoint.
+    def all(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> list[Any]:
+        """Retrieve all records from the API for the given endpoint, reading every page.
 
         Args:
             filter: Optional OData filter string to filter results
                    (e.g., "tolower(name) eq 'test'" or "status eq 'active'")
+            limit: The most records to return, such as the 50 newest test runs
 
         Returns:
             List of records matching the filter, or all records if no filter is provided
         """
         client = APIClient()
+        params: dict[str, Any] = {"$filter": filter} if filter else {}
+        # By id: a record created while reading shifts the pages.
+        records: dict[str, Any] = {}
+        skip = 0
+        while limit is None or len(records) < limit:
+            page = client.send_request(
+                endpoint=cls.endpoint,
+                method=Methods.GET,
+                params={**params, "skip": skip, "limit": _PAGE_SIZE},
+            )
+            known = len(records)
+            records.update((str(record["id"]), record) for record in page)
+            # Nothing new: a route that returns everything at once, whatever the page.
+            if len(page) < _PAGE_SIZE or len(records) == known:
+                break
+            skip += _PAGE_SIZE
 
-        params = {"$filter": filter} if filter else None
-        response = client.send_request(
-            endpoint=cls.endpoint,
-            method=Methods.GET,
-            params=params,
-        )
-
-        return [cls._from_api(item) for item in response]
+        # Validate response using Pydantic - automatically filters fields not in the schema
+        return [cls.entity_class.model_validate(record) for record in records.values()][:limit]
 
     @classmethod
     @handle_http_errors
