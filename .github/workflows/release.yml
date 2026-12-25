@@ -8,7 +8,14 @@ permissions:
   contents: read
 
 jobs:
+  update-notes:
+    uses: ./.github/workflows/update-release-notes.yml
+    secrets: inherit
+
+  # Runs even when the notes couldn't be updated. Publishing checks them again.
   deploy-all-to-staging:
+    needs: [update-notes]
+    if: ${{ !cancelled() && needs.update-notes.outputs.pushed != 'true' }}
     permissions:
       contents: read
       id-token: write  # image builds and the deploy log in keylessly

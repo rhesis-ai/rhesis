@@ -13,7 +13,7 @@ from release_tools.config import (
     PLATFORM_CHANGELOG,
     format_component_name,
 )
-from release_tools.entries import SECTIONS, UPGRADE_NOTES_HEADING
+from release_tools.entries import CHECK_NOTE, SECTIONS, UPGRADE_NOTES_HEADING
 from release_tools.utils import call_gemini_api, info, success, warn
 
 UNRELEASED_MARKER = "## [Unreleased]"
@@ -22,9 +22,7 @@ PLATFORM_RELEASE_HEADING = "### Platform Release"
 SUMMARY_HEADING = "### Summary of Changes"
 DERIVED_HEADINGS = (PLATFORM_RELEASE_HEADING, SUMMARY_HEADING)
 NO_UPGRADE_NOTES = "None. No configuration or infrastructure changes are needed."
-# A person deletes this from each generated section once they have checked it.
 NO_CHANGES = "No changes in this release."
-DRAFT_MARKER = "<!-- TODO: review and edit this draft -->"
 
 
 def generate_component_summary_with_llm(
@@ -195,22 +193,21 @@ def _entry_bounds(lines: List[str], version: str) -> Optional[Tuple[int, int]]:
     return start, next((i for i, _ in names if i > start), len(lines))
 
 
-def reopen_entry(changelog_path: Path, version: str) -> Optional[bool]:
+def reopen_entry(changelog_path: Path, version: str) -> None:
     """Move a version's entry back under [Unreleased], to write it again with later changes.
 
-    What the tool derives from other text is dropped. Returns whether the entry was still an
-    unreviewed draft, or None when the version has no entry.
+    What the tool derives from other text is dropped.
     """
     lines = changelog_path.read_text().split("\n")
     bounds = _entry_bounds(lines, version)
     if bounds is None:
-        return None
+        return
     start, end = bounds
     body = "\n".join(lines[start + 1 : end])
     del lines[start:end]
 
     kept = []
-    for heading, section in _sections(body.replace(DRAFT_MARKER, "")):
+    for heading, section in _sections(body):
         text = "\n".join(section).strip()
         if heading in DERIVED_HEADINGS or text in ("", NO_CHANGES, NO_UPGRADE_NOTES):
             continue
@@ -220,7 +217,6 @@ def reopen_entry(changelog_path: Path, version: str) -> Optional[bool]:
     if kept:
         lines[insert_at:insert_at] = "\n\n".join(kept).split("\n") + [""]
     changelog_path.write_text("\n".join(lines))
-    return DRAFT_MARKER in body
 
 
 def update_component_changelog(
@@ -229,7 +225,6 @@ def update_component_changelog(
     body: str,
     repo_root: Path,
     dry_run: bool = False,
-    draft: bool = True,
 ) -> bool:
     """Write the new version's entry: the [Unreleased] entries plus `body`."""
     if component not in COMPONENTS:
@@ -264,7 +259,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     entries = merge_entries(take_unreleased(changelog_path), body) or NO_CHANGES
     _insert_under_unreleased(
         changelog_path,
-        f"## [{new_version}] - {date}\n\n{f'{DRAFT_MARKER}\n\n' if draft else ''}{entries}\n",
+        f"## [{new_version}] - {date}\n\n{entries}\n",
     )
     success(f"Updated changelog: {COMPONENTS[component].changelog_path}")
     return True
@@ -278,7 +273,7 @@ def update_platform_changelog(
     dry_run: bool = False,
     upgrade_notes: str = "",
 ) -> bool:
-    """Write the platform entry as a draft, from the component entries already written.
+    """Write the platform entry from the component entries already written.
 
     `upgrade_notes` replaces the hand-written upgrade steps, which it already includes.
     """
@@ -292,8 +287,6 @@ def update_platform_changelog(
 
     # Generate platform changelog entry
     platform_entry = f"""## [{new_version}] - {date}
-
-{DRAFT_MARKER}
 
 {PLATFORM_RELEASE_HEADING}
 
@@ -355,7 +348,6 @@ This release includes the following component versions:
     return True
 
 
-DOCS_DRAFT_MARKER = "{/* TODO: review and edit this draft */}"
 DOCS_COMPONENT_ORDER = ("backend", "frontend", "sdk", "polyphemus")
 DOCS_SELF_HOSTING_HEADING = "### Self-Hosting"
 DOCS_UPGRADE_LINK = (
@@ -420,6 +412,33 @@ def _with_self_hosting(body: str, version: str) -> str:
     return "\n".join(lines)
 
 
+def release_entry(text: str, version: str) -> str:
+    """A version's entry without its heading, or ""."""
+    lines = text.splitlines()
+    bounds = _entry_bounds(lines, version)
+    return "\n".join(lines[bounds[0] + 1 : bounds[1]]).strip() if bounds else ""
+
+
+def breaking_changes(text: str, version: str) -> str:
+    """The entries under Breaking Changes in a version's entry, or ""."""
+    return "\n".join(
+        "\n".join(lines).strip()
+        for heading, lines in _sections(release_entry(text, version))
+        if heading == BREAKING_HEADING
+    )
+
+
+def version_notes(text: str) -> Dict[str, str]:
+    """Each released version in a changelog, with its notes as published."""
+    lines = text.splitlines()
+    names = [m.group(1) for line in lines if (m := VERSION_HEADING.match(line))]
+    return {
+        name.lstrip("v"): CHECK_NOTE.sub("", release_entry(text, name))
+        for name in names
+        if name.lower() != "unreleased"
+    }
+
+
 def extract_release_notes(text: str, version: str) -> str:
     """Return the Unreleased notes and the entry for `version`, without older releases.
 
@@ -450,7 +469,7 @@ def extract_release_notes(text: str, version: str) -> str:
         name = section_version.lstrip("v").lower()
         if name != "unreleased" and name != wanted:
             continue
-        body = "\n".join(lines).replace(f"{DRAFT_MARKER}\n\n", "").strip()
+        body = CHECK_NOTE.sub("", "\n".join(lines)).strip()
         # A bare heading has no release notes for the model to read.
         if body and body != lines[0].strip():
             selected.append(body)
@@ -466,12 +485,7 @@ def _docs_style_reference(repo_root: Path) -> str:
     path = repo_root / DOCS_CHANGELOG
     if not path.exists():
         return ""
-    raw = path.read_text()
-    # A draft still carrying the marker hasn't been reviewed, so it is no example to follow.
-    unreviewed = rf"(?ms)^{re.escape(DOCS_DRAFT_MARKER)}\n## \[.*?(?=^## \[|\Z)"
-    text = re.sub(unreviewed, "", raw)
-    if not re.search(r"(?m)^## \[", text):
-        text = raw.replace(f"{DOCS_DRAFT_MARKER}\n", "")
+    text = path.read_text()
     headings = [match.start() for match in re.finditer(r"(?m)^## \[", text)]
     if len(headings) >= 2:
         return text[: headings[1]].rstrip()
@@ -700,9 +714,7 @@ def docs_entry(repo_root: Path, version: str) -> str:
     if bounds is None:
         return ""
     body = "\n".join(lines[bounds[0] + 1 : bounds[1]])
-    body = body.replace(DOCS_DRAFT_MARKER, "").replace(
-        DOCS_UPGRADE_LINK.format(version=version), ""
-    )
+    body = body.replace(DOCS_UPGRADE_LINK.format(version=version), "")
     return "\n\n".join(
         f"{heading}\n\n" + "\n".join(section) if heading else "\n".join(section)
         for heading, section in _sections(body)
@@ -716,7 +728,7 @@ def update_docs_changelog(
     repo_root: Path,
     dry_run: bool = False,
 ) -> bool:
-    """Insert a draft entry above the newest docs section, replacing the version's own if any."""
+    """Insert an entry above the newest docs section, replacing the version's own if any."""
     if not entry.strip():
         warn("Refusing to insert an empty docs changelog entry")
         return False
@@ -728,7 +740,6 @@ def update_docs_changelog(
 
     date = datetime.now().strftime("%Y-%m-%d")
     draft_lines = [
-        DOCS_DRAFT_MARKER,
         f"## [{new_version}] - {date}",
         "",
         *entry.strip().splitlines(),
@@ -742,11 +753,6 @@ def update_docs_changelog(
     lines = path.read_text().splitlines()
     if bounds := _entry_bounds(lines, new_version):
         start, end = bounds
-        # The next entry's draft marker sits above its heading, inside this range.
-        if end < len(lines) and lines[end - 1].strip() == DOCS_DRAFT_MARKER:
-            end -= 1
-        if start and lines[start - 1].strip() == DOCS_DRAFT_MARKER:
-            start -= 1
         del lines[start:end]
     first_released = next(
         (
@@ -756,10 +762,6 @@ def update_docs_changelog(
         ),
         None,
     )
-    # An unreviewed draft keeps its marker above its own heading, not above the new entry.
-    if first_released and lines[first_released - 1].strip() == DOCS_DRAFT_MARKER:
-        first_released -= 1
-
     if first_released is None:
         new_lines = [*lines, "", *draft_lines]
     else:

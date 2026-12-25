@@ -18,19 +18,17 @@ Run `[Release] 2. Create and deploy (stg)`.
 
 This bumps the version files, generates the changelogs, creates a `release/*` branch, and opens a pull request against `main`. Pushing that branch triggers a staging deploy, so the release is on staging by the time the workflow finishes.
 
-The changelogs are drafts. An AI model writes them from the description and the diff of each pull request, and the pull request lists what it left out and why.
+An AI model writes the changelogs from the description and the diff of each pull request, and code checks that the names in them exist. The pull request says what a person has to read, and lists what the changelogs leave out.
 
 ### Review on staging
 
 Check the version changes in the pull request, and give the team time to test the release on staging.
 
-Then review the release notes, in this order:
+Then read the **Release notes** section of the pull request and approve the pull request. It shows only the breaking changes, the upgrade steps for self-hosters, and entries that name something the code doesn't have. Correct those entries and delete their `CHECK` note.
 
-1. Correct the component changelogs, such as `sdk/CHANGELOG.md`, on the release branch.
-2. Run `[Release] Update release notes` on the release branch. It adds what landed since the notes were written, keeps your corrections, and redrafts the platform and docs changelogs from them.
-3. Review the platform and docs changelogs, and delete the draft marker from every entry you have checked.
+To correct anything else, edit the component changelog, such as `sdk/CHANGELOG.md`, on the release branch. On every push to that branch, the notes pick up what landed since and the platform and docs changelogs follow your corrections, before staging deploys. If that leaves something new to read, a comment on the pull request says so and it needs your approval again.
 
-Run the workflow again whenever something lands on the release branch or you correct a component changelog. Each run pushes to the release branch, so it deploys staging again.
+A changelog corrected on `main` after the release updates its GitHub release too.
 
 <Callout type="warning">
   Hotfixes must be merged **into the release branch**, not into `main`. A fix that lands on `main`
@@ -39,7 +37,7 @@ Run the workflow again whenever something lands on the release branch or you cor
 
 ### Deploy production and publish
 
-Switch to the release branch and run `[Release] 3. Deploy and publish` from it. It first checks that the release notes are reviewed, cover every change on the branch, and match the docs changelog. In an emergency, `skip_notes_check` releases without that check. The jobs then run in this order, and each one waits for the previous one:
+Switch to the release branch and run `[Release] 3. Deploy and publish` from it. It first checks that the release notes cover every change on the branch, match the docs changelog, and are approved if there was something to read. In an emergency, `skip_notes_check` releases without that check. The jobs then run in this order, and each one waits for the previous one:
 
 1. Pins prd's ArgoCD Applications under `kubernetes/clusters/prd/` to this release's commit and syncs them. See [`kubernetes/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/kubernetes/README.md#production-promotion-gate) for why prd config is pinned to a commit instead of the release branch name.
 2. Copies the images staging ran into the production registry, unchanged, so production runs exactly what was tested.

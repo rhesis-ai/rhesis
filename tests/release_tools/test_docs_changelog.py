@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from release_tools.changelog import (
-    DOCS_DRAFT_MARKER,
     NO_UPGRADE_NOTES,
     UNRELEASED_MARKER,
     UPGRADE_NOTES_HEADING,
@@ -114,21 +113,6 @@ def test_docs_placeholder_is_visible_and_has_the_manifest():
     assert "- **Backend 0.23.0**" in entry
     assert "- **Frontend 0.23.0**" in entry
     assert "TODO: changelog generation failed for docs changelog" in entry
-
-
-def test_docs_uses_a_jsx_comment_for_mdx(tmp_path):
-    changelog = _docs_repo(
-        tmp_path,
-        "# Rhesis Changelog\n\n## [0.22.0] - 2026-11-19\n\n- Old release\n",
-    )
-
-    assert update_docs_changelog("0.23.0", "### Summary\n\nNew\n", tmp_path)
-
-    result = changelog.read_text()
-    assert DOCS_DRAFT_MARKER in result
-    assert "{/* TODO: review and edit this draft */}" in result
-    assert "<!-- TODO" not in result
-    assert result.index("## [0.23.0]") < result.index("## [0.22.0]")
 
 
 def test_processor_only_reads_components_in_this_release(tmp_path, monkeypatch):
@@ -257,32 +241,15 @@ def test_docs_upgrade_link_goes_in_a_self_hosting_section_that_is_not_last():
     assert body.rstrip().endswith("- Retries")
 
 
-def test_docs_style_reference_skips_an_unreviewed_draft(tmp_path):
-    _docs_repo(
-        tmp_path,
-        f"# Rhesis Changelog\n\n{DOCS_DRAFT_MARKER}\n## [0.23.0] - 2026-11-27\n\n- Draft\n\n"
-        "## [0.22.0] - 2026-11-19\n\n- Reviewed\n\n## [0.21.0] - 2026-11-01\n\n- Older\n",
-    )
-
-    reference = _docs_style_reference(tmp_path)
-
-    assert "TODO" not in reference
-    assert "Draft" not in reference
-    assert "- Reviewed" in reference
-    assert "Older" not in reference
-
-
-def test_a_second_release_leaves_the_old_drafts_marker_on_it(tmp_path):
+def test_writing_a_version_again_replaces_only_its_entry(tmp_path):
     changelog = _docs_repo(tmp_path, "# Rhesis Changelog\n\n## [0.23.0] - 2026-11-27\n\n- Old\n")
 
-    assert update_docs_changelog("0.24.0", "### Summary\n\nFirst\n", tmp_path)
-    assert update_docs_changelog("0.25.0", "### Summary\n\nSecond\n", tmp_path)
+    for text in ("First", "Second"):
+        assert update_docs_changelog("0.24.0", f"### Summary\n\n{text}\n", tmp_path)
 
-    lines = changelog.read_text().splitlines()
-    for version in ("0.25.0", "0.24.0"):
-        heading = next(i for i, line in enumerate(lines) if line.startswith(f"## [{version}]"))
-        assert lines[heading - 1] == DOCS_DRAFT_MARKER
-    assert changelog.read_text().count(DOCS_DRAFT_MARKER) == 2
+    text = changelog.read_text()
+    assert text.count("## [0.24.0]") == 1 and "Second" in text and "First" not in text
+    assert text.index("## [0.24.0]") < text.index("## [0.23.0]") and "- Old" in text
 
 
 def test_mdx_safe_escapes_jsx_characters_outside_code_only():

@@ -6,17 +6,21 @@ are merged. Pull request numbers are added by code, never by the model.
 """
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from release_tools.changes import Change
+from release_tools.claims import ClaimChecker
 from release_tools.config import format_component_name
 from release_tools.utils import call_gemini_api, warn
 
 SECTIONS = ["Breaking Changes", "Added", "Changed", "Deprecated", "Removed", "Fixed"]
 UPGRADE_NOTES_HEADING = "### Upgrading a self-hosted deployment"
 PARALLEL_CALLS = 8
+# Ends an entry a person has to look at. Publishing waits until it is gone.
+CHECK_NOTE = re.compile(r"\s*<!--\s*CHECK:\s*(.*?)\s*-->")
 
 READERS = {
     "sdk": "developers who use the Rhesis Python SDK",
@@ -119,9 +123,11 @@ class Entry:
     section: str
     text: str
     changes: List[str]
+    doubts: List[str] = field(default_factory=list)
 
     def line(self) -> str:
-        return f"- {' '.join(self.text.split())} ({', '.join(self.changes)})"
+        note = f" <!-- CHECK: {'; '.join(self.doubts)} -->" if self.doubts else ""
+        return f"- {' '.join(self.text.split())} ({', '.join(self.changes)}){note}"
 
 
 @dataclass
@@ -280,8 +286,44 @@ Add no facts.
     return [result[n] for n in sorted(result)], review
 
 
+def settle_doubts(
+    api_key: str, rules: str, entry: Entry, changes: List[Change], checker: ClaimChecker
+) -> Entry:
+    """Have the model correct an entry the code contradicts, and flag what it can't correct."""
+    doubts = checker.doubts(entry.text)
+    if not doubts:
+        return entry
+    evidence = "\n".join(change.evidence() for change in changes if change.name in entry.changes)
+    try:
+        answer = _ask(
+            api_key,
+            f"""{rules}
+
+This entry names things that can't be found in the code:
+{chr(10).join(f"- {doubt}" for doubt in doubts)}
+
+Correct it from the evidence. Something readers never had can't be renamed, removed or fixed for
+them: say what is new instead. Name only what exists. Keep everything else as it is.
+
+[{entry.section}] {entry.text}
+
+{evidence}""",
+            _ENTRY,
+        )
+        corrected = Entry(answer["section"], answer["text"], entry.changes)
+    except GenerationFailed:
+        corrected = entry
+    corrected.doubts = checker.doubts(corrected.text)
+    return corrected
+
+
 def write_entries(
-    api_key: str, component: str, changes: List[Change], handwritten: str, failed_entry: str
+    api_key: str,
+    component: str,
+    changes: List[Change],
+    handwritten: str,
+    failed_entry: str,
+    checker: ClaimChecker,
 ) -> Written:
     """The changelog sections for one component. A change that fails gets `failed_entry`."""
     rules = RULES.format(
@@ -314,6 +356,11 @@ def write_entries(
         except GenerationFailed:
             warn(f"Could not merge the {component} entries; keeping one per change")
             review.append("Related entries were not merged.")
+
+    with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
+        entries = list(
+            pool.map(lambda e: settle_doubts(api_key, rules, e, changes, checker), entries)
+        )
 
     parts = []
     for section in SECTIONS:

@@ -5,8 +5,6 @@ from pathlib import Path
 
 import pytest
 from release_tools.changelog import (
-    DOCS_DRAFT_MARKER,
-    DRAFT_MARKER,
     docs_placeholder_entry,
     placeholder_entry,
 )
@@ -28,13 +26,10 @@ def check(repo_root: Path):
     return _check_module(repo_root)
 
 
-def test_a_draft_marker_is_caught(check):
-    found = check.markers_in(f"# Changelog\n\n{DOCS_DRAFT_MARKER}\n## [1.0.0] - 2026-01-01\n")
-    assert [(lineno, what) for lineno, what, _ in found] == [(3, "an unreviewed draft marker")]
-
-
-def test_a_component_draft_marker_is_caught(check):
-    assert check.markers_in(f"## [1.0.0] - 2026-01-01\n\n{DRAFT_MARKER}\n\n- A thing\n")
+def test_an_entry_to_check_is_caught(check):
+    found = check.markers_in("- Fine\n- Removed `x_y`. (#1) <!-- CHECK: x_y is not in v1 -->\n")
+    assert [(lineno, what) for lineno, what, _ in found] == [(2, "an entry to check")]
+    assert check.markers_in("- Retyped by hand<!--CHECK: x-->")
 
 
 def test_a_merge_conflict_is_caught(check):

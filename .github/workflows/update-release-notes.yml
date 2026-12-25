@@ -1,22 +1,28 @@
-# Brings a release branch's notes up to date: adds what landed since they were written, and redrafts
-# the platform and docs changelogs from the component changelogs, corrections included.
-# Pushing to the release branch deploys it to staging again.
+# Keeps a release branch's notes up to date: adds what landed since they were written, and rewrites
+# the platform and docs changelogs after a component changelog was corrected.
+#
+# release.yml calls this on every push to a release branch, before it deploys staging. When the notes
+# change, the commit pushed here starts a new run that deploys, so staging deploys once, with them.
 name: "[Release] Update release notes"
 
 on:
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      pushed:
+        description: "true when a newer commit is on the branch, whose own run deploys"
+        value: ${{ jobs.update.outputs.pushed }}
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   update:
     if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
     steps:
       - name: Generate a token
         id: generate-token
@@ -32,11 +38,6 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.generate-token.outputs.token }}
 
-      - name: Set up Git
-        run: |
-          git config user.name "rheo-app[bot]"
-          git config user.email "237771051+rheo-app[bot]@users.noreply.github.com"
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -46,34 +47,36 @@ jobs:
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
       - name: Update the notes
+        id: update
         run: python3 .github/release --update-notes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
 
       - name: Commit and push
+        id: push
+        if: steps.update.outputs.updated == 'true'
         run: |
+          git config user.name "rheo-app[bot]"
+          git config user.email "237771051+rheo-app[bot]@users.noreply.github.com"
           THROUGH=$(git rev-parse HEAD)
           git add -u
           # Even when no text changed, the trailer records that these commits were looked at
           git commit --allow-empty -m "Update release notes" -m "Release-notes-through: $THROUGH"
-          git push origin "HEAD:$GITHUB_REF_NAME"
+          if ! git push origin "HEAD:$GITHUB_REF_NAME"; then
+            git fetch origin "$GITHUB_REF_NAME"
+            if [ "$(git rev-parse FETCH_HEAD)" = "$THROUGH" ]; then
+              echo "::error::Could not push the updated notes"
+              exit 1
+            fi
+            echo "Something newer landed meanwhile; its own run updates the notes"
+          fi
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Comment on the release pull request
+      - name: Say on the release pull request what to read
+        if: steps.push.outputs.pushed == 'true'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
-          {
-            echo "Updated the release notes. Review the entries under a draft marker, then delete the markers."
-            echo
-            echo "<details><summary>What the changelogs leave out</summary>"
-            echo
-            echo "~~~~text"
-            head -c 50000 /tmp/release_review.txt
-            echo
-            echo "~~~~"
-            echo
-            echo "</details>"
-          } > /tmp/comment.md
           PR=$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number --jq '.[0].number // empty')
-          if [ -n "$PR" ]; then gh pr comment "$PR" --body-file /tmp/comment.md; fi
+          if [ -n "$PR" ]; then gh pr comment "$PR" --body-file /tmp/release_review.md; fi
