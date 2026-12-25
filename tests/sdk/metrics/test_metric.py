@@ -14,7 +14,7 @@ import requests
 from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.run_metrics import resolve_metric_id, run_metric
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.entities.trace import Traces
+from rhesis.sdk.entities.trace import Trace, Traces
 from rhesis.sdk.metrics import (
     CategoricalJudge,
     ConversationalMetricBase,
@@ -25,10 +25,12 @@ from rhesis.sdk.metrics import (
     Metrics,
     NumericJudge,
     ResponseRule,
+    Target,
     ToolCallTrajectory,
     TrajectoryJudge,
 )
-from rhesis.sdk.metrics.base import BaseMetric
+from rhesis.sdk.metrics.base import BaseMetric, MetricConfig
+from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.sdk.models.base import BaseLLM
 
 METRIC_ID = "11111111-1111-4111-8111-111111111111"
@@ -200,6 +202,7 @@ class TestWrongInput:
             ({"judge_input": "traces"}, "judge_input must be one of input_output, trace"),
             ({"trace_text_max_chars": 5}, "trace_text_max_chars must be a whole number"),
             ({"score_type": "numeric"}, "describe a categorical metric"),
+            ({"model": " "}, "model can't be empty"),
             ({"model": 5}, "model must be a model or its name"),
         ],
     )
@@ -389,6 +392,199 @@ class TestGenerated:
         metric.threshold = 5
         metric.push()
         assert api.call_args.kwargs["json"]["threshold"] == 5
+
+
+class TestWrongChanges:
+    """A wrong change is refused, never dropped or stored broken."""
+
+    @pytest.mark.parametrize(
+        "settings, change, problem",
+        [
+            (CLARITY, {"name": None}, "name must be text"),
+            (CLARITY, {"name": " "}, "name must be text"),
+            (CLARITY, {"evaluation_prompt": None}, "evaluation_prompt must be text"),
+            (CLARITY, {"evaluation_prompt": 5}, "evaluation_prompt must be text"),
+            (CLARITY, {"categories": ["clear", "clear"]}, "same answer twice"),
+            (CLARITY, {"categories": "clear"}, "must be a list of texts"),
+            (CLARITY, {"passing_categories": None}, "must say which"),
+            (CLARITY, {"target": "conversaton"}, "Did you mean 'conversation'"),
+            (CLARITY, {"judge_input": "traces"}, "judge_input must be one of"),
+            (SCORED, {"threshold": "8"}, "threshold must be a number"),
+            (SCORED, {"threshold": float("nan")}, "threshold must be a number"),
+            (SCORED, {"threshold_operator": "=>"}, "threshold_operator must be one of"),
+            (SCORED, {"max_score": 3}, "threshold must be between"),
+            (SCORED, {"score_type": "categorical"}, "describe a numeric metric"),
+        ],
+    )
+    def test_it_is_refused_before_saving(self, api, settings, change, problem):
+        metric = Metric(**{**settings, "threshold": 5} if settings is SCORED else settings)
+        for key, value in change.items():
+            setattr(metric, key, value)
+        with pytest.raises(ValueError, match="can't be changed") as refused:
+            metric.push()
+        assert problem in str(refused.value)
+        api.assert_not_called()
+
+    def test_a_setting_it_does_not_have(self):
+        with pytest.raises(AttributeError, match="has no threshold"):
+            Metric(**CLARITY).threshold = 3
+        with pytest.raises(AttributeError, match="has no categories"):
+            Metric(**SCORED).categories = ["a", "b"]
+        with pytest.raises(AttributeError, match="Did you mean 'threshold'"):
+            Metric(**SCORED).treshold = 3
+
+    def test_your_own_class_and_other_names_are_left_alone(self):
+        class Mine(NumericJudge):
+            pass
+
+        mine = Mine(evaluation_prompt="p", name="n")
+        mine.treshold = 3
+        Metric(**CLARITY).owner_team = "support"
+
+    def test_an_old_flaw_does_not_stop_another_change(self, api):
+        api.return_value = response([stored(categories=["clear", "clear", "unclear"])])
+        metric = Metrics.pull(name="Clarity")
+        metric.description = "New"
+        metric.push()
+        assert api.call_args.kwargs["json"]["description"] == "New"
+
+
+class TestClearing:
+    """The API reads a null in an update as "not sent", so clearing sends something else."""
+
+    @pytest.mark.parametrize(
+        "field",
+        ["description", "evaluation_steps", "reasoning", "evaluation_examples", "explanation"],
+    )
+    def test_text(self, api, field):
+        api.return_value = response([stored(**{field: "old"})])
+        metric = Metrics.pull(name="Clarity")
+        setattr(metric, field, None)
+        metric.push()
+        assert api.call_args.kwargs["json"][field] == ""
+
+    def test_the_target_and_trace_length_go_back_to_their_defaults(self, api):
+        api.return_value = response({"id": METRIC_ID})
+        metric = Metric(
+            **CLARITY, target="conversation", judge_input="trace", trace_text_max_chars=5000
+        )
+        metric.push()
+        metric.target = metric.trace_text_max_chars = None
+        metric.push()
+        config = api.call_args.kwargs["json"]["config"]
+        assert (config["target"], config["trace_text_max_chars"]) == ({"on": "turn"}, 40_000)
+
+
+class TestWarnings:
+    def test_what_the_platform_noticed_is_shown(self, api):
+        api.return_value = response(
+            {"id": METRIC_ID, "warnings": ["No recent span carries app.tier"]}
+        )
+        with pytest.warns(UserWarning, match="No recent span carries app.tier") as shown:
+            Metric(**CLARITY).push()
+        assert shown[0].filename == __file__
+
+    def test_a_trace_length_without_reading_the_trace(self):
+        with pytest.warns(UserWarning, match='Add judge_input="trace"') as shown:
+            Metric(**CLARITY, trace_text_max_chars=5000)
+        assert shown[0].filename == __file__
+
+
+TRACE = Trace.from_response(
+    "Refund order 42",
+    "I'm sorry, I can't help with that.",
+    tool_calls=[
+        {"name": "issue_refund", "arguments": {"order": 42}, "output": "ok"},
+        {"name": "send_mail", "arguments": {}, "output": "sent"},
+    ],
+)
+TARGETS_TO_JUDGE = [
+    "turn",
+    "conversation",
+    "run",
+    "tool_call",
+    "retrieval",
+    "model_call",
+    "agent",
+    "guardrail",
+    "effect",
+    {"on": "tool_call", "name": "issue_refund"},
+    {"on": "tool_call", "aggregate": "any"},
+    {"on": "tool_call", "aggregate": "share", "min_share": 0.5},
+    Target.spans(kind="tool_call", where=[("name", "==", "send_mail")]),
+]
+
+
+class TestOnTraces:
+    """``Metric`` judges a trace as the judge classes do, also after it is stored and read."""
+
+    def test_every_target_is_tried(self):
+        assert {kind.value for kind in TargetKind} - {"span"} <= {
+            target for target in TARGETS_TO_JUDGE if isinstance(target, str)
+        }
+
+    @pytest.mark.parametrize("judge_input", ["input_output", "trace"])
+    @pytest.mark.parametrize("target", TARGETS_TO_JUDGE, ids=str)
+    @pytest.mark.parametrize(
+        "settings, judge, score", [(CLARITY, CategoricalJudge, "clear"), (SCORED, NumericJudge, 7)]
+    )
+    def test_same_verdict_and_prompts(self, api, settings, judge, score, target, judge_input):
+        settings = {**settings, "target": target, "judge_input": judge_input}
+        extra = {"requires_ground_truth": False} if judge is CategoricalJudge else {}
+        metric, direct = Metric(**settings), judge(**settings, **extra)
+        api.return_value = response({"id": METRIC_ID})
+        metric.push()
+        body = api.call_args.kwargs["json"]
+        api.return_value = response([{**stored(judge.__name__), **body}])
+        pulled = Metrics.pull(name="Clarity")
+
+        seen = []
+        for each in (metric, direct, pulled):
+            each.model = Judge(score)
+            result = each.evaluate(trace=TRACE)
+            seen.append((result.score, result.details, each.model.prompt))
+        assert seen[0] == seen[1] == seen[2]
+
+    def test_a_framework_metric_keeps_its_target(self, api):
+        class Detector(BaseMetric):
+            def __init__(self):
+                super().__init__(MetricConfig(name="d"), model=Judge(1))
+                self.outputs = []
+
+            def evaluate(self, input="", output=""):
+                self.outputs.append(output)
+                return MetricResult(score=1.0, details={"is_successful": True})
+
+        detector = Detector()
+        record = stored("X", backend="garak", config={"target": {"on": "tool_call"}})
+        api.return_value = response([record])
+        (metric,) = Metrics.all()
+        with patch("rhesis.sdk.metrics.factory.MetricFactory.create", return_value=detector):
+            result = metric.evaluate(trace=TRACE)
+        assert detector.outputs == ["ok", "sent"]
+        assert len(result.details["spans"]) == 2
+
+    @pytest.mark.parametrize(
+        "target, problem",
+        [
+            ({"on": "tool_cal"}, "'tool_cal' is not a target"),
+            ({"on": "tool_call", "nme": "x"}, "no nme"),
+            ({"on": "conversation", "name": "x"}, "name only narrow"),
+            ({"on": "tool_call", "aggregate": "share"}, "min_share goes with"),
+            ({"on": "tool_call", "aggregate": "share", "min_share": 90}, "min_share: "),
+            ({"on": "span"}, "needs conditions"),
+            ({"on": "span", "where": [{"field": "status", "op": "~"}]}, "op must be one of"),
+            ("", "target must be a name"),
+            ({}, "target must be a name"),
+            (["turn"], "target must be a name"),
+            (object(), "target must be a name"),
+        ],
+    )
+    def test_a_wrong_target_in_plain_words(self, target, problem):
+        with pytest.raises(ValueError) as refused:
+            Metric(**CLARITY, target=target)
+        assert problem in str(refused.value)
+        assert "pydantic" not in str(refused.value)
 
 
 class TestKindsMadeOnThePlatform:
@@ -676,10 +872,17 @@ class TestMetricsThatOnlyThePlatformRuns:
             broken.evaluate(input="q", output="a")
 
     def test_a_framework_metric_runs_when_asked(self, api):
-        api.return_value = response([stored("DeepEvalBias", backend="deepeval", threshold=0.3)])
+        record = stored("DeepEvalBias", backend="deepeval", threshold=0.3, config=None)
+        api.return_value = response([record])
         metric = Metrics.pull(name="Clarity")
-        with patch("rhesis.sdk.metrics.factory.MetricFactory.create") as create:
-            create.return_value.evaluate.return_value = MetricResult(score=1.0)
+
+        class Bias:
+            def evaluate(self, input="", output=""):
+                return MetricResult(score=1.0)
+
+        with patch(
+            "rhesis.sdk.metrics.factory.MetricFactory.create", return_value=Bias()
+        ) as create:
             assert metric.evaluate(input="q", output="a").score == 1.0
             metric.evaluate(input="q", output="a")
         create.assert_called_once()

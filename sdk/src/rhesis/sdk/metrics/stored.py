@@ -2,12 +2,14 @@
 
 import copy
 import logging
+from types import MethodType
 from typing import Any, Dict, List, Optional
 
 from rhesis.sdk._extras import requires_full_sdk
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
+from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import Backend, ScoreType
 from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.metrics.utils import MetricConfigKey, backend_config_to_sdk_config
@@ -67,9 +69,20 @@ def load_runnable(record: Dict[str, Any]) -> Metric:
     settings = {key: record.get(key) for key in _FRAMEWORK_FIELDS}
     settings.update(record.get("config") or {})
     with requires_full_sdk(_class_name(record)):
-        return MetricFactory.create(
+        metric = MetricFactory.create(
             backend, _class_name(record), **{k: v for k, v in settings.items() if v is not None}
         )
+    return _on_its_target(metric, record)
+
+
+def _on_its_target(metric: Metric, record: Dict[str, Any]) -> Metric:
+    """A framework metric judging what the platform has it judge: its factory drops the target,
+    and some of its classes read only an input and output, not a trace."""
+    metric.target = (record.get("config") or {}).get(MetricConfigKey.TARGET)
+    evaluate = type(metric).evaluate
+    if not hasattr(evaluate, "__wrapped__"):
+        metric.evaluate = MethodType(evaluation_arguments(evaluate), metric)
+    return metric
 
 
 def metric_from_stored(record: Dict[str, Any]) -> Metric:

@@ -153,6 +153,8 @@ class Metric(metaclass=_MetricMeta):
             raise AttributeError(
                 f"Metric {self.name!r} can't be changed from the SDK. Change it on the platform."
             )
+        if "_remembered" in vars(self) and not key.startswith("_") and not hasattr(self, key):
+            _refuse_unknown_setting(self, key)
         super().__setattr__(key, value)
 
     @classmethod
@@ -247,6 +249,26 @@ class Metric(metaclass=_MetricMeta):
                 return False
             raise
         return True
+
+
+#: What ``Metric(...)`` takes.
+METRIC_SETTINGS = frozenset(Metric.__signature__.parameters)
+
+
+def _refuse_unknown_setting(metric: Metric, key: str) -> None:
+    """Python would set it, and saving would leave it out without a word. A class of your own
+    may set what it likes."""
+    from rhesis.sdk.metrics.metric_input import did_you_mean
+
+    if not type(metric).__module__.startswith("rhesis.sdk."):
+        return
+    if key in METRIC_SETTINGS:
+        raise AttributeError(
+            f"Metric {metric.name!r} has no {key}. A metric keeps the way it answers; create "
+            "a new one to answer with categories or a score instead."
+        )
+    if hint := did_you_mean(key, METRIC_SETTINGS):
+        raise AttributeError(f"Metric has no setting {key!r}.{hint}")
 
 
 def _can_push(metric: Metric) -> bool:

@@ -12,6 +12,7 @@ from rhesis.sdk.metrics import (
     Metric,
     Metrics,
     NumericJudge,
+    Target,
 )
 
 
@@ -113,3 +114,21 @@ def test_on_a_requirement_and_a_test_set(db_cleanup):
         assert (type(attached), attached.id) == (CategoricalJudge, metric.id)
         owner.remove_metric(attached)
         assert owner.get_metrics() == []
+
+
+def test_clearing_is_saved(db_cleanup):
+    clarity(description="Old", evaluation_steps="Old", target="conversation").push()
+    metric = Metrics.pull(name="Clarity")
+    metric.description = metric.evaluation_steps = metric.target = None
+    metric.push()
+
+    again = Metrics.pull(name="Clarity")
+    assert not again.description and not again.evaluation_steps
+    assert again.target == {"on": "turn"}
+
+
+def test_a_target_no_trace_matches_is_warned_about(db_cleanup):
+    target = Target.spans(where=[("app.tier", "==", "gold")])
+    with pytest.warns(UserWarning, match="app.tier"):
+        clarity(target=target).push()
+    assert Metrics.pull(name="Clarity").target == target.to_config()

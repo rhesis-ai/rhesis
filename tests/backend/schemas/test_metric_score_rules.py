@@ -10,7 +10,9 @@ from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.metric import MetricCreate, MetricUpdate
 from rhesis.backend.app.schemas.metric_types import check_score_fields
+from rhesis.sdk.metrics import Metric
 from rhesis.sdk.metrics.synthesizer import GeneratedMetric
+from rhesis.sdk.metrics.utils import metric_push_body
 
 NUMERIC = {
     "score_type": "numeric",
@@ -126,3 +128,70 @@ class TestTheSdkMirrorsTheRules:
             generated = False
 
         assert generated == saves
+
+
+_JUDGE = {"name": "Clarity", "evaluation_prompt": "Is it clear?"}
+_BY_CATEGORY = {**_JUDGE, "categories": ["clear", "unclear"], "passing_categories": ["clear"]}
+_BY_SCORE = {**_JUDGE, "min_score": 0, "max_score": 10, "threshold": 5}
+_TARGETS = [
+    {"on": "conversation"},
+    {"on": "run"},
+    {"on": "tool_call", "name": "x", "aggregate": "share", "min_share": 0.5},
+    {"on": "span", "where": [{"field": "status", "op": "==", "value": "ok"}]},
+]
+_BAD_TARGETS = [
+    {"on": "tool_cal"},
+    {"on": "conversation", "name": "x"},
+    {"on": "tool_call", "aggregate": "share", "min_share": 90},
+    {"on": "span"},
+    {"on": "span", "where": [{"field": "status", "op": "~", "value": "ok"}]},
+]
+
+
+@pytest.mark.unit
+class TestTheSdksMetricFollowsTheseRules:
+    """``Metric(...)`` checks before saving what the API checks on saving."""
+
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            _BY_CATEGORY,
+            {**_BY_CATEGORY, "judge_input": "trace", "trace_text_max_chars": 5000},
+            _BY_SCORE,
+            {**_JUDGE, "threshold": 0.7},
+            *({**_BY_SCORE, "threshold_operator": op} for op in ("=", "!=", "<", ">", "<=", ">=")),
+            *({**_BY_CATEGORY, "target": target} for target in _TARGETS),
+            *({**_BY_SCORE, "target": target} for target in _TARGETS),
+        ],
+    )
+    def test_what_it_creates_can_be_saved(self, settings):
+        metric = Metric(**settings)
+        body = metric_push_body(metric.config, updating=False)
+        saved = MetricCreate(**body)
+        assert saved.config["target"] == (settings.get("target") or {"on": "turn"})
+
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            {**_BY_CATEGORY, "categories": ["clear"]},
+            {**_BY_CATEGORY, "passing_categories": ["Clear"]},
+            {**_BY_SCORE, "threshold": 11},
+            {**_BY_SCORE, "min_score": 10},
+            {**_BY_SCORE, "threshold_operator": "=>"},
+            {**_BY_CATEGORY, "judge_input": "traces"},
+            {**_BY_CATEGORY, "judge_input": "trace", "trace_text_max_chars": 5},
+            *({**_BY_CATEGORY, "target": target} for target in _BAD_TARGETS),
+        ],
+    )
+    def test_what_the_api_refuses_it_refuses_first(self, settings):
+        fields = dict(settings)
+        fields["score_type"] = "categorical" if "categories" in settings else "numeric"
+        fields["config"] = {
+            key: fields.pop(key)
+            for key in ("target", "judge_input", "trace_text_max_chars")
+            if key in fields
+        }
+        with pytest.raises(ValidationError):
+            MetricCreate(**fields)
+        with pytest.raises(ValueError, match="can't be created"):
+            Metric(**settings)

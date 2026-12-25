@@ -28,9 +28,9 @@ test_set.add_metric(clarity)
 test_set.execute(endpoint, metrics=[clarity])`}
 </CodeBlock>
 
-`Metric` checks its settings when you create it and lists everything that needs fixing in one error. To change a saved metric, set what should change and push it again: `clarity.categories = [...]`, then `clarity.push()`. `clarity.delete()` removes it from the platform. Judges and field rules can be saved this way; create and change the other kinds on the platform.
+`Metric` checks its settings when you create it and lists everything that needs fixing in one error. To change a saved metric, set what should change and push it again: `clarity.categories = [...]`, then `clarity.push()`, which checks the changes the same way. Setting a text or the target to `None` clears it or puts back its default. When the platform notices something it doesn't refuse, such as a target condition no recent trace matches, `push()` shows it as a warning. `clarity.delete()` removes it from the platform. Judges and field rules can be saved this way; create and change the other kinds on the platform.
 
-Every metric is a `Metric`, so ready-made ones are used the same way. `Metrics` also lists metrics that can't run on your machine, such as the [code metrics](/docs/metrics/code-metrics) of another application. They work in test runs, and `evaluate()` says why they can't run locally.
+Every metric is a `Metric`, so ready-made ones are used the same way. `Metrics` also lists metrics that can't run on your machine, such as the [code metrics](/docs/metrics/code-metrics) of another application. They work in test runs, and `evaluate()` says why they can't run locally. The `model` you give a metric judges only with `evaluate()`; in test runs the platform uses the model chosen there.
 
 ## Metric types
 

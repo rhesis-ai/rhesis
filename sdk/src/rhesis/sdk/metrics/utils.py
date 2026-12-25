@@ -14,6 +14,14 @@ from rhesis.sdk.metrics.base import MetricConfig, MetricResult
 
 logger = logging.getLogger(__name__)
 
+_CLEARABLE_TEXT = (
+    "description",
+    "evaluation_steps",
+    "reasoning",
+    "evaluation_examples",
+    "explanation",
+)
+
 
 class MetricConfigKey(StrEnum):
     """Keys of a metric's ``config`` on the platform besides its class's own settings."""
@@ -161,11 +169,25 @@ def take_edits(metric: Any) -> MetricConfig:
     """The metric's config with what changed since it was made, on the metric
     (``metric.threshold = 8``) or on its config. Both hold the result, checked as when
     creating a metric."""
+    from rhesis.sdk.metrics.targets import default_target
+    from rhesis.sdk.metrics.trace_text import TRACE_TEXT_MAX_CHARS
+
     held, config = metric._remembered
     edits = {k: getattr(metric, k) for k, v in held.items() if getattr(metric, k) != v}
     if not edits and metric.config == config:
         return metric.config
+    if edits:
+        _check_edits(metric, held, edits)
+    # The API reads a null as "not sent" on an update, so what was cleared is sent as empty
+    # or as the default.
+    for name, value in edits.items():
+        if value is None and name in _CLEARABLE_TEXT:
+            edits[name] = ""
+        elif value is None and name == "trace_text_max_chars":
+            edits[name] = TRACE_TEXT_MAX_CHARS
     if "target" in edits:
+        if edits["target"] is None:
+            edits["target"] = default_target(metric)
         # A target of its own replaces the saved target the metric followed.
         edits.setdefault("saved_target", None)
     metric.config = replace(metric.config, **edits)
@@ -175,6 +197,23 @@ def take_edits(metric: Any) -> MetricConfig:
             setattr(metric, name, value)
     remember_settings(metric)
     return metric.config
+
+
+def _check_edits(metric: Any, held: Dict[str, Any], edits: Dict[str, Any]) -> None:
+    """Refuse what ``Metric(...)`` would refuse, for the metrics it makes."""
+    from rhesis.sdk.metrics.metric import METRIC_SETTINGS
+    from rhesis.sdk.metrics.metric_input import check_changes
+
+    if metric.class_name not in ("CategoricalJudge", "NumericJudge"):
+        return
+    after = {**held, **edits}
+    if "target" not in edits:  # A followed saved target is checked where it is defined.
+        held, after = ({k: v for k, v in s.items() if k != "target"} for s in (held, after))
+    before, after = (
+        {k: v for k, v in s.items() if k in METRIC_SETTINGS and v is not None}
+        for s in (held, after)
+    )
+    check_changes(held.get("name"), before, after)
 
 
 def metric_push_body(config: MetricConfig, updating: bool) -> Dict[str, Any]:

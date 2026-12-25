@@ -9,6 +9,7 @@ and backend interaction capabilities.
 """
 
 import inspect
+import warnings
 from dataclasses import asdict
 from typing import Any, Dict, Optional, TypeVar
 
@@ -102,8 +103,13 @@ def send_metric(body: Dict[str, Any], metric_id: Optional[str]) -> Dict[str, Any
     """Create the metric, or update the one with ``metric_id``."""
     client = APIClient()
     if metric_id is not None:
-        return client.send_request(Endpoints.METRICS, Methods.PUT, body, url_params=metric_id)
-    return client.send_request(Endpoints.METRICS, Methods.POST, body)
+        saved = client.send_request(Endpoints.METRICS, Methods.PUT, body, url_params=metric_id)
+    else:
+        saved = client.send_request(Endpoints.METRICS, Methods.POST, body)
+    # What the platform noticed but didn't refuse, such as a target no recent trace matches.
+    for warning in saved.get("warnings") or [] if isinstance(saved, dict) else []:
+        warnings.warn(f"Metric {body.get('name')!r} was saved, but: {warning}", stacklevel=5)
+    return saved
 
 
 def fetch_metric(

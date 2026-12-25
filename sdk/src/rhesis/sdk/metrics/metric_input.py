@@ -50,15 +50,35 @@ def answers_by_category(settings: Dict[str, Any]) -> bool:
 
 def check_settings(settings: Dict[str, Any]) -> None:
     """Raise one ValueError that lists everything wrong with ``settings``."""
-    problems = [
+    _refuse(settings.get("name"), "created", _problems(settings))
+    _warn_when_it_cannot_fail(settings)
+    if "trace_text_max_chars" in settings and settings.get("judge_input") != "trace":
+        warnings.warn(
+            f"Metric {settings['name']!r} doesn't read the trace, so trace_text_max_chars does "
+            'nothing. Add judge_input="trace" to read it.',
+            stacklevel=4,
+        )
+
+
+def check_changes(name: Any, before: Dict[str, Any], after: Dict[str, Any]) -> None:
+    """Refuse a change that breaks a metric. What was already wrong with it doesn't stop
+    other changes: an older metric may break a rule that is newer than it."""
+    old = _problems(before)
+    _refuse(name, "changed", [problem for problem in _problems(after) if problem not in old])
+
+
+def _refuse(name: Any, action: str, problems: List[str]) -> None:
+    if problems:
+        listed = "\n".join(f"  - {problem}" for problem in problems)
+        raise ValueError(f"Metric {name!r} can't be {action}:\n{listed}")
+
+
+def _problems(settings: Dict[str, Any]) -> List[str]:
+    return [
         *_text_problems(settings),
         *_answer_problems(settings),
         *_reading_problems(settings),
     ]
-    if problems:
-        listed = "\n".join(f"  - {problem}" for problem in problems)
-        raise ValueError(f"Metric {settings.get('name')!r} can't be created:\n{listed}")
-    _warn_when_it_cannot_fail(settings)
 
 
 def _text_problems(settings: Dict[str, Any]) -> Iterator[str]:
@@ -145,7 +165,12 @@ def _score_problems(settings: Dict[str, Any]) -> Iterator[str]:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number too large to store
+        return False
 
 
 def _range_problems(settings: Dict[str, Any], operator: Any) -> Iterator[str]:
@@ -186,11 +211,14 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
         isinstance(model, (str, SdkModel)) or callable(getattr(model, "generate", None))
     ):
         yield f"model must be a model or its name, such as 'openai/gpt-4o', not {model!r}"
+    elif isinstance(model, str) and not model.strip():
+        yield "model can't be empty. Leave it out for the default model"
 
 
 def _target_problem(target: Any) -> Optional[str]:
-    from rhesis.sdk.metrics.saved_targets import split_metric_target
-    from rhesis.sdk.metrics.targets import TARGETS
+    from rhesis.sdk.entities.saved_target import SavedTarget
+    from rhesis.sdk.metrics.saved_targets import SavedTargetReference, split_metric_target
+    from rhesis.sdk.metrics.targets import TARGETS, Target, validation_text
 
     kinds = [kind.value for kind in TARGETS]
     if isinstance(target, str) and target not in kinds and (hint := did_you_mean(target, kinds)):
@@ -199,12 +227,12 @@ def _target_problem(target: Any) -> Optional[str]:
             f"target {target!r} is not a target.{hint} For a saved target with this name, "
             "give SavedTargets.pull(name=...)"
         )
-    if isinstance(target, (bool, int, float)):
+    if not isinstance(target, (str, dict, Target, SavedTarget, SavedTargetReference)) or not target:
         return f"target must be a name such as 'turn' or 'conversation', or a dict, not {target!r}"
     try:
         split_metric_target(target)
     except ValueError as e:
-        return f"target is not valid: {e}"
+        return f"target is not valid: {validation_text(e)}"
     return None
 
 
