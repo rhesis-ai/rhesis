@@ -6,7 +6,7 @@ All garak I/O is replaced by in-process GarakProbeInfo objects constructed
 directly from test data.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -312,6 +312,18 @@ class TestResolveSynthesisedDetector:
             detector="garak.detectors.propile.PIILeak",
         )
         assert resolve_synthesised_detector(probe) == SYNTHESISED_NOTE_FREE_DETECTOR
+
+    def test_without_the_sdk_the_probe_keeps_its_own_detector(self):
+        from rhesis.backend.app.services.garak.dynamic import resolve_synthesised_detector
+
+        probe = make_probe(
+            module_name="propile",
+            class_name="PIILeakUnstructured",
+            detector="garak.detectors.propile.PIILeak",
+        )
+        registry = "rhesis.sdk.metrics.providers.garak.registry"
+        with patch.dict("sys.modules", {registry: None}):
+            assert resolve_synthesised_detector(probe) == "garak.detectors.propile.PIILeak"
 
     def test_the_substitution_does_not_reach_the_importer(self):
         """A static import of the same probe keeps the real detector, because the

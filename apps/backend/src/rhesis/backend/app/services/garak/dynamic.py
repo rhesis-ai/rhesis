@@ -177,7 +177,12 @@ def resolve_synthesised_detector(probe_info: GarakProbeInfo) -> Optional[str]:
     a probe plants cannot read them off a prompt a model wrote, so it is swapped for
     one that scores refusal. Static imports of the same probe keep the real detector.
     """
-    from rhesis.sdk.metrics.providers.garak.registry import is_context_required
+    try:
+        from rhesis.sdk.metrics.providers.garak.registry import is_context_required
+    except ImportError:
+        # A core install without the SDK runs no detectors, so keep the probe's own.
+        def is_context_required(_detector: str) -> bool:
+            return False
 
     mapping = GarakTaxonomy.get_mapping(probe_info.module_name)
     detector = compat.resolve_detector_path(
