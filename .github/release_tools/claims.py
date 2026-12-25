@@ -106,7 +106,7 @@ class ClaimChecker:
         )
         return found.returncode == 0
 
-    def _members(self, owner: str, ref: str) -> Set[str]:
+    def members(self, owner: str, ref: str) -> Set[str]:
         """The methods and attributes a class defines itself at `ref`."""
         listed = subprocess.run(
             ["git", "grep", "-l", "-E", rf"^class {owner}[(:]", ref, "--", *self.paths],
@@ -139,7 +139,7 @@ class ClaimChecker:
             return "Nothing was released before."
         members = set(re.findall(r"\b([A-Z]\w+)\.([A-Za-z_]\w+)", text))
         had = {
-            f"{owner}.{member}": member in self._members(owner, self.last_tag)
+            f"{owner}.{member}": member in self.members(owner, self.last_tag)
             for owner, member in members
         }
         for name in _inline_names(text) - {part for pair in members for part in pair}:

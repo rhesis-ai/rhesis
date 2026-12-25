@@ -36,6 +36,9 @@ def log(): ...
 """
 
 
+SCOPE = Break("scope", "removed", ["A.scope"])
+
+
 def _git(path: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
 
@@ -121,11 +124,19 @@ def test_a_break_is_told_when_the_notes_name_it(name, notes, told):
     assert (untold([Break(name, "removed")], notes) == []) == told
 
 
-def _tell(monkeypatch, answer):
+class Classes:
+    """Knows that change a, and only that, took `scope` out of `A`."""
+
+    def members(self, owner: str, ref: str) -> set[str]:
+        return set() if ref == "a" * 40 else {"scope", "KIND"}
+
+
+def _tell(monkeypatch, answer, missing=None):
     monkeypatch.setattr(entries, "call_gemini_api", lambda *args, **kwargs: answer)
     cause = Change("a" * 40, "Drop scope (#7)", "Drop scope", [], "-    scope: str\n", pr=7)
-    other = Change("b" * 40, "Add size (#8)", "Add size", [], "+    size: int\n", pr=8)
-    return tell_breaks("key", "rules", [Break("scope", "removed", ["A.scope"])], [cause, other])
+    mentions = "-    # the scope of a run\n-    size: int\n"
+    other = Change("b" * 40, "Edit (#8)", "Edit", [], mentions, pr=8)
+    return tell_breaks("key", "rules", missing or [SCOPE], [cause, other], Classes())
 
 
 def test_an_untold_break_gets_an_entry_from_the_change_that_caused_it(monkeypatch):
@@ -138,6 +149,24 @@ def test_an_untold_break_gets_an_entry_from_the_change_that_caused_it(monkeypatc
 def test_a_break_nothing_explains_is_flagged(monkeypatch, answer):
     line = _tell(monkeypatch, answer).entries[0].line()
     assert line.startswith("- `scope`: removed. (#7) <!-- CHECK:")
+
+
+def test_a_change_that_only_mentions_the_name_gets_no_credit(monkeypatch):
+    told = _tell(monkeypatch, {"reason": "", "affects_readers": True, "text": "`scope` is gone."})
+    assert told.entries[0].changes == ["#7"]
+
+
+def test_breaks_with_one_cause_share_an_entry(monkeypatch):
+    fields = [Break(name, "removed", [f"Org.{name}"]) for name in ("slug", "domain")]
+    text = "`slug` and `domain` are gone."
+    answer = {"reason": "", "affects_readers": True, "text": text}
+
+    assert [e.line() for e in _tell(monkeypatch, answer, fields).entries] == [f"- {text}"]
+
+    # An answer that leaves one out, or strays, tells readers too little or too much
+    for bad in ("`slug` is gone.", f"### Breaking\n{text} ### Fixes\nMore."):
+        told = _tell(monkeypatch, {**answer, "text": bad}, fields)
+        assert [bool(e.doubts) for e in told.entries] == [True, True]
 
 
 def test_a_break_nobody_can_notice_is_only_listed(monkeypatch):

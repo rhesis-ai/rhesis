@@ -7,7 +7,7 @@ It only ever sees entries the tool has just written, so text a person corrected 
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from release_tools.breaks import Break, untold
 from release_tools.changes import Change
@@ -299,48 +299,82 @@ BREAK_SCHEMA = {
 }
 
 
-def _removed_in(item: Break, changes: List[Change]) -> List[Change]:
-    """The changes whose diff takes the name out."""
+def _removed_in(item: Break, changes: List[Change], checker: ClaimChecker) -> List[Change]:
+    """The changes that took the name out.
+
+    A removed line with the name in it is not enough: `scope` is in many. For a class's own field,
+    the class has to have it before the change and not after.
+    """
     name = re.escape(re.split(r"[ ./]", item.name.rstrip("/{}"))[-1])
-    return [c for c in changes if re.search(rf"(?m)^-.*(?<!\w){name}(?!\w)", c.diff)]
+    candidates = [c for c in changes if re.search(rf"(?m)^-.*(?<!\w){name}(?!\w)", c.diff)]
+    fields = [place.split(".") for place in item.places if re.fullmatch(r"\w+\.\w+", place)]
+    if not fields:
+        return candidates
+    return [
+        change
+        for change in candidates
+        if any(
+            member in checker.members(owner, f"{change.sha}^")
+            and member not in checker.members(owner, change.sha)
+            for owner, member in fields
+        )
+    ]
 
 
-def tell_breaks(api_key: str, rules: str, missing: List[Break], changes: List[Change]) -> Reviewed:
-    """An entry for each break the notes don't tell, written from the changes that caused it.
+def tell_breaks(
+    api_key: str, rules: str, missing: List[Break], changes: List[Change], checker: ClaimChecker
+) -> Reviewed:
+    """An entry for each break the notes don't tell, written from the change that caused it.
 
     What the model can't explain is flagged, because the code shows that it happened.
     """
+    # One change often breaks several things, and readers need to hear of it once.
+    together: Dict[Any, List[Break]] = {}
+    causes: Dict[Any, List[Change]] = {}
+    for item in missing:
+        caused_by = _removed_in(item, changes, checker)
+        owners = frozenset(place.rsplit(".", 1)[0] for place in item.places)
+        key = caused_by[0].sha if caused_by else (item.what, owners)
+        together.setdefault(key, []).append(item)
+        known = causes.setdefault(key, [])
+        known += [change for change in caused_by if change not in known]
 
-    def tell(item: Break) -> Tuple[Optional[Entry], str]:
-        causes = _removed_in(item, changes)
-        names = [change.name for change in causes[-3:]]
+    def tell(key: Any) -> Tuple[List[Entry], str]:
+        items, caused_by = together[key], causes[key]
+        shown = "\n".join(f"- {item}" for item in items)
+        listed = "; ".join(map(str, items))
+        names = [change.name for change in caused_by]
+        evidence = "\n".join(change.evidence() for change in caused_by[:3])
         try:
             answer = ask(
                 api_key,
                 f"""{rules}
 
 Comparing the code with the last release shows this, and the notes don't tell it:
-{item}
+{shown}
 
 Decide whether readers can have used it. They can when it is public, documented, or part of a
 request or response. They can't when it was only ever used inside Rhesis. When unsure, they can.
-If so, write its entry for Breaking Changes: what is gone or different, by its name, and what to use
-or do instead if the evidence shows it. Never make up a replacement.
+If so, write one entry for Breaking Changes about this and nothing else, one to three sentences
+without a heading: what is gone or different, naming every item in the list, and what to use or do
+instead if the evidence shows it. Never make up a replacement.
 
-{chr(10).join(change.evidence() for change in causes[-3:])}""",
+{evidence or "No single change was found that did it, so say only what the comparison shows."}""",
                 BREAK_SCHEMA,
                 model=REVIEWER_MODEL,
             )
         except GenerationFailed:
             answer = {"affects_readers": True, "text": "", "reason": ""}
         if not answer["affects_readers"]:
-            return None, f"Not told, judged to affect nobody. {item}. {answer['reason']}"
-        if untold([item], answer["text"]):
-            entry = Entry("Breaking Changes", f"`{item.name}`: {item.what}.", names)
+            return [], f"Not told, judged to affect nobody. {listed}. {answer['reason']}"
+        text = answer["text"]
+        if "###" not in text and not untold(items, text):
+            return [Entry("Breaking Changes", text, names)], f"Added a break. {listed}"
+        flagged = [Entry("Breaking Changes", f"`{i.name}`: {i.what}.", names) for i in items]
+        for entry in flagged:
             entry.doubts.append("found by comparing the code, but nothing explains it")
-            return entry, f"Flagged, found by comparing the code. {item}"
-        return Entry("Breaking Changes", answer["text"], names), f"Added a break. {item}"
+        return flagged, f"Flagged, found by comparing the code. {listed}"
 
     with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
-        told = list(pool.map(tell, missing))
-    return Reviewed([entry for entry, _ in told if entry], [note for _, note in told])
+        told = list(pool.map(tell, together))
+    return Reviewed([entry for found, _ in told for entry in found], [note for _, note in told])

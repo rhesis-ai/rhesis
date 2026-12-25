@@ -18,7 +18,7 @@ Run `[Release] 2. Create and deploy (stg)`.
 
 This bumps the version files, generates the changelogs, creates a `release/*` branch, and opens a pull request against `main`. Pushing that branch triggers a staging deploy, so the release is on staging by the time the workflow finishes.
 
-An AI model writes the changelogs from the description and the diff of each pull request, and code checks that the names in them exist. The pull request says what a person has to read, and lists what the changelogs leave out.
+An AI model writes the changelogs from the description and the diff of each pull request, and code checks that the names in them exist. Code also compares the SDK, the API, the MCP tools and the deployment settings with the last release, so a removed or renamed one can't be missed. The pull request says what a person has to read, and lists what the changelogs leave out.
 
 ### Review on staging
 
