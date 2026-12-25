@@ -1,13 +1,15 @@
 """CRUD operations for tests."""
 
 import uuid
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Set
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.models.category import Category
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test import Test, test_test_set_association
@@ -15,6 +17,7 @@ from rhesis.backend.app.models.topic import Topic
 from rhesis.backend.app.models.type_lookup import TypeLookup
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
+    bulk_update,
     create_item,
     get_item,
     get_item_detail,
@@ -220,6 +223,65 @@ def delete_test(
 
     # Return the soft-deleted test
     return db_test
+
+
+def soft_delete_unused_tests(
+    db: Session, test_ids: List[uuid.UUID], removed_from: uuid.UUID
+) -> List[uuid.UUID]:
+    """Soft delete those of *test_ids* that nothing refers to, and return their ids.
+
+    For tests just taken out of the *removed_from* test set. One stays when another set
+    holds it, when it has results, traces or a derived test, when someone commented on,
+    annotated, tagged, attached a file to or opened a task about it, or when the set was
+    run while the test was in it: that run may still be writing its results.
+
+    Does not commit, unlike ``bulk_delete_tests``.
+    """
+    referring_columns = [
+        test_test_set_association.c.test_id,
+        models.TestResult.test_id,
+        models.Trace.test_id,
+        models.Test.parent_id,
+    ]
+    queries = [select(column).where(column.in_(test_ids)) for column in referring_columns]
+    queries += [
+        select(ref.entity_id).where(
+            ref.entity_id.in_(test_ids), ref.entity_type == EntityType.TEST.value
+        )
+        for ref in (
+            models.Annotation,
+            models.Comment,
+            models.DevWorkItem,
+            models.File,
+            models.TaggedItem,
+            models.Task,
+        )
+    ]
+    # Looked up table by table: as NOT EXISTS clauses on the update, Postgres can pick a
+    # plan that rescans each table once per test.
+    in_use: Set[uuid.UUID] = set()
+    for query in queries:
+        in_use.update(db.scalars(query))
+
+    criteria = [
+        models.Test.id.in_([test_id for test_id in test_ids if test_id not in in_use]),
+        models.Test.deleted_at.is_(None),
+    ]
+    last_run_at = db.scalar(
+        select(func.max(models.TestRun.created_at))
+        .join(models.TestConfiguration)
+        .where(models.TestConfiguration.test_set_id == removed_from)
+    )
+    if last_run_at is not None:
+        criteria.append(models.Test.created_at > last_run_at)
+
+    return bulk_update(
+        db,
+        models.Test,
+        criteria,
+        {"deleted_at": datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
 
 
 def bulk_delete_tests(

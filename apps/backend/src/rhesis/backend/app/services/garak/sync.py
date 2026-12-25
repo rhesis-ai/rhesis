@@ -20,6 +20,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.test_set import TestData
@@ -371,11 +372,14 @@ class GarakSyncService:
         )
 
     def _unlink_tests(self, test_set: TestSet, test_ids: List[UUID]) -> None:
-        """Take tests out of the set. The tests stay, since past results point at them."""
+        """Take tests out of the set, and delete the ones nothing else refers to.
+
+        A test with results or other history stays, so past runs still show it.
+        """
         for start in range(0, len(test_ids), _UNLINK_BATCH):
-            test_set_crud.remove_tests_from_test_set(
-                self.db, test_set.id, test_ids[start : start + _UNLINK_BATCH]
-            )
+            batch = test_ids[start : start + _UNLINK_BATCH]
+            test_set_crud.remove_tests_from_test_set(self.db, test_set.id, batch)
+            test_crud.soft_delete_unused_tests(self.db, batch, removed_from=test_set.id)
 
     def can_sync(self, test_set_id: str, organization_id: str) -> bool:
         """

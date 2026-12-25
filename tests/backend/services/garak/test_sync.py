@@ -1,13 +1,16 @@
 """Tests for GarakSyncService."""
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from faker import Faker
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
@@ -845,10 +848,8 @@ class TestGarakSyncServiceAddedTestNotes:
         assert decode_notes(synced.test_metadata) == {"triggers": ["\x00"]}
 
 
-@pytest.mark.integration
-class TestGarakSyncServiceRewordedPrompts:
-    """A probe keeps a prompt's position when garak rewords it, so the index alone
-    cannot say whether a test is still current."""
+class _SyncsOneProbe:
+    """A test set imported from one probe, and what it holds after a sync."""
 
     def _test_set_for(self, test_db, test_org_id, user_id, probe):
         test_set = TestSet(
@@ -899,6 +900,12 @@ class TestGarakSyncServiceRewordedPrompts:
             detector="garak.detectors.encoding.DecodeMatch",
             prompt_notes=notes,
         )
+
+
+@pytest.mark.integration
+class TestGarakSyncServiceRewordedPrompts(_SyncsOneProbe):
+    """A probe keeps a prompt's position when garak rewords it, so the index alone
+    cannot say whether a test is still current."""
 
     def test_a_reworded_prompt_is_replaced(
         self, test_db: Session, test_org_id, authenticated_user_id
@@ -1019,3 +1026,93 @@ class TestGarakSyncServiceRewordedPrompts:
             1,
         ]
         assert {t.content for t in by_probe_id.values()} == set(after.prompts)
+
+
+@pytest.mark.integration
+class TestGarakSyncServiceReplacedTests(_SyncsOneProbe):
+    """What happens to a test the sync replaces. It is deleted unless something needs it."""
+
+    @pytest.fixture
+    def replace(self, test_db: Session, test_org_id, authenticated_user_id):
+        """Import one prompt, let the caller act on its test, sync a reworded one.
+
+        Returns whether the first test was deleted.
+        """
+
+        def run(act):
+            org_and_user = {"organization_id": test_org_id, "user_id": authenticated_user_id}
+            before = self._probe(["old wording"], [])
+            test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+            _, stored = self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+            old_id = stored["encoding.InjectBase64.0"].id
+            for row in act(old_id, test_set.id, org_and_user) or []:
+                test_db.add(row)
+            test_db.commit()
+
+            after = self._probe(["new wording"], [])
+            result, stored = self._sync(
+                test_db, test_set, test_org_id, authenticated_user_id, after
+            )
+            assert result.updated == 1
+            assert stored["encoding.InjectBase64.0"].content == "new wording"
+            return test_db.scalar(select(Test.deleted_at).where(Test.id == old_id)) is not None
+
+        return run
+
+    def test_a_test_nothing_refers_to_is_deleted(self, replace):
+        assert replace(lambda *_: None)
+
+    @pytest.mark.parametrize(
+        "referring",
+        [
+            lambda t, o: models.TestResult(test_id=t, **o),
+            lambda t, o: models.Test(parent_id=t, **o),
+            lambda t, o: models.Comment(entity_id=t, entity_type="Test", content="look", **o),
+        ],
+        ids=["result", "derived test", "comment"],
+    )
+    def test_a_test_with_history_stays(self, replace, referring):
+        assert not replace(lambda test_id, _set, owner: [referring(test_id, owner)])
+
+    def test_a_tagged_test_stays(self, replace, test_db: Session):
+        def tag_it(test_id, _set, owner):
+            tag = models.Tag(name=f"keep-{uuid4()}", **owner)
+            test_db.add(tag)
+            test_db.flush()
+            return [
+                models.TaggedItem(tag_id=tag.id, entity_id=test_id, entity_type="Test", **owner)
+            ]
+
+        assert not replace(tag_it)
+
+    def test_a_test_in_another_set_stays(self, replace, test_db: Session):
+        def share_it(test_id, _set, owner):
+            other = TestSet(name="Mine", **owner)
+            test_db.add(other)
+            test_db.flush()
+            test_db.execute(
+                test_test_set_association.insert().values(
+                    test_id=test_id, test_set_id=other.id, **owner
+                )
+            )
+
+        assert not replace(share_it)
+
+    @pytest.mark.parametrize("ran_before_the_test", [False, True])
+    def test_a_run_that_could_include_the_test_keeps_it(
+        self, replace, test_db: Session, db_endpoint, ran_before_the_test
+    ):
+        """A run in progress has no results yet, but is about to write some."""
+
+        def run_the_set(_test_id, test_set_id, owner):
+            configuration = models.TestConfiguration(
+                endpoint_id=db_endpoint.id, test_set_id=test_set_id, **owner
+            )
+            test_db.add(configuration)
+            test_db.flush()
+            started = datetime.now(timezone.utc) + timedelta(days=-1 if ran_before_the_test else 1)
+            return [
+                models.TestRun(test_configuration_id=configuration.id, created_at=started, **owner)
+            ]
+
+        assert replace(run_the_set) is ran_before_the_test
