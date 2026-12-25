@@ -185,6 +185,31 @@ class TestTraceLinkingService:
         mock_update.assert_called_once()
 
     @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    def test_an_incoming_batch_links_each_repeat_of_a_test(
+        self, mock_update, linking_service, mock_db, test_context
+    ):
+        """Repeats share the run, test and configuration, and each has its own result."""
+        attributes = TestExecutionContext.SpanAttributes
+        run_id, test_id, config_id = uuid4(), uuid4(), str(uuid4())
+        spans = [
+            Mock(
+                spec=Trace,
+                test_run_id=run_id,
+                test_id=test_id,
+                attributes={
+                    attributes.TEST_CONFIGURATION_ID: config_id,
+                    attributes.REPEAT_INDEX: repeat,
+                },
+            )
+            for repeat in (1, 0, 1)
+        ]
+        mock_update.return_value = 1
+
+        linking_service.link_traces_for_incoming_batch(spans, test_context["organization_id"])
+
+        assert [call.kwargs["repeat_index"] for call in mock_update.call_args_list] == [0, 1]
+
+    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
     def test_link_idempotent_multiple_calls(self, mock_update, linking_service, test_context):
         """Test that linking is idempotent (can be called multiple times safely)"""
         # First call links 5 traces
