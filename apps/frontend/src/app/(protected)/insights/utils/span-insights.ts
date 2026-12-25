@@ -155,7 +155,7 @@ export function spanSummaryStats(rows: InsightsRow[]): PassFailStats | null {
     total: passed + failed,
     passed,
     failed,
-    pass_rate: passRate(passed, failed) ?? 0,
+    pass_rate: passRate(passed, failed),
   };
 }
 
