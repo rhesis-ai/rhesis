@@ -138,12 +138,27 @@ class Written:
     review: List[str] = field(default_factory=list)
 
 
+def _fits(value: Any, schema: Dict[str, Any]) -> bool:
+    """Whether an answer has the shape asked for. Models leave out fields and make up choices."""
+    kind = schema["type"]
+    if kind == "OBJECT":
+        return isinstance(value, dict) and all(
+            name in value and _fits(value[name], schema["properties"][name])
+            for name in schema["required"]
+        )
+    if kind == "ARRAY":
+        return isinstance(value, list) and all(_fits(item, schema["items"]) for item in value)
+    if kind == "STRING":
+        return isinstance(value, str) and value in schema.get("enum", [value])
+    return isinstance(value, {"INTEGER": int, "BOOLEAN": bool}[kind])
+
+
 def ask(
     api_key: str, prompt: str, schema: Dict[str, Any], model: str = GEMINI_MODEL
 ) -> Dict[str, Any]:
     """The model's answer, or GenerationFailed when it gave none that fits the schema."""
     answer = call_gemini_api(api_key, prompt, schema=schema, model=model)
-    if not isinstance(answer, dict):
+    if not _fits(answer, schema):
         raise GenerationFailed
     return answer
 
@@ -295,6 +310,8 @@ def settle_doubts(
     """Have the model correct an entry the code contradicts, and flag what it can't correct."""
     doubts = checker.doubts(entry.text)
     if entry.doubts or not doubts:
+        # A person looks at a flagged entry anyway, so tell them everything.
+        entry.doubts += doubts
         return entry
     evidence = "\n".join(change.evidence() for change in changes if change.name in entry.changes)
     try:

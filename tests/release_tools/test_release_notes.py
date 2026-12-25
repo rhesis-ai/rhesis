@@ -21,6 +21,7 @@ from release_tools.entries import (
     CONFIRM_SCHEMA,
     ENTRIES_SCHEMA,
     MERGE_SCHEMA,
+    UPGRADE_QUESTIONS,
     write_entries,
     write_upgrade_steps,
 )
@@ -114,7 +115,8 @@ def _model(api_key, prompt, max_tokens=None, schema=None, model=None):
         return {"steps": json.loads(prompt[prompt.rindex("\n[") :])}
     subject = re.search(r"<commit_message>\n(.+)", prompt).group(1)
     steps = [f"Do what {subject} asks."] if f"b/{COMPOSE}" in prompt else []
-    return {"steps": steps, "reason": "It changes a setting."}
+    answers = dict.fromkeys(UPGRADE_QUESTIONS, "no")
+    return {**answers, "steps": steps, "reason": "It changes a setting."}
 
 
 def _docs_model(api_key, prompt, max_tokens=None, schema=None, model=None):
@@ -590,6 +592,19 @@ def test_the_reviewer_corrects_what_it_can_prove(monkeypatch):
     assert [e.text for e in result.entries] == ["It waits 30 s.", "Right."]
     assert result.entries[0].changes == ["#1"] and not result.entries[0].doubts
     assert "Before: It waits 60 s." in result.log[0]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [None, "text", {"problem": "none"}, {**_finding("x"), "section": "Fixed", "problem": "?"}],
+)
+def test_an_incomplete_answer_leaves_the_entry_alone(monkeypatch, answer):
+    monkeypatch.setattr(entries, "call_gemini_api", lambda *args, **kwargs: answer)
+    entry = entries.Entry("Fixed", "It waits 30 s.", ["#1"])
+
+    result = review("key", "rules", [entry], [_change(1)], "", NoDoubts())
+
+    assert result.entries == [entry] and not entry.doubts and not result.log
 
 
 def test_a_correction_without_proof_is_flagged_not_made(monkeypatch):
