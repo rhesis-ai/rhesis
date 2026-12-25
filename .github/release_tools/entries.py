@@ -20,7 +20,7 @@ SECTIONS = ["Breaking Changes", "Added", "Changed", "Deprecated", "Removed", "Fi
 UPGRADE_NOTES_HEADING = "### Upgrading a self-hosted deployment"
 PARALLEL_CALLS = 8
 # Ends an entry a person has to look at. Publishing waits until it is gone.
-CHECK_NOTE = re.compile(r" <!-- CHECK: .*? -->")
+CHECK_NOTE = re.compile(r"\s*<!--\s*CHECK:\s*(.*?)\s*-->")
 
 READERS = {
     "sdk": "developers who use the Rhesis Python SDK",

@@ -136,6 +136,11 @@ def _update(repo: Repo) -> ReleaseProcessor:
     return processor
 
 
+def _update_after(repo: Repo, message: str) -> None:
+    repo.commit(message)
+    _update(repo)
+
+
 def _check(repo: Repo) -> bool:
     return ReleaseProcessor(repo.path).check_notes()
 
@@ -248,6 +253,12 @@ def test_a_breaking_change_waits_for_an_approval_of_these_notes(repo, monkeypatc
     # Something new that nobody has to read keeps the approval
     repo.commit("Add schedules (#4)", **{f"{BACKEND}/schedules.py": "new"})
     _update(repo)
+    assert _check(repo)
+
+    # So does having less to read
+    path = f"{BACKEND}/CHANGELOG.md"
+    _replace(repo, path, "- Remove groups. (#3)\n", "")
+    _update_after(repo, "Correct the notes")
     assert _check(repo)
 
     repo.commit("Remove tags (#5)", **{f"{BACKEND}/tags.py": "gone"})

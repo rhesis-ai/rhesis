@@ -29,6 +29,7 @@ def check(repo_root: Path):
 def test_an_entry_to_check_is_caught(check):
     found = check.markers_in("- Fine\n- Removed `x_y`. (#1) <!-- CHECK: x_y is not in v1 -->\n")
     assert [(lineno, what) for lineno, what, _ in found] == [(2, "an entry to check")]
+    assert check.markers_in("- Retyped by hand<!--CHECK: x-->")
 
 
 def test_a_merge_conflict_is_caught(check):

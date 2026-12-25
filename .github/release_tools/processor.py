@@ -4,8 +4,9 @@ Main release processing logic for the Rhesis release tool.
 
 import json
 import os
+import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from release_tools.changelog import (
     DOCS_COMPONENT_ORDER,
@@ -44,6 +45,11 @@ from release_tools.entries import CHECK_NOTE, write_entries, write_upgrade_steps
 from release_tools.git_ops import create_release_branch, get_last_tag, team_approvals
 from release_tools.utils import check_prerequisites, error, info, log, success, warn
 from release_tools.version import bump_version, get_current_version, update_version_file
+
+
+def _lines(text: str) -> Set[str]:
+    """The lines of a text, whatever their order, spacing or numbering."""
+    return {re.sub(r"^\d+\. ", "", " ".join(line.split())) for line in text.splitlines()} - {""}
 
 
 class ReleaseProcessor:
@@ -296,10 +302,7 @@ class ReleaseProcessor:
             notes = release_entry(text, version)
             flagged = [line for line in notes.splitlines() if CHECK_NOTE.search(line)]
             if flagged:
-                shown = [
-                    line.replace("<!-- CHECK:", "**Check:**").replace(" -->", "")
-                    for line in flagged
-                ]
+                shown = [CHECK_NOTE.sub(r" **Check:** \1", line) for line in flagged]
                 parts.append(f"### To correct: {path}\n\n" + "\n".join(shown))
         return "\n\n".join(parts)
 
@@ -433,7 +436,8 @@ class ReleaseProcessor:
 
         to_read = self._to_read()
         if to_read and not any(
-            self._to_read(commit) == to_read for commit in team_approvals(self.repo_root)
+            _lines(to_read) <= _lines(self._to_read(commit))
+            for commit in team_approvals(self.repo_root)
         ):
             error("Nobody on the team has approved the release pull request with these notes:")
             print(to_read)
