@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Temporary line to test the check
+
 ### Fixed
 
 - In contract scoring, `GoalAchievementJudge` still matches a verdict to its criterion when the judge copies the prompt's `R1.` / `P1.` label or changes trailing punctuation, instead of placing it by its position in the reply.
