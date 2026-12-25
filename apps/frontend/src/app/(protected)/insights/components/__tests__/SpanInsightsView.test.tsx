@@ -85,6 +85,20 @@ describe('SpanInsightsView', () => {
     expect(await screen.findByText('62.5%')).toBeInTheDocument();
   });
 
+  it('shows no data, not 0%, when no unit was judged', async () => {
+    const none = { passed: 0, failed: 0, not_applicable: 2 };
+    mockGetInsightsQuery.mockResolvedValue({
+      summary: { rows: [none] },
+      breakdown: { rows: [{ span_name: 'lookup', ...none }] },
+      metrics: { rows: [{ span_name: 'lookup', metric: 'Grounded', ...none }] },
+    });
+    renderView();
+    const list = await screen.findByRole('list', { name: 'By span name' });
+    expect(list).toHaveTextContent('None judged');
+    expect(screen.getByText('No data')).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
   it('breaks down by span name, worst first, with the metrics in each', async () => {
     renderView();
     const list = await screen.findByRole('list', { name: 'By span name' });

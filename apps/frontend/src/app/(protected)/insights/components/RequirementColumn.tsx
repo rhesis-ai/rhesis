@@ -36,7 +36,8 @@ export default function RequirementColumn({
   loading = false,
   expanded = false,
 }: RequirementColumnProps) {
-  const noTests = column.overall.total === 0;
+  const passRate = column.overall.pass_rate;
+  const noTests = column.overall.total === 0 || passRate === null;
   // Like the requirement cards: "● Safety impact" under the name. Grouped by
   // impact the name already is the impact, so it gets no line and no dot.
   const impactLine = column.groupBy === 'impact' ? null : column.impact;
@@ -179,15 +180,9 @@ export default function RequirementColumn({
 
         <Tooltip title={passCountLabel} placement="top" arrow>
           <Chip
-            label={
-              noTests ? 'No tests' : `${column.overall.pass_rate.toFixed(0)}%`
-            }
+            label={noTests ? 'No tests' : `${passRate.toFixed(0)}%`}
             size="small"
-            color={
-              noTests
-                ? 'default'
-                : getReviewBand(column.overall.pass_rate).colorKey
-            }
+            color={noTests ? 'default' : getReviewBand(passRate).colorKey}
             variant={noTests ? 'outlined' : 'filled'}
             onClick={e => e.stopPropagation()}
             sx={{ fontWeight: 600, flexShrink: 0, cursor: 'default' }}

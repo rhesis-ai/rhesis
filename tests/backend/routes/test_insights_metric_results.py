@@ -141,6 +141,51 @@ def judge_outage(results, test_db, test_organization, db_user, db_project, db_st
     test_db.commit()
 
 
+@pytest.fixture
+def mixed_metrics(results, test_db, test_organization, db_project):
+    """Metrics that ended each way on production turns, stored as the evaluators store them."""
+    judge = {"backend": "rhesis", "class_name": "NumericJudge"}
+
+    def judged(name, passed):
+        return MetricResultBuilder.success(
+            score=1.0 if passed else 0.0, reason="", is_successful=passed, name=name, **judge
+        )
+
+    def errored(name):
+        return MetricResultBuilder.error(
+            reason="Error: timed out", error="timed out", name=name, **judge
+        )
+
+    def not_applicable(name):
+        return {"is_successful": None, "not_applicable": True, "target": "turn"}
+
+    outcomes = {
+        "All errored": [errored("All errored")] * 2,
+        "All failed": [judged("All failed", False)] * 2,
+        "Pass and error": [judged("Pass and error", True), errored("Pass and error")],
+        "One of four": [judged("One of four", i == 0) for i in range(4)],
+        "Nothing to judge": [not_applicable("Nothing to judge")] * 2,
+    }
+    for name, entries in outcomes.items():
+        for entry in entries:
+            trace_id = uuid4().hex
+            store_metric_results(
+                test_db,
+                Subject(
+                    key=SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+                    organization_id=test_organization.id,
+                    project_id=db_project.id,
+                    occurred_at=WHEN,
+                    trace_id=trace_id,
+                    environment="production",
+                ),
+                {name: entry},
+                {},
+            )
+    test_db.commit()
+    return list(outcomes)
+
+
 def _rows(client, entity, group_by, measures, **params):
     response = client.get(
         "/insights/",
@@ -206,6 +251,53 @@ class TestMetricEntity:
         assert _key(row, "count", "passed", "failed", "automated_failed") == (10, 8, 0, 0)
         assert _key(row, "pass_rate", "avg_score", "min_score") == (100.0, 5.0, 5.0)
 
+    def test_nothing_judged_has_no_pass_rate(self, authenticated_client, mixed_metrics):
+        """0.0 is kept for a metric that was judged and always failed."""
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "passed", "failed", "pass_rate"],
+            metric_names=mixed_metrics,
+        )
+
+        by = {r["metric"]: _key(r, "count", "passed", "failed", "pass_rate") for r in rows}
+        assert by == {
+            "All errored": (2, 0, 0, None),
+            "All failed": (2, 0, 2, 0.0),
+            "Pass and error": (2, 1, 0, 100.0),
+            "One of four": (4, 1, 3, 25.0),
+            "Nothing to judge": (0, 0, 0, None),
+        }
+
+    @pytest.mark.parametrize(
+        "order_by, judged",
+        [
+            ("pass_rate", ["All failed", "One of four", "Pass and error"]),
+            ("-pass_rate", ["Pass and error", "One of four", "All failed"]),
+        ],
+    )
+    def test_nothing_judged_sorts_last_both_ways(
+        self, authenticated_client, mixed_metrics, order_by, judged
+    ):
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["pass_rate"],
+            metric_names=mixed_metrics,
+            order_by=[order_by, "metric"],
+        )
+
+        assert [r["metric"] for r in rows] == [*judged, "All errored", "Nothing to judge"]
+
+    def test_no_rows_at_all_has_no_pass_rate(self, authenticated_client, results):
+        [row] = _rows(
+            authenticated_client, "metric", [], ["count", "pass_rate"], metric_names=["Never run"]
+        )
+
+        assert row == {"count": 0, "pass_rate": None}
+
     def test_ids_come_from_test_rows_only(self, authenticated_client, results):
         response = authenticated_client.get(
             "/insights/ids", params={"entity": "metric", "outcome": "fail"}
@@ -230,6 +322,41 @@ class TestMetricUnitEntity:
             for row in rows
         }
         assert by == {"issue_refund": (4, 3, 0, 25.0), "lookup": (1, 0, 1, 100.0)}
+
+    def test_a_group_with_nothing_judged_has_no_pass_rate(
+        self, authenticated_client, results, test_db, test_organization, db_project
+    ):
+        trace_id = uuid4().hex
+        spans = [{**_unit("search", "billing", None), "not_applicable": True}]
+        store_metric_results(
+            test_db,
+            Subject(
+                key=SubjectKey.for_trace(db_project.id, trace_id, "2" * 16),
+                organization_id=test_organization.id,
+                project_id=db_project.id,
+                occurred_at=WHEN,
+                trace_id=trace_id,
+            ),
+            {"Refunds": {**TOOL_METRIC, "spans": spans}},
+            {},
+        )
+        test_db.commit()
+
+        rows = _rows(
+            authenticated_client,
+            "metric_unit",
+            ["span_name"],
+            ["pass_rate"],
+            metric_names=["Refunds"],
+            order_by=["pass_rate"],
+        )
+
+        # issue_refund: 1 of 4 passed; lookup: 1 of 1, its other call not applicable.
+        assert [_key(r, "span_name", "pass_rate") for r in rows] == [
+            ("issue_refund", 25.0),
+            ("lookup", 100.0),
+            ("search", None),
+        ]
 
     def test_by_agent_in_production_only(self, authenticated_client, results):
         rows = _rows(

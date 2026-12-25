@@ -2129,6 +2129,9 @@ tools:
       - for descending), limit caps the rows, and min_count drops groups
       smaller than N. Use min_count when ranking rates, so a topic with one
       test at 100% doesn't outrank one with 300 at 95%.
+      pass_rate and completion_rate are null when a group has nothing to rate,
+      such as a metric whose every result errored. Report that as no data,
+      never as 0%. Groups with a null sort last in both directions.
 
       Examples:
       - Which requirements failed in a run: entity=test_result,

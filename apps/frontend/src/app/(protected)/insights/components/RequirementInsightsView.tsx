@@ -91,7 +91,7 @@ export default function RequirementInsightsView({
                 groupBy: filters.groupBy,
                 impact: null,
                 children: [],
-                overall: { total: 0, passed: 0, failed: 0, pass_rate: 0 },
+                overall: { total: 0, passed: 0, failed: 0, pass_rate: null },
                 metrics: [],
                 topics: [],
               }}

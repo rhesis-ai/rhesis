@@ -24,6 +24,7 @@ import type {
   InsightsRow,
 } from '@/utils/api-client/interfaces/insights';
 import {
+  comparePassRateAsc,
   rowToPassFailStats,
   type DimensionItem,
 } from '@/app/(protected)/insights/utils/requirement-insights-utils';
@@ -51,7 +52,7 @@ function namedDimensionItems(
         },
       ];
     })
-    .sort((a, b) => a.pass_rate - b.pass_rate);
+    .sort(comparePassRateAsc);
 }
 
 function DimensionList({ items }: { items: DimensionItem[] }) {
@@ -94,7 +95,9 @@ function DimensionList({ items }: { items: DimensionItem[] }) {
             fontWeight={600}
             sx={{ whiteSpace: 'nowrap', minWidth: 52, textAlign: 'right' }}
           >
-            {item.pass_rate.toFixed(1)}%
+            {item.pass_rate === null
+              ? 'No data'
+              : `${item.pass_rate.toFixed(1)}%`}
           </Typography>
           <Box sx={{ minWidth: 108 }}>
             <BandChip passRate={item.pass_rate} />
