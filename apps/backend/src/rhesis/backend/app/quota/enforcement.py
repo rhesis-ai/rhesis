@@ -200,7 +200,8 @@ def _cause_chain(e: BaseException) -> list[BaseException]:
 
 def _user_facing_text(e: BaseException) -> Optional[str]:
     """The message of an error whose text is meant for the user, else None."""
-    # Imported here to avoid an import cycle, and because a Polyphemus install has no SDK.
+    # Imported here to avoid an import cycle, and so Polyphemus, which never calls this,
+    # can import the module without the SDK.
     from rhesis.backend.app.services.invokers.common.errors import (
         INTERNAL_ERROR_TYPE,
         EndpointInvocationError,
