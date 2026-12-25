@@ -57,9 +57,8 @@ def test_creating_a_jira_issue_keeps_the_creator(
 def test_an_update_cannot_name_another_creator(
     test_db, assigned_task, db_user, test_organization, authenticated_user_id
 ):
-    data = {"title": "Mine now", "user_id": authenticated_user_id}
-
     for user_id in (None, str(authenticated_user_id)):
+        data = {"title": "Mine now", "user_id": authenticated_user_id}
         update_item(test_db, Task, assigned_task.id, data, str(test_organization.id), user_id)
 
     assert assigned_task.title == "Mine now"
