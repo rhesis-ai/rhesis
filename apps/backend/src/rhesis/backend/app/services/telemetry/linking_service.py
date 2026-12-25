@@ -9,7 +9,7 @@ The service uses a shared implementation to avoid code duplication.
 """
 
 import logging
-from typing import List, Optional
+from typing import List, NamedTuple, Optional, Set
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,15 @@ from rhesis.backend.app.constants import TestExecutionContext
 from rhesis.backend.app.crud.telemetry import update_traces_with_test_result_id
 
 logger = logging.getLogger(__name__)
+
+
+class _TestContext(NamedTuple):
+    """The test execution a span belongs to: what its test result is found by."""
+
+    test_run_id: str
+    test_id: str
+    test_configuration_id: str
+    repeat_index: int
 
 
 class TraceLinkingService:
@@ -92,66 +101,24 @@ class TraceLinkingService:
             organization_id: Organization UUID string
 
         Returns:
-            Number of traces linked (0 if no test context or test result not found)
+            Number of spans linked (0 if no test context or test result not found)
         """
-        if not spans:
-            return 0
-
-        # Extract test execution context from first span
-        # All spans in a batch should have the same test context
-        first_span = spans[0]
-
-        # Check if this is a test trace
-        test_run_id = first_span.test_run_id
-        test_id = first_span.test_id
-
-        if not test_run_id or not test_id:
-            # Not a test trace, skip linking
-            logger.debug("[LINKING] Skipping non-test traces")
-            return 0
-
-        # Extract test_configuration_id from attributes
-        test_configuration_id = first_span.attributes.get(
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID
+        # One batch can hold the spans of several tests. Sorted, so workers linking the same
+        # tests at once lock their spans in the same order.
+        return sum(
+            self._link_late_spans(test, organization_id) for test in sorted(_tests_of(spans))
         )
 
-        if not test_configuration_id:
-            logger.warning(
-                f"[LINKING] Test trace missing test_configuration_id in attributes: "
-                f"test_run_id={test_run_id}, test_id={test_id}"
-            )
-            return 0
-
-        logger.debug(
-            f"[LINKING] Found test trace batch: "
-            f"test_run_id={test_run_id}, test_id={test_id}, "
-            f"test_configuration_id={test_configuration_id}, spans={len(spans)}"
-        )
-
-        repeat_index = _repeat_of(first_span)
-        test_result = self._find_test_result(
-            test_run_id=str(test_run_id),
-            test_id=str(test_id),
-            test_configuration_id=test_configuration_id,
-            organization_id=organization_id,
-            repeat_index=repeat_index,
-        )
-
+    def _link_late_spans(self, test: _TestContext, organization_id: str) -> int:
+        """Link one test's spans to its result, if it has one already."""
+        test_result = self._find_test_result(**test._asdict(), organization_id=organization_id)
         if not test_result:
-            logger.debug(
-                f"[LINKING] Test result not found yet for incoming batch: "
-                f"test_run_id={test_run_id}, test_id={test_id}"
-            )
+            logger.debug(f"[LINKING] Test result not found yet for incoming batch: {test}")
             return 0
-
-        # Link the traces
         return self._find_and_link(
-            test_run_id=str(test_run_id),
-            test_id=str(test_id),
-            test_configuration_id=test_configuration_id,
+            **test._asdict(),
             test_result_id=str(test_result.id),
             organization_id=organization_id,
-            repeat_index=repeat_index,
         )
 
     def _find_test_result(
@@ -250,6 +217,28 @@ class TraceLinkingService:
                 "results their trace; the reconcile job will",
                 exc_info=True,
             )
+
+
+def _tests_of(spans: List[models.Trace]) -> Set[_TestContext]:
+    """The test executions the spans belong to. Spans outside a test are left out."""
+    tests, incomplete = set(), set()
+    for span in spans:
+        if not span.test_run_id or not span.test_id:
+            continue
+        configuration_id = (span.attributes or {}).get(
+            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID
+        )
+        run_id, test_id = str(span.test_run_id), str(span.test_id)
+        if configuration_id:
+            tests.add(_TestContext(run_id, test_id, str(configuration_id), _repeat_of(span)))
+        else:
+            incomplete.add((run_id, test_id))
+    for run_id, test_id in incomplete:
+        logger.warning(
+            f"[LINKING] Test trace missing test_configuration_id in attributes: "
+            f"test_run_id={run_id}, test_id={test_id}"
+        )
+    return tests
 
 
 def _repeat_of(span: models.Trace) -> int:
