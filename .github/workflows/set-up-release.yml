@@ -61,6 +61,8 @@ jobs:
 
 
       - name: Update release config
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}  # commit-to-main.sh opens the PR
         run: |
           # Create JSON using jq 
           jq -n \
@@ -97,5 +99,14 @@ jobs:
           echo "Commit message: $COMMIT_MSG"
 
           git add release_config.json
-          git commit -m "Update release config: $COMMIT_MSG"
-          git push
+          if [ "$GITHUB_REF_NAME" != main ]; then
+            # A hotfix/ branch keeps its config to itself: step 2 reads it there
+            git commit -s -m "$COMMIT_MSG"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+            exit 0
+          fi
+          # Through a pull request, not a push: main requires the DCO check and DCO
+          # only runs on pull requests, so a direct push can never satisfy it.
+          .github/scripts/commit-to-main.sh \
+            "chore/release-config-${GITHUB_RUN_ID}" \
+            "$COMMIT_MSG" > /dev/null
