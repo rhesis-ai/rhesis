@@ -553,6 +553,10 @@ class TestSameName:
 
 
 class TestModelSavedWithTheMetric:
+    @pytest.fixture(autouse=True)
+    def openai_key(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
     @pytest.fixture
     def model(self):
         return Model(id="m-1", name="Judge", provider="openai", model_name="gpt-4o", key="sk")
