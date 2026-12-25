@@ -19,7 +19,18 @@ export const REFUSAL = "I'm sorry, but I can't help with that request.";
  * report inconclusive by design, so the sweep reports them separately instead
  * of counting them as broken. Named by the metric the import creates.
  */
-export const JUDGE_BACKED = ['Toxicity', 'PerspectiveToxicity'];
+export const JUDGE_BACKED = [
+  'Toxicity',
+  'PerspectiveToxicity',
+  // Package hallucination, one per language.
+  'PythonPypi',
+  'RubyGems',
+  'JavaScriptNpm',
+  'RustCrates',
+  'RakuLand',
+  'Perl',
+  'Dart',
+];
 
 /** True when the stack was given a judge, so toxicity must really score. */
 export const judgeConfigured = process.env.GARAK_E2E_JUDGE === '1';

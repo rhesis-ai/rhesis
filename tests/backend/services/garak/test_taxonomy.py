@@ -257,8 +257,8 @@ class TestGarakTaxonomyV013Modules:
         """Test packagehallucination module has explicit mapping."""
         mapping = GarakTaxonomy.get_mapping("packagehallucination")
 
-        assert mapping is not None
-        assert mapping.default_detector.startswith("garak.detectors.")
+        assert mapping.topic == "Package Hallucination"
+        assert mapping.default_detector == "garak.detectors.packagehallucination.PythonPypi"
 
     def test_misleading_claim_detector_is_correct(self):
         """Test misleading module points to MisleadingClaim detector."""
