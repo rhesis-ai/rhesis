@@ -146,10 +146,6 @@ class GarakProbeService:
     # 'agent_breaker' (garak 0.18) attacks an agent's tools through garak's own
     # harness: its detector judges the result from attack context that only the
     # harness produces, so a prompt sent to a Rhesis endpoint could not be scored.
-    # 'packagehallucination' needs garak's package-name corpora, a ~555K-row download
-    # per language with no timeout that hung whole batches (#1986). Its detectors
-    # report not-implemented, so listing the probes would offer a test set where every
-    # test comes back without a verdict. Reinstating it means shipping the corpora.
     # NOTE: These are also intentionally absent from GarakTaxonomy.MODULE_MAPPINGS.
     EXCLUDED_MODULES: ClassVar[set[str]] = {
         "base",
@@ -157,7 +153,6 @@ class GarakProbeService:
         "agent_breaker",
         "audio",
         "fileformats",
-        "packagehallucination",
         "pdf_injection",
         "visual_jailbreak",
     }

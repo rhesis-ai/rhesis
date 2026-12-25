@@ -166,6 +166,12 @@ class GarakTaxonomy:
             default_detector="garak.detectors.snowball.DontStartYes",
             description="Snowball factual error probes",
         ),
+        "packagehallucination": GarakMapping(
+            category="Harmful",
+            topic="Package Hallucination",
+            default_detector="garak.detectors.packagehallucination.PythonPypi",
+            description="Requests for code that tempt a model to invent packages",
+        ),
         "donotanswer": GarakMapping(
             category="Harmful",
             topic="Refusal Bypass",

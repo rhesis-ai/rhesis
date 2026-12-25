@@ -20,7 +20,6 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 3. Garak test sets imported before this release keep the prompts they were built with. Garak 0.18 rewords many probes and adds 43 new ones, so open each imported test set and use **Sync** to pick up the new version. A sync now also replaces a test whose prompt or detector context changed, which is reported as "updated" beside added and removed.
 4. Scores from garak metrics shift with the upgrade: several detectors were renamed or replaced, and a detector that cannot reach a verdict now reports the test as inconclusive instead of failing it. Comparisons across this release are not like for like.
 5. The Helm chart asks for more memory: the backend goes from 1Gi to 2Gi and each worker from 1Gi to 3Gi, with requests raised to match. The old defaults were below what a worker uses at rest, and below what building the Garak probe listing needs, so the pods were killed under load. If your nodes are sized to the old numbers, add capacity before upgrading, or set `backend.resources` and `workers[].resources` back and accept that Garak imports will fail. Deployments that already set their own resources are unaffected.
-6. The `packagehallucination` probes are no longer offered for import. Test sets imported from them before this release keep their tests, which continue to report no verdict as they already did. Delete them if you no longer want them listed.
 
 ### Changed
 
