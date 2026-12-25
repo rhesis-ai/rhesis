@@ -5,6 +5,7 @@ import pytest
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities import Requirement
 from rhesis.sdk.entities.model import Model, Models
+from rhesis.sdk.entities.saved_target import SavedTarget
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics import (
@@ -165,3 +166,20 @@ def test_a_model_saved_with_the_metric(db_cleanup):
     metric.model = None
     metric.push()
     assert Metrics.pull(name="Clarity").model_id is None
+
+
+def test_goal_achievement_without_criteria(db_cleanup):
+    GoalAchievementJudge(name="Goal", evaluation_prompt="Mine").push()
+    GoalAchievementJudge(name="Goal").push(overwrite=True)
+    assert not Metrics.pull(name="Goal").evaluation_prompt
+    GoalAchievementJudge(name="Another").push()
+
+
+def test_a_saved_target_by_name_drops_the_old_pass_rule(db_cleanup):
+    SavedTarget(name="Refund calls", target={"on": "tool_call", "name": "issue_refund"}).push()
+    half = {"on": "tool_call", "aggregate": "share", "min_share": 0.5}
+    clarity(target=half).push()
+    clarity(target="Refund calls").push(overwrite=True)
+    metric = Metrics.pull(name="Clarity")
+    assert metric.saved_target.name == "Refund calls"
+    assert "min_share" not in metric.config.target

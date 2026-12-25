@@ -3,16 +3,20 @@
 import math
 import warnings
 from difflib import get_close_matches
+from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from rhesis.sdk.metrics.constants import VALID_OPERATORS_BY_SCORE_TYPE, ThresholdOperator
+
+#: For ``warnings.warn``, to point at the caller's code.
+SDK_FILES = (str(Path(__file__).parents[1]),)
 
 _CATEGORY_SETTINGS = ("categories", "passing_categories")
 _RANGE = ("min_score", "max_score")
 _NUMBERS = (*_RANGE, "threshold")
 _SCORE_SETTINGS = (*_NUMBERS, "threshold_operator")
 _REQUIRED_TEXT = ("name", "evaluation_prompt")
-_OPTIONAL_TEXT = (
+OPTIONAL_TEXT = (
     "description",
     "evaluation_steps",
     "reasoning",
@@ -56,7 +60,7 @@ def check_settings(settings: Dict[str, Any]) -> None:
         warnings.warn(
             f"Metric {settings['name']!r} doesn't read the trace, so trace_text_max_chars does "
             'nothing. Add judge_input="trace" to read it.',
-            stacklevel=4,
+            skip_file_prefixes=SDK_FILES,
         )
 
 
@@ -86,7 +90,7 @@ def _text_problems(settings: Dict[str, Any]) -> Iterator[str]:
         value = settings.get(key)
         if not isinstance(value, str) or not value.strip():
             yield f"{key} must be text and can't be empty, not {value!r}"
-    for key in _OPTIONAL_TEXT:
+    for key in OPTIONAL_TEXT:
         if key in settings and not isinstance(settings[key], str):
             yield f"{key} must be text, not {settings[key]!r}"
 
@@ -252,5 +256,5 @@ def _warn_when_it_cannot_fail(settings: Dict[str, Any]) -> None:
     if always:
         warnings.warn(
             f"Metric {settings['name']!r} passes whatever it answers, so it can never fail.",
-            stacklevel=5,
+            skip_file_prefixes=SDK_FILES,
         )

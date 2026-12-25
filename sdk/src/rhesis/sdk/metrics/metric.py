@@ -24,7 +24,7 @@ class _MetricMeta(ABCMeta):
 
             config = getattr(metric, "config", None)
             if isinstance(config, MetricConfig):
-                if not hasattr(metric, "explanation"):
+                if "explanation" not in vars(metric):
                     metric.explanation = config.explanation
                 remember_settings(metric)
             return metric
@@ -97,6 +97,7 @@ class Metric(metaclass=_MetricMeta):
     name: Optional[str] = None
     description: Optional[str] = None
     class_name: Optional[str] = None
+    explanation: Optional[str] = None
     #: The model saved with it, which judges in runs on the platform. None for the default.
     model_id: Optional[str] = None
     # Its name and model on the platform, once saved there.
@@ -189,7 +190,7 @@ class Metric(metaclass=_MetricMeta):
         from rhesis.sdk.metrics.stored import type_value
 
         metric = object.__new__(Metric)
-        fields = ("name", "description", "class_name", "score_type")
+        fields = ("name", "description", "class_name", "explanation", "score_type")
         # Through vars(), as such a metric refuses changes.
         vars(metric).update(
             {field: record.get(field) for field in fields},
@@ -268,12 +269,16 @@ class Metric(metaclass=_MetricMeta):
 METRIC_SETTINGS = frozenset(Metric.__signature__.parameters)
 
 
+def _is_ours(metric: Metric) -> bool:
+    return type(metric).__module__.startswith("rhesis.sdk.")
+
+
 def _refuse_unknown_setting(metric: Metric, key: str) -> None:
     """Python would set it, and saving would leave it out without a word. A class of your own
     may set what it likes."""
     from rhesis.sdk.metrics.metric_input import did_you_mean
 
-    if not type(metric).__module__.startswith("rhesis.sdk."):
+    if not _is_ours(metric):
         return
     if key in METRIC_SETTINGS:
         raise AttributeError(
@@ -285,12 +290,15 @@ def _refuse_unknown_setting(metric: Metric, key: str) -> None:
 
 
 def _model_to_set(metric: Metric, model: Any) -> Any:
+    from rhesis.sdk.entities.model import Model
     from rhesis.sdk.metrics.base import BaseLLM, resolve_metric_model
 
     if not getattr(metric, "REQUIRES_MODEL", True):
         return model
     if model is None:  # back to the default model, on the platform too
         metric.model_id = None
+    if not isinstance(model, Model) and not _is_ours(metric):
+        return model
     return resolve_metric_model(
         model, metric.name, getattr(metric, "SUPPORTED_MODEL_TYPES", (BaseLLM,))
     )

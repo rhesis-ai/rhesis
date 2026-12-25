@@ -7,6 +7,9 @@ import os
 import re
 import subprocess
 import sys
+from copy import deepcopy
+from dataclasses import replace
+from threading import Lock
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +18,7 @@ import requests
 from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.run_metrics import resolve_metric_id, run_metric
+from rhesis.sdk.entities.saved_target import SavedTarget, SavedTargets
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.entities.trace import Trace, Traces
 from rhesis.sdk.metrics import (
@@ -473,6 +477,72 @@ class TestChangesInPlace:
             metric.push()
 
 
+class TestChangesThroughConfig:
+    """``metric.config.x = ...`` is saved and checked as ``metric.x = ...`` is."""
+
+    def test_clearing(self, api):
+        api.return_value = response([stored(description="Old", config={"target": {"on": "run"}})])
+        metric = Metrics.pull(name="Clarity")
+        metric.config.description = metric.config.target = None
+        metric.push()
+        body = api.call_args.kwargs["json"]
+        assert body["description"] == ""
+        assert body["config"]["target"] == {"on": "turn"}
+        assert metric.description == ""
+
+    def test_it_is_checked(self, api):
+        metric = Metric(**CLARITY)
+        metric.config.evaluation_prompt = " "
+        with pytest.raises(ValueError, match="evaluation_prompt must be text"):
+            metric.push()
+        api.assert_not_called()
+
+    def test_a_target_of_its_own_replaces_the_saved_one(self, api):
+        saved = {"id": "t-1", "name": "Refund calls"}
+        record = stored(config={"target": {"on": "tool_call"}}, saved_target=saved)
+        api.return_value = response([record])
+        metric = Metrics.pull(name="Clarity")
+        metric.config.target = {"on": "conversation"}
+        metric.push()
+        body = api.call_args.kwargs["json"]
+        assert body["saved_target_id"] is None
+        assert body["config"]["target"] == {"on": "conversation"}
+
+
+class TestYourOwnClass:
+    """What a class of your own could do before ``Metric``, it still can."""
+
+    def test_to_config_is_what_push_saves(self, api):
+        class Mine(NumericJudge):
+            def to_config(self):
+                return replace(self.config, description="From to_config")
+
+        api.side_effect = platform = Platform()
+        Mine(name="n", evaluation_prompt="p").push()
+        assert platform.sent[0][1]["description"] == "From to_config"
+
+    def test_a_config_that_cannot_be_copied(self):
+        class Mine(NumericJudge):
+            def __init__(self):
+                super().__init__(name="n", evaluation_prompt="p")
+                self.config.parameters = {"client": Lock()}
+
+        assert Mine().name == "n"
+
+    def test_its_model_is_its_own(self):
+        class Mine(BaseMetric):
+            def __init__(self):
+                self.config = MetricConfig(name="m")
+                super().__init__(self.config, model=Judge(1))
+
+            def evaluate(self, input="", output=""):
+                return MetricResult(score=1.0)
+
+        metric = Mine()
+        metric.model = "my-judge"
+        assert metric.model == "my-judge"
+
+
 class Platform:
     """The metrics route, kept in memory."""
 
@@ -513,6 +583,27 @@ class TestSameName:
         assert body["description"] == body["evaluation_steps"] == ""
         assert body["config"]["target"] == {"on": "turn"}
         assert body["model_id"] is None
+
+    def test_overwriting_with_a_judge_that_has_its_own_criteria(self, api):
+        api.side_effect = platform = Platform(
+            stored("GoalAchievementJudge", name="Goal", evaluation_prompt="Old criteria")
+        )
+        GoalAchievementJudge(name="Goal").push(overwrite=True)
+        assert platform.sent[0][1]["evaluation_prompt"] == ""
+
+    def test_a_judge_with_its_own_criteria_can_be_created(self, api):
+        api.side_effect = platform = Platform()
+        GoalAchievementJudge(name="Goal").push()
+        assert platform.sent[0][1]["evaluation_prompt"] == ""
+
+    def test_overwriting_with_a_saved_target_by_name_drops_the_old_pass_rule(self, api):
+        api.side_effect = platform = Platform(stored())
+        target = SavedTarget(id="t-1", name="Refund calls", target={"on": "tool_call"})
+        with patch.object(SavedTargets, "pull", return_value=target):
+            Metric(**CLARITY, target="Refund calls").push(overwrite=True)
+        body = platform.sent[0][1]
+        assert body["saved_target_id"] == "t-1"
+        assert body["config"]["target"] == {"on": "tool_call"}
 
     def test_overwriting_one_of_several_is_refused(self, api):
         api.side_effect = Platform(stored(), stored(id="other"))
@@ -571,7 +662,7 @@ class TestModelSavedWithTheMetric:
     def test_a_model_named_by_text_is_not(self, api):
         api.side_effect = platform = Platform()
         Metric(**CLARITY, model="openai/gpt-4o").push()
-        assert "model_id" not in platform.sent[0][1]
+        assert platform.sent[0][1]["model_id"] is None
 
     def test_changing_and_clearing_it(self, api, model):
         api.side_effect = platform = Platform(stored(model_id="m-0"))
@@ -587,6 +678,14 @@ class TestModelSavedWithTheMetric:
         bodies = [body for _, body in platform.sent]
         assert ["model_id" in body for body in bodies] == [False, False, True, True]
         assert [body["model_id"] for body in bodies[2:]] == ["m-1", None]
+
+    def test_a_copy_keeps_it(self, api):
+        api.side_effect = platform = Platform(stored(model_id="m-0"))
+        metric = deepcopy(Metrics.pull(name="Clarity"))
+        metric.id, metric.name = None, "Copy"
+        metric.push()
+        assert platform.sent[0][0] == "POST"
+        assert platform.sent[0][1]["model_id"] == "m-0"
 
     def test_one_not_saved_yet_is_refused(self, api, model):
         api.side_effect = Platform()

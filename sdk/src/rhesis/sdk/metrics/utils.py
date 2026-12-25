@@ -2,7 +2,7 @@
 import asyncio
 import inspect
 import logging
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict, fields, replace
 from enum import StrEnum
 from functools import wraps
@@ -11,16 +11,13 @@ from typing import Any, Callable, Dict, Optional
 import tenacity
 
 from rhesis.sdk.metrics.base import MetricConfig, MetricResult
+from rhesis.sdk.metrics.constants import ThresholdOperator
+from rhesis.sdk.metrics.metric_input import OPTIONAL_TEXT
 
 logger = logging.getLogger(__name__)
 
-_CLEARABLE_TEXT = (
-    "description",
-    "evaluation_steps",
-    "reasoning",
-    "evaluation_examples",
-    "explanation",
-)
+#: Sent as empty when they have no value.
+_CLEARABLE_TEXT = ("evaluation_prompt", *OPTIONAL_TEXT)
 
 
 #: The classes ``Metric(...)`` makes.
@@ -156,12 +153,19 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
     return config
 
 
+def _by_value(value: Any) -> Any:
+    """A copy that metric.categories.append(...) doesn't change."""
+    try:
+        return deepcopy(value)
+    except Exception:  # a class of your own may keep a client or a lock in its config
+        return copy(value)
+
+
 def remember_settings(metric: Any) -> None:
     """Note the settings a metric has now, for ``take_edits`` to tell what changed since."""
     names = (field.name for field in fields(metric.config) if field.name != "id")
     held = {name: getattr(metric, name) for name in names if hasattr(metric, name)}
-    # By value, so that metric.categories.append(...) counts as a change.
-    metric._remembered = deepcopy(held), deepcopy(metric.config)
+    metric._remembered = _by_value(held), _by_value(metric.config)
 
 
 def set_explanation(metric: Any, explanation: Optional[str]) -> None:
@@ -180,6 +184,8 @@ def _cleared(metric: Any, name: str) -> Any:
         return ""
     if name == "trace_text_max_chars":
         return TRACE_TEXT_MAX_CHARS
+    if name == "threshold_operator":
+        return ThresholdOperator.GREATER_THAN_OR_EQUAL
     return default_target(metric) if name == "target" else None
 
 
@@ -192,16 +198,20 @@ def replacing(metric: Any, config: MetricConfig) -> MetricConfig:
     return replace(config, **{name: _cleared(metric, name) for name in unset})
 
 
-def take_edits(metric: Any) -> MetricConfig:
-    """The metric's config with what changed since it was made, on the metric
+def take_edits(metric: Any) -> None:
+    """Bring together what changed since the metric was made, on the metric
     (``metric.threshold = 8``) or on its config. Both hold the result, checked as when
     creating a metric."""
+    if not hasattr(metric, "_remembered"):
+        return
     held, config = metric._remembered
-    edits = {k: getattr(metric, k) for k, v in held.items() if getattr(metric, k) != v}
-    if not edits and metric.config == config:
-        return metric.config
-    if edits:
-        _check_edits(metric, held, edits)
+    before = {f.name: getattr(config, f.name) for f in fields(config) if f.name != "id"}
+    edits = {k: getattr(metric.config, k) for k, v in before.items()}
+    edits = {k: v for k, v in edits.items() if v != before[k]}
+    edits.update((k, getattr(metric, k)) for k, v in held.items() if getattr(metric, k) != v)
+    if not edits:
+        return
+    _check_edits(metric, {**before, **held}, edits)
     edits = {k: _cleared(metric, k) if v is None else v for k, v in edits.items()}
     if "target" in edits:
         # A target of its own replaces the saved target the metric followed.
@@ -212,7 +222,6 @@ def take_edits(metric: Any) -> MetricConfig:
         if name in edits or value != getattr(config, name):
             setattr(metric, name, value)
     remember_settings(metric)
-    return metric.config
 
 
 def _check_edits(metric: Any, held: Dict[str, Any], edits: Dict[str, Any]) -> None:
@@ -235,12 +244,13 @@ def _check_edits(metric: Any, held: Dict[str, Any], edits: Dict[str, Any]) -> No
 def metric_push_body(config: MetricConfig, updating: bool) -> Dict[str, Any]:
     """The body that creates (or, ``updating``, updates) a metric from ``config``.
 
-    A saved target named with a pass rule of its own needs its definition to send that pass
-    rule in, so it is read from the platform first. On an update, a target of the metric's
-    own detaches it from a saved target it followed.
+    The metric's pass rule goes with its saved target's definition, so for one given by name it
+    is read from the platform first: an update sent without it would keep the old pass rule.
+    On an update, a target of the metric's own detaches it from a saved target it followed.
     """
     reference = config.saved_target
-    if reference is not None and reference.definition is None and reference.pass_rule:
+    unknown = reference is not None and reference.definition is None
+    if unknown and (reference.pass_rule or updating):
         from rhesis.sdk.entities.saved_target import SavedTargets
 
         saved = SavedTargets.pull(id=reference.id, name=None if reference.id else reference.name)
@@ -248,6 +258,8 @@ def metric_push_body(config: MetricConfig, updating: bool) -> Dict[str, Any]:
         config.saved_target = reference
         config.target = reference.target().to_config()
     body = sdk_config_to_backend_config(asdict(config))
+    if not updating and body.get("evaluation_prompt") is None:
+        body["evaluation_prompt"] = ""  # The API needs one; the judge then uses its own.
     if updating and reference is None and config.target is not None:
         body[SavedTargetField.ID.value] = None
     return body

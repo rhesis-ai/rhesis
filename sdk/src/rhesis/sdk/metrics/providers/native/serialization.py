@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, TypeVar
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_entity import handle_http_errors, odata_text
 from rhesis.sdk.metrics.base import MetricConfig
+from rhesis.sdk.metrics.metric_input import SDK_FILES
 from rhesis.sdk.metrics.saved_model import note_saved, saved_model_id
 from rhesis.sdk.metrics.utils import (
     backend_config_to_sdk_config,
@@ -110,7 +111,9 @@ def send_metric(body: Dict[str, Any], metric_id: Optional[str]) -> Dict[str, Any
         saved = client.send_request(Endpoints.METRICS, Methods.POST, body)
     # What the platform noticed but didn't refuse, such as a target no recent trace matches.
     for warning in saved.get("warnings") or [] if isinstance(saved, dict) else []:
-        warnings.warn(f"Metric {body.get('name')!r} was saved, but: {warning}", stacklevel=6)
+        warnings.warn(
+            f"Metric {body.get('name')!r} was saved, but: {warning}", skip_file_prefixes=SDK_FILES
+        )
     return saved
 
 
@@ -118,7 +121,8 @@ def save_metric(
     metric: Any, make_body: Callable[[MetricConfig, bool], Dict[str, Any]], overwrite: bool
 ) -> None:
     """Create or update ``metric`` with the body ``make_body(config, updating)`` gives."""
-    config = take_edits(metric)
+    take_edits(metric)
+    config = metric.to_config() if hasattr(metric, "to_config") else metric.config
     metric_id = metric.id or _same_name(metric, overwrite)
     if metric.id:
         _refuse_renaming_to_a_taken_name(metric)
@@ -129,7 +133,7 @@ def save_metric(
     model_id = saved_model_id(metric)
     _, stored_model_id = metric._saved
     # An explicit null puts the metric back on the default model.
-    if model_id != stored_model_id or metric_id != metric.id:
+    if model_id != stored_model_id or not metric.id:
         body["model_id"] = model_id
     response = send_metric(body, metric_id)
     if not isinstance(response, dict):
@@ -185,7 +189,9 @@ def _refuse_renaming_to_a_taken_name(metric: Any) -> None:
     stored_name, _ = metric._saved
     if not stored_name or not metric.name or metric.name.lower() == stored_name.lower():
         return
-    if taken := [str(r.get("id")) for r in _named(metric.name) if str(r.get("id")) != metric.id]:
+    if taken := [
+        str(r.get("id")) for r in _named(metric.name) if str(r.get("id")) != str(metric.id)
+    ]:
         raise ValueError(
             f"Metric {stored_name!r} can't be renamed to {metric.name!r}: another metric has "
             f"that name ({', '.join(taken)})."
