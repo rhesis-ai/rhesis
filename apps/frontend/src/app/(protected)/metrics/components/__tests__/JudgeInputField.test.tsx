@@ -26,15 +26,6 @@ jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
 }));
 
-jest.mock('@/hooks/useLookups', () => ({
-  useMetricTargets: () => ({
-    data: [
-      { on: 'run', label: 'The whole run', per_span: false },
-      { on: 'tool_call', label: 'Each tool call', per_span: true },
-    ],
-  }),
-}));
-
 function metric(overrides: Partial<MetricDetail>): MetricDetail {
   return {
     id: 'metric-1',

@@ -19,7 +19,6 @@ import {
 } from '@/constants/judge-input';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
-import { useMetricTargets } from '@/hooks/useLookups';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import {
   fitsReferenceAnswer,
@@ -121,7 +120,6 @@ export function JudgeInputSection({
   const notifications = useNotifications();
   const className = metric.class_name ?? '';
   const traceOnly = TRACE_ONLY_CLASSES.includes(className);
-  const { data: allTargets = [] } = useMetricTargets();
   const stored: JudgeSettings = {
     judgeInput: judgeInputOf(metric.config, className),
     groundTruthRequired: metric.ground_truth_required === true,
@@ -179,8 +177,7 @@ export function JudgeInputSection({
               <ReferenceAnswerField
                 value={draft.groundTruthRequired}
                 targetFits={fitsReferenceAnswer(
-                  getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN,
-                  allTargets
+                  getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN
                 )}
                 onChange={groundTruthRequired =>
                   setDraft(prev => ({ ...prev, groundTruthRequired }))

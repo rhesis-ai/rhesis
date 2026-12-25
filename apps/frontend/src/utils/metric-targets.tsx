@@ -175,16 +175,8 @@ export function offeredTargets(
 }
 
 /** Whether a metric needing a reference answer can take this target. */
-export function fitsReferenceAnswer(
-  on: string,
-  choices: MetricTargetChoice[]
-): boolean {
-  if (on === METRIC_TARGET.SPAN) return false;
-  const choice = choices.find(c => c.on === on);
-  return (
-    !choice ||
-    offeredTargets([choice], { groundTruthRequired: true }).length > 0
-  );
+export function fitsReferenceAnswer(on: string): boolean {
+  return on === METRIC_TARGET.TURN || on === METRIC_TARGET.RUN;
 }
 
 /**

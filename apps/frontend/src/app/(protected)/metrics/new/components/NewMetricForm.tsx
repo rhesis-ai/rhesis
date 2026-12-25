@@ -681,7 +681,7 @@ export default function NewMetricForm({
       <Box sx={{ mt: 3 }}>
         <ReferenceAnswerField
           value={formData.ground_truth_required}
-          targetFits={fitsReferenceAnswer(formData.target.on, allTargets)}
+          targetFits={fitsReferenceAnswer(formData.target.on)}
           onChange={ground_truth_required =>
             setFormData(prev => ({ ...prev, ground_truth_required }))
           }
