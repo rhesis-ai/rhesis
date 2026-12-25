@@ -10,6 +10,7 @@
  * is not.
  */
 
+import { CurrentYear } from './CurrentYear'
 import { FooterOriginBadge } from './FooterOriginBadge'
 
 const footerColumns = [
@@ -95,7 +96,9 @@ const socialLinks = [
 ]
 
 export const Footer = () => {
-  const currentYear = new Date().getFullYear()
+  // The year this build ran. CurrentYear corrects it in the browser, because these
+  // pages are prerendered and would otherwise show the build's year forever.
+  const buildYear = new Date().getFullYear()
 
   return (
     <footer className="rhesis-footer">
@@ -151,7 +154,9 @@ export const Footer = () => {
 
         <div className="rhesis-footer__bottom">
           <div className="rhesis-footer__bottom-left">
-            <p>© {currentYear} Rhesis AI GmbH. Made in Potsdam, Germany.</p>
+            <p>
+              © <CurrentYear buildYear={buildYear} /> Rhesis AI GmbH. Made in Potsdam, Germany.
+            </p>
             <div className="rhesis-footer__legal">
               {legalLinks.map(link => (
                 <a key={link.name} href={link.href} target="_blank" rel="noopener noreferrer">
