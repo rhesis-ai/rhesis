@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Editing a record keeps its creator**: updating a task, test run or other record, or creating a Jira issue from a task, no longer makes the person who did it its creator.
 - **Cancelled and failed test runs are recorded in full**: cancelling a queued test run from the Jobs page also cancels the run, as does cancelling one partway through or between retries. A failed run keeps its error text, and a failed or cancelled run its end time.
 - **Tuning cases need one permission**: adding, editing and deleting a metric's tuning case, including from an annotation, take `metric:update`, like the rest of tuning. A role or API key with only `metric:create` or `metric:delete` can no longer add or delete cases.
 - **Jira issue saved on tasks made from a comment**: creating a Jira issue from such a task now saves the link on the task, so the task shows the issue instead of offering to create it again.

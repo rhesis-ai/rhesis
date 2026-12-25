@@ -219,6 +219,9 @@ def _prepare_update_data(
     data.pop("id", None)
     data.pop("nano_id", None)
 
+    # The creator is immutable: ":own" permissions such as task:delete:own compare against it.
+    data.pop("user_id", None)
+
     # Token scopes are mint-time-only: the SP9 "scopes ⊆ issuer" + chained-mint
     # guard runs only at creation (routers/token.py). Stripping scopes here makes
     # them immutable across every update path (PUT, refresh, …) so a token's
@@ -678,7 +681,6 @@ def update_item(
     # Prepare update data with tenant context
     update_data = _prepare_update_data(db, model, item_data)
 
-    # Auto-populate tenant fields if provided (for updates that should update these fields)
     if organization_id is not None:
         columns = inspect(model).columns.keys()
         if "organization_id" in columns:
@@ -688,14 +690,6 @@ def update_item(
                 logger.debug(
                     f"update_item - Auto-populating organization_id: '{organization_id}' for update"
                 )
-
-    if user_id is not None:
-        columns = inspect(model).columns.keys()
-        if "user_id" in columns:
-            user_uuid = safe_uuid_convert(user_id)
-            if user_uuid:
-                update_data["user_id"] = user_uuid
-                logger.debug(f"update_item - Auto-populating user_id: '{user_id}' for update")
 
     validate_foreign_references(db, model, update_data, organization_id, user_id)
 
