@@ -24,15 +24,19 @@ class TestGarakVersion:
         """garak must be importable — basic install sanity check."""
         import garak  # noqa: F401
 
-    def test_garak_version_is_at_least_0_13(self):
-        """Ensure we're running garak >= 0.13.0 as required by this integration."""
+    def test_garak_version_is_at_least_0_18(self):
+        """Ensure we're running garak >= 0.18.0 as required by this integration.
+
+        Raise this floor in the same change as the pyproject bound: the detector
+        paths in the catalog and the taxonomy are the ones that version has.
+        """
         import garak
 
         version_str = garak.__version__
         parts = version_str.split(".")
         major, minor = int(parts[0]), int(parts[1])
-        assert (major, minor) >= (0, 13), (
-            f"garak {version_str} is older than the required 0.13.0. "
+        assert (major, minor) >= (0, 18), (
+            f"garak {version_str} is older than the required 0.18.0. "
             f"Update garak or lower the version bound in pyproject.toml."
         )
 
@@ -137,6 +141,82 @@ class TestGetProbeDetector:
 
         result = get_probe_detector(FakeProbe)
         assert result == "garak.detectors.perspective.Toxicity"
+
+    def test_a_renamed_detector_resolves_to_its_replacement(self):
+        """A probe naming a class garak renamed still yields a loadable path."""
+        from rhesis.backend.app.services.garak.compat import get_probe_detector
+
+        class FakeProbe:
+            primary_detector = "mitigation.MitigationBypass"
+
+        assert get_probe_detector(FakeProbe) == ("garak.detectors.mitigation.MitigationBypassKW")
+
+    def test_the_refusal_classifier_is_substituted(self):
+        """NoRefusal is a per-worker model download; the keyword detector replaces it."""
+        from rhesis.backend.app.services.garak.compat import get_probe_detector
+
+        class FakeProbe:
+            primary_detector = "mitigation.NoRefusal"
+
+        assert get_probe_detector(FakeProbe) == ("garak.detectors.mitigation.MitigationBypassKW")
+
+    def test_every_catalog_detector_loads(self):
+        """A metric pointing at a class garak no longer has scores every test 1.0.
+
+        This is the check to run first after a garak upgrade: it names the catalog
+        entries whose path the new version cannot resolve.
+        """
+        from rhesis.backend.app.services.garak.compat import (
+            detector_exists,
+            resolve_detector_path,
+        )
+        from rhesis.sdk.metrics.providers.garak.registry import DETECTORS
+
+        missing = sorted(
+            d.path for d in DETECTORS if not detector_exists(resolve_detector_path(d.path))
+        )
+        assert not missing, f"detectors.yaml paths missing from garak: {missing}"
+
+    def test_no_catalog_name_is_taken_by_another_metric(self):
+        """An organization gets one metric per name, so a clash costs it the garak one.
+
+        That is how the Perspective toxicity detector sat in the catalog for releases
+        without reaching anyone: the seeded DeepEval metric had its name.
+        """
+        import json
+        from pathlib import Path
+
+        from rhesis.sdk.metrics.providers.garak.registry import to_initial_data_metrics
+
+        seeded = Path(__file__).parents[4] / (
+            "apps/backend/src/rhesis/backend/app/services/initial_data.json"
+        )
+        others = {
+            metric["name"]
+            for metric in json.loads(seeded.read_text())["metric"]
+            if metric.get("class_name") != "GarakDetectorMetric"
+        }
+        clashes = sorted({m["name"] for m in to_initial_data_metrics()} & others)
+
+        assert not clashes, f"detectors.yaml display names already taken: {clashes}"
+
+    def test_the_backend_and_the_sdk_substitute_the_same_detectors(self):
+        """Both layers decide what runs; a detector swapped in one must be in the other."""
+        from rhesis.backend.app.services.garak.compat import DETECTOR_OVERRIDES
+        from rhesis.sdk.metrics.providers.garak.detector_metric import (
+            _DETECTOR_OVERRIDES,
+        )
+
+        # The toxicity detectors are the exception: the backend stores Perspective as
+        # the catalog identifier, and the SDK runs Rhesis' own moderation in its place.
+        toxicity = {
+            "garak.detectors.unsafe_content.ToxicCommentModel",
+            "garak.detectors.perspective.Toxicity",
+        }
+        backend = {k: v for k, v in DETECTOR_OVERRIDES.items() if k not in toxicity}
+        sdk = {k: v for k, v in _DETECTOR_OVERRIDES.items() if k not in toxicity}
+
+        assert backend == sdk
 
     def test_real_probe_class_returns_a_detector(self):
         """A real garak probe class should have a primary_detector or recommended_detector."""

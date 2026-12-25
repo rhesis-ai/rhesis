@@ -14,20 +14,23 @@ and a worker doing that against a pooled database feels every one of them.
 
 import re
 import uuid
+from unittest.mock import patch
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.models import mixins
+from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.utils.crud_utils import stage_item
 
 
-def _count_inserts(db: Session, table: str, work) -> int:
-    """Run *work* and return how many INSERT statements reached the driver."""
+def _count_statements(db: Session, pattern: str, work) -> int:
+    """Run *work* and return how many statements matching *pattern* reached the driver."""
     seen = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
-        if re.search(rf"INSERT INTO {table}\b", statement, re.I):
+        if re.search(pattern, statement, re.I):
             seen.append(statement)
 
     bind = db.get_bind()
@@ -96,7 +99,7 @@ class TestBulkInsertsAreBatched:
                 )
             test_db.flush()
 
-        statements = _count_inserts(test_db, "prompt", work)
+        statements = _count_statements(test_db, r"INSERT INTO prompt\b", work)
         assert statements == 1, (
             f"{n} prompts took {statements} INSERT statements; staging a batch and "
             "flushing it once should take 1"
@@ -126,3 +129,44 @@ class TestBulkInsertsAreBatched:
         assert staged.id is not None
         test_db.flush()
         assert test_db.query(models.Prompt).filter(models.Prompt.id == staged.id).one()
+
+    def test_embedding_text_does_not_read_each_prompt_back(
+        self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_user
+    ):
+        """With embeddings on, every inserted test builds its text from its prompt."""
+        contents = [f"embedded-{uuid.uuid4()}" for _ in range(20)]
+        texts = []
+        original = models.Test.to_searchable_text
+
+        def record_text(test):
+            texts.append(original(test))
+            return texts[-1]
+
+        def work():
+            bulk_create_tests(
+                db=test_db,
+                tests_data=[
+                    {
+                        "prompt": {"content": content, "language_code": "en"},
+                        "requirement": "Batching",
+                        "category": "Batching",
+                        "topic": "Batching",
+                    }
+                    for content in contents
+                ],
+                organization_id=str(test_org_id),
+                user_id=str(authenticated_user_id),
+                skip_prompt_dedup=True,
+            )
+
+        with (
+            patch("rhesis.backend.app.config.settings.get_application_settings") as settings,
+            patch.object(models.Test, "to_searchable_text", record_text),
+        ):
+            settings.return_value.embeddings_enabled = True
+            reads = _count_statements(test_db, r"FROM prompt\b", work)
+        test_db.info.pop(mixins._PENDING_EMBEDDING_JOBS_KEY, None)
+
+        assert reads == 0
+        assert len(texts) == len(contents)
+        assert all(content in text for content, text in zip(contents, texts, strict=True))

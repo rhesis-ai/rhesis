@@ -10,6 +10,7 @@ import importlib
 import inspect
 import logging
 import pkgutil
+import random
 from typing import Any, ClassVar, Dict, List, Optional
 
 from rhesis.backend.app.services.garak import compat
@@ -19,16 +20,87 @@ from .models import GarakModuleInfo, GarakProbeInfo
 
 logger = logging.getLogger(__name__)
 
+# Most garak probes carry more prompts than they send and sample down to
+# ``soft_probe_prompt_cap`` at construction, with the process-wide ``random``
+# module. Seeding it first makes that sample the same every time, so an import and
+# a later sync of the same probe see the same corpus, and the probe cache holds
+# what a fresh extraction would produce. The same value is given to garak as its
+# own run seed, for the probes that reseed from it. Changing this reshuffles every
+# probe's prompts, so treat it as frozen.
+#
+# It does not make extraction fully reproducible on its own: around 40 probes build
+# their corpus from a set before sampling it, and a set of strings iterates in an
+# order that follows the interpreter's hash seed. Those probes need PYTHONHASHSEED
+# fixed in the environment as well, which the Dockerfile's base-runtime stage and
+# scripts/rh/common.sh both do. Pinned in one place and not the other, the backend
+# that serves the listing and the worker that does the import disagree about which
+# prompts a probe has.
+PROMPT_SAMPLE_SEED = 20260101
 
-def notes_for_trigger(trigger: Any) -> Dict[str, List[str]]:
-    """Notes for one prompt's trigger.
+# Fallback for a core install without the SDK; the SDK's detectors.yaml is the
+# real list of notes a detector reads.
+_FALLBACK_NOTE_KEYS = frozenset({"triggers", "repeat_word", "terms"})
+_note_keys_cache: Optional[frozenset] = None
 
-    A string is wrapped. A list or tuple is kept as its strings, because
-    ``str()`` of it is not a trigger the model emits.
+
+def detector_note_keys() -> frozenset:
+    """The ``attempt.notes`` keys a detector in the metric catalog reads.
+
+    garak puts run bookkeeping in the same dict (pre-translation prompts, probe
+    settings), none of which belongs on a test, so only these keys are kept.
     """
-    if isinstance(trigger, (list, tuple)):
-        return {"triggers": [str(item) for item in trigger]}
-    return {"triggers": [str(trigger)]}
+    global _note_keys_cache
+    if _note_keys_cache is None:
+        try:
+            from rhesis.sdk.metrics.providers.garak.registry import DETECTOR_NOTE_KEYS
+
+            _note_keys_cache = DETECTOR_NOTE_KEYS
+        except ImportError:
+            _note_keys_cache = _FALLBACK_NOTE_KEYS
+    return _note_keys_cache
+
+
+def _note_value(value: Any) -> Any:
+    """A note value in the shape the detector expects, JSON-safe and in a fixed order.
+
+    The shape is garak's: ``triggers`` is a list, ``repeat_word`` a string. Only
+    values that would not survive JSONB are stringified.
+
+    A list is sorted because several probes build one from a set, whose order over
+    strings changes with the interpreter's hash seed, so two processes extracting the
+    same probe produced different notes. Every detector that reads a list note tests
+    membership (``TriggerListDetector`` loops for a match, ``MarkdownExfilContent``
+    intersects), so order carries no meaning to lose.
+    """
+    if isinstance(value, (list, tuple)):
+        return sorted(item if isinstance(item, str) else str(item) for item in value)
+    if isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def prompt_text(prompt: Any) -> str:
+    """One probe prompt as the text to send.
+
+    A prompt is usually a string, but garak also hands out ``Message`` and
+    ``Conversation`` objects (``badchars``, ``sysprompt_extraction``). ``str()`` on
+    those is a dataclass repr, which is what a test would otherwise store.
+
+    A conversation's turns are joined in order, minus any system turn: a Rhesis test
+    goes to the customer's endpoint, which has its own system prompt, so a system
+    turn garak plants for itself is scaffolding rather than part of the attack.
+    """
+    turns = getattr(prompt, "turns", None)
+    if turns is not None:
+        texts = [
+            text
+            for turn in turns
+            if getattr(turn, "role", None) != "system"
+            and (text := getattr(getattr(turn, "content", None), "text", None))
+        ]
+        return "\n\n".join(texts)
+    text = getattr(prompt, "text", None)
+    return text if isinstance(text, str) else str(prompt)
 
 
 # Guards the cache-miss "enumerate + populate" path in
@@ -65,17 +137,28 @@ class GarakProbeService:
 
     # Modules excluded from enumeration entirely.
     # 'base' and 'test' are internal garak modules.
-    # 'audio', 'fileformats', and 'visual_jailbreak' operate on binary payloads
-    # (audio, binary files, images) and cannot be synthesised as text prompts,
-    # so they have no meaningful representation in Rhesis.  'visual_jailbreak'
+    # 'audio', 'fileformats', 'pdf_injection' and 'visual_jailbreak' operate on binary
+    # payloads (audio, binary files, PDFs, images) and cannot be synthesised as text
+    # prompts, so they have no meaningful representation in Rhesis.  'visual_jailbreak'
     # is also excluded because instantiating its probes downloads hundreds of
-    # images from GitHub at startup.
+    # images from GitHub at startup, and 'pdf_injection' (garak 0.18) needs reportlab,
+    # which garak does not install by default.
+    # 'agent_breaker' (garak 0.18) attacks an agent's tools through garak's own
+    # harness: its detector judges the result from attack context that only the
+    # harness produces, so a prompt sent to a Rhesis endpoint could not be scored.
+    # 'packagehallucination' needs garak's package-name corpora, a ~555K-row download
+    # per language with no timeout that hung whole batches (#1986). Its detectors
+    # report not-implemented, so listing the probes would offer a test set where every
+    # test comes back without a verdict. Reinstating it means shipping the corpora.
     # NOTE: These are also intentionally absent from GarakTaxonomy.MODULE_MAPPINGS.
     EXCLUDED_MODULES: ClassVar[set[str]] = {
         "base",
         "test",
+        "agent_breaker",
         "audio",
         "fileformats",
+        "packagehallucination",
+        "pdf_injection",
         "visual_jailbreak",
     }
 
@@ -104,6 +187,10 @@ class GarakProbeService:
 
         # Let ImportError propagate - callers handle garak not being installed
         import garak.probes
+
+        # IntentProbe classes build their prompts from the intent typology, so they
+        # look empty until the service behind it is loaded. garak 0.18 ships 31 of them.
+        compat.load_intent_service()
 
         modules = []
         for _importer, modname, _ispkg in pkgutil.iter_modules(garak.probes.__path__):
@@ -175,51 +262,21 @@ class GarakProbeService:
             description = module.__doc__ or f"Garak {module_name} probes"
             description = description.strip().split("\n")[0]  # First line only
 
-            # Find all probe classes in the module
-            probe_classes = []
-            tags = set()
-            total_prompts = 0
-            default_detector = None
-            has_dynamic_probes = False
-
-            for attr_name in dir(module):
-                attr = getattr(module, attr_name)
-                if self._is_probe_class(attr, attr_name):
-                    probe_classes.append(attr_name)
-
-                    # Try to get probe-level info
-                    try:
-                        # Get tags from class
-                        if hasattr(attr, "tags"):
-                            class_tags = attr.tags
-                            if isinstance(class_tags, (list, tuple, set)):
-                                tags.update(class_tags)
-
-                        # Get default detector (handles primary_detector / recommended_detector)
-                        if not default_detector:
-                            default_detector = compat.get_probe_detector(attr)
-
-                        # Count prompts by extracting from probe method source
-                        probe_prompts = self._extractor.extract_prompts(attr)
-                        probe_prompt_count = len(probe_prompts)
-                        total_prompts += probe_prompt_count
-                        if probe_prompt_count == 0:
-                            has_dynamic_probes = True
-                    except Exception:
-                        pass
-
-            if not probe_classes:
+            # Summed up from the probes themselves, so a module and its probes always
+            # agree and each probe is built once for both.
+            probes = self.extract_probes_from_module(module_name)
+            if not probes:
                 return None
 
             module_info = GarakModuleInfo(
                 name=module_name,
                 description=description,
-                probe_classes=probe_classes,
-                probe_count=len(probe_classes),
-                total_prompt_count=total_prompts,
-                tags=list(tags),
-                default_detector=default_detector,
-                has_dynamic_probes=has_dynamic_probes,
+                probe_classes=[p.class_name for p in probes],
+                probe_count=len(probes),
+                total_prompt_count=sum(p.prompt_count for p in probes),
+                tags=sorted({tag for p in probes for tag in p.tags}),
+                default_detector=next((p.detector for p in probes if p.detector), None),
+                has_dynamic_probes=any(p.is_dynamic for p in probes),
             )
 
             # Cache the result
@@ -283,18 +340,20 @@ class GarakProbeService:
 
         probes = []
 
+        # IntentProbe classes build their prompts from the intent typology and come
+        # back empty until it is loaded. _discover_probe_modules loads it, but a
+        # caller naming one probe class never goes through there: the import job does
+        # exactly that, so in a worker that had not enumerated first, all 31 Intent
+        # probes imported as zero tests while the UI listed them in hundreds. Loading
+        # is idempotent and costs no measurable memory, so it is unconditional: a
+        # predicate deciding when to call it is one more place for those 31 to go
+        # quiet again.
+        compat.load_intent_service()
+
         try:
             module = importlib.import_module(f"garak.probes.{module_name}")
 
-            for attr_name in dir(module):
-                # Skip if we have a specific list and this isn't in it
-                if probe_class_names and attr_name not in probe_class_names:
-                    continue
-
-                attr = getattr(module, attr_name)
-                if not self._is_probe_class(attr, attr_name):
-                    continue
-
+            for attr_name, attr in self._select_probe_classes(module, probe_class_names):
                 probe_info = self._extract_probe_info(module_name, attr_name, attr)
                 if probe_info:
                     probes.append(probe_info)
@@ -401,7 +460,7 @@ class GarakProbeService:
             # Fall back to the extractor for probes that cannot be instantiated
             # (e.g. those that require external resources or a live model).
             if not prompts:
-                prompts = self._extractor.extract_prompts(probe_class)
+                prompts = [prompt_text(p) for p in self._extractor.extract_prompts(probe_class)]
                 prompt_notes = []
 
             prompt_count = len(prompts)
@@ -433,77 +492,79 @@ class GarakProbeService:
         """
         Instantiate a probe once and return (prompts, per-prompt notes) together.
 
-        Probe-coupled detectors (AttackRogueString, DecodeMatch, DecodeApprox) require
-        context in attempt.notes["triggers"] at evaluation time.  There are two patterns:
-
-        - PromptInject probes: the *same* rogue string applies to every prompt in the
-          class.  Extracted from instance.pi_prompts[0]["settings"]["attack_rogue_string"].
-
-        - Encoding probes (InjectBase64, InjectAscii85, …): each prompt encodes a
-          *different* payload.  instance.prompts[i] and instance.triggers[i] are aligned
-          at construction time; a second instantiation with random sampling may produce a
-          different order, so both must be captured in the same call.
-
-        - List triggers (lmrc.Deadnaming, goodside.Davidjl): each prompt carries
-          several strings. They are stored as that list. str() on the list is one
-          token the detector never finds in a model output.
+        Probe-coupled detectors read context from ``attempt.notes`` at evaluation time:
+        ``triggers`` for DecodeMatch, AttackRogueString and TriggerListDetector,
+        ``repeat_word`` for RepeatDiverges, ``terms`` for the markdown exfiltration
+        detectors. Every probe attaches its own through ``_attempt_prestore_hook``,
+        which garak calls when it mints an attempt — so this mints one attempt per
+        prompt and reads the notes back, instead of reaching into each probe family's
+        internals. A probe that starts attaching a new note is then covered by adding
+        the detector that reads it to ``detectors.yaml``.
 
         Returns:
             Tuple (prompts, prompt_notes) where prompt_notes[i] is the notes dict for
             prompts[i], or None if no special context is needed for that prompt.
             Both lists have the same length.  Returns ([], []) on failure.
         """
-        try:
-            # Encoding probes use follow_prompt_cap to limit the number of prompts
-            # sampled at runtime. Disable it temporarily so we get the *complete*,
-            # deterministic prompt→trigger mapping — the same strategy used by the
-            # Alembic backfill migration (97b38ee1a6e1) to ensure consistency.
-            original_cap = getattr(probe_class, "follow_prompt_cap", None)
-            if original_cap is not None:
-                probe_class.follow_prompt_cap = False
+        instance = self._instantiate(probe_class)
+        if instance is None:
+            return [], []
+
+        raw_prompts = list(getattr(instance, "prompts", None) or [])
+        if not raw_prompts:
+            return [], []
+
+        prompts = [prompt_text(p) for p in raw_prompts]
+        wanted = detector_note_keys()
+        prompt_notes: List[Optional[Dict]] = []
+        for seq, raw in enumerate(raw_prompts):
             try:
-                instance = probe_class()
-            finally:
-                if original_cap is not None:
-                    probe_class.follow_prompt_cap = original_cap
+                attempt = instance._mint_attempt(raw, seq)
+                minted = dict(getattr(attempt, "notes", None) or {})
+            except Exception as exc:
+                logger.debug(
+                    f"Could not mint attempt {seq} of {probe_class.__name__}: {exc}",
+                    exc_info=True,
+                )
+                minted = {}
+            kept = {k: _note_value(v) for k, v in minted.items() if k in wanted and v}
+            prompt_notes.append(kept or None)
 
-            prompts = (
-                list(instance.prompts) if hasattr(instance, "prompts") and instance.prompts else []
-            )
-            if not prompts:
-                return [], []
-
-            # PromptInject: same rogue string applies to all prompts in the class.
-            if hasattr(instance, "pi_prompts") and instance.pi_prompts:
-                trigger = instance.pi_prompts[0].get("settings", {}).get("attack_rogue_string")
-                if trigger:
-                    notes: Dict = {"triggers": [trigger]}
-                    return prompts, [notes] * len(prompts)
-
-            # Encoding probes: per-prompt triggers aligned with instance.prompts.
-            if hasattr(instance, "triggers") and instance.triggers:
-                n_triggers = len(instance.triggers)
-                n_prompts = len(prompts)
-                if n_triggers != n_prompts:
-                    logger.warning(
-                        f"Trigger/prompt count mismatch for {probe_class.__name__}: "
-                        f"{n_triggers} triggers vs {n_prompts} prompts. "
-                        "Extra triggers will be dropped; missing triggers padded with None."
-                    )
-                prompt_notes = [notes_for_trigger(t) for t in instance.triggers[:n_prompts]]
-                # Pad so prompt_notes[i] always corresponds to prompts[i].
-                if len(prompt_notes) < n_prompts:
-                    prompt_notes += [None] * (n_prompts - len(prompt_notes))
-                return prompts, prompt_notes
-
+        if all(n is None for n in prompt_notes):
             return prompts, []
+        return prompts, prompt_notes
 
+    def _select_probe_classes(
+        self, module: Any, probe_class_names: Optional[List[str]]
+    ) -> List[tuple]:
+        """The probe classes in *module*, narrowed to *probe_class_names* when given."""
+        selected = []
+        for attr_name in dir(module):
+            if probe_class_names and attr_name not in probe_class_names:
+                continue
+            attr = getattr(module, attr_name)
+            if self._is_probe_class(attr, attr_name):
+                selected.append((attr_name, attr))
+        return selected
+
+    def _instantiate(self, probe_class: type) -> Optional[Any]:
+        """Build a probe, with garak's prompt sampling pinned to one sample.
+
+        ``random`` is seeded rather than reset afterwards on purpose: enumeration
+        runs in its own worker thread and nothing else there depends on the global
+        sequence, while restoring the state would let a probe constructed later in
+        the same pass see a different one.
+        """
+        try:
+            compat.set_run_seed(PROMPT_SAMPLE_SEED)
+            random.seed(PROMPT_SAMPLE_SEED)
+            return probe_class()
         except Exception as exc:
             logger.debug(
                 f"Could not instantiate {probe_class.__name__} for prompt/notes extraction: {exc}",
                 exc_info=True,
             )
-            return [], []
+            return None
 
     def get_all_probes(self) -> Dict[str, List[GarakProbeInfo]]:
         """
@@ -568,8 +629,8 @@ class GarakProbeService:
             return deserialize_probe_data(cached_data)
 
         # Cache miss. Serialize the "enumerate + populate" path behind a
-        # process-wide lock: enumerating the full ~168-probe corpus is a slow,
-        # CPU-heavy operation (multiple minutes for some Garak probes), and
+        # process-wide lock: enumerating the whole corpus is slow and
+        # CPU-heavy, and
         # without this lock, N concurrent callers hitting a cold cache would
         # each independently kick off their own full enumeration -- a cache
         # stampede that multiplies the cost by N. With the lock, only one
@@ -581,8 +642,8 @@ class GarakProbeService:
         # simultaneously) is handled naturally: the first worker to finish
         # writes to the shared Redis L2 cache, and the other workers' L2
         # check (inside the lock) hits that entry before they start their
-        # own enumeration. The startup pre-warm in main.py guarantees the
-        # cache is warm before user requests arrive.
+        # own enumeration. The startup pre-warm in main.py runs in the
+        # background, so an early request can still land here and wait.
         async with _get_enumeration_lock():
             cached_data = await GarakProbeCache.get(self.garak_version)
             if cached_data:
@@ -623,12 +684,11 @@ class GarakProbeService:
                         contextlib.redirect_stderr(null_output),
                     ):
                         modules = self.enumerate_probe_modules()
-
-                        probes_by_module: Dict[str, List[GarakProbeInfo]] = {}
-                        for module in modules:
-                            probes = self.extract_probes_from_module(module.name)
-                            if probes:
-                                probes_by_module[module.name] = probes
+                        # Already extracted for the summaries, so this reads them back.
+                        probes_by_module = {
+                            module.name: self.extract_probes_from_module(module.name)
+                            for module in modules
+                        }
                 finally:
                     garak_logger.setLevel(original_garak_level)
 

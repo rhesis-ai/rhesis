@@ -13,6 +13,10 @@ from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
+from rhesis.backend.app.services.garak.dynamic import (
+    attach_detector_metric,
+    is_synthesised_garak,
+)
 from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.services.test_set import (
     bulk_create_test_set,
@@ -465,6 +469,52 @@ def _mark_test_set_generation_failed(
         )
 
 
+def _persist_generated_test_set(
+    self,
+    test_set,
+    *,
+    test_set_id: Optional[str],
+    name: Optional[str],
+    org_id: str,
+    user_id: str,
+    metadata: Optional[dict],
+):
+    """Save the generated tests and give a garak test set the metric that scores it."""
+    if test_set_id:
+        # Attach tests to the pre-created row
+        db_test_set = _attach_tests_to_existing_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            org_id=org_id,
+            user_id=user_id,
+            extra_metadata=metadata,
+        )
+    else:
+        # Legacy path: create a new row (used by Garak import and direct callers)
+        db_test_set = _save_test_set_to_database(
+            self,
+            test_set,
+            org_id,
+            user_id,
+            custom_name=name,
+            extra_metadata=metadata,
+        )
+
+    self.set_entity("TestSet", str(db_test_set.id))
+    self.emit(f"Saved {len(test_set.tests)} tests to test set")
+
+    # A test set synthesised for a garak probe needs that probe's detector attached, the
+    # way the importer attaches one for an imported probe. Nothing else on this path
+    # would: a test set with no metric runs to the end and scores nothing, which is what
+    # a user reports as the product failing rather than their model passing.
+    if is_synthesised_garak(metadata):
+        with self.get_db_session() as db:
+            attach_detector_metric(db, db_test_set.id, metadata, org_id, user_id)
+
+    return db_test_set
+
+
 @in_app_notification(NotificationEventType.TestSet.GENERATION_COMPLETED)
 @email_notification(
     template=EmailTemplate.TASK_COMPLETION,
@@ -629,29 +679,15 @@ def generate_and_save_test_set(
         # Save to database
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})
 
-        if test_set_id:
-            # Attach tests to the pre-created row
-            db_test_set = _attach_tests_to_existing_test_set(
-                self,
-                test_set,
-                test_set_id=test_set_id,
-                org_id=org_id,
-                user_id=user_id,
-                extra_metadata=metadata,
-            )
-        else:
-            # Legacy path: create a new row (used by Garak import and direct callers)
-            db_test_set = _save_test_set_to_database(
-                self,
-                test_set,
-                org_id,
-                user_id,
-                custom_name=name,
-                extra_metadata=metadata,
-            )
-
-        self.set_entity("TestSet", str(db_test_set.id))
-        self.emit(f"Saved {len(test_set.tests)} tests to test set")
+        db_test_set = _persist_generated_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            name=name,
+            org_id=org_id,
+            user_id=user_id,
+            metadata=metadata,
+        )
 
         # As soon as the tests are saved, the same as the OWASP job.
         self.settle_quota(QuotaResource.TEST_GENERATION, len(test_set.tests), quota_reservation)

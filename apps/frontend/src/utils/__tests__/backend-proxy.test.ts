@@ -42,6 +42,15 @@ describe('resolveTimeoutMs', () => {
     expect(resolveTimeoutMs(pathname)).toBe(LONG_MS);
   });
 
+  it.each(['/garak/probes', '/garak/probes/dan', '/garak/import'])(
+    'gives the garak call %s the long budget',
+    pathname => {
+      // Listing the probes builds the corpus on a cold cache, which is longer
+      // than the CRUD budget. At 10s the import drawer opened on a 504.
+      expect(resolveTimeoutMs(pathname)).toBe(LONG_MS);
+    }
+  );
+
   it.each([
     '/tools',
     '/tools/providers',

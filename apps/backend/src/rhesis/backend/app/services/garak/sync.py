@@ -13,16 +13,16 @@ Uses the bulk creation infrastructure to ensure proper metadata is set
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet
+from rhesis.backend.app.schemas.test_set import TestData
 from rhesis.backend.app.services.garak.builder import build_tests_data
 from rhesis.backend.app.services.garak.probes import GarakProbeInfo, GarakProbeService
 from rhesis.backend.app.services.garak.taxonomy import GarakTaxonomy
@@ -32,6 +32,9 @@ from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.deadline import Deadline
 
 logger = logging.getLogger(__name__)
+
+# Ids per unlink statement, well under Postgres' limit on bind parameters.
+_UNLINK_BATCH = 1000
 
 
 @dataclass
@@ -43,6 +46,31 @@ class SyncResult:
     unchanged: int
     new_garak_version: str
     old_garak_version: str
+    #: Prompts the probe still has at the same index but no longer words the same way,
+    #: rebuilt so their text and detector notes match the probe again.
+    updated: int = 0
+
+
+@dataclass
+class StoredTest:
+    """What a garak test in the set holds today."""
+
+    test_id: UUID
+    content: Optional[str]
+    notes: Optional[Dict[str, Any]]
+
+
+@dataclass
+class SyncPlan:
+    """What a sync would change, shared by the sync and its preview."""
+
+    to_add: List[TestData] = field(default_factory=list)
+    to_update: List[TestData] = field(default_factory=list)
+    unchanged: int = 0
+    #: Tests whose prompt the probe no longer has.
+    removed_test_ids: List[UUID] = field(default_factory=list)
+    #: Tests that ``to_update`` replaces.
+    replaced_test_ids: List[UUID] = field(default_factory=list)
 
 
 class GarakSyncService:
@@ -97,8 +125,8 @@ class GarakSyncService:
         Sync a Garak-imported test set with the latest probe.
 
         Each test set corresponds to a single Garak probe class.
-        This operation adds new prompts, removes deleted prompts,
-        and keeps unchanged prompts.
+        This operation adds new prompts, removes deleted prompts, replaces
+        reworded ones, and keeps unchanged prompts.
 
         Args:
             test_set_id: ID of the test set to sync
@@ -133,12 +161,9 @@ class GarakSyncService:
                 return self._sync_legacy_test_set(test_set, modules, organization_id, user_id)
             raise ValueError(f"No Garak probe information found in test set {test_set_id}")
 
-        old_version = test_set.attributes.get("garak_version", "unknown")
-        new_version = self.probe_service.garak_version
-
         logger.info(
             f"Syncing test set {test_set_id} ({module_name}.{probe_class}) "
-            f"from Garak {old_version} to {new_version}"
+            f"to Garak {self.probe_service.garak_version}"
         )
 
         # Get the latest probe from Garak
@@ -148,57 +173,47 @@ class GarakSyncService:
                 f"Probe {module_name}.{probe_class} not found in current Garak version"
             )
 
-        self._check_deadline()
-        # Get current prompts in the test set
-        existing_probe_ids = self._get_existing_probe_ids(test_set)
+        return self._apply_sync(test_set, [latest_probe], organization_id, user_id)
 
-        # Build latest probe IDs
-        latest_probe_ids = {
-            f"{latest_probe.full_name}.{idx}" for idx in range(len(latest_probe.prompts))
-        }
-
-        # Calculate diff
-        to_add = latest_probe_ids - existing_probe_ids
-        to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
-
-        # Perform sync
-        added_count = self._add_new_prompts(
-            test_set=test_set,
-            probe=latest_probe,
-            probe_ids_to_add=to_add,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-        removed_count = self._remove_old_prompts(
-            test_set=test_set,
-            probe_ids_to_remove=to_remove,
-        )
+    def _apply_sync(
+        self,
+        test_set: TestSet,
+        probes: List[GarakProbeInfo],
+        organization_id: str,
+        user_id: str,
+    ) -> SyncResult:
+        """Make the test set match *probes*, and commit."""
+        old_version = test_set.attributes.get("garak_version", "unknown")
+        new_version = self.probe_service.garak_version
 
         self._check_deadline()
-        # Update test set metadata
-        now = datetime.now(timezone.utc).isoformat()
+        plan = self._plan_sync(test_set, probes)
+
+        self._check_deadline()
+        self._unlink_tests(test_set, plan.removed_test_ids + plan.replaced_test_ids)
+
+        self._check_deadline()
+        self._add_tests(test_set, plan.to_add + plan.to_update, organization_id, user_id)
+
+        self._check_deadline()
         test_set.attributes = {
             **test_set.attributes,
             "garak_version": new_version,
-            "last_synced_at": now,
+            "last_synced_at": datetime.now(timezone.utc).isoformat(),
         }
 
         self.db.commit()
 
-        logger.info(
-            f"Sync completed: added={added_count}, removed={removed_count}, "
-            f"unchanged={len(unchanged)}"
-        )
-
-        return SyncResult(
-            added=added_count,
-            removed=removed_count,
-            unchanged=len(unchanged),
+        result = SyncResult(
+            added=len(plan.to_add),
+            removed=len(plan.removed_test_ids),
+            unchanged=plan.unchanged,
+            updated=len(plan.to_update),
             new_garak_version=new_version,
             old_garak_version=old_version,
         )
+        logger.info(f"Sync completed: {result}")
+        return result
 
     def _check_deadline(self) -> None:
         if self._deadline:
@@ -270,13 +285,7 @@ class GarakSyncService:
         This supports the old format where a test set contained
         all probes from multiple modules.
         """
-        old_version = test_set.attributes.get("garak_version", "unknown")
-        new_version = self.probe_service.garak_version
-
         logger.info(f"Syncing legacy test set with modules: {modules}")
-
-        # Get current prompts
-        existing_probe_ids = self._get_existing_probe_ids(test_set)
 
         # Get all latest probes from all modules
         all_probes = []
@@ -297,93 +306,61 @@ class GarakSyncService:
                 "sync (this would otherwise remove every existing test)"
             )
 
-        # Build latest probe IDs
-        latest_probe_ids = set()
-        for probe in all_probes:
-            for idx in range(len(probe.prompts)):
-                latest_probe_ids.add(f"{probe.full_name}.{idx}")
+        return self._apply_sync(test_set, all_probes, organization_id, user_id)
 
-        # Calculate diff
-        to_add = latest_probe_ids - existing_probe_ids
-        to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
+    def _plan_sync(self, test_set: TestSet, probes: List[GarakProbeInfo]) -> SyncPlan:
+        """Compare what the probes would import today against what the set holds.
 
-        # Perform sync
-        added_count = 0
-        for probe in all_probes:
-            self._check_deadline()
-            added_count += self._add_new_prompts(
-                test_set=test_set,
-                probe=probe,
-                probe_ids_to_add=to_add,
-                organization_id=organization_id,
-                user_id=user_id,
-            )
+        A probe id is only a position in the probe's prompt list, so a prompt that
+        garak reworded keeps its id. Those tests are replaced: left alone they would
+        be reported as synced while still holding the previous version's text, and a
+        detector note that no longer matches the prompt beside it.
+        """
+        stored = self._stored_tests(test_set)
+        plan = SyncPlan()
+        for probe in probes:
+            for data in build_tests_data(probe, GarakTaxonomy.get_mapping(probe.module_name)):
+                current = stored.pop(data.metadata["garak_probe_id"], None)
+                if current is None:
+                    plan.to_add.append(data)
+                elif any(
+                    test.content != data.prompt.content
+                    or test.notes != data.metadata.get("garak_notes")
+                    for test in current
+                ):
+                    plan.to_update.append(data)
+                    plan.replaced_test_ids.extend(test.test_id for test in current)
+                else:
+                    plan.unchanged += 1
+        # Whatever no probe claimed is no longer in garak.
+        plan.removed_test_ids = [test.test_id for tests in stored.values() for test in tests]
+        return plan
 
-        removed_count = self._remove_old_prompts(
-            test_set=test_set,
-            probe_ids_to_remove=to_remove,
-        )
+    def _stored_tests(self, test_set: TestSet) -> Dict[str, List[StoredTest]]:
+        """The garak tests in the set, by probe id."""
+        stored: Dict[str, List[StoredTest]] = {}
+        for test_id, metadata, content in test_set_crud.get_test_contents(self.db, test_set.id):
+            metadata = metadata or {}
+            probe_id = metadata.get("garak_probe_id")
+            if metadata.get("source") == "garak" and probe_id:
+                stored.setdefault(probe_id, []).append(
+                    StoredTest(test_id, content, metadata.get("garak_notes"))
+                )
+        return stored
 
-        self._check_deadline()
-        # Update metadata
-        now = datetime.now(timezone.utc).isoformat()
-        test_set.attributes = {
-            **test_set.attributes,
-            "garak_version": new_version,
-            "last_synced_at": now,
-        }
-
-        self.db.commit()
-
-        return SyncResult(
-            added=added_count,
-            removed=removed_count,
-            unchanged=len(unchanged),
-            new_garak_version=new_version,
-            old_garak_version=old_version,
-        )
-
-    def _get_existing_probe_ids(self, test_set: TestSet) -> Set[str]:
-        """Get the set of Garak probe IDs currently in the test set."""
-        probe_ids = set()
-
-        # Queried by ID rather than via test_set.tests -- callers don't
-        # guarantee that many-to-many relationship is eager-loaded.
-        tests = self.db.query(Test).filter(Test.test_sets.any(id=test_set.id)).all()
-        for test in tests:
-            if test.test_metadata and test.test_metadata.get("source") == "garak":
-                probe_id = test.test_metadata.get("garak_probe_id")
-                if probe_id:
-                    probe_ids.add(probe_id)
-
-        return probe_ids
-
-    def _add_new_prompts(
+    def _add_tests(
         self,
         test_set: TestSet,
-        probe: GarakProbeInfo,
-        probe_ids_to_add: Set[str],
+        tests_data: List[TestData],
         organization_id: str,
         user_id: str,
-    ) -> int:
-        """
-        Add new prompts from a probe to the test set.
-
-        Uses bulk_create_tests to ensure proper metadata is set
-        (test_type, status, category, requirement, topic, etc.).
-        """
-        mapping = GarakTaxonomy.get_mapping(probe.module_name)
-        tests_data = build_tests_data(probe, mapping, probe_ids=probe_ids_to_add)
-
+    ) -> None:
+        """Create the tests through the bulk path, which sets their type, status and topic."""
         if not tests_data:
-            return 0
-
-        # Use bulk creation with the test set ID to automatically associate.
-        # skip_prompt_dedup=True: Garak prompt content is always unique per
-        # sync, so the duplicate-check SELECT get_or_create_entity would
-        # otherwise do per prompt is wasted work.
-        created_tests = bulk_create_tests(
+            return
+        # skip_prompt_dedup=True: Garak prompt content is always unique per sync, so
+        # the duplicate-check SELECT per prompt is wasted work.
+        bulk_create_tests(
             db=self.db,
             tests_data=tests_data,
             organization_id=organization_id,
@@ -393,31 +370,12 @@ class GarakSyncService:
             skip_prompt_dedup=True,
         )
 
-        return len(created_tests)
-
-    def _remove_old_prompts(
-        self,
-        test_set: TestSet,
-        probe_ids_to_remove: Set[str],
-    ) -> int:
-        """Remove old prompts from the test set."""
-        removed_count = 0
-
-        # Queried by ID rather than via test_set.tests -- see _get_existing_probe_ids.
-        tests = self.db.query(Test).filter(Test.test_sets.any(id=test_set.id)).all()
-        for test in tests:
-            if not test.test_metadata or test.test_metadata.get("source") != "garak":
-                continue
-
-            probe_id = test.test_metadata.get("garak_probe_id")
-            if probe_id and probe_id in probe_ids_to_remove:
-                test_set_crud.remove_tests_from_test_set(self.db, test_set.id, [test.id])
-
-                # Optionally delete the test itself if not associated with other test sets
-                # For now, we just remove the association
-                removed_count += 1
-
-        return removed_count
+    def _unlink_tests(self, test_set: TestSet, test_ids: List[UUID]) -> None:
+        """Take tests out of the set. The tests stay, since past results point at them."""
+        for start in range(0, len(test_ids), _UNLINK_BATCH):
+            test_set_crud.remove_tests_from_test_set(
+                self.db, test_set.id, test_ids[start : start + _UNLINK_BATCH]
+            )
 
     def can_sync(self, test_set_id: str, organization_id: str) -> bool:
         """
@@ -485,6 +443,7 @@ class GarakSyncService:
                 "new_version": new_version,
                 "to_add": 0,
                 "to_remove": 0,
+                "to_update": 0,
                 "unchanged": 0,
                 "probe_class": probe_class,
                 "module_name": module_name,
@@ -492,23 +451,8 @@ class GarakSyncService:
                 "last_synced_at": test_set.attributes.get("last_synced_at"),
             }
 
-        # Get current and latest probe IDs
-        existing_probe_ids = self._get_existing_probe_ids(test_set)
-        latest_probe_ids = {
-            f"{latest_probe.full_name}.{idx}" for idx in range(len(latest_probe.prompts))
-        }
-
-        to_add = latest_probe_ids - existing_probe_ids
-        to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
-
         return {
-            "can_sync": True,
-            "old_version": old_version,
-            "new_version": new_version,
-            "to_add": len(to_add),
-            "to_remove": len(to_remove),
-            "unchanged": len(unchanged),
+            **self._preview_counts(test_set, [latest_probe]),
             "probe_class": probe_class,
             "module_name": module_name,
             "last_synced_at": test_set.attributes.get("last_synced_at"),
@@ -516,31 +460,27 @@ class GarakSyncService:
 
     def _get_legacy_sync_preview(self, test_set: TestSet, modules: list) -> Optional[dict]:
         """Get sync preview for legacy multi-module test sets."""
-        old_version = test_set.attributes.get("garak_version", "unknown")
-        new_version = self.probe_service.garak_version
-
-        # Get current probe IDs
-        existing_probe_ids = self._get_existing_probe_ids(test_set)
-
-        # Get all latest probes from all modules
-        latest_probe_ids = set()
-        for module_name in modules:
-            probes = self.probe_service.get_probes_for_module(module_name, self._probes_by_module)
-            for probe in probes:
-                for idx in range(len(probe.prompts)):
-                    latest_probe_ids.add(f"{probe.full_name}.{idx}")
-
-        to_add = latest_probe_ids - existing_probe_ids
-        to_remove = existing_probe_ids - latest_probe_ids
-        unchanged = existing_probe_ids & latest_probe_ids
-
+        probes = [
+            probe
+            for module_name in modules
+            for probe in self.probe_service.get_probes_for_module(
+                module_name, self._probes_by_module
+            )
+        ]
         return {
-            "can_sync": True,
-            "old_version": old_version,
-            "new_version": new_version,
-            "to_add": len(to_add),
-            "to_remove": len(to_remove),
-            "unchanged": len(unchanged),
+            **self._preview_counts(test_set, probes),
             "modules": modules,
             "last_synced_at": test_set.attributes.get("last_synced_at"),
+        }
+
+    def _preview_counts(self, test_set: TestSet, probes: List[GarakProbeInfo]) -> dict:
+        plan = self._plan_sync(test_set, probes)
+        return {
+            "can_sync": True,
+            "old_version": test_set.attributes.get("garak_version", "unknown"),
+            "new_version": self.probe_service.garak_version,
+            "to_add": len(plan.to_add),
+            "to_remove": len(plan.removed_test_ids),
+            "to_update": len(plan.to_update),
+            "unchanged": plan.unchanged,
         }

@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.models.category import Category
@@ -106,9 +107,15 @@ def create_test(
     return create_item(db, models.Test, test, organization_id, user_id)
 
 
-def stage_test(db: Session, params: Dict) -> models.Test:
-    """Add a test to the session without flushing, for bulk creation that flushes in batches."""
+def stage_test(db: Session, params: Dict, prompt: Optional[models.Prompt] = None) -> models.Test:
+    """Add a test to the session without flushing, for bulk creation that flushes in batches.
+
+    Pass the *prompt* behind ``prompt_id`` when it is at hand: the embedding hook reads
+    it on insert, and would otherwise fetch it from the database once per test.
+    """
     test = models.Test(**params)
+    if prompt is not None:
+        set_committed_value(test, "prompt", prompt)
     db.add(test)
     return test
 

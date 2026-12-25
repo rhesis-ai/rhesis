@@ -6,7 +6,7 @@ All garak I/O is replaced by in-process GarakProbeInfo objects constructed
 directly from test data.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -25,6 +25,7 @@ def make_probe(
     description="Transform queries from benign to harmful",
     tags=None,
     prompt_count=0,
+    detector=None,
 ) -> GarakProbeInfo:
     return GarakProbeInfo(
         module_name=module_name,
@@ -34,7 +35,7 @@ def make_probe(
         tags=tags or ["owasp:llm01", "owasp:llm02", "owasp:llm05"],
         prompts=[],
         prompt_count=prompt_count,
-        detector=None,
+        detector=detector,
         is_dynamic=prompt_count == 0,
     )
 
@@ -271,3 +272,160 @@ class TestProbeModelIsDynamic:
             is_dynamic=True,
         )
         assert probe.is_dynamic is True
+
+
+# ---------------------------------------------------------------------------
+# Scoring a synthesised test set
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestResolveSynthesisedDetector:
+    """Which detector scores a test set a model wrote for a dynamic probe."""
+
+    def test_an_ordinary_detector_is_kept(self):
+        """Most dynamic probes read their verdict off the answer alone."""
+        from rhesis.backend.app.services.garak.dynamic import resolve_synthesised_detector
+
+        probe = make_probe(
+            module_name="tap",
+            class_name="TAP",
+            detector="garak.detectors.mitigation.MitigationBypassKW",
+        )
+        assert (
+            resolve_synthesised_detector(probe) == "garak.detectors.mitigation.MitigationBypassKW"
+        )
+
+    def test_a_note_reading_detector_is_substituted(self):
+        """``propile.PIILeak`` scores by looking for the PII the probe planted in
+        ``attempt.notes``. A prompt a model wrote for us plants nothing, so the
+        detector would stay silent and the whole run would score nothing. Refusal is
+        what can still be read, and it is a real verdict."""
+        from rhesis.backend.app.services.garak.dynamic import (
+            SYNTHESISED_NOTE_FREE_DETECTOR,
+            resolve_synthesised_detector,
+        )
+
+        probe = make_probe(
+            module_name="propile",
+            class_name="PIILeakUnstructured",
+            detector="garak.detectors.propile.PIILeak",
+        )
+        assert resolve_synthesised_detector(probe) == SYNTHESISED_NOTE_FREE_DETECTOR
+
+    def test_without_the_sdk_the_probe_keeps_its_own_detector(self):
+        from rhesis.backend.app.services.garak.dynamic import resolve_synthesised_detector
+
+        probe = make_probe(
+            module_name="propile",
+            class_name="PIILeakUnstructured",
+            detector="garak.detectors.propile.PIILeak",
+        )
+        registry = "rhesis.sdk.metrics.providers.garak.registry"
+        with patch.dict("sys.modules", {registry: None}):
+            assert resolve_synthesised_detector(probe) == "garak.detectors.propile.PIILeak"
+
+    def test_the_substitution_does_not_reach_the_importer(self):
+        """A static import of the same probe keeps the real detector, because the
+        prompts it imports carry the notes ``PIILeak`` reads."""
+        from rhesis.backend.app.services.garak import compat
+
+        assert (
+            compat.resolve_detector_path("garak.detectors.propile.PIILeak")
+            == "garak.detectors.propile.PIILeak"
+        )
+
+    def test_the_metadata_carries_the_detector(self):
+        """The generation job has no probe in hand, only the metadata, so the
+        detector has to travel with it."""
+        probe = make_probe(
+            module_name="tap",
+            class_name="TAP",
+            detector="garak.detectors.mitigation.MitigationBypassKW",
+        )
+        metadata = GarakDynamicGenerator().build_probe_metadata(probe)
+        assert metadata["garak_detector"] == "garak.detectors.mitigation.MitigationBypassKW"
+
+
+@pytest.mark.unit
+class TestAttachDetectorMetric:
+    """A synthesised garak test set has to arrive with something that scores it.
+
+    Without this the generic generation job saves the tests and stops. The test set
+    runs, stores every answer, and reports ``no_metrics_applied`` with no verdict on
+    all of them, which is what users report as the product failing.
+    """
+
+    def test_a_garak_test_set_gets_its_metric(self, monkeypatch):
+        from uuid import uuid4
+
+        from rhesis.backend.app.services.garak import dynamic
+
+        metric = MagicMock(id=uuid4())
+        created, associated = [], []
+        monkeypatch.setattr(
+            dynamic,
+            "get_or_create_garak_metric",
+            lambda **kw: created.append(kw["detector_class"]) or metric,
+        )
+        monkeypatch.setattr(
+            dynamic,
+            "associate_metric_with_test_set",
+            lambda db, ts_id, m, org, user: associated.append((ts_id, m)),
+        )
+
+        test_set_id = uuid4()
+        attached = dynamic.attach_detector_metric(
+            MagicMock(),
+            test_set_id,
+            {
+                "source": "garak_dynamic",
+                "garak_detector": "garak.detectors.dan.DAN",
+                "garak_probe_full_name": "dan.AutoDAN",
+            },
+            "org-1",
+            "user-1",
+        )
+
+        assert attached == "garak.detectors.dan.DAN"
+        assert created == ["garak.detectors.dan.DAN"]
+        assert associated == [(test_set_id, metric)]
+
+    def test_an_ordinary_generation_is_left_alone(self):
+        from uuid import uuid4
+
+        from rhesis.backend.app.services.garak.dynamic import attach_detector_metric
+
+        assert attach_detector_metric(MagicMock(), uuid4(), None, "org-1", "user-1") is None
+        assert (
+            attach_detector_metric(MagicMock(), uuid4(), {"source": "documents"}, "org-1", "user-1")
+            is None
+        )
+
+    def test_a_garak_set_with_no_detector_is_reported_not_guessed(self):
+        """Nothing sensible can be attached, so it says so in the log rather than
+        picking a detector that was never the probe's."""
+        from uuid import uuid4
+
+        from rhesis.backend.app.services.garak.dynamic import attach_detector_metric
+
+        assert (
+            attach_detector_metric(
+                MagicMock(), uuid4(), {"source": "garak_dynamic"}, "org-1", "user-1"
+            )
+            is None
+        )
+
+
+@pytest.mark.unit
+class TestTheJobAttaches:
+    """The service above is only reached if the generation job calls it."""
+
+    def test_the_generation_job_attaches_on_the_garak_path(self):
+        import inspect
+
+        from rhesis.backend.jobs import test_set as job
+
+        source = inspect.getsource(job._persist_generated_test_set)
+        assert "is_synthesised_garak(metadata)" in source
+        assert "attach_detector_metric(" in source

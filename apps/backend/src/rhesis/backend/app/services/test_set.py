@@ -275,7 +275,11 @@ def generate_test_set_attributes(
     if documents_dict:
         metadata["sources"] = list(documents_dict.values())
 
+    # Merged onto what the test set already holds: this function owns the four keys
+    # below and nothing else. A garak-imported set keeps the attributes that say
+    # which probe built it, without which it can never be synced again.
     return {
+        **(test_set.attributes or {}),
         "topics": topics,
         REQUIREMENT_LIST_KEY: requirements,
         "categories": categories,

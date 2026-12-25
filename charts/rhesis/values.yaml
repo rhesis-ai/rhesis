@@ -233,12 +233,16 @@ backend:
     repository: rhesis-backend
     tag: ""
   replicas: 1
+  # Building the garak probe listing peaks at about 900Mi on its own, so the old
+  # 1Gi limit left nothing for the app around it and the pod was OOM-killed the
+  # first time anyone opened the import drawer. These match values-stg.yaml, the
+  # smallest deployment we run.
   resources:
     requests:
-      memory: "512Mi"
+      memory: "1Gi"
       cpu: "250m"
     limits:
-      memory: "1Gi"
+      memory: "2Gi"
       cpu: "500m"
   hpa:
     enabled: false
@@ -368,12 +372,17 @@ workers:
       repository: rhesis-worker
       tag: ""
     replicas: 1
+    # A worker sits at about 1.5Gi before it does anything: the backend app is
+    # loaded in the parent and in each prefork child. A garak import then adds a
+    # few hundred Mi more in whichever child picks it up. The old 1Gi limit was
+    # under the idle figure, so the pod was OOM-killed under load. These match
+    # values-stg.yaml, the smallest deployment we run.
     resources:
       requests:
-        memory: "512Mi"
+        memory: "2Gi"
         cpu: "100m"
       limits:
-        memory: "1Gi"
+        memory: "3Gi"
         cpu: "250m"
     hpa:
       enabled: false
