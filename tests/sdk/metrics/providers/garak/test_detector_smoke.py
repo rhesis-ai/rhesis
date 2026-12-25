@@ -244,8 +244,7 @@ UNCOVERED_WITH_REASON = {
         "TestAllDetectorsDetect in test_garak_live.py with a temp-file fixture"
     ),
     "garak.detectors.packagehallucination.PythonPypi": (
-        "listed in _UNSUPPORTED_DETECTOR_MODULES: it needs garak's package-name "
-        "corpus, which is not installed, and returns a not-implemented result"
+        "scored by the judge model, which this module does not have; covered by test_packages.py"
     ),
 }
 
