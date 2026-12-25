@@ -91,7 +91,7 @@ def get_metric_by_name(db: Session, organization_id: str, name: str) -> Optional
     import finds the one an earlier import made rather than creating a second.
     A metric the owner deleted is not one of them, and needs no filter here: the
     listener in ``models/soft_delete_events.py`` drops soft-deleted rows from
-    every query.
+    every ``db.query()``.
     """
     return (
         db.query(models.Metric)
