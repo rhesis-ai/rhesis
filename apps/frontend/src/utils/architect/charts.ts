@@ -230,6 +230,47 @@ export function buildSeries(spec: ArchitectChartSpec): ChartSeries[] {
   });
 }
 
+export interface RadarShapes {
+  categories: string[];
+  series: Array<ChartSeries & { data: number[] }>;
+  /** What was left out for lack of a value, e.g. "Tone" or "Tone (Bot B)". */
+  noData: string[];
+}
+
+/**
+ * What a radar chart can draw. A shape is one closed line and MUI can't leave a gap in
+ * it: null breaks the line, and 0 is a real value. So a series without any value is left
+ * out, then each category that one of the others has no value for.
+ */
+export function radarShapes(spec: ArchitectChartSpec): RadarShapes {
+  const categories = xCategories(spec);
+  const built = buildSeries(spec);
+  const drawn = built.filter(s => s.data.some(v => v !== null));
+  if (!drawn.length) return { categories: [], series: [], noData: categories };
+
+  const missing = categories.map((_, i) =>
+    drawn.filter(s => s.data[i] === null).map(s => s.label)
+  );
+  return {
+    categories: categories.filter((_, i) => !missing[i].length),
+    series: drawn.map(s => ({
+      ...s,
+      data: s.data.filter(
+        (v, i): v is number => v !== null && !missing[i].length
+      ),
+    })),
+    noData: [
+      ...built.filter(s => !drawn.includes(s)).map(s => s.label),
+      ...categories.flatMap((category, i) => {
+        if (!missing[i].length) return [];
+        return missing[i].length === drawn.length
+          ? [category]
+          : [`${category} (${missing[i].join(', ')})`];
+      }),
+    ],
+  };
+}
+
 /** The focus values that are values of `dimension`, formatted like its labels. */
 export function focusLabels(
   spec: ArchitectChartSpec,

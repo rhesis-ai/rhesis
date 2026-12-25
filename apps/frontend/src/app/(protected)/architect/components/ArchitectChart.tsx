@@ -41,6 +41,7 @@ import {
   humanize,
   labelledAxisMax,
   legendEntries,
+  radarShapes,
   seriesColors,
   seriesMark,
   seriesValues,
@@ -335,28 +336,25 @@ function Scatter({ spec }: ArchitectChartProps) {
 function Radar({ spec }: ArchitectChartProps) {
   const palette = usePalette();
   const measure = spec.measures[0];
-  const built = buildSeries(spec);
-  const colors = seriesColors(
-    spec,
-    built.map(s => s.label),
-    palette,
-    'line'
-  );
+  const { categories, series } = radarShapes(spec);
+  // Colors go by every series, so one left out doesn't recolor the others.
+  const labels = buildSeries(spec).map(s => s.label);
+  const colors = seriesColors(spec, labels, palette, 'line');
   return (
     <RadarChart
       height={PLOT_HEIGHT}
       hideLegend={!spec.series}
       slotProps={LEGEND_AT_START}
       radar={{
-        metrics: xCategories(spec),
+        metrics: categories,
         ...(valueBounds(measure.kind).max !== undefined
           ? { max: valueBounds(measure.kind).max }
           : {}),
       }}
-      series={built.map((s, i) => ({
+      series={series.map(s => ({
         label: s.label,
-        data: s.data.map(v => v ?? 0),
-        color: colors[i],
+        data: s.data,
+        color: colors[labels.indexOf(s.label)],
         valueFormatter: (value: number | null) =>
           formatMeasure(value, measure.kind),
       }))}
@@ -519,16 +517,27 @@ function ChartBody({ spec }: ArchitectChartProps) {
   if (DRAWN_CHART_TYPES.has(spec.chart_type)) {
     // The SVG's marks mean nothing read one by one; give it one summary and
     // point to the table (WCAG 1.1.1).
+    const radar = spec.chart_type === 'radar' ? radarShapes(spec) : null;
     return (
-      <Box
-        role="img"
-        aria-label={`${spec.title}. ${chartSummary(spec)} Use Show data for the values.`}
-      >
-        {/* role="img" already hides it; aria-hidden guards readers that don't. */}
-        <Box aria-hidden>
-          <DrawnChart spec={spec} />
-        </Box>
-      </Box>
+      <>
+        {radar?.categories.length !== 0 && (
+          <Box
+            role="img"
+            aria-label={`${spec.title}. ${chartSummary(spec)} Use Show data for the values.`}
+          >
+            {/* role="img" already hides it; aria-hidden guards readers that don't. */}
+            <Box aria-hidden>
+              <DrawnChart spec={spec} />
+            </Box>
+          </Box>
+        )}
+        {/* Outside the image, so screen readers get it too. */}
+        {radar && radar.noData.length > 0 && (
+          <Typography variant="caption" color="text.secondary" component="p">
+            Not drawn, no data: {radar.noData.join(', ')}
+          </Typography>
+        )}
+      </>
     );
   }
   return <DrawnChart spec={spec} />;
