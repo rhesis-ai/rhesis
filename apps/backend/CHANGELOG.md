@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Jira issue saved on tasks made from a comment**: creating a Jira issue from such a task now saves the link on the task, so the task shows the issue instead of offering to create it again.
 - **Audit log lists only real changes**: an update of several records at once listed their name and project as changed when only other fields were. It now lists the fields that were set, and records nothing when only an ignored field was.
 - **Errored Metrics Counted as Failed**: a metric result that carries an error, such as a timeout or a rate-limited judge behind an SDK metric, was counted in Insights as a failed evaluation with a score of 0.0. It now has no verdict and no score there, in report metric tables and in a run's summary, so pass rates and averages cover only what was judged. The verdict matrix shows it as an error, and a trace shows it as inconclusive with its reason. A reviewer's Fail on it is now kept as an override, as a Pass was. Rows stored before this are left as they are.
-- **Errored Metrics In A Re-score**: re-scoring traces counted a metric that errored or timed out as failed. It now counts in neither `passed` nor `failed`, and a trace's verdict for a metric comes from the turns it could judge.
+- **Errored Metrics In A Re-score**: re-scoring traces counted a metric that errored or timed out as failed. It now counts in neither `passed` nor `failed`, and a trace's verdict for a metric comes from the turns it could judge. The job's `metric_counts` also give the traces a metric errored on as `error` and those it had nothing to judge on as `not_applicable`.
 
 ### Changed
 

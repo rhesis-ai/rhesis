@@ -12,6 +12,7 @@ than what the project lists now.
 """
 
 import logging
+from enum import StrEnum
 from typing import Any, Dict, List, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,13 +20,28 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 logger = logging.getLogger(__name__)
 
 
+class RescoreVerdict(StrEnum):
+    """What a re-scored metric came to on one trace. All but ``inconclusive`` name the
+    ``RescoreMetricCount`` field that counts them."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    ERROR = "error"
+    INCONCLUSIVE = "inconclusive"
+    NOT_APPLICABLE = "not_applicable"
+
+
 class RescoreMetricCount(BaseModel):
-    """One metric's verdicts so far, over the traces the job has finished."""
+    """One metric's results so far, over the traces the job has finished."""
 
     model_config = ConfigDict(extra="allow")
 
     passed: int = 0
     failed: int = 0
+    #: Traces it could judge no part of because it errored. Absent from older jobs' counts.
+    error: int = 0
+    #: Traces it found nothing to judge on. Absent from older jobs' counts.
+    not_applicable: int = 0
 
 
 class RescoreMetadata(BaseModel):
@@ -41,7 +57,7 @@ class RescoreMetadata(BaseModel):
     traces: Optional[int] = None
     #: The names of the metrics the job judges with, written when it is queued.
     metrics: List[str] = Field(default_factory=list)
-    #: Each metric's verdicts, by metric name.
+    #: Each metric's results, by metric name.
     metric_counts: Dict[str, RescoreMetricCount] = Field(default_factory=dict)
 
 

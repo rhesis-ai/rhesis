@@ -7,6 +7,7 @@ import VerdictStrip from '@/app/(protected)/test-runs/[identifier]/components/su
 import RunClockProvider from '@/app/(protected)/test-runs/[identifier]/components/summary/RunClockProvider';
 import {
   describeRescoreStrip,
+  describeUnjudged,
   rescoreCells,
   type MetricProgress,
 } from './rescore-strip';
@@ -21,7 +22,7 @@ interface RescoreProgressProps {
   /** Traces finished with, judged or failed. */
   done: number;
   metrics: RescoredMetric[];
-  /** Each metric's verdicts so far, by metric name. */
+  /** Each metric's results so far, by metric name. */
   counts: Record<string, MetricProgress>;
   running: boolean;
 }
@@ -57,6 +58,8 @@ export default function RescoreProgress({
             name: metric.name,
             passed: 0,
             failed: 0,
+            error: 0,
+            notApplicable: 0,
           };
           const cells = rescoreCells(
             total,
@@ -75,6 +78,7 @@ export default function RescoreProgress({
                 <Typography variant="body2">{metric.name}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {progress.passed + progress.failed} judged
+                  {describeUnjudged(progress)}
                 </Typography>
               </Box>
               <VerdictStrip

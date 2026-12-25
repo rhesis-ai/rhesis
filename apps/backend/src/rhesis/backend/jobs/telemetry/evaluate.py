@@ -21,7 +21,8 @@ from rhesis.backend.app.constants import MetricEntryKey, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.metric_results import effective_verdict
+from rhesis.backend.app.schemas.rescore_metadata import RescoreVerdict
+from rhesis.backend.app.services.metric_results import effective_verdict, entry_error
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     CONVERSATION_PHASE,
     TRACE_PHASE,
@@ -134,17 +135,22 @@ def _turn_trace_loader(
     return load
 
 
-def _verdicts(judged: Dict[str, Any]) -> Dict[str, bool]:
-    """Each metric's pass or fail in one phase, for the counts a re-score reports. A metric
-    that errored or did not apply to this unit is left out rather than counted as a failure."""
-    out: Dict[str, bool] = {}
-    for name, entry in (judged.get("metrics") or {}).items():
-        if not isinstance(entry, dict) or entry.get(MetricEntryKey.NOT_APPLICABLE.value):
-            continue
-        verdict = effective_verdict(entry)
-        if verdict is not None:
-            out[str(name)] = verdict
-    return out
+def _verdict(entry: Dict[str, Any]) -> RescoreVerdict:
+    if entry.get(MetricEntryKey.NOT_APPLICABLE.value):
+        return RescoreVerdict.NOT_APPLICABLE
+    passed = effective_verdict(entry)
+    if passed is not None:
+        return RescoreVerdict.PASSED if passed else RescoreVerdict.FAILED
+    return RescoreVerdict.ERROR if entry_error(entry) else RescoreVerdict.INCONCLUSIVE
+
+
+def _verdicts(judged: Dict[str, Any]) -> Dict[str, RescoreVerdict]:
+    """What each metric came to in one phase, for the counts a re-score reports."""
+    return {
+        str(name): _verdict(entry)
+        for name, entry in (judged.get("metrics") or {}).items()
+        if isinstance(entry, dict)
+    }
 
 
 def _judge(
