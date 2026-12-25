@@ -357,7 +357,8 @@ Decide whether readers can have used it. They can when it is public, documented,
 request or response. They can't when it was only ever used inside Rhesis. When unsure, they can.
 If so, write one entry for Breaking Changes about this and nothing else, one to three sentences
 without a heading: what is gone or different, naming every item in the list, and what to use or do
-instead if the evidence shows it. Never make up a replacement.
+instead if the evidence shows it. Never make up a replacement. The API ignores request fields it
+doesn't know, so say that a removed one is ignored now, unless the evidence shows it is refused.
 
 {evidence or "No single change was found that did it, so say only what the comparison shows."}""",
                 BREAK_SCHEMA,
