@@ -19,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **No Pass Rate When Nothing Was Judged**: `pass_rate` in `GET /insights` and `POST /insights/query`, and so in the SDK's `Insights`, is `null` instead of `0.0` for a group with nothing to rate: a metric whose every result errored or was not applicable, tests that never ran, results all pending or cancelled. A run's `completion_rate` is `null` when no run in the group has ended. `0.0` stays for a group where something failed, or a test errored, and nothing passed. Code that does arithmetic on a rate must handle `null`. Such groups sort last by rate in both directions; ascending, they used to come first.
 - **Strict scope mode**: with `RHESIS_SCOPE_STRICT_MODE=1` in local or development, a query on tenant data with no organization set raises an error instead of returning no rows. The backend tests run with it on.
 - **General messages for database errors**: test set associations and generation, bulk restore, recycle bin counts, onboarding and explorer runs answer a database error with a general message and log the details. Quota, provider and endpoint errors keep their own text. The `/import/{import_id}` routes take a UUID and answer 422 for anything else.
 - **Passwords hashed with Argon2id**: new passwords use Argon2id (19 MiB, 2 iterations, 1 lane) instead of bcrypt. Stored bcrypt hashes still verify and are replaced at the next password login.

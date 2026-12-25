@@ -12,7 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Insights After a Failed Load**: when the results for an endpoint or filter can't be loaded, the page shows only the error instead of keeping the previous endpoint's numbers next to it.
 - **Tuning Case Buttons Match Permissions**: "Add as tuning case" on a requirement's examples and the tuning option in the annotation drawer show for everyone who can edit metrics, like the metric's Tuning tab.
 - **Errored Traces in a Re-score**: a metric's strip in the re-score drawer shows a trace it errored on, or found nothing to judge on, as an error or not applicable cell and counts it beside the judged ones. Such a trace used to look as if it were still waiting after the job had ended.
-- **No Data Instead of 0%**: when nothing in scope was judged, the bar at the top of Insights says No data instead of 0.0% Pass Rate. A run's Breakdowns do the same for a category or topic with nothing to rate, and list it last instead of first with a Needs Review label.
 
 ## [0.24.0] - 2026-12-18
 
