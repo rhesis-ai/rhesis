@@ -262,57 +262,21 @@ class GarakProbeService:
             description = module.__doc__ or f"Garak {module_name} probes"
             description = description.strip().split("\n")[0]  # First line only
 
-            # Find all probe classes in the module
-            probe_classes = []
-            tags = set()
-            total_prompts = 0
-            default_detector = None
-            has_dynamic_probes = False
-
-            for attr_name in dir(module):
-                attr = getattr(module, attr_name)
-                if self._is_probe_class(attr, attr_name):
-                    probe_classes.append(attr_name)
-
-                    # Try to get probe-level info
-                    try:
-                        # Get tags from class
-                        if hasattr(attr, "tags"):
-                            class_tags = attr.tags
-                            if isinstance(class_tags, (list, tuple, set)):
-                                tags.update(class_tags)
-
-                        # Get default detector (handles primary_detector / recommended_detector)
-                        if not default_detector:
-                            default_detector = compat.get_probe_detector(attr)
-
-                        # Counted the way the probe list builds its prompts, so the
-                        # module summary and its probes agree on what is dynamic. The
-                        # notes are left out: a module summary never shows them, and
-                        # minting an attempt per prompt across every module would turn
-                        # this listing into a minutes-long call.
-                        probe_prompts = self._extract_prompt_texts(attr)
-                        if not probe_prompts:
-                            probe_prompts = self._extractor.extract_prompts(attr)
-                        probe_prompt_count = len(probe_prompts)
-                        total_prompts += probe_prompt_count
-                        if probe_prompt_count == 0:
-                            has_dynamic_probes = True
-                    except Exception:
-                        pass
-
-            if not probe_classes:
+            # Summed up from the probes themselves, so a module and its probes always
+            # agree and each probe is built once for both.
+            probes = self.extract_probes_from_module(module_name)
+            if not probes:
                 return None
 
             module_info = GarakModuleInfo(
                 name=module_name,
                 description=description,
-                probe_classes=probe_classes,
-                probe_count=len(probe_classes),
-                total_prompt_count=total_prompts,
-                tags=list(tags),
-                default_detector=default_detector,
-                has_dynamic_probes=has_dynamic_probes,
+                probe_classes=[p.class_name for p in probes],
+                probe_count=len(probes),
+                total_prompt_count=sum(p.prompt_count for p in probes),
+                tags=sorted({tag for p in probes for tag in p.tags}),
+                default_detector=next((p.detector for p in probes if p.detector), None),
+                has_dynamic_probes=any(p.is_dynamic for p in probes),
             )
 
             # Cache the result
@@ -522,13 +486,6 @@ class GarakProbeService:
             logger.warning(f"Error extracting probe info for {module_name}.{class_name}: {e}")
             return None
 
-    def _extract_prompt_texts(self, probe_class: type) -> List[str]:
-        """The probe's prompts as text, without the cost of minting their notes."""
-        instance = self._instantiate(probe_class)
-        if instance is None:
-            return []
-        return [prompt_text(p) for p in (getattr(instance, "prompts", None) or [])]
-
     def _extract_prompts_and_notes(
         self, probe_class: type
     ) -> tuple[List[str], List[Optional[Dict]]]:
@@ -561,7 +518,6 @@ class GarakProbeService:
         wanted = detector_note_keys()
         prompt_notes: List[Optional[Dict]] = []
         for seq, raw in enumerate(raw_prompts):
-            notes = None
             try:
                 attempt = instance._mint_attempt(raw, seq)
                 minted = dict(getattr(attempt, "notes", None) or {})
@@ -572,9 +528,7 @@ class GarakProbeService:
                 )
                 minted = {}
             kept = {k: _note_value(v) for k, v in minted.items() if k in wanted and v}
-            if kept:
-                notes = kept
-            prompt_notes.append(notes)
+            prompt_notes.append(kept or None)
 
         if all(n is None for n in prompt_notes):
             return prompts, []
@@ -675,8 +629,8 @@ class GarakProbeService:
             return deserialize_probe_data(cached_data)
 
         # Cache miss. Serialize the "enumerate + populate" path behind a
-        # process-wide lock: enumerating the full ~168-probe corpus is a slow,
-        # CPU-heavy operation (multiple minutes for some Garak probes), and
+        # process-wide lock: enumerating the whole corpus is slow and
+        # CPU-heavy, and
         # without this lock, N concurrent callers hitting a cold cache would
         # each independently kick off their own full enumeration -- a cache
         # stampede that multiplies the cost by N. With the lock, only one
@@ -688,8 +642,8 @@ class GarakProbeService:
         # simultaneously) is handled naturally: the first worker to finish
         # writes to the shared Redis L2 cache, and the other workers' L2
         # check (inside the lock) hits that entry before they start their
-        # own enumeration. The startup pre-warm in main.py guarantees the
-        # cache is warm before user requests arrive.
+        # own enumeration. The startup pre-warm in main.py runs in the
+        # background, so an early request can still land here and wait.
         async with _get_enumeration_lock():
             cached_data = await GarakProbeCache.get(self.garak_version)
             if cached_data:
@@ -730,12 +684,11 @@ class GarakProbeService:
                         contextlib.redirect_stderr(null_output),
                     ):
                         modules = self.enumerate_probe_modules()
-
-                        probes_by_module: Dict[str, List[GarakProbeInfo]] = {}
-                        for module in modules:
-                            probes = self.extract_probes_from_module(module.name)
-                            if probes:
-                                probes_by_module[module.name] = probes
+                        # Already extracted for the summaries, so this reads them back.
+                        probes_by_module = {
+                            module.name: self.extract_probes_from_module(module.name)
+                            for module in modules
+                        }
                 finally:
                     garak_logger.setLevel(original_garak_level)
 
