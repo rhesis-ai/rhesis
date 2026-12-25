@@ -78,6 +78,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 - [ ] Code follows our coding standards
 - [ ] Tests added/updated for changes
 - [ ] Documentation updated if needed
+- [ ] The description says what changes for users. The changelogs are written from it, so there's no need to edit a `CHANGELOG.md`
 - [ ] All CI checks pass
 
 

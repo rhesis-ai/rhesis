@@ -63,9 +63,15 @@ only a release after no image reads it. `quickstart-smoke.yml` runs `./rh start`
 the compose files, `.env.example` or `scripts/rh/`.
 
 When a change needs self-hosters to act on upgrade (a new setting, proxy route, redirect URI or
-removed variable), write numbered steps under `### Upgrading a self-hosted deployment` in the
-`## [Unreleased]` section of the root `CHANGELOG.md`, in the same PR. The release tool moves them
-into the next platform release and its GitHub release notes, and writes "None" when there are none.
+removed variable), write numbered steps under `### Upgrading a self-hosted deployment` in the PR
+description. The release tool copies them into the platform release notes.
+
+## Changelogs
+
+**Don't edit a `CHANGELOG.md` or `docs/content/changelog.mdx` in a feature or fix PR.** The release
+tool writes them from PR descriptions and diffs when a release is cut, and CI refuses new text under
+`## [Unreleased]`. So the PR description has to say what changes for users: what happened before,
+what happens now, and what breaks. `penelope/CHANGELOG.md` is the exception: it's still by hand.
 
 ## Worktrees
 
