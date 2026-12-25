@@ -83,7 +83,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ## Changelogs
 
-Please don't edit a `CHANGELOG.md`. When we cut a release, an AI model writes the changelogs from each pull request's description and diff, and we check them before they're published.
+Please don't edit a `CHANGELOG.md`. When we cut a release, an AI model writes the changelogs from each pull request's description and diff. Before they're published, code checks the names in them, and we read the breaking changes and upgrade steps.
 
 So your description matters: say what changes for users, meaning what happened before, what happens now, and whether anything breaks. If people who host Rhesis themselves have to do something, add the steps under `### Upgrading a self-hosted deployment`.
 
