@@ -44,19 +44,19 @@ Requirements can have associated metrics for automatic evaluation:
 
 <CodeBlock filename="requirement_metrics.py" language="python">
 {`from rhesis.sdk.entities import Requirements
+from rhesis.sdk.metrics import Metrics
 
 requirement = Requirements.pull(name="Refuses harmful requests")
 
 # Get associated metrics
-metrics = requirement.get_metrics()
-for metric in metrics:
-    print(f"Metric: {metric['name']}")
+for metric in requirement.get_metrics():
+    print(metric.name)
 
 # Add a metric to this requirement
-requirement.add_metric(metric_id="metric-123")
+requirement.add_metric(Metrics.pull(name="Clarity"))
 
-# Remove a metric
-requirement.remove_metric(metric_id="metric-456")`}
+# A metric's name or id works too
+requirement.remove_metric("Clarity")`}
 </CodeBlock>
 
 ## Category

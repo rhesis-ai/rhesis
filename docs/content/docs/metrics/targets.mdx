@@ -336,17 +336,16 @@ When a save returns `warnings`, such as a key no recent span carries, a notifica
 
 On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, each turn's root span, or each trace's first root span for the run and the conversation. The link is `/traces?view=spans&target=…&from_metric=…`. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
 
-In the SDK, a judge takes `target` in its constructor, and `push()` and `pull()` carry it in the metric's `config`:
+In the SDK, `Metric` takes a `target`, and `push()` and `Metrics.pull()` carry it in the metric's `config`:
 
 <CodeBlock filename="target.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 
-coherence = NumericJudge(
+coherence = Metric(
     name="conversation_coherence",
-    evaluation_prompt="Rate the overall coherence of this conversation.",
-    min_score=0,
-    max_score=10,
-    threshold=6,
+    evaluation_prompt="Does the conversation stay coherent from start to end?",
+    categories=["coherent", "partly coherent", "incoherent"],
+    passing_categories=["coherent"],
     target="conversation",
 )
 coherence.push()`}
@@ -359,14 +358,13 @@ A per-span target is a dict with `on` and, when needed, `name`, `within` and `ag
 Pass `target` to `evaluate()` with a trace, or with the parts a trace is built from:
 
 <CodeBlock filename="targets.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 
-judge = NumericJudge(
+judge = Metric(
     name="refund_policy",
     evaluation_prompt="The refund matches the policy: at most one refund per order.",
-    min_score=0,
-    max_score=1,
-    threshold=1,
+    categories=["yes", "no"],
+    passing_categories=["yes"],
 )
 result = judge.evaluate(
     input="Refund order 42",

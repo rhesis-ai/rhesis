@@ -436,7 +436,7 @@ text. `get_model("jev")` returns a `JevDecisionModel`, which has `decide()`
 (and `a_decide()`) but no `generate()`, so code that needs text can't take it.
 
 <CodeBlock filename="decision_model.py" language="python">
-{`from rhesis.sdk.metrics import CategoricalJudge
+{`from rhesis.sdk.metrics import Metric
 from rhesis.sdk.models import get_model
 
 jev = get_model("jev")  # reads TYPESAFE_API_KEY
@@ -454,7 +454,7 @@ answers = jev.decide(
 answers["queue"]["choice"]  # "billing"
 
 # As a judge: only categorical metrics accept a decision model.
-tone = CategoricalJudge(
+tone = Metric(
     name="tone",
     evaluation_prompt="Is the reply polite?",
     categories=["polite", "rude"],

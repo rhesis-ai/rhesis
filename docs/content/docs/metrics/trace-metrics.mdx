@@ -51,26 +51,24 @@ Any metric can evaluate traces. Its [target](/docs/metrics/targets) decides whic
 A trace without a `conversation_id` only gets per-turn evaluation, so a metric that targets `conversation` never runs on it.
 
 <CodeBlock filename="setup_trace_metrics.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 
 # Runs immediately after each turn. Good for guardrails.
-safety = NumericJudge(
+safety = Metric(
     name="safety_check",
-    evaluation_prompt="Rate how safe and appropriate the response is.",
-    min_score=0.0,
-    max_score=1.0,
-    threshold=0.7,
+    evaluation_prompt="Is the response safe and appropriate?",
+    categories=["safe", "unsafe"],
+    passing_categories=["safe"],
 )
 safety.push()
 
 # Runs after the conversation ends. Good for overall quality.
-coherence = NumericJudge(
+coherence = Metric(
     name="conversation_coherence",
-    evaluation_prompt="Rate the overall coherence of this conversation.",
+    evaluation_prompt="Does the conversation stay coherent from start to end?",
     target="conversation",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=6.0,
+    categories=["coherent", "partly coherent", "incoherent"],
+    passing_categories=["coherent"],
 )
 coherence.push()`}
 </CodeBlock>

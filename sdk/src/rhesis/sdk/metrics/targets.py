@@ -368,8 +368,8 @@ def span_kind_value(value: Any) -> Any:
 _KIND_VALUE_OPS = (ConditionOp.EQ, ConditionOp.NE, ConditionOp.IN, ConditionOp.NOT_IN)
 
 
-def _problem(error: Exception) -> str:
-    """What a condition's validation found, without pydantic's "Value error, " framing."""
+def validation_text(error: Exception) -> str:
+    """What a validation found, without pydantic's "Value error, " framing."""
     if not isinstance(error, ValidationError):
         return str(error)
     problems = []
@@ -392,7 +392,7 @@ def _normalised_where(where: Any) -> Any:
             condition = Condition.coerce(item)
         except (ValueError, TypeError) as e:
             # Numbered as an editor shows the rows, so it can mark the one at fault.
-            raise ValueError(f"Condition {number}: {_problem(e)}") from None
+            raise ValueError(f"Condition {number}: {validation_text(e)}") from None
         if condition.field == SpecialField.KIND and condition.op in _KIND_VALUE_OPS:
             condition = condition.model_copy(update={"value": span_kind_value(condition.value)})
         conditions.append(condition)

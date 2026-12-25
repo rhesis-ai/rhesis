@@ -32,6 +32,7 @@ from rhesis.sdk.metrics.conversational import (
 )
 from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
 from rhesis.sdk.metrics.factory import MetricFactory
+from rhesis.sdk.metrics.metric import Metric
 
 if TYPE_CHECKING:
     from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     )
     from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
     from rhesis.sdk.metrics.saved_targets import SavedTargetReference
+    from rhesis.sdk.metrics.stored import Metrics
     from rhesis.sdk.metrics.synthesizer import MetricSynthesizer
     from rhesis.sdk.metrics.targets import (
         TARGETS,
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
     )
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "Metrics": ("rhesis.sdk.metrics.stored", "Metrics"),
     # Native — per-module import avoids loading all judges when only one is needed
     "CategoricalJudge": (
         "rhesis.sdk.metrics.providers.native.categorical_judge",
@@ -165,6 +168,8 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
+    "Metric",
+    "Metrics",
     # Base metrics
     "BaseMetric",
     "MetricConfig",

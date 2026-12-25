@@ -9,13 +9,23 @@ and backend interaction capabilities.
 """
 
 import inspect
+import warnings
 from dataclasses import asdict
-from typing import Any, Dict, Optional, TypeVar
+from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
-from rhesis.sdk.entities.base_entity import handle_http_errors
+from rhesis.sdk.entities.base_entity import handle_http_errors, odata_text
 from rhesis.sdk.metrics.base import MetricConfig
-from rhesis.sdk.metrics.utils import backend_config_to_sdk_config, metric_push_body
+from rhesis.sdk.metrics.metric_input import SDK_FILES
+from rhesis.sdk.metrics.saved_model import note_saved, saved_model_id
+from rhesis.sdk.metrics.utils import (
+    backend_config_to_sdk_config,
+    metric_push_body,
+    remember_settings,
+    replacing,
+    set_explanation,
+    take_edits,
+)
 
 T = TypeVar("T")
 
@@ -24,10 +34,6 @@ class SerializationMixin:
     """Mixin providing serialization methods for judge metrics."""
 
     config: MetricConfig  # Expected to be set by the class using this mixin
-
-    def __repr__(self) -> str:
-        """String representation of the metric."""
-        return str(self.to_config())
 
     def to_config(self) -> MetricConfig:
         """
@@ -64,7 +70,9 @@ class SerializationMixin:
         if config.saved_target is not None and "target" in init_params:
             filtered_params["target"] = config.saved_target
 
-        return cls(**filtered_params)
+        metric = cls(**filtered_params)
+        set_explanation(metric, config.explanation)
+        return metric
 
     def to_dict(self) -> Dict[str, Any]:
         """
@@ -98,8 +106,96 @@ def send_metric(body: Dict[str, Any], metric_id: Optional[str]) -> Dict[str, Any
     """Create the metric, or update the one with ``metric_id``."""
     client = APIClient()
     if metric_id is not None:
-        return client.send_request(Endpoints.METRICS, Methods.PUT, body, url_params=metric_id)
-    return client.send_request(Endpoints.METRICS, Methods.POST, body)
+        saved = client.send_request(Endpoints.METRICS, Methods.PUT, body, url_params=metric_id)
+    else:
+        saved = client.send_request(Endpoints.METRICS, Methods.POST, body)
+    # What the platform noticed but didn't refuse, such as a target no recent trace matches.
+    for warning in saved.get("warnings") or [] if isinstance(saved, dict) else []:
+        warnings.warn(
+            f"Metric {body.get('name')!r} was saved, but: {warning}", skip_file_prefixes=SDK_FILES
+        )
+    return saved
+
+
+def save_metric(
+    metric: Any, make_body: Callable[[MetricConfig, bool], Dict[str, Any]], overwrite: bool
+) -> None:
+    """Create or update ``metric`` with the body ``make_body(config, updating)`` gives."""
+    take_edits(metric)
+    config = metric.to_config() if hasattr(metric, "to_config") else metric.config
+    metric_id = metric.id or _same_name(metric, overwrite)
+    if metric.id:
+        _refuse_renaming_to_a_taken_name(metric)
+    elif metric_id:
+        config = replacing(metric, config)
+
+    body = make_body(config, metric_id is not None)
+    model_id = saved_model_id(metric)
+    _, stored_model_id = metric._saved
+    # An explicit null puts the metric back on the default model.
+    if model_id != stored_model_id or not metric.id:
+        body["model_id"] = model_id
+    response = send_metric(body, metric_id)
+    if not isinstance(response, dict):
+        return
+    if metric.id is None and (metric_id or "id" in response):
+        metric.id = metric.config.id = metric_id or response["id"]
+    # A saved target named by name comes back resolved, with its id and definition.
+    from rhesis.sdk.metrics.saved_targets import take_pushed_saved_target
+
+    take_pushed_saved_target(metric, response)
+    remember_settings(metric)
+    note_saved(metric, {"model_id": model_id})
+
+
+def _named(name: Optional[str]) -> List[Dict[str, Any]]:
+    """The stored metrics with this name, in any case, as ``Metrics.pull`` finds them."""
+    if not name:
+        return []
+    found = APIClient().send_request(
+        Endpoints.METRICS,
+        Methods.GET,
+        params={"$filter": f"tolower(name) eq {odata_text(name.lower())}"},
+    )
+    return found if isinstance(found, list) else []
+
+
+def _same_name(metric: Any, overwrite: bool) -> Optional[str]:
+    """The id of the stored metric to overwrite, or None when the name is free."""
+    found = _named(metric.name)
+    if not found:
+        return None
+    ids = ", ".join(str(record.get("id")) for record in found)
+    if not overwrite:
+        raise ValueError(
+            f"A metric named {metric.name!r} already exists ({ids}). To replace its settings "
+            "with these, call push(overwrite=True). To keep it, give this one another name."
+        )
+    if len(found) > 1:
+        raise ValueError(
+            f"{len(found)} metrics are named {metric.name!r} ({ids}), so it is not clear which "
+            "to overwrite. Delete those you don't need, with Metrics.pull(id=...).delete()."
+        )
+    if found[0].get("class_name") != metric.class_name:
+        raise ValueError(
+            f"Metric {metric.name!r} ({ids}) is of another kind ({found[0].get('class_name')}, "
+            f"not {metric.class_name}), so it can't be overwritten. Delete it first, or give "
+            "this one another name."
+        )
+    return ids
+
+
+def _refuse_renaming_to_a_taken_name(metric: Any) -> None:
+    stored_name, _ = metric._saved
+    if not stored_name or not metric.name or metric.name.lower() == stored_name.lower():
+        return
+    if taken := [
+        str(r.get("id")) for r in _named(metric.name) if str(r.get("id")) != str(metric.id)
+    ]:
+        raise ValueError(
+            f"Metric {stored_name!r} can't be renamed to {metric.name!r}: another metric has "
+            f"that name ({', '.join(taken)})."
+        )
 
 
 def fetch_metric(
@@ -118,7 +214,7 @@ def fetch_metric(
     found = APIClient().send_request(
         Endpoints.METRICS,
         Methods.GET,
-        params={"$filter": f"{filter_field} eq '{filter_value}'"},
+        params={"$filter": f"{filter_field} eq {odata_text(filter_value)}"},
     )
     if not found:
         raise ValueError(f"No metric found with {filter_field} {filter_value}")
@@ -137,43 +233,18 @@ class BackendSyncMixin:
     config: MetricConfig  # Expected to be set by the class using this mixin
 
     @handle_http_errors
-    def push(self) -> None:
+    def push(self, overwrite: bool = False) -> None:
         """
-        Push the metric to the backend.
+        Push the metric to the backend, with any settings changed since it was created.
+
+        Args:
+            overwrite: Replace the settings of the stored metric with this name, if there is one.
 
         Raises:
+            ValueError: If another metric has this name and ``overwrite`` is False.
             RhesisAPIError: If the API refuses it, with the API's message.
         """
-        config = metric_push_body(self.to_config(), updating=self.id is not None)
-        response = send_metric(config, self.id)
-        if not isinstance(response, dict):
-            return
-        if self.id is None and "id" in response:
-            self.id = response["id"]
-            self.config.id = response["id"]
-        # A saved target named by name comes back resolved, with its id and definition.
-        from rhesis.sdk.metrics.saved_targets import take_pushed_saved_target
-
-        take_pushed_saved_target(self, response)
-
-    def get_annotations(self):
-        """Every judgement people have left about this metric.
-
-        Two kinds come back, told apart by the parent they hang off. A judgement
-        on this metric within a test result or trace says the metric got that one
-        case wrong. A metric tuning judgement, on a ``Test``, is someone assessing
-        what the metric said about a tuning case, which is the feedback that
-        drives improving it.
-
-        Resolved by id where this metric has one, falling back to its name for a
-        metric that has not been pushed yet.
-        """
-        from rhesis.sdk.entities.annotation import Annotations
-
-        identifier = self.id or getattr(self, "name", None)
-        if not identifier:
-            raise ValueError("Metric must have an id or a name to get annotations")
-        return Annotations.for_metric(str(identifier))
+        save_metric(self, metric_push_body, overwrite)
 
     @classmethod
     def pull(cls: type[T], name: Optional[str] = None, nano_id: Optional[str] = None) -> T:
@@ -196,9 +267,10 @@ class BackendSyncMixin:
             ValueError: If no metric found or multiple metrics found with same name
             ValueError: If metric class doesn't match
         """
-        config = fetch_metric(cls.__name__, name=name, nano_id=nano_id)
-        config = backend_config_to_sdk_config(config)
-        return cls.from_dict(config)
+        record = fetch_metric(cls.__name__, name=name, nano_id=nano_id)
+        metric = cls.from_dict(backend_config_to_sdk_config(dict(record)))
+        note_saved(metric, record)
+        return metric
 
     def to_config(self) -> MetricConfig:
         """

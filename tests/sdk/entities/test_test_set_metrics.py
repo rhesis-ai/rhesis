@@ -40,7 +40,7 @@ class TestGetMetrics:
 
     @patch("requests.request")
     def test_get_metrics(self, mock_request, test_set):
-        """Returns list of metric dicts."""
+        """Returns the metrics as objects."""
         mock_response = MagicMock()
         mock_response.json.return_value = [
             {"id": "m-1", "name": "Accuracy"},
@@ -52,7 +52,7 @@ class TestGetMetrics:
 
         assert result is not None
         assert len(result) == 2
-        assert result[0]["name"] == "Accuracy"
+        assert result[0].name == "Accuracy"
 
         _, kwargs = mock_request.call_args
         assert kwargs["method"] == "GET"
