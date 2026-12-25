@@ -137,6 +137,8 @@ relied on, now removed.
 
 [{entry.section}] {entry.text}
 
+Looked up in the code, so this is certain. {checker.history(entry.text)}
+
 {evidence}""",
             REVIEW_SCHEMA,
             model=REVIEWER_MODEL,
@@ -161,13 +163,15 @@ relied on, now removed.
     if unchanged or not _is_quoted(found["quote"], evidence) or checker.doubts(corrected.text):
         entry.doubts.append(f"the reviewer says {note}")
         return Look(entry, f"Not proven, flagged. {note}")
-    if not _is_better(api_key, rules, corrected, entry, evidence):
+    if not _is_better(api_key, rules, corrected, entry, evidence, checker):
         return Look(entry, f"Left as it is, the writer disagreed. {note}")
     replaced = found["problem"] in ("invented", "not_for_readers")
     return Look(corrected, f"Corrected. {note} Before: {entry.text}", replaced)
 
 
-def _is_better(api_key: str, rules: str, new: Entry, old: Entry, evidence: str) -> bool:
+def _is_better(
+    api_key: str, rules: str, new: Entry, old: Entry, evidence: str, checker: ClaimChecker
+) -> bool:
     """Whether the model that wrote the entry prefers the correction, not knowing which is which."""
     # The order depends on the text, so neither place means "the correction".
     new_first = sum(map(ord, new.text)) % 2 == 0
@@ -182,6 +186,8 @@ what they claim, not how they put it. Answer "same" if both are right.
 
 A: [{first.section}] {first.text}
 B: [{second.section}] {second.text}
+
+Looked up in the code, so this is certain. {checker.history(f"{first.text} {second.text}")}
 
 {evidence}""",
             CHOICE_SCHEMA,

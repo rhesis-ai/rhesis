@@ -169,6 +169,9 @@ class NoDoubts:
     def shipped_line(self, line: str) -> bool:
         return True
 
+    def history(self, text: str) -> str:
+        return ""
+
 
 def _entry(text: str, version: str = "0.2.0") -> str:
     return text.split(f"## [{version}]")[1].split("\n## [")[0]
@@ -336,6 +339,27 @@ def test_an_entry_the_code_contradicts_is_corrected_or_flagged(repo, monkeypatch
 
     assert "- Added `new_groups`. (#3)" in write()
     assert "- Removed `old_groups`. (#3) <!-- CHECK: old_groups is not in v0.1.0" in write()
+
+
+def test_names_are_looked_up_in_the_last_release(repo):
+    """A method counts for its own class: `Sets.rescore` says nothing about `Traces.rescore`."""
+    code = "class Sets:\n    limit: int = 1\n    KIND = 'a'\n\n    def rescore(self): ...\n"
+    repo.commit("Add sets (#3)", **{f"{BACKEND}/sets.py": code})
+    repo.git("tag", "v0.1.1")
+    code += "\n\nclass Traces:\n    def rescore(self): ...\n\n\nclass NewThing: ...\n"
+    repo.commit("Add traces (#4)", **{f"{BACKEND}/sets.py": code})
+    checker = ClaimChecker(repo.path, "v0.1.1", [BACKEND])
+
+    said = checker.history(
+        "Sets.rescore(), `Sets.limit`, Sets.KIND, `Traces.rescore()`, `NewThing`"
+    )
+
+    assert said == (
+        "In the last release: Sets.KIND, Sets.limit, Sets.rescore. "
+        "Not in the last release: NewThing, Traces.rescore."
+    )
+    assert checker.shipped_line("-    def rescore(self): ...")
+    assert not checker.shipped_line("+class NewThing: ...")
 
 
 def test_a_flagged_entry_is_shown_and_its_note_is_not_published(repo):
