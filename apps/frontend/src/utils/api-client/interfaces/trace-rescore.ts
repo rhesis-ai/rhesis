@@ -46,9 +46,11 @@ export const RESCORE_COUNT = {
 export interface RescoreMetricCount {
   passed: number;
   failed: number;
-  /** Missing, like `not_applicable`, from the counts of older jobs. */
+  /** Missing, like the two below, from the counts of older jobs. */
   error?: number;
   not_applicable?: number;
+  /** Traces it finished on without a pass or a fail. */
+  inconclusive?: number;
 }
 
 /**

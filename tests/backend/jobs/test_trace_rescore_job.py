@@ -88,20 +88,40 @@ class TestTheJob:
             (TraceOutcome.RESCORED, {"Tone": FAILED, "Grounded": NOT_APPLICABLE}),
             (TraceOutcome.RESCORED, {"Tone": ERROR, "Grounded": NOT_APPLICABLE}),
             (TraceOutcome.RESCORED, {"Tone": NOT_APPLICABLE}),
+            (TraceOutcome.RESCORED, {"Tone": INCONCLUSIVE, "Grounded": INCONCLUSIVE}),
+            (TraceOutcome.RESCORED, {"Tone": INCONCLUSIVE, "Grounded": PASSED}),
         ]
 
-        _, progress, _ = _run_job(["a", "b", "c", "d"], outcomes)
+        _, progress, _ = _run_job(["a", "b", "c", "d", "e", "f"], outcomes)
 
         counts = progress.metadata.call_args.args[0]["metric_counts"]
         assert counts == {
-            "Tone": {"passed": 1, "failed": 1, "error": 1, "not_applicable": 1},
-            "Grounded": {"passed": 0, "failed": 1, "error": 0, "not_applicable": 2},
+            "Tone": {
+                "passed": 1,
+                "failed": 1,
+                "error": 1,
+                "not_applicable": 1,
+                "inconclusive": 2,
+            },
+            "Grounded": {
+                "passed": 1,
+                "failed": 1,
+                "error": 0,
+                "not_applicable": 2,
+                "inconclusive": 1,
+            },
         }
 
-    def test_an_inconclusive_metric_is_not_counted(self):
-        _, progress, _ = _run_job(["a"], [(TraceOutcome.RESCORED, {"Tone": INCONCLUSIVE})])
+    def test_every_finished_trace_is_in_one_of_the_metric_counts(self):
+        """40 traces, 5 of them without a verdict, so none is left looking unjudged."""
+        verdicts = [PASSED] * 30 + [FAILED] * 5 + [INCONCLUSIVE] * 5
+        outcomes = [(TraceOutcome.RESCORED, {"Tone": verdict}) for verdict in verdicts]
 
-        assert progress.metadata.call_args.args[0]["metric_counts"] == {}
+        result, progress, _ = _run_job([f"t{i}" for i in range(40)], outcomes)
+
+        tone = progress.metadata.call_args.args[0]["metric_counts"]["Tone"]
+        assert (tone["passed"], tone["failed"], tone.get("inconclusive")) == (30, 5, 5)
+        assert sum(tone.values()) == result["rescored"] == 40
 
     def test_stopping_it_ends_the_job_cancelled_and_judges_no_more(self):
         """Cancelling is cooperative. Without a check the job would keep judging, which is
@@ -144,6 +164,7 @@ class TestTheJob:
         tone = parse_rescore_metadata(saved).metric_counts["Tone"]
 
         assert (tone.passed, tone.failed, tone.error, tone.not_applicable) == (1, 1, 0, 0)
+        assert tone.inconclusive == 0
 
     def test_a_metric_deleted_meanwhile_stops_the_job(self):
         with pytest.raises(RescoreStopped, match="None of the chosen metrics"):

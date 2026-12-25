@@ -43,7 +43,7 @@ export default function RescoreProgress({
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="body1">
-          Judged {done} of {total}
+          Finished {done} of {total}
         </Typography>
         {running && (
           <Typography variant="body2" color="text.secondary">
@@ -60,6 +60,7 @@ export default function RescoreProgress({
             failed: 0,
             error: 0,
             notApplicable: 0,
+            noVerdict: 0,
           };
           const cells = rescoreCells(
             total,
