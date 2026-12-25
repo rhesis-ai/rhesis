@@ -156,6 +156,8 @@ tsconfig.tsbuildinfo
 
 # Playwright
 tests/e2e/.auth/
+# Probe names written out before the catalogue sweep, from whichever garak is installed.
+tests/e2e/.garak/
 playwright-report/
 test-results/
 !src/**/test-results/
