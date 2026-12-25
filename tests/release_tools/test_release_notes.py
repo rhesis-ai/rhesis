@@ -41,6 +41,8 @@ pytestmark = pytest.mark.unit
 
 BACKEND = "apps/backend"
 COMPOSE = "docker-compose.yml"
+# `git commit -s` puts it right below the notes trailer
+SIGN_OFF = "Signed-off-by: rheo-app[bot] <bot@example.com>"
 
 
 class Repo:
@@ -141,7 +143,7 @@ def _release(repo: Repo) -> ReleaseProcessor:
     processor = ReleaseProcessor(repo.path, gemini_api_key="key", no_branch=True)
     processor.component_versions = {"platform": "0.2.0", "backend": "0.2.0", "frontend": "0.2.0"}
     assert processor._write_notes()
-    repo.commit(f"Prepare release\n\n{NOTES_TRAILER}: {through}")
+    repo.commit(f"Prepare release\n\n{NOTES_TRAILER}: {through}\n{SIGN_OFF}")
     return processor
 
 
@@ -150,7 +152,7 @@ def _update(repo: Repo) -> ReleaseProcessor:
     through = repo.git("rev-parse", "HEAD")
     processor = ReleaseProcessor(repo.path, gemini_api_key="key")
     assert processor.update_notes()
-    repo.commit(f"Update release notes\n\n{NOTES_TRAILER}: {through}")
+    repo.commit(f"Update release notes\n\n{NOTES_TRAILER}: {through}\n{SIGN_OFF}")
     return processor
 
 

@@ -62,7 +62,8 @@ jobs:
           THROUGH=$(git rev-parse HEAD)
           git add -u
           # Even when no text changed, the trailer records that these commits were looked at
-          git commit --allow-empty -m "Update release notes" -m "Release-notes-through: $THROUGH"
+          # Signed off, because main takes the release PR only when DCO passes on every commit
+          git commit -s --allow-empty -m "Update release notes" -m "Release-notes-through: $THROUGH"
           if ! git push origin "HEAD:$GITHUB_REF_NAME"; then
             git fetch origin "$GITHUB_REF_NAME"
             if [ "$(git rev-parse FETCH_HEAD)" = "$THROUGH" ]; then
