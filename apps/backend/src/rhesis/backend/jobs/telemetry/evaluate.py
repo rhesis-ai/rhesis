@@ -21,6 +21,7 @@ from rhesis.backend.app.constants import MetricEntryKey, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
+from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     CONVERSATION_PHASE,
     TRACE_PHASE,
@@ -135,14 +136,14 @@ def _turn_trace_loader(
 
 def _verdicts(judged: Dict[str, Any]) -> Dict[str, bool]:
     """Each metric's pass or fail in one phase, for the counts a re-score reports. A metric
-    that did not apply to this unit is left out rather than counted as a failure."""
+    that errored or did not apply to this unit is left out rather than counted as a failure."""
     out: Dict[str, bool] = {}
     for name, entry in (judged.get("metrics") or {}).items():
         if not isinstance(entry, dict) or entry.get(MetricEntryKey.NOT_APPLICABLE.value):
             continue
-        verdict = entry.get(MetricEntryKey.IS_SUCCESSFUL.value)
+        verdict = effective_verdict(entry)
         if verdict is not None:
-            out[str(name)] = bool(verdict)
+            out[str(name)] = verdict
     return out
 
 

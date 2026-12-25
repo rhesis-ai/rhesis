@@ -1,5 +1,6 @@
-"""A production re-score that hits the token limit partway through a trace, through the real
-turn evaluations and write path with real commits: nothing already stored is lost."""
+"""A production re-score through the real turn evaluations and write path with real commits:
+the token limit partway through a trace loses no stored result, and the job counts only what
+its metrics judged."""
 
 import json
 import uuid
@@ -17,7 +18,8 @@ from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_INPUT_KEY,
     CONVERSATION_OUTPUT_KEY,
 )
-from rhesis.backend.jobs.telemetry.rescore import TraceOutcome, rescore_trace
+from rhesis.backend.jobs.telemetry.rescore import TraceOutcome, rescore_trace, rescore_traces
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from tests.backend.fixtures.database import AdminSessionLocal
 
 pytestmark = pytest.mark.integration
@@ -178,3 +180,40 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
     for root in roots:
         entry, rows = _stored(root)
         assert (entry["score"], rows) == (0.2, [False])
+
+
+PASSED = {"is_successful": True, "score": 5.0}
+FAILED = {"is_successful": False, "score": 0.0}
+TIMED_OUT = MetricResultBuilder.timeout(backend="rhesis", name=NAME, class_name="NumericJudge")
+
+
+@pytest.mark.parametrize(
+    "turns, counts",
+    [
+        pytest.param([PASSED, TIMED_OUT], {NAME: {"passed": 1, "failed": 0}}, id="pass-timeout"),
+        pytest.param([FAILED, TIMED_OUT], {NAME: {"passed": 0, "failed": 1}}, id="fail-timeout"),
+        pytest.param([PASSED, FAILED], {NAME: {"passed": 0, "failed": 1}}, id="pass-fail"),
+        pytest.param([TIMED_OUT, TIMED_OUT], {}, id="every-turn-timed-out"),
+    ],
+)
+def test_the_job_counts_only_the_turns_a_metric_judged(conversation, turns, counts):
+    """The turns run together, so which one times out is not fixed; the counts don't depend
+    on it."""
+    org_id, project_id, metric_id, trace_id, _roots = conversation
+    judges = [
+        MagicMock(**{"evaluate.return_value": {NAME: {**entry, "metric_id": metric_id}}})
+        for entry in turns
+    ]
+
+    with (
+        patch.object(rescore_traces, "get_tenant_context", return_value=(org_id, "", project_id)),
+        patch.object(rescore_traces, "set_progress"),
+        patch.object(rescore_traces, "merge_job_metadata") as metadata,
+        patch(f"{JOBS}.rescore.is_task_revoked", return_value=False),
+        patch(f"{JOBS}.rescore.build_evaluator"),
+        patch(f"{JOBS}.evaluate.build_evaluator", side_effect=judges),
+    ):
+        result = rescore_traces.run([trace_id], [metric_id])
+
+    assert (result["rescored"], result["failed"]) == (1, 0)
+    assert metadata.call_args.args[0]["metric_counts"] == counts
