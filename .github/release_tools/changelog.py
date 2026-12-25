@@ -14,6 +14,7 @@ from release_tools.config import (
     format_component_name,
 )
 from release_tools.entries import CHECK_NOTE, SECTIONS, UPGRADE_NOTES_HEADING
+from release_tools.reviewer import REVIEWER_MODEL
 from release_tools.utils import call_gemini_api, info, success, warn
 
 UNRELEASED_MARKER = "## [Unreleased]"
@@ -673,6 +674,7 @@ component changelogs and the upgrade steps: names, conditions, what is new and w
 what they don't support, say each thing once, and return the whole entry in the same format.
 
 {content}""",
+            model=REVIEWER_MODEL,
         )
     if not content:
         warn("No docs changelog draft generated")

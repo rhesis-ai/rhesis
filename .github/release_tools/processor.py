@@ -43,6 +43,7 @@ from release_tools.config import (
 )
 from release_tools.entries import CHECK_NOTE, write_entries, write_upgrade_steps
 from release_tools.git_ops import create_release_branch, get_last_tag, team_approvals
+from release_tools.reviewer import leave_out_repeated_steps, review
 from release_tools.utils import check_prerequisites, error, info, log, success, warn
 from release_tools.version import bump_version, get_current_version, update_version_file
 
@@ -244,7 +245,11 @@ class ReleaseProcessor:
         handwritten = upgrade_notes_for(path.read_text(), "Unreleased")
         changes = collect_changes(self.repo_root, self._base_tag("platform"), DEPLOYED_PATHS, since)
         written = write_upgrade_steps(
-            self.gemini_api_key, changes, handwritten, placeholder_entry("the upgrade steps")
+            self.gemini_api_key,
+            changes,
+            handwritten,
+            placeholder_entry("the upgrade steps"),
+            leave_out_repeated_steps,
         )
         self.review["self-hosting"] = written.review
 
@@ -327,6 +332,7 @@ class ReleaseProcessor:
             read_unreleased(path),
             placeholder_entry(component),
             ClaimChecker(self.repo_root, self._base_tag(component), get_component_paths(component)),
+            review,
         )
         self.review[component] = written.review
         return update_component_changelog(component, version, written.text, self.repo_root)

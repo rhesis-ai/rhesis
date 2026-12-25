@@ -75,7 +75,7 @@ def test_docs_prompt_only_contains_released_components(monkeypatch, tmp_path):
 
     captured = {}
 
-    def fake_call(api_key, prompt, max_tokens=None):
+    def fake_call(api_key, prompt, **kwargs):
         captured["prompt"] = prompt
         return "### Summary\n\nA focused release.\n"
 
@@ -205,7 +205,7 @@ def test_docs_draft_ends_with_the_upgrade_link(monkeypatch, tmp_path, model_body
 
     captured = {}
 
-    def fake_call(api_key, prompt, max_tokens=None):
+    def fake_call(api_key, prompt, **kwargs):
         captured["prompt"] = prompt
         return model_body
 
@@ -294,7 +294,7 @@ def test_docs_prompt_keeps_upgrade_steps_as_written(monkeypatch, tmp_path):
 
     captured = {}
 
-    def fake_call(api_key, prompt, max_tokens=None):
+    def fake_call(api_key, prompt, **kwargs):
         captured["prompt"] = prompt
         return "### Summary\n\nA release.\n"
 
@@ -331,7 +331,7 @@ def test_docs_draft_has_no_self_hosting_without_steps(monkeypatch, tmp_path):
 
     captured = {}
 
-    def fake_call(api_key, prompt, max_tokens=None):
+    def fake_call(api_key, prompt, **kwargs):
         captured["prompt"] = prompt
         return "### Summary\n\nA release.\n"
 
