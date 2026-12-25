@@ -1,11 +1,16 @@
 name: "[Release] 3. Deploy and publish"
 on:
   workflow_dispatch:  # Allows manual triggering
+    inputs:
+      skip_notes_check:
+        description: "Release even if the notes are unreviewed or miss changes"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# One release, in a fixed order:
+# One release, in a fixed order, once its notes are complete and reviewed:
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
 #   2. promote-images      copy the images stg tested into prd's registry, same digests
 #   3. deploy-prd          pin the rhesis chart to this commit and set the image
@@ -16,6 +21,31 @@ permissions:
 # Nothing public goes out unless prd is healthy. To redeploy or roll back prd
 # later, run deploy-all-k8s.yml with environment: prd.
 jobs:
+  # First, because publishing copies the notes to GitHub releases after prd is already live.
+  check-release-notes:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Check the release notes are complete and reviewed
+        if: ${{ !inputs.skip_notes_check }}
+        run: |
+          python3 .github/release --check-notes
+          scripts/check-release-notes-reviewed.py
+
   # Promotes prd-base (root app-of-apps) to this release's exact commit; every
   # nested Application under kubernetes/clusters/prd/ cascades from prd-base's
   # own sync (each has its own automated{prune,selfHeal}, see
@@ -35,6 +65,7 @@ jobs:
   # and pinning prd-base to that commit keeps prd-base's own source of truth
   # self-consistent from the moment it's synced.
   promote-prd-config:
+    needs: [check-release-notes]
     if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: arc-runner-prd
     permissions:

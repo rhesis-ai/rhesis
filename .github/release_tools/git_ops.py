@@ -8,77 +8,34 @@ import subprocess
 import sys
 from typing import Dict, List, Optional
 
-from .config import follows_platform, get_component_path
+from .config import follows_platform
 from .utils import error, info, success, warn
 
 
-def get_last_tag(component: str) -> Optional[str]:
-    """Get the last git tag for a component.
+def _version_key(tag: str) -> List[int]:
+    return [int(i) for i in re.findall(r"\d+", tag)]
+
+
+def get_last_tag(component: str, before: Optional[str] = None) -> Optional[str]:
+    """The component's newest git tag, or its newest one older than version `before`.
+
+    `before` matters for a hotfix: 0.24.1 follows 0.24.0 even when 0.25.0 is already out.
 
     A platform follower is never tagged on its own, so its release boundary is the platform tag.
     Matching `{component}-v*` here would keep finding the stale tag from before it followed the
     platform and hand the changelog several releases' worth of commits.
     """
-    if component == "platform" or follows_platform(component):
-        tag_pattern = "v*"
-    else:
-        tag_pattern = f"{component}-v*"
-
+    prefix = "v" if component == "platform" or follows_platform(component) else f"{component}-v"
     try:
         result = subprocess.run(
-            ["git", "tag", "-l", tag_pattern], capture_output=True, text=True, check=True
+            ["git", "tag", "-l", f"{prefix}*"], capture_output=True, text=True, check=True
         )
-        tags = result.stdout.strip().split("\n") if result.stdout.strip() else []
-        if tags:
-            # Sort tags by version
-            return sorted(tags, key=lambda x: [int(i) for i in re.findall(r"\d+", x)])[-1]
-        return None
     except subprocess.CalledProcessError:
         return None
-
-
-def get_commits_since_tag(component: str, last_tag: Optional[str]) -> List[Dict[str, str]]:
-    """Get commits since last tag for a component.
-
-    Returns commits with full message (subject + body) for better changelog context.
-    """
-    component_path = get_component_path(component)
-
-    git_range = f"{last_tag}..HEAD" if last_tag else "HEAD"
-
-    # Use a unique delimiter to separate commits since body can contain newlines
-    delimiter = "---COMMIT_END---"
-
-    try:
-        # %H=hash, %an=author, %ai=date, %s=subject, %b=body
-        cmd = ["git", "log", f"--pretty=format:%H|%an|%ai|%s|%b{delimiter}", git_range]
-        if component != "platform":
-            cmd.extend(["--", component_path])
-
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-
-        commits = []
-        for entry in result.stdout.split(delimiter):
-            entry = entry.strip()
-            if not entry:
-                continue
-            parts = entry.split("|", 4)
-            if len(parts) >= 4:
-                subject = parts[3]
-                body = parts[4].strip() if len(parts) > 4 else ""
-                # Combine subject and body for full message
-                if body:
-                    message = f"{subject}\n\n{body}"
-                else:
-                    message = subject
-                commits.append(
-                    {"hash": parts[0], "author": parts[1], "date": parts[2], "message": message}
-                )
-
-        return commits
-
-    except subprocess.CalledProcessError:
-        return []
+    tags = result.stdout.split()
+    if before:
+        tags = [tag for tag in tags if _version_key(tag) < _version_key(before)]
+    return max(tags, key=_version_key, default=None)
 
 
 def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> str:

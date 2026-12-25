@@ -1,0 +1,79 @@
+# Brings a release branch's notes up to date: adds what landed since they were written, and redrafts
+# the platform and docs changelogs from the component changelogs, corrections included.
+# Pushing to the release branch deploys it to staging again.
+name: "[Release] Update release notes"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  update:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RHEO_APP_ID }}
+          private-key: ${{ secrets.RHEO_APP_PRIVATE_KEY }}
+
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: true  # the push below needs the app token on disk
+          fetch-depth: 0
+          token: ${{ steps.generate-token.outputs.token }}
+
+      - name: Set up Git
+        run: |
+          git config user.name "rheo-app[bot]"
+          git config user.email "237771051+rheo-app[bot]@users.noreply.github.com"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Update the notes
+        run: python3 .github/release --update-notes
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+
+      - name: Commit and push
+        run: |
+          THROUGH=$(git rev-parse HEAD)
+          git add -u
+          # Even when no text changed, the trailer records that these commits were looked at
+          git commit --allow-empty -m "Update release notes" -m "Release-notes-through: $THROUGH"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Comment on the release pull request
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          {
+            echo "Updated the release notes. Review the entries under a draft marker, then delete the markers."
+            echo
+            echo "<details><summary>What the changelogs leave out</summary>"
+            echo
+            echo "~~~~text"
+            head -c 50000 /tmp/release_review.txt
+            echo
+            echo "~~~~"
+            echo
+            echo "</details>"
+          } > /tmp/comment.md
+          PR=$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR" ]; then gh pr comment "$PR" --body-file /tmp/comment.md; fi
