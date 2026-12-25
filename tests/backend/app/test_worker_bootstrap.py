@@ -33,12 +33,8 @@ class TestBootstrapEeProviders:
 class TestInstallWorkerUsageSink:
     def test_signal_handler_calls_both_bootstrap_and_sink(self):
         with (
-            patch(
-                "rhesis.backend.app.ee_bootstrap.bootstrap_ee_providers"
-            ) as mock_providers,
-            patch(
-                "rhesis.backend.app.utils.usage_tracking.install_usage_sink"
-            ) as mock_sink,
+            patch("rhesis.backend.app.ee_bootstrap.bootstrap_ee_providers") as mock_providers,
+            patch("rhesis.backend.app.utils.usage_tracking.install_usage_sink") as mock_sink,
         ):
             from rhesis.backend.celery.signals import install_worker_usage_sink
 

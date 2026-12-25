@@ -781,8 +781,9 @@ def run_test_run_batch_again(
     _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
     _job_capacity: None = Depends(require_job_capacity),
 ):
-    """Start a new batch with each of this batch's runs' settings. With ``failures_only``,
-    only the runs with failed or errored tests start, each with only those tests."""
+    """Start a new batch with each of this batch's runs' settings. A batch of a set tag runs
+    the sets carrying that tag now. With ``failures_only``, only the runs with failed or
+    errored tests start, each with only those tests."""
     from rhesis.backend.app.services.run_again import NothingToRunAgain, run_batch_again
 
     runs = test_run_crud.get_batch_runs(db, [str(batch_id)])

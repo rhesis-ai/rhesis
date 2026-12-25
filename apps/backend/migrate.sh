@@ -131,16 +131,28 @@ ensure_app_role() {
     local psql_admin=(psql -h "$DB_HOST" -p "${DB_PORT:-5432}" -U "$ADMIN_USER" -d "$DB_NAME")
     # A failed lookup only warns: alembic below uses the same credentials and
     # fails loudly if they are wrong, and stg/prd must not depend on this step.
-    local exists
-    if ! exists=$(echo "SELECT 1 FROM pg_roles WHERE rolname = :'app_user';" \
-        | PGPASSWORD="$ADMIN_PASS" "${psql_admin[@]}" -tA -v app_user="$APP_DB_USER" 2>&1); then
-        log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup: ${exists}${NC}"
-        return 0
-    fi
-    if [ "$exists" = "1" ]; then
-        log "${BLUE}ℹ️  App database role $APP_DB_USER exists${NC}"
-        return 0
-    fi
+    # stderr stays out of the answer: a server WARNING (e.g. a collation version
+    # mismatch) must not read as "role missing". Only a clear 0 creates the role.
+    local count err_file stderr_text
+    err_file=$(mktemp)
+    count=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = :'app_user';" \
+        | PGPASSWORD="$ADMIN_PASS" "${psql_admin[@]}" -tA -v app_user="$APP_DB_USER" 2>"$err_file" \
+        | tr -d '[:space:]')
+    stderr_text=$(cat "$err_file")
+    rm -f "$err_file"
+    # Logged, not hidden: a collation warning here is worth seeing.
+    [ -n "$stderr_text" ] && log "${YELLOW}⚠️  Postgres said: ${stderr_text}${NC}"
+    case "$count" in
+        1)
+            log "${BLUE}ℹ️  App database role $APP_DB_USER exists${NC}"
+            return 0
+            ;;
+        0) ;;
+        *)
+            log "${YELLOW}⚠️  Could not look up database role $APP_DB_USER, skipping role setup${NC}"
+            return 0
+            ;;
+    esac
 
     log "${YELLOW}🔧 Creating app database role $APP_DB_USER...${NC}"
     local script_dir

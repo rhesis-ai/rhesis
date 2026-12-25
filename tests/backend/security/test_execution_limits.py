@@ -13,6 +13,7 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from rhesis.backend.app.config.settings import JobLimitSettings
 from rhesis.backend.jobs.execution.engine.limits import (
@@ -97,6 +98,59 @@ class TestExecutionOptionsAreClamped:
             settings.get_job_limit_settings.cache_clear()
 
         assert options["batch_concurrency"] == 5
+
+
+class TestEvaluationTimeoutSettings:
+    def test_defaults(self, monkeypatch):
+        monkeypatch.delenv("JUDGE_CALL_TIMEOUT", raising=False)
+        monkeypatch.delenv("EVALUATION_TIMEOUT", raising=False)
+        monkeypatch.delenv("MAX_EVALUATION_TIMEOUT", raising=False)
+
+        limits = JobLimitSettings()
+        assert limits.judge_call_timeout == 300
+        assert limits.evaluation_timeout == 600
+        assert limits.max_evaluation_timeout == 3600
+
+    def test_environment_overrides(self, monkeypatch):
+        monkeypatch.setenv("JUDGE_CALL_TIMEOUT", "450")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "900")
+        monkeypatch.setenv("MAX_EVALUATION_TIMEOUT", "4800")
+
+        limits = JobLimitSettings()
+        assert limits.judge_call_timeout == 450
+        assert limits.evaluation_timeout == 900
+        assert limits.max_evaluation_timeout == 4800
+
+    @pytest.mark.parametrize(
+        "env_var", ["JUDGE_CALL_TIMEOUT", "EVALUATION_TIMEOUT", "MAX_EVALUATION_TIMEOUT"]
+    )
+    @pytest.mark.parametrize("value", ["0", "-1"])
+    def test_invalid_timeouts_are_rejected(self, monkeypatch, env_var, value):
+        monkeypatch.setenv(env_var, value)
+
+        with pytest.raises(ValidationError):
+            JobLimitSettings()
+
+    def test_execution_limit_follows_evaluation_timeout(self, monkeypatch):
+        monkeypatch.setenv("MAX_ENDPOINT_TIMEOUT", "7200")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "1800")
+        monkeypatch.delenv("MAX_PER_TEST_TIMEOUT", raising=False)
+        monkeypatch.delenv("EXECUTION_TIME_LIMIT", raising=False)
+
+        limits = JobLimitSettings()
+
+        assert limits.max_per_test_timeout == 7500
+        assert limits.execution_time_limit == 9600
+
+    def test_explicit_execution_limit_is_preserved(self, monkeypatch):
+        monkeypatch.setenv("MAX_ENDPOINT_TIMEOUT", "7200")
+        monkeypatch.setenv("EVALUATION_TIMEOUT", "1800")
+        monkeypatch.setenv("EXECUTION_TIME_LIMIT", "10000")
+        monkeypatch.delenv("MAX_PER_TEST_TIMEOUT", raising=False)
+
+        limits = JobLimitSettings()
+
+        assert limits.execution_time_limit == 10000
 
 
 def _ctx(deadline):

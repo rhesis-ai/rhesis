@@ -94,7 +94,13 @@ class TestGetTestStatistics:
 
         assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
         stats = get_test_statistics_for_runs(test_db, [db_test_run.id])
-        assert stats[str(db_test_run.id)] == {"total": 1, "passed": 1, "failed": 0, "errors": 0, "cancelled": 0}
+        assert stats[str(db_test_run.id)] == {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "errors": 0,
+            "cancelled": 0,
+        }
 
 
 @pytest.mark.unit
@@ -130,7 +136,13 @@ class TestGetTestStatisticsForRuns:
 
         stats = get_test_statistics_for_runs(test_db, [run_id])
 
-        assert stats[str(run_id)] == {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
+        assert stats[str(run_id)] == {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "errors": 0,
+            "cancelled": 0,
+        }
 
 
 @pytest.mark.unit
@@ -155,8 +167,20 @@ def test_summary_names_the_errors_apart_from_the_cancelled_tests():
     from datetime import datetime, timezone
 
     summary = build_summary_data(
-        "run-1", "failed", "Partial", 10, 6, 0, 4, None, "Set", "Endpoint", "ep-1", "Project",
-        datetime.now(timezone.utc), tests_cancelled=1,
+        "run-1",
+        "failed",
+        "Partial",
+        10,
+        6,
+        0,
+        4,
+        None,
+        "Set",
+        "Endpoint",
+        "ep-1",
+        "Project",
+        datetime.now(timezone.utc),
+        tests_cancelled=1,
     )
     assert (summary["execution_errors"], summary["tests_cancelled"], summary["tests_errored"]) == (
         4,

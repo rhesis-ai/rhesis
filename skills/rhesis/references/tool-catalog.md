@@ -708,8 +708,8 @@ that failed or errored. For a run of an experiment, `parameter_versions` is `"ru
 versions it used, default) or `"current"`. Follow up like `execute_test_set`.
 
 ### `run_test_run_batch_again`
-The same for a whole batch, by `batch_id`. With `failures_only`, only the runs that had
-failures start. Follow up with `get_test_run_batch`.
+The same for a whole batch, by `batch_id`. A batch of a set tag runs the sets carrying that tag
+now. With `failures_only`, only the runs that had failures start. Follow up with `get_test_run_batch`.
 
 ### `delete_test_run_schedule`
 Stop and remove a schedule. Its past runs are kept. Asks for confirmation.
@@ -750,6 +750,7 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 - Production versus tests → `metric` grouped by `source` (`test` or `trace`); production rows have no requirement, topic, run, test set or endpoint
 - Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) and `agent`, with `metric_names` for one metric, `test_run_ids` (or a date window) for the run or period, and `sources=[trace]` for production only. Open one failing trace with `get_trace` only when the user asked why or the breakdown leaves the step unclear
 - Not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls) is left out of `count`; the `not_applicable` measure counts it. Report it apart from failures, never as one
+- Errored metric results (such as a judge that timed out) are in `metric`'s `count` but in neither `passed` nor `failed`, so read failures from `failed`, never from `count - passed`
 
 **Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `facet` and `sent_turns` (test_result, metric, test), `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
 

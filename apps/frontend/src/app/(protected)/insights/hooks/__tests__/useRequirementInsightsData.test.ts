@@ -119,6 +119,32 @@ describe('useRequirementInsightsData', () => {
     expect(result.current.summary?.passed).toBe(10);
   });
 
+  it("drops the previous endpoint's numbers when the next one fails", async () => {
+    mockResolveTestRunIds.mockResolvedValueOnce(['run-1']);
+    const filters = { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1' };
+
+    const { result, rerender } = renderHook(
+      ({ endpointId }) =>
+        useRequirementInsightsData({ ...filters, endpointId }),
+      { initialProps: { endpointId: 'ep-1' }, wrapper: createWrapper() }
+    );
+    jest.advanceTimersByTime(300);
+    await waitFor(() => expect(result.current.summary?.failed).toBe(10));
+
+    mockResolveTestRunIds.mockRejectedValueOnce(
+      new Error('Too many test runs')
+    );
+    rerender({ endpointId: 'ep-2' });
+    jest.advanceTimersByTime(300);
+
+    await waitFor(() =>
+      expect(result.current.error).toBe('Too many test runs')
+    );
+    expect(result.current.summary).toBeNull();
+    expect(result.current.columns).toEqual([]);
+    expect(result.current.requirementOptions).toEqual([]);
+  });
+
   it('does not fetch when enabled is false, even with a valid endpointId', async () => {
     mockResolveTestRunIds.mockResolvedValue(['run-1']);
 

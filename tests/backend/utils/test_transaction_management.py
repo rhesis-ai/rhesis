@@ -63,7 +63,9 @@ class TestCRUDUtilsTransactionManagement:
         assert result.id is not None
 
         # Verify it's actually in the database (committed)
-        db_requirement = test_db.query(models.Requirement).filter(models.Requirement.id == result.id).first()
+        db_requirement = (
+            test_db.query(models.Requirement).filter(models.Requirement.id == result.id).first()
+        )
         assert db_requirement is not None
         assert db_requirement.name == requirement_data["name"]
 
@@ -139,7 +141,9 @@ class TestCRUDUtilsTransactionManagement:
 
         # Verify it's actually updated in the database (committed)
         db_requirement = (
-            test_db.query(models.Requirement).filter(models.Requirement.id == requirement.id).first()
+            test_db.query(models.Requirement)
+            .filter(models.Requirement.id == requirement.id)
+            .first()
         )
         assert db_requirement is not None
         assert db_requirement.name == new_name
@@ -163,30 +167,22 @@ class TestCRUDUtilsTransactionManagement:
         topic_data["organization_id"] = organization.id
         topic_data["user_id"] = user.id
 
-        topic = crud_utils._create_db_item_with_transaction(
-            test_db, models.Topic, topic_data
-        )
+        topic = crud_utils._create_db_item_with_transaction(test_db, models.Topic, topic_data)
         topic_id = topic.id
 
         # Verify topic exists
-        db_topic = (
-            test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
-        )
+        db_topic = test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
         assert db_topic is not None
 
         # Delete the topic
-        result = crud_utils.delete_item(
-            test_db, models.Topic, topic_id, organization.id, user.id
-        )
+        result = crud_utils.delete_item(test_db, models.Topic, topic_id, organization.id, user.id)
 
         # Verify item was deleted and change persisted
         assert result is not None
         assert result.id == topic_id
 
         # Verify it's actually deleted from the database (committed)
-        db_topic = (
-            test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
-        )
+        db_topic = test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
         assert db_topic is None
 
     def test_create_item_commits_on_success(self, test_db: Session):
@@ -217,7 +213,9 @@ class TestCRUDUtilsTransactionManagement:
         assert result.user_id == user.id
 
         # Verify it's actually in the database (committed)
-        db_requirement = test_db.query(models.Requirement).filter(models.Requirement.id == result.id).first()
+        db_requirement = (
+            test_db.query(models.Requirement).filter(models.Requirement.id == result.id).first()
+        )
         assert db_requirement is not None
         assert db_requirement.name == requirement_data["name"]
 
@@ -372,7 +370,9 @@ class TestCRUDUtilsTransactionManagement:
 
         # Verify no phantom records were created
         phantom_requirement = (
-            test_db.query(models.Requirement).filter(models.Requirement.id == non_existent_id).first()
+            test_db.query(models.Requirement)
+            .filter(models.Requirement.id == non_existent_id)
+            .first()
         )
         assert phantom_requirement is None
 

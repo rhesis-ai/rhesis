@@ -46,12 +46,13 @@ class TestChunkingServiceChunkSource:
         mock_source.title = "Title"
         mock_source.description = None
         mock_source.source_metadata = {}
-        with patch(
-            "rhesis.backend.app.services.chunking.source_crud.get_source_with_content",
-            return_value=mock_source,
-        ), patch(
-            "rhesis.backend.app.services.chunking.SDKChunkingService"
-        ) as mock_sdk_cls:
+        with (
+            patch(
+                "rhesis.backend.app.services.chunking.source_crud.get_source_with_content",
+                return_value=mock_source,
+            ),
+            patch("rhesis.backend.app.services.chunking.SDKChunkingService") as mock_sdk_cls,
+        ):
             mock_sdk_cls.return_value.chunk.return_value = []
             service = ChunkingService(mock_db, IdentityChunker())
             assert service.chunk_source(mock_source.id, "org-1", "user-1") == []
@@ -79,15 +80,19 @@ class TestChunkingServiceChunkSource:
         mock_status = MagicMock()
         mock_status.id = uuid.uuid4()
 
-        with patch(
-            "rhesis.backend.app.services.chunking.source_crud.get_source_with_content",
-            return_value=mock_source,
-        ), patch(
-            "rhesis.backend.app.services.chunking.get_or_create_status",
-            return_value=mock_status,
-        ), patch(
-            "rhesis.backend.app.services.chunking.source_crud.create_chunk",
-            side_effect=fake_create_chunk,
+        with (
+            patch(
+                "rhesis.backend.app.services.chunking.source_crud.get_source_with_content",
+                return_value=mock_source,
+            ),
+            patch(
+                "rhesis.backend.app.services.chunking.get_or_create_status",
+                return_value=mock_status,
+            ),
+            patch(
+                "rhesis.backend.app.services.chunking.source_crud.create_chunk",
+                side_effect=fake_create_chunk,
+            ),
         ):
             strategy = IdentityChunker()
             service = ChunkingService(mock_db, strategy)

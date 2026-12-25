@@ -70,7 +70,11 @@ from rhesis.backend.app.services.dev_run import compact_trace
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.metric_results import attach_trace_results
 from rhesis.backend.app.services.project_membership import list_other_member_projects
-from rhesis.backend.app.services.rescore import InvalidRescore, plan_trace_rescore
+from rhesis.backend.app.services.rescore import (
+    InvalidRescore,
+    plan_trace_rescore,
+    running_window_rescore,
+)
 from rhesis.backend.app.services.telemetry.admission import InflightSlot, IngestRejected
 from rhesis.backend.app.services.telemetry.ingest import (
     TooManySpans,
@@ -892,20 +896,26 @@ def rescore_traces(
 ) -> TraceRescoreResponse:
     """Start a re-score run: a new run that judges stored traces again and keeps their old
     results. ``test_run_id`` re-scores that test run; otherwise the newest production
-    traces among ``trace_ids``, or matching the filters, at most 500, with the project's
-    trace metrics. ``dry_run`` only counts, and doesn't count against the job cap or the
+    traces among ``trace_ids``, or matching the filters, at most 500.
+
+    Production traces are judged with ``metric_ids``, any metric available in the project,
+    or its trace metrics when left out.
+
+    ``dry_run`` only counts, and doesn't count against the job cap or the
     rate limit.
 
     Raises:
         403: No access to the project, or no permission to update its traces
-        422: A metric isn't one of the project's trace metrics, or no trace matches
+        422: A metric was not found, or no trace matches
         429: Too many re-scores, or the organization's job cap is reached
     """
     with _updatable_project(request, current_user, db, tenant_context, body.project_id):
         try:
             plan, start = plan_trace_rescore(db, tenant_context[0], body)
             if body.dry_run:
-                return plan
+                # So a drawer reopened mid-job shows that job instead of offering a second.
+                running = running_window_rescore(db, tenant_context[0], body.project_id)
+                return plan.model_copy(update={"running_job_id": running.id if running else None})
             hit_post_parse_limit(
                 EXECUTION_RATE_LIMIT,
                 namespace=f"user:{request.url.path}",

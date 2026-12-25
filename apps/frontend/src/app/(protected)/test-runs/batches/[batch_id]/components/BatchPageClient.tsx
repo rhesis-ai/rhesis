@@ -129,6 +129,7 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
   if (!canRead) return <AccessDenied resource="test runs" />;
 
   const title = batchTitle(batch);
+  const running = BATCH_RUNNING_STATUSES.includes(batch.status);
   const tabs = BATCH_TABS.map((t, index) => ({
     ...t,
     label:
@@ -172,8 +173,13 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
           <FabGroup>
             <Fab
               icon={<RestartAltOutlinedIcon />}
-              tooltip="Run again"
+              tooltip={
+                running
+                  ? 'This batch is still running. It can be run again once it has finished.'
+                  : 'Run again'
+              }
               onClick={() => setRunAgainOpen(true)}
+              disabled={running}
               aria-label="Run again"
             />
           </FabGroup>

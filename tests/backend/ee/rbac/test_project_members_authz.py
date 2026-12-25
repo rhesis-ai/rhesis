@@ -162,8 +162,8 @@ class TestProjectMemberPermittedActions:
 @pytest.mark.integration
 class TestProjectMemberInheritedRoleDisplay:
     """Members with NULL project_membership.role_id inherit their org role for
-    authorization; list_project_members must surface that effective role in the
-  ``role`` field so the Members grid does not show "—"."""
+      authorization; list_project_members must surface that effective role in the
+    ``role`` field so the Members grid does not show "—"."""
 
     @pytest.fixture(autouse=True)
     def _setup(self, test_db: Session):

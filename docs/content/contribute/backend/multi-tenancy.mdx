@@ -22,7 +22,7 @@ apply it automatically.
 
 | Listener | SQLAlchemy hook | Behavior |
 | --- | --- | --- |
-| `auto_filter` | `Query.before_compile` | Adds organization and project predicates to ORM `db.query(...)` reads, updates, and deletes |
+| `auto_filter` | `Session.do_orm_execute` | Adds organization and project predicates to ORM reads, updates, and deletes |
 | `auto_stamp` | `Session.before_flush` | Fills `organization_id`, `user_id`, and `project_id` on new ORM objects when those columns are present and unset |
 
 Normal FastAPI routers do not need to call scope helpers directly:
@@ -99,13 +99,8 @@ with bypass_tenant_filter():
 Bypass only affects `auto_filter`. Inserts still receive the caller's
 organization, user, and project through `auto_stamp`.
 
-For the legacy Query API, a single query can also set `_bypass_scope = True`.
-
 ## Known limitations
 
-- `db.execute(select(...))` and `db.scalars(...)` are not filtered by the
-  `Query.before_compile` listener. Use `db.query(...)` or add explicit tenant
-  predicates for ORM 2.0 style queries.
 - `Session.bulk_insert_mappings()` and `bulk_save_objects()` bypass
   `before_flush`; include `organization_id`, `user_id`, and `project_id` in bulk
   payloads manually.
@@ -119,6 +114,17 @@ For the legacy Query API, a single query can also set `_bypass_scope = True`.
 Set `RHESIS_DISABLE_SCOPE_LISTENER=1` to disable the ORM auto-filter and
 auto-stamp listeners without redeploying. PostgreSQL row-level security remains
 active because the switch only affects the ORM listener layer.
+
+## Strict mode
+
+A query on a tenant table with no organization bound returns no rows, which is
+easy to miss. Set `RHESIS_SCOPE_STRICT_MODE=1` to raise `UnboundScopeError`
+instead. The backend tests run with it on. Like the kill switch, it is ignored
+on staging and production. It does not check tables that are only reached
+through `joinedload()`.
+
+If a test fails with this error, open the session with
+`get_db_with_tenant_variables()` or call `bind_scope_to_session()`.
 
 ## Related pages
 

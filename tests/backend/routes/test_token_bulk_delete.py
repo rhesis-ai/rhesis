@@ -86,9 +86,7 @@ class TestBulkDeleteTokensEndpoint:
         assert deleted_token.updated_at > original_updated_at
 
     def test_bulk_delete_unauthenticated(self, client: TestClient):
-        response = client.request(
-            "DELETE", "/tokens/bulk", json={"token_ids": [str(uuid.uuid4())]}
-        )
+        response = client.request("DELETE", "/tokens/bulk", json={"token_ids": [str(uuid.uuid4())]})
         assert response.status_code in [
             status.HTTP_401_UNAUTHORIZED,
             status.HTTP_403_FORBIDDEN,

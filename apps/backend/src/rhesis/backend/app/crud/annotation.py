@@ -21,6 +21,7 @@ from rhesis.backend.app.utils.crud_utils import (
     update_item,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
+from rhesis.backend.app.utils.sql_like import escape_like_pattern
 
 # Relationships serialized by schemas.Annotation.
 _ANNOTATION_RELATED_FIELDS = (
@@ -75,10 +76,10 @@ def _annotations_query(
 
     def _apply(q):
         if search:
-            pattern = f"%{search}%"
+            pattern = f"%{escape_like_pattern(search)}%"
             q = q.filter(
-                models.Annotation.comments.ilike(pattern)
-                | models.Annotation.target_reference.ilike(pattern)
+                models.Annotation.comments.ilike(pattern, escape="\\")
+                | models.Annotation.target_reference.ilike(pattern, escape="\\")
             )
         if rating:
             q = q.join(models.Annotation.status).filter(models.Status.name == rating)

@@ -90,6 +90,14 @@ class TestRuleTwoGivenTurns:
     def test_a_given_turn_can_carry_files(self):
         TestSpec(turns=[Turn(input="Here's my receipt", reply="Thanks", files=[uuid4()])])
 
+    def test_an_input_is_kept_as_written(self):
+        assert Turn(input=" .- \n").input == " .- \n"
+
+    @pytest.mark.parametrize("blank", ["", " \n"])
+    def test_a_blank_input_is_refused(self, blank):
+        with pytest.raises(ValidationError):
+            Turn(input=blank)
+
     def test_a_blank_reply_is_still_given_history(self):
         turn = Turn(input="Can I get a discount?", reply="  ")
         assert turn.is_given

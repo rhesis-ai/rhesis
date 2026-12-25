@@ -53,6 +53,26 @@ To redeploy or roll back production later, run `[Build & Deploy] All for K8s` wi
 
 </Steps>
 
+## Release a patch
+
+If everything on `main` is ready to ship, run the steps above with a `patch` bump.
+
+If it isn't, cut the patch from the last release instead:
+
+1. Create a branch from that release's tag and cherry-pick the fix onto it:
+
+   ```bash
+   git switch -c hotfix/judge-timeout v0.24.0
+   git cherry-pick -x <commit>
+   git push -u origin hotfix/judge-timeout
+   ```
+
+2. Run `[Release] 1. Set up release config` and `[Release] 2. Create and deploy (stg)` on the `hotfix/` branch, with a `patch` bump. The branch name has to start with `hotfix/`.
+3. Continue on the new release branch as usual, from the staging review on.
+4. Merge the release pull request into `main` by hand. The workflow leaves it open, because it conflicts with `main`, at least on the version numbers and changelogs. Resolve the conflicts on another branch, because pushing to the release branch deploys staging again.
+
+Any patch deploys the whole platform to production, even when only one component got a new version.
+
 ## Verify the release
 
 Publishing sets off several workflows that run independently of each other, so `[Release] 3. Deploy and publish` can succeed while one of them fails. After a release, confirm:

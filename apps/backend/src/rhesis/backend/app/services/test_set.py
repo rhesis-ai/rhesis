@@ -231,7 +231,11 @@ def generate_test_set_attributes(
     if documents_dict:
         metadata["sources"] = list(documents_dict.values())
 
+    # Merged onto what the test set already holds: this function owns the four keys
+    # below and nothing else. A garak-imported set keeps the attributes that say
+    # which probe built it, without which it can never be synced again.
     return {
+        **(test_set.attributes or {}),
         "topics": topics,
         REQUIREMENT_LIST_KEY: requirements,
         "metadata": metadata,
@@ -426,14 +430,13 @@ def create_test_set_associations(
         logger.info(f"Returning final result: {bulk_result}")
         return bulk_result
 
-    except Exception as e:
-        error_response = {
+    except Exception:
+        logger.exception("Associating tests with test set %s failed", test_set_id)
+        return {
             "success": False,
             "total_tests": len(test_ids),
-            "message": f"An error occurred while creating test set associations: {str(e)}",
+            "message": "An error occurred while creating test set associations.",
         }
-        logger.info(f"Exception occurred, returning: {error_response}")
-        return error_response
 
 
 def remove_test_set_associations(
@@ -502,12 +505,13 @@ def remove_test_set_associations(
             "message": f"Successfully removed {removed_count} test associations",
         }
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Removing tests from test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": len(test_ids),
             "removed_associations": 0,
-            "message": f"Failed to remove test set associations: {str(e)}",
+            "message": "Failed to remove test set associations.",
         }
 
 

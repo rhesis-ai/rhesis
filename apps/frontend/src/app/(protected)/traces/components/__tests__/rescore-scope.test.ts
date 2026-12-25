@@ -49,4 +49,47 @@ describe('rescoreScope', () => {
       'Re-scores the test run: a new run judges its results again.'
     );
   });
+
+  it.each(['selected', 'everything'] as const)(
+    'keeps to the test run when the scope is %s',
+    kind => {
+      const { request } = rescoreScope(
+        'p-1',
+        { timeRange: 'all', testRunId: 'run-3' },
+        {},
+        '',
+        kind,
+        ['t-1']
+      );
+
+      expect(request).toEqual({ project_id: 'p-1', test_run_id: 'run-3' });
+    }
+  );
+
+  it('takes only the ticked traces, filters and all ignored', () => {
+    const { request, note } = rescoreScope(
+      'p-1',
+      { timeRange: '7d', environment: 'production' },
+      { start_time_after: '2026-11-01T00:00:00Z' },
+      'refund',
+      'selected',
+      ['t-1', 't-2']
+    );
+
+    expect(request).toEqual({ project_id: 'p-1', trace_ids: ['t-1', 't-2'] });
+    expect(note).toContain('ticked in the list');
+  });
+
+  it('takes the whole project when nothing is to be filtered', () => {
+    const { request, note } = rescoreScope(
+      'p-1',
+      { timeRange: '7d', environment: 'production' },
+      { start_time_after: '2026-11-01T00:00:00Z' },
+      'refund',
+      'everything'
+    );
+
+    expect(request).toEqual({ project_id: 'p-1' });
+    expect(note).toContain('The production traces of this project');
+  });
 });

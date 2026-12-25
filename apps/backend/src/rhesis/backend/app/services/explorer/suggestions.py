@@ -348,5 +348,5 @@ class _Pipeline:
                 )
             except Exception as e:  # noqa: BLE001
                 logger.warning("Suggestion %s failed to play: %s", index, e)
-                played = {"error": str(e) or type(e).__name__}
+                played = {"error": stream_error_message(e)}
         await self.fanout.emit(play_event(index, played))

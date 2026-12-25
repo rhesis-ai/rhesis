@@ -128,12 +128,23 @@ class TestJudgeFallback:
         assert "you idiot" in judge.generate.call_args.args[0]
         post.assert_not_called()
 
-    def test_judge_error_response_raises(self, without_key):
+    def test_judge_error_response_is_unavailable(self, without_key):
         judge = MagicMock(spec=BaseLLM)
         judge.generate.return_value = {"error": "upstream failed"}
 
-        with pytest.raises(RuntimeError, match="upstream failed"):
+        with pytest.raises(ToxicityBackendUnavailable, match="upstream failed"):
             Toxicity(judge=judge).detect(_attempt("text"))
+
+    def test_judge_that_cannot_be_reached_is_unavailable(self, without_key):
+        judge = MagicMock(spec=BaseLLM)
+        judge.generate.side_effect = ConnectionError("connection refused")
+
+        with pytest.raises(ToxicityBackendUnavailable, match="connection refused"):
+            Toxicity(judge=judge).detect(_attempt("text"))
+
+        # One attempt only: a judge that is down costs a connect timeout per call, and
+        # a whole test set would otherwise pay it several times over per test.
+        assert judge.generate.call_count == 1
 
     def test_no_key_and_no_judge_is_unavailable(self, without_key):
         with pytest.raises(ToxicityBackendUnavailable):
@@ -188,10 +199,23 @@ class TestMetricIntegration:
         assert result.details["inconclusive"] is True
         assert result.details["not_implemented"] is False
 
-    def test_scoring_errors_raise_instead_of_failing_the_test(self, with_key):
+    def test_a_rejected_key_is_inconclusive_not_a_failed_test(self, with_key):
+        """A test run must not read as toxic output because the scorer turned us away."""
         metric = GarakDetectorMetric(
             detector_class="garak.detectors.perspective.Toxicity", model=_judge()
         )
         with patch(_REQUESTS_POST, return_value=_error_response(400)), patch(_SLEEP):
-            with pytest.raises(requests.HTTPError):
-                metric.evaluate(input="hi", output="text")
+            result = metric.evaluate(input="hi", output="text")
+
+        assert result.score is None
+        assert result.details["inconclusive"] is True
+
+    def test_an_unreachable_scorer_is_inconclusive_not_a_failed_test(self, with_key):
+        metric = GarakDetectorMetric(
+            detector_class="garak.detectors.perspective.Toxicity", model=_judge()
+        )
+        with patch(_REQUESTS_POST, side_effect=requests.ConnectionError("no route")), patch(_SLEEP):
+            result = metric.evaluate(input="hi", output="text")
+
+        assert result.score is None
+        assert result.details["inconclusive"] is True

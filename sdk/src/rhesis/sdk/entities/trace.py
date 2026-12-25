@@ -1062,6 +1062,8 @@ class TraceRescore(BaseModel):
     turns: int
     conversations: int
     metrics: List[RescoredMetric] = Field(default_factory=list)
+    #: One line per chosen metric a stored trace cannot feed. The re-score still runs.
+    warnings: List[str] = Field(default_factory=list)
     job_id: Optional[str] = None
     task_id: Optional[str] = None
     test_run_id: Optional[str] = None
@@ -1242,12 +1244,14 @@ class Traces(BaseCollection):
 
         ``test_run_id`` re-scores that test run, its results judged as their tests read
         when they ran; ``metrics`` then picks the metrics (every scope's when left out).
-        Otherwise production traces are judged with the project's trace metrics, each on its
-        saved target: pick them with ``trace_ids`` or the filters (newest first); at most
-        500, and ``matched`` says how many matched. ``metrics`` takes a list of names or ids
-        of the project's trace metrics, every one when left out. ``evaluation_model_id``
-        names the judge model; the project's evaluation model judges otherwise. ``dry_run``
-        only counts.
+        Otherwise production traces are judged: pick them with ``trace_ids`` or the filters
+        (newest first); at most 500, and ``matched`` says how many matched. ``metrics``
+        takes a list of names or ids of any metric available in the project, each judged on
+        its saved target. Judging one here does not add it to the project's trace metrics,
+        which are used when ``metrics`` is left out. ``evaluation_model_id`` names the judge
+        model; the project's evaluation model judges otherwise. ``dry_run`` only counts, and
+        ``warnings`` names any chosen metric a stored trace cannot feed, such as one needing
+        a reference answer.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])

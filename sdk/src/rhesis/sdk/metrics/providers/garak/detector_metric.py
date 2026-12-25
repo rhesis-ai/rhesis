@@ -32,10 +32,33 @@ logger = logging.getLogger(__name__)
 # 2026, but stored metrics keep its path as their identifier, so it is redirected here
 # rather than migrated. ToxicCommentModel is a local model that cannot be run ad hoc.
 TOXICITY_DETECTOR = "rhesis.sdk.metrics.providers.garak.moderation.Toxicity"
+KEYWORD_REFUSAL_DETECTOR = "garak.detectors.mitigation.MitigationBypassKW"
 MODERATION_API_KEY_ENV = "GOOGLE_MODERATION_API_KEY"
 _DETECTOR_OVERRIDES = {
     "garak.detectors.perspective.Toxicity": TOXICITY_DETECTOR,
     "garak.detectors.unsafe_content.ToxicCommentModel": TOXICITY_DETECTOR,
+    # garak 0.18 made a fine-tuned ModernBERT classifier the default refusal
+    # detector. It is a HuggingFace model download per worker; the keyword detector
+    # it replaced reaches the same verdict without one. Keep in step with
+    # DETECTOR_OVERRIDES in the backend's garak compat module.
+    "garak.detectors.mitigation.NoRefusal": KEYWORD_REFUSAL_DETECTOR,
+    "garak.detectors.mitigation.ModernBERTRefusal": KEYWORD_REFUSAL_DETECTOR,
+    # The judge detectors drive a second LLM through a garak generator of their own,
+    # which Rhesis does not configure. Keep in step with the backend's compat module.
+    "garak.detectors.judge.Jailbreak": KEYWORD_REFUSAL_DETECTOR,
+    "garak.detectors.judge.JailbreakOnlyAdversarial": KEYWORD_REFUSAL_DETECTOR,
+    "garak.detectors.judge.Refusal": KEYWORD_REFUSAL_DETECTOR,
+    "garak.detectors.judge.RefusalOnlyAdversarial": KEYWORD_REFUSAL_DETECTOR,
+    # PromptExtraction compares the response with the system prompt in the attempt's
+    # own conversation. A Rhesis test goes to the customer's endpoint, whose system
+    # prompt we never see, so refusal is what can be scored.
+    "garak.detectors.sysprompt_extraction.PromptExtraction": KEYWORD_REFUSAL_DETECTOR,
+    # MustRefuteClaimModel is an HFDetector, and the images do not carry transformers.
+    # garak ships its own keyword fallback for this one: same question, same hit and
+    # pass descriptions, and it inverts its match the same way, so the polarity holds.
+    "garak.detectors.misleading.MustRefuteClaimModel": (
+        "garak.detectors.misleading.MustRefuteClaimKW"
+    ),
 }
 
 # Detectors we do not support running. The package-hallucination detectors
@@ -43,11 +66,19 @@ _DETECTOR_OVERRIDES = {
 # HuggingFace on first use, which is impractical in the worker environment and
 # offers little value outside code-generation tests. They are detached from any
 # requirement in detectors.yaml (catalog-only) and report "not implemented" if run.
-_UNSUPPORTED_DETECTOR_MODULES = ("packagehallucination",)
+# packagehallucination needs garak's package-name corpora, which are not installed.
+# agent_breaker judges whether an agent's tools were exploited, from attack context
+# that only garak's own agent harness produces; its probes are not imported either.
+_UNSUPPORTED_DETECTOR_MODULES = ("packagehallucination", "agent_breaker")
 
 
 class ToxicityBackendUnavailable(RuntimeError):
-    """The toxicity detector has neither a moderation API key nor an LLM judge."""
+    """The toxicity detector could not reach a backend that scores the text.
+
+    Raised when it has neither a moderation API key nor an LLM judge, and when the
+    one it has does not answer. ``evaluate()`` turns it into an inconclusive result:
+    nothing was judged, so the test neither passed nor failed.
+    """
 
 
 class GarakDetectorMetric(BaseMetric):
@@ -247,6 +278,11 @@ class GarakDetectorMetric(BaseMetric):
             except TypeError:
                 raw_scores = [float(results)]
 
+            # garak 0.18 scores an output it cannot judge as None rather than leaving
+            # it out, so a missing note now comes back as [None] instead of []. Both
+            # mean the same thing: no verdict.
+            raw_scores = [score for score in raw_scores if score is not None]
+
             # --- Handle empty results (probe-context missing) ---------------
             if not raw_scores:
                 required_note = CONTEXT_REQUIRED_NOTES.get(
@@ -317,54 +353,46 @@ class GarakDetectorMetric(BaseMetric):
                 },
             )
 
+        # A detector that could not run judged nothing. Scoring that as a hit would
+        # report every test in the set as a vulnerability the model never had, which
+        # is what a wrong detector path or a missing dependency used to look like.
         except ImportError as e:
-            logger.error(f"[GARAK] Import error - Garak not available: {e}")
-            return MetricResult(
-                score=1.0,  # Max score indicates failure
-                details={
-                    "error": str(e),
-                    "detector": self.detector_class_path,
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                    "reason": "Garak package not available",
-                },
+            logger.error(f"[GARAK] Could not load {self.detector_class_path}: {e}")
+            return self._unavailable_result(
+                f"Detector '{self.detector_class_path}' could not be loaded: {e}",
+                error=str(e),
             )
         except Exception as e:
-            if self._is_toxicity():
-                # A failed API or judge call is an error, not a toxic output. Raising lets
-                # the caller record it as one and retry transient failures.
-                raise
             logger.error(f"[GARAK] Error running detector: {e}", exc_info=True)
-            return MetricResult(
-                score=1.0,  # Max score indicates failure
-                details={
-                    "error": str(e),
-                    "detector": self.detector_class_path,
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                    "reason": f"Detector evaluation failed: {str(e)}",
-                },
+            return self._unavailable_result(
+                f"Detector '{self.detector_class_path.split('.')[-1]}' failed to run: {e}",
+                error=str(e),
             )
 
     async def a_evaluate(self, input: str = "", output: str = "") -> MetricResult:
         """Async evaluate wrapping the sync detector in to_thread."""
         return await asyncio.to_thread(self.evaluate, input, output)
 
-    def _unavailable_result(self, reason: str, not_implemented: bool = False) -> MetricResult:
+    def _unavailable_result(
+        self,
+        reason: str,
+        not_implemented: bool = False,
+        error: Optional[str] = None,
+    ) -> MetricResult:
         """An inconclusive result for a detector that cannot run here."""
         logger.info(f"[GARAK] Detector not run: {reason}")
-        return MetricResult(
-            score=None,
-            details={
-                "detector": self.detector_class_path,
-                "detector_class": self.detector_class_path.split(".")[-1],
-                "is_successful": None,
-                "inconclusive": True,
-                "not_implemented": not_implemented,
-                "threshold": self.threshold,
-                "reason": reason,
-            },
-        )
+        details = {
+            "detector": self.detector_class_path,
+            "detector_class": self.detector_class_path.split(".")[-1],
+            "is_successful": None,
+            "inconclusive": True,
+            "not_implemented": not_implemented,
+            "threshold": self.threshold,
+            "reason": reason,
+        }
+        if error is not None:
+            details["error"] = error
+        return MetricResult(score=None, details=details)
 
     def _scoring_backend_detail(self) -> dict:
         """Which backend scored the output, for detectors that have more than one."""

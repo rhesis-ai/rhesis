@@ -12,7 +12,15 @@ from enum import StrEnum
 from typing import Annotated, Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from rhesis.sdk.metrics.base import (
     Backend,
@@ -76,6 +84,12 @@ def _trimmed(value: Any) -> Any:
     return value.strip() if isinstance(value, str) else value
 
 
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("cannot be blank")
+    return value
+
+
 Text = Annotated[Optional[str], BeforeValidator(_stripped)]
 """Optional text; blank becomes None."""
 Name = Annotated[str, BeforeValidator(_trimmed), Field(min_length=1)]
@@ -137,8 +151,9 @@ class Turn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    input: Name
-    """What the user says."""
+    input: Annotated[str, Field(min_length=1), AfterValidator(_not_blank)]
+    """What the user says, sent exactly as written: the spaces around it can matter, as in an
+    encoded prompt."""
     files: List[UUID] = Field(default_factory=list)
     """Files sent with this turn, by id."""
     reply: Annotated[Optional[str], BeforeValidator(_trimmed)] = None

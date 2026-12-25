@@ -57,6 +57,12 @@ RHESIS_DISABLE_SCOPE_LISTENER=1   Kill switch. Both filter and stamp are no-ops.
                                    database.py + re-applied by _reapply_tenant_vars);
                                    RLS remains the security backstop regardless.
 
+RHESIS_SCOPE_STRICT_MODE=1        Raise UnboundScopeError when a statement touches a
+                                   tenant table and no organization is bound. On in the
+                                   backend tests. Local/development only; the kill switch
+                                   and bypass_tenant_filter() win. set_session_variables
+                                   counts as bound.
+
 BYPASS
 ------
 Admin / cross-org reads: bypass_tenant_filter() context manager (scope.py). Disables
@@ -81,6 +87,7 @@ from enum import Enum
 
 from sqlalchemy import and_, event, or_
 from sqlalchemy.orm import Mapper, Session, with_loader_criteria
+from sqlalchemy.sql import visitors
 
 from rhesis.backend.app.constants import DEV_WORK_INFO_KEY
 
@@ -133,6 +140,13 @@ _listeners_registered: bool = False
 # Key under which RequestScope is stored in Session.info (mirrors _SCOPE_KEY in database.py)
 _SESSION_SCOPE_KEY = "_scope"
 
+# Where set_session_variables stores the RLS variables (_TENANT_VARS_KEY in database.py)
+_SESSION_TENANT_VARS_KEY = "_tenant_vars"
+
+
+class UnboundScopeError(RuntimeError):
+    """A statement touched a tenant table with no organization bound (strict mode)."""
+
 
 def _scope_from_session(session):
     """
@@ -171,6 +185,32 @@ def _kill_switch_active() -> bool:
     from rhesis.backend.app.config.settings import get_application_settings
 
     return get_application_settings().is_local_development
+
+
+def _strict_mode_active() -> bool:
+    """Return True when RHESIS_SCOPE_STRICT_MODE is set, in local/development only."""
+    if os.environ.get("RHESIS_SCOPE_STRICT_MODE", "").lower() not in ("1", "true"):
+        return False
+    from rhesis.backend.app.config.settings import get_application_settings
+
+    return get_application_settings().is_local_development
+
+
+def _raise_if_unbound(orm_execute_state) -> None:
+    """Strict mode: refuse a tenant-table statement on a session with no organization."""
+    if (orm_execute_state.session.info.get(_SESSION_TENANT_VARS_KEY) or {}).get("org_id"):
+        return
+    tenant_tables = {model_cls.__table__ for model_cls, _ in tenant_classes()}
+    touched = {
+        element.name
+        for element in visitors.iterate(orm_execute_state.statement)
+        if element in tenant_tables
+    }
+    if touched:
+        raise UnboundScopeError(
+            f"No organization bound for a query on {', '.join(sorted(touched))}. Open the "
+            "session with get_db_with_tenant_variables() or call bind_scope_to_session()."
+        )
 
 
 def _build_tenant_classes():
@@ -389,6 +429,8 @@ def setup_scope_listeners():
         # already-covered loads, not a correctness risk.
         scope = _scope_from_session(orm_execute_state.session)
         if scope.organization_id is None:
+            if _strict_mode_active():
+                _raise_if_unbound(orm_execute_state)
             return
 
         options = _tenant_options(scope.organization_id, scope.project_id)

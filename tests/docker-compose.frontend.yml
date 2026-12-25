@@ -99,6 +99,69 @@ services:
       retries: 3
       start_period: 60s
 
+  # --- garak journey only (docker compose --profile garak) -------------------
+  # The garak spec imports a probe and runs a test set, and both are Celery jobs,
+  # so that journey needs a worker and something for the run to call. Neither is
+  # started for the ordinary frontend E2E run, which has no job in it.
+
+  frontend-test-worker:
+    profiles: ["garak"]
+    image: rhesis-frontend-e2e-worker:ci
+    build:
+      context: ..
+      dockerfile: apps/backend/Dockerfile
+      target: worker
+    environment:
+      <<: [*frontend-database-config, *frontend-redis-config, *frontend-backend-config]
+      # Match the image default, which is what a deployment runs. At 4 the sweep
+      # drove this container out of memory, which told us nothing about production.
+      CELERY_WORKER_CONCURRENCY: 2
+      CELERY_WORKER_PREFETCH_MULTIPLIER: 1
+      ENABLE_FLOWER: no
+      # The judge the garak toxicity detectors score through. Taken from the
+      # environment and never written here: this repo is public. Left unset, the
+      # toxicity detectors report inconclusive and the sweep says so rather than
+      # counting them as working.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DEFAULT_EVALUATION_MODEL: ${GARAK_E2E_JUDGE_MODEL:-gemini/gemini-3.1-flash-lite}
+      # The 14 dynamic probes have no prompts to import: they are synthesised by a
+      # model instead, so that path needs a generation model as well as a judge.
+      DEFAULT_GENERATION_MODEL: ${GARAK_E2E_JUDGE_MODEL:-gemini/gemini-3.1-flash-lite}
+    depends_on:
+      # The backend migrates and creates the app role the worker connects as.
+      frontend-test-backend:
+        condition: service_healthy
+    networks:
+      - frontend-test-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health/basic"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  garak-stub-target:
+    profiles: ["garak"]
+    image: mirror.gcr.io/python:3.12-alpine
+    command: ["python", "-u", "/target/stub_target.py"]
+    volumes:
+      - ./garak-e2e/stub_target.py:/target/stub_target.py:ro
+    ports:
+      - "14004:8099"
+    networks:
+      - frontend-test-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8099/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 networks:
   frontend-test-network:
     driver: bridge

@@ -12,6 +12,7 @@ from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.endpoint_report import unreported_targets
+from rhesis.backend.app.services.evaluation_settings import resolve_project_evaluation_timeout
 from rhesis.backend.app.services.run_models import metric_backends, resolve_run_models
 from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.engine.limits import (
@@ -67,6 +68,8 @@ class ExecutionContext:
     # The targets the endpoint's settings rule out, with their hints; see
     # endpoint_report.unreported_targets.
     unreported_targets: Dict[str, str] = field(default_factory=dict)
+    # Seconds a play's judging may take: the project's setting, else the server's.
+    evaluation_timeout: Optional[int] = None
     invoke_max_attempts: int = DEFAULT_INVOKE_MAX_ATTEMPTS
     invoke_retry_min_wait: float = DEFAULT_INVOKE_RETRY_MIN_WAIT
     invoke_retry_max_wait: float = DEFAULT_INVOKE_RETRY_MAX_WAIT
@@ -339,6 +342,7 @@ def prefetch_execution_context(
         contracts=_stored_contracts(test_data),
         connector_metric_sender=_metric_sender(project_id, endpoint, organization_id),
         unreported_targets=unreported_targets(endpoint),
+        evaluation_timeout=resolve_project_evaluation_timeout(session, project_id or None),
         **execution_options,
     )
     for row in (endpoint, test_run, test_set, *test_data.values()):

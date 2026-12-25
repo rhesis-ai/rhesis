@@ -43,6 +43,7 @@ import { Can } from '@/components/common/Can';
 import { useNotifications } from '@/components/common/NotificationContext';
 import TypedValueEditor from './TypedValueEditor';
 import PromoteEnvironmentDialog from './PromoteEnvironmentDialog';
+import { isImeComposing } from '@/utils/keyboard';
 import ExperimentOverviewTab from './ExperimentOverviewTab';
 import ExperimentVersionsGrid from './ExperimentVersionsGrid';
 import ExperimentRunsTab from './ExperimentRunsTab';
@@ -540,7 +541,7 @@ export default function ExperimentDetailClient({
           value={renameValue}
           onChange={e => setRenameValue(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault();
               void handleRenameSubmit();
             }

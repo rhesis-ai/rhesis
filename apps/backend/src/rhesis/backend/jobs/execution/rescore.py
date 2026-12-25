@@ -2,42 +2,53 @@
 
 A test run's re-score judges each of its results on its trace, as the test read when it ran
 (``test_result.test_spec``), and stores a result of its own pointing at the same trace. A
-production window's judges each trace with the project trace metrics it picked, phase by
-phase as live scoring does, into rows of its own. The old results stay either way, and a
-reviewer's override of the same metric is carried onto the new row.
+production window's judges each trace with the metrics it picked, phase by phase as live
+scoring does, into rows of its own. The old results stay either way, and a reviewer's
+override of the same metric is carried onto the new row.
 
-A few traces are judged at once. A test run's results are read once up front; each new
-result is written in a session of its own.
+A few traces are judged at once, and a production trace's turns together. A test run's
+results are read once up front; each new result is written in a session of its own.
 """
 
 import logging
 import threading
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Executor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from functools import partial
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from psycopg.errors import DeadlockDetected
 from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.metric_result import overrides_on_result, overrides_on_trace
-from rhesis.backend.app.crud.project import find_project
-from rhesis.backend.app.crud.telemetry import root_span_rows, trace_ids_of_test_results
+from rhesis.backend.app.crud.telemetry import (
+    NotFirstRootError,
+    root_span_rows,
+    trace_ids_of_test_results,
+)
 from rhesis.backend.app.crud.test_result import newest_result_ids
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import bind_scope_to_session, get_db_with_tenant_variables
+from rhesis.backend.app.schemas.rescore_metadata import (
+    RescoreMetadata,
+    RescoreMetricCount,
+    RescoreVerdict,
+)
 from rhesis.backend.app.services.connector.metric_sender import connector_metric_sender
+from rhesis.backend.app.services.evaluation_settings import resolve_project_evaluation_timeout
 from rhesis.backend.app.services.metric_results import carry_overrides, owning_session
 from rhesis.backend.app.services.metric_scope import MetricScopes
 from rhesis.backend.app.services.rescore import Rescore
 from rhesis.backend.app.services.run_config import RunConfigKey, run_config_of
 from rhesis.backend.app.services.run_models import resolve_run_models
-from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.app.services.test_output import stored_output
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.usage_attribution import with_usage_attribution
@@ -64,6 +75,20 @@ logger = logging.getLogger(__name__)
 
 #: Traces judged at once.
 RESCORE_CONCURRENCY = 5
+#: Production turns judged at once across the run, whichever traces they belong to.
+RESCORE_TURN_CONCURRENCY = RESCORE_CONCURRENCY
+#: Traces between writes of a production re-score's per-metric counts, which the drawer polls.
+RESCORE_REPORT_EVERY = 10
+
+#: Which result a trace shows when a metric's units differ: the highest.
+_VERDICT_RANK = {
+    RescoreVerdict.NOT_APPLICABLE: 0,
+    RescoreVerdict.INCONCLUSIVE: 1,
+    RescoreVerdict.ERROR: 2,
+    RescoreVerdict.PASSED: 3,
+    RescoreVerdict.FAILED: 4,
+}
+Verdicts = Dict[str, RescoreVerdict]
 
 
 class Outcome(StrEnum):
@@ -72,6 +97,35 @@ class Outcome(StrEnum):
     # Also the status a production evaluation returns at the token limit.
     QUOTA_EXCEEDED = "quota_exceeded"
     NOT_STARTED = "not_started"
+
+
+class _Report:
+    """A production re-score's counts, stored on its job row as the traces land."""
+
+    def __init__(self, write: Optional[Callable[[Dict[str, Any]], None]]):
+        self._write = write
+        self._stored = RescoreMetadata()
+
+    def start(self, traces: int, metrics: List[str]) -> None:
+        self._stored.traces, self._stored.metrics = traces, metrics
+        self.write()
+
+    def add(self, outcome: Outcome, verdicts: Verdicts) -> None:
+        if outcome is Outcome.JUDGED:
+            self._stored.rescored += 1
+        elif outcome is Outcome.FAILED:
+            self._stored.failed += 1
+        for name, verdict in verdicts.items():
+            if verdict is RescoreVerdict.INCONCLUSIVE:
+                continue
+            count = self._stored.metric_counts.setdefault(name, RescoreMetricCount())
+            setattr(count, verdict.value, getattr(count, verdict.value) + 1)
+        if (self._stored.rescored + self._stored.failed) % RESCORE_REPORT_EVERY == 0:
+            self.write()
+
+    def write(self) -> None:
+        if self._write:
+            self._write(self._stored.model_dump(mode="json"))
 
 
 @dataclass(frozen=True)
@@ -236,6 +290,7 @@ def _judging(db: Session, run: _Run, result_ids: List[Any]) -> _Judging:
             metric_models=resolve_metric_judge_models(db, run.organization_id, configs),
             require_model=True,
             unreported_targets=unreported_targets(endpoint) if endpoint else {},
+            evaluation_timeout=resolve_project_evaluation_timeout(db, run.project_id or None),
         ),
     )
 
@@ -300,8 +355,45 @@ def _judge_result(run: _Run, judging: _Judging, result_id: Any) -> Outcome:
     return Outcome.JUDGED
 
 
-def _judge_trace(run: _Run, trace_id: str, *, metric_ids: List[str]) -> Outcome:
-    """Judge one production trace again: each turn, then the conversation if it is one."""
+def _with_one_retry(step: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
+    """Run a phase, again once if another writer took the spans in the other order or an
+    earlier root arrived meanwhile (the evaluation re-raises what it would retry on)."""
+    try:
+        return step()
+    except NotFirstRootError:
+        return step()
+    except OperationalError as e:
+        if not isinstance(e.orig, DeadlockDetected):
+            raise
+        return step()
+
+
+def _together(turns: Executor, phases: List[Callable[[], Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Every turn's evaluation, judged on ``turns``."""
+    # Attributed again: the pool's threads are not the one the trace is judged on.
+    futures = [turns.submit(with_usage_attribution(_with_one_retry), phase) for phase in phases]
+    try:
+        return [future.result() for future in futures]
+    except Exception:
+        # The trace has failed either way: don't pay for the turns that haven't started.
+        for future in futures:
+            future.cancel()
+        raise
+
+
+def _verdicts_of(phases: List[Dict[str, Any]]) -> Verdicts:
+    """Each metric's verdict for the trace: it failed if it failed any unit it judged."""
+    merged: Verdicts = {}
+    for phase in phases:
+        for name, verdict in (phase.get("verdicts") or {}).items():
+            merged[name] = max(merged.get(name, verdict), verdict, key=_VERDICT_RANK.__getitem__)
+    return merged
+
+
+def _judge_trace(
+    run: _Run, trace_id: str, *, metric_ids: List[str], turns: Executor
+) -> Tuple[Outcome, Verdicts]:
+    """Judge one production trace again: its turns, then the conversation if it is one."""
     from rhesis.backend.jobs.telemetry.evaluate import (
         evaluate_conversation_trace_metrics,
         evaluate_turn_trace_metrics,
@@ -318,45 +410,52 @@ def _judge_trace(run: _Run, trace_id: str, *, metric_ids: List[str]) -> Outcome:
         "metric_ids": metric_ids,
         "evaluation_model_id": run.evaluation_model_id,
     }
-    phases = [
-        lambda root_id=root_id: evaluate_turn_trace_metrics.run(
-            *context, root_span_id=root_id, **options
+    judged = _together(
+        turns,
+        [
+            partial(evaluate_turn_trace_metrics.run, *context, root_span_id=root_id, **options)
+            for root_id, _ in roots
+        ],
+    )
+    out_of_tokens = any(phase.get("status") == Outcome.QUOTA_EXCEEDED for phase in judged)
+    if not out_of_tokens and any(conversation for _, conversation in roots):
+        conversation = _with_one_retry(
+            partial(evaluate_conversation_trace_metrics.run, *context, **options)
         )
-        for root_id, _ in roots
-    ]
-    if any(conversation for _, conversation in roots):
-        phases.append(lambda: evaluate_conversation_trace_metrics.run(*context, **options))
-    for phase in phases:
-        if phase().get("status") == Outcome.QUOTA_EXCEEDED:
-            return Outcome.QUOTA_EXCEEDED
-    return Outcome.JUDGED
+        judged.append(conversation)
+        out_of_tokens = conversation.get("status") == Outcome.QUOTA_EXCEEDED
+    outcome = Outcome.QUOTA_EXCEEDED if out_of_tokens else Outcome.JUDGED
+    return outcome, _verdicts_of(judged)
 
 
 def _judge_all(
     run: _Run,
     items: List[Any],
-    judge: Callable[[Any], Outcome],
+    judge: Callable[[Any], Tuple[Outcome, Verdicts]],
     on_progress: Optional[Callable[[int, int], None]],
+    report: _Report,
 ) -> Counter:
-    def judged(item: Any) -> Outcome:
+    def judged(item: Any) -> Tuple[Outcome, Verdicts]:
         if run.stopped():
-            return Outcome.NOT_STARTED
+            return Outcome.NOT_STARTED, {}
         try:
-            outcome = judge(item)
+            outcome, verdicts = judge(item)
         except Exception as e:
             logger.error(f"Re-scoring {item} failed: {e}", exc_info=True)
-            return Outcome.FAILED
+            return Outcome.FAILED, {}
         if outcome is Outcome.QUOTA_EXCEEDED:
             run.out_of_tokens.set()
-        return outcome
+        return outcome, verdicts
 
     counts: Counter = Counter()
     with ThreadPoolExecutor(max_workers=RESCORE_CONCURRENCY) as pool:
         futures = [pool.submit(with_usage_attribution(judged), item) for item in items]
-        for done, future in enumerate(as_completed(futures), 1):
-            counts[future.result()] += 1
+        for future in as_completed(futures):
+            outcome, verdicts = future.result()
+            counts[outcome] += 1
+            report.add(outcome, verdicts)
             if on_progress:
-                on_progress(done, len(items))
+                on_progress(counts[Outcome.JUDGED] + counts[Outcome.FAILED], len(items))
     return counts
 
 
@@ -372,17 +471,34 @@ def _stop_reason(counts: Counter, total: int) -> Optional[str]:
     return None
 
 
-def _picked_trace_metrics(db: Session, test_run: models.TestRun) -> List[str]:
-    """The run's picked metrics that are still trace metrics of its project."""
-    project = find_project(db, str(test_run.project_id))
-    assigned = {str(i) for i in trace_metrics_config(project).get("metric_ids") or []}
+def _picked_metrics(db: Session, test_run: models.TestRun) -> Dict[str, str]:
+    """The run's picked metrics that still exist, ``{id: name}``."""
     picked = run_config_of(test_run).get(RunConfigKey.METRICS.value) or []
-    kept = [str(entry["id"]) for entry in picked if str(entry["id"]) in assigned]
-    if not kept:
-        raise TestExecutionError(
-            "None of the picked metrics is a trace metric of this project now."
-        )
-    return kept
+    ids = [str(entry["id"]) for entry in picked]
+    found = {
+        str(m.id): m.name or m.class_name
+        for m in get_metrics_by_ids(db, str(test_run.organization_id), ids)
+    }
+    if not found:
+        raise TestExecutionError("None of the chosen metrics exists any more.")
+    return {i: found[i] for i in ids if i in found}
+
+
+def _judge_window(
+    run: _Run,
+    trace_ids: List[str],
+    metrics: Dict[str, str],
+    on_progress: Optional[Callable[[int, int], None]],
+    report: _Report,
+) -> Counter:
+    """Judge a window's traces, their turns on a pool of their own: a trace waits on its
+    turns, and would wait for ever on work queued behind it in the same pool."""
+    report.start(len(trace_ids), list(metrics.values()))
+    with ThreadPoolExecutor(max_workers=RESCORE_TURN_CONCURRENCY) as turns:
+        judge = partial(_judge_trace, run, metric_ids=list(metrics), turns=turns)
+        counts = _judge_all(run, trace_ids, judge, on_progress, report)
+    report.write()
+    return counts
 
 
 def _run_context(test_run: models.TestRun, evaluation_model: Any) -> _Run:
@@ -418,25 +534,31 @@ def execute_rescore(
     rescore: Rescore,
     on_progress: Optional[Callable[[int, int], None]] = None,
     on_emit: Optional[Callable[[str], None]] = None,
+    on_metadata: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
-    """Judge the traces ``rescore`` names again, as ``test_run``'s results."""
+    """Judge the traces ``rescore`` names again, as ``test_run``'s results. ``on_metadata``
+    stores a production re-score's counts on its job."""
     start = datetime.now(timezone.utc)
     if rescore.source_run_id is not None:
         items = newest_result_ids(session, rescore.source_run_id)
         run = _run_context(test_run, resolve_run_models(session, test_run).evaluation)
-        judge: Callable[[Any], Outcome] = partial(_judge_result, run, _judging(session, run, items))
+        judging = _judging(session, run, items)
+        judge_items = partial(
+            _judge_all, run, items, lambda item: (_judge_result(run, judging, item), {})
+        )
     else:
-        metric_ids = _picked_trace_metrics(session, test_run)
+        metrics = _picked_metrics(session, test_run)
         items = rescore.window.traces(session, test_run.project_id)[0]
         run = _run_context(test_run, None)
-        judge = partial(_judge_trace, run, metric_ids=metric_ids)
+        judge_items = partial(_judge_window, run, items, metrics)
     update_test_run_start(session, test_run, ExecutionMode.PARALLEL, len(items), start)
     # Each trace is judged in its own session; this one holds nothing open meanwhile.
     session.commit()
     if on_emit:
         on_emit(f"Re-scoring {len(items)} traces")
 
-    counts = _judge_all(run, items, judge, on_progress)
+    report = _Report(on_metadata if rescore.window is not None else None)
+    counts = judge_items(on_progress, report)
     reason = _stop_reason(counts, len(items))
     if reason and on_emit:
         on_emit(reason)

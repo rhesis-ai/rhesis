@@ -25,6 +25,7 @@ import {
   Groups as GroupIcon,
   Search as SearchIcon,
 } from '@mui/icons-material';
+import { isImeComposing } from '@/utils/keyboard';
 import { getRoleChipSx } from '../../rbac/role-display';
 import type { RoleRead } from '../../rbac/types';
 import type { EveryoneElse, MappingRule } from '../types';
@@ -183,6 +184,7 @@ export function GroupPicker({
           if (e.key !== 'Enter') return;
           // Never let Enter submit the SSO form behind the picker.
           e.preventDefault();
+          if (isImeComposing(e)) return;
           if (typed && !taken.includes(typed)) pick(typed);
         }}
         slotProps={{

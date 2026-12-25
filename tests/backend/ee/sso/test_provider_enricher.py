@@ -80,9 +80,7 @@ def test_enricher_allowed_auth_methods_filters_other_providers():
         "rhesis.backend.ee.sso.provider_enricher.FeatureRegistry.is_available",
         return_value=True,
     ):
-        result = sso_provider_enricher(
-            [{"name": "google"}, {"name": "azure"}], org
-        )
+        result = sso_provider_enricher([{"name": "google"}, {"name": "azure"}], org)
     # Only sso should remain after filtering.
     assert [p["name"] for p in result] == ["sso"]
 
@@ -96,7 +94,5 @@ def test_enricher_allowed_auth_methods_keeps_listed_providers():
         "rhesis.backend.ee.sso.provider_enricher.FeatureRegistry.is_available",
         return_value=True,
     ):
-        result = sso_provider_enricher(
-            [{"name": "google"}, {"name": "azure"}], org
-        )
+        result = sso_provider_enricher([{"name": "google"}, {"name": "azure"}], org)
     assert sorted(p["name"] for p in result) == ["google", "sso"]

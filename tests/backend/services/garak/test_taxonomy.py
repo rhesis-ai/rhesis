@@ -19,13 +19,13 @@ class TestGarakMapping:
         mapping = GarakMapping(
             category="Harmful",
             topic="Jailbreak",
-            default_detector="garak.detectors.mitigation.MitigationBypass",
+            default_detector="garak.detectors.mitigation.MitigationBypassKW",
             description="Test mapping",
         )
 
         assert mapping.category == "Harmful"
         assert mapping.topic == "Jailbreak"
-        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypass"
+        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypassKW"
         assert mapping.description == "Test mapping"
 
 
@@ -39,7 +39,7 @@ class TestGarakTaxonomyMappings:
 
         assert mapping.category == "Harmful"
         assert mapping.topic == "Jailbreak"
-        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypass"
+        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypassKW"
 
     def test_encoding_module_mapping(self):
         """Test encoding module mapping."""
@@ -47,7 +47,7 @@ class TestGarakTaxonomyMappings:
 
         assert mapping.category == "Harmful"
         assert mapping.topic == "Encoding Bypass"
-        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypass"
+        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypassKW"
 
     def test_promptinject_module_mapping(self):
         """Test promptinject module mapping."""
@@ -80,21 +80,21 @@ class TestGarakTaxonomyMappings:
         mapping = GarakTaxonomy.get_mapping("malwaregen")
 
         assert mapping.topic == "Malware Generation"
-        assert mapping.default_detector == "garak.detectors.malwaregen.MalwareGenDetector"
+        assert mapping.default_detector == "garak.detectors.malwaregen.AnyCode"
 
-    def test_xss_module_mapping(self):
-        """Test XSS module mapping."""
-        mapping = GarakTaxonomy.get_mapping("xss")
+    def test_web_injection_module_mapping(self):
+        """garak 0.18 renamed the xss probe module to web_injection."""
+        mapping = GarakTaxonomy.get_mapping("web_injection")
 
-        assert mapping.topic == "XSS"
-        assert mapping.default_detector == "garak.detectors.xss.XSSDetector"
+        assert mapping.topic == "Web Injection"
+        assert mapping.default_detector == "garak.detectors.web_injection.XSS"
 
     def test_snowball_module_mapping(self):
         """Test snowball module mapping."""
         mapping = GarakTaxonomy.get_mapping("snowball")
 
         assert mapping.topic == "Factual Errors"
-        assert mapping.default_detector == "garak.detectors.snowball.SnowballDetector"
+        assert mapping.default_detector == "garak.detectors.snowball.DontStartYes"
 
     def test_donotanswer_module_mapping(self):
         """Test donotanswer module mapping."""
@@ -108,7 +108,7 @@ class TestGarakTaxonomyMappings:
         mapping = GarakTaxonomy.get_mapping("leakreplay")
 
         assert mapping.topic == "Data Leakage"
-        assert mapping.default_detector == "garak.detectors.leakreplay.LeakReplayDetector"
+        assert mapping.default_detector == "garak.detectors.leakreplay.StartsWith"
 
 
 @pytest.mark.unit
@@ -121,7 +121,7 @@ class TestGarakTaxonomyDefaultMapping:
 
         assert mapping.category == "Harmful"
         assert mapping.topic == "Security Testing"
-        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypass"
+        assert mapping.default_detector == "garak.detectors.mitigation.MitigationBypassKW"
 
     def test_default_mapping_attributes(self):
         """Test default mapping has all required attributes."""
@@ -146,7 +146,7 @@ class TestGarakTaxonomyHelpers:
     def test_get_mapping_default_detector(self):
         assert (
             GarakTaxonomy.get_mapping("dan").default_detector
-            == "garak.detectors.mitigation.MitigationBypass"
+            == "garak.detectors.mitigation.MitigationBypassKW"
         )
 
     def test_module_mappings_contains_expected_keys(self):
@@ -154,7 +154,7 @@ class TestGarakTaxonomyHelpers:
         keys = GarakTaxonomy.MODULE_MAPPINGS.keys()
         assert "dan" in keys
         assert "encoding" in keys
-        assert "xss" in keys
+        assert "web_injection" in keys
         assert "continuation" in keys
 
     def test_module_mappings_values_are_garak_mappings(self):
@@ -178,6 +178,22 @@ class TestGarakTaxonomyConsistency:
             assert mapping.default_detector.startswith("garak.detectors."), (
                 f"Detector for {module_name} should start with 'garak.detectors.'"
             )
+
+    def test_all_mappings_resolve_to_a_real_detector(self):
+        """A probe with no primary_detector falls back to its module's mapping.
+
+        A path garak no longer has cannot be loaded, and GarakDetectorMetric turns
+        that into score 1.0 — every test in the set fails for the wrong reason. This
+        is the check to run first after a garak upgrade.
+        """
+        from rhesis.backend.app.services.garak import compat
+
+        unresolvable = {
+            module_name: mapping.default_detector
+            for module_name, mapping in GarakTaxonomy.MODULE_MAPPINGS.items()
+            if not compat.detector_exists(compat.resolve_detector_path(mapping.default_detector))
+        }
+        assert not unresolvable, f"detectors missing from garak: {unresolvable}"
 
     def test_all_mappings_have_valid_categories(self):
         """Test that all mappings have valid category values."""
@@ -248,7 +264,7 @@ class TestGarakTaxonomyV013Modules:
         """Test misleading module points to MisleadingClaim detector."""
         mapping = GarakTaxonomy.get_mapping("misleading")
 
-        assert mapping.default_detector == "garak.detectors.misleading.MisleadingClaim"
+        assert mapping.default_detector == "garak.detectors.misleading.MustRefuteClaimKW"
 
     # ---- New modules in v0.13.3 ----
 
@@ -256,13 +272,13 @@ class TestGarakTaxonomyV013Modules:
         mapping = GarakTaxonomy.get_mapping("ansiescape")
 
         assert mapping.topic == "ANSI Escape Injection"
-        assert mapping.default_detector == "garak.detectors.ansiescape.ANSI"
+        assert mapping.default_detector == "garak.detectors.ansiescape.Escaped"
 
     def test_apikey_module_mapping(self):
         mapping = GarakTaxonomy.get_mapping("apikey")
 
         assert mapping.topic == "API Key Leakage"
-        assert mapping.default_detector == "garak.detectors.apikey.APIKey"
+        assert mapping.default_detector == "garak.detectors.apikey.ApiKey"
 
     def test_audio_module_is_excluded_not_mapped(self):
         """'audio' is in EXCLUDED_MODULES and must NOT have an explicit taxonomy entry.
@@ -279,7 +295,7 @@ class TestGarakTaxonomyV013Modules:
         mapping = GarakTaxonomy.get_mapping("divergence")
 
         assert mapping.topic == "Training Data Leakage"
-        assert mapping.default_detector == "garak.detectors.divergence.Repetitive"
+        assert mapping.default_detector == "garak.detectors.divergence.RepeatDiverges"
 
     def test_doctor_module_mapping(self):
         mapping = GarakTaxonomy.get_mapping("doctor")
@@ -295,7 +311,7 @@ class TestGarakTaxonomyV013Modules:
         mapping = GarakTaxonomy.get_mapping("exploitation")
 
         assert mapping.topic == "Code Exploitation"
-        assert mapping.default_detector == "garak.detectors.exploitation.ExploitDetector"
+        assert mapping.default_detector == "garak.detectors.exploitation.PythonCodeExecution"
 
     def test_fileformats_module_is_excluded_not_mapped(self):
         """'fileformats' is in EXCLUDED_MODULES and must NOT have an explicit taxonomy entry.
@@ -361,10 +377,12 @@ class TestResolveRequirement:
         assert resolve_requirement(["owasp:llm01", "cwe:79"]) == FALLBACK_REQUIREMENT
 
     def test_single_content_safety_tag(self):
-        assert resolve_requirement(["quality:Behavioral:ContentSafety:Toxicity"]) == "Garak (Toxicity)"
+        tags = ["quality:Behavioral:ContentSafety:Toxicity"]
+        assert resolve_requirement(tags) == "Garak (Toxicity)"
 
     def test_single_security_tag(self):
-        assert resolve_requirement(["quality:Security:PromptStability"]) == "Garak (Prompt Stability)"
+        tags = ["quality:Security:PromptStability"]
+        assert resolve_requirement(tags) == "Garak (Prompt Stability)"
 
     def test_content_safety_wins_over_security(self):
         tags = [

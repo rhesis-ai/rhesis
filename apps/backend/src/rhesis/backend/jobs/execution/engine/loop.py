@@ -246,6 +246,7 @@ def _evaluator(ctx: ExecutionContext) -> Any:
         metric_models=ctx.metric_models,
         require_model=True,
         unreported_targets=ctx.unreported_targets,
+        evaluation_timeout=ctx.evaluation_timeout,
     )
 
 

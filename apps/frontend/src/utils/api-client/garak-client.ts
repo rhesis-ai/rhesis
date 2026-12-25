@@ -110,6 +110,7 @@ export interface GarakSyncPreviewResponse {
   new_version: string;
   to_add: number;
   to_remove: number;
+  to_update: number;
   unchanged: number;
   probe_class?: string;
   module_name?: string;

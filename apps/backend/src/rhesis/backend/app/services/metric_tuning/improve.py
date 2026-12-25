@@ -56,7 +56,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     normalize_metric_name,
 )
-from rhesis.backend.app.services.metric_results import entries_by_test_result
+from rhesis.backend.app.services.metric_results import entries_by_test_result, entry_error
 from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import (
@@ -215,7 +215,8 @@ def _overriding_metric_entry(
     they agree. So its presence means the person contradicted the metric, and its
     ``annotation_id`` means this annotation is the one currently doing so rather
     than a superseded one. Re-deriving either from the verdicts would be a second
-    implementation of a rule that already has one.
+    implementation of a rule that already has one. A metric that errored judged
+    nothing, so a verdict on it contradicts nothing.
     """
     if not metrics:
         return None
@@ -228,7 +229,7 @@ def _overriding_metric_entry(
     override = entry.get("override")
     if not isinstance(override, dict):
         return None
-    if str(override.get("annotation_id")) != str(annotation_id):
+    if str(override.get("annotation_id")) != str(annotation_id) or entry_error(entry):
         return None
     return entry
 

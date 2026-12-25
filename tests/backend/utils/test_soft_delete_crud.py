@@ -55,7 +55,9 @@ class TestSoftDeletion:
         from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 
         with pytest.raises(ItemDeletedException):
-            crud_utils.get_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+            crud_utils.get_item(
+                test_db, models.Requirement, requirement_id, organization_id=test_org_id
+            )
 
         # Verify item still exists in database with deleted_at set
         with without_soft_delete_filter():
@@ -90,11 +92,15 @@ class TestSoftDeletion:
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Try to get the deleted item - should raise exception
         with pytest.raises(ItemDeletedException):
-            crud_utils.get_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+            crud_utils.get_item(
+                test_db, models.Requirement, requirement_id, organization_id=test_org_id
+            )
 
     def test_get_item_includes_deleted_when_requested(self, test_db: Session, test_org_id):
         """Test that get_item can include soft-deleted items when requested."""
@@ -105,11 +111,17 @@ class TestSoftDeletion:
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Get the deleted item with include_deleted=True
         found = crud_utils.get_item(
-            test_db, models.Requirement, requirement_id, organization_id=test_org_id, include_deleted=True
+            test_db,
+            models.Requirement,
+            requirement_id,
+            organization_id=test_org_id,
+            include_deleted=True,
         )
 
         assert found is not None
@@ -120,15 +132,24 @@ class TestSoftDeletion:
         """Test that get_deleted_items returns only soft-deleted items."""
         # Create multiple requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement1 = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement2 = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         # Delete some requirements
@@ -165,7 +186,9 @@ class TestSoftDeletion:
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Restore the requirement
         restored = crud_utils.restore_item(
@@ -242,7 +265,9 @@ class TestSoftDeletion:
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Hard delete the soft-deleted requirement
         success = crud_utils.hard_delete_item(
@@ -354,7 +379,9 @@ class TestSoftDeleteContext:
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Nested context managers
         with without_soft_delete_filter():
@@ -373,7 +400,9 @@ class TestSoftDeleteContext:
         from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 
         with pytest.raises(ItemDeletedException):
-            crud_utils.get_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+            crud_utils.get_item(
+                test_db, models.Requirement, requirement_id, organization_id=test_org_id
+            )
 
 
 @pytest.mark.unit

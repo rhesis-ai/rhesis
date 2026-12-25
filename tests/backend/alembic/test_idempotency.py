@@ -70,10 +70,16 @@ class TestIndexExists:
 
 class TestFkExists:
     def test_returns_true_when_constraint_found(self):
-        assert fk_exists(_conn(found=True), "project_membership_role_id_fkey", "project_membership") is True
+        assert (
+            fk_exists(_conn(found=True), "project_membership_role_id_fkey", "project_membership")
+            is True
+        )
 
     def test_returns_false_when_constraint_absent(self):
-        assert fk_exists(_conn(found=False), "project_membership_role_id_fkey", "project_membership") is False
+        assert (
+            fk_exists(_conn(found=False), "project_membership_role_id_fkey", "project_membership")
+            is False
+        )
 
     def test_passes_constraint_name_and_table_as_bind_params(self):
         conn = _conn(found=True)

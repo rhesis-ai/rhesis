@@ -96,7 +96,7 @@ By contributing to this project, you confirm that you have authored the content,
 
 ### Developer Certificate of Origin (DCO)
 
-We encourage contributors to sign off on their commits to certify they have the right to submit their contributions under the project's open source license. We follow the [Developer Certificate of Origin (DCO)](https://developercertificate.org/) used by the Linux Foundation.
+Every commit must be signed off, certifying that you have the right to submit it under the project's open source license. We follow the [Developer Certificate of Origin (DCO)](https://developercertificate.org/) used by the Linux Foundation. The `DCO` check runs on every pull request and blocks the merge if any commit is missing its sign-off.
 
 **Sign your commits** using the `-s` flag:
 
@@ -113,6 +113,13 @@ Ensure your Git config matches:
 ```bash
 git config user.name "Your Name"
 git config user.email "your.email@example.com"
+```
+
+To add the sign-off to commits you have already made, rebase over them and push the result:
+
+```bash
+git rebase --signoff origin/main
+git push --force-with-lease
 ```
 
 ---

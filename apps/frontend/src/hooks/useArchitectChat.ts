@@ -61,6 +61,8 @@ export interface StreamingState {
     tool: string;
     description?: string;
     success: boolean;
+    /** Held back rather than run, and due to be sent again. Not a failure. */
+    deferred?: boolean;
     preview?: string;
     error?: string;
     reasoning?: string;
@@ -153,7 +155,13 @@ const initialStreamingState: StreamingState = {
  * completed list ever sees them. Add new internal tools here as the
  * agent grows.
  */
-const HIDDEN_TOOL_NAMES = new Set<string>(['save_plan', 'await_task']);
+// Internal plumbing the user has no stake in. load_tools only ever reports that
+// the agent paged a tool's parameters into its own prompt.
+const HIDDEN_TOOL_NAMES = new Set<string>([
+  'save_plan',
+  'await_task',
+  'load_tools',
+]);
 
 export function useArchitectChat(
   options: UseArchitectChatOptions
@@ -591,6 +599,7 @@ export function useArchitectChat(
                 tool: payload.tool,
                 description: payload.description,
                 success: payload.success ?? true,
+                deferred: payload.deferred,
                 preview: payload.preview,
                 error: payload.error,
                 reasoning: activeTool?.reasoning || payload.reasoning,

@@ -239,7 +239,7 @@ def delete_annotation(
 @router.post(
     "/{annotation_id}/tuning-case",
     response_model=AnnotationTuningCase,
-    **capability(Permission.Metric.CREATE),
+    **capability(Permission.Metric.UPDATE),
 )
 def create_tuning_case(
     annotation_id: uuid.UUID,

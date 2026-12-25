@@ -142,11 +142,7 @@ def _is_module_constant(node: ast.expr) -> bool:
     RHESIS_TOKEN_AUDIENCE``) is not a secret comparison -- the
     constant is in the source tree by definition.
     """
-    return (
-        isinstance(node, ast.Name)
-        and node.id.isupper()
-        and "_" in node.id
-    )
+    return isinstance(node, ast.Name) and node.id.isupper() and "_" in node.id
 
 
 def _is_safe_other_side(node: ast.expr) -> bool:
@@ -168,9 +164,7 @@ def _is_safe_other_side(node: ast.expr) -> bool:
 def _flag_compare(node: ast.Compare) -> bool:
     """Return True when *node* is a sensitive-looking equality compare."""
 
-    has_eq_or_neq = any(
-        isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops
-    )
+    has_eq_or_neq = any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops)
     if not has_eq_or_neq:
         return False
 

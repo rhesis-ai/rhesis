@@ -55,9 +55,7 @@ class TestBulkDeleteTestSetsEndpoint:
 
         test_db.expire_all()
         with without_soft_delete_filter():
-            deleted_test_set = (
-                test_db.query(TestSet).filter(TestSet.id == db_test_set.id).first()
-            )
+            deleted_test_set = test_db.query(TestSet).filter(TestSet.id == db_test_set.id).first()
         assert deleted_test_set is not None
         assert deleted_test_set.updated_at > original_updated_at
 

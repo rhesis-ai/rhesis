@@ -75,9 +75,7 @@ class TestBulkDeleteTasksEndpoint:
         assert still_present.deleted_at is None
 
     def test_bulk_delete_unauthenticated(self, client: TestClient):
-        response = client.request(
-            "DELETE", "/tasks/bulk", json={"task_ids": [str(uuid.uuid4())]}
-        )
+        response = client.request("DELETE", "/tasks/bulk", json={"task_ids": [str(uuid.uuid4())]})
         assert response.status_code in [
             status.HTTP_401_UNAUTHORIZED,
             status.HTTP_403_FORBIDDEN,

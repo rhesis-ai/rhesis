@@ -36,6 +36,9 @@ on:
           - major
           - set
 
+permissions:
+  contents: read
+
 jobs:
   update-release-config:
     runs-on: ubuntu-latest

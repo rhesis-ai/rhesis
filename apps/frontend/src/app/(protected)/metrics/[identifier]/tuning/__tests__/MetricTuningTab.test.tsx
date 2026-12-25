@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -8,6 +9,7 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MetricTuningTab from '../MetricTuningTab';
+import { Capability } from '@/constants/capabilities';
 import type {
   ImprovedMetricFields,
   MetricTuningAgreement,
@@ -52,9 +54,11 @@ jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
 }));
 
-// Always allow editing — capability checks are not the focus of this test.
+const mockDenied = new Set<string>();
+afterEach(() => mockDenied.clear());
+
 jest.mock('@/components/common/Can', () => ({
-  useCan: () => true,
+  useCan: (capability: string) => !mockDenied.has(capability),
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   can: () => true,
@@ -141,6 +145,21 @@ describe('MetricTuningTab', () => {
 
     expect(await screen.findByText('How are you?')).toBeInTheDocument();
     expect(screen.getByText('I am fine, thanks.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [Capability.Metric.CREATE, true],
+    [Capability.Metric.UPDATE, false],
+  ])('without %s shows the case controls: %s', async (denied, shown) => {
+    mockDenied.add(denied);
+    mockGetTuningCases.mockResolvedValue([CASE]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    // The grid hides its rows from the accessible tree until it has measured itself.
+    await screen.findByRole('gridcell', { name: 'How are you?' });
+    for (const name of [/^add case$/i, /^edit/i, /^delete/i]) {
+      expect(screen.queryAllByRole('button', { name }).length > 0).toBe(shown);
+    }
   });
 
   it('creates a case from the add form', async () => {
@@ -651,6 +670,74 @@ describe('MetricTuningTab — annotating', () => {
     mockGetTuningCases.mockResolvedValue([JUDGEABLE_CASE]);
   });
 
+  it('lets reviewers isolate rejected or errored cases and return to all cases', async () => {
+    mockGetTuningCases.mockResolvedValue([
+      {
+        ...ACCEPTED_CASE,
+        turns: [{ input: 'Accepted sample', reply: 'Fine.' }],
+      },
+      {
+        ...REJECTED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000002',
+        turns: [{ input: 'Rejected sample', reply: 'Fine.' }],
+      },
+      {
+        ...ERRORED_CASE,
+        id: 't1t1t1t1-0000-0000-0000-000000000003',
+        turns: [{ input: 'Errored sample', reply: 'Fine.' }],
+      },
+    ]);
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    const select = async (name: string) => {
+      const filters = await screen.findByRole('group', {
+        name: 'Case outcome',
+      });
+      const button = within(filters).getByRole('button', { name });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+    };
+
+    expect(await screen.findByText('Accepted sample')).toBeInTheDocument();
+    await select('Rejected by reviewer');
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.queryByText('Accepted sample')).not.toBeInTheDocument();
+    expect(screen.queryByText('Errored sample')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Accept the rest' })
+    ).not.toBeInTheDocument();
+
+    await select('Metric error');
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+    expect(screen.queryByText('Rejected sample')).not.toBeInTheDocument();
+
+    await select('All cases');
+    expect(screen.getByText('Accepted sample')).toBeInTheDocument();
+    expect(screen.getByText('Rejected sample')).toBeInTheDocument();
+    expect(screen.getByText('Errored sample')).toBeInTheDocument();
+  });
+
+  it('shows the outcome filter only once there are cases', async () => {
+    let resolveCases: (cases: unknown[]) => void = () => {};
+    mockGetTuningCases.mockReturnValue(
+      new Promise(resolve => {
+        resolveCases = resolve;
+      })
+    );
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    // The grid is up and still loading, with no case to filter yet.
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Case outcome' })
+    ).not.toBeInTheDocument();
+
+    await act(async () => resolveCases([JUDGEABLE_CASE]));
+    expect(
+      await screen.findByRole('group', { name: 'Case outcome' })
+    ).toBeInTheDocument();
+  });
+
   it('leaves both marks unpressed while nobody has judged the verdict', async () => {
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
@@ -866,6 +953,45 @@ describe('MetricTuningTab — agreement', () => {
     expect(screen.getByText('Rejected')).toBeInTheDocument();
   });
 
+  // The icon is the colour's twin: green check, amber warning or red cross.
+  it.each([
+    [1, 1, '100%', '21% to 100%', 'WarningAmber'],
+    [3, 3, '100%', '44% to 100%', 'WarningAmber'],
+    [7, 7, '100%', '65% to 100%', 'WarningAmber'],
+    [8, 8, '100%', '68% to 100%', 'CheckCircle'],
+    [2, 3, '67%', '21% to 94%', 'WarningAmber'],
+    [30, 40, '75%', '60% to 86%', 'WarningAmber'],
+    [89, 120, '74%', '66% to 81%', 'WarningAmber'],
+    [90, 120, '75%', '67% to 82%', 'CheckCircle'],
+    [399, 400, '99%', '99% to 99%', 'CheckCircle'],
+    [0, 5, '0%', '0% to 43%', 'Cancel'],
+  ])(
+    'judges %i of %i accepted by the low end of its interval',
+    async (accepted, judged, percent, range, icon) => {
+      mockGetTuningRun.mockResolvedValue(
+        runWith({
+          ratio: Number((accepted / judged).toFixed(4)),
+          judged,
+          accepted,
+          rejected: judged - accepted,
+        })
+      );
+
+      render(<MetricTuningTab metricId={METRIC_ID} />);
+
+      const tile = await screen.findByTitle(/95% interval is where/i);
+      expect(within(tile).getByText(percent)).toBeInTheDocument();
+      expect(
+        within(tile).getByText(
+          `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, 95% interval ${range}`
+        )
+      ).toBeInTheDocument();
+      expect(
+        within(tile).getByTestId(`${icon}OutlinedIcon`)
+      ).toBeInTheDocument();
+    }
+  );
+
   it('reports no agreement rather than full agreement when nothing is judged', async () => {
     mockGetTuningRun.mockResolvedValue(runWith({ unannotated: 3 }));
 
@@ -873,6 +999,7 @@ describe('MetricTuningTab — agreement', () => {
 
     expect(await screen.findByText(/nothing judged yet/i)).toBeInTheDocument();
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
+    expect(screen.queryByText(/95% interval/i)).not.toBeInTheDocument();
     expect(
       screen.getByTitle(/nothing has been judged yet/i)
     ).toBeInTheDocument();

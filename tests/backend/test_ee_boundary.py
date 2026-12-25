@@ -102,8 +102,7 @@ def test_core_does_not_import_ee() -> None:
     assert not violations, (
         "Core modules must not import from rhesis.backend.ee.\n"
         "Move EE-only code to ee/backend/ or use one of the boot-point\n"
-        "files in ALLOWED_FILES (ee_bootstrap.py, alembic/env.py).\n\n"
-        + "\n".join(violations)
+        "files in ALLOWED_FILES (ee_bootstrap.py, alembic/env.py).\n\n" + "\n".join(violations)
     )
 
 

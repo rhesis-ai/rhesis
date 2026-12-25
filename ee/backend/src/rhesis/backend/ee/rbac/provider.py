@@ -228,14 +228,16 @@ class PermissionAuthorizationProvider:
         from rhesis.backend.app.scope import bypass_tenant_filter
         from rhesis.backend.ee.rbac.models import OrganizationMember, Role
 
-        member = (
-            db.query(OrganizationMember)
-            .filter_by(
-                organization_id=principal.organization_id,
-                user_id=principal.user_id,
+        # The query names the organization itself.
+        with bypass_tenant_filter():
+            member = (
+                db.query(OrganizationMember)
+                .filter_by(
+                    organization_id=principal.organization_id,
+                    user_id=principal.user_id,
+                )
+                .first()
             )
-            .first()
-        )
         if member is not None and member.role_id is not None:
             return self._load_role(member.role_id, db)
 

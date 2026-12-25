@@ -14,10 +14,10 @@ Test run status reflects **execution completion**, not assertion results. A run 
 | `Progress` | Currently executing. |
 | `Completed` | All tests executed (`execution_errors == 0`), regardless of pass/fail. |
 | `Partial` | Some tests executed, some couldn't (`0 < execution_errors < total_tests`). |
-| `Failed` | No tests in the run, or all tests errored (`execution_errors == total_tests`). |
+| `Failed` | No tests in the run, all tests errored (`execution_errors == total_tests`), or the job itself failed. |
 | `Cancelled` | Execution was cancelled. |
 
-`Queued`, `Progress`, and `Cancelled` are set by the execution lifecycle. `Completed`, `Partial`, and `Failed` are the terminal states computed from results.
+`Queued`, `Progress`, and `Cancelled` are set by the execution lifecycle. `Completed`, `Partial`, and `Failed` are the terminal states computed from results. A job that fails before it has results also sets `Failed`, with the reason in `attributes.error`.
 
 A run started by a [schedule](/docs/runs/scheduling) goes through the same states. Schedules add no run statuses: the run only carries `attributes.trigger = "schedule"` and `attributes.scheduled_for`. Runs without `trigger` count as manual.
 

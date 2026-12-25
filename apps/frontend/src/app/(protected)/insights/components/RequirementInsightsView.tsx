@@ -9,6 +9,7 @@ import InsightsSummaryBar from './InsightsSummaryBar';
 import RequirementColumn from './RequirementColumn';
 import RequirementInsightsRow from './RequirementInsightsRow';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
+import { INSIGHTS_GRID_COLUMNS } from './insights-grid';
 
 interface RequirementInsightsViewProps {
   filters: InsightsFilters;
@@ -23,11 +24,6 @@ interface RequirementInsightsViewProps {
   expandedRows: Set<number>;
   onRowToggle: (rowIndex: number) => void;
 }
-
-const REQUIREMENT_GRID_COLUMNS = {
-  xs: '1fr',
-  md: '1fr 1fr 1fr',
-} as const;
 
 export default function RequirementInsightsView({
   filters,
@@ -66,11 +62,13 @@ export default function RequirementInsightsView({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <InsightsSummaryBar
-        summary={summary}
-        endpointName={endpointName}
-        loading={isLoading}
-      />
+      {!error && (
+        <InsightsSummaryBar
+          summary={summary}
+          endpointName={endpointName}
+          loading={isLoading}
+        />
+      )}
 
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -78,7 +76,7 @@ export default function RequirementInsightsView({
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: REQUIREMENT_GRID_COLUMNS,
+            gridTemplateColumns: INSIGHTS_GRID_COLUMNS,
             gap: 1.25,
             alignItems: 'stretch',
           }}

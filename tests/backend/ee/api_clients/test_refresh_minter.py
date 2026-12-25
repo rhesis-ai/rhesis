@@ -64,9 +64,7 @@ def test_empty_string_passes_through() -> None:
 
 def test_does_not_strip_substrings() -> None:
     """``offline_access_v2`` is a different scope; substring match would be wrong."""
-    assert _strip_offline_access("full offline_access_v2") == (
-        "full offline_access_v2"
-    )
+    assert _strip_offline_access("full offline_access_v2") == ("full offline_access_v2")
 
 
 @pytest.mark.unit

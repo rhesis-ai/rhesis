@@ -158,7 +158,9 @@ async def test_an_async_call_records_content_only_when_capture_is_on(traced, cap
 
     await tracer.trace_execution_async("chat", chat, (MARKER,), {})
 
-    _assert_marker(_only_span(exporter), capture_off)
+    span = _only_span(exporter)
+    assert (INPUT in span.attributes) is not capture_off
+    _assert_marker(span, capture_off)
 
 
 def test_a_direct_endpoint_call_records_its_turn_only_when_capture_is_on(traced, capture_off):

@@ -7,7 +7,12 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import OverallTestResult, categorize_test_result_status
+from rhesis.backend.app.constants import (
+    MetricEntryKey,
+    OverallTestResult,
+    categorize_test_result_status,
+)
+from rhesis.backend.app.services.metric_results import entry_error
 
 
 def is_passed_status(status_name: str) -> bool:
@@ -53,13 +58,12 @@ def override_entry(
     current_val = metric.get("is_successful", False)
     existing_override = metric.get("override")
     original_val = existing_override["original_value"] if existing_override else current_val
+    # A metric that errored judged nothing, so no verdict on it repeats its own.
+    original_error = entry_error(metric)
 
-    if passed == original_val:
+    if passed == original_val and not original_error:
         metric["is_successful"] = original_val
         metric.pop("override", None)
-        original_error = (existing_override or {}).get("original_error")
-        if original_error is not None:
-            metric["error"] = original_error
         return
 
     metric["is_successful"] = passed
@@ -69,11 +73,9 @@ def override_entry(
         "overridden_by": user_id,
         "overridden_at": now,
     }
-    stashed_error = metric.pop("error", None)
-    if stashed_error is None and existing_override:
-        stashed_error = existing_override.get("original_error")
-    if stashed_error is not None:
-        override_data["original_error"] = stashed_error
+    metric.pop(MetricEntryKey.ERROR.value, None)
+    if original_error:
+        override_data["original_error"] = original_error
     metric["override"] = override_data
 
 
@@ -85,7 +87,7 @@ def revert_entry(
     override = metric.pop("override")
     metric["is_successful"] = override["original_value"]
     if override.get("original_error") is not None:
-        metric["error"] = override["original_error"]
+        metric[MetricEntryKey.ERROR.value] = override["original_error"]
     if replacement:
         now = datetime.now(timezone.utc).isoformat()
         passed = annotation_passed(db, replacement)

@@ -10,7 +10,12 @@ from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.models.enums import NotificationEventType, TestOrigin
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
+from rhesis.backend.app.services.garak.dynamic import (
+    attach_detector_metric,
+    is_synthesised_garak,
+)
 from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.services.test_set import (
     create_pending_test_set,
@@ -433,6 +438,49 @@ def _mark_test_set_generation_failed(
         )
 
 
+def _persist_generated_test_set(
+    self,
+    test_set,
+    *,
+    test_set_id: Optional[str],
+    name: Optional[str],
+    num_tests: int,
+    org_id: str,
+    user_id: str,
+    project_id: Optional[str],
+    metadata: Optional[dict],
+):
+    """Save the generated tests and give a garak test set the metric that scores it."""
+    if test_set_id:
+        # Attach tests to the pre-created row
+        db_test_set = _attach_tests_to_existing_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            org_id=org_id,
+            user_id=user_id,
+            extra_metadata=metadata,
+        )
+    else:
+        # Garak's dynamic import launches without a pre-created row.
+        db_test_set = _save_to_new_test_set(
+            self, test_set, name or test_set.name, num_tests, org_id, user_id, project_id, metadata
+        )
+
+    self.set_entity("TestSet", str(db_test_set.id))
+    self.emit(f"Saved {len(test_set.tests)} tests to test set")
+
+    # A test set synthesised for a garak probe needs that probe's detector attached, the
+    # way the importer attaches one for an imported probe. Nothing else on this path
+    # would: a test set with no metric runs to the end and scores nothing, which is what
+    # a user reports as the product failing rather than their model passing.
+    if is_synthesised_garak(metadata):
+        with self.get_db_session() as db:
+            attach_detector_metric(db, db_test_set.id, metadata, org_id, user_id)
+
+    return db_test_set
+
+
 @in_app_notification(NotificationEventType.TestSet.GENERATION_COMPLETED)
 @email_notification(
     template=EmailTemplate.TASK_COMPLETION,
@@ -575,25 +623,17 @@ def generate_and_save_test_set(
         # Save to database
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})
 
-        if test_set_id:
-            db_test_set = _attach_tests_to_existing_test_set(
-                self, test_set, test_set_id, org_id, user_id, metadata
-            )
-        else:
-            # Garak's dynamic import launches without a pre-created row.
-            db_test_set = _save_to_new_test_set(
-                self,
-                test_set,
-                name or test_set.name,
-                num_tests,
-                org_id,
-                user_id,
-                project_id,
-                metadata,
-            )
-
-        self.set_entity("TestSet", str(db_test_set.id))
-        self.emit(f"Saved {len(test_set.tests)} tests to test set")
+        db_test_set = _persist_generated_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            name=name,
+            num_tests=num_tests,
+            org_id=org_id,
+            user_id=user_id,
+            project_id=project_id,
+            metadata=metadata,
+        )
 
         # As soon as the tests are saved, the same as the OWASP job.
         self.settle_quota(QuotaResource.TEST_GENERATION, len(test_set.tests), quota_reservation)
@@ -661,8 +701,8 @@ def generate_and_save_test_set(
         self.log_with_context("error", "Configuration error", error=error_msg)
         raise ValueError(f"Test set generation failed: {error_msg}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         if test_set_id:
             _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, error_msg)
         # The task will be automatically retried due to BaseJob settings
@@ -843,7 +883,7 @@ def generate_and_save_owasp_test_set(
                 "organization_id": org_id,
                 "user_id": user_id,
                 "save_successful": True,
-                "result_build_error": str(post_save_error),
+                "result_build_error": stream_error_message(post_save_error),
             }
 
     except JobTimeLimitExceeded as e:
@@ -854,6 +894,6 @@ def generate_and_save_owasp_test_set(
         self.log_with_context("error", "User model configuration error", error=error_msg)
         raise ValueError(f"OWASP test set generation failed: {error_msg}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         raise Exception(f"OWASP test set generation failed: {error_msg}")

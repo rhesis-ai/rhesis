@@ -14,10 +14,7 @@ class TestExtractPageId:
 
     def test_raw_32_char_id(self):
         raw = "30515268a407818fa99bce93e0a7f172"
-        assert (
-            NotionRestClient._extract_page_id(raw)
-            == "30515268-a407-818f-a99b-ce93e0a7f172"
-        )
+        assert NotionRestClient._extract_page_id(raw) == "30515268-a407-818f-a99b-ce93e0a7f172"
 
     def test_already_dashed_uuid(self):
         uuid_str = "30515268-a407-818f-a99b-ce93e0a7f172"
@@ -25,17 +22,11 @@ class TestExtractPageId:
 
     def test_full_notion_url(self):
         url = "https://www.notion.so/Page-Title-30515268a407818fa99bce93e0a7f172"
-        assert (
-            NotionRestClient._extract_page_id(url)
-            == "30515268-a407-818f-a99b-ce93e0a7f172"
-        )
+        assert NotionRestClient._extract_page_id(url) == "30515268-a407-818f-a99b-ce93e0a7f172"
 
     def test_url_with_query_string(self):
         url = "https://www.notion.so/My-Page-30515268a407818fa99bce93e0a7f172?pvs=4"
-        assert (
-            NotionRestClient._extract_page_id(url)
-            == "30515268-a407-818f-a99b-ce93e0a7f172"
-        )
+        assert NotionRestClient._extract_page_id(url) == "30515268-a407-818f-a99b-ce93e0a7f172"
 
     def test_non_notion_url_raises(self):
         with pytest.raises(ValueError, match="Expected a Notion URL"):
@@ -166,9 +157,7 @@ class TestNotionFetch:
             resp = Mock(spec=httpx.Response)
             resp.status_code = 200
             if "/pages/" in url:
-                resp.json.return_value = {
-                    "properties": {"title": {"title": _rt("My Page")}}
-                }
+                resp.json.return_value = {"properties": {"title": {"title": _rt("My Page")}}}
             else:  # /blocks/{id}/children
                 resp.json.return_value = {
                     "results": [
@@ -191,9 +180,7 @@ class TestNotionFetch:
             resp = Mock(spec=httpx.Response)
             resp.status_code = 200
             if "/pages/" in url:
-                resp.json.return_value = {
-                    "properties": {"title": {"title": _rt("Parent")}}
-                }
+                resp.json.return_value = {"properties": {"title": {"title": _rt("Parent")}}}
             elif "/blocks/parentid/children" in url or "parent" in url.lower():
                 resp.json.return_value = {
                     "results": [
@@ -207,9 +194,7 @@ class TestNotionFetch:
                 }
             else:  # child blocks
                 resp.json.return_value = {
-                    "results": [
-                        {"type": "paragraph", "paragraph": {"rich_text": _rt("sub")}}
-                    ],
+                    "results": [{"type": "paragraph", "paragraph": {"rich_text": _rt("sub")}}],
                     "has_more": False,
                 }
             return resp

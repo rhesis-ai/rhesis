@@ -8,13 +8,16 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.services.dev_run.effects import (
     ProbeTarget,
     finish_effects,
     probe_target,
     start_effects,
 )
+from rhesis.backend.app.services.invokers.common.errors import INTERNAL_ERROR_TYPE
 from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 from rhesis.backend.app.services.run_config import run_config_of, run_parameters
 from rhesis.backend.app.services.test_run_timing import TestPhase
@@ -66,8 +69,14 @@ def outcome(play: Play, status: str, execution_time: float = 0, **extra: Any) ->
 def failure_result(play: Play, exc: BaseException, execution_time: float) -> Dict[str, Any]:
     """A play's failure with what the invoker classified, which the error row and the recovery
     pass need to tell an endpoint's rejection from a transient failure."""
+    message = stream_error_message(exc)
+    if getattr(exc, "error_type", None) == INTERNAL_ERROR_TYPE:
+        message = public_message(500)
+    if message != str(exc):
+        # The result keeps the message, so the hidden reason is logged here.
+        logger.warning("Test %s failed: %s", play.test_id, exc, exc_info=exc)
     failure = outcome(
-        play, "failed", execution_time, error=str(exc), exception_type=type(exc).__name__
+        play, "failed", execution_time, error=message, exception_type=type(exc).__name__
     )
     # A per-minute limit is transient: the recovery pass may retry it.
     if isinstance(exc, ModelCallRefused) and not getattr(exc, "transient", False):

@@ -39,12 +39,8 @@ from rhesis.backend.ee.sso.token_exchange.router import _status_for
         ("temporarily_unavailable", 503, 503),
     ],
 )
-def test_status_for(
-    error_code: str, http_status_override: int, expected: int
-) -> None:
-    err = TokenExchangeError(
-        error_code, "test_reason", http_status=http_status_override
-    )
+def test_status_for(error_code: str, http_status_override: int, expected: int) -> None:
+    err = TokenExchangeError(error_code, "test_reason", http_status=http_status_override)
     assert _status_for(err) == expected
 
 

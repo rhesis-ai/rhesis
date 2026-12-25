@@ -633,3 +633,48 @@ class TestSystemPromptCaching:
         assert "messages" not in kwargs
         assert "hi" in kwargs["prompt"]
         assert kwargs["system_prompt"]
+
+
+class TestServerErrorDetail:
+    """The record names which argument a 422 rejected, which is the point of it."""
+
+    @staticmethod
+    def _detail(error):
+        from rhesis.sdk.agents.base import _server_error_detail
+
+        return _server_error_detail(error)
+
+    def test_a_422_names_the_field_and_the_type(self):
+        error = json.dumps(
+            {
+                "status_code": 422,
+                "detail": {
+                    "detail": [
+                        {
+                            "type": "dict_type",
+                            "loc": ["body", "config"],
+                            "msg": "Input should be a valid dictionary",
+                        }
+                    ]
+                },
+            }
+        )
+
+        assert self._detail(error) == " status=422 field=config error_type=dict_type"
+
+    def test_a_detail_list_at_the_top_level_reads_the_same(self):
+        error = json.dumps(
+            {"status_code": 422, "detail": [{"type": "missing", "loc": ["body", "name"]}]}
+        )
+
+        assert self._detail(error) == " status=422 field=name error_type=missing"
+
+    def test_a_status_with_no_field_detail_still_records_the_status(self):
+        assert self._detail(json.dumps({"status_code": 500, "detail": "boom"})) == " status=500"
+
+    @pytest.mark.parametrize(
+        "error",
+        [None, "", "Missing required argument(s): name.", "{status_code: not json}", "[]"],
+    )
+    def test_anything_that_is_not_a_server_body_records_nothing(self, error):
+        assert self._detail(error) == ""

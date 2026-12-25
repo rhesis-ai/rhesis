@@ -110,7 +110,7 @@ class TestMcpHealthCheckResolvesClientsOffTheLoop:
                 "_resolve_tool_client",
                 _recorder(threads, (object(), "gitlab", None)),
             ),
-            patch.object(mcp_operations, "_run_agent", new=AsyncMock(return_value=answer)),
+            patch.object(mcp_operations, "_run_mcp_agent", new=AsyncMock(return_value=answer)),
         ):
             result = await mcp_operations.mcp_health_check(
                 organization_id="org", user_id="user", tool_id="t1"
@@ -129,7 +129,7 @@ class TestMcpHealthCheckResolvesClientsOffTheLoop:
                 "_resolve_params_client",
                 _recorder(threads, (object(), "gitlab", None)),
             ),
-            patch.object(mcp_operations, "_run_agent", new=AsyncMock(return_value=answer)),
+            patch.object(mcp_operations, "_run_mcp_agent", new=AsyncMock(return_value=answer)),
         ):
             await mcp_operations.mcp_health_check(
                 organization_id="org",
@@ -208,7 +208,7 @@ class TestMcpQueryResolvesItsClientOffTheLoop:
                 "_resolve_query_client",
                 _recorder(threads, (object(), "notion", None)),
             ),
-            patch.object(mcp_operations, "_run_agent", new=AsyncMock(return_value=answer)),
+            patch.object(mcp_operations, "_run_mcp_agent", new=AsyncMock(return_value=answer)),
         ):
             result = await mcp_operations.query_mcp(
                 query="list the pages",

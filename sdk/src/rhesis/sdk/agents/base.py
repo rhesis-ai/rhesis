@@ -16,7 +16,7 @@ import jinja2
 from opentelemetry import trace
 from pydantic import ValidationError
 
-from rhesis.sdk.agents.constants import Action, InternalTool
+from rhesis.sdk.agents.constants import Action, InternalTool, ToolOutcome
 from rhesis.sdk.agents.errors import format_user_facing_error
 from rhesis.sdk.agents.events import AgentEventHandler, _emit
 from rhesis.sdk.agents.schemas import (
@@ -28,6 +28,7 @@ from rhesis.sdk.agents.schemas import (
 )
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
+from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.telemetry.attributes import AIAttributes, AIEvents
 from rhesis.telemetry.context import is_tracing_disabled
 from rhesis.telemetry.schemas import AIOperationType
@@ -74,6 +75,43 @@ _MODEL_CAPABILITY_HINT = (
     "(e.g. switch your generation model in workspace settings) and "
     "send the message again."
 )
+
+
+def _server_error_detail(error: Optional[str]) -> str:
+    """The status and rejected field of a server error, as logfmt, else "".
+
+    A tool's error is the server's JSON body, so this reads its structure rather
+    than its prose. Which field a 422 names is the point of the whole record: it
+    says which argument the model keeps getting wrong.
+    """
+    if not error or "status_code" not in error:
+        return ""
+    try:
+        body = json.loads(error)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(body, dict):
+        return ""
+
+    parts = []
+    status = body.get("status_code")
+    if isinstance(status, int):
+        parts.append(f" status={status}")
+
+    detail = body.get("detail")
+    if isinstance(detail, dict):
+        detail = detail.get("detail")
+    if isinstance(detail, list) and detail and isinstance(detail[0], dict):
+        first = detail[0]
+        loc = first.get("loc")
+        if isinstance(loc, list):
+            field = ".".join(str(p) for p in loc if p != "body")
+            if field:
+                parts.append(f" field={field}")
+        kind = first.get("type")
+        if isinstance(kind, str):
+            parts.append(f" error_type={kind}")
+    return "".join(parts)
 
 
 def _model_capability_message(provider_detail: Optional[str] = None) -> str:
@@ -264,6 +302,7 @@ class MCPTool:
                 success=False,
                 content="",
                 error=content,
+                reason=ToolOutcome.SERVER_ERROR,
             )
 
         return ToolResult(tool_name=tool_name, success=True, content=content)
@@ -388,6 +427,7 @@ class BaseAgent:
                             tool_name=tool_name,
                             success=False,
                             error=str(e),
+                            reason=ToolOutcome.TOOL_ERROR,
                         )
             elif isinstance(tool, MCPTool):
                 # A provider answers an unknown name with an error rather than passing,
@@ -404,12 +444,14 @@ class BaseAgent:
                         tool_name=tool_name,
                         success=False,
                         error=str(e),
+                        reason=ToolOutcome.TOOL_ERROR,
                     )
 
         return ToolResult(
             tool_name=tool_name,
             success=False,
             error=f"Tool '{tool_name}' not found",
+            reason=ToolOutcome.UNKNOWN_TOOL,
         )
 
     async def _provider_serves(self, provider: "MCPTool", tool_name: str) -> bool:
@@ -767,6 +809,7 @@ class BaseAgent:
             result = await self._handle_finish_action(action, iteration)
         elif action.action == Action.CALL_TOOL:
             result = await self._handle_tool_calls(action, iteration)
+            self._record_tool_outcomes(result[0])
         else:
             result = self._handle_unknown_action(action, iteration)
 
@@ -802,13 +845,14 @@ class BaseAgent:
             if model_name:
                 span.set_attribute(AIAttributes.MODEL_NAME, str(model_name))
             span.set_attribute("agent.iteration", iteration)
-            span.add_event(
-                AIEvents.PROMPT,
-                {
-                    AIAttributes.PROMPT_ROLE: "user",
-                    AIAttributes.PROMPT_CONTENT: prompt[:_MAX_LLM_CONTENT],
-                },
-            )
+            if content_capture_enabled():
+                span.add_event(
+                    AIEvents.PROMPT,
+                    {
+                        AIAttributes.PROMPT_ROLE: "user",
+                        AIAttributes.PROMPT_CONTENT: prompt[:_MAX_LLM_CONTENT],
+                    },
+                )
 
             try:
                 response = await self.model.a_generate(
@@ -852,10 +896,11 @@ class BaseAgent:
                     f"Reasoning='{action.reasoning[:100]}...'"
                 )
                 span.set_attribute("agent.action", str(action.action))
-                span.add_event(
-                    AIEvents.COMPLETION,
-                    {AIAttributes.COMPLETION_CONTENT: action.reasoning[:_MAX_LLM_CONTENT]},
-                )
+                if content_capture_enabled():
+                    span.add_event(
+                        AIEvents.COMPLETION,
+                        {AIAttributes.COMPLETION_CONTENT: action.reasoning[:_MAX_LLM_CONTENT]},
+                    )
                 span.set_status(trace.Status(trace.StatusCode.OK))
                 await _emit(self._event_handlers, "on_llm_end", action=action)
                 return action
@@ -1060,13 +1105,57 @@ class BaseAgent:
             # breakdown) may correct a few rejected calls without being shut off.
             self._turn_failure_counts.pop(tool_call.tool_name, None)
 
+    def _record_outcome(
+        self, tool_name: str, outcome: str, iteration: int, detail: str = ""
+    ) -> None:
+        """Write how one call ended.
+
+        Logfmt, so the shape of what goes wrong can be counted rather than
+        recalled. Without it a call the agent held back left no trace at all,
+        and a rejected one left only prose addressed to the model.
+        """
+        logger.info(
+            "[Agent] tool_outcome tool=%s outcome=%s iteration=%d%s",
+            tool_name,
+            outcome,
+            iteration,
+            detail,
+        )
+
+    def _record_tool_outcomes(self, step: ExecutionStep) -> None:
+        """Write how each call in a step ended."""
+        for index, call in enumerate(step.tool_calls):
+            if index >= len(step.tool_results):
+                # A step that carries no result for a call is one still waiting
+                # on the user.
+                self._record_outcome(
+                    call.tool_name, ToolOutcome.AWAITING_CONFIRMATION, step.iteration
+                )
+                continue
+            result = step.tool_results[index]
+            if result.success:
+                self._record_outcome(call.tool_name, ToolOutcome.OK, step.iteration)
+            else:
+                self._record_outcome(
+                    call.tool_name,
+                    result.reason or ToolOutcome.TOOL_ERROR,
+                    step.iteration,
+                    _server_error_detail(result.error),
+                )
+
     async def _report_unsent(
-        self, tool_call: ToolCall, error: str, reasoning: str = "", failed: bool = True
+        self,
+        tool_call: ToolCall,
+        error: str,
+        reasoning: str = "",
+        failed: bool = True,
+        reason: str = ToolOutcome.BAD_ARGUMENTS,
     ) -> ToolResult:
         """Report a call rejected before sending the way a failed call is reported.
 
-        ``failed=False`` is for a call that was right to make, only not yet: it is
-        not counted, so sending it again unchanged is not refused as a repeat.
+        ``failed=False`` is for a call that was right to make, only not yet. It is
+        not counted, so sending it again unchanged is not refused as a repeat, and
+        it rides out on the result as ``deferred`` so the UI does not show it red.
         """
         refused = self._refuse_repeated_failure(tool_call) if failed else None
         if refused:
@@ -1078,7 +1167,13 @@ class BaseAgent:
             arguments=tool_call.arguments,
             reasoning=reasoning,
         )
-        result = ToolResult(tool_name=tool_call.tool_name, success=False, error=error)
+        result = ToolResult(
+            tool_name=tool_call.tool_name,
+            success=False,
+            error=error,
+            deferred=not failed,
+            reason=reason,
+        )
         if failed:
             self._note_outcome(tool_call, result)
         await _emit(
@@ -1117,7 +1212,12 @@ class BaseAgent:
         else:
             return None
         logger.warning("[Agent] Refused %s: %s", tool_call.tool_name, error)
-        return ToolResult(tool_name=tool_call.tool_name, success=False, error=error)
+        return ToolResult(
+            tool_name=tool_call.tool_name,
+            success=False,
+            error=error,
+            reason=ToolOutcome.REPEAT_REFUSED,
+        )
 
     def _handle_unknown_action(
         self, action: AgentAction, iteration: int

@@ -57,6 +57,4 @@ def test_audience_rejects_omission() -> None:
 
 def test_default_scope_must_be_in_allowed_scopes() -> None:
     with pytest.raises(ValidationError):
-        AuthClientCreate(
-            **_valid_kwargs(allowed_scopes=["read"], default_scope="full")
-        )
+        AuthClientCreate(**_valid_kwargs(allowed_scopes=["read"], default_scope="full"))

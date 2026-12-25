@@ -1,11 +1,13 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@/test-utils';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import InsightsFilterDrawer, {
   countActiveInsightsDrawerFilters,
   EMPTY_INSIGHTS_DRAWER_FILTERS,
   type InsightsDrawerFilters,
 } from '../InsightsFilterDrawer';
+import { SPAN_SOURCE, type SpanSource } from '../../utils/span-insights';
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: null, status: 'unauthenticated' }),
@@ -30,6 +32,8 @@ function renderDrawer(
     filters?: InsightsDrawerFilters;
     turnOptions?: number[];
     scope?: 'requirements' | 'spans';
+    spanSource?: SpanSource;
+    onSpanSourceChange?: (source: SpanSource) => void;
   } = {}
 ) {
   const onApply = jest.fn();
@@ -44,6 +48,8 @@ function renderDrawer(
       turnOptions={props.turnOptions ?? [1, 2, 3]}
       onApply={onApply}
       scope={props.scope}
+      spanSource={props.spanSource}
+      onSpanSourceChange={props.onSpanSourceChange}
     />
   );
   return onApply;
@@ -109,5 +115,29 @@ describe('InsightsFilterDrawer how the tests run', () => {
     };
     expect(countActiveInsightsDrawerFilters(filters)).toBe(2);
     expect(countActiveInsightsDrawerFilters(filters, 'spans')).toBe(0);
+  });
+});
+
+describe('InsightsFilterDrawer span source', () => {
+  it('offers the source only on the span tab', () => {
+    renderDrawer({ scope: 'requirements' });
+    expect(screen.queryByText('Results from')).not.toBeInTheDocument();
+  });
+
+  it('resets the source back to counting both', async () => {
+    const user = userEvent.setup();
+    const onSpanSourceChange = jest.fn();
+    renderDrawer({
+      scope: 'spans',
+      spanSource: SPAN_SOURCE.PRODUCTION,
+      onSpanSourceChange,
+    });
+
+    expect(screen.getByText('Results from')).toBeInTheDocument();
+    // Reset drops the drawer's draft; Apply commits it, as for every filter here.
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.click(screen.getByRole('button', { name: /^Apply/ }));
+
+    expect(onSpanSourceChange).toHaveBeenCalledWith(SPAN_SOURCE.BOTH);
   });
 });

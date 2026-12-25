@@ -20,13 +20,55 @@ unit row) rather than an error that aborts the run. Subjects are found per proje
 written a batch at a time, each batch one statement.
 """
 
-from typing import Optional
+import logging
+import time
+from contextlib import contextmanager
+from typing import Dict, Iterator, Optional
 
 import sqlalchemy as sa
 
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
+logger = logging.getLogger(__name__)
+
 BATCH_SIZE = 500
+
+# Say where the time is going this often. A run over many organizations is long enough that
+# silence is indistinguishable from a hang, and the breakdown names the statement to fix.
+PROGRESS_EVERY_SCOPES = 100
+
+# A single scope over this is named on its own, so one heavy organization is not hidden by
+# the periodic line, which a long scope would delay past the point of being useful.
+SLOW_SCOPE_SECONDS = 10.0
+
+
+class _Clock:
+    """Cumulative seconds and call counts per statement, so a slow run names its hot spot."""
+
+    def __init__(self) -> None:
+        self.seconds: Dict[str, float] = {}
+        self.calls: Dict[str, int] = {}
+        self.started = time.monotonic()
+
+    @contextmanager
+    def time(self, step: str) -> Iterator[None]:
+        at = time.monotonic()
+        try:
+            yield
+        finally:
+            self.seconds[step] = self.seconds.get(step, 0.0) + (time.monotonic() - at)
+            self.calls[step] = self.calls.get(step, 0) + 1
+
+    def summary(self) -> str:
+        """Total elapsed, then the costliest statements. Time unaccounted for by any step is
+        the scope walk itself: binding each scope's GUCs and listing its projects."""
+        elapsed = time.monotonic() - self.started
+        steps = sorted(self.seconds.items(), key=lambda item: -item[1])
+        counted = sum(self.seconds.values())
+        parts = [f"{name} {secs:.1f}s/{self.calls[name]}" for name, secs in steps[:6]]
+        parts.append(f"scope walk {elapsed - counted:.1f}s")
+        return f"{elapsed:.1f}s elapsed [" + ", ".join(parts) + "]"
+
 
 _IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
       AND {alias}.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)"""
@@ -45,7 +87,7 @@ class _Kind:
         self.subjects = subjects
         self.conflict = conflict
         self.key = key
-        """The pending subjects' id column, which their batches are paged by."""
+        """The pending subjects' id column, which they are ordered by."""
 
 
 _TEST_CONFLICT = (
@@ -168,14 +210,30 @@ def _bool(json_value: str) -> str:
         END"""
 
 
-def _verdict(entry: str) -> str:
+def _has_error(value: str) -> str:
+    """Whether a JSON value is an error, as Python's truth test reads it."""
+    falsy = "'null', '\"\"', 'false', '0', '[]', '{}'"
+    return f"COALESCE({value} NOT IN ({falsy}), false)"
+
+
+# A metric that errored stores a placeholder score and verdict. A reviewer's override moves the
+# error inside itself, and its verdict then stands.
+_OVERRIDDEN = """COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
+             AND m.entry -> 'override' <> '{}'::jsonb, false)"""
+_ERRORED = f"""({_has_error("m.entry -> 'error'")}
+             OR {_has_error("m.entry #> '{override,original_error}'")})"""
+
+
+def _verdict(entry: str, errored: str = "false", overridden: str = "false") -> str:
     """is_successful .. expected, read from one stored entry (a metric or a unit)."""
     return f"""CASE WHEN jsonb_typeof({entry} -> 'is_successful') = 'boolean'
+            AND ({overridden} OR NOT {errored})
             THEN CAST({entry} ->> 'is_successful' AS boolean) END,
         COALESCE({entry} -> 'not_applicable' = 'true'::jsonb, false),
-        CASE WHEN jsonb_typeof({entry} -> 'score') = 'number'
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'number' AND NOT {errored}
             THEN CAST({entry} ->> 'score' AS double precision) END,
-        CASE WHEN jsonb_typeof({entry} -> 'score') = 'string' THEN {entry} ->> 'score' END,
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'string' AND NOT {errored}
+            THEN {entry} ->> 'score' END,
         left({entry} ->> 'reason', 4000),
         NULLIF({entry} -> 'measured', 'null'::jsonb),
         NULLIF({entry} -> 'expected', 'null'::jsonb)"""
@@ -235,11 +293,10 @@ INSERT INTO metric_result ({columns})
 SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metric_name,
     {target}, m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
     m.span_row_id, NULL, NULL, NULL, NULL, NULL,
-    {_verdict("m.entry")},
-    COALESCE({_bool("m.entry #> '{override,original_value}'")},
-             {_bool("m.entry -> 'is_successful'")}),
-    COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
-             AND m.entry -> 'override' <> '{{}}'::jsonb, false),
+    {_verdict("m.entry", _ERRORED, _OVERRIDDEN)},
+    CASE WHEN NOT {_ERRORED} THEN COALESCE({_bool("m.entry #> '{override,original_value}'")},
+             {_bool("m.entry -> 'is_successful'")}) END,
+    {_OVERRIDDEN},
     m.environment, m.occurred_at, m.deleted_at{metric_citations}
 FROM entries m
 UNION ALL
@@ -270,8 +327,10 @@ ON CONFLICT {kind.conflict} DO NOTHING
 
 def _pending_sql(kind: _Kind) -> str:
     sql = kind.pending.replace("{{", "{").replace("}}", "}")
-    # One page of pending ids after the last one seen, so memory stays one batch per scope.
-    return f"{sql} AND {kind.key} > CAST(:after AS uuid) ORDER BY {kind.key} LIMIT :limit"
+    # Every pending id for the scope, in one statement. Paging this with a cursor read the
+    # whole scope back for each page: the filter has no index to seek on, so each page cost
+    # a full scan and sort of the scope rather than the batch it returned.
+    return f"{sql} ORDER BY {kind.key}"
 
 
 def _has_agent_path(conn) -> bool:
@@ -315,10 +374,6 @@ def _has_citations(conn) -> bool:
     return "relevant_spans" in {c["name"] for c in columns}
 
 
-#: Sorts before every uuid, to start paging pending ids from.
-_FIRST_ID = "00000000-0000-0000-0000-000000000000"
-
-
 def backfill_scope(
     conn,
     org_id: str,
@@ -326,10 +381,15 @@ def backfill_scope(
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
     citations: Optional[bool] = None,
+    clock: Optional["_Clock"] = None,
 ) -> int:
     """Write rows for one tenant scope's subjects that have none, a batch of subjects at a
     time. Then give test rows written before their spans were linked the trace and span rows
     those spans now provide. Returns the rows written or filled.
+
+    The scope's pending ids are read once and held, rather than paged: the filter has no
+    index to seek on, so a cursor made every page re-scan the whole scope. One scope's ids
+    are small next to the rows they describe.
 
     ``metric_result`` forces RLS, so ``app.current_organization`` and ``app.current_project``
     must name this scope on ``conn``'s transaction. ``backfill`` binds them through
@@ -338,23 +398,22 @@ def backfill_scope(
         agent_path = _has_agent_path(conn)
     if citations is None:
         citations = _has_citations(conn)
+    if clock is None:
+        clock = _Clock()
     scope = {"org_id": org_id, "project_id": project_id}
     written = 0
     for kind in KINDS:
         pending = sa.text(_pending_sql(kind))
         rows = sa.text(_rows_sql(kind, agent_path, citations))
-        after = _FIRST_ID
-        while True:
-            page = {**scope, "after": after, "limit": batch_size}
-            batch = [str(row[0]) for row in conn.execute(pending, page)]
-            if not batch:
-                break
-            written += conn.execute(rows, {"ids": batch}).rowcount
-            # Paging by id, not by "still pending": a subject whose entries give no rows
-            # stays pending, and would otherwise be read again forever.
-            after = batch[-1]
-    for fill in (_FILL_TRACES, _FILL_SPANS):
-        written += conn.execute(sa.text(fill), scope).rowcount
+        subject = f"{kind.source}/{kind.target}"
+        with clock.time(f"find {subject}"):
+            ids = [str(row[0]) for row in conn.execute(pending, scope)]
+        for start in range(0, len(ids), batch_size):
+            with clock.time(f"write {subject}"):
+                written += conn.execute(rows, {"ids": ids[start : start + batch_size]}).rowcount
+    for name, fill in (("fill traces", _FILL_TRACES), ("fill spans", _FILL_SPANS)):
+        with clock.time(name):
+            written += conn.execute(sa.text(fill), scope).rowcount
     return written
 
 
@@ -362,7 +421,18 @@ def backfill(conn, batch_size: int = BATCH_SIZE) -> int:
     """``backfill_scope`` over every organization and project, each scope's GUCs bound by
     ``iter_tenant_scopes``. Returns the rows written."""
     agent_path, citations = _has_agent_path(conn), _has_citations(conn)
-    written = 0
+    clock = _Clock()
+    written = scopes = 0
     for org_id, project_id in iter_tenant_scopes(conn):
-        written += backfill_scope(conn, org_id, project_id, batch_size, agent_path, citations)
+        at = time.monotonic()
+        written += backfill_scope(
+            conn, org_id, project_id, batch_size, agent_path, citations, clock
+        )
+        took = time.monotonic() - at
+        scopes += 1
+        if took >= SLOW_SCOPE_SECONDS:
+            logger.info("backfill: scope org=%s project=%s took %.1fs", org_id, project_id, took)
+        if scopes % PROGRESS_EVERY_SCOPES == 0:
+            logger.info("backfill: %d scopes, %d rows, %s", scopes, written, clock.summary())
+    logger.info("backfill finished: %d scopes, %d rows, %s", scopes, written, clock.summary())
     return written

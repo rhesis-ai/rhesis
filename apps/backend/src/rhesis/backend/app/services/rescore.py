@@ -10,15 +10,22 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import RunMetricKey
+from rhesis.backend.app.crud.job import newest_active_job
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import newest_trace_ids, root_span_counts
 from rhesis.backend.app.schemas.telemetry import MAX_RESCORE_TRACES
 from rhesis.backend.app.schemas.test_run import RescoreSource
+from rhesis.backend.app.services.job_deadlines import (
+    QUEUED_JOB_WINDOW,
+    RUN_JOB_TYPE,
+    running_job_window,
+)
 from rhesis.backend.app.services.run_config import RunConfigKey, build_run_config, run_config_of
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 
@@ -201,24 +208,34 @@ def rescore_test_run(
 
 def window_metrics(
     db: Session, organization_id: str, project: models.Project, metric_ids: Optional[List[Any]]
-) -> List[Dict[str, str]]:
-    """The project's trace metrics a window re-score judges: those asked for, else every one,
-    as run metric entries.
+) -> List[models.Metric]:
+    """The metrics a window re-score judges: those asked for, else the project's trace metrics.
+
+    Any metric available in the project may be asked for; judging one here does not add it
+    to the project's trace metrics. Empty when the project has none and none was asked for:
+    the plan still counts the traces, and ``rescore_window`` refuses to start.
 
     Raises:
-        InvalidRescore: one isn't a trace metric of the project, or none is left.
+        InvalidRescore: one isn't a metric of the project or the organization.
     """
-    assigned = [str(i) for i in trace_metrics_config(project).get("metric_ids") or []]
-    wanted = [str(i) for i in metric_ids] if metric_ids else assigned
-    if not wanted:
-        raise InvalidRescore("This project has no trace metrics to re-score.")
-    outside = [i for i in wanted if i not in assigned]
-    if outside:
-        raise InvalidRescore(
-            f"Not trace metrics of this project: {', '.join(outside)}. Add them to the "
-            "project's trace metrics first."
-        )
-    return metric_entries(db, organization_id, wanted)
+    assigned = trace_metrics_config(project).get("metric_ids") or []
+    return _metrics(db, organization_id, metric_ids or assigned)
+
+
+def _metrics(db: Session, organization_id: str, ids: List[Any]) -> List[models.Metric]:
+    wanted = [str(i) for i in ids]
+    found = {str(m.id): m for m in get_metrics_by_ids(db, organization_id, wanted)}
+    missing = [i for i in wanted if i not in found]
+    if missing:
+        raise InvalidRescore(f"Metrics not found: {', '.join(missing)}")
+    return [found[i] for i in wanted]
+
+
+def _entries(metrics: List[models.Metric]) -> List[Dict[str, str]]:
+    return [
+        {RunMetricKey.ID.value: str(m.id), RunMetricKey.NAME.value: m.name or m.class_name}
+        for m in metrics
+    ]
 
 
 def metric_entries(db: Session, organization_id: str, ids: List[Any]) -> List[Dict[str, str]]:
@@ -227,14 +244,17 @@ def metric_entries(db: Session, organization_id: str, ids: List[Any]) -> List[Di
     Raises:
         InvalidRescore: one isn't a metric of the organization.
     """
-    wanted = [str(i) for i in ids]
-    found = {str(m.id): m for m in get_metrics_by_ids(db, organization_id, wanted)}
-    missing = [i for i in wanted if i not in found]
-    if missing:
-        raise InvalidRescore(f"Metrics not found: {', '.join(missing)}")
+    return _entries(_metrics(db, organization_id, ids))
+
+
+def _metric_warnings(metrics: List[models.Metric]) -> List[str]:
+    """One line per metric that needs a reference answer, which a production trace never
+    carries. A warning, not a refusal: the person picked the metric and may know better."""
     return [
-        {RunMetricKey.ID.value: i, RunMetricKey.NAME.value: found[i].name or found[i].class_name}
-        for i in wanted
+        f"{metric.name or metric.class_name} needs a reference answer to compare against, "
+        "which a stored trace does not carry. It would be judged against an empty one."
+        for metric in metrics
+        if metric.ground_truth_required
     ]
 
 
@@ -248,6 +268,7 @@ class WindowPlan(BaseModel):
     matched: int
     turns: int
     conversations: int
+    warnings: List[str] = Field(default_factory=list)
 
 
 def plan_window(
@@ -260,7 +281,7 @@ def plan_window(
     """Count what a window re-score would judge. ``db`` is scoped to the project.
 
     Raises:
-        InvalidRescore: the project is missing, or a metric isn't one of its trace metrics.
+        InvalidRescore: the project is missing, or a metric was not found.
     """
     project = find_project(db, str(project_id))
     if project is None:
@@ -274,11 +295,32 @@ def plan_window(
     return WindowPlan(
         project_id=project.id,
         window=window,
-        metrics=metrics,
+        metrics=_entries(metrics),
         traces=len(trace_ids),
         matched=matched,
         turns=turns,
         conversations=conversations,
+        warnings=_metric_warnings(metrics),
+    )
+
+
+def running_window_rescore(
+    db: Session, organization_id: str, project_id: Any
+) -> Optional[models.Job]:
+    """The project's production re-score still queued or running, if it has one, so a drawer
+    opened again shows that job. ``db`` is scoped to the project."""
+    now = datetime.now(timezone.utc)
+    window_runs = select(models.TestRun.id).where(
+        models.TestRun.project_id == project_id,
+        models.TestRun.run_config[RunConfigKey.RESCORE.value].has_key("window"),
+    )
+    return newest_active_job(
+        db,
+        organization_id,
+        project_id,
+        now - QUEUED_JOB_WINDOW,
+        {RUN_JOB_TYPE: now - running_job_window(RUN_JOB_TYPE)},
+        entity_ids=window_runs,
     )
 
 
@@ -289,10 +331,14 @@ def rescore_window(
     project's judge. Returns ``(task, run)``.
 
     Raises:
-        InvalidRescore: no stored production trace matches.
+        InvalidRescore: no stored production trace matches, or no metric to judge with.
     """
     if not plan.traces:
         raise InvalidRescore("No stored production traces match.")
+    if not plan.metrics:
+        raise InvalidRescore(
+            "This project has no trace metrics of its own. Choose the metrics to re-score with."
+        )
     rescore = Rescore(window=plan.window)
     return _start_window(db, user, plan.project_id, rescore, plan.metrics, evaluation_model_id)
 
@@ -356,7 +402,7 @@ def plan_trace_rescore(
     a window of the project's production traces. ``db`` is scoped to the project.
 
     Raises:
-        InvalidRescore: the run or a metric is missing, or a metric isn't a trace metric.
+        InvalidRescore: the run or a metric is missing.
     """
     from rhesis.backend.app.crud.telemetry import trace_ids_of_test_results
     from rhesis.backend.app.crud.test_result import newest_result_ids
@@ -373,7 +419,9 @@ def plan_trace_rescore(
             limit=request.limit,
         )
         plan = plan_window(db, organization_id, request.project_id, window, request.metric_ids)
-        counts = plan.model_dump(include={"traces", "matched", "turns", "conversations"})
+        counts = plan.model_dump(
+            include={"traces", "matched", "turns", "conversations", "warnings"}
+        )
         return TraceRescoreResponse(
             **counts, metrics=[RescoredMetric(**m) for m in plan.metrics]
         ), lambda user: rescore_window(db, user, plan, request.evaluation_model_id)

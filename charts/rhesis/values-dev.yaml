@@ -338,7 +338,11 @@ postgresql:
   image:
     registry: ""
     repository: pgvector/pgvector
-    tag: pg16
+    # Pinned: a moving tag swaps the OS under the data, and a new glibc
+    # changes sort order (collation mismatch, stale text indexes). To upgrade,
+    # bump both, then REINDEX and REFRESH COLLATION VERSION on each database.
+    tag: 1.0.0-pg16-trixie
+    digest: sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     pullPolicy: IfNotPresent
   auth:
     database: *rhesis_db_name

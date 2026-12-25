@@ -453,6 +453,22 @@ _LABELS = (
 )
 
 
+def _flush_pending(
+    db: Session,
+    pending_tests: List[models.Test],
+    created_test_ids: List[str],
+) -> None:
+    """Write one batch of staged rows, collect the test ids, and free the objects.
+
+    One flush for the whole batch is one INSERT statement per table.
+    """
+    db.flush()
+    for test in pending_tests:
+        created_test_ids.append(str(test.id))
+        db.expunge(test)
+    pending_tests.clear()
+
+
 def bulk_create_tests(
     db: Session,
     tests_data: List[Dict[str, Any] | schemas.TestData],
@@ -488,7 +504,8 @@ def bulk_create_tests(
         raise Exception(ERROR_BULK_CREATE_FAILED.format(entity="tests", error=error_msg))
 
     created_test_ids: List[str] = []
-    # Buffer of Test ORM objects in the current flush interval
+    # ORM objects staged in the current flush interval, written and then dropped from
+    # the session together so a large import holds one batch at a time.
     _pending_tests: List[models.Test] = []
     defaults = load_defaults()
 
@@ -577,19 +594,11 @@ def bulk_create_tests(
             # assign IDs then expunge the Test objects to free memory.
             # The transaction is NOT committed -- full rollback on failure.
             if len(_pending_tests) >= flush_interval:
-                db.flush()
-                for t in _pending_tests:
-                    created_test_ids.append(str(t.id))
-                    db.expunge(t)
-                _pending_tests.clear()
+                _flush_pending(db, _pending_tests, created_test_ids)
 
         # Flush any remaining tests in the last partial batch
         if _pending_tests:
-            db.flush()
-            for t in _pending_tests:
-                created_test_ids.append(str(t.id))
-                db.expunge(t)
-            _pending_tests.clear()
+            _flush_pending(db, _pending_tests, created_test_ids)
 
         # Create test set associations AFTER all tests are created
         if test_set_id and created_test_ids:
@@ -633,7 +642,7 @@ def bulk_create_tests(
             else:
                 error_msg = f"Invalid UUID format in test data: {error_msg}"
 
-        raise Exception(f"Failed to create tests: {error_msg}")
+        raise Exception(f"Failed to create tests: {error_msg}") from e
 
 
 def create_test_set_associations(
@@ -698,10 +707,11 @@ def create_test_set_associations(
         return result
 
     except IntegrityError as e:
+        logger.warning("Associating tests with test set %s failed: %s", test_set_id, e)
         return {
             "success": False,
             "total_tests": 0,
-            "message": f"One or more tests are already associated with this test set: {str(e)}",
+            "message": "One or more tests are already associated with this test set.",
             "metadata": {
                 "new_associations": 0,
                 "existing_associations": 0,
@@ -710,11 +720,12 @@ def create_test_set_associations(
                 "invalid_test_ids": [],
             },
         }
-    except Exception as e:
+    except Exception:
+        logger.exception("Associating tests with test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": 0,
-            "message": f"An error occurred while associating tests: {str(e)}",
+            "message": "An error occurred while associating tests.",
             "metadata": {
                 "new_associations": 0,
                 "existing_associations": 0,
@@ -797,12 +808,13 @@ def remove_test_set_associations(
             "message": message,
         }
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Removing tests from test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": len(test_ids),
             "removed_associations": 0,
-            "message": f"An error occurred while removing test associations: {str(e)}",
+            "message": "An error occurred while removing test associations.",
         }
 
 

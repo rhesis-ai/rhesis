@@ -1,4 +1,5 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, AsyncMock
+from tenacity import wait_fixed
 
 import aiohttp
 import pytest
@@ -7,7 +8,8 @@ from jsonschema import ValidationError as JsonSchemaValidationError
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
-from rhesis.sdk.models.utils import _is_retryable_exception, validate_llm_response
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
+from rhesis.sdk.models.utils import _is_retryable_exception, validate_llm_response, llm_retry
 
 
 def test_validate_llm_response():
@@ -119,3 +121,63 @@ class TestRetryableAiohttpTransportErrors:
         import asyncio
 
         assert _is_retryable_exception(asyncio.TimeoutError()) is True
+
+@pytest.mark.asyncio
+async def test_retry_stops_when_budget_exhausted():
+    operation = AsyncMock(side_effect=TimeoutError("Request timed out"))
+    wrapped = llm_retry(operation)
+
+    with scoped_request_timeout(
+        lambda: 150.0,
+        remaining_budget=lambda: 0.0,
+    ):
+        with pytest.raises(TimeoutError):
+            await wrapped()
+
+    assert operation.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_stops_when_backoff_exceeds_budget():
+    operation = AsyncMock(side_effect=TimeoutError("Request timed out"))
+    wrapped = llm_retry(operation)
+    wrapped.retry.wait = wait_fixed(10)
+
+    with scoped_request_timeout(
+        lambda: 150.0,
+        remaining_budget=lambda: 5.0,
+    ):
+        with pytest.raises(TimeoutError):
+            await wrapped()
+
+    assert operation.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_allowed_with_sufficient_budget():
+    operation = AsyncMock(
+        side_effect=[TimeoutError("Request timed out"), "success"]
+    )
+    wrapped = llm_retry(operation)
+    wrapped.retry.wait = wait_fixed(0)
+
+    with scoped_request_timeout(
+        lambda: 150.0,
+        remaining_budget=lambda: 450.0,
+    ):
+        result = await wrapped()
+
+    assert result == "success"
+    assert operation.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_retry_without_scoped_budget():
+    operation = AsyncMock(side_effect=TimeoutError("Request timed out"))
+    wrapped = llm_retry(operation)
+    wrapped.retry.wait = wait_fixed(0)
+
+    with pytest.raises(TimeoutError):
+        await wrapped()
+
+    assert operation.await_count == 4

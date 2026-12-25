@@ -47,6 +47,7 @@ import {
 import { useRequirementImpacts } from '@/app/(protected)/requirements/components/requirement-lookups';
 import InsightsImpactFilterSection from './InsightsImpactFilterSection';
 import InsightsRequirementFilterSection from './InsightsRequirementFilterSection';
+import InsightsSpanSourceFilterSection from './InsightsSpanSourceFilterSection';
 import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
@@ -56,6 +57,7 @@ import {
   turnCountLabel,
 } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { SPAN_SOURCE, type SpanSource } from '../utils/span-insights';
 
 export type InsightsDrawerFilters = Pick<
   InsightsFilters,
@@ -168,6 +170,9 @@ interface InsightsFilterDrawerProps {
   onApply: (filters: InsightsDrawerFilters) => void;
   /** Which sections apply to the view behind the drawer. */
   scope?: InsightsFilterScope;
+  /** The by-span view's source; only read when scope is 'spans'. */
+  spanSource?: SpanSource;
+  onSpanSourceChange?: (source: SpanSource) => void;
 }
 
 export default function InsightsFilterDrawer({
@@ -180,8 +185,18 @@ export default function InsightsFilterDrawer({
   turnOptions = [],
   onApply,
   scope = 'requirements',
+  spanSource,
+  onSpanSourceChange,
 }: InsightsFilterDrawerProps) {
   const { status } = useSession();
+  // Held as a draft, so Apply commits it and Reset drops it, like the rest.
+  const [sourceDraft, setSourceDraft] = React.useState<SpanSource>(
+    spanSource ?? SPAN_SOURCE.BOTH
+  );
+  React.useEffect(() => {
+    if (open) setSourceDraft(spanSource ?? SPAN_SOURCE.BOTH);
+  }, [open, spanSource]);
+
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
     open,
     filters,
@@ -430,8 +445,14 @@ export default function InsightsFilterDrawer({
     <FilterDrawerShell
       open={open}
       onClose={onClose}
-      onReset={handleReset}
-      onApply={handleApply}
+      onReset={() => {
+        setSourceDraft(SPAN_SOURCE.BOTH);
+        handleReset();
+      }}
+      onApply={() => {
+        if (sourceDraft !== spanSource) onSpanSourceChange?.(sourceDraft);
+        handleApply();
+      }}
     >
       <FilterSection title="Endpoint">
         <FormControl
@@ -491,6 +512,13 @@ export default function InsightsFilterDrawer({
             </Typography>
           </Box>
         </FilterSection>
+      )}
+
+      {scope === 'spans' && spanSource && onSpanSourceChange && (
+        <InsightsSpanSourceFilterSection
+          source={sourceDraft}
+          onSourceChange={setSourceDraft}
+        />
       )}
 
       {scope === 'requirements' && (

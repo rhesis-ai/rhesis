@@ -61,15 +61,11 @@ def test_enricher_can_filter_existing_providers():
         return [p for p in providers if p["name"] == "google"]
 
     provider_hooks.register_provider_enricher(keep_only_google)
-    result = provider_hooks.apply_enrichers(
-        [{"name": "google"}, {"name": "azure"}], org=None
-    )
+    result = provider_hooks.apply_enrichers([{"name": "google"}, {"name": "azure"}], org=None)
     assert [p["name"] for p in result] == ["google"]
 
 
 def test_reset_enrichers_clears_registry():
     provider_hooks.register_provider_enricher(lambda providers, org: providers)
     provider_hooks.reset_enrichers()
-    assert provider_hooks.apply_enrichers([{"name": "google"}], org=None) == [
-        {"name": "google"}
-    ]
+    assert provider_hooks.apply_enrichers([{"name": "google"}], org=None) == [{"name": "google"}]

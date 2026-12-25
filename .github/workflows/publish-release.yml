@@ -7,6 +7,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 # One release, in a fixed order:
 #   0. publish-sdk-first   only with publish_sdk_first: tag and release the SDK,
 #                          then wait until PyPI serves it

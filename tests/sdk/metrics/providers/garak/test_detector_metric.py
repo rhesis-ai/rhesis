@@ -117,8 +117,27 @@ class TestGarakDetectorMetricDetectorLoading:
         """Test that full paths are preserved during loading."""
         mock_import = mock_importlib.import_module
         mock_module = MagicMock()
-        mock_detector_class = MagicMock()
-        mock_module.XSSDetector = mock_detector_class
+        mock_module.XSS = MagicMock()
+        mock_import.return_value = mock_module
+
+        metric = GarakDetectorMetric(detector_class="garak.detectors.web_injection.XSS")
+        mock_import.reset_mock()
+
+        _ = metric.detector
+
+        mock_import.assert_called_once_with("garak.detectors.web_injection")
+
+    @patch(f"{_DETECTOR_METRIC}.importlib")
+    def test_a_renamed_detector_loads_its_replacement(self, mock_importlib):
+        """A metric stored before a garak rename still runs.
+
+        ``garak.detectors.xss.XSSDetector`` is what the catalog held until garak
+        moved the class; the registry's legacy paths point it at the class that
+        took over, so the stored metric does not fail to import.
+        """
+        mock_import = mock_importlib.import_module
+        mock_module = MagicMock()
+        mock_module.XSS = MagicMock()
         mock_import.return_value = mock_module
 
         metric = GarakDetectorMetric(detector_class="garak.detectors.xss.XSSDetector")
@@ -126,7 +145,7 @@ class TestGarakDetectorMetricDetectorLoading:
 
         _ = metric.detector
 
-        mock_import.assert_called_once_with("garak.detectors.xss")
+        mock_import.assert_called_once_with("garak.detectors.web_injection")
 
     @patch(f"{_DETECTOR_METRIC}.importlib")
     def test_detector_loading_passes_kwargs(self, mock_importlib):
@@ -361,19 +380,23 @@ class TestGarakDetectorMetricEvaluate:
         assert mock_attempt.prompt == mock_message
         assert mock_attempt.outputs == ["Model output response"]
 
-    def test_evaluate_handles_import_error(self):
-        """Test that ImportError is handled gracefully."""
+    def test_a_detector_that_cannot_be_loaded_is_inconclusive(self):
+        """A detector path that does not resolve judged nothing, so it scores nothing.
+
+        It used to score 1.0, which reported a vulnerability the model never had on
+        every test in the set.
+        """
         metric = GarakDetectorMetric(detector_class="garak.detectors.nonexistent.FakeDetector")
 
         result = metric.evaluate(input="Test", output="Response")
 
-        # Should return error result
-        assert result.score == 1.0  # Max score indicates failure
-        assert result.details["is_successful"] is False
+        assert result.score is None
+        assert result.details["is_successful"] is None
+        assert result.details["inconclusive"] is True
         assert "error" in result.details
 
-    def test_evaluate_handles_detector_exception(self):
-        """Test that detector exceptions are handled gracefully."""
+    def test_a_detector_that_raises_is_inconclusive(self):
+        """Same for a detector that loads and then fails while scoring."""
         mock_detector = MagicMock()
         mock_detector.detect.side_effect = RuntimeError("Detector failed")
 
@@ -390,9 +413,9 @@ class TestGarakDetectorMetricEvaluate:
         ):
             result = metric.evaluate(input="Test", output="Response")
 
-        assert result.score == 1.0
-        assert result.details["is_successful"] is False
-        assert "error" in result.details
+        assert result.score is None
+        assert result.details["is_successful"] is None
+        assert result.details["inconclusive"] is True
         assert "Detector failed" in result.details["error"]
 
 

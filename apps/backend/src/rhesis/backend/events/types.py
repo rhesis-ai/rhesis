@@ -132,6 +132,23 @@ class TestRunProgressed(PlatformEvent):
     evaluating_test_ids: List[UUID] = Field(default_factory=list)
 
 
+class TestRunFinished(PlatformEvent):
+    """A run reached a status it will not leave again.
+
+    Emitted from the one function that writes a run's status, so every way a
+    run can end is one event: the results it finished with, a failure, a
+    cancellation, a deadline, or a dispatch that never got off the ground.
+
+    Carries no counts. A run is a chord of many jobs and none of them is "the
+    run", so anything that wants the numbers reads them from the run, which by
+    this point is committed. Keeping them off the event keeps the terminal
+    transition one write.
+    """
+
+    event_type: Literal["test_run.finished"] = "test_run.finished"
+    status: str
+
+
 # ``resource.verb_past``, e.g. ``endpoint.updated``. See ``audit_actions.py``.
 AUDIT_ACTION_PATTERN = r"^[a-z][a-z_]*\.[a-z][a-z_]*$"
 

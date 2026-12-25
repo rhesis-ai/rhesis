@@ -15,7 +15,6 @@ import importlib as _importlib
 
 _LAZY_MAP = {
     "architect_chat_task": "rhesis.backend.jobs.architect.chat",
-    "register_awaiting_tasks": "rhesis.backend.jobs.architect.monitor",
     "lookup_session_for_task": "rhesis.backend.jobs.architect.progress",
     "publish_task_progress": "rhesis.backend.jobs.architect.progress",
     "_conversation_telemetry_context": "rhesis.backend.jobs.architect.telemetry",

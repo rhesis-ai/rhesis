@@ -62,6 +62,8 @@ from .metric import (
     TargetPreview,
     TargetPreviewRequest,
     TargetPreviewSample,
+    TargetWords,
+    TargetWordsRequest,
 )
 from .model import Model, ModelBase, ModelCreate, ModelDetail, ModelRead, ModelUpdate
 from .notification import (
@@ -488,6 +490,8 @@ __all__ = [
     "TargetPreview",
     "TargetPreviewRequest",
     "TargetPreviewSample",
+    "TargetWords",
+    "TargetWordsRequest",
     "ConditionOperatorChoice",
     "SpecialFieldChoice",
     "ReaderChoice",

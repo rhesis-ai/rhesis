@@ -12,7 +12,7 @@ only when that flag is set. Rows without the flag are left exactly as stored.
 """
 
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 NUL_ESCAPED_KEY = "garak_nul_escaped"
 
@@ -72,9 +72,12 @@ def decode_prompt(prompt: str, test_metadata: Optional[Dict[str, Any]]) -> str:
     return _unescape(prompt)
 
 
-def decode_notes(test_metadata: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Return ``garak_notes`` as the probe produced them."""
+def decode_notes(
+    test_metadata: Optional[Dict[str, Any]], shown: Callable[[str], str] = str
+) -> Optional[Dict[str, Any]]:
+    """Return ``garak_notes`` as the probe produced them, each decoded text passed through
+    ``shown``: a detector judging a stored reply needs its triggers written as the reply is."""
     notes = (test_metadata or {}).get("garak_notes")
     if not notes or not is_nul_escaped(test_metadata):
         return notes
-    return _map_strings(notes, _unescape)
+    return _map_strings(notes, lambda text: shown(_unescape(text)))

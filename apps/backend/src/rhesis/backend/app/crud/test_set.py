@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from sqlalchemy import and_, delete, func, insert, select
 from sqlalchemy.orm import Session
@@ -526,6 +526,25 @@ def add_tests_to_test_set(
         for test_id in test_ids
     ]
     return list(db.scalars(insert(association).returning(association.c.test_id), rows))
+
+
+def get_test_contents(
+    db: Session, test_set_id: uuid.UUID
+) -> List[Tuple[uuid.UUID, Optional[Dict[str, Any]], Optional[str], Optional[str]]]:
+    """``(test id, metadata, origin, first turn's input)`` for each test in the set,
+    without ORM objects."""
+    association = models.test_test_set_association
+    rows = db.execute(
+        select(
+            models.Test.id,
+            models.Test.test_metadata,
+            models.Test.origin,
+            models.Test.turns[0]["input"].astext,
+        )
+        .join(association, association.c.test_id == models.Test.id)
+        .where(association.c.test_set_id == test_set_id, models.Test.deleted_at.is_(None))
+    )
+    return [tuple(row) for row in rows]
 
 
 def remove_tests_from_test_set(

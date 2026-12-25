@@ -2,8 +2,11 @@
 
 The only store of verdicts, for test results and production traces alike. Rows are replaced,
 never edited, by ``crud.metric_result.replace_results``; a reviewer's override is the one
-update. Inconclusive is ``is_successful IS NULL AND NOT not_applicable``.
+update. Inconclusive is ``is_successful IS NULL AND NOT not_applicable``. A metric that
+errored has no verdict and no score either; its ``reason`` and ``details.error`` say why.
 """
+
+import uuid
 
 from sqlalchemy import (
     Boolean,
@@ -37,8 +40,14 @@ class MetricResult(Base):
     __audit__ = NOT_AUDITED  # high-volume results, written by evaluation
 
     # A plain primary key: Base's extra unique index on id and its nano_id cost an index
-    # each on a table this size, and nothing looks these rows up by nano id.
-    id = Column(GUID(), primary_key=True, server_default=text("gen_random_uuid()"))
+    # each on a table this size, and nothing looks these rows up by nano id. Redefining
+    # id means repeating Base's Python-side default, which these rows need to batch.
+    id = Column(
+        GUID(),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     nano_id = None
     deleted_at = Column(DateTime(timezone=True), nullable=True)
 

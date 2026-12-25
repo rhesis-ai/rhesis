@@ -90,7 +90,10 @@ class TestQueryBuilderProjectFilter:
     def test_noop_when_project_id_is_none(self, test_db: Session, test_org_id):
         """Calling with_project_filter(None) should not restrict results."""
         b1 = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
         results = (
             QueryBuilder(test_db, models.Requirement)
@@ -105,11 +108,7 @@ class TestQueryBuilderProjectFilter:
         """with_project_filter on a model without project_id is silently ignored."""
         project_id = str(uuid.uuid4())
         # User has no project_id — the filter should be skipped, not raise.
-        result = (
-            QueryBuilder(test_db, models.User)
-            .with_project_filter(project_id)
-            .all()
-        )
+        result = QueryBuilder(test_db, models.User).with_project_filter(project_id).all()
         assert isinstance(result, list)
 
     def test_includes_matching_project_rows(self, test_db: Session, test_org_id, test_project):

@@ -200,7 +200,9 @@ class TestGarakTaxonomyIntegration:
             mapping = GarakTaxonomy.get_mapping(module.name)
             assert mapping.category, f"Module {module.name} should have a category"
             assert mapping.topic, f"Module {module.name} should have a topic"
-            assert resolve_requirement(module.tags), f"Module {module.name} should resolve a requirement"
+            assert resolve_requirement(module.tags), (
+                f"Module {module.name} should resolve a requirement"
+            )
 
     def test_taxonomy_detector_paths_are_valid(self):
         """Test that taxonomy detector paths follow garak conventions."""

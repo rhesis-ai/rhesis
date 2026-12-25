@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import threading
 from functools import lru_cache
 from typing import Optional
 
@@ -12,11 +13,21 @@ from sqlalchemy import String, TypeDecorator
 logger = logging.getLogger(__name__)
 
 
-# Password hashing context using bcrypt
-# bcrypt is intentionally separate from Fernet encryption:
+# Password hashing is intentionally separate from Fernet encryption:
 # - Fernet (EncryptedString): Reversible encryption for secrets that need retrieval
-# - bcrypt (password hashing): One-way hashing for passwords (irreversible by design)
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# - Argon2id (password hashing): One-way hashing for passwords (irreversible by design)
+# bcrypt only verifies hashes stored before Argon2id; login replaces them.
+# Cost is OWASP's minimum for Argon2id: 19 MiB, 2 iterations, 1 lane.
+_pwd_context = CryptContext(
+    schemes=["argon2", "bcrypt"],
+    deprecated="auto",
+    argon2__type="ID",
+    argon2__memory_cost=19456,
+    argon2__time_cost=2,
+    argon2__parallelism=1,
+)
+# Each Argon2id hash holds 19 MiB, so this caps what simultaneous logins use per process.
+_hash_slots = threading.BoundedSemaphore(4)
 
 
 class EncryptionError(Exception):
@@ -32,13 +43,13 @@ class DecryptionError(Exception):
 
 
 # =============================================================================
-# Password Hashing Functions (bcrypt - one-way, irreversible)
+# Password Hashing Functions (Argon2id - one-way, irreversible)
 # =============================================================================
 
 
 def hash_password(password: str) -> str:
     """
-    Hash a password using bcrypt.
+    Hash a password using Argon2id.
 
     This is a ONE-WAY hash - the original password cannot be recovered.
     Use verify_password() to check if a password matches a hash.
@@ -47,31 +58,32 @@ def hash_password(password: str) -> str:
         password: The plaintext password to hash
 
     Returns:
-        The bcrypt hash string (includes salt and algorithm info)
+        The Argon2id hash string (includes salt and algorithm info)
 
     Raises:
         ValueError: If password is empty or None
 
     Note:
-        - bcrypt automatically generates a unique salt for each hash
+        - A unique salt is generated for each hash
         - The same password will produce different hashes each time
-        - Hash includes algorithm version, cost factor, salt, and hash
+        - Hash includes algorithm version, cost parameters, salt, and hash
         - This is intentionally separate from EncryptedString (Fernet)
           because passwords should never be decryptable
     """
     if not password:
         raise ValueError("Password cannot be empty")
 
-    return _pwd_context.hash(password)
+    with _hash_slots:
+        return _pwd_context.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """
-    Verify a plaintext password against a bcrypt hash.
+    Verify a plaintext password against an Argon2id or bcrypt hash.
 
     Args:
         plain_password: The plaintext password to verify
-        hashed_password: The bcrypt hash to verify against
+        hashed_password: The stored hash to verify against
 
     Returns:
         True if the password matches, False otherwise
@@ -79,16 +91,21 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     Note:
         - Returns False (not raises) for invalid passwords
         - Constant-time comparison prevents timing attacks
-        - Works with hashes from any bcrypt implementation
     """
     if not plain_password or not hashed_password:
         return False
 
     try:
-        return _pwd_context.verify(plain_password, hashed_password)
+        with _hash_slots:
+            return _pwd_context.verify(plain_password, hashed_password)
     except Exception as e:
         logger.warning(f"Password verification failed: {str(e)}")
         return False
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """Whether a verified hash uses bcrypt or older cost parameters."""
+    return _pwd_context.needs_update(hashed_password)
 
 
 # =============================================================================

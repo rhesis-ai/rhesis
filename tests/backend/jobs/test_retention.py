@@ -98,9 +98,7 @@ def _job_exists(db: Session, org, job_id: str) -> bool:
     """
     scope_session_to_org(db, org.id)
     db.expire_all()
-    return (
-        db.execute(text("SELECT 1 FROM job WHERE id = :id"), {"id": job_id}).first() is not None
-    )
+    return db.execute(text("SELECT 1 FROM job WHERE id = :id"), {"id": job_id}).first() is not None
 
 
 def _activity_log_exists(db: Session, entry_id: str) -> bool:

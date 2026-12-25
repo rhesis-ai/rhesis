@@ -13,6 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any, List, Optional, Tuple
 
@@ -120,7 +121,7 @@ def compare(op: str, measured: Any, value: Any, field: str) -> bool:
     if op is ConditionOp.IS_JSON:
         return is_json(measured)
     if op in NUMERIC_OPS:
-        left, right = number(measured), number(value)
+        left, right = _comparison_number(measured), _comparison_number(value)
         if left is None or right is None:
             return False
         return {
@@ -144,7 +145,7 @@ def compare(op: str, measured: Any, value: Any, field: str) -> bool:
 
 def same(measured: Any, value: Any, field: str) -> bool:
     # Attributes can arrive as text: 200 and "200", true and "true" are the same.
-    left, right = number(measured), number(value)
+    left, right = _comparison_number(measured), _comparison_number(value)
     if left is not None and right is not None:
         return left == right
     if field == SpecialField.STATUS:
@@ -169,6 +170,18 @@ def number(value: Any) -> Optional[float]:
         parsed = float(value)
         return parsed if math.isfinite(parsed) else None
     return None
+
+
+def _comparison_number(value: Any) -> Optional[Decimal]:
+    """``value`` as an exact Decimal, or None when ``number()`` rejects it.
+
+    Numeric eligibility follows the finite-float checks in ``number()``, but comparison
+    preserves the original value: ``1e-999`` stays nonzero and integers past 2**53 distinct.
+    """
+    if number(value) is None:
+        return None
+    # str() keeps 0.1 equal to "0.1"; Decimal(0.1) would expose its binary approximation.
+    return Decimal(str(value))
 
 
 def is_json(value: Any) -> bool:

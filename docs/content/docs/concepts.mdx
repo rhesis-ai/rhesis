@@ -1,24 +1,50 @@
 ---
 title: Core Concepts
-description: The Rhesis evaluation workflow and platform structure — how to run evaluations and what each entity means.
-keywords: [AI testing concepts, LLM behaviors, AI metrics, endpoints, test workflow]
+description: How Rhesis evaluates an LLM application, what a metric judges, and what each entity means.
+keywords: [AI testing concepts, metric targets, trace evaluation, AI metrics, endpoints, test workflow]
 ---
 
 # Core Concepts
 
-Rhesis evaluates whether your LLM application meets the quality bar you care about. This page has two parts: the **workflow** (what you do and in what order) and the **platform structure** (what each object is and how they connect).
+Rhesis evaluates whether your LLM application meets the quality bar you care about. This page covers what a metric judges, the two ways to run an evaluation, and what each object in the platform is.
 
-## The workflow
+## What a metric judges
 
-A normal workflow in Rhesis looks like this:
+A [metric](/docs/metrics) is a judge. A **target** says what it judges.
 
-1. **Connect your endpoint** — link Rhesis to the system under test. See [Connect your application](/docs/getting-started/connecting-application).
-2. **Define requirements** — decide what good looks like for your application.
-3. **Set up metrics** — assign judges to each requirement so responses can be scored automatically.
-4. **Create tests** — write, import, or generate inputs; tag each test with a requirement.
-5. **Run a test set** — execute a batch of tests against your endpoint.
-6. **Review results** — inspect individual failures, then track trends across runs. Where you disagree with an automated verdict, [annotate](/docs/annotations) the result and your verdict overrides it.
-7. **Report** — summarise the runs for the requirements you care about and freeze the outcome as a [report](/docs/reports), for example a release decision.
+A target picks the units the metric reads. That can be a whole conversation, a single turn, or each step your application took along the way, such as a tool call, a retrieval or a model call. Conditions on a span's kind, name, duration, status or any attribute narrow it further, so a metric can judge every refund the billing agent issues rather than the reply as a whole.
+
+The metric keeps one result per unit it judged. A test result reads "3 of 4 tool calls passed", and the insights page breaks a metric down by span name, kind or agent.
+
+Most judges start on the turn and are narrowed from there. See [Metric Targets](/docs/metrics/targets) for the conditions a target takes, and [Saved Targets](/docs/metrics/saved-targets) for sharing one definition across several metrics.
+
+## Two ways to run an evaluation
+
+The same metric works in both. The difference is who supplies the input.
+
+### Run a test set
+
+You supply the inputs, run them on demand, and compare runs against each other.
+
+1. **Connect your endpoint** so Rhesis can reach the system under test. See [Connect your application](/docs/getting-started/connecting-application).
+2. **Define requirements** for what good looks like.
+3. **Set up metrics** to judge each requirement, with the target each one reads.
+4. **Create tests** by writing, importing or generating inputs.
+5. **Run a test set** against the endpoint.
+6. **Review results**, then track trends across runs. Where you disagree with a verdict, [annotate](/docs/annotations) the result and your verdict overrides it.
+7. **Report** the outcome and freeze it as a [report](/docs/reports), for example a release decision.
+
+### Judge traces as they arrive
+
+Your users supply the inputs. Rhesis judges what your application did in production, with no test set involved.
+
+1. **Report traces** from your application through the SDK or OpenTelemetry.
+2. **Set up metrics** with the target each one reads, as above.
+3. **Add those metrics to the project** on its Traces tab, where you also set how many traces are judged and how long they are kept.
+4. **Review results** on the Traces page and annotate them the same way.
+5. **Re-score** when a target changes, which judges stored traces again without touching your application.
+
+See [Trace Metrics](/docs/metrics/trace-metrics) for when each metric runs and how results are rolled up.
 
 <Callout type="info">
   **New to Rhesis?** The [Getting Started guide](/docs/getting-started) walks through environment setup and your first run.

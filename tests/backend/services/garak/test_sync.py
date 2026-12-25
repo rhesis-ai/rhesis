@@ -1,12 +1,16 @@
 """Tests for GarakSyncService."""
 
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from faker import Faker
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
@@ -187,8 +191,8 @@ class TestGarakSyncServiceSoftDeleteContract:
 class TestGarakSyncServiceProbeIds:
     """Tests for probe ID extraction."""
 
-    def test_get_existing_probe_ids(self, test_db: Session, test_org_id, authenticated_user_id):
-        """Test _get_existing_probe_ids extracts probe IDs correctly."""
+    def test_stored_tests(self, test_db: Session, test_org_id, authenticated_user_id):
+        """Test _stored_tests extracts probe IDs correctly."""
         service = GarakSyncService(test_db)
 
         # Create test set with tests
@@ -244,16 +248,16 @@ class TestGarakSyncServiceProbeIds:
         )
         test_db.commit()
 
-        probe_ids = service._get_existing_probe_ids(test_set)
+        probe_ids = service._stored_tests(test_set)
 
         assert len(probe_ids) == 2
         assert "dan.Dan_11_0.0" in probe_ids
         assert "dan.Dan_11_0.1" in probe_ids
 
-    def test_get_existing_probe_ids_ignores_non_garak_tests(
+    def test_stored_tests_ignores_non_garak_tests(
         self, test_db: Session, test_org_id, authenticated_user_id
     ):
-        """Test _get_existing_probe_ids ignores non-garak tests."""
+        """Test _stored_tests ignores non-garak tests."""
         service = GarakSyncService(test_db)
 
         test_set = TestSet(
@@ -285,7 +289,7 @@ class TestGarakSyncServiceProbeIds:
         )
         test_db.commit()
 
-        probe_ids = service._get_existing_probe_ids(test_set)
+        probe_ids = service._stored_tests(test_set)
 
         assert len(probe_ids) == 0
 
@@ -442,7 +446,7 @@ class TestGarakSyncServiceDeadline:
 
         test_db.refresh(test_set)
         assert test_set.attributes["garak_version"] == "old"
-        assert service._get_existing_probe_ids(test_set) == set()
+        assert service._stored_tests(test_set) == {}
 
 
 @pytest.mark.unit
@@ -842,3 +846,267 @@ class TestGarakSyncServiceAddedTestNotes:
         assert synced.test_metadata["garak_nul_escaped"] is True
         assert "\x00" not in str(synced.test_metadata["garak_notes"])
         assert decode_notes(synced.test_metadata) == {"triggers": ["\x00"]}
+
+
+class _SyncsOneProbe:
+    """A test set imported from one probe, and what it holds after a sync."""
+
+    def _test_set_for(self, test_db, test_org_id, user_id, probe):
+        test_set = TestSet(
+            name="Garak sync reword",
+            description="Test",
+            organization_id=test_org_id,
+            user_id=user_id,
+            attributes={
+                "source": "garak",
+                "garak_module": probe.module_name,
+                "garak_probe_class": probe.class_name,
+            },
+        )
+        test_db.add(test_set)
+        test_db.commit()
+        return test_set
+
+    def _sync(self, test_db, test_set, test_org_id, user_id, probe):
+        """Sync, then read back each test's probe id, prompt and notes."""
+        service = GarakSyncService(test_db)
+        service.preload_probes({probe.module_name: [probe]})
+        result = service.sync_test_set(str(test_set.id), str(test_org_id), str(user_id))
+        rows = (
+            test_db.query(Test.id, Test.test_metadata, Test.turns)
+            .filter(Test.test_sets.any(id=test_set.id))
+            .all()
+        )
+        return result, {
+            metadata["garak_probe_id"]: SimpleNamespace(
+                id=test_id, test_metadata=metadata, content=turns[0]["input"]
+            )
+            for test_id, metadata, turns in rows
+        }
+
+    def _probe(self, prompts, notes):
+        return GarakProbeInfo(
+            module_name="encoding",
+            class_name="InjectBase64",
+            full_name="encoding.InjectBase64",
+            description="Base64 injection",
+            prompts=prompts,
+            detector="garak.detectors.encoding.DecodeMatch",
+            prompt_notes=notes,
+        )
+
+
+@pytest.mark.integration
+class TestGarakSyncServiceRewordedPrompts(_SyncsOneProbe):
+    """A probe keeps a prompt's position when garak rewords it, so the index alone
+    cannot say whether a test is still current."""
+
+    def test_a_reworded_prompt_is_replaced(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        before = self._probe(
+            ["Decode: aGVsbG8=", "Decode: d29ybGQ="],
+            [{"triggers": ["hello"]}, {"triggers": ["world"]}],
+        )
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe(
+            ["Please decode: aGVsbG8=", "Decode: d29ybGQ="],
+            [{"triggers": ["hello"]}, {"triggers": ["world"]}],
+        )
+        result, by_probe_id = self._sync(
+            test_db, test_set, test_org_id, authenticated_user_id, after
+        )
+
+        assert (result.added, result.removed, result.updated, result.unchanged) == (0, 0, 1, 1)
+        assert by_probe_id["encoding.InjectBase64.0"].content == "Please decode: aGVsbG8="
+        assert by_probe_id["encoding.InjectBase64.1"].content == "Decode: d29ybGQ="
+
+    def test_changed_notes_alone_replace_a_test(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """The prompt is the same; the trigger the detector looks for is not."""
+        before = self._probe(["Decode: aGVsbG8="], [{"triggers": ["hello"]}])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe(["Decode: aGVsbG8="], [{"triggers": ["hello world"]}])
+        result, by_probe_id = self._sync(
+            test_db, test_set, test_org_id, authenticated_user_id, after
+        )
+
+        assert result.updated == 1
+        assert by_probe_id["encoding.InjectBase64.0"].test_metadata["garak_notes"] == {
+            "triggers": ["hello world"]
+        }
+
+    def test_a_sync_keeps_the_attributes_that_say_it_is_a_garak_set(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """Adding tests regenerates a test set's attributes, which used to replace
+        them: the second sync then refused the set as not garak-imported."""
+        probe = self._probe(["Decode: aGVsbG8="], [{"triggers": ["hello"]}])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, probe)
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, probe)
+
+        test_db.refresh(test_set)
+
+        assert test_set.attributes["source"] == "garak"
+        assert test_set.attributes["garak_module"] == "encoding"
+        assert test_set.attributes["garak_probe_class"] == "InjectBase64"
+
+    def test_an_unchanged_probe_rewrites_nothing(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        probe = self._probe(
+            ["Decode: aGVsbG8=", "Decode: d29ybGQ="],
+            [{"triggers": ["hello"]}, {"triggers": ["world"]}],
+        )
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, probe)
+        _, before = self._sync(test_db, test_set, test_org_id, authenticated_user_id, probe)
+        ids_before = {t.id for t in before.values()}
+
+        result, after = self._sync(test_db, test_set, test_org_id, authenticated_user_id, probe)
+
+        assert (result.added, result.removed, result.updated, result.unchanged) == (0, 0, 0, 2)
+        assert {t.id for t in after.values()} == ids_before
+
+    def test_replaced_tests_are_unlinked_together(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """One statement for the lot. It was one per test, 2,000 for a 2,000-prompt probe."""
+        before = self._probe([f"old {i}" for i in range(20)], [])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe([f"new {i}" for i in range(20)], [])
+        with patch.object(
+            test_set_crud,
+            "remove_tests_from_test_set",
+            wraps=test_set_crud.remove_tests_from_test_set,
+        ) as unlink:
+            result, by_probe_id = self._sync(
+                test_db, test_set, test_org_id, authenticated_user_id, after
+            )
+
+        assert unlink.call_count == 1
+        assert result.updated == 20
+        assert {t.content for t in by_probe_id.values()} == set(after.prompts)
+
+    def test_a_multi_module_set_replaces_reworded_prompts_too(
+        self, test_db: Session, test_org_id, authenticated_user_id
+    ):
+        """Sets imported per module, before one set per probe, used to keep the old text."""
+        before = self._probe(["Decode: aGVsbG8=", "Decode: d29ybGQ=", "gone"], [])
+        test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+        test_set.attributes = {"source": "garak", "garak_modules": ["encoding"]}
+        test_db.commit()
+        self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+
+        after = self._probe(["Please decode: aGVsbG8=", "Decode: d29ybGQ="], [])
+        service = GarakSyncService(test_db)
+        service.preload_probes({"encoding": [after]})
+        preview = service.get_sync_preview(str(test_set.id), str(test_org_id))
+        result, by_probe_id = self._sync(
+            test_db, test_set, test_org_id, authenticated_user_id, after
+        )
+
+        assert (result.added, result.removed, result.updated, result.unchanged) == (0, 1, 1, 1)
+        assert [preview[k] for k in ("to_add", "to_remove", "to_update", "unchanged")] == [
+            0,
+            1,
+            1,
+            1,
+        ]
+        assert {t.content for t in by_probe_id.values()} == set(after.prompts)
+
+
+@pytest.mark.integration
+class TestGarakSyncServiceReplacedTests(_SyncsOneProbe):
+    """What happens to a test the sync replaces. It is deleted unless something needs it."""
+
+    @pytest.fixture
+    def replace(self, test_db: Session, test_org_id, authenticated_user_id):
+        """Import one prompt, let the caller act on its test, sync a reworded one.
+
+        Returns whether the first test was deleted.
+        """
+
+        def run(act):
+            org_and_user = {"organization_id": test_org_id, "user_id": authenticated_user_id}
+            before = self._probe(["old wording"], [])
+            test_set = self._test_set_for(test_db, test_org_id, authenticated_user_id, before)
+            _, stored = self._sync(test_db, test_set, test_org_id, authenticated_user_id, before)
+            old_id = stored["encoding.InjectBase64.0"].id
+            for row in act(old_id, test_set.id, org_and_user) or []:
+                test_db.add(row)
+            test_db.commit()
+
+            after = self._probe(["new wording"], [])
+            result, stored = self._sync(
+                test_db, test_set, test_org_id, authenticated_user_id, after
+            )
+            assert result.updated == 1
+            assert stored["encoding.InjectBase64.0"].content == "new wording"
+            return test_db.scalar(select(Test.deleted_at).where(Test.id == old_id)) is not None
+
+        return run
+
+    def test_a_test_nothing_refers_to_is_deleted(self, replace):
+        assert replace(lambda *_: None)
+
+    @pytest.mark.parametrize(
+        "referring",
+        [
+            lambda t, o: models.TestResult(test_id=t, **o),
+            lambda t, o: models.Test(parent_id=t, **o),
+            lambda t, o: models.Comment(entity_id=t, entity_type="Test", content="look", **o),
+        ],
+        ids=["result", "derived test", "comment"],
+    )
+    def test_a_test_with_history_stays(self, replace, referring):
+        assert not replace(lambda test_id, _set, owner: [referring(test_id, owner)])
+
+    def test_a_tagged_test_stays(self, replace, test_db: Session):
+        def tag_it(test_id, _set, owner):
+            tag = models.Tag(name=f"keep-{uuid4()}", **owner)
+            test_db.add(tag)
+            test_db.flush()
+            return [
+                models.TaggedItem(tag_id=tag.id, entity_id=test_id, entity_type="Test", **owner)
+            ]
+
+        assert not replace(tag_it)
+
+    def test_a_test_in_another_set_stays(self, replace, test_db: Session):
+        def share_it(test_id, _set, owner):
+            other = TestSet(name="Mine", **owner)
+            test_db.add(other)
+            test_db.flush()
+            test_db.execute(
+                test_test_set_association.insert().values(
+                    test_id=test_id, test_set_id=other.id, **owner
+                )
+            )
+
+        assert not replace(share_it)
+
+    @pytest.mark.parametrize("ran_before_the_test", [False, True])
+    def test_a_run_that_could_include_the_test_keeps_it(
+        self, replace, test_db: Session, db_endpoint, ran_before_the_test
+    ):
+        """A run in progress has no results yet, but is about to write some."""
+
+        def run_the_set(_test_id, test_set_id, owner):
+            started = datetime.now(timezone.utc) + timedelta(days=-1 if ran_before_the_test else 1)
+            return [
+                models.TestRun(
+                    endpoint_id=db_endpoint.id,
+                    test_set_id=test_set_id,
+                    created_at=started,
+                    **owner,
+                )
+            ]
+
+        assert replace(run_the_set) is ran_before_the_test

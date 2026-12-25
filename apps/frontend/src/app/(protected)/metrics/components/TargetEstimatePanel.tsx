@@ -3,14 +3,23 @@
 import * as React from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import VisuallyHidden from '@/components/common/VisuallyHidden';
 import { useAnnounce } from '@/components/common/LiveAnnouncer';
 import type { MetricTargetEstimate } from '@/utils/api-client/interfaces/metric';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
+
+/** What the figures count, for anyone wondering which spend this is. */
+const ESTIMATE_HELP =
+  "What this metric's own judge would spend on model calls for these traces. " +
+  "Running the tests, your application's own model calls and any other metric " +
+  'in the run are not counted.';
 
 /** Shown per this many traces, as the API counts them. */
 export const ESTIMATE_TRACES_SCALE = 1000;
@@ -165,9 +174,9 @@ function perThousand(estimate: MetricTargetEstimate): string {
 /** What screen readers hear once an estimate settles. */
 export function estimateAnnouncement(estimate: MetricTargetEstimate): string {
   if (estimate.model_calls_per_unit === null) {
-    return 'Estimated cost not known ahead for this metric.';
+    return 'Estimated judging cost not known ahead for this metric.';
   }
-  return `Estimated cost, ${plural(
+  return `Estimated judging cost, ${plural(
     estimate.model_calls_per_trace ?? 0,
     'model call',
     'model calls'
@@ -293,9 +302,19 @@ export default function TargetEstimatePanel({
         transition: theme => theme.transitions.create('opacity'),
       }}
     >
-      <Typography id={headingId} variant="subtitle1" component="h3">
-        Estimated cost
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        <Typography id={headingId} variant="subtitle1" component="h3">
+          Estimated judging cost
+        </Typography>
+        <Tooltip title={ESTIMATE_HELP} placement="top" arrow>
+          <IconButton size="small" aria-label="What this estimate covers">
+            <HelpOutlineIcon
+              fontSize="small"
+              sx={{ color: 'text.secondary' }}
+            />
+          </IconButton>
+        </Tooltip>
+      </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         {traces
           ? `An estimate from the same ${plural(traces, 'trace', 'traces')}, as production would judge them. Real prompts vary with each unit's text.`

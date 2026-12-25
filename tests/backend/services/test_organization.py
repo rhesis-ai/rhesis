@@ -302,7 +302,9 @@ class TestLoadInitialData:
 
         # Assert that records exist (either created or already existed)
         assert final_status_count >= initial_status_count, "Status records should exist"
-        assert final_requirement_count >= initial_requirement_count, "Requirement records should exist"
+        assert final_requirement_count >= initial_requirement_count, (
+            "Requirement records should exist"
+        )
         assert final_type_lookup_count >= initial_type_lookup_count, (
             "TypeLookup records should exist"
         )
@@ -382,7 +384,9 @@ class TestLoadInitialData:
         assert org_specific_statuses > 0, "Should have organization-specific statuses"
 
         print("✅ Integration test passed! Function works correctly with direct parameter passing")
-        print(f"📊 Total records: {final_status_count} statuses, {final_requirement_count} requirements")
+        print(
+            f"📊 Total records: {final_status_count} statuses, {final_requirement_count} requirements"
+        )
         print(f"🏢 Organization-specific statuses: {org_specific_statuses}")
         print(f"📋 Expected data types: {list(expected_initial_data.keys())}")
         print(
@@ -431,9 +435,7 @@ class TestLoadInitialData:
         assert demo_requirement.project_id == example_project.id
 
         org_statuses = (
-            test_db.query(models.Status)
-            .filter(models.Status.organization_id == test_org_id)
-            .all()
+            test_db.query(models.Status).filter(models.Status.organization_id == test_org_id).all()
         )
         assert org_statuses
         assert all(s.project_id is None for s in org_statuses)
@@ -490,7 +492,9 @@ class TestLoadInitialData:
             for m in expected_initial_data.get("metric", [])
             if m["name"].startswith("OWASP")
         ]
-        assert owasp_requirement_names, "initial_data.json should define OWASP-prefixed requirements"
+        assert owasp_requirement_names, (
+            "initial_data.json should define OWASP-prefixed requirements"
+        )
         assert owasp_metric_names, "initial_data.json should define OWASP-prefixed metrics"
 
         def _assert_owasp_tags_present():

@@ -53,9 +53,7 @@ class TestResolveGenerationModel:
     @patch("rhesis.backend.jobs.test_set.resolve_model")
     @patch("rhesis.backend.app.crud.user.get_user")
     @patch("rhesis.backend.jobs.test_set.get_db_with_tenant_variables")
-    def test_passes_through_override_model_id(
-        self, mock_get_db, mock_get_user, mock_override
-    ):
+    def test_passes_through_override_model_id(self, mock_get_db, mock_get_user, mock_override):
         from rhesis.backend.jobs.test_set import _resolve_generation_model
 
         task = _make_mock_task()
@@ -65,9 +63,7 @@ class TestResolveGenerationModel:
         _mock_db_session(mock_get_db, mock_db)
         mock_override.return_value = "override-model"
 
-        result = _resolve_generation_model(
-            task, "org-1", "user-1", "project-1", "model-uuid-789"
-        )
+        result = _resolve_generation_model(task, "org-1", "user-1", "project-1", "model-uuid-789")
 
         mock_override.assert_called_once_with(
             mock_db, mock_user, "generation", override="model-uuid-789"
@@ -77,9 +73,7 @@ class TestResolveGenerationModel:
     @patch("rhesis.backend.jobs.test_set.resolve_model")
     @patch("rhesis.backend.app.crud.user.get_user")
     @patch("rhesis.backend.jobs.test_set.get_db_with_tenant_variables")
-    def test_passes_project_id_to_session(
-        self, mock_get_db, mock_get_user, mock_override
-    ):
+    def test_passes_project_id_to_session(self, mock_get_db, mock_get_user, mock_override):
         from rhesis.backend.jobs.test_set import _resolve_generation_model
 
         task = _make_mock_task()

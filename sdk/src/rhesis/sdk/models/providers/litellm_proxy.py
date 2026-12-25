@@ -15,6 +15,8 @@ with requires_full_sdk("The LiteLLM proxy model provider"):
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.models.providers.litellm import _extract_message_content
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 logger = logging.getLogger(__name__)
@@ -36,6 +38,8 @@ class LiteLLMProxy(BaseLLM):
             Defaults to LITELLM_PROXY_BASE_URL env var or http://localhost:4000.
         api_key: Optional API key for the proxy.
             Defaults to LITELLM_PROXY_API_KEY env var.
+        timeout: Per-request timeout in seconds. A ``timeout`` passed to a
+            ``generate`` call takes precedence.
 
     Usage:
         >>> llm = LiteLLMProxy(model_name="gemini")
@@ -53,6 +57,7 @@ class LiteLLMProxy(BaseLLM):
         model_name: str,
         api_base: Optional[str] = None,
         api_key: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ):
         if not model_name or not isinstance(model_name, str) or model_name.strip() == "":
@@ -60,6 +65,7 @@ class LiteLLMProxy(BaseLLM):
 
         self.api_base = api_base or os.getenv("LITELLM_PROXY_BASE_URL") or DEFAULT_API_BASE
         self.api_key = api_key or os.getenv("LITELLM_PROXY_API_KEY")
+        self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         super().__init__(model_name, **kwargs)
 
     def load_model(self) -> None:
@@ -87,7 +93,7 @@ class LiteLLMProxy(BaseLLM):
 
         # Pop the request timeout before building the payload so it configures the
         # HTTP call rather than leaking into the JSON body sent to the proxy.
-        timeout = kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         payload: Dict[str, Any] = {
             "model": self.model_name,
@@ -121,7 +127,7 @@ class LiteLLMProxy(BaseLLM):
         # alongside the content. `generate_batch` loops over `generate`, so
         # emitting here covers the batch path too.
         self._emit_usage(data.get("usage"))
-        content = data["choices"][0]["message"]["content"]
+        content = _extract_message_content(data["choices"][0]["message"], has_schema=bool(schema))
 
         if schema:
             content = json.loads(content)

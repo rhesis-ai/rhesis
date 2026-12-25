@@ -51,6 +51,7 @@ class MetricEvaluator:
         require_model: bool = False,
         text_model: Optional[Any] = None,
         unreported_targets: Optional[Mapping[str, str]] = None,
+        evaluation_timeout: Optional[int] = None,
     ) -> None:
         """
         Initialize evaluator with optional backend strategy overrides.
@@ -75,6 +76,8 @@ class MetricEvaluator:
             unreported_targets: The target kinds the tested endpoint can't report, each
                 with the hint that makes it possible (`endpoint_report.unreported_targets`).
                 A metric comparing with one is not applicable instead of failing.
+            evaluation_timeout: Resolved evaluation budget in seconds.
+                When None, uses the deployment default.
         """
         self._unreported = dict(unreported_targets or {})
         score_evaluator = ScoreEvaluator()
@@ -87,6 +90,7 @@ class MetricEvaluator:
             metric_models=metric_models,
             require_model=require_model,
             text_model=text_model,
+            evaluation_timeout=evaluation_timeout,
         )
 
         self._connector_strategy: MetricStrategy = ConnectorStrategy(

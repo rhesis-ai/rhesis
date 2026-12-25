@@ -8,7 +8,6 @@ These tests verify the QueryBuilder's soft deletion capabilities including:
 - Method chaining with other QueryBuilder methods
 """
 
-
 import pytest
 from sqlalchemy.orm import Session
 
@@ -32,11 +31,17 @@ class TestQueryBuilderSoftDelete:
         """Test that default QueryBuilder queries exclude soft-deleted records."""
         # Create active and deleted requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         crud_utils.delete_item(
@@ -44,7 +49,9 @@ class TestQueryBuilderSoftDelete:
         )
 
         # Query without any soft delete method
-        results = QueryBuilder(test_db, models.Requirement).with_organization_filter(test_org_id).all()
+        results = (
+            QueryBuilder(test_db, models.Requirement).with_organization_filter(test_org_id).all()
+        )
 
         result_ids = [b.id for b in results]
 
@@ -56,11 +63,17 @@ class TestQueryBuilderSoftDelete:
         """Test that with_deleted() includes both active and soft-deleted records."""
         # Create active and deleted requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         crud_utils.delete_item(
@@ -85,11 +98,17 @@ class TestQueryBuilderSoftDelete:
         """Test that only_deleted() returns only soft-deleted records."""
         # Create active and deleted requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         crud_utils.delete_item(
@@ -241,11 +260,16 @@ class TestQueryBuilderSoftDelete:
         """Test that filter_by_id respects soft delete filtering."""
         # Create and delete a requirement
         requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
         requirement_id = requirement.id
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement_id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement_id, organization_id=test_org_id
+        )
 
         # Query by ID without with_deleted() should return None
         result = (
@@ -329,9 +353,7 @@ class TestQueryBuilderWithEventListener:
 
         # Raw query without QueryBuilder should still filter
         raw_query = (
-            test_db.query(models.Topic)
-            .filter(models.Topic.organization_id == test_org_id)
-            .all()
+            test_db.query(models.Topic).filter(models.Topic.organization_id == test_org_id).all()
         )
 
         raw_ids = [c.id for c in raw_query]
@@ -361,10 +383,15 @@ class TestQueryBuilderWithEventListener:
         """Test that without_soft_delete_filter context manager overrides event listener."""
         # Create and delete a requirement
         requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
-        crud_utils.delete_item(test_db, models.Requirement, requirement.id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement.id, organization_id=test_org_id
+        )
 
         # Within context, even regular queries should see deleted records
         with without_soft_delete_filter():
@@ -381,11 +408,17 @@ class TestQueryBuilderWithEventListener:
         """Test that queries with multiple entities filter soft-deleted records."""
         # Create multiple requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         # Delete one requirement
@@ -440,11 +473,17 @@ class TestQueryBuilderEdgeCases:
         """Test that chaining with_deleted and only_deleted uses the last one."""
         # Create active and deleted requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         crud_utils.delete_item(

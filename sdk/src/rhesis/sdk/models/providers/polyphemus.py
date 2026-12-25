@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.defaults import DEFAULT_LANGUAGE_MODELS, model_name_from_id
+from rhesis.sdk.models.providers._api_key import resolve_api_key
+from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
 
 logger = logging.getLogger(__name__)
@@ -27,7 +29,12 @@ class PolyphemusLLM(BaseLLM):
     """Service for interacting with the Polyphemus API endpoints."""
 
     def __init__(
-        self, model_name: str = DEFAULT_MODEL_NAME, api_key=None, base_url=None, **kwargs
+        self,
+        model_name: str = DEFAULT_MODEL_NAME,
+        api_key=None,
+        base_url=None,
+        timeout: Optional[float] = None,
+        **kwargs,
     ) -> None:
         """
         PolyphemusLLM: Polyphemus LLM Provider
@@ -42,6 +49,8 @@ class PolyphemusLLM(BaseLLM):
                 will use RHESIS_API_KEY from environment.
             base_url (str, optional): Base URL for the Polyphemus API.
                 If not provided, will use DEFAULT_POLYPHEMUS_URL.
+            timeout (Optional[float]): Per-request timeout in seconds.
+                Defaults to DEFAULT_REQUEST_TIMEOUT.
             **kwargs: Additional parameters passed to the underlying client.
 
         Usage:
@@ -52,11 +61,8 @@ class PolyphemusLLM(BaseLLM):
         Raises:
             ValueError: If the API key is not set.
         """
-        self.api_key = api_key or os.getenv("RHESIS_API_KEY")
-        self.base_url = base_url or DEFAULT_POLYPHEMUS_URL
-
-        if self.api_key is None:
-            raise ValueError("RHESIS_API_KEY is not set")
+        self.api_key = resolve_api_key(api_key, "RHESIS_API_KEY")
+        self.base_url = (base_url or DEFAULT_POLYPHEMUS_URL).rstrip("/")
 
         # Backend/DB may pass "default" or whitespace; use canonical default
         mn = (model_name or "").strip()
@@ -64,6 +70,7 @@ class PolyphemusLLM(BaseLLM):
             model_name = DEFAULT_MODEL_NAME
         else:
             model_name = mn
+        self.timeout = timeout if timeout is not None else DEFAULT_REQUEST_TIMEOUT
         super().__init__(model_name, **kwargs)
 
     def load_model(self) -> Any:
@@ -379,7 +386,7 @@ class PolyphemusLLM(BaseLLM):
             requests.exceptions.HTTPError: If the API request fails
             ValueError: If the response cannot be parsed
         """
-        timeout = kwargs.pop("timeout", DEFAULT_REQUEST_TIMEOUT)
+        timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
 
         request_data = {
             "messages": messages,
@@ -464,7 +471,9 @@ class PolyphemusLLM(BaseLLM):
         url = f"{self.base_url}/generate_batch"
         timeout = kwargs.get("timeout")
         if timeout is None:
-            timeout = DEFAULT_REQUEST_TIMEOUT
+            timeout = self.timeout
+
+        timeout = resolve_request_timeout(timeout)
 
         logger.debug(
             "[Polyphemus] POST %s | batch_size=%d",

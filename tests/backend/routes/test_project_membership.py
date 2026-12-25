@@ -295,7 +295,6 @@ class TestProjectCreatorAutoEnroll:
         assert str(authenticated_user_id) in member_user_ids
 
 
-
 # ---------------------------------------------------------------------------
 # 2b. Org-owner project visibility bypass
 # ---------------------------------------------------------------------------

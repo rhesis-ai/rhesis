@@ -38,20 +38,39 @@ class ProjectBase(Base):
     attributes: Optional[Dict[str, Any]] = None
 
 
-class _ChecksTraceMetrics(Base):
+class ProjectWriteBase(ProjectBase):
     # Only on writes: a stored setting a later SDK reads stricter must not break reads.
-    @field_validator("attributes", check_fields=False)
+    @field_validator("attributes")
     @classmethod
     def _trace_metrics(cls, attributes: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         check_trace_metrics((attributes or {}).get(ProjectAttributeKey.TRACE_METRICS.value))
         return attributes
 
+    @field_validator("attributes")
+    @classmethod
+    def validate_evaluation_timeout(
+        cls, attributes: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        """Validate the shape of project-level evaluation timeout overrides."""
+        if attributes is None:
+            return attributes
 
-class ProjectCreate(ProjectBase, _ChecksTraceMetrics):
+        timeout = attributes.get(ProjectAttributeKey.EVALUATION_TIMEOUT.value)
+
+        if timeout is None:
+            return attributes
+
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+            raise ValueError("Evaluation timeout must be a positive integer")
+
+        return attributes
+
+
+class ProjectCreate(ProjectWriteBase):
     pass
 
 
-class ProjectUpdate(ProjectBase, _ChecksTraceMetrics):
+class ProjectUpdate(ProjectWriteBase):
     name: Optional[str] = None
 
 

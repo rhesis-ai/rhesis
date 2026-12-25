@@ -11,7 +11,11 @@ import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
 import RescoreTracesDrawer from './RescoreTracesDrawer';
-import { rescoreScope } from './rescore-scope';
+import {
+  rescoreScope,
+  SELECT_TRACES_LABEL,
+  type RescoreScopeKind,
+} from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
@@ -22,6 +26,7 @@ import type {
   SpanSummary,
   TraceSummary,
 } from '@/utils/api-client/interfaces/telemetry';
+import type { GridRowId, GridRowSelectionModel } from '@mui/x-data-grid';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -333,7 +338,34 @@ export default function TracesClient({
   // Production traces only: a run's results are re-scored from the run.
   const canRescore = useCan(Capability.Telemetry.UPDATE);
   const [rescoreOpen, setRescoreOpen] = useState(false);
-  const openRescore = useCallback(() => setRescoreOpen(true), []);
+  const [rescoreScopeKind, setRescoreScopeKind] =
+    useState<RescoreScopeKind>('filters');
+  // Off by default, as on every other grid: the checkbox column appears only once
+  // the toolbar's switch asks for it.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedTraceIds, setSelectedTraceIds] =
+    useState<GridRowSelectionModel>([]);
+  const changeSelectionMode = useCallback((on: boolean) => {
+    setSelectionMode(on);
+    // Leaving rows ticked under a hidden column would scope the next re-score to
+    // a selection nobody can see.
+    if (!on) setSelectedTraceIds([]);
+  }, []);
+  const selectedIds = useMemo(
+    () => (selectedTraceIds as GridRowId[]).map(String),
+    [selectedTraceIds]
+  );
+  const openRescore = useCallback(() => {
+    // Ticked rows are what the person just picked, so start the drawer there.
+    setRescoreScopeKind(prev =>
+      selectedIds.length > 0
+        ? 'selected'
+        : prev === 'selected'
+          ? 'filters'
+          : prev
+    );
+    setRescoreOpen(true);
+  }, [selectedIds.length]);
   const offersRescore =
     canRescore &&
     !fixedTestRunId &&
@@ -341,6 +373,9 @@ export default function TracesClient({
     view === 'traces' &&
     !!scopedProjectId &&
     (!drawerFilters.projectId || drawerFilters.projectId === scopedProjectId);
+
+  // A page filtered by a test run re-scores that run, so there is nothing to tick.
+  const offersSelection = offersRescore && !drawerFilters.testRunId;
 
   const toolbarState = useMemo(
     () => ({
@@ -352,6 +387,13 @@ export default function TracesClient({
       hasActiveDrawerFilters,
       activeFilterCount,
       onRescore: offersRescore ? openRescore : undefined,
+      selection: offersSelection
+        ? {
+            checked: selectionMode,
+            onChange: changeSelectionMode,
+            label: SELECT_TRACES_LABEL,
+          }
+        : undefined,
     }),
     [
       view,
@@ -360,7 +402,10 @@ export default function TracesClient({
       hasActiveDrawerFilters,
       activeFilterCount,
       offersRescore,
+      offersSelection,
       openRescore,
+      selectionMode,
+      changeSelectionMode,
     ]
   );
 
@@ -410,9 +455,18 @@ export default function TracesClient({
         scopedProjectId ?? '',
         drawerFilters,
         rollupTimeParams,
-        searchTerm
+        searchTerm,
+        rescoreScopeKind,
+        selectedIds
       ),
-    [scopedProjectId, drawerFilters, rollupTimeParams, searchTerm]
+    [
+      scopedProjectId,
+      drawerFilters,
+      rollupTimeParams,
+      searchTerm,
+      rescoreScopeKind,
+      selectedIds,
+    ]
   );
 
   return (
@@ -475,6 +529,9 @@ export default function TracesClient({
                 onPageSizeChange={traces.onRowsPerPageChange}
                 sortModel={traces.sortModel}
                 onSortModelChange={traces.onSortModelChange}
+                selectable={offersSelection && selectionMode}
+                selectedIds={selectedTraceIds}
+                onSelectedIdsChange={setSelectedTraceIds}
               />
             )}
           </TracesToolbarContext.Provider>
@@ -522,6 +579,9 @@ export default function TracesClient({
               onClose={() => setRescoreOpen(false)}
               request={rescore.request}
               scopeNote={rescore.note}
+              scope={rescoreScopeKind}
+              onScopeChange={setRescoreScopeKind}
+              selectedCount={selectedIds.length}
               onFinished={refresh}
             />
           )}

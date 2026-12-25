@@ -79,3 +79,56 @@ def test_an_event_stream_is_read_as_utf8(api, api_key, repo, capsys):
     assert main(["tool", "create_metric", "--describe"]) == 0
 
     assert capsys.readouterr().out.startswith("Rules — not judges — first. 21 €.\n")
+
+
+def test_lists_tools_follows_next_cursor(api, api_key, repo, capsys):
+    def handle(req):
+        cursor = req.json["params"].get("cursor")
+        if cursor is None:
+            return _answer({"tools": [{"name": "c_tool"}], "nextCursor": "page-2"})
+        if cursor == "page-2":
+            return _answer({"tools": [{"name": "a_tool"}, {"name": "b_tool"}]})
+        raise AssertionError(f"unexpected cursor: {cursor}")
+
+    api.route("POST", "/mcp/", handle)
+
+    assert main(["tool"]) == 0
+    assert capsys.readouterr().out.split() == ["a_tool", "b_tool", "c_tool"]
+    calls = api.calls("POST", "/mcp/")
+    assert [c.json["params"] for c in calls] == [{}, {"cursor": "page-2"}]
+
+
+def test_describe_follows_next_cursor(api, api_key, repo, capsys):
+    schema = {"type": "object", "properties": {"id": {"type": "string"}}}
+    second_tool = {"name": "second_page_tool", "description": "On page 2.", "inputSchema": schema}
+
+    def handle(req):
+        cursor = req.json["params"].get("cursor")
+        if cursor is None:
+            return _answer({"tools": [{"name": "first_page_tool"}], "nextCursor": "p2"})
+        return _answer({"tools": [second_tool]})
+
+    api.route("POST", "/mcp/", handle)
+
+    assert main(["tool", "second_page_tool", "--describe"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("On page 2.\n") and json.loads(out.split("\n", 1)[1]) == schema
+
+
+def test_lists_tools_stops_on_repeated_cursor(api, api_key, repo, capsys):
+    api.route("POST", "/mcp/", _answer({"tools": [{"name": "only_tool"}], "nextCursor": "loop"}))
+
+    assert main(["tool"]) == 0
+    assert capsys.readouterr().out.split() == ["only_tool"]
+    assert len(api.calls("POST", "/mcp/")) == 2
+
+
+def test_an_event_stream_splits_lines_only_at_cr_and_lf(api, api_key, repo, capsys):
+    # The server writes U+2028 and U+0085 unescaped inside JSON strings.
+    text = "a\u2028b\u2029c\x85d"
+    payload = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}}
+    stream = f"data: {json.dumps(payload, ensure_ascii=False)}\r\n\r\n".encode()
+    api.route("POST", "/mcp/", Reply(raw=stream, headers={"Content-Type": "text/event-stream"}))
+
+    assert main(["tool", "get_metric"]) == 0
+    assert capsys.readouterr().out == text + "\n"

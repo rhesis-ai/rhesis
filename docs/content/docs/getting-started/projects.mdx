@@ -82,6 +82,27 @@ Projects can be marked active or inactive from the project edit drawer. The stat
 
 ![Projects Detail Page](/screenshots/rhesis-ai-projects-detail-view.png)
 
+### Metric Evaluation Timeout
+
+Open the project's **Traces** tab and find the **Metric Evaluation** section to
+configure the time budget for metric evaluation in this project.
+
+The timeout applies to metric evaluation during test runs and trace evaluation,
+including judge model requests and retries.
+
+- Leave the setting empty to inherit the deployment default (600 seconds by default).
+- Enter a positive whole number of seconds to configure a project-specific timeout.
+- The effective project override is capped by the deployment's maximum
+  evaluation timeout (3600 seconds by default).
+- Clear the setting to restore the deployment default.
+
+If the deployment maximum is lowered, existing overrides are preserved but
+their effective timeout is capped at the new maximum.
+
+Individual judge requests remain limited by the deployment's judge-call
+timeout and the remaining evaluation budget. The server's overall
+test-run execution limit still applies.
+
 ### Deleting Projects
 
 <Callout type="warning">

@@ -24,9 +24,7 @@ class TestUpdateTestSet:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["name"] == "Updated By UUID"
 
-    def test_update_by_slug(
-        self, authenticated_client: TestClient, test_db: Session, db_test_set
-    ):
+    def test_update_by_slug(self, authenticated_client: TestClient, test_db: Session, db_test_set):
         """Updating by slug resolves the test set without a UUID."""
         db_test_set.slug = "my-update-slug"
         test_db.add(db_test_set)

@@ -103,7 +103,7 @@ module "deploy_ci_stg" {
 
 # The release copies the images stg tested into prd's registry instead of
 # rebuilding them (publish-release.yml, promote-images). deploy-ci-prd reads
-# them here; it writes them on the prd side (envs/prd, registry_writer).
+# them here; it writes them on the prd side (modules/deploy-ci).
 data "terraform_remote_state" "prd" {
   backend = "gcs"
   config = {

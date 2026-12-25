@@ -6,8 +6,11 @@ import {
   TARGET_AVAILABILITY_DAYS,
   TARGET_ESTIMATE_DEBOUNCE_MS,
   TARGET_PREVIEW_TRACES,
+  TARGET_WORDS_DEBOUNCE_MS,
   useMetricTargetPreview,
+  usePreloadTargetWords,
   useTargetAvailability,
+  useTargetWords,
 } from '../useMetricTargetBuilder';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 
@@ -17,14 +20,28 @@ jest.mock('@/hooks/useIsAuthenticated', () => ({
 
 const mockPreview = jest.fn();
 const mockAvailability = jest.fn();
+const mockWords = jest.fn();
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getMetricsClient: () => ({
       previewMetricTarget: mockPreview,
       getTargetAvailability: mockAvailability,
+      getTargetWords: mockWords,
     }),
   })),
 }));
+
+/** One query client for every hook a test renders, so they share its cache. */
+function sharedWrapper() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return function Shared({ children }: { children: React.ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  };
+}
 
 function wrapper({ children }: { children: React.ReactNode }) {
   const client = new QueryClient({
@@ -35,6 +52,17 @@ function wrapper({ children }: { children: React.ReactNode }) {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockWords.mockReset();
+  mockWords.mockImplementation((targets: MetricTarget[]) =>
+    Promise.resolve(
+      targets.map(target => ({
+        target_summary: `each ${target.on}`,
+        target_summary_short: `each ${target.on}`,
+        pass_rule_summary: null,
+        suggested_name: null,
+      }))
+    )
+  );
   mockPreview.mockReset();
   mockPreview.mockResolvedValue({
     traces: 1,
@@ -184,5 +212,84 @@ describe('useTargetAvailability', () => {
       jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS * 2);
     });
     expect(mockAvailability).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTargetWords', () => {
+  it('words the opened target at once, then edits once they stop', async () => {
+    const { result, rerender } = renderHook(
+      ({ target }: { target: MetricTarget | null }) => useTargetWords(target),
+      {
+        wrapper: sharedWrapper(),
+        initialProps: { target: { on: 'turn' } as MetricTarget | null },
+      }
+    );
+    await waitFor(() =>
+      expect(result.current.data?.target_summary).toBe('each turn')
+    );
+    expect(mockWords).toHaveBeenCalledTimes(1);
+
+    rerender({ target: { on: 'tool_call', name: 'issue' } });
+    expect(result.current.pending).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(TARGET_WORDS_DEBOUNCE_MS - 1);
+    });
+    expect(mockWords).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    await waitFor(() => expect(mockWords).toHaveBeenCalledTimes(2));
+  });
+
+  it('answers from what the preload read, without asking again', async () => {
+    const wrapped = sharedWrapper();
+    renderHook(
+      () =>
+        usePreloadTargetWords([
+          { on: 'turn' },
+          { on: 'retrieval' },
+        ] as MetricTarget[]),
+      { wrapper: wrapped }
+    );
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
+    });
+    await waitFor(() => expect(mockWords).toHaveBeenCalledTimes(1));
+    // Both in the one request, which reads no traces.
+    expect(mockWords.mock.calls[0][0]).toHaveLength(2);
+
+    const { result } = renderHook(
+      () => useTargetWords({ on: 'retrieval' } as MetricTarget),
+      { wrapper: wrapped }
+    );
+
+    expect(result.current.data?.target_summary).toBe('each retrieval');
+    expect(result.current.pending).toBe(false);
+    expect(mockWords).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks only about the targets it has no words for', async () => {
+    const wrapped = sharedWrapper();
+    const { rerender } = renderHook(
+      ({ targets }: { targets: MetricTarget[] }) =>
+        usePreloadTargetWords(targets),
+      {
+        wrapper: wrapped,
+        initialProps: { targets: [{ on: 'turn' }] as MetricTarget[] },
+      }
+    );
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
+    });
+    await waitFor(() => expect(mockWords).toHaveBeenCalledTimes(1));
+
+    rerender({ targets: [{ on: 'turn' }, { on: 'run' }] });
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
+    });
+
+    await waitFor(() => expect(mockWords).toHaveBeenCalledTimes(2));
+    expect(mockWords.mock.calls[1][0]).toEqual([{ on: 'run' }]);
   });
 });

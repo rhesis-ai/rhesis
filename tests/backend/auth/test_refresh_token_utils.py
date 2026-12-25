@@ -54,9 +54,7 @@ class TestCreateRefreshToken:
 
     def test_returns_non_empty_string(self, test_db):
         org = create_test_organization(test_db, "Create Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("create"), "Create User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("create"), "Create User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -67,29 +65,21 @@ class TestCreateRefreshToken:
 
     def test_persists_hashed_token_in_db(self, test_db):
         org = create_test_organization(test_db, "Persist Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("persist"), "Persist User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("persist"), "Persist User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         expected_hash = _hash_token(raw)
-        row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == expected_hash)
-            .first()
-        )
+        row = test_db.query(RefreshToken).filter(RefreshToken.token_hash == expected_hash).first()
         assert row is not None
         assert str(row.user_id) == str(user.id)
 
     def test_persists_project_id(self, test_db):
         """project_id (RFC 8693 resource, resolved at exchange time) is stored."""
         org = create_test_organization(test_db, "ProjectId Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("projectid"), "ProjectId User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("projectid"), "ProjectId User")
         test_db.flush()
         project_id = str(uuid.uuid4())
 
@@ -99,71 +89,53 @@ class TestCreateRefreshToken:
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert str(row.project_id) == project_id
 
     def test_project_id_defaults_to_none(self, test_db):
         org = create_test_organization(test_db, "NoProject Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("noproject"), "NoProject User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("noproject"), "NoProject User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row.project_id is None
 
     def test_assigns_new_family_when_none(self, test_db):
         org = create_test_organization(test_db, "Family Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("family"), "Family User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("family"), "Family User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row.family_id is not None
 
     def test_uses_provided_family_id(self, test_db):
         org = create_test_organization(test_db, "FamID Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("famid"), "FamID User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("famid"), "FamID User")
         test_db.flush()
 
         family = str(uuid.uuid4())
-        raw = create_refresh_token(
-            test_db, str(user.id), family_id=family
-        )
+        raw = create_refresh_token(test_db, str(user.id), family_id=family)
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert str(row.family_id) == family
 
     def test_each_call_produces_unique_token(self, test_db):
         org = create_test_organization(test_db, "Unique Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("unique"), "Unique User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("unique"), "Unique User")
         test_db.flush()
 
         raw1 = create_refresh_token(test_db, str(user.id))
@@ -185,9 +157,7 @@ class TestVerifyAndRotate:
     def test_valid_token_rotates(self, test_db):
         """A fresh token should be accepted, revoked, and a new one issued."""
         org = create_test_organization(test_db, "Rotate Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("rotate"), "Rotate User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("rotate"), "Rotate User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -203,9 +173,7 @@ class TestVerifyAndRotate:
     def test_expired_token_rejected(self, test_db):
         """A token whose expires_at is in the past should be rejected."""
         org = create_test_organization(test_db, "Expired Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("expired"), "Expired User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("expired"), "Expired User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -213,9 +181,7 @@ class TestVerifyAndRotate:
 
         # Manually back-date the expiry
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
         test_db.commit()
@@ -237,9 +203,7 @@ class TestVerifyAndRotate:
     def test_reuse_revokes_entire_family(self, test_db):
         """Presenting a rotated (revoked) token should revoke its family."""
         org = create_test_organization(test_db, "Reuse Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("reuse"), "Reuse User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("reuse"), "Reuse User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -265,18 +229,14 @@ class TestVerifyAndRotate:
     def test_rotation_preserves_family_id(self, test_db):
         """Rotated tokens should stay in the same family."""
         org = create_test_organization(test_db, "PresFam Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("presfam"), "PresFam User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("presfam"), "PresFam User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         old_row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         original_family = str(old_row.family_id)
 
@@ -456,9 +416,7 @@ class TestVerifyAndRefresh:
     def test_ui_token_is_not_rotated(self, test_db):
         """A UI/SSO token comes back unchanged and stays valid."""
         org = create_test_organization(test_db, "Stable Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("stable"), "Stable User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("stable"), "Stable User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -474,18 +432,14 @@ class TestVerifyAndRefresh:
     def test_ui_token_slides_expiry(self, test_db):
         """Each refresh pushes the UI token's expiry forward."""
         org = create_test_organization(test_db, "Slide Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("slide"), "Slide User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("slide"), "Slide User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         # Back-date expiry to a near-term value, then refresh.
         row.expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -495,9 +449,7 @@ class TestVerifyAndRefresh:
         test_db.commit()
 
         refreshed = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         # New expiry should be well beyond the 1-hour we set.
         assert refreshed.expires_at > datetime.now(timezone.utc) + timedelta(days=1)
@@ -505,9 +457,7 @@ class TestVerifyAndRefresh:
     def test_ui_token_reusable(self, test_db):
         """A UI/SSO token can be presented repeatedly (idempotent)."""
         org = create_test_organization(test_db, "Reuse OK Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("reuseok"), "Reuse OK User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("reuseok"), "Reuse OK User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -524,9 +474,7 @@ class TestVerifyAndRefresh:
     def test_revoked_ui_token_rejected_without_family_nuke(self, test_db):
         """A revoked UI token is a plain 401 (not reuse detection)."""
         org = create_test_organization(test_db, "RevUI Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("revui"), "RevUI User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("revui"), "RevUI User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -544,18 +492,14 @@ class TestVerifyAndRefresh:
 
     def test_expired_ui_token_rejected(self, test_db):
         org = create_test_organization(test_db, "ExpUI Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("expui"), "ExpUI User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("expui"), "ExpUI User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
         test_db.commit()
@@ -579,18 +523,14 @@ class TestVerifyAndRefresh:
         )
 
         org = create_test_organization(test_db, "AbsCap Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("abscap"), "AbsCap User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("abscap"), "AbsCap User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         # Family started just past the absolute cap; token itself not expired.
         row.created_at = datetime.now(timezone.utc) - timedelta(
@@ -612,18 +552,14 @@ class TestVerifyAndRefresh:
         )
 
         org = create_test_organization(test_db, "AbsClamp Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("absclamp"), "AbsClamp User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("absclamp"), "AbsClamp User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         # 1 day before the cap: slid expiry (7d) would overshoot the
         # absolute deadline, so it must clamp to ~1 day out.
@@ -636,9 +572,7 @@ class TestVerifyAndRefresh:
         test_db.commit()
 
         refreshed = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         # Clamped: well under the full REFRESH_TOKEN_EXPIRE_DAYS window.
         assert refreshed.expires_at < datetime.now(timezone.utc) + timedelta(days=2)
@@ -646,14 +580,10 @@ class TestVerifyAndRefresh:
     def test_token_exchange_token_still_rotates(self, test_db):
         """A token-exchange token (client_id set) is rotated, not stable."""
         org = create_test_organization(test_db, "TxRotate Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("txrotate"), "TxRotate User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("txrotate"), "TxRotate User")
         test_db.flush()
 
-        raw = create_refresh_token(
-            test_db, str(user.id), client_id="client-abc", scope="read"
-        )
+        raw = create_refresh_token(test_db, str(user.id), client_id="client-abc", scope="read")
         test_db.commit()
 
         row, returned = verify_and_refresh_token(test_db, raw)
@@ -694,14 +624,10 @@ class TestVerifyAndRefresh:
     def test_token_exchange_reuse_revokes_family(self, test_db):
         """Reusing a rotated token-exchange token revokes the family."""
         org = create_test_organization(test_db, "TxReuse Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("txreuse"), "TxReuse User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("txreuse"), "TxReuse User")
         test_db.flush()
 
-        raw = create_refresh_token(
-            test_db, str(user.id), client_id="client-xyz", scope="read"
-        )
+        raw = create_refresh_token(test_db, str(user.id), client_id="client-xyz", scope="read")
         test_db.commit()
 
         _, new_raw = verify_and_refresh_token(test_db, raw)
@@ -728,9 +654,7 @@ class TestRevokeAllForUser:
 
     def test_revokes_all_active_tokens(self, test_db):
         org = create_test_organization(test_db, "RevokeAll Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("revokeall"), "RevokeAll User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("revokeall"), "RevokeAll User")
         test_db.flush()
 
         raw1 = create_refresh_token(test_db, str(user.id))
@@ -750,9 +674,7 @@ class TestRevokeAllForUser:
 
     def test_returns_zero_when_no_tokens(self, test_db):
         org = create_test_organization(test_db, "NoTok Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("notok"), "NoTok User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("notok"), "NoTok User")
         test_db.flush()
 
         count = revoke_all_for_user(test_db, str(user.id))
@@ -760,12 +682,8 @@ class TestRevokeAllForUser:
 
     def test_does_not_affect_other_users(self, test_db):
         org = create_test_organization(test_db, "OtherUser Org")
-        user_a = create_test_user(
-            test_db, org.id, _unique_email("usera"), "User A"
-        )
-        user_b = create_test_user(
-            test_db, org.id, _unique_email("userb"), "User B"
-        )
+        user_a = create_test_user(test_db, org.id, _unique_email("usera"), "User A")
+        user_b = create_test_user(test_db, org.id, _unique_email("userb"), "User B")
         test_db.flush()
 
         create_refresh_token(test_db, str(user_a.id))
@@ -792,9 +710,7 @@ class TestCleanupExpiredTokens:
 
     def test_deletes_old_expired_tokens(self, test_db):
         org = create_test_organization(test_db, "Cleanup Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("cleanup"), "Cleanup User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("cleanup"), "Cleanup User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -802,9 +718,7 @@ class TestCleanupExpiredTokens:
 
         # Back-date the token far past the retention window
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(days=30)
         test_db.commit()
@@ -816,17 +730,13 @@ class TestCleanupExpiredTokens:
 
         # Verify the row is actually gone
         deleted = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert deleted is None
 
     def test_does_not_delete_fresh_tokens(self, test_db):
         org = create_test_organization(test_db, "Fresh Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("fresh"), "Fresh User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("fresh"), "Fresh User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
@@ -836,9 +746,7 @@ class TestCleanupExpiredTokens:
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row is not None
 
@@ -854,123 +762,95 @@ class TestRefreshTokenModelProperties:
 
     def test_is_expired_false_for_future_expiry(self, test_db):
         org = create_test_organization(test_db, "PropFuture Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("propfut"), "PropFuture User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("propfut"), "PropFuture User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row.is_expired is False
 
     def test_is_expired_true_for_past_expiry(self, test_db):
         org = create_test_organization(test_db, "PropPast Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("proppast"), "PropPast User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("proppast"), "PropPast User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         assert row.is_expired is True
 
     def test_is_revoked_false_when_not_revoked(self, test_db):
         org = create_test_organization(test_db, "NotRevoked Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("notrev"), "NotRevoked User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("notrev"), "NotRevoked User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row.is_revoked is False
 
     def test_is_revoked_true_after_revocation(self, test_db):
         org = create_test_organization(test_db, "Revoked Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("revoked"), "Revoked User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("revoked"), "Revoked User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.revoked_at = datetime.now(timezone.utc)
         assert row.is_revoked is True
 
     def test_is_valid_true_when_fresh_and_unrevoked(self, test_db):
         org = create_test_organization(test_db, "Valid Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("valid"), "Valid User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("valid"), "Valid User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         assert row.is_valid is True
 
     def test_is_valid_false_when_expired(self, test_db):
         org = create_test_organization(test_db, "InvalidExp Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("invalexp"), "InvalidExp User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("invalexp"), "InvalidExp User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         assert row.is_valid is False
 
     def test_is_valid_false_when_revoked(self, test_db):
         org = create_test_organization(test_db, "InvalidRev Org")
-        user = create_test_user(
-            test_db, org.id, _unique_email("invalrev"), "InvalidRev User"
-        )
+        user = create_test_user(test_db, org.id, _unique_email("invalrev"), "InvalidRev User")
         test_db.flush()
 
         raw = create_refresh_token(test_db, str(user.id))
         test_db.commit()
 
         row = (
-            test_db.query(RefreshToken)
-            .filter(RefreshToken.token_hash == _hash_token(raw))
-            .first()
+            test_db.query(RefreshToken).filter(RefreshToken.token_hash == _hash_token(raw)).first()
         )
         row.revoked_at = datetime.now(timezone.utc)
         assert row.is_valid is False

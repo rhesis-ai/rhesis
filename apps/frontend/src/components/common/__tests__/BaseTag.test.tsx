@@ -97,6 +97,25 @@ describe('BaseTag', () => {
     expect(onChange).toHaveBeenCalledWith(expect.arrayContaining(['hello']));
   });
 
+  it('ignores Enter during IME composition and adds tag once composition ends', async () => {
+    const user = userEvent.setup();
+    renderTag([], onChange);
+
+    const input = screen.getByRole('combobox');
+    await user.click(input);
+    await user.type(input, 'nihongo');
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Safari: the confirming Enter arrives after composition has ended.
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith(['nihongo']);
+  });
+
   // -------------------------------------------------------------------------
   // Paste to split
   // -------------------------------------------------------------------------

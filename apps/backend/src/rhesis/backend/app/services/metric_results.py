@@ -164,14 +164,33 @@ def _as_bool(value: Any) -> Optional[bool]:
 
 
 def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
-    """``(automated_success, has_override)`` of a stored entry, as ``v_metric_stats`` read it."""
+    """``(automated_success, has_override)`` of a stored entry, as ``v_metric_stats`` read it.
+    A metric that errored has no automated verdict."""
     override = entry.get(OVERRIDE_KEY)
     has_override = isinstance(override, dict) and bool(override)
+    if entry_error(entry):
+        return None, has_override
     automated = _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL))
     if has_override and ORIGINAL_VALUE_KEY in override:
         original = _as_bool(override[ORIGINAL_VALUE_KEY])
         automated = automated if original is None else original
     return automated, has_override
+
+
+def entry_error(entry: Mapping[str, Any]) -> Any:
+    """Why the metric could not judge, if it couldn't: the rule ``classify_metrics`` uses. An
+    entry with an error has no verdict of its own, and an override keeps the error inside."""
+    override = entry.get(OVERRIDE_KEY)
+    kept = override.get(ORIGINAL_ERROR_KEY) if isinstance(override, dict) else None
+    return entry.get(MetricEntryKey.ERROR) or kept
+
+
+def effective_verdict(entry: Mapping[str, Any]) -> Optional[bool]:
+    """The entry's verdict: none for a metric that errored, unless a reviewer gave one."""
+    _, has_override = override_state(entry)
+    if entry_error(entry) and not has_override:
+        return None
+    return _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL))
 
 
 def _relevant_spans(value: Any) -> Optional[List[Dict[str, Any]]]:
@@ -223,9 +242,14 @@ def _target(entry: Mapping[str, Any]) -> str:
 
 def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id) -> Dict:
     automated, has_override = override_state(entry)
+    values = _verdict_values(entry)
+    if entry_error(entry):
+        # The stored 0.0 is a placeholder; counted, it would pull averages down.
+        values.update(score=None, score_label=None)
     return {
         **_base(subject, name, metric_id),
-        **_verdict_values(entry),
+        **values,
+        "is_successful": effective_verdict(entry),
         "level": MetricResultLevel.METRIC.value,
         "target": _target(entry),
         "trace_id": subject.trace_id,
@@ -528,7 +552,7 @@ def save_override(db: Session, key: SubjectKey, metric_name: str, entry: Mapping
             db,
             row.id,
             {
-                "is_successful": _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL)),
+                "is_successful": effective_verdict(entry),
                 "automated_success": automated,
                 "has_override": has_override,
                 "override": _json(entry.get(OVERRIDE_KEY)) if has_override else None,

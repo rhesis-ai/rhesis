@@ -1,8 +1,10 @@
 # Metrics
 
-Metrics are the quantifiable measurements that evaluate an AI response and decide whether it
-meets your requirements. They are organized by [**Requirements**](/docs/requirements): requirements
-define what you expect, metrics measure how well you meet it.
+Metrics are the judges that decide whether your LLM application meets your requirements. Each
+metric reads a [target](/docs/metrics/targets), which can be the whole conversation, a single
+turn, or each span that matches its conditions, such as a tool call or a retrieval. They are
+organized by [**Requirements**](/docs/requirements): requirements define what you expect, metrics
+measure how well you meet it.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-metrics.webp"

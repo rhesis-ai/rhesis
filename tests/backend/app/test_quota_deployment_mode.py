@@ -68,26 +68,18 @@ class TestGetPolicyWithQuotasOff:
 
 
 class TestCheckQuotaWithQuotasOff:
-    def test_allows_usage_far_past_the_former_limit(
-        self, test_db, test_org_id, limited_registry
-    ):
+    def test_allows_usage_far_past_the_former_limit(self, test_db, test_org_id, limited_registry):
         increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 1_000_000)
 
-        verdict = check_quota(
-            test_db, test_org_id, None, QuotaResource.TEST_EXECUTIONS
-        )
+        verdict = check_quota(test_db, test_org_id, None, QuotaResource.TEST_EXECUTIONS)
 
         assert verdict.allowed is True
         assert verdict.limit is None
 
-    def test_used_still_reflects_real_usage(
-        self, test_db, test_org_id, limited_registry
-    ):
+    def test_used_still_reflects_real_usage(self, test_db, test_org_id, limited_registry):
         increment_usage(test_db, test_org_id, QuotaResource.MODEL_TOKENS, 42)
 
-        verdict = check_quota(
-            test_db, test_org_id, None, QuotaResource.MODEL_TOKENS
-        )
+        verdict = check_quota(test_db, test_org_id, None, QuotaResource.MODEL_TOKENS)
 
         assert verdict.used == 42
         assert verdict.limit is None

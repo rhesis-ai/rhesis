@@ -25,7 +25,6 @@ function show_usage() {
   echo ""
   echo -e "${BLUE}Options:${NC}"
   echo "  -r, --repo REPO         GitHub repository in format 'owner/repo'"
-  echo "  -k, --key FILE          Path to GCP service account key JSON file [default: terraform-deployer-key.json]"
   echo "  -e, --environments      Comma-separated list of environments to set up [default: dev,stg,prd]"
   echo "  -h, --help              Show this help message"
   echo ""
@@ -49,7 +48,6 @@ function show_usage() {
 
 # Default values
 REPO=""
-KEY_FILE="terraform-deployer-key.json"
 ENVIRONMENTS="dev,stg,prd"
 
 # Parse command line arguments
@@ -58,10 +56,6 @@ while [[ $# -gt 0 ]]; do
   case $key in
     -r|--repo)
       REPO="$2"
-      shift 2
-      ;;
-    -k|--key)
-      KEY_FILE="$2"
       shift 2
       ;;
     -e|--environments)
@@ -103,12 +97,6 @@ fi
 # Check if the repository exists and is accessible
 if ! gh repo view "$REPO" &> /dev/null; then
   echo -e "${RED}Error:${NC} Repository '$REPO' does not exist or is not accessible."
-  exit 1
-fi
-
-# Check for required service account key
-if [[ ! -f "$KEY_FILE" ]]; then
-  echo -e "${RED}Error:${NC} Service account key file not found: $KEY_FILE"
   exit 1
 fi
 
@@ -169,10 +157,6 @@ echo -e "${BLUE}Setting common repository secrets...${NC}"
 set_repo_secret "REGION" "$REGION"
 set_repo_secret "BILLING_ACCOUNT" "$BILLING_ACCOUNT"
 set_repo_secret "ORG_ID" "$ORG_ID"
-
-# Set GCP service account key as repository secret
-echo -e "${BLUE}Setting GCP service account key...${NC}"
-cat "$KEY_FILE" | gh secret set "GCP_SA_KEY" --repo "$REPO"
 
 # Set environment-specific secrets
 for env in "${ENV_ARRAY[@]}"; do

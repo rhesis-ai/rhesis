@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from rhesis.backend.alembic.utils.force_rls import suspend_force_rls_for_owner
 from rhesis.backend.app.config.settings import get_database_settings
 from rhesis.backend.app.models import Base
+from rhesis.backend.app.scope import bypass_tenant_filter
 
 # Eagerly import EE-owned ORM models when the EE package is installed so
 # their tables join Base.metadata before Alembic configures the migration
@@ -41,9 +42,11 @@ load_dotenv()
 config = context.config
 
 # Interpret the config file for Python logging.
-# This line sets up loggers basically.
-
-fileConfig(config.config_file_name)
+#
+# disable_existing_loggers defaults to True, which would silence every logger already
+# created by the imports above: a warning raised by app code during a data migration
+# would then go nowhere, with nothing to say it had been dropped.
+fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import your models here to ensure they are known to Alembic
 target_metadata = Base.metadata
@@ -237,7 +240,8 @@ def run_migrations_online():
                 on_version_apply=[suspend_force_rls] if suspend_force_rls else [],
             )
 
-            with context.begin_transaction():
+            # Migrations work across organizations, which strict scope mode would refuse.
+            with context.begin_transaction(), bypass_tenant_filter():
                 context.run_migrations()
     finally:
         _release_migration_advisory_lock(lock_connection)

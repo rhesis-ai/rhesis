@@ -24,6 +24,17 @@ NC='\033[0m'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # ============================================================================
+# Python environment
+# ============================================================================
+
+# The images pin this too. Around 40 garak probes build their corpus from a set and
+# then sample it down, and a set of strings iterates in hash-seed order, so an
+# unpinned process draws a different sample each time it starts. The backend serves
+# the probe listing and fills the probe cache while the worker does the import, so
+# leaving it unpinned makes the two disagree about what a probe contains.
+export PYTHONHASHSEED=0
+
+# ============================================================================
 # Output
 # ============================================================================
 
