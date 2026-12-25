@@ -1571,7 +1571,7 @@ tools:
       categories:
         description: >
           List of category label strings. REQUIRED when score_type is
-          "categorical" and must contain at least two labels; omit for
+          "categorical" and must contain at least two different labels; omit for
           numeric metrics.
       passing_categories:
         description: >

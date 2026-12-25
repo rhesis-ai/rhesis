@@ -1,7 +1,7 @@
 """Which metrics apply to a test, by their target: what replaced metric_scope."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -9,6 +9,7 @@ from rhesis.backend.jobs.execution.evaluation import conversation_trace
 from rhesis.backend.metrics.applicability import applicable, applies, fits, metric_target
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
+from rhesis.backend.metrics.strategies.local import LocalStrategy
 from rhesis.sdk.metrics import Expectations, MetricConfig
 
 CALLS = [{"name": "lookup_order"}]
@@ -157,3 +158,49 @@ class TestTheEvaluatorLeavesOut:
         )
 
         assert "Trajectory" in results
+
+
+@pytest.mark.unit
+class TestAMissingReferenceAnswer:
+    """A judge that needs a reference answer gives no verdict without one."""
+
+    JUDGE = dict(
+        id="m-1",
+        name="Matches",
+        requires_ground_truth=True,
+        evaluation_prompt="Same as the reference?",
+        threshold=1,
+        threshold_operator=">=",
+        parameters={"min_score": 0, "max_score": 1},
+    )
+    RESPONSE = ResponseTrace(input="Hi", output="Hello")
+
+    @pytest.mark.parametrize(
+        "expectations, judged",
+        [(Expectations(), "The test"), (None, "A live trace")],
+    )
+    @pytest.mark.parametrize("class_name", ["NumericJudge", "ResponseRule"])
+    def test_is_reported(self, class_name, expectations, judged):
+        metric = config(class_name, **self.JUDGE)
+        with patch.object(LocalStrategy, "evaluate") as judge:
+            result = MetricEvaluator().evaluate([metric], self.RESPONSE, expectations)["Matches"]
+
+        judge.assert_not_called()
+        assert result["not_applicable"] is True
+        assert result["is_successful"] is None
+        assert result["metric_id"] == "m-1"
+        assert result["reason"].startswith(f"{judged} has no expected response")
+
+    def test_one_given_is_judged(self):
+        metric = config(**self.JUDGE)
+        assert applies(metric, Expectations(response="Hello"))
+        # A tuning case without one is still judged: it gives an empty answer.
+        assert applies(metric, Expectations(response=""))
+
+    def test_a_code_metric_reads_what_it_wants(self):
+        """Its flag only says that it takes ``expectations``."""
+        metric = MetricConfig(
+            class_name="my_metric", name="mine", backend="sdk", requires_ground_truth=True
+        )
+        assert applies(metric, Expectations(tool_calls=CALLS))
+        assert applies(metric, None)

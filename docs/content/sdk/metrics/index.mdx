@@ -60,7 +60,7 @@ A model given by name, such as `model="openai/gpt-4o"`, judges only when you cal
 
 ## Judge against a reference answer
 
-A metric reads a test's reference answer when there is one. When it makes no sense without one, add `requires_ground_truth=True`. A test without a reference answer is then left out, rather than judged on guesswork:
+A metric reads a test's reference answer when there is one. When it makes no sense without one, add `requires_ground_truth=True`. On the platform, a test without a reference answer and a live trace then get the result "not applicable", which counts neither as a pass nor as a failure. On your machine, `evaluate()` raises an error when you give it none:
 
 <CodeBlock filename="reference.py" language="python">
 {`Metric(

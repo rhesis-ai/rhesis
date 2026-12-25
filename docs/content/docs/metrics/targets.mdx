@@ -249,7 +249,7 @@ Every family is held to the expectations a unit answers for, as described under 
 - A `conversation` target runs only on multi-turn tests. It never runs on single-turn tests.
 - Every other target runs on single-turn and multi-turn tests alike.
 - On a multi-turn test, `turn` judges every turn of the conversation on its own. The metric fails when a turn fails, and the result reads "2 of 3 turns passed".
-- A metric that needs a reference answer (`ground_truth_required`) is left out of multi-turn tests, since a conversation has no reference answer. For the same reason it can't take the `conversation` target.
+- A metric that needs a reference answer (`ground_truth_required`) is left out of multi-turn tests, since a conversation has no reference answer. For the same reason it can't take the `conversation` target. On a single-turn test without an expected response, and on live traces, its result is "not applicable" and doesn't count as a pass or a failure.
 
 So every requirement on a Single-Turn test set needs at least one linked metric whose target isn't `conversation`, or its tests have nothing to judge them.
 

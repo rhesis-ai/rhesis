@@ -405,7 +405,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 | `score_type` | Also required |
 |--------------|---------------|
 | `"numeric"` | `min_score`, `max_score` **and** `threshold`. Optionally `threshold_operator` (one of `"="`, `"<"`, `">"`, `"<="`, `">="`, `"!="`, default `">="`) |
-| `"categorical"` | `categories` (at least two labels) **and** `passing_categories` (at least one, each also present in `categories`) |
+| `"categorical"` | `categories` (at least two labels, each different and not empty) **and** `passing_categories` (at least one, each also present in `categories`) |
 
 Send the numeric fields only for numeric metrics and the category fields only for categorical ones.
 
