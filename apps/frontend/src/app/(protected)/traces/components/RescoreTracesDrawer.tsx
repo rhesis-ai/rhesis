@@ -124,6 +124,7 @@ function metricCounts(job: Job | undefined): Record<string, MetricProgress> {
         failed: Number(value.failed) || 0,
         error: Number(value.error) || 0,
         notApplicable: Number(value.not_applicable) || 0,
+        noVerdict: Number(value.inconclusive) || 0,
       };
     }
   }

@@ -95,8 +95,6 @@ class Tally:
     def add(self, outcome: TraceOutcome, verdicts: Dict[str, RescoreVerdict]) -> None:
         self.counts[outcome] += 1
         for name, verdict in verdicts.items():
-            if verdict is RescoreVerdict.INCONCLUSIVE:
-                continue
             row = self.metrics.setdefault(name, RescoreMetricCount())
             setattr(row, verdict.value, getattr(row, verdict.value) + 1)
 

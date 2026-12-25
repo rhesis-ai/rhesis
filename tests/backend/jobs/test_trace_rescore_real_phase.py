@@ -194,6 +194,16 @@ NOTHING_TO_JUDGE = MetricResultBuilder.success(
     class_name="NumericJudge",
     extra={"not_applicable": True},
 )
+# What the SDK returns when the judge model's answer can't be read.
+NO_VERDICT = MetricResultBuilder.success(
+    score=None,
+    reason="The evaluation model could not produce structured output.",
+    is_successful=None,
+    backend="rhesis",
+    name=NAME,
+    class_name="NumericJudge",
+    extra={"inconclusive": True},
+)
 
 
 @pytest.mark.parametrize(
@@ -206,6 +216,11 @@ NOTHING_TO_JUDGE = MetricResultBuilder.success(
         pytest.param([PASSED, NOTHING_TO_JUDGE], "passed", id="pass-not-applicable"),
         pytest.param([TIMED_OUT, NOTHING_TO_JUDGE], "error", id="timeout-not-applicable"),
         pytest.param([NOTHING_TO_JUDGE, NOTHING_TO_JUDGE], "not_applicable", id="nothing-to-judge"),
+        pytest.param([NO_VERDICT, NO_VERDICT], "inconclusive", id="no-verdict"),
+        pytest.param([NO_VERDICT, NOTHING_TO_JUDGE], "inconclusive", id="no-verdict-na"),
+        pytest.param([NO_VERDICT, TIMED_OUT], "error", id="no-verdict-timeout"),
+        pytest.param([NO_VERDICT, PASSED], "passed", id="no-verdict-pass"),
+        pytest.param([NO_VERDICT, FAILED], "failed", id="no-verdict-fail"),
     ],
 )
 def test_the_job_counts_a_trace_once_by_what_its_turns_came_to(conversation, turns, counted):

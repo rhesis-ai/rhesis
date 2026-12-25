@@ -236,7 +236,7 @@ describe('RescoreTracesDrawer', () => {
 
     await confirm();
 
-    expect(await screen.findByText('Judged 12 of 40')).toBeInTheDocument();
+    expect(await screen.findByText('Finished 12 of 40')).toBeInTheDocument();
     expect(
       screen.getByRole('img', {
         name: 'Answer Relevancy: 0 of 40 traces judged, 0 passed, 0 failed',
@@ -381,7 +381,7 @@ describe('RescoreTracesDrawer', () => {
 
     await confirm();
 
-    expect(await screen.findByText('Judged 0 of 40')).toBeInTheDocument();
+    expect(await screen.findByText('Finished 0 of 40')).toBeInTheDocument();
   });
 
   it('shows an error reading the job', async () => {
@@ -410,7 +410,7 @@ describe('RescoreTracesDrawer', () => {
     const { container } = render();
 
     expect(await screen.findByText('Already re-scoring')).toBeInTheDocument();
-    expect(await screen.findByText('Judged 30 of 40')).toBeInTheDocument();
+    expect(await screen.findByText('Finished 30 of 40')).toBeInTheDocument();
     expect(mockGetJob).toHaveBeenCalledWith('job-9');
     // The strips follow the running job, not what the dry run would offer now.
     expect(
@@ -522,6 +522,107 @@ describe('RescoreTracesDrawer', () => {
       })
     ).toBeInTheDocument();
     expect(cellCounts(0)).toEqual({ passed: 34, failed: 4, pending: 2 });
+  });
+
+  it('shows the traces a metric finished on without a verdict', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({
+        status: 'completed',
+        is_terminal: true,
+        progress_current: 40,
+        job_metadata: {
+          rescored: 40,
+          failed: 0,
+          metric_counts: {
+            Tone: {
+              passed: 30,
+              failed: 5,
+              error: 0,
+              not_applicable: 0,
+              inconclusive: 5,
+            },
+            'Answer Relevancy': {
+              passed: 20,
+              failed: 10,
+              error: 4,
+              not_applicable: 3,
+              inconclusive: 3,
+            },
+          },
+        },
+      })
+    );
+    const { container } = render();
+
+    await confirm();
+
+    expect(
+      await screen.findByText('35 judged, 5 no verdict')
+    ).toBeInTheDocument();
+    // Some of the 40 were not judged, so the top line doesn't say they were.
+    expect(screen.getByText('Finished 40 of 40')).toBeInTheDocument();
+    expect(screen.queryByText(/^Judged/)).toBeNull();
+    expect(
+      screen.getByRole('img', {
+        name: 'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 5 no verdict',
+      })
+    ).toBeInTheDocument();
+    expect(cellCounts(1)).toEqual({ passed: 30, failed: 5, scored: 5 });
+    expect(
+      screen.getByText('30 judged, 4 errored, 3 not applicable, 3 no verdict')
+    ).toBeInTheDocument();
+    expect(cellCounts(0)).toEqual({
+      passed: 20,
+      failed: 10,
+      error: 4,
+      na: 3,
+      scored: 3,
+    });
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+  });
+
+  it('keeps the traces a running or stopped job never reached pending', async () => {
+    queuesJob();
+    const metadata = {
+      rescored: 10,
+      failed: 0,
+      metric_counts: { Tone: { passed: 6, failed: 2, inconclusive: 2 } },
+    };
+    mockGetJob.mockResolvedValue(
+      job({ progress_current: 10, job_metadata: metadata })
+    );
+    const { unmount } = render();
+    await confirm();
+
+    expect(await screen.findByText('Finished 10 of 40')).toBeInTheDocument();
+    expect(cellCounts(1)).toEqual({
+      passed: 6,
+      failed: 2,
+      scored: 2,
+      evaluating: 5,
+      pending: 25,
+    });
+    unmount();
+
+    mockGetJob.mockResolvedValue(
+      job({
+        status: 'cancelled',
+        is_terminal: true,
+        progress_current: 10,
+        job_metadata: metadata,
+      })
+    );
+    render();
+    await confirm();
+
+    expect(await screen.findByText('Finished 10 of 40')).toBeInTheDocument();
+    expect(cellCounts(1)).toEqual({
+      passed: 6,
+      failed: 2,
+      scored: 2,
+      pending: 30,
+    });
   });
 
   it('warns before judging the whole project, and says so on the button', async () => {
