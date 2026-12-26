@@ -332,6 +332,8 @@ externalDatabase:
   port: "5432"
   # PgBouncer for the app (kubernetes/clusters/prd/cnpg-cluster/pooler.yaml).
   poolerHost: "rhesis-prd-pooler-rw.rhesis.svc.cluster.local"
+  # CNPG read-only Service for read-only API endpoints; mutations stay on the primary.
+  readHost: "rhesis-prd-ro.rhesis.svc.cluster.local"
 
 # Analytics DB — lives in the same CNPG cluster as the main DB (rhesis-prd).
 # Created by postInitSQL in kubernetes/clusters/prd/cnpg-cluster/cnpg-cluster.yaml.

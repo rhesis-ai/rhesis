@@ -15,6 +15,7 @@ from rhesis.backend.app.constants import DevRunError
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.telemetry import query_traces
 from rhesis.backend.app.dependencies import (
+    get_read_tenant_db_session,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
@@ -159,7 +160,7 @@ def read_test_run_batches(
     before: datetime | None = Query(None, description="Only batches started before this time."),
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -182,7 +183,7 @@ def read_test_run_batches(
 @router.get("/batches/{batch_id}", response_model=TestRunBatchDetail)
 def read_test_run_batch(
     batch_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -269,7 +270,7 @@ def read_test_runs(
         "`batch` summary, with `stats` and `usage` summed over the batch. A batch is listed "
         "when any of its runs matches the filters; sorting uses its first run.",
     ),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -372,7 +373,7 @@ def read_test_runs(
 @router.get("/{test_run_id}", response_model=schemas.TestRunDetail)
 def read_test_run(
     test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -405,7 +406,7 @@ def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
 @router.get("/{test_run_id}/summary", **capability(Permission.TestRun.READ))
 def read_test_run_summary(
     test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -420,7 +421,7 @@ def read_test_run_failure_groups(
     key: Optional[str] = Query(None, max_length=16, description="One group, with 10 samples"),
     skip: int = Query(0, ge=0),
     limit: int = Query(FAILURE_PAGE_SIZE, ge=1, le=50),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -449,7 +450,7 @@ def compare_test_run(
 def read_test_run_comparison(
     test_run_id: UUID,
     baseline: UUID = Query(..., description="The baseline run's id"),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -462,7 +463,7 @@ def read_test_run_comparison(
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])
 def get_test_run_requirements(
     test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),  # SECURITY: Extract tenant context
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -477,7 +478,7 @@ def get_test_run_requirements(
 @router.get("/{test_run_id}/metrics", response_model=List[str])
 def get_test_run_metrics(
     test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -492,7 +493,7 @@ def get_test_run_metrics(
 def get_verdict_matrix(
     test_run_id: UUID,
     columns: Optional[str] = Query(None),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -517,7 +518,7 @@ def get_verdict_matrix(
 def get_has_comparison_runs(
     test_run_id: UUID,
     test_set_id: UUID = Query(...),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -753,7 +754,7 @@ def rescore_test_run_endpoint(
 @router.get("/{test_run_id}/download", response_class=StreamingResponse)
 def download_test_run_results(
     test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -791,7 +792,7 @@ def get_test_run_traces(
     test_run_id: UUID,
     limit: int = Query(100, ge=1, le=1000, description="Results per page"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ) -> TraceListResponse:

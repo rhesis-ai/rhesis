@@ -162,6 +162,10 @@ services:
       ADMIN_DB_USER: ${ADMIN_DB_USER:-rhesis-user}
       ADMIN_DB_PASS: ${ADMIN_DB_PASS:-rhesis-password}
       DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?DB_ENCRYPTION_KEY is required, no safe default}
+      # Optional read replica for read-only API endpoints; unset uses the primary.
+      DB_READ_HOST: ${DB_READ_HOST:-}
+      DB_READ_PORT: ${DB_READ_PORT:-}
+      DB_READ_URL: ${DB_READ_URL:-}
       BROKER_URL: ${BROKER_URL:-redis://:rhesis-redis-pass@redis:6379/0}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://:rhesis-redis-pass@redis:6379/1}
       OTEL_EXPORTER_OTLP_ENDPOINT: https://telemetry.rhesis.ai

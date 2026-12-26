@@ -8,7 +8,10 @@ from uuid import UUID
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-from rhesis.backend.app.config.settings import get_database_settings
+from rhesis.backend.app.config.settings import (
+    get_database_settings,
+    get_read_database_url,
+)
 from rhesis.backend.app.provenance import attach_current_request
 
 logger = logging.getLogger(__name__)
@@ -289,26 +292,45 @@ CONNECT_ARGS = {
 DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
 DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "20"))
 
-engine = create_engine(
-    DATABASE_URL,
-    pool_size=DB_POOL_SIZE,
-    max_overflow=DB_MAX_OVERFLOW,
-    pool_pre_ping=True,  # Keep this
-    pool_recycle=3600,  # 1 hour instead of 30 min
-    pool_timeout=10,  # Slightly shorter timeout
-    connect_args=CONNECT_ARGS,
-)
 
+def _build_engine(url: str):
+    return create_engine(
+        url,
+        pool_size=DB_POOL_SIZE,
+        max_overflow=DB_MAX_OVERFLOW,
+        pool_pre_ping=True,  # Keep this
+        pool_recycle=3600,  # 1 hour instead of 30 min
+        pool_timeout=10,  # Slightly shorter timeout
+        connect_args=CONNECT_ARGS,
+    )
+
+
+def _build_session_factory(bind):
+    return sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=bind,
+        expire_on_commit=False,  # Do not expire objects after commit
+    )
+
+
+def _select_read_engine(read_url: str | None, primary_engine):
+    """Replica engine when configured, else the primary engine (also reused by sessions)."""
+    return _build_engine(read_url) if read_url else primary_engine
+
+
+engine = _build_engine(DATABASE_URL)
 
 # Connection event handlers removed - session variables are now set efficiently
 # in the dependency injection system when needed, avoiding multiple DB round trips
 
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine,
-    expire_on_commit=False,  # Do not expire objects after commit
-)
+SessionLocal = _build_session_factory(engine)
+
+# Read-only endpoints use a second pool bound to the replica service when configured.
+# Unset means no extra pool and the primary session factory is reused.
+READ_DATABASE_URL = get_read_database_url()
+read_engine = _select_read_engine(READ_DATABASE_URL, engine)
+ReadSessionLocal = _build_session_factory(read_engine) if READ_DATABASE_URL else SessionLocal
 Base = declarative_base()
 
 # Use context vars to ensure isolation between requests
@@ -569,6 +591,66 @@ def get_db() -> Generator[Session, None, None]:
 
 
 @contextmanager
+def get_read_db() -> Generator[Session, None, None]:
+    """Read-only session on the replica when configured, else the primary.
+
+    Rolls back instead of committing at exit, so a stray write from a read
+    endpoint can never be persisted through this session.
+    """
+    db = ReadSessionLocal()
+    attach_current_request(db)
+    try:
+        yield db
+    finally:
+        if db.in_transaction():
+            db.rollback()
+        db.close()
+
+
+@contextmanager
+def _tenant_session(
+    organization_id: str,
+    user_id: str,
+    project_id: str,
+    *,
+    read_only: bool,
+) -> Generator[Session, None, None]:
+    from rhesis.backend.app.scope import RequestScope
+
+    scope = RequestScope(
+        organization_id=organization_id or None,
+        user_id=user_id or None,
+        project_id=project_id or None,
+    )
+
+    session_scope = get_read_db() if read_only else get_db()
+    with session_scope as db:
+        # Store the scope on Session.info as the SINGLE per-session source of
+        # truth. The SQLAlchemy event listeners (auto_filter, auto_stamp) read it
+        # via query.session.info / session.info regardless of whether the caller
+        # is an async or sync route handler, and the after_begin listener
+        # re-applies the RLS GUCs from this same object — no parallel _tenant_vars
+        # dict is written on this path. The ContextVar (bind_scope) is only for
+        # code that needs ambient scope without a DB session (scripts/tests).
+        db.info[_SCOPE_KEY] = scope
+        _apply_scope_variables(db, scope)
+        try:
+            yield db
+            # Commit while db.info['_scope'] is still set. The finally below pops
+            # it, and get_db()'s trailing commit would then flush deferred ORM
+            # changes (e.g. ``test_set.attributes`` assigned last in
+            # bulk_create_test_set) with auto_stamp seeing no scope, so RLS would
+            # reject the unstamped row.
+            if not read_only and db.in_transaction():
+                db.commit()
+        finally:
+            # Pop the scope so nothing can read it after check-in. The RLS GUCs are
+            # is_local=true, so the COMMIT above already dropped them -- resetting them
+            # would cost two round trips per session. See tests/backend/db/test_session_overhead.py.
+            db.info.pop(_SCOPE_KEY, None)
+
+
+@contextmanager
 def get_db_with_tenant_variables(
     organization_id: str = "", user_id: str = "", project_id: str = ""
 ) -> Generator[Session, None, None]:
@@ -592,39 +674,23 @@ def get_db_with_tenant_variables(
         Session: Database session with tenant context set and RequestScope in
         ``session.info``
     """
-    from rhesis.backend.app.scope import RequestScope
+    with _tenant_session(organization_id, user_id, project_id, read_only=False) as db:
+        yield db
 
-    scope = RequestScope(
-        organization_id=organization_id or None,
-        user_id=user_id or None,
-        project_id=project_id or None,
-    )
 
-    with get_db() as db:
-        # Store the scope on Session.info as the SINGLE per-session source of
-        # truth. The SQLAlchemy event listeners (auto_filter, auto_stamp) read it
-        # via query.session.info / session.info regardless of whether the caller
-        # is an async or sync route handler, and the after_begin listener
-        # re-applies the RLS GUCs from this same object — no parallel _tenant_vars
-        # dict is written on this path. The ContextVar (bind_scope) is only for
-        # code that needs ambient scope without a DB session (scripts/tests).
-        db.info[_SCOPE_KEY] = scope
-        _apply_scope_variables(db, scope)
-        try:
-            yield db
-            # Commit while db.info['_scope'] is still set. The finally below pops
-            # it, and get_db()'s trailing commit would then flush deferred ORM
-            # changes (e.g. ``test_set.attributes`` assigned last in
-            # bulk_create_test_set) with auto_stamp seeing no scope, so RLS would
-            # reject the unstamped row.
-            if db.in_transaction():
-                db.commit()
-        finally:
-            # Pop the scope so nothing can read it after check-in. The RLS GUCs are
-            # is_local=true, so the COMMIT above already dropped them -- resetting them
-            # would cost two round trips per session. See tests/backend/db/test_session_overhead.py.
-            db.info.pop(_SCOPE_KEY, None)
+@contextmanager
+def get_read_db_with_tenant_variables(
+    organization_id: str = "", user_id: str = "", project_id: str = ""
+) -> Generator[Session, None, None]:
+    """Read-replica counterpart of :func:`get_db_with_tenant_variables`.
+
+    Sets the same RequestScope and RLS GUCs, so auto-filtering and tenant
+    isolation behave identically on the replica. The session is never committed.
+    """
+    with _tenant_session(organization_id, user_id, project_id, read_only=True) as db:
+        yield db
 
 
 # For tenant-aware operations, use get_db_with_tenant_variables()
+# For read-only endpoints, use get_read_db_with_tenant_variables()
 # For basic operations, use get_db() and pass tenant context to CRUD functions

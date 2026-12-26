@@ -13,8 +13,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import HTTPConnection
 
-from rhesis.backend.app.database import get_db
-from rhesis.backend.app.dependencies import get_db_session, get_tenant_db_session
+from rhesis.backend.app.database import get_db, get_read_db
+from rhesis.backend.app.dependencies import (
+    get_db_session,
+    get_read_tenant_db_session,
+    get_tenant_db_session,
+)
 from rhesis.backend.app.main import app
 from rhesis.backend.app.provenance import attach_current_request
 
@@ -67,8 +71,10 @@ def client(test_db):
 
     # Override the database dependencies
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_read_db] = override_get_db
     app.dependency_overrides[get_db_session] = override_get_db
     app.dependency_overrides[get_tenant_db_session] = override_get_db
+    app.dependency_overrides[get_read_tenant_db_session] = override_get_db
 
     with TestClient(app) as test_client:
         yield test_client
@@ -102,8 +108,10 @@ def real_commit_client(real_commit_test_db):
         yield real_commit_test_db
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_read_db] = override_get_db
     app.dependency_overrides[get_db_session] = override_get_db
     app.dependency_overrides[get_tenant_db_session] = override_get_db
+    app.dependency_overrides[get_read_tenant_db_session] = override_get_db
 
     with TestClient(app) as test_client:
         yield test_client

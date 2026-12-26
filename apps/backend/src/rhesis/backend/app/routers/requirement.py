@@ -22,6 +22,7 @@ from rhesis.backend.app.crud.metric import (
     remove_requirement_from_metric,
 )
 from rhesis.backend.app.dependencies import (
+    get_read_tenant_db_session,
     get_tenant_context,
     get_tenant_db_session,
 )
@@ -134,7 +135,7 @@ def read_requirements(
         alias="$select",
         description="Comma-separated list of fields to return",
     ),
-    db: Session = Depends(get_tenant_db_session),  # ← Uses drop-in replacement
+    db: Session = Depends(get_read_tenant_db_session),  # ← Uses drop-in replacement
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -158,7 +159,7 @@ def read_requirements(
 @router.get("/{requirement_id}", response_model=RequirementWithMetricsSchema)
 def read_requirement(
     requirement_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -223,7 +224,7 @@ def read_requirement_metrics(
     sort_by: str = "created_at",
     sort_order: str = "desc",
     filter: str | None = Query(None, alias="$filter", description="OData filter expression"),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),  # SECURITY: Extract tenant context
     current_user: User = Depends(require_current_user_or_token),
     organization_id: str | None = None,  # For with_count_header decorator
@@ -328,7 +329,7 @@ def unlink_source_from_requirement(
 @router.get("/{requirement_id}/examples", response_model=List[schemas.RequirementExample])
 def read_requirement_examples(
     requirement_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ):
     """Annotations linked to the requirement, newest first, with the exchange each judged."""

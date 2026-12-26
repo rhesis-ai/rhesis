@@ -17,6 +17,7 @@ from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.dependencies import (
     get_project_context,
+    get_read_tenant_db_session,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
@@ -402,7 +403,7 @@ def read_test_sets(
     has_runs: bool | None = Query(
         None, description="Filter test sets by whether they have test runs"
     ),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -446,7 +447,7 @@ def read_test_sets(
 @router.get("/{test_set_identifier}", response_model=schemas.TestSetDetail)
 def read_test_set(
     test_set_identifier: str,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -574,7 +575,7 @@ def download_test_set_prompts(
 @router.get("/{test_set_identifier}/test-tags", response_model=list[schemas.TestSetTestTag])
 def get_test_set_test_tags(
     test_set_identifier: str,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """The tags on this set's tests, each with how many tests carry it."""
@@ -596,7 +597,7 @@ def get_test_set_tests(
     sort_by: str = "created_at",
     sort_order: str = "desc",
     filter: str | None = Query(None, alias="$filter", description="OData filter expression"),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Get all tests associated with a test set."""
@@ -707,7 +708,7 @@ def execute_test_set(
 def get_last_test_run(
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -820,7 +821,7 @@ def get_test_set_metrics(
             "tests' requirements, which a run without set metrics judges."
         ),
     ),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """
@@ -978,7 +979,7 @@ def compute_test_set_embedding_graph(
 )
 def get_test_set_embedding_graph(
     test_set_identifier: str,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """
