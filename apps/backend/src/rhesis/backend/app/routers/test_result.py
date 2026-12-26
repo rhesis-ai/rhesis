@@ -11,6 +11,7 @@ from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.dependencies import (
+    get_read_tenant_db_session,
     get_tenant_context,
     get_tenant_db_session,
 )
@@ -128,7 +129,7 @@ def read_test_results(
             "turn). Off by default to keep pages small; a single result's read always has them."
         ),
     ),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -152,7 +153,7 @@ def read_test_results(
 def read_test_result(
     test_result_id: UUID,
     request: Request,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -279,7 +280,7 @@ def delete_test_result(
 @router.get("/{test_result_id}/files", response_model=List[schemas.FileResponse])
 def list_test_result_files(
     test_result_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):

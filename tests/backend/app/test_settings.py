@@ -41,6 +41,9 @@ DATABASE_ENV_VARS = (
     "APP_DB_PASS",
     "ADMIN_DB_USER",
     "ADMIN_DB_PASS",
+    "DB_READ_URL",
+    "DB_READ_HOST",
+    "DB_READ_PORT",
 )
 FRONTEND_ENV_VARS = ("FRONTEND_URL",)
 APPLICATION_ENV_VARS = (
@@ -289,6 +292,76 @@ def test_database_settings_raises_if_admin_user_without_pass(clean_database_env,
 
     with pytest.raises(ValidationError, match="ADMIN_DB_PASS"):
         DatabaseSettings(_env_file=None)
+
+
+@pytest.mark.unit
+def test_database_settings_read_app_url_defaults_to_none(clean_database_env, monkeypatch):
+    for k, v in _BASE_DB_ENV.items():
+        monkeypatch.setenv(k, v)
+
+    settings = DatabaseSettings(_env_file=None)
+
+    assert settings.read_app_url is None
+
+
+@pytest.mark.unit
+def test_database_settings_read_url_overrides_primary(clean_database_env, monkeypatch):
+    for k, v in _BASE_DB_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv(
+        "DB_READ_URL",
+        "postgresql://reader:reader-pw@rhesis-prd-ro:5433/rhesis-db",  # trufflehog:ignore
+    )
+
+    settings = DatabaseSettings(_env_file=None)
+
+    assert (
+        settings.read_app_url
+        == "postgresql+psycopg://reader:reader-pw@rhesis-prd-ro:5433/rhesis-db"
+    )  # trufflehog:ignore
+    assert settings.read_app_url != settings.app_url
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("scheme", ["postgresql", "postgres"])
+def test_database_settings_read_url_normalizes_scheme(clean_database_env, monkeypatch, scheme):
+    for k, v in _BASE_DB_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv(
+        "DB_READ_URL",
+        f"{scheme}://reader:read-pass@rhesis-prd-ro:5433/rhesis-db",
+    )
+
+    settings = DatabaseSettings(_env_file=None)
+
+    assert (
+        settings.read_app_url
+        == "postgresql+psycopg://reader:read-pass@rhesis-prd-ro:5433/rhesis-db"
+    )
+
+
+@pytest.mark.unit
+def test_database_settings_read_host_reuses_app_credentials(clean_database_env, monkeypatch):
+    for k, v in _BASE_DB_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("DB_READ_HOST", "rhesis-prd-ro")
+    monkeypatch.setenv("DB_READ_PORT", "5433")
+
+    settings = DatabaseSettings(_env_file=None)
+
+    assert (
+        settings.read_app_url == "postgresql+psycopg://app-user:app-pass@rhesis-prd-ro:5433/testdb"
+    )  # trufflehog:ignore
+
+
+@pytest.mark.unit
+def test_database_settings_read_host_requires_app_credentials(clean_database_env, monkeypatch):
+    monkeypatch.setenv("DB_READ_HOST", "rhesis-prd-ro")
+
+    settings = DatabaseSettings(_env_file=None)
+
+    with pytest.raises(ValueError, match="DB_READ_HOST is set but APP_DB_USER/APP_DB_PASS"):
+        _ = settings.read_app_url
 
 
 @pytest.mark.unit

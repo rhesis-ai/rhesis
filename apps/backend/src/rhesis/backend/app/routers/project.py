@@ -13,6 +13,7 @@ from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 # function import would shadow them.
 from rhesis.backend.app.crud import project as project_crud
 from rhesis.backend.app.dependencies import (
+    get_read_tenant_db_session,
     get_tenant_context,
     get_tenant_db_session,
 )
@@ -48,7 +49,7 @@ def create_project(
 
 @router.get("/mine", response_model=list[schemas.ProjectDetail])
 def read_my_projects(
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -74,7 +75,7 @@ def read_projects(
         alias="$select",
         description="Comma-separated list of fields to return",
     ),
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -105,7 +106,7 @@ def read_projects(
 )
 def read_project_members(
     project_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -227,7 +228,7 @@ def remove_project_member(
 @router.get("/{project_id}", response_model=schemas.ProjectDetail)
 def read_project(
     project_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
+    db: Session = Depends(get_read_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):

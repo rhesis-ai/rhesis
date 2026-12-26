@@ -17,7 +17,11 @@ from rhesis.backend.app.auth.principal import (
     AuthKind,
 )
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
-from rhesis.backend.app.database import get_db, get_db_with_tenant_variables
+from rhesis.backend.app.database import (
+    get_db,
+    get_db_with_tenant_variables,
+    get_read_db_with_tenant_variables,
+)
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.endpoint import EndpointService
@@ -393,6 +397,20 @@ def _request_tenant_db_session(
 _commit_tenant_db_session = _commits_before_response(_request_tenant_db_session)
 
 
+def _request_read_tenant_db_session(
+    request: Request,
+    tenant_context: tuple = Depends(get_tenant_context),
+    project_id: Optional[str] = Depends(get_project_context),
+):
+    from rhesis.backend.app.services.dev_work.scope import bind_dev_work
+
+    organization_id, user_id = tenant_context
+
+    with get_read_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
+        bind_dev_work(db, getattr(request.state, "dev_work_id", None))
+        yield db
+
+
 async def get_tenant_db_session(
     _usage_attribution: None = Depends(bind_usage_attribution),
     db: Session = Depends(_commit_tenant_db_session, scope="function"),
@@ -412,6 +430,19 @@ async def get_tenant_db_session(
 
     Returns:
         Session: The database session with full tenant context set
+    """
+    return db
+
+
+async def get_read_tenant_db_session(
+    _usage_attribution: None = Depends(bind_usage_attribution),
+    db: Session = Depends(_request_read_tenant_db_session),
+) -> Session:
+    """Tenant-scoped session for read-only routes, bound to the replica when configured.
+
+    Same RequestScope and RLS GUCs as :func:`get_tenant_db_session`, but the
+    session is rolled back at exit and never commits. Falls back to the primary
+    connection when no read URL is configured.
     """
     return db
 

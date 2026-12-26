@@ -34,6 +34,13 @@ class DatabaseSettings(BaseSettings):
     admin_user: str | None = Field(default=None, alias="ADMIN_DB_USER")
     admin_password: str | None = Field(default=None, alias="ADMIN_DB_PASS")
 
+    # Read replica for read-only endpoints (e.g. the CNPG ``-ro`` Service).
+    # A full URL wins; otherwise the host/port override reuses the app credentials.
+    # Unset means read endpoints fall back to the primary URL.
+    read_url: str | None = Field(default=None, alias="DB_READ_URL")
+    read_host: str | None = Field(default=None, alias="DB_READ_HOST")
+    read_port: int | None = Field(default=None, alias="DB_READ_PORT")
+
     @field_validator("driver")
     @classmethod
     def _name_the_postgres_driver(cls, value: str) -> str:
@@ -51,13 +58,32 @@ class DatabaseSettings(BaseSettings):
             raise ValueError("ADMIN_DB_USER is set but ADMIN_DB_PASS is missing")
         return self
 
-    def _build_url(self, user: str, password: str) -> str:
+    @field_validator("read_url")
+    @classmethod
+    def _name_read_url_driver(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        for scheme in ("postgresql://", "postgres://"):
+            if value.startswith(scheme):
+                return f"{POSTGRES_DRIVER}://{value.split('://', 1)[1]}"
+        return value
+
+    def _build_url(
+        self,
+        user: str,
+        password: str,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         # Not quote_plus: it writes a space as "+", which SQLAlchemy reads back as "+".
         user_q = quote(user, safe="")
         pw_q = quote(password, safe="")
-        if self.host.startswith("/"):
-            return f"{self.driver}://{user_q}:{pw_q}@/{self.name}?host={self.host}"
-        return f"{self.driver}://{user_q}:{pw_q}@{self.host}:{self.port}/{self.name}"
+        target_host = host or self.host
+        target_port = port or self.port
+        if target_host.startswith("/"):
+            return f"{self.driver}://{user_q}:{pw_q}@/{self.name}?host={target_host}"
+        return f"{self.driver}://{user_q}:{pw_q}@{target_host}:{target_port}/{self.name}"
 
     @property
     def app_url(self) -> str:
@@ -72,6 +98,22 @@ class DatabaseSettings(BaseSettings):
         if self.app_user is not None and self.app_password is not None:
             return self._build_url(self.app_user, self.app_password)
         raise ValueError("No database credentials configured (set ADMIN_DB_* or APP_DB_*)")
+
+    @property
+    def read_app_url(self) -> str | None:
+        """Replica URL for read-only sessions, or ``None`` to use the primary."""
+        if self.read_url:
+            return self.read_url
+        if not self.read_host:
+            return None
+        if self.app_user is None or self.app_password is None:
+            raise ValueError("DB_READ_HOST is set but APP_DB_USER/APP_DB_PASS are missing")
+        return self._build_url(
+            self.app_user,
+            self.app_password,
+            host=self.read_host,
+            port=self.read_port,
+        )
 
 
 class FrontendSettings(BaseSettings):
@@ -648,6 +690,10 @@ class JobLimitSettings(BaseSettings):
 @lru_cache
 def get_database_settings() -> DatabaseSettings:
     return DatabaseSettings()
+
+
+def get_read_database_url() -> str | None:
+    return get_database_settings().read_app_url
 
 
 @lru_cache
