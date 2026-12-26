@@ -61,8 +61,11 @@ class DatabaseSettings(BaseSettings):
     @field_validator("read_url")
     @classmethod
     def _name_read_url_driver(cls, value: str | None) -> str | None:
-        if value and value.startswith("postgresql://"):
-            return POSTGRES_DRIVER + value[len("postgresql") :]
+        if not value:
+            return value
+        for scheme in ("postgresql://", "postgres://"):
+            if value.startswith(scheme):
+                return f"{POSTGRES_DRIVER}://{value.split('://', 1)[1]}"
         return value
 
     def _build_url(

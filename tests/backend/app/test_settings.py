@@ -323,6 +323,24 @@ def test_database_settings_read_url_overrides_primary(clean_database_env, monkey
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("scheme", ["postgresql", "postgres"])
+def test_database_settings_read_url_normalizes_scheme(clean_database_env, monkeypatch, scheme):
+    for k, v in _BASE_DB_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv(
+        "DB_READ_URL",
+        f"{scheme}://reader:read-pass@rhesis-prd-ro:5433/rhesis-db",
+    )
+
+    settings = DatabaseSettings(_env_file=None)
+
+    assert (
+        settings.read_app_url
+        == "postgresql+psycopg://reader:read-pass@rhesis-prd-ro:5433/rhesis-db"
+    )
+
+
+@pytest.mark.unit
 def test_database_settings_read_host_reuses_app_credentials(clean_database_env, monkeypatch):
     for k, v in _BASE_DB_ENV.items():
         monkeypatch.setenv(k, v)

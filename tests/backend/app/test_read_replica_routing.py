@@ -5,7 +5,6 @@ from contextlib import contextmanager
 import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine
 
 from rhesis.backend.app import database as db_module
 from rhesis.backend.app import models
@@ -180,9 +179,10 @@ def test_read_session_applies_tenant_scope_and_auto_filter(test_org_id):
     def capture(conn, cursor, statement, parameters, context, executemany):
         statements.append((statement, parameters))
 
-    event.listen(Engine, "before_cursor_execute", capture)
-    try:
-        with db_module.get_read_db_with_tenant_variables(org_id, org_id) as db:
+    with db_module.get_read_db_with_tenant_variables(org_id, org_id) as db:
+        read_engine = db.get_bind()
+        event.listen(read_engine, "before_cursor_execute", capture)
+        try:
             assert db.info["_scope"].organization_id == org_id
             current = db.execute(
                 text("SELECT current_setting('app.current_organization', true)")
@@ -190,9 +190,9 @@ def test_read_session_applies_tenant_scope_and_auto_filter(test_org_id):
             assert current == org_id
             db.query(models.TestSet).limit(1).all()
             assert "_scope" in db.info
-        assert "_scope" not in db.info
-    finally:
-        event.remove(Engine, "before_cursor_execute", capture)
+        finally:
+            event.remove(read_engine, "before_cursor_execute", capture)
+    assert "_scope" not in db.info
 
     assert any(
         "organization_id" in statement.lower()
