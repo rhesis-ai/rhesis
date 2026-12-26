@@ -233,12 +233,16 @@ backend:
     repository: rhesis-backend
     tag: ""
   replicas: 1
+  # `environment: production` runs two gunicorn workers (the WORKERS env var) at
+  # about 650Mi each. The first start on a new garak version also builds the probe
+  # listing in one of them, which takes the pod to about 2Gi, and that memory is
+  # not given back. Allow about 650Mi more for each extra worker.
   resources:
     requests:
-      memory: "512Mi"
+      memory: "2Gi"
       cpu: "250m"
     limits:
-      memory: "1Gi"
+      memory: "3Gi"
       cpu: "500m"
   hpa:
     enabled: false
@@ -287,6 +291,9 @@ backend:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      # nginx's default is 60s. Longer than the SDK waits for a slow endpoint
+      # (MAX_ENDPOINT_TIMEOUT 7200 + 30), so the app's own timeout answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "7260"
     host: ""
     tlsSecretName: "rhesis-backend-tls"
   env: []
@@ -302,7 +309,11 @@ backend:
       enabled: true
       backoffLimit: 1
       # Hard cap on one run; a stuck upgrade fails the sync instead of hanging.
-      activeDeadlineSeconds: 900
+      # Must stay below SYNC_TIMEOUT in .github/scripts/argocd-sync.sh, which waits on
+      # this Job: if the sync gives up first it calls a healthy migration dead. An upgrade
+      # that crosses several releases applies every migration at once, so the cap is the
+      # worst such run, not a typical one.
+      activeDeadlineSeconds: 1800
       resources:
         requests:
           memory: "512Mi"
@@ -343,6 +354,9 @@ frontend:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # nginx's default is 60s. Just over the frontend proxy's own limit
+      # (LONG_REQUEST_LIMIT_SECONDS, 300), so its error message answers first.
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-frontend-tls"
   env: []
@@ -358,12 +372,16 @@ workers:
       repository: rhesis-worker
       tag: ""
     replicas: 1
+    # Every Celery process loads the whole backend app. The default `combined`
+    # layout runs three, `split` runs five and sits at 2.3 to 3Gi, so give `split`
+    # 4Gi under load. A garak import adds a few hundred Mi in the process that
+    # runs it.
     resources:
       requests:
-        memory: "512Mi"
+        memory: "2Gi"
         cpu: "100m"
       limits:
-        memory: "1Gi"
+        memory: "3Gi"
         cpu: "250m"
     hpa:
       enabled: false
@@ -487,6 +505,8 @@ polyphemus:
     annotations:
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      # Just over the 300s the SDK waits for a model (DEFAULT_LLM_TIMEOUT).
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
     host: ""
     tlsSecretName: "rhesis-polyphemus-tls"
   env: []
@@ -520,6 +540,10 @@ otelCollector:
     enabled: false
     className: "internal"
     annotations:
+      # Per client IP. An instance sends a batch every few seconds; over the limit it
+      # gets a 503, which OpenTelemetry exporters retry later.
+      nginx.ingress.kubernetes.io/limit-rps: "10"
+      nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
       cert-manager.io/cluster-issuer: "letsencrypt-prod"
       nginx.ingress.kubernetes.io/ssl-redirect: "true"
     host: ""

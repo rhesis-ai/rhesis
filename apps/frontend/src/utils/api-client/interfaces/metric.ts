@@ -223,6 +223,20 @@ export interface MetricTargetPreview {
   estimate?: MetricTargetEstimate | null;
 }
 
+/**
+ * A target in words, from `POST /metrics/targets/words`. They come from the
+ * target itself, so nothing is read for them and they never change.
+ */
+export interface MetricTargetWords {
+  /** As `MetricTargetPreview.target_summary` reads, without the pass rule. */
+  target_summary: string;
+  target_summary_short: string;
+  /** The pass rule as a sentence; null for a target judged once. */
+  pass_rule_summary?: string | null;
+  /** A name for the target if it is saved for other metrics to use. */
+  suggested_name?: string | null;
+}
+
 /** `POST /metrics/targets/describe`: what to judge, in words. */
 export interface MetricTargetDescribeRequest {
   project_id: string;

@@ -29,7 +29,7 @@ from rhesis.sdk.entities.metric_result import (
 )
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
-from rhesis.sdk.entities.run_metrics import resolve_metric_id
+from rhesis.sdk.entities.run_metrics import metric_list, resolve_metric_id
 from rhesis.sdk.entities.test import Test, TestConfiguration
 from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.endpoint import Endpoint
     from rhesis.sdk.entities.file import File
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
+    from rhesis.sdk.metrics.metric import Metric
 
 ENDPOINT = Endpoints.TELEMETRY_TRACES
 
@@ -988,6 +989,8 @@ class TraceRescore(BaseModel):
     turns: int
     conversations: int
     metrics: List[RescoredMetric] = Field(default_factory=list)
+    #: One line per chosen metric a stored trace cannot feed. The re-score still runs.
+    warnings: List[str] = Field(default_factory=list)
     job_id: Optional[str] = None
     task_id: Optional[str] = None
 
@@ -1126,8 +1129,8 @@ class Traces(BaseCollection):
         return cls._paged({k: v for k, v in filters.items() if v is not None}, limit)
 
     @classmethod
-    def all(cls, filter: Optional[str] = None) -> List[Trace]:
-        """Every trace in scope, newest first.
+    def all(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> List[Trace]:
+        """Every trace in scope, or the ``limit`` newest, newest first.
 
         The list route takes named filters rather than OData, so ``filter`` is
         refused instead of being sent and ignored.
@@ -1138,7 +1141,7 @@ class Traces(BaseCollection):
                 "for example Traces.query(test_run_id=...) or "
                 "Traces.query(status_code='ERROR')."
             )
-        return cls.query()
+        return cls.query(limit=limit)
 
     @classmethod
     def first(cls) -> Optional[Trace]:
@@ -1157,26 +1160,27 @@ class Traces(BaseCollection):
         until: Optional[Union[str, datetime]] = None,
         environment: Optional[str] = None,
         test_run_id: Optional[str] = None,
-        metrics: Optional[Sequence[str]] = None,
+        metrics: Optional[Sequence[Union["Metric", str]]] = None,
         limit: int = MAX_RESCORE_TRACES,
         dry_run: bool = False,
     ) -> TraceRescore:
-        """Judge stored traces again with the project's trace metrics, overwriting their
-        stored results.
+        """Judge stored traces again with the chosen metrics, overwriting their stored
+        results.
 
         Each metric is judged on its saved target: to re-score with a new target, change
         the metric's target first. A re-scored metric's old results are removed from every
         turn and the conversation, and a reviewer's verdict stays. Pick traces with
         ``trace_ids`` or the filters (newest first); at most 500, and ``matched`` says how
-        many matched. ``metrics`` takes a list of names or ids of the project's trace
-        metrics, every one when left out. ``dry_run`` only counts. A project runs one
-        re-score at a time.
+        many matched. ``metrics`` takes a list of any metrics available
+        in the project, each a ``Metric``, its name or its id, and judging one here does not
+        add it to its trace metrics, which are used when ``metrics`` is left out.
+        ``dry_run`` only counts, and ``warnings`` names any chosen metric a stored trace
+        cannot feed, such as one needing a reference answer. A project runs one re-score at
+        a time.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])
         """
-        if isinstance(metrics, str):
-            raise TypeError("metrics takes a list of metric names or ids, not one string")
         client = APIClient()
         body: Dict[str, Any] = {"project_id": project_id, "limit": limit, "dry_run": dry_run}
         filters = {
@@ -1185,7 +1189,9 @@ class Traces(BaseCollection):
             "until": _as_timestamp(until),
             "environment": environment,
             "test_run_id": test_run_id,
-            "metric_ids": [resolve_metric_id(m, client) for m in metrics] if metrics else None,
+            "metric_ids": (
+                [resolve_metric_id(m, client) for m in metric_list(metrics)] if metrics else None
+            ),
         }
         body.update({k: v for k, v in filters.items() if v is not None})
         response = client.send_request(

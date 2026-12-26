@@ -166,12 +166,6 @@ export default function ToolsPageClient({
     }
   };
 
-  // TODO: remove once Confluence is supported
-  const supportedProviderTypes = useMemo(
-    () => providerTypes.filter(pt => pt.type_value !== 'confluence'),
-    [providerTypes]
-  );
-
   const availableProviders = useMemo(
     () =>
       Array.from(
@@ -310,7 +304,7 @@ export default function ToolsPageClient({
       {!skeleton && (
         <ToolConnectionDrawer
           open={connectionDrawerOpen}
-          providers={supportedProviderTypes}
+          providers={providerTypes}
           tool={toolToEdit}
           mode={toolToEdit ? 'edit' : 'create'}
           onClose={() => {

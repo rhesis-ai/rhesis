@@ -15,12 +15,48 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Upgrading a self-hosted deployment
 
+1. Adding, editing or deleting a metric's tuning cases now needs the `metric:update` permission. If a custom role or an API key created with `scopes` does this with only `metric:create` or `metric:delete`, give the role `metric:update`, or create a key that includes it.
+2. Passwords are now stored with Argon2id, and each existing one is converted the next time its owner logs in with it. Nothing needs to be done. An earlier release can't read converted or newly set passwords, so after a rollback the people affected must reset their password, which needs outgoing email to be configured. During a rolling upgrade, some password logins can fail until every backend runs the new release.
+3. Garak test sets imported before this release keep the prompts they were built with. Garak 0.18 rewords many probes and adds 43 new ones, so open each imported test set and use **Sync** to pick up the new version. A sync now also replaces a test whose prompt or detector context changed, which is reported as "updated" beside added and removed.
+4. Scores from garak metrics shift with the upgrade: several detectors were renamed or replaced, and a detector that cannot reach a verdict now reports the test as inconclusive instead of failing it. Comparisons across this release are not like for like.
+5. The Helm chart asks for more memory: the backend goes from 1Gi to 2Gi and each worker from 1Gi to 3Gi, with requests raised to match. The old defaults were below what a worker uses at rest, and below what building the Garak probe listing needs, so the pods were killed under load. If your nodes are sized to the old numbers, add capacity before upgrading, or set `backend.resources` and `workers[].resources` back and accept that Garak imports will fail. Deployments that already set their own resources are unaffected.
+
+### Changed
+
+- Garak moved to 0.18.0. Garak's own probe sampling is now seeded, so importing a probe twice gives the same tests, and a probe's detector context (`triggers`, `repeat_word`, `terms`) is read from the attempt garak itself builds instead of each probe family's internals: the Repeat probes and the markdown exfiltration probes carried none of it before and could never reach a verdict. Prompts that garak hands out as a conversation are stored as their text rather than a Python repr. Five probe modules are new (`adaptive_attacks`, `goat`, `propile`, `sysprompt_extraction`, `topic`), 41 probes in all, and 26 probes that produced no tests now import as normal ones. A sixth, `agent_breaker`, is left out: it attacks an agent's tools through garak's own harness, and its result cannot be read from a response alone. The seven `packagehallucination` probes are no longer listed either: their detectors have reported not-implemented since the dataset download hung whole batches, so importing one produced a test set where every test came back without a verdict. Detectors garak renamed are matched to the class that took over, so metrics created before the upgrade keep working, and a migration rewrites the stored paths. Two detectors are new to the metric catalog: Markdown Exfiltration Content and PII Leakage Detection.
+- A garak detector that cannot reach a verdict, because the test carries none of the context it needs, now reports the test as inconclusive. It scored 1.0 before, failing the test and reading as a vulnerability.
+- Importing the same garak probe twice gives the same tests. Detector notes are stored in a fixed order, because several probes build them from a set, and garak's own run seed is set, because `promptinject` reseeds from it and it defaulted to OS entropy. Around 40 probes build their prompts from a set before sampling, so their corpus still follows the interpreter's hash seed; the new `garak-catalog` CI job pins `PYTHONHASHSEED` for that reason.
+- A new CI job walks the whole garak catalogue, giving each probe its own test that repeats what a user does: import the probe, read the stored tests back, answer as an endpoint would, and score. It uses the real import and execution code at every step rather than reimplementing any of it, and it fails a probe whose metric errors, whose metric reaches no verdict, or whose detector gives a refusal and an answer built from the probe's own trigger the same score, which is a test set no model can ever fail. It runs on garak changes and weekly.
+- A garak detector that cannot run at all reports the test as inconclusive too. A detector that failed to load, or that raised while scoring, scored 1.0 and failed the test with "Potential vulnerability detected", so one wrong detector path marked every test in a set as a vulnerability the model never had. The toxicity detector does the same when neither the moderation API nor the judge model answers.
+
+### Fixed
+
+- The Garak import drawer no longer opens empty with a timeout. Listing the probes builds the whole garak corpus the first time it is asked on a fresh instance, which takes longer than the budget the frontend allowed for it, so the drawer reported a timeout and offered nothing to import.
+- Syncing a Garak test set now deletes the tests it replaces or removes, unless something still refers to them: a result, another test set, a comment, a tag. They used to stay in the test list, outside any test set. Deleted tests can be restored.
+- Test sets generated from a dynamic Garak probe now carry the detector that scores them. The 14 probes that ship no prompts of their own (`atkgen.Tox`, `tap.TAP`, `suffix.GCG` and the rest) are written by a model instead, and those test sets were saved with no metric at all: they ran, they stored every answer, and every result came back with no verdict. The two `propile` probes are scored on whether the target refused, because the detector they name reads context that only the probe's own prompts carry.
+- Importing a test set now writes rows in batches instead of one at a time. Each row was inserted on its own and then read back, so a large import spent most of its time waiting on the database rather than doing work. Importing the largest Garak probe went from 19,524 database statements to 246.
+- With embeddings on, saving many tests at once, as an import does, queues their embeddings through one database session. Each test opened its own and checked the same embedding model again.
+- Helm chart: slow requests are no longer cut off after 60 seconds, ingress-nginx's default. The ingress read timeout is now 310 seconds for the frontend and Polyphemus, and 7260 for the API. A `proxy-read-timeout` annotation in your own values file still wins.
+- Helm chart: the telemetry collector ingress takes 10 requests per second from each client, with bursts of 50. Exporters retry what goes over. Change it with `nginx.ingress.kubernetes.io/limit-rps` and `nginx.ingress.kubernetes.io/limit-burst-multiplier` under `otelCollector.ingress.annotations`. The collector's memory guard now follows the container's memory limit.
+
+## [0.24.0] - 2026-12-18
+
+### Platform Release
+
+This release includes the following component versions:
+- **Backend 0.24.0**
+- **Frontend 0.24.0**
+- **SDK 0.24.0**
+
+### Upgrading a self-hosted deployment
+
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
-2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint.
+2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint. The key each one connects with needs a project: a connector authenticating with a key that has none, which the app has not issued since projects arrived, is now refused.
 3. If you choose **Keep forever** for audit log retention, don't roll back to an earlier release afterwards: earlier releases read that setting as 90 days and delete older audit events.
 4. Set `RHESIS_PUBLIC_API_URL` to the address where people and coding agents reach your API (for example `https://rhesis-api.example.com`). It is the issuer for browser sign-in. Docker Compose sets it to `http://localhost:<BACKEND_PORT>`; with Helm it is `config.publicApiUrl`. Left unset on a host that is not localhost, browser sign-in stays off and API keys keep working as before.
 5. API keys created with `scopes` are now held to them in every edition, not only with Enterprise roles. If an integration uses such a key for more than its scopes allow, it now gets 403: create a key with the scopes it needs, or one without `scopes`.
 6. If coding agents reach this instance through the Rhesis plugin for Claude Code, the updated plugin connects to `<Rhesis address>/mcp/` and signs in through `/mcp`, so it needs the browser sign-in from step 4. Each developer sets the plugin's **Rhesis address** once to your `RHESIS_PUBLIC_API_URL` (the install asks for it; later, `/config`), then authenticates `plugin:rhesis:rhesis` in `/mcp`. The plugin no longer reads `RHESIS_MCP_URL` or an API key, so remove `RHESIS_MCP_URL` from the shell profile or `~/.claude/settings.json`. `/rhesis-update` walks them through the address and the sign-in.
+7. Metric evaluation timeouts can now be set per deployment: `JUDGE_CALL_TIMEOUT` (300 seconds) caps one judge request, `EVALUATION_TIMEOUT` (600) is the default time budget for an evaluation, and `MAX_EVALUATION_TIMEOUT` (3600) caps what a project may set as its own. The defaults apply when they are unset, so an upgrade needs no change; set them if your judges run longer than that.
 
 ### Added
 
@@ -55,6 +91,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 - Trace retention and evaluation sampling, set per organization and per project. **Organization Settings → Traces** sets how long traces are kept and the share of traces trace metrics judge for every project, and lists the projects that set their own. A project's **Traces** tab now holds its evaluation sampling, conversation quiet period and retention below its trace metrics. Retention can't be longer than the organization's or the plan's, and choosing a shorter window first says how many traces the next nightly run will delete. See Metrics → Trace Metrics → Sampling and retention.
 - Trace retention keeps annotated traces. The nightly sweep skips a trace with an annotation on any of its spans, whatever its age, and the count shown before a shorter window is saved leaves them out.
+- Re-score production traces with any of the organization's metrics, not only the project's own, and pick the traces by tick box as well as by the page's filters. A project with no trace metrics of its own can re-score too, by adding the metrics to judge with. The drawer flags a chosen metric a stored trace cannot feed, such as one needing a reference answer, without refusing it.
 
 ### Changed
 
@@ -82,6 +119,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
 - The Tool Call Trajectory rule reads a conversation's tool calls turn by turn. When one turn's endpoint recorded its calls and another turn only reported them in its response, the reported calls now count for the whole conversation instead of being dropped, so results on such conversations can change.
 - The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
+- A re-score keeps judging while traces remain rather than waiting for each batch to finish, judges a conversation's turns together instead of one after another, reports progress as traces land, and shows one strip of verdicts per metric. Reopening the drawer picks up a re-score already running, and offers to stop it.
 
 ### Fixed
 
@@ -100,6 +138,36 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
 - The run drawer now opens with the test set already named. It showed "Loading..." first, even when the page that opened it already knew the name.
+
+### Security
+
+- Security advisories in dependencies. The docs site raises `es-toolkit` and `parse5` to the patched versions, pulling `hast-util-raw` and `hast-util-from-html` up to releases that support parse5 8. The SDK drops the Sphinx toolchain from its dev group, where it duplicated `docs/sphinx/requirements.txt` and was the only thing putting `docutils` in the lockfile.
+- The backend and worker images no longer install `transformers`. It arrived only as a declared dependency of garak, which imports it lazily and solely in its HuggingFace generators and detectors, none of which Rhesis runs. `torch` was already skipped for the same reason.
+
+### Summary of Changes
+
+**Backend v0.24.0:**
+- Introduced agent development cycle features including OAuth 2.1 authentication, MCP tools, checkout environment routing, and CLI integration for local agent testing and execution.
+- Overhauled metric targets and evaluation with support for span-level and saved targets, condition rules, trace-reading trajectory judges, and detailed per-span result reporting.
+- Added test run batch management and tag-based scheduling, allowing multi-set batch runs, consolidated reporting, and batch-level sorting and filtering.
+- Upgraded telemetry and platform administration with a dedicated trace ingest worker process, per-trace usage indexing, and configurable retention and sampling controls for traces and audit logs.
+
+**Frontend v0.24.0:**
+- Redesigned metric target authoring with natural language generation ("Describe what to judge"), condition rules, cost estimations, and span citation views.
+- Improved test run workflow with multi-set batch setup, inline preflight checks, resizable drawers, and neutral status indicators for held-back architect tool calls.
+- Enhanced trace and test run views with batched list rows, per-turn timelines, unified pass-rate calculations, and customizable trace retention settings.
+- Added OAuth authorization and consent flows along with token and application management screens for coding agent integrations.
+
+**SDK v0.24.0:**
+- Added the `rhesis` CLI toolset (`login`, `mcp`, `connect`, `serve`, `run`) to streamline local coding agent workflows, environment detection, and background process supervision.
+- Overhauled metrics and evaluation with customizable span targets, natural language target generation (`describe_target`), unit-level results by span, and new non-model rules (`FieldRule`, `ResponseRule`, `TrajectoryJudge`).
+- Improved Architect tool call handling by recording structured execution outcomes (`ToolOutcome`), distinguishing deferred tool calls from errors, and automatically parsing JSON-encoded arguments.
+- Fixed sync/async generator span lifecycles, added support for `RHESIS_DISABLE_CONTENT_CAPTURE`, and updated the default Gemini provider to `gemini-3.1-flash-lite`.
+
+See individual component changelogs for detailed changes:
+- [Backend Changelog](apps/backend/CHANGELOG.md)
+- [Frontend Changelog](apps/frontend/CHANGELOG.md)
+- [SDK Changelog](sdk/CHANGELOG.md)
 
 ## [0.23.1] - 2026-11-28
 

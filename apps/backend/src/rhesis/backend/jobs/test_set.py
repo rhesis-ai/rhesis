@@ -8,10 +8,16 @@ from rhesis.backend.app.constants import TestSetType
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.database import get_db_with_tenant_variables
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
+from rhesis.backend.app.services.garak.dynamic import (
+    attach_detector_metric,
+    is_synthesised_garak,
+)
 from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.services.test_set import (
     bulk_create_test_set,
@@ -119,11 +125,10 @@ def count_test_sets(self):
 # Helper functions for test set generation and saving
 
 
-class GeneratedTestsUnsavable(ValueError):
+class GeneratedTestsUnsavable(UserFacingValueError):
     """None of the generated tests fit the schema a saved test must meet.
 
-    A ValueError for callers that already handle those, but caught before the generic
-    handler, which reads "invalid" in a message as a model-settings problem.
+    A ValueError for callers that already handle those.
     """
 
 
@@ -173,16 +178,6 @@ def _convert_generated_tests(self, test_set) -> list:
     return converted
 
 
-def _unsavable_failure(
-    self, error: GeneratedTestsUnsavable, test_set_id, org_id: str, user_id: str
-) -> ValueError:
-    """Record a generation whose tests could not be saved; return the error to raise."""
-    self.log_with_context("error", "Generated tests could not be saved", error=str(error))
-    if test_set_id:
-        _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, str(error))
-    return ValueError(f"Test set generation failed: {error}")
-
-
 def _save_test_set_to_database(
     self,
     test_set,
@@ -205,7 +200,7 @@ def _save_test_set_to_database(
         so no manual mapping is needed.
     """
     if not test_set.tests:
-        raise ValueError("No tests to save. Please add tests to the test set first.")
+        raise UserFacingValueError("No tests to save. Please add tests to the test set first.")
 
     converted_tests = _convert_generated_tests(self, test_set)
 
@@ -349,7 +344,7 @@ def _attach_tests_to_existing_test_set(
         The updated TestSet ORM model
     """
     if not sdk_test_set.tests:
-        raise ValueError("No tests to save. Please add tests to the test set first.")
+        raise UserFacingValueError("No tests to save. Please add tests to the test set first.")
 
     # Resolve test_set_type string
     if sdk_test_set.test_set_type:
@@ -376,7 +371,7 @@ def _attach_tests_to_existing_test_set(
             test_set_query = QueryBuilder(db, TestSet).with_deleted().filter_by_id(test_set_uuid)
             db_test_set = _check_and_raise_if_deleted(test_set_query, TestSet, test_set_uuid, False)
         if db_test_set is None:
-            raise ValueError(f"TestSet with id {test_set_id!r} not found in database")
+            raise UserFacingValueError(f"TestSet with id {test_set_id!r} not found in database")
 
         bulk_create_tests(
             db=db,
@@ -462,6 +457,52 @@ def _mark_test_set_generation_failed(
             test_set_id=test_set_id,
             error=str(mark_err),
         )
+
+
+def _persist_generated_test_set(
+    self,
+    test_set,
+    *,
+    test_set_id: Optional[str],
+    name: Optional[str],
+    org_id: str,
+    user_id: str,
+    metadata: Optional[dict],
+):
+    """Save the generated tests and give a garak test set the metric that scores it."""
+    if test_set_id:
+        # Attach tests to the pre-created row
+        db_test_set = _attach_tests_to_existing_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            org_id=org_id,
+            user_id=user_id,
+            extra_metadata=metadata,
+        )
+    else:
+        # Legacy path: create a new row (used by Garak import and direct callers)
+        db_test_set = _save_test_set_to_database(
+            self,
+            test_set,
+            org_id,
+            user_id,
+            custom_name=name,
+            extra_metadata=metadata,
+        )
+
+    self.set_entity("TestSet", str(db_test_set.id))
+    self.emit(f"Saved {len(test_set.tests)} tests to test set")
+
+    # A test set synthesised for a garak probe needs that probe's detector attached, the
+    # way the importer attaches one for an imported probe. Nothing else on this path
+    # would: a test set with no metric runs to the end and scores nothing, which is what
+    # a user reports as the product failing rather than their model passing.
+    if is_synthesised_garak(metadata):
+        with self.get_db_session() as db:
+            attach_detector_metric(db, db_test_set.id, metadata, org_id, user_id)
+
+    return db_test_set
 
 
 @in_app_notification(NotificationEventType.TestSet.GENERATION_COMPLETED)
@@ -573,7 +614,9 @@ def generate_and_save_test_set(
         resolved_type = TestSetType.from_string(test_type) if test_type else None
         if resolved_type is None:
             valid = [t.value for t in TestSetType]
-            raise ValueError(f"Unsupported test_type {test_type!r}. Valid values: {valid}")
+            raise UserFacingValueError(
+                f"Unsupported test_type {test_type!r}. Valid values: {valid}"
+            )
         test_type = resolved_type.value
 
         from rhesis.sdk.synthesizers import ConfigSynthesizer, MultiTurnSynthesizer
@@ -628,29 +671,15 @@ def generate_and_save_test_set(
         # Save to database
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})
 
-        if test_set_id:
-            # Attach tests to the pre-created row
-            db_test_set = _attach_tests_to_existing_test_set(
-                self,
-                test_set,
-                test_set_id=test_set_id,
-                org_id=org_id,
-                user_id=user_id,
-                extra_metadata=metadata,
-            )
-        else:
-            # Legacy path: create a new row (used by Garak import and direct callers)
-            db_test_set = _save_test_set_to_database(
-                self,
-                test_set,
-                org_id,
-                user_id,
-                custom_name=name,
-                extra_metadata=metadata,
-            )
-
-        self.set_entity("TestSet", str(db_test_set.id))
-        self.emit(f"Saved {len(test_set.tests)} tests to test set")
+        db_test_set = _persist_generated_test_set(
+            self,
+            test_set,
+            test_set_id=test_set_id,
+            name=name,
+            org_id=org_id,
+            user_id=user_id,
+            metadata=metadata,
+        )
 
         # As soon as the tests are saved, the same as the OWASP job.
         self.settle_quota(QuotaResource.TEST_GENERATION, len(test_set.tests), quota_reservation)
@@ -682,44 +711,15 @@ def generate_and_save_test_set(
         if test_set_id:
             _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, str(e))
         raise
-    except GeneratedTestsUnsavable as e:
-        raise _unsavable_failure(self, e, test_set_id, org_id, user_id) from e
     except ValueError as e:
-        error_msg = str(e)
-        error_msg_lower = error_msg.lower()
-
+        public_error = stream_error_message(e)
+        self.log_with_context("error", "Configuration error", error=str(e))
         if test_set_id:
-            _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, error_msg)
-
-        # Check for various model configuration issues. Deliberately not matching on
-        # a bare "model" -- nearly every LLM-related error mentions "model" somewhere,
-        # so that keyword mislabeled transient failures (e.g. a scaled-to-zero
-        # Polyphemus instance timing out) as "check your Models settings".
-        if any(
-            keyword in error_msg_lower
-            for keyword in [
-                "api_key",
-                "not set",
-                "not configured",
-                "api key",
-                "authentication",
-                "provider",
-                "not supported",
-                "not found",
-                "invalid",
-            ]
-        ):
-            self.log_with_context("error", "User model configuration error", error=error_msg)
-            raise ValueError(
-                f"Cannot generate tests due to a problem with your configured model: {error_msg}. "
-                "Please check your model settings in the Models page."
-            )
-        # Other configuration errors
-        self.log_with_context("error", "Configuration error", error=error_msg)
-        raise ValueError(f"Test set generation failed: {error_msg}")
+            _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, public_error)
+        raise ValueError(f"Test set generation failed: {public_error}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         if test_set_id:
             _mark_test_set_generation_failed(self, test_set_id, org_id, user_id, error_msg)
         # The task will be automatically retried due to BaseJob settings
@@ -902,7 +902,7 @@ def generate_and_save_owasp_test_set(
                 "organization_id": org_id,
                 "user_id": user_id,
                 "save_successful": True,
-                "result_build_error": str(post_save_error),
+                "result_build_error": stream_error_message(post_save_error),
             }
 
     except JobTimeLimitExceeded as e:
@@ -911,8 +911,8 @@ def generate_and_save_owasp_test_set(
     except ValueError as e:
         error_msg = str(e)
         self.log_with_context("error", "User model configuration error", error=error_msg)
-        raise ValueError(f"OWASP test set generation failed: {error_msg}")
+        raise ValueError(f"OWASP test set generation failed: {stream_error_message(e)}")
     except Exception as e:
-        error_msg = str(e)
-        self.log_with_context("error", "Task failed", error=error_msg)
+        self.log_with_context("error", "Task failed", error=str(e))
+        error_msg = stream_error_message(e)
         raise Exception(f"OWASP test set generation failed: {error_msg}")

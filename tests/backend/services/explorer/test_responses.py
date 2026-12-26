@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.services.explorer import generate_outputs_for_tests, get_tree_tests
 
 
@@ -170,7 +171,7 @@ class TestGenerateOutputsForTests:
         assert result.generated == 2
         assert len(result.failed) == 1
         assert len(result.updated) == 2
-        assert "timeout" in result.failed[0].error
+        assert result.failed[0].error == public_message(500)
 
     async def test_generate_outputs_filter_by_topic_include_subtopics(
         self,

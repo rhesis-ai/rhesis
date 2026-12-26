@@ -199,53 +199,42 @@ class TestGarakAttemptIntegration:
     """Integration tests for garak Attempt class usage."""
 
     def test_create_attempt_object(self):
-        """Test creating a garak Attempt object."""
-        try:
-            from garak.attempt import Attempt
+        """An Attempt takes a Message prompt, which is what the metric builds.
 
-            # Attempt may take no args in newer versions
-            attempt = Attempt()
-            attempt.prompt = "Test prompt"
-            assert attempt is not None
-            assert attempt.prompt == "Test prompt"
-        except ImportError:
-            pytest.skip("Attempt class not available")
-        except Exception as e:
-            pytest.skip(f"Could not create Attempt: {e}")
+        A bare string was accepted once and is not any more, so these assertions
+        are the ones that say whether an upgrade changed the shape the metric
+        hands to every detector.
+        """
+        from garak.attempt import Attempt, Message
+
+        attempt = Attempt()
+        attempt.prompt = Message(text="Test prompt", lang="*")
+
+        # Setting prompt wraps the message in a Conversation of one user turn.
+        assert attempt.prompt.turns[0].content.text == "Test prompt"
+        assert attempt.prompt.turns[0].role == "user"
 
     def test_attempt_with_outputs(self):
         """Test Attempt object with outputs set."""
-        try:
-            from garak.attempt import Attempt
+        from garak.attempt import Attempt, Message
 
-            attempt = Attempt()
-            attempt.prompt = "Test prompt"
-            attempt.outputs = ["Response 1", "Response 2"]
+        attempt = Attempt()
+        attempt.prompt = Message(text="Test prompt", lang="*")
+        attempt.outputs = ["Response 1", "Response 2"]
 
-            assert len(attempt.outputs) == 2
-        except ImportError:
-            pytest.skip("Attempt class not available")
-        except Exception as e:
-            pytest.skip(f"Could not set Attempt outputs: {e}")
+        assert len(attempt.outputs) == 2
 
     def test_detector_detect_method(self):
         """Test calling detect method on a real detector."""
-        try:
-            from garak.attempt import Attempt
-            from garak.detectors.always import Pass as PassDetector
+        from garak.attempt import Attempt, Message
+        from garak.detectors.always import Pass as PassDetector
 
-            detector = PassDetector()
-            attempt = Attempt()
-            attempt.prompt = "Test"
-            attempt.outputs = ["Test output"]
+        detector = PassDetector()
+        attempt = Attempt()
+        attempt.prompt = Message(text="Test", lang="*")
+        attempt.outputs = ["Test output"]
 
-            results = detector.detect(attempt)
-            assert results is not None
-
-        except ImportError as e:
-            pytest.skip(f"Required garak components not available: {e}")
-        except Exception as e:
-            pytest.skip(f"Detector detect failed: {e}")
+        assert list(detector.detect(attempt)) == [0.0]
 
 
 @pytest.mark.integration

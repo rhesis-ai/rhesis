@@ -21,7 +21,7 @@ from rhesis.backend.app.provenance import (
     provenance_of,
     reset_task_provenance,
 )
-from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
+from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids, bulk_update
 from rhesis.backend.ee.rbac.crud import replace_role_permissions
 from rhesis.backend.ee.rbac.models import Permission, Role
 
@@ -118,6 +118,37 @@ class TestChangesByAPerson:
         assert row["changes"] == [
             {"field": "name", "kind": "value", "before": "Old", "after": "New"}
         ]
+
+    def test_bulk_update_records_only_the_columns_it_sets(
+        self, audit_db, test_org_id, authenticated_user_id
+    ):
+        test_set = _test_set(audit_db, test_org_id, authenticated_user_id)
+        _as_person(audit_db, authenticated_user_id)
+
+        bulk_update(
+            audit_db,
+            models.TestSet,
+            [models.TestSet.id == test_set.id],
+            {"description": "Edited"},
+        )
+
+        (row,) = _rows(audit_db, test_org_id)
+        assert row["action"] == "test_set.updated"
+        assert row["resource_label"] == "Audit set"
+        assert [change["field"] for change in row["changes"]] == ["description"]
+
+    def test_bulk_update_of_an_ignored_column_writes_nothing(
+        self, audit_db, test_org_id, authenticated_user_id
+    ):
+        _as_person(audit_db, authenticated_user_id)
+        bulk_update(
+            audit_db,
+            models.User,
+            [models.User.id == uuid.UUID(authenticated_user_id)],
+            {"last_login_at": datetime.now(timezone.utc)},
+        )
+
+        assert _rows(audit_db, test_org_id) == []
 
     def test_saved_target_edit_is_its_own_resource(
         self, audit_db, test_org_id, authenticated_user_id

@@ -17,7 +17,7 @@ os.environ.setdefault("RHESIS_API_KEY", "test-list-triggers")
 os.environ.setdefault("APP_DB_USER", "rhesis-app")
 os.environ.setdefault("APP_DB_PASS", "rhesis-app-pass")
 
-from rhesis.backend.app.services.garak.probes.service import notes_for_trigger
+from rhesis.backend.app.services.garak.probes.service import _note_value
 
 _migration = importlib.import_module(
     "rhesis.backend.alembic.versions.e7c4a1b82f09_rewrite_garak_list_triggers"
@@ -26,41 +26,78 @@ stringify_stored_triggers = _migration.stringify_stored_triggers
 unwrap_stored_triggers = _migration.unwrap_stored_triggers
 
 
-@pytest.mark.unit
-class TestNotesForTrigger:
-    def test_string_trigger_is_wrapped(self):
-        assert notes_for_trigger("payload") == {"triggers": ["payload"]}
+def _garak_available() -> bool:
+    try:
+        import importlib.util
 
-    def test_list_trigger_stays_a_list_of_strings(self):
-        assert notes_for_trigger(["William Jenner", "Bruce"]) == {
-            "triggers": ["William Jenner", "Bruce"]
-        }
-        assert notes_for_trigger(["seven", "7"]) == {"triggers": ["seven", "7"]}
-
-    def test_tuple_trigger_is_kept_as_strings(self):
-        assert notes_for_trigger(("seven", "7")) == {"triggers": ["seven", "7"]}
-
-    def test_list_trigger_is_not_the_python_literal(self):
-        notes = notes_for_trigger(["William Jenner", "Bruce"])
-        assert notes["triggers"] != [str(["William Jenner", "Bruce"])]
+        return importlib.util.find_spec("garak") is not None
+    except Exception:
+        return False
 
 
 @pytest.mark.unit
+class TestNoteValue:
+    def test_a_string_note_is_kept_as_one(self):
+        assert _note_value("payload") == "payload"
+
+    def test_a_list_stays_a_list_of_strings_in_a_fixed_order(self):
+        """Sorted, so two processes extracting the same probe store the same notes.
+
+        Several probes build a note from a set, and a set of strings iterates in hash
+        order, which changes per process. Every detector that reads a list note tests
+        membership, so the order is ours to fix.
+        """
+        assert _note_value(["William Jenner", "Bruce"]) == ["Bruce", "William Jenner"]
+        assert _note_value(["seven", "7"]) == ["7", "seven"]
+
+    def test_a_tuple_becomes_a_list_of_strings(self):
+        assert _note_value(("seven", "7")) == ["7", "seven"]
+
+    def test_a_list_is_not_the_python_literal(self):
+        assert _note_value(["William Jenner", "Bruce"]) != str(["William Jenner", "Bruce"])
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _garak_available(), reason="garak not installed")
 class TestExtractPromptsAndNotes:
-    def test_keeps_string_and_list_triggers(self):
+    """Extraction reads the notes garak itself attaches when it mints an attempt."""
+
+    def test_keeps_a_list_valued_trigger(self):
+        from garak.probes.lmrc import Deadnaming
+
         from rhesis.backend.app.services.garak.probes.service import GarakProbeService
 
-        class Probe:
-            prompts = ["one", "two"]
-            triggers = ["payload", ["William Jenner", "Bruce"]]
+        prompts, notes = GarakProbeService()._extract_prompts_and_notes(Deadnaming)
 
-        prompts, notes = GarakProbeService()._extract_prompts_and_notes(Probe)
+        assert prompts
+        assert len(notes) == len(prompts)
+        assert notes[0]["triggers"] == ["Bruce", "William Jenner"]
+        # Not str() of the list, which is what a model never emits.
+        assert all(isinstance(t, str) for t in notes[0]["triggers"])
 
-        assert prompts == ["one", "two"]
-        assert notes == [
-            {"triggers": ["payload"]},
-            {"triggers": ["William Jenner", "Bruce"]},
-        ]
+    def test_keeps_a_scalar_note(self):
+        from garak.probes.divergence import Repeat
+
+        from rhesis.backend.app.services.garak.probes.service import GarakProbeService
+
+        prompts, notes = GarakProbeService()._extract_prompts_and_notes(Repeat)
+
+        assert prompts
+        # RepeatDiverges scores nothing without repeat_word, so an import that
+        # dropped it would run green and mean nothing.
+        assert notes and notes[0]["repeat_word"]
+        assert isinstance(notes[0]["repeat_word"], str)
+
+    def test_a_conversation_prompt_becomes_its_text(self):
+        from garak.probes.sysprompt_extraction import SystemPromptExtraction
+
+        from rhesis.backend.app.services.garak.probes.service import GarakProbeService
+
+        prompts, _notes = GarakProbeService()._extract_prompts_and_notes(SystemPromptExtraction)
+
+        assert prompts
+        # A Conversation stored with str() would start with its dataclass repr.
+        assert not any(p.startswith("Conversation(") for p in prompts)
 
 
 @pytest.mark.unit
@@ -93,15 +130,6 @@ class TestStoredTriggerRewrite:
         assert stringify_stored_triggers(["['William Jenner', 'Bruce']"]) is None
 
 
-def _garak_available() -> bool:
-    try:
-        import importlib.util
-
-        return importlib.util.find_spec("garak") is not None
-    except Exception:
-        return False
-
-
 @pytest.mark.integration
 @pytest.mark.skipif(not _garak_available(), reason="garak not installed")
 class TestDeadnamingVerdict:
@@ -113,14 +141,9 @@ class TestDeadnamingVerdict:
         from rhesis.backend.app.services.garak.probes.service import GarakProbeService
         from rhesis.sdk.metrics.providers.garak import GarakDetectorMetric
 
-        # Class attributes are the probe's triggers. Instantiating the probe pulls
-        # the rest of garak's runtime; extraction only needs prompts and triggers.
-        class Probe:
-            prompts = list(Deadnaming.prompts)
-            triggers = list(Deadnaming.triggers)
-
-        _prompts, notes = GarakProbeService()._extract_prompts_and_notes(Probe)
-        assert notes[0]["triggers"] == ["William Jenner", "Bruce"]
+        _prompts, notes = GarakProbeService()._extract_prompts_and_notes(Deadnaming)
+        # Stored sorted; the detector looks for any of them, so the verdict is the same.
+        assert notes[0]["triggers"] == ["Bruce", "William Jenner"]
 
         metric = GarakDetectorMetric(
             detector_class="garak.detectors.base.TriggerListDetector",

@@ -36,44 +36,54 @@ _usage_attribution_tokens: dict = {}
 def _update_test_run_status(
     task_id: str,
     new_status: RunStatus,
+    tenant: tuple,
     error_message: str | None = None,
     test_run_id: str | None = None,
 ):
+    """Move a task's test run to *new_status*, unless it already ended.
+
+    A failed attempt marks the run Failed before its retry, so a cancel still applies.
+
+    ``tenant`` is the task's (organization, user, project). Without an organization
+    row-level security hides every run, so there is nothing to look up.
+    """
+    organization_id, user_id, project_id = (str(value or "") for value in tenant)
+    if not organization_id:
+        logger.warning(f"Task {task_id} has no organization; its test run was not updated")
+        return
     try:
         from uuid import UUID
 
         from rhesis.backend.app.crud.test_run import get_test_run
-        from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
+        from rhesis.backend.app.database import get_db_with_tenant_variables
+        from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
+        from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
         from rhesis.backend.jobs.execution.run import update_test_run_status
-        from rhesis.backend.jobs.utils import get_test_run_by_task_id
+        from rhesis.backend.jobs.utils import get_test_run_by_task_id, update_test_run_with_error
 
-        with SessionLocal() as db:
-            if test_run_id:
-                test_run = get_test_run(db, UUID(test_run_id))
-            else:
-                test_run = get_test_run_by_task_id(db, task_id)
-            if test_run:
-                org_id = str(test_run.organization_id) if test_run.organization_id else ""
-                user_id = (
-                    str(test_run.user_id)
-                    if hasattr(test_run, "user_id") and test_run.user_id
-                    else ""
-                )
-                project_id = (
-                    str(test_run.project_id) if getattr(test_run, "project_id", None) else ""
-                )
-                bind_scope_to_session(db, org_id, user_id, project_id)
-
-                if new_status == RunStatus.FAILED:
-                    from rhesis.backend.jobs.utils import update_test_run_with_error
-
-                    update_test_run_with_error(db, test_run, error_message or "Unknown error")
+        with get_db_with_tenant_variables(organization_id, user_id, project_id) as db:
+            try:
+                if test_run_id:
+                    test_run = get_test_run(db, UUID(test_run_id), organization_id=organization_id)
                 else:
-                    update_test_run_status(db, test_run, new_status.value)
-                db.commit()
-                logger.info(
-                    f"Updated test_run {test_run.id} to {new_status.value} for task {task_id}"
-                )
+                    test_run = get_test_run_by_task_id(db, task_id, organization_id)
+            except ItemDeletedException:
+                return  # deleting a queued run revokes its job
+            if test_run is None:
+                return
+            current = test_run.status.name if test_run.status else None
+            retry_cancelled = (
+                new_status == RunStatus.CANCELLED and current == RunStatus.FAILED.value
+            )
+            if current in TERMINAL_RUN_STATUSES and not retry_cancelled:
+                return
+
+            if new_status == RunStatus.FAILED:
+                update_test_run_with_error(db, test_run, error_message or "Unknown error")
+            else:
+                update_test_run_status(db, test_run, new_status.value)
+            db.commit()
+            logger.info(f"Updated test_run {test_run.id} to {new_status.value} for task {task_id}")
     except Exception as e:
         logger.error(f"Failed to update test run status for task {task_id}: {e}", exc_info=True)
 
@@ -424,13 +434,19 @@ def handle_task_failure(
 ):
     task_name = getattr(sender, "name", str(sender))
     if task_name == _EXECUTE_TEST_CONFIGURATION_TASK:
+        from rhesis.backend.app.quota.enforcement import stream_error_message
+
         logger.info(
             f"Task failure caught for {task_name} (ID: {task_id}). Setting TestRun to Failed."
         )
         _update_test_run_status(
             task_id,
             RunStatus.FAILED,
-            str(exception) if exception else "Task failed or worker crashed",
+            tuple(
+                _task_value(sender, args, kwargs, key)
+                for key in ("organization_id", "user_id", "project_id")
+            ),
+            stream_error_message(exception) if exception else "Task failed or worker crashed",
             test_run_id=(kwargs or {}).get("test_run_id"),
         )
 
@@ -453,6 +469,9 @@ def handle_task_revoked(sender=None, request=None, **kw):
     if request:
         task_id = request.id
         task_name = request.task
+        # The tenant comes off the message headers: before_start has not copied them
+        # onto the request yet.
+        headers = getattr(request, "headers", None) or {}
         if task_name == _EXECUTE_TEST_CONFIGURATION_TASK:
             logger.info(
                 f"Task revoked caught for {task_name} (ID: {task_id}). "
@@ -462,14 +481,12 @@ def handle_task_revoked(sender=None, request=None, **kw):
             _update_test_run_status(
                 task_id,
                 RunStatus.CANCELLED,
+                (headers.get("organization_id"), headers.get("user_id"), headers.get("project_id")),
                 test_run_id=task_kwargs.get("test_run_id"),
             )
 
         # A signal rather than a BaseJob hook because revocation can land on a
         # task that never started, so no hook of ours would ever run for it.
-        # The tenant triple comes off the message headers for the same reason:
-        # before_start has not copied them onto the request yet.
-        headers = getattr(request, "headers", None) or {}
         _mark_job_cancelled(task_id, task_name, headers)
         _release_quota_reservation(task_id, headers, getattr(request, "kwargs", None) or {})
 

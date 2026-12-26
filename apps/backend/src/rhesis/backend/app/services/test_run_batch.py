@@ -25,7 +25,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
     TestRunBatchSummary,
 )
-from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
+from rhesis.backend.app.schemas.test_set import TagMatch, TestSetExecutionRequest
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_configuration_execution import (
@@ -126,6 +126,64 @@ def _batch_attributes(
     if request.test_set_tag is not None:
         attributes["batch_set_tag"] = request.test_set_tag
     return attributes
+
+
+#: What a run's configuration says about where that run came from rather than how it was
+#: configured. A re-run is routed afresh, so it leaves these behind.
+ROUTING_ATTRIBUTES = frozenset(
+    {
+        "schedule_id",
+        "scheduled_for",
+        "trigger",
+        "reference_test_run_id",
+        "parameters_ref",
+        "is_rescore",
+    }
+)
+
+
+def _rerun_request(runs: Sequence[models.TestRun]) -> TestRunBatchCreate:
+    """What it takes to run a batch again, read from the configuration it ran with.
+
+    Every run of a batch is configured alike, so the first one speaks for all of them.
+    """
+    first = runs[0]
+    config = first.test_configuration
+    if config is None or config.endpoint_id is None:
+        raise ValueError("This batch no longer has the configuration it ran with.")
+    options = {
+        key: value
+        for key, value in (config.attributes or {}).items()
+        if not key.startswith("batch_") and key not in ROUTING_ATTRIBUTES
+    }
+    attributes = first.attributes or {}
+    tag = attributes.get("batch_set_tag")
+    return TestRunBatchCreate(
+        test_set_tag=tag,
+        test_set_ids=None if tag else _batch_test_set_ids(runs),
+        endpoint_id=config.endpoint_id,
+        experiments=attributes.get("batch_experiments") or [],
+        run_settings=TestSetExecutionRequest(
+            metrics=options.pop("metrics", None),
+            execution_model_id=options.pop("execution_model_id", None),
+            evaluation_model_id=options.pop("evaluation_model_id", None),
+            tests_tagged=options.pop("tests_tagged", None) or [],
+            tests_tagged_match=options.pop("tests_tagged_match", None) or TagMatch.ANY,
+            execution_options=options,
+        ),
+    )
+
+
+def rerun_batch(db: Session, user: models.User, batch_id: str) -> Dict[str, Any]:
+    """Run a batch again, as a new batch: the same test sets, endpoint and settings.
+
+    A batch of a set tag runs the sets carrying that tag now, which is what the tag asked
+    for; one of named sets runs those same sets.
+    """
+    runs = test_run_crud.get_batch_runs(db, [batch_id])
+    if not runs:
+        raise LookupError(f"Test run batch {batch_id} not found")
+    return start_batch(db, user, _rerun_request(runs))
 
 
 def start_batch(

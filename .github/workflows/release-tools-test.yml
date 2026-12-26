@@ -21,6 +21,9 @@ concurrency:
   # on main, and cancelling there leaves the earlier commit with no test verdict.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   release-tools:
     name: Release tools
@@ -36,6 +39,9 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+
+      - name: Install uv, which the release tool reads versions with
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
       - name: Install pytest
         # release_tools declares no dependencies, and tests/release_tools/conftest.py

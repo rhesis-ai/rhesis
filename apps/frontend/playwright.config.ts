@@ -101,7 +101,10 @@ export default defineConfig({
         storageState: 'tests/e2e/.auth/user.json',
       },
       dependencies: ['setup'],
-      grepInvert: /@visual|@performance/,
+      // @garak needs a Celery worker and a target to call, which only the
+      // garak profile of the E2E compose starts. See the garak make target.
+      // @garak also covers @garak-all and @garak-dynamic, which contain it.
+      grepInvert: /@visual|@performance|@garak/,
     },
 
     // Smoke-only run on Firefox — keeps cross-browser coverage fast
@@ -138,6 +141,54 @@ export default defineConfig({
       grep: /@visual/,
       snapshotPathTemplate:
         'tests/e2e/snapshots/{projectName}/{testFilePath}/{arg}{ext}',
+    },
+
+    // The garak journey — import a probe, run the test set it makes, read the
+    // verdicts. Serial, because the two tests share one backend and one worker
+    // and each queues jobs on it.
+    {
+      name: 'garak',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: 'tests/e2e/.auth/user.json',
+      },
+      dependencies: ['setup'],
+      // Not /@garak/: that matches @garak-all and @garak-dynamic too, and this
+      // project would quietly become the half-hour sweep.
+      grep: /@garak(?!-)/,
+      fullyParallel: false,
+      workers: 1,
+    },
+
+    // Every probe in the catalogue, through the same HTTP the screens call.
+    // Run when garak moves, not on a PR: it imports the whole corpus.
+    {
+      name: 'garak-catalogue',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: 'tests/e2e/.auth/user.json',
+      },
+      dependencies: ['setup'],
+      grep: /@garak-all/,
+      retries: 0,
+      // Matched to the worker's own concurrency: more just queues jobs deeper
+      // and pushes the big probes past their import timeout.
+      workers: 4,
+    },
+
+    // The dynamic probes, which have no prompts to import and are synthesised by
+    // a model instead. Needs GEMINI_API_KEY on the stack.
+    {
+      name: 'garak-dynamic',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: 'tests/e2e/.auth/user.json',
+      },
+      dependencies: ['setup'],
+      grep: /@garak-dynamic/,
+      retries: 0,
+      // Each test is a chain of model calls; more at once only adds latency.
+      workers: 3,
     },
 
     // Performance threshold tests — LCP, TTFB, Load (run nightly)

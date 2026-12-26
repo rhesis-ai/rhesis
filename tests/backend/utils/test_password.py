@@ -37,15 +37,14 @@ class TestPasswordHashing:
         assert hash1 != hash2
 
     @pytest.mark.unit
-    def test_hash_password_bcrypt_format(self):
-        """Test that hash is in bcrypt format."""
+    def test_hash_password_argon2id_format(self):
+        """Test that hash is Argon2id with OWASP's minimum cost."""
         from rhesis.backend.app.utils.encryption import hash_password
 
         password = fake.password(length=12)
         hashed = hash_password(password)
 
-        # bcrypt hashes start with $2b$ (or $2a$, $2y$)
-        assert hashed.startswith("$2")
+        assert hashed.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
 
     @pytest.mark.unit
     def test_hash_password_empty_raises_error(self):
@@ -183,9 +182,7 @@ class TestPasswordSecurityProperties:
         short_hash = hash_password(short_password)
         long_hash = hash_password(long_password)
 
-        # bcrypt hashes are always 60 characters
-        assert len(short_hash) == 60
-        assert len(long_hash) == 60
+        assert len(short_hash) == len(long_hash)
 
     @pytest.mark.unit
     def test_unicode_password_support(self):
@@ -202,8 +199,60 @@ class TestPasswordSecurityProperties:
         """Test that very long passwords work correctly."""
         from rhesis.backend.app.utils.encryption import hash_password, verify_password
 
-        # bcrypt has a 72-byte limit, but should handle longer gracefully
         long_password = fake.password(length=200)
         hashed = hash_password(long_password)
 
         assert verify_password(long_password, hashed) is True
+        # Every character counts, including those past 72 bytes.
+        assert verify_password(long_password[:-1], hashed) is False
+
+
+class TestHashingConcurrency:
+    @pytest.mark.unit
+    def test_at_most_four_hashes_run_at_once(self, monkeypatch):
+        """Each hash holds 19 MiB, so simultaneous logins must queue."""
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from rhesis.backend.app.utils import encryption
+
+        lock, running, peak = threading.Lock(), 0, 0
+
+        class SlowContext:
+            def verify(self, *_):
+                nonlocal running, peak
+                with lock:
+                    running += 1
+                    peak = max(peak, running)
+                time.sleep(0.02)
+                with lock:
+                    running -= 1
+                return True
+
+        monkeypatch.setattr(encryption, "_pwd_context", SlowContext())
+        with ThreadPoolExecutor(12) as pool:
+            assert all(pool.map(lambda _: encryption.verify_password("pw", "hash"), range(12)))
+        assert peak == 4
+
+
+class TestStoredBcryptHashes:
+    """Hashes stored before Argon2id still verify and are marked for replacement."""
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("password", ["Password123!", "密码Password123!🔐", "long" * 30])
+    def test_bcrypt_hash_verifies_and_needs_rehash(self, password):
+        from passlib.hash import bcrypt
+
+        from rhesis.backend.app.utils.encryption import (
+            hash_password,
+            password_needs_rehash,
+            verify_password,
+        )
+
+        stored = bcrypt.using(rounds=4).hash(password)
+
+        assert verify_password(password, stored) is True
+        assert verify_password("wrong", stored) is False
+        assert password_needs_rehash(stored) is True
+        assert password_needs_rehash(hash_password(password)) is False

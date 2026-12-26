@@ -30,6 +30,7 @@ from rhesis.backend.app.services.dev_run.finalize import (
     WARNINGS_KEY,
     recorded_rhesis_cost,
 )
+from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 from rhesis.backend.jobs.enums import RunStatus
 
@@ -91,10 +92,11 @@ def _metric_counts(results: List[TestResult]) -> List[Dict[str, Any]]:
         if result.execution != Execution.OK.value:
             continue
         for name, entry in ((result.test_metrics or {}).get("metrics") or {}).items():
-            if not isinstance(entry, dict) or entry.get("is_successful") is None:
+            verdict = effective_verdict(entry) if isinstance(entry, dict) else None
+            if verdict is None:
                 continue
             judged[name] += 1
-            passed[name] += 1 if entry["is_successful"] else 0
+            passed[name] += 1 if verdict else 0
     rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]
     return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
 

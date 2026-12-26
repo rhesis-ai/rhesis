@@ -37,16 +37,15 @@ model_deployment/
    ```
 
 2. **Service Account Permissions**:
-   The service account whose key is in **GCP_SA_KEY** (used by GitHub Actions) must have these roles on the project:
+   The account you deploy with must have these roles on the project:
    - `roles/aiplatform.user` - Required for `aiplatform.endpoints.create`, model upload, and deploy
    - `roles/storage.objectViewer` - To read model files from GCS
    - `roles/iam.serviceAccountUser` - To deploy as the runtime service account (GCP_SERVICE_ACCOUNT)
 
-   **If the pipeline fails with "Permission 'aiplatform.endpoints.create' denied"**, grant the pipeline service account the Vertex AI User role:
+   **If the deployment fails with "Permission 'aiplatform.endpoints.create' denied"**, grant that account the Vertex AI User role:
    ```bash
-   # Replace SA_EMAIL with the email of the service account used in GCP_SA_KEY
    gcloud projects add-iam-policy-binding PROJECT_ID \
-     --member="serviceAccount:SA_EMAIL" \
+     --member="user:YOUR_EMAIL" \
      --role="roles/aiplatform.user"
    ```
 
@@ -64,7 +63,7 @@ export GCP_PROJECT_ID="your-project-id"
 export GCP_REGION="us-central1"
 export GCP_SERVICE_ACCOUNT="your-service-account@your-project.iam.gserviceaccount.com"
 
-# Optional: For loading models from GCS (same as GitHub secrets)
+# Optional: For loading models from GCS
 # POLYPHEMUS_MODEL_PATH = parent path to the model folder; POLYPHEMUS_DEFAULT_MODEL = folder name
 # Example: model at gs://your-bucket-name/cache/your-model-name → POLYPHEMUS_MODEL_PATH=gs://your-bucket-name/cache, POLYPHEMUS_DEFAULT_MODEL=your-model-name
 export POLYPHEMUS_MODEL_PATH="gs://your-bucket-name/cache"
@@ -139,7 +138,7 @@ The `model_id` field supports two options:
    "model_id": "gs://your-bucket-name/models/your-model-name"
    ```
 
-**Recommendation**: Use the same `POLYPHEMUS_MODEL_PATH` and `POLYPHEMUS_DEFAULT_MODEL` as your Cloud Run / GitHub secrets for consistency. Pre-download your models to that GCS path in the same region as your deployment.
+**Recommendation**: Pre-download your models to `POLYPHEMUS_MODEL_PATH`, in the same region as your deployment.
 
 ### Available Machine Types
 
@@ -214,46 +213,9 @@ uv run python -m model_deployment.deploy --enforce-eager
 uv run python -m model_deployment.deploy --structured-outputs-backend=outlines
 ```
 
-### GitHub Actions Deployment
-
-#### Required Secrets
-
-Configure these GitHub secrets for automated deployment:
-
-**Required**:
-- `PROJECT_ID` - GCP project ID
-- `GCP_SA_KEY` - Service account key JSON
-- `GCP_SERVICE_ACCOUNT` - Service account email
-- `REGION` - Deployment region (e.g., us-central1)
-
-**Optional (for GCS model loading)**:
-- `POLYPHEMUS_MODEL_PATH` - GCS parent path to the model folder (e.g. `gs://your-bucket-name/cache` for `gs://.../cache/your-model-name`)
-- `POLYPHEMUS_MODEL_BUCKET` - GCS bucket name (optional; derived from POLYPHEMUS_MODEL_PATH if not set)
-- `POLYPHEMUS_DEFAULT_MODEL` - Model folder name (e.g. your-model-name)
-- `HUGGINGFACE_TOKEN` - HuggingFace token for private models
-
-#### Deployment Methods
-
-1. **Automatic Deployment** (on push to main):
-   ```bash
-   git add apps/polyphemus/model_deployment/
-   git commit -m "feat: update model deployment config"
-   git push origin main
-   ```
-
-2. **Manual Deployment** (workflow_dispatch):
-   - Go to: Actions → [Deploy] Polyphemus Model Deployment
-   - Click "Run workflow"
-   - Select options:
-     - Environment (dev/stg/prd)
-     - Skip existing deployments
-     - Enable LoRA
-     - Enforce eager
-     - Guided decoding backend
-
 ### Monitoring Deployment
 
-1. **Check logs** in GitHub Actions or terminal output
+1. **Check logs** in the terminal output
 2. **View endpoints** in Vertex AI Console:
    ```
    https://console.cloud.google.com/vertex-ai/endpoints?project=YOUR_PROJECT_ID
@@ -377,11 +339,11 @@ Approximate hourly costs (as of 2024):
 **Error**: `403 Permission 'aiplatform.endpoints.create' denied on resource ...`
 
 **Solution**:
-- The service account in **GCP_SA_KEY** (used by GitHub Actions) needs `roles/aiplatform.user` on the project.
+- The account you deploy with needs `roles/aiplatform.user` on the project.
 - Grant it:
   ```bash
   gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
-    --member="serviceAccount:YOUR_PIPELINE_SA_EMAIL" \
+    --member="user:YOUR_EMAIL" \
     --role="roles/aiplatform.user"
   ```
 - Also ensure APIs are enabled and the account can access model files in GCS.

@@ -7,7 +7,8 @@ terraform {
   }
 }
 
-# Identity the k8s-deploy.yml workflow uses to update the rhesis ArgoCD
+# Identity the k8s-build-push.yml workflow uses to push images, and the
+# k8s-deploy.yml workflow uses to update the rhesis ArgoCD
 # Application's image tags. It patches the Application through the Kubernetes
 # API (via Connect Gateway) instead of `argocd app set`, because the API server
 # applies a JSON patch with a `test` op atomically: concurrent per-service
@@ -25,7 +26,7 @@ resource "google_service_account" "deploy_ci" {
   project      = var.project_id
   account_id   = "deploy-ci-${var.environment}"
   display_name = "Deploy CI (${var.environment})"
-  description  = "Identity k8s-deploy.yml federates to from GitHub Actions to set image tags on the rhesis ArgoCD Application."
+  description  = "Identity GitHub Actions federates to, to push images and set image tags on the rhesis ArgoCD Application."
 }
 
 # Same trust as the ArgoCD token it replaces for this step: any workflow in
@@ -44,12 +45,10 @@ resource "google_project_iam_member" "gateway_editor" {
   member  = "serviceAccount:${google_service_account.deploy_ci.email}"
 }
 
-# prd only: the release promotes the images stg tested by copying them into
-# prd's registry (same digest) instead of rebuilding them. Reading them from stg
+# k8s-build-push.yml pushes the images it builds. In prd the release also copies
+# the images stg tested into this registry (same digest); reading them from stg
 # is granted in envs/stg.
 resource "google_artifact_registry_repository_iam_member" "registry_writer" {
-  count = var.registry_writer ? 1 : 0
-
   project    = var.project_id
   location   = var.registry_location
   repository = "rhesis"

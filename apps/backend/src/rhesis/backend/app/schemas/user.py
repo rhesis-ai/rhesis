@@ -293,7 +293,7 @@ class UserBase(Base):
 class UserCreate(UserBase):
     send_invite: Optional[bool] = False
     password_hash: Optional[str] = Field(
-        None, description="Bcrypt password hash for email/password authentication"
+        None, description="Password hash for email/password authentication"
     )
 
 

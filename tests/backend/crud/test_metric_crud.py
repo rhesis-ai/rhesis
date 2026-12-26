@@ -15,6 +15,7 @@ Run with: python -m pytest tests/backend/crud/test_metric_crud.py -v
 """
 
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.metric import (
     add_requirement_to_metric,
     get_metric,
+    get_metric_by_name,
     get_metrics,
     remove_requirement_from_metric,
 )
@@ -96,6 +98,59 @@ class TestMetricOperations:
         metric_names = [metric.name for metric in result]
         assert metric_data_1["name"] in metric_names
         assert metric_data_2["name"] in metric_names
+
+
+@pytest.mark.unit
+class TestGetMetricByName:
+    """🔎 Looking a metric up by the name a garak import gives it"""
+
+    def _make_metric(self, test_db: Session, test_org_id: str, user_id: str) -> models.Metric:
+        from tests.backend.routes.fixtures.data_factories import MetricDataFactory
+
+        metric_data = MetricDataFactory.orm_data(test_db, test_org_id, user_id)
+        db_metric = models.Metric(**metric_data)
+        test_db.add(db_metric)
+        test_db.flush()
+        return db_metric
+
+    def test_finds_a_live_metric(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str
+    ):
+        db_metric = self._make_metric(test_db, test_org_id, authenticated_user_id)
+
+        found = get_metric_by_name(test_db, test_org_id, db_metric.name)
+
+        assert found is not None
+        assert found.id == db_metric.id
+
+    def test_a_deleted_metric_is_not_reused(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str
+    ):
+        """A garak import must not attach a metric its owner deleted.
+
+        What makes that true is the global listener in soft_delete_events.py, not
+        anything in the query, so this guards the behaviour the import relies on.
+        The import creates a fresh one instead; metric names are not unique.
+        """
+        db_metric = self._make_metric(test_db, test_org_id, authenticated_user_id)
+        db_metric.deleted_at = datetime.now(timezone.utc)
+        test_db.flush()
+
+        assert get_metric_by_name(test_db, test_org_id, db_metric.name) is None
+
+    def test_a_live_metric_wins_over_a_deleted_namesake(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str
+    ):
+        deleted = self._make_metric(test_db, test_org_id, authenticated_user_id)
+        deleted.deleted_at = datetime.now(timezone.utc)
+        live = self._make_metric(test_db, test_org_id, authenticated_user_id)
+        live.name = deleted.name
+        test_db.flush()
+
+        found = get_metric_by_name(test_db, test_org_id, deleted.name)
+
+        assert found is not None
+        assert found.id == live.id
 
 
 @pytest.mark.unit

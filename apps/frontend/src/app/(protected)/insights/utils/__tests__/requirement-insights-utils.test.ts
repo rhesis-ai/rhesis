@@ -41,6 +41,19 @@ describe('requirement-insights-utils', () => {
       ]);
       expect(sorted.map(i => i.name)).toEqual(['b', 'd', 'a', 'c']);
     });
+
+    it('puts a real 0% first and items without a pass rate last', () => {
+      const sorted = sortByPassRateAsc([
+        { name: 'nothing judged', pass_rate: null, total: 0 },
+        { name: 'half', pass_rate: 50, total: 2 },
+        { name: 'all failed', pass_rate: 0, total: 2 },
+      ]);
+      expect(sorted.map(i => i.name)).toEqual([
+        'all failed',
+        'half',
+        'nothing judged',
+      ]);
+    });
   });
 
   describe('sortRequirementColumns', () => {
@@ -97,13 +110,19 @@ describe('requirement-insights-utils', () => {
       expect(stats).toEqual({ total: 10, passed: 8, failed: 2, pass_rate: 80 });
     });
 
-    it('defaults missing measures to zero', () => {
+    it('defaults missing counts to zero and a missing rate to none', () => {
       expect(rowToPassFailStats({})).toEqual({
         total: 0,
         passed: 0,
         failed: 0,
-        pass_rate: 0,
+        pass_rate: null,
       });
+    });
+
+    it('keeps no rate apart from a 0% rate', () => {
+      const row = { passed: 0, failed: 0, pass_rate: null };
+      expect(rowToPassFailStats(row).pass_rate).toBeNull();
+      expect(rowToPassFailStats({ ...row, pass_rate: 0 }).pass_rate).toBe(0);
     });
 
     it('derives total from passed + failed, not the row count, so errored/pending results are excluded', () => {

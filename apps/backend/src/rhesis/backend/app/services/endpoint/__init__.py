@@ -17,7 +17,6 @@ Internal Modules (not part of public API):
     - sdk_sync - SDK synchronization logic
     - mapper - Mapping service integration
     - validation - Endpoint validation logic
-    - cli - Command-line interface
     - result_processing - Normalizes raw invocation results (output-field fallback)
 """
 

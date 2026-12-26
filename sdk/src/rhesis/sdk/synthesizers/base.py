@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Opt
 
 from pydantic import BaseModel
 
+from rhesis.errors import RebuiltFromInitArgs
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
@@ -43,6 +44,21 @@ _MIN_BATCH_SIZE = 1
 _MAX_CONSECUTIVE_FAILURES = 3
 
 
+class TestGenerationError(RebuiltFromInitArgs, ValueError):
+    """No batch produced a usable test.
+
+    ``reason`` is set when the SDK worded the failure itself, so it can be shown to a
+    user. An exception a batch raised is the ``__cause__`` instead.
+    """
+
+    __test__ = False
+
+    def __init__(self, last_error: Optional[str], reason: Optional[str] = None):
+        self.reason = reason
+        detail = f": {last_error}" if last_error else ""
+        super().__init__(f"Failed to generate any valid test cases{detail}")
+
+
 class TestSetSynthesizer(ABC):
     """Base class for all test set synthesizers."""
 
@@ -77,6 +93,8 @@ class TestSetSynthesizer(ABC):
         # final "Failed to generate any valid test cases" error so callers get
         # more than just that generic sentence -- see _process_batch_response.
         self.last_error: Optional[str] = None
+        # The last exception a batch raised.
+        self.last_exception: Optional[Exception] = None
         # Default RecursiveChunker is applied in _generate_with_sources (lazy import).
         self.chunker = chunking_strategy
 
@@ -342,8 +360,10 @@ class TestSetSynthesizer(ABC):
         )
 
         if not all_test_cases:
-            reason = f": {self.last_error}" if self.last_error else ""
-            raise ValueError(f"Failed to generate any valid test cases{reason}")
+            # Only the cause if no later batch failed for another reason.
+            if self.last_exception is not None and str(self.last_exception) == self.last_error:
+                raise TestGenerationError(self.last_error) from self.last_exception
+            raise TestGenerationError(self.last_error, reason=self.last_error)
 
         return all_test_cases
 
@@ -380,6 +400,7 @@ class TestSetSynthesizer(ABC):
                 tests = self._generate_batch(batch_request_size, **template_context)
             except Exception as e:
                 self.last_error = str(e)
+                self.last_exception = e
                 logger.exception(
                     "[Synthesizer] Exception in batch generation (batch_size=%d)",
                     batch_request_size,

@@ -40,7 +40,7 @@ argo() {
 # is meant to fail a stuck upgrade; a shorter timeout here pre-empts it and
 # calls a healthy migration dead. At 300s run 50284110404 gave up on a 343s
 # migration that went on to succeed 51s later.
-SYNC_TIMEOUT=1200
+SYNC_TIMEOUT=2400
 
 for attempt in $(seq 1 5); do
   EXIT_CODE=0

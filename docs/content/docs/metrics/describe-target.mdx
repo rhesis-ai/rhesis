@@ -65,7 +65,7 @@ Conditions take values the traces hold, with `==`, `!=`, `in` and `not_in`, numb
 `Target.from_description(project, text)` calls the same endpoint and returns its answer, with `target` as a `Target`:
 
 <CodeBlock filename="describe.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 from rhesis.sdk.metrics.targets import Target
 
 described = Target.from_description(
@@ -77,12 +77,11 @@ for phrase in described.not_mapped:
     print("not mapped:", phrase.phrase, phrase.reason)
 
 if described.target is not None:
-    judge = NumericJudge(
+    judge = Metric(
         name="refund_policy",
         evaluation_prompt="The refund follows the refund policy.",
-        min_score=0,
-        max_score=1,
-        threshold=1,
+        categories=["yes", "no"],
+        passing_categories=["yes"],
         target=described.target,
     )`}
 </CodeBlock>

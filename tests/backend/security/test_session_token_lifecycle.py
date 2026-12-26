@@ -13,6 +13,7 @@ import base64
 import json
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
@@ -24,7 +25,7 @@ from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app import models
+from rhesis.backend.app import dependencies, models
 from rhesis.backend.app.auth import client_token_hook, session_invalidation
 from rhesis.backend.app.auth.constants import AuthProviderType
 from rhesis.backend.app.auth.refresh_token_utils import create_refresh_token
@@ -41,6 +42,7 @@ from rhesis.backend.app.auth.url_utils import OAUTH_COOKIE_NAME
 from rhesis.backend.app.config.settings import get_auth_settings
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.schemas import UserCreate
+from rhesis.backend.app.services.project_membership import enroll_user_in_project
 from rhesis.backend.app.services.websocket.token_service import WebSocketTokenService
 from rhesis.backend.app.utils.encryption import hash_password
 from tests.backend.fixtures.fake_redis import FakeRedis, fake_redis_manager
@@ -48,6 +50,26 @@ from tests.backend.fixtures.test_setup import create_test_api_token
 
 PASSWORD = "Correct-Horse-Battery-9"
 NEW_PASSWORD = "Another-Long-Passphrase-42"
+
+
+def _project(db: Session, user: models.User) -> models.Project:
+    """A project for a token to belong to, as every token the app issues now does."""
+    project = models.Project(
+        name=f"lifecycle-{uuid.uuid4().hex[:8]}",
+        organization_id=user.organization_id,
+        user_id=user.id,
+    )
+    db.add(project)
+    db.flush()
+    # The project a token names is checked for membership, not just existence.
+    enroll_user_in_project(
+        db,
+        user_id=user.id,
+        project_id=project.id,
+        organization_id=user.organization_id,
+    )
+    db.flush()
+    return project
 
 
 def _user(db: Session, org_id: str, *, password: bool = True) -> models.User:
@@ -410,11 +432,23 @@ class TestChangePasswordNeedsInteractiveSession:
 @pytest.mark.unit
 @pytest.mark.security
 class TestScopedTokenMint:
+    @pytest.fixture(autouse=True)
+    def project_check_uses_test_db(self, test_db, monkeypatch):
+        """The token's project is checked in a session of its own, which can't see the
+        membership row this test has only flushed."""
+
+        @contextmanager
+        def _fake(*_args, **_kwargs):
+            yield test_db
+
+        monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _fake)
+
     def test_omitted_scopes_inherit_the_callers_scopes(
         self, client: TestClient, test_db: Session, test_org_id: str
     ):
         user = _user(test_db, test_org_id)
         parent = create_test_api_token(test_db, user, name="parent")
+        parent.project_id = _project(test_db, user).id
         parent.scopes = ["token:create", "token:read"]
         test_db.flush()
 
@@ -424,12 +458,30 @@ class TestScopedTokenMint:
         child = test_db.query(models.Token).filter(models.Token.id == response.json()["id"]).one()
         assert child.scopes is not None
         assert set(child.scopes) == {"token:create", "token:read"}
+        assert child.project_id == parent.project_id
+
+    def test_a_caller_without_a_project_mints_nothing(
+        self, client: TestClient, test_db: Session, test_org_id: str
+    ):
+        """A key with no project reads only org-level rows, so it can do strictly less than
+        a project one. Nothing asks for that, and the connector refuses it."""
+        user = _user(test_db, test_org_id)
+        parent = create_test_api_token(test_db, user, name="parent")
+        test_db.flush()
+
+        response = client.post("/tokens/", headers=_bearer(parent.token), json={"name": "child"})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
+        assert "project" in response.json()["detail"].lower()
+        assert test_db.query(models.Token).filter(models.Token.name == "child").first() is None
 
     def test_unscoped_caller_still_mints_unscoped(
         self, client: TestClient, test_db: Session, test_org_id: str
     ):
         user = _user(test_db, test_org_id)
         parent = create_test_api_token(test_db, user, name="parent")
+        parent.project_id = _project(test_db, user).id
+        test_db.flush()
 
         response = client.post("/tokens/", headers=_bearer(parent.token), json={"name": "child"})
 

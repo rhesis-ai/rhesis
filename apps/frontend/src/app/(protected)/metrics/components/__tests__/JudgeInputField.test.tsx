@@ -65,7 +65,65 @@ describe('JudgeInputSection', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
       config: { target: { on: 'run' }, judge_input: 'trace' },
+      ground_truth_required: false,
     });
+  });
+
+  it('saves that it needs a reference answer', async () => {
+    render(
+      <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
+    );
+    expect(
+      screen.queryByText('Needs a reference answer')
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    const field = screen.getByRole('switch', {
+      name: 'Needs a reference answer',
+    });
+    // Off doesn't hide the expected response from the judge.
+    expect(field).toHaveAccessibleDescription(/sees the expected response/);
+    fireEvent.click(field);
+    expect(field).toHaveAccessibleDescription(/"not applicable"/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    });
+
+    expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
+      config: { target: { on: 'run' }, judge_input: 'input_output' },
+      ground_truth_required: true,
+    });
+  });
+
+  it('explains why a step has no reference answer', () => {
+    render(
+      <JudgeInputSection
+        metric={metric({ config: { target: { on: 'tool_call' } } })}
+        editable
+        onSaved={jest.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+
+    const field = screen.getByRole('switch', {
+      name: 'Needs a reference answer',
+    });
+    expect(field).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(
+      /judge each turn or the whole run/
+    );
+  });
+
+  it('says so when it needs one', () => {
+    render(
+      <JudgeInputSection
+        metric={metric({ ground_truth_required: true })}
+        editable
+        onSaved={jest.fn()}
+      />
+    );
+
+    expect(screen.getByText('Needs a reference answer')).toBeVisible();
   });
 
   it('switching back sends the input and output', async () => {
@@ -88,6 +146,7 @@ describe('JudgeInputSection', () => {
     await waitFor(() =>
       expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
         config: { target: { on: 'run' }, judge_input: 'input_output' },
+        ground_truth_required: false,
       })
     );
   });

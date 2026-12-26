@@ -490,6 +490,85 @@ class TestGeminiCachedAndThinkingTokens:
         assert extract_token_usage(usage) == (100, 50, 150)
 
 
+class TestGeminiToolUsePromptTokens:
+    """Gemini's prompt_token_count omits tool_use_prompt_token_count.
+
+    Those tokens are results from tool executions fed back as input. Google's
+    total_token_count is prompt + candidates + tool-use prompt + thoughts, so
+    leaving the tool-use count out shortens input and any total we compute.
+    """
+
+    def test_real_gemini_tool_use_prompt_tokens_count_as_input(self):
+        from google.genai.types import GenerateContentResponseUsageMetadata
+
+        usage = GenerateContentResponseUsageMetadata(
+            prompt_token_count=100,
+            candidates_token_count=20,
+            tool_use_prompt_token_count=30,
+            total_token_count=150,
+        )
+
+        input_tokens, output_tokens, total_tokens = extract_token_usage(usage)
+
+        assert (input_tokens, output_tokens, total_tokens) == (130, 20, 150)
+        assert input_tokens + output_tokens == total_tokens
+
+    def test_camel_case_tool_use_without_explicit_total(self):
+        usage = {
+            "promptTokenCount": 100,
+            "candidatesTokenCount": 20,
+            "toolUsePromptTokenCount": 30,
+        }
+
+        assert extract_token_usage(usage) == (130, 20, 150)
+
+    def test_tool_use_with_cache_and_thoughts_reconciles(self):
+        usage = {
+            "prompt_token_count": 1000,
+            "cached_content_token_count": 600,
+            "candidates_token_count": 20,
+            "thoughts_token_count": 50,
+            "tool_use_prompt_token_count": 40,
+            "total_token_count": 1110,
+        }
+
+        input_tokens, output_tokens, total_tokens = extract_token_usage(usage)
+        cache_write, cache_read = extract_cache_tokens(usage)
+
+        assert (input_tokens, output_tokens, total_tokens) == (440, 70, 1110)
+        assert (cache_write, cache_read) == (0, 600)
+        assert input_tokens + output_tokens + cache_write + cache_read == total_tokens
+
+    def test_attribute_object_folds_tool_use_prompt_tokens(self):
+        class Usage:
+            prompt_token_count = 100
+            candidates_token_count = 20
+            tool_use_prompt_token_count = 30
+            total_token_count = 150
+
+        assert extract_token_usage(Usage()) == (130, 20, 150)
+
+    def test_tool_use_prompt_tokens_when_prompt_count_is_zero(self):
+        usage = {
+            "prompt_token_count": 0,
+            "candidates_token_count": 10,
+            "tool_use_prompt_token_count": 30,
+        }
+
+        assert extract_token_usage(usage) == (30, 10, 40)
+
+    def test_normalized_input_tokens_are_not_increased_by_tool_use(self):
+        """A payload that already reports input_tokens has folded these, or does not use them."""
+        usage = {
+            "input_tokens": 130,
+            "output_tokens": 20,
+            "total_tokens": 150,
+            "tool_use_prompt_token_count": 30,
+        }
+
+        assert extract_token_usage(usage) == (130, 20, 150)
+
+
 class TestOpenAIResponsesCachedTokens:
     """The Responses API counts cached tokens inside ``input_tokens``."""
 

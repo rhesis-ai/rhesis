@@ -25,6 +25,10 @@ const LONG_RUNNING_PATH_PREFIXES = [
   // Connection checks can launch an MCP server and run an LLM agent.
   '/tools/test-connection',
   '/import',
+  // Listing the probes builds the whole garak corpus when the cache is cold, as
+  // it is on a fresh pod. It is the first call the import drawer makes, and at
+  // the default budget it 504s and the drawer comes up empty.
+  '/garak/probes',
   '/garak/import',
   '/garak/generate',
   '/garak/sync',

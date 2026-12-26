@@ -1404,7 +1404,7 @@ class TestCreateExplorerTestEndpoint:
             status.HTTP_403_FORBIDDEN,
         ]
 
-    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
+    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embeddings")
     def test_create_hands_embedding_off_and_ignores_the_retired_flag(
         self,
         mock_enqueue: MagicMock,
@@ -1420,7 +1420,7 @@ class TestCreateExplorerTestEndpoint:
         embedded after the commit regardless.
 
         The handoff is stubbed rather than left to run, so the assertion does not
-        depend on the environment: ``enqueue_embedding`` falls back to generating
+        depend on the environment: ``enqueue_embeddings`` falls back to generating
         in-process when Celery dispatch fails, and bails out before dispatch when
         the org has no embedding model configured. Either way the row count stops
         saying anything about whether this request embedded inline.
@@ -1450,7 +1450,7 @@ class TestCreateExplorerTestEndpoint:
         )
         assert rows == [], "the request embedded inline instead of leaving it deferred"
 
-    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embedding")
+    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService.enqueue_embeddings")
     def test_creating_a_test_succeeds_when_embedding_is_broken(
         self,
         mock_enqueue: MagicMock,
@@ -1461,7 +1461,7 @@ class TestCreateExplorerTestEndpoint:
 
         Embedding is optional enrichment: the test is what the person asked for,
         and losing its vector costs a search hit rather than their work. This is
-        asserted at ``enqueue_embedding`` because that is the last embedding call
+        asserted at ``enqueue_embeddings`` because that is the last embedding call
         the request itself makes -- the ``after_insert`` hook queues the job and
         the ``after_commit`` listener hands it off from here. Anything past that
         runs in the worker, where a failure cannot reach the request at all.

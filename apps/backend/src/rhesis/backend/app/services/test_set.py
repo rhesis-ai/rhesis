@@ -21,6 +21,7 @@ from rhesis.backend.app.constants import (
     TestSetType,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models import Prompt, TestSet
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.outcomes import run_pass_rate
@@ -275,7 +276,11 @@ def generate_test_set_attributes(
     if documents_dict:
         metadata["sources"] = list(documents_dict.values())
 
+    # Merged onto what the test set already holds: this function owns the four keys
+    # below and nothing else. A garak-imported set keeps the attributes that say
+    # which probe built it, without which it can never be synced again.
     return {
+        **(test_set.attributes or {}),
         "topics": topics,
         REQUIREMENT_LIST_KEY: requirements,
         "categories": categories,
@@ -495,14 +500,13 @@ def create_test_set_associations(
         logger.info(f"Returning final result: {bulk_result}")
         return bulk_result
 
-    except Exception as e:
-        error_response = {
+    except Exception:
+        logger.exception("Associating tests with test set %s failed", test_set_id)
+        return {
             "success": False,
             "total_tests": len(test_ids),
-            "message": f"An error occurred while creating test set associations: {str(e)}",
+            "message": "An error occurred while creating test set associations.",
         }
-        logger.info(f"Exception occurred, returning: {error_response}")
-        return error_response
 
 
 def remove_test_set_associations(
@@ -571,12 +575,13 @@ def remove_test_set_associations(
             "message": f"Successfully removed {removed_count} test associations",
         }
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Removing tests from test set %s failed", test_set_id)
         return {
             "success": False,
             "total_tests": len(test_ids),
             "removed_associations": 0,
-            "message": f"Failed to remove test set associations: {str(e)}",
+            "message": "Failed to remove test set associations.",
         }
 
 
@@ -716,7 +721,7 @@ def get_last_completed_test_run(
     }
 
 
-class NothingToRun(ValueError):
+class NothingToRun(UserFacingValueError):
     """A test set that exists and is readable, but holds no test this run would execute.
 
     A ``ValueError`` so a single run still refuses exactly as before. A batch catches it
@@ -749,7 +754,7 @@ def resolve_execution_targets(
         test_set_identifier, db, organization_id=str(current_user.organization_id)
     )
     if db_test_set is None:
-        raise ValueError(f"Test Set not found with identifier: {test_set_identifier}")
+        raise UserFacingValueError(f"Test Set not found with identifier: {test_set_identifier}")
     logger.info(f"Successfully resolved test set: {db_test_set.name} (ID: {db_test_set.id})")
 
     db_endpoint = endpoint_crud.get_endpoint(
@@ -761,7 +766,7 @@ def resolve_execution_targets(
     if not db_endpoint:
         from rhesis.backend.app.database import no_project_scope_hint
 
-        raise ValueError(f"Endpoint not found: {endpoint_id}{no_project_scope_hint(db)}")
+        raise UserFacingValueError(f"Endpoint not found: {endpoint_id}{no_project_scope_hint(db)}")
     logger.info(f"Successfully verified endpoint: {db_endpoint.name} (ID: {db_endpoint.id})")
 
     _validate_user_access(current_user, db_test_set, db_endpoint)

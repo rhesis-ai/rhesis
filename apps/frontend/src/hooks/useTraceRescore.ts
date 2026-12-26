@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { jobKeys, traceKeys } from '@/constants/query-keys';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -28,6 +28,9 @@ export function useRescorePreview(
     enabled: enabled && Boolean(request.project_id) && isAuthenticated,
     staleTime: 0,
     retry: false,
+    // Changing the chosen metrics re-asks the dry run; the counts stay on screen
+    // meanwhile rather than collapsing back to a spinner.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -38,6 +41,14 @@ export function useStartRescore() {
       new ApiClientFactory()
         .getTelemetryClient()
         .rescoreTraces({ ...request, dry_run: false }),
+  });
+}
+
+/** Asks the worker to stop a running re-score. */
+export function useStopRescore() {
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      new ApiClientFactory().getJobsClient().cancelJob(jobId),
   });
 }
 

@@ -12,6 +12,7 @@ import type {
   MetricTargetChoice,
   MetricTargetDescription,
   MetricTargetPreview,
+  MetricTargetWords,
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
 import type { SpanAttributeCatalogue } from '@/utils/api-client/interfaces/telemetry';
@@ -131,6 +132,13 @@ let mockPreviewResult: {
   isLoading: boolean;
   error: Error | null;
 };
+const mockWordsArgs = jest.fn();
+const mockPreloaded = jest.fn();
+let mockWordsResult: {
+  data?: MetricTargetWords;
+  error: Error | null;
+  pending: boolean;
+};
 let mockAvailabilityResult: {
   data?: TargetAvailabilityReport;
   pending: boolean;
@@ -166,6 +174,11 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
     mockPreviewOptions(options);
     return mockPreviewResult;
   },
+  useTargetWords: (target: unknown) => {
+    mockWordsArgs(target);
+    return mockWordsResult;
+  },
+  usePreloadTargetWords: (targets: unknown) => mockPreloaded(targets),
 }));
 const mockEndpointReport = jest.fn();
 jest.mock('@/hooks/useEndpointReport', () => ({
@@ -237,6 +250,26 @@ function settled(data?: MetricTargetPreview) {
     isLoading: false,
     error: null,
   };
+  // The words say what the preview says of the same target, read apart from it.
+  mockWordsResult = {
+    data: data?.target_summary
+      ? {
+          target_summary: data.target_summary,
+          target_summary_short:
+            data.target_summary_short ?? data.target_summary,
+          pass_rule_summary: data.pass_rule_summary ?? null,
+          suggested_name: data.suggested_name ?? null,
+        }
+      : undefined,
+    error: null,
+    pending: false,
+  };
+}
+
+/** The target changed and the words for it are still on their way. */
+function coming() {
+  settled(undefined);
+  mockWordsResult = { data: undefined, error: null, pending: true };
 }
 
 /** The builder with its own state, as the section and the form hold it. */
@@ -398,6 +431,27 @@ describe('MetricTargetBuilder', () => {
     expect(summary).toHaveTextContent(
       'A trace where it picks nothing is not applicable.'
     );
+  });
+
+  it('holds the summary’s place while the preview words it', () => {
+    coming();
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    const summary = screen.getByTestId('target-summary');
+    expect(
+      within(summary).getByTestId('target-summary-wait')
+    ).toBeInTheDocument();
+    // A sentence here is read, and then the summary replaces it.
+    expect(summary).not.toHaveTextContent('The summary appears');
+  });
+
+  it('preloads the words for every segment it offers besides the one picked', () => {
+    render(<Harness initial={{ on: 'tool_call' }} />);
+
+    const preloaded = mockPreloaded.mock.calls.at(-1)?.[0] as MetricTarget[];
+    expect(preloaded.map(target => target.on)).toEqual(
+      expect.arrayContaining(['turn', 'conversation', 'retrieval', 'run'])
+    );
+    expect(preloaded.some(target => target.on === 'tool_call')).toBe(false);
   });
 
   it('previews only a complete draft', () => {

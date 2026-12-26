@@ -269,6 +269,14 @@ class TestInsightsRegistry:
         assert _by(rows, "status")["Completed"]["completion_rate"] == 100.0
         assert _by(rows, "status")["Failed"]["failed"] == 1
 
+    def test_a_test_that_never_ran_has_no_pass_rate(self, query):
+        rows = query("test", ["is_unrun"], ["count", "pass_rate"])
+        # 7 of the 14 results passed, 5 failed and 2 errored; the eighth test has none.
+        assert {r["is_unrun"]: (r["count"], r["pass_rate"]) for r in rows} == {
+            False: (7, 50.0),
+            True: (1, None),
+        }
+
     def test_test_entity_sums_are_integers(self, query):
         rows = query("test", ["is_unrun"], ["count", "run_count", "passed", "failed"])
         ran = _by(rows, "is_unrun")[False]
@@ -328,6 +336,148 @@ class TestInsightsRegistry:
             requirement_parent_ids=[dataset["requirement_ids"]["Safety"]],
         )
         assert row["count"] == by_parent
+
+
+@pytest.mark.unit
+class TestNothingToRate:
+    """A rate over nothing is null, while 0.0 stays for "judged, and none passed"."""
+
+    @pytest.fixture
+    def outcomes(self, test_db, test_organization, db_user, db_status, db_test_configuration):
+        """Topic -> its results' (execution, verdict), all in one run."""
+        org_id, user_id = test_organization.id, db_user.id
+        run = models.TestRun(
+            name="Outcomes",
+            organization_id=org_id,
+            user_id=user_id,
+            test_configuration_id=db_test_configuration.id,
+        )
+        test_db.add(run)
+        test_db.flush()
+        passed, failed, errored = ("ok", "pass"), ("ok", "fail"), ("error", None)
+        for name, results in {
+            "All cancelled": [("cancelled", None)] * 2,
+            "All errored": [errored] * 2,
+            "One of four": [passed, failed, failed, errored],
+            "All passed": [passed, ("cancelled", None)],
+        }.items():
+            topic = models.Topic(name=name, organization_id=org_id, user_id=user_id)
+            test_db.add(topic)
+            test_db.flush()
+            for execution, verdict in results:
+                test = models.Test(
+                    organization_id=org_id,
+                    user_id=user_id,
+                    status_id=db_status.id,
+                    topic_id=topic.id,
+                )
+                test_db.add(test)
+                test_db.flush()
+                test_db.add(
+                    models.TestResult(
+                        test_id=test.id,
+                        test_run_id=run.id,
+                        test_configuration_id=db_test_configuration.id,
+                        organization_id=org_id,
+                        user_id=user_id,
+                        status_id=db_status.id,
+                        execution=execution,
+                        verdict=verdict,
+                    )
+                )
+        test_db.commit()
+        return str(run.id)
+
+    @pytest.mark.parametrize(
+        "order_by, expected",
+        [
+            (
+                "pass_rate",
+                [
+                    ("All errored", 0.0),
+                    ("One of four", 25.0),
+                    ("All passed", 100.0),
+                    ("All cancelled", None),
+                ],
+            ),
+            (
+                "-pass_rate",
+                [
+                    ("All passed", 100.0),
+                    ("One of four", 25.0),
+                    ("All errored", 0.0),
+                    ("All cancelled", None),
+                ],
+            ),
+        ],
+    )
+    def test_errored_results_rate_zero_and_cancelled_ones_nothing(
+        self, authenticated_client, outcomes, order_by, expected
+    ):
+        """An errored test counts as failed, as on the run page; a cancelled one doesn't count."""
+        response = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "test_result",
+                "group_by": "topic",
+                "measures": "pass_rate",
+                "order_by": order_by,
+                "test_run_ids": outcomes,
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        rows = response.json()["rows"]
+        assert [(r["topic"], r["pass_rate"]) for r in rows] == expected
+
+    def test_runs_that_have_not_ended_have_no_completion_rate(
+        self,
+        authenticated_client,
+        test_db,
+        test_organization,
+        db_user,
+        test_type_lookup,
+        db_test_configuration,
+    ):
+        run_ids = []
+        for name in ("Queued", "Failed", "Completed"):
+            state = models.Status(
+                name=name,
+                entity_type_id=test_type_lookup.id,
+                organization_id=test_organization.id,
+                user_id=db_user.id,
+            )
+            test_db.add(state)
+            test_db.flush()
+            run = models.TestRun(
+                name=name,
+                organization_id=test_organization.id,
+                user_id=db_user.id,
+                status_id=state.id,
+                test_configuration_id=db_test_configuration.id,
+            )
+            test_db.add(run)
+            test_db.flush()
+            run_ids.append(str(run.id))
+        test_db.commit()
+
+        response = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "test_run",
+                "group_by": "status",
+                "measures": ["count", "completion_rate"],
+                "test_run_ids": run_ids,
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        rows = response.json()["rows"]
+        assert {r["status"]: (r["count"], r["completion_rate"]) for r in rows} == {
+            "Queued": (1, None),
+            "Failed": (1, 0.0),
+            "Completed": (1, 100.0),
+        }
 
 
 @pytest.mark.unit

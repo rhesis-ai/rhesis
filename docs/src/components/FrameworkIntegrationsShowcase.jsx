@@ -84,6 +84,12 @@ const TOOL_ITEMS = [
     kind: 'simpleIcon',
   },
   {
+    name: 'monday.com',
+    href: '/docs/tools#monday',
+    src: '/integrations/providers/monday.svg',
+    kind: 'simpleIcon',
+  },
+  {
     name: 'ClickUp',
     href: '/docs/tools#clickup',
     src: '/integrations/providers/clickup.svg',

@@ -10,6 +10,7 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.synthesizers.base import TestGenerationError
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -274,8 +275,7 @@ class MultiTurnSynthesizer:
             )
 
         if not all_tests:
-            reason = f": {self.last_error}" if self.last_error else ""
-            raise ValueError(f"Failed to generate any valid test cases{reason}")
+            raise TestGenerationError(self.last_error, reason=self.last_error)
 
         test_set = create_test_set(
             tests=all_tests,

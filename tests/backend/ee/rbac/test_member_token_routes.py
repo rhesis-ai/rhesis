@@ -13,6 +13,8 @@ from datetime import datetime
 import pytest
 from fastapi import status
 
+from rhesis.backend.app import models
+from rhesis.backend.app.services.project_membership import enroll_user_in_project
 from tests.backend.ee.rbac._rbac_helpers import _assign_org_role, _ee_provider_active, _rbac_enabled
 from tests.backend.fixtures.rls import scope_to_org
 from tests.backend.fixtures.test_setup import (
@@ -29,6 +31,31 @@ def _auth(token) -> dict:
     return {"Authorization": f"Bearer {token.token}"}
 
 
+@pytest.fixture(autouse=True)
+def project_check_uses_test_db(test_db, monkeypatch):
+    """The project check opens a session of its own, which can't see these rows."""
+    from contextlib import contextmanager
+
+    from rhesis.backend.app import dependencies
+
+    @contextmanager
+    def _on_test_db(*_args, **_kwargs):
+        yield test_db
+
+    monkeypatch.setattr(dependencies, "get_db_with_tenant_variables", _on_test_db)
+
+
+def _project_for(test_db, org, user) -> models.Project:
+    """A token belongs to a project, so the test's tokens get one, as the app's have."""
+    project = models.Project(
+        name=f"tokens-{uuid.uuid4().hex[:8]}", organization_id=org.id, user_id=user.id
+    )
+    test_db.add(project)
+    test_db.flush()
+    enroll_user_in_project(test_db, user_id=user.id, project_id=project.id, organization_id=org.id)
+    return project
+
+
 def _make_user(test_db, role_name: str):
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     suffix = uuid.uuid4().hex[:8]
@@ -41,6 +68,7 @@ def _make_user(test_db, role_name: str):
     org.owner_id = None
     test_db.flush()
     _assign_org_role(test_db, org.id, user.id, role_name)
+    token.project_id = _project_for(test_db, org, user).id
     test_db.commit()
     return org, user, token
 
@@ -51,6 +79,7 @@ def _add_user(test_db, org, role_name: str):
     user = create_test_user(test_db, org.id, f"tokens_peer_{suffix}@rhesis-test.com", "Peer")
     token = create_test_api_token(test_db, user)
     _assign_org_role(test_db, org.id, user.id, role_name)
+    token.project_id = _project_for(test_db, org, user).id
     test_db.commit()
     return user, token
 

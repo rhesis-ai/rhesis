@@ -116,7 +116,7 @@ Annotations are attached to what they judge, so a script can pick up what the te
 <CodeBlock filename="read_annotations.py" language="python">
 {`from rhesis.sdk.entities import Annotations, TestRuns
 
-run = TestRuns.all()[0]
+run = TestRuns.first()
 
 # Everything annotated anywhere in the run: its results and its traces
 for annotation in Annotations.for_test_run(run.id):

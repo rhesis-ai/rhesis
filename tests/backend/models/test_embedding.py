@@ -699,7 +699,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         # still load the Test row for the FK, which can trigger after_update and enqueue
         # for the parent. We only assert that TestResult (user_id=None) is not enqueued.
         test_db.expunge(db_test_with_prompt)
-        mock_instance.enqueue_embedding.reset_mock()
+        mock_instance.enqueue_embeddings.reset_mock()
 
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
@@ -716,9 +716,10 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_db.refresh(test_result)
         assert test_result.user_id is None
         test_result_enqueues = [
-            c
-            for c in mock_instance.enqueue_embedding.call_args_list
-            if c.kwargs.get("entity_type") == "TestResult"
+            entity
+            for call in mock_instance.enqueue_embeddings.call_args_list
+            for entity in call.args[0]
+            if entity["entity_type"] == "TestResult"
         ]
         assert not test_result_enqueues, (
             "user_id=None TestResult should not enqueue embedding; got "
@@ -757,12 +758,12 @@ class TestEmbeddableMixinEmbeddingListeners:
         )
         test_db.add(test_result)
         test_db.commit()
-        mock_instance.enqueue_embedding.reset_mock()
+        mock_instance.enqueue_embeddings.reset_mock()
 
         test_result.test_output = {"response": "after update"}
         test_db.commit()
 
-        mock_instance.enqueue_embedding.assert_not_called()
+        mock_instance.enqueue_embeddings.assert_not_called()
 
 
 @pytest.mark.integration

@@ -4,15 +4,18 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from release_tools.changelog import DOCS_DRAFT_MARKER, docs_placeholder_entry, placeholder_entry
+from release_tools.changelog import (
+    docs_placeholder_entry,
+    placeholder_entry,
+)
 from release_tools.config import COMPONENTS, DOCS_CHANGELOG, PLATFORM_CHANGELOG
 
 pytestmark = pytest.mark.unit
 
 
-def _check_module(repo_root: Path):
-    path = repo_root / "scripts" / "check-release-notes-reviewed.py"
-    spec = importlib.util.spec_from_file_location("check_release_notes_reviewed", path)
+def _check_module(repo_root: Path, name: str = "check-release-notes-reviewed"):
+    path = repo_root / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -23,9 +26,23 @@ def check(repo_root: Path):
     return _check_module(repo_root)
 
 
-def test_a_draft_marker_is_caught(check):
-    found = check.markers_in(f"# Changelog\n\n{DOCS_DRAFT_MARKER}\n## [1.0.0] - 2026-01-01\n")
-    assert [(lineno, what) for lineno, what, _ in found] == [(3, "an unreviewed draft marker")]
+def test_an_entry_to_check_is_caught(check):
+    found = check.markers_in("- Fine\n- Removed `x_y`. (#1) <!-- CHECK: x_y is not in v1 -->\n")
+    assert [(lineno, what) for lineno, what, _ in found] == [(2, "an entry to check")]
+    assert check.markers_in("- Retyped by hand<!--CHECK: x-->")
+
+
+def test_a_merge_conflict_is_caught(check):
+    assert len(check.markers_in("- One\n<<<<<<< HEAD\n- Two\n=======\n>>>>>>> main\n")) == 2
+
+
+def test_only_new_text_under_unreleased_is_refused(repo_root):
+    added_lines = _check_module(repo_root, "check-unreleased-untouched").added_lines
+    before = "# Log\n\n## [Unreleased]\n\n- Old\n\n## [1.0.0] - 2026-01-01\n\n- Wrong\n"
+
+    assert added_lines(before, before.replace("- Old\n", "- Old\n- New\n")) == ["- New"]
+    assert added_lines(before, before.replace("Wrong", "Corrected")) == []
+    assert added_lines(before, before.replace("- Old\n", "")) == []
 
 
 def test_a_failed_generation_placeholder_is_caught(check):

@@ -184,8 +184,11 @@ class TestEvaluation:
 
         assert results["Exact Match"]["is_successful"] is True
 
-    def test_production_traces_leave_it_out(self):
-        assert MetricEvaluator().evaluate([trajectory()], response(), None) == {}
+    def test_a_live_trace_has_no_expected_calls(self):
+        (result,) = MetricEvaluator().evaluate([trajectory()], response(), None).values()
+
+        assert result["not_applicable"] is True
+        assert result["reason"].startswith("A live trace has no expected tool calls")
 
     def test_a_conversation_carries_its_expected_calls(self):
         expectations = conversation_expectations(

@@ -3,81 +3,61 @@ Git operations for the Rhesis release tool.
 """
 
 import hashlib
+import json
 import re
 import subprocess
+import sys
+from pathlib import Path
 from typing import Dict, List, Optional
 
-from .config import follows_platform, get_component_path
+from .config import follows_platform
 from .utils import error, info, success, warn
 
+TEAM_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")
 
-def get_last_tag(component: str) -> Optional[str]:
-    """Get the last git tag for a component.
+
+def _version_key(tag: str) -> List[int]:
+    return [int(i) for i in re.findall(r"\d+", tag)]
+
+
+def get_last_tag(component: str, before: Optional[str] = None) -> Optional[str]:
+    """The component's newest git tag, or its newest one older than version `before`.
+
+    `before` matters for a hotfix: 0.24.1 follows 0.24.0 even when 0.25.0 is already out.
 
     A platform follower is never tagged on its own, so its release boundary is the platform tag.
     Matching `{component}-v*` here would keep finding the stale tag from before it followed the
     platform and hand the changelog several releases' worth of commits.
     """
-    if component == "platform" or follows_platform(component):
-        tag_pattern = "v*"
-    else:
-        tag_pattern = f"{component}-v*"
-
+    prefix = "v" if component == "platform" or follows_platform(component) else f"{component}-v"
     try:
         result = subprocess.run(
-            ["git", "tag", "-l", tag_pattern], capture_output=True, text=True, check=True
+            ["git", "tag", "-l", f"{prefix}*"], capture_output=True, text=True, check=True
         )
-        tags = result.stdout.strip().split("\n") if result.stdout.strip() else []
-        if tags:
-            # Sort tags by version
-            return sorted(tags, key=lambda x: [int(i) for i in re.findall(r"\d+", x)])[-1]
-        return None
     except subprocess.CalledProcessError:
         return None
+    tags = result.stdout.split()
+    if before:
+        tags = [tag for tag in tags if _version_key(tag) < _version_key(before)]
+    return max(tags, key=_version_key, default=None)
 
 
-def get_commits_since_tag(component: str, last_tag: Optional[str]) -> List[Dict[str, str]]:
-    """Get commits since last tag for a component.
+def team_approvals(repo_root: Path) -> List[str]:
+    """The commits at which team members approved this branch's pull request.
 
-    Returns commits with full message (subject + body) for better changelog context.
+    A later request for changes takes a person's approval back. Review bots have no team role.
     """
-    component_path = get_component_path(component)
-
-    git_range = f"{last_tag}..HEAD" if last_tag else "HEAD"
-
-    # Use a unique delimiter to separate commits since body can contain newlines
-    delimiter = "---COMMIT_END---"
-
-    try:
-        # %H=hash, %an=author, %ai=date, %s=subject, %b=body
-        cmd = ["git", "log", f"--pretty=format:%H|%an|%ai|%s|%b{delimiter}", git_range]
-        if component != "platform":
-            cmd.extend(["--", component_path])
-
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-
-        commits = []
-        for entry in result.stdout.split(delimiter):
-            entry = entry.strip()
-            if not entry:
-                continue
-            parts = entry.split("|", 4)
-            if len(parts) >= 4:
-                subject = parts[3]
-                body = parts[4].strip() if len(parts) > 4 else ""
-                # Combine subject and body for full message
-                if body:
-                    message = f"{subject}\n\n{body}"
-                else:
-                    message = subject
-                commits.append(
-                    {"hash": parts[0], "author": parts[1], "date": parts[2], "message": message}
-                )
-
-        return commits
-
-    except subprocess.CalledProcessError:
+    result = subprocess.run(
+        ["gh", "pr", "view", "--json", "reviews"], cwd=repo_root, capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        warn(f"Could not read the pull request's reviews: {result.stderr.strip()}")
         return []
+    latest = {}
+    for review in json.loads(result.stdout)["reviews"]:
+        if review["authorAssociation"] in TEAM_ROLES and review["state"] != "COMMENTED":
+            latest[review["author"]["login"]] = review
+    return [r["commit"]["oid"] for r in latest.values() if r["state"] == "APPROVED"]
 
 
 def generate_branch_name(component_bumps: Dict[str, str], get_version_func) -> str:
@@ -158,7 +138,7 @@ def create_release_branch(
     dry_run: bool = False,
 ) -> bool:
     """Create appropriate release branch based on components and versions"""
-    # Check if we're on main branch
+    # A release is cut from main or a hotfix/ branch
     try:
         current_branch = subprocess.run(
             ["git", "branch", "--show-current"], capture_output=True, text=True, check=True
@@ -172,10 +152,13 @@ def create_release_branch(
         info(f"Already on release branch: {current_branch}")
         return True
 
-    # If not on main, warn but continue
-    if current_branch != "main":
-        warn(f"Not on main branch (currently on: {current_branch})")
+    # Anywhere else, ask first. CI has nobody to answer, so it stops there.
+    if current_branch != "main" and not current_branch.startswith("hotfix/"):
+        warn(f"Not on main or a hotfix/ branch (currently on: {current_branch})")
         if not dry_run:
+            if not sys.stdin.isatty():
+                error("Run the release from main or a hotfix/ branch")
+                return False
             response = input("Continue anyway? (y/N): ").strip().lower()
             if response != "y":
                 info("Release cancelled")

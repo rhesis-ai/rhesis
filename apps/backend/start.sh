@@ -109,7 +109,8 @@ use_uv_run() {
 start_server() {
     local host="${HOST:-0.0.0.0}"
     local port="${PORT:-8080}"
-    local workers="${WORKERS:-4}"
+    # Each gunicorn worker is a full copy of the app, about 650Mi.
+    local workers="${WORKERS:-2}"
     local timeout="${TIMEOUT:-60}"
 
     # Postgres application_name (database.py); the worker sets its own roles.

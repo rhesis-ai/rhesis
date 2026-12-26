@@ -571,6 +571,8 @@ class MetricEntryKey(str, Enum):
 
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"
+    ERROR = "error"
+    """Why the metric could not judge; its score and verdict are then placeholders."""
     REASON = "reason"
     TARGET = "target"
     SPANS = "spans"

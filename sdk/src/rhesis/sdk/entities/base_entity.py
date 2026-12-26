@@ -34,6 +34,11 @@ def _detail_text(detail: Any) -> Optional[str]:
     return "; ".join(problems) or None
 
 
+def odata_text(value: str) -> str:
+    """``value`` as a text in an OData filter, where a quote inside it is doubled."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 def handle_http_errors(func: Callable[..., T]) -> Callable[..., T]:
     """Decorator to handle HTTP errors in API requests.
 
@@ -237,7 +242,7 @@ class BaseEntity(BaseModel):
             filename: Path to write the CSV file.
         """
         data = self.model_dump(mode="json")
-        with open(filename, "w", newline="") as f:
+        with open(filename, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=data.keys())
             writer.writeheader()
             writer.writerow(data)
@@ -252,7 +257,7 @@ class BaseEntity(BaseModel):
         Returns:
             An instance of the entity populated with data from the first row.
         """
-        with open(filename, "r", newline="") as f:
+        with open(filename, "r", newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             row = next(reader)
         return cls(**row)

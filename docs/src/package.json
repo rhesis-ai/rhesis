@@ -1,6 +1,6 @@
 {
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "postinstall": "patch-package --error-on-fail",
@@ -58,7 +58,11 @@
     "@humanfs/node": ">=0.16.8",
     "nanoid": "^3.3.18",
     "source-map-js": ">=1.2.2",
-    "katex": ">=0.18.2"
+    "katex": ">=0.18.2",
+    "es-toolkit": ">=1.53.1",
+    "parse5": ">=8.1.1",
+    "hast-util-raw": ">=9.2.2",
+    "hast-util-from-html": ">=2.1.0"
   },
   "devDependencies": {
     "@eslint/compat": "^1.2.4",

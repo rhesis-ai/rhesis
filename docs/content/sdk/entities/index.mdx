@@ -13,6 +13,7 @@ Working with entities requires a [configured API key](/sdk/installation).
 | [Project](/sdk/entities/projects) | Top-level organizational unit for resources |
 | [Model](/sdk/entities/models) | LLM configurations with provider, model name, and API key |
 | [Requirement](/sdk/entities/test-attributes#requirement) | Expected requirements with associated metrics |
+| [Metric](/sdk/metrics) | What judges your application's behavior, from `rhesis.sdk.metrics` |
 | [Category](/sdk/entities/test-attributes#category) | Test categorization |
 | [Topic](/sdk/entities/test-attributes#topic) | Subject matter classification |
 | [Status](/sdk/entities/status) | Entity state tracking |
@@ -61,6 +62,8 @@ first = TestSets.first()`}
 </CodeBlock>
 
 `pull(name=...)` raises `ValueError` if the name matches no record or more than one.
+
+`all()` reads every page, which takes a while for a long history such as test results. Narrow it down with a filter, or pass `limit` for the newest ones: `TestResults.all(limit=50)`.
 
 ## Filtering results
 

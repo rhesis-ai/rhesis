@@ -75,9 +75,9 @@ class TestRescoreAuthorizesTheBodyProject:
     def test_allowed_in_the_body_project_with_another_active(self):
         response = self._rescore(self.member_of, active=self.viewer_of)
 
-        # Past authorization: the project has no trace metrics to re-score.
-        assert response.status_code == 422, response.text
-        assert "no trace metrics" in response.json()["detail"]
+        # Past authorization: the dry run planned the body project's re-score, not the
+        # active one's. A 403 here would mean the active project decided it.
+        assert response.status_code == 200, response.text
 
     def test_refused_in_the_body_project_with_an_allowing_one_active(self):
         response = self._rescore(self.viewer_of, active=self.member_of)

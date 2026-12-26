@@ -11,7 +11,7 @@ The Rhesis backend implements a native authentication system with a pluggable pr
 Users can register and log in with email and password:
 
 1. User submits email and password via the frontend
-2. Backend validates credentials (bcrypt hash comparison)
+2. Backend validates credentials (Argon2id hash comparison; an older bcrypt hash is replaced with Argon2id after a successful login)
 3. Backend issues a short-lived access token (JWT, 15 minutes) and a long-lived refresh token (opaque, 7 days)
 4. Frontend stores both tokens in an httpOnly cookie via NextAuth
 5. Access tokens are refreshed automatically before expiry

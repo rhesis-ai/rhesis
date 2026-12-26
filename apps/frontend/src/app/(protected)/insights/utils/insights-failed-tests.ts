@@ -279,9 +279,11 @@ export async function fetchFailedTestIdsForInsights(
 export function formatInsightsSummaryDetail(
   passed: number,
   total: number,
-  failed: number
+  failed: number,
+  /** What is being counted; the span view counts verdicts, not test results. */
+  noun = 'test results'
 ): string {
-  let detail = `(${passed}/${total} test results passed`;
+  let detail = `(${passed}/${total} ${noun} passed`;
   if (failed > 0) {
     detail += `, ${failed}/${total} failed`;
   }

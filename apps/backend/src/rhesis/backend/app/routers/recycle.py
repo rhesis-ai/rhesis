@@ -25,6 +25,7 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.database import without_soft_delete_filter
 from rhesis.backend.app.dependencies import get_tenant_context, get_tenant_db_session
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
@@ -430,7 +431,7 @@ def get_recycle_bin_counts(
                 counts[table_name] = {"count": count, "class_name": model.__name__}
         except Exception as e:
             logger.error(f"Error counting recycled items for {table_name}: {e}")
-            counts[table_name] = {"count": "error", "error": str(e)}
+            counts[table_name] = {"count": "error", "error": public_message(500)}
 
     return {
         "total_models_with_deleted": len(

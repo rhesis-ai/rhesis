@@ -21,7 +21,8 @@ def auto_instrument(*frameworks: str) -> List[str]:
                      ``"pydantic_ai"``, ``"agent_framework"`` (alias:
                      ``"maf"``, for Microsoft Agent Framework),
                      ``"google_adk"`` (alias: ``"adk"``, for the Google
-                     Agent Development Kit), and ``"haystack"``.
+                     Agent Development Kit), ``"haystack"``, and
+                     ``"openai"`` (direct OpenAI SDK calls).
                      If empty, auto-detects all installed frameworks.
 
     Returns:
@@ -49,6 +50,9 @@ def auto_instrument(*frameworks: str) -> List[str]:
         # Haystack. Set HAYSTACK_CONTENT_TRACING_ENABLED=true before importing
         # haystack, or spans carry no prompts or completions.
         auto_instrument("haystack")
+
+        # OpenAI SDK: client.chat.completions.create(), sync, async and streamed
+        auto_instrument("openai")
     """
     from rhesis.sdk.telemetry.integrations import get_all_integrations
 

@@ -17,7 +17,7 @@ from rhesis.backend.app.services.tool.rest.confluence import ConfluenceRestClien
 MANIFEST = ProviderManifest(
     key="confluence",
     display_name="Confluence",
-    description="Import spaces and pages from Confluence into your knowledge base",
+    description="Import Confluence pages into your knowledge base",
     auth_methods=(
         ApiTokenAuth(
             label="API token",
@@ -39,9 +39,13 @@ MANIFEST = ProviderManifest(
             label="Space",
             store=FieldStore.METADATA,
             required=False,
+            help_text="Optional. A space key such as ENG; searches stay in that space.",
         ),
     ),
-    actions={ToolAction.TEST_CONNECTION: Transport.REST},
+    actions={
+        ToolAction.EXTRACT: Transport.MCP,
+        ToolAction.TEST_CONNECTION: Transport.REST,
+    },
     rest_client=lambda c: ConfluenceRestClient(
         base_url=c.get("CONFLUENCE_URL", ""),
         username=c.get("CONFLUENCE_USERNAME", ""),

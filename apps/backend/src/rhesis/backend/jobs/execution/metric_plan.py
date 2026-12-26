@@ -73,8 +73,8 @@ from rhesis.backend.metrics.applicability import (
     applicable,
     expected_tool_calls,
     expected_tool_calls_per_turn,
-    metric_class,
     misfit_reason,
+    required_expectations,
 )
 from rhesis.sdk.metrics import Expectations
 
@@ -160,7 +160,7 @@ def _expectations_by_test(
     db: Session, keyed: List[Tuple[str, models.Metric, bool]], test_ids: List[str]
 ) -> Dict[str, Expectations]:
     """What each test expects, read only when one of the metrics depends on it."""
-    if not any(getattr(metric_class(m), "REQUIRED_EXPECTATIONS", ()) for _, m, _ in keyed):
+    if not any(required_expectations(m) for _, m, _ in keyed):
         return {}
     rows = (
         db.query(models.Test.id, models.Test.test_configuration, models.Prompt.expected_response)

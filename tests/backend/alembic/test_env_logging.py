@@ -77,3 +77,29 @@ def test_the_default_really_would_silence_an_app_logger():
 
     assert disabled_with("true") == "disabled: True"
     assert disabled_with("false") == "disabled: False"
+
+
+def test_a_migration_helper_logging_progress_is_not_dropped():
+    """The backfill logs where its time goes. Root sits at WARN, so without its own logger
+    entry that output vanishes and a slow migration looks like a hang."""
+    script = textwrap.dedent("""
+        import logging
+        from logging.config import fileConfig
+
+        fileConfig("src/rhesis/backend/alembic.ini", disable_existing_loggers=False)
+        logger = logging.getLogger(
+            "rhesis.backend.alembic.utils.metric_result_backfill"
+        )
+        logger.info("backfill progress line")
+    """)
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=_BACKEND,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "backfill progress line" in done.stderr, (
+        "a migration helper's INFO output never reached the console; "
+        f"stderr was {done.stderr!r}"
+    )

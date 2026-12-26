@@ -2,7 +2,7 @@ import type {
   MetricConfig,
   MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
-import { offeredTargets } from '@/utils/metric-targets';
+import { METRIC_TARGET } from '@/utils/metric-targets';
 
 /** The SDK classes a rule metric is built from. */
 export const RULE_CLASSES = {
@@ -387,15 +387,14 @@ export function ruleDraftError(draft: RuleDraft): string | null {
 
 /**
  * The targets a rule can take. A field rule reads any unit; a response rule
- * compares with the expected response, which a single span or a conversation
- * doesn't have; Tool Call Trajectory compares a whole list of calls.
+ * compares each turn's output with the expected response; Tool Call Trajectory compares a whole list of calls.
  */
 export function ruleTargetChoices(
   ruleClass: RuleClass,
   choices: MetricTargetChoice[]
 ): MetricTargetChoice[] {
   if (ruleClass === RULE_CLASSES.RESPONSE) {
-    return offeredTargets(choices, { groundTruthRequired: true });
+    return choices.filter(c => c.on === METRIC_TARGET.TURN);
   }
   if (ruleClass === RULE_CLASSES.TOOL_CALLS) {
     return choices.filter(c => !c.per_span);

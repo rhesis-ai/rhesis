@@ -44,6 +44,8 @@ _LABEL_COLUMNS = ("name", "title", "email", "filename")
 # Above this, a job summary keeps only the count.
 SUMMARY_ID_LIMIT = 10_000
 _RETURNING_PREFIX = "_audit_"
+# Execution option for a statement that changes how a value is stored, not the value.
+SKIP_AUDIT = "skip_audit"
 
 _ENTITLED_KEY = "_audit_entitled"
 _ACTOR_LABELS_KEY = "_audit_actor_labels"
@@ -557,13 +559,21 @@ def _returning_columns(plan, table, op: str, statement) -> list[str]:
     return [n for n in dict.fromkeys(names) if n and n in table.c]
 
 
-def _statement_rows(recorder: _Recorder, plan, op: str, rows: list[dict]) -> None:
+def _statement_rows(recorder: _Recorder, plan, op: str, statement, rows: list[dict]) -> None:
+    changed = None
+    if op == "update" and not isinstance(plan, AuditLink):
+        # The row also holds the label and project, which the UPDATE may not have set.
+        changed = _updated_columns(plan, statement)
     for row in rows:
         if isinstance(plan, AuditLink):
             if op != "update":
                 recorder.link(plan, row, added=op == "create")
             continue
-        diffs = {f.name: (None, row[f.name]) for f in plan.fields if f.name in row}
+        diffs = {
+            f.name: (None, row[f.name])
+            for f in plan.fields
+            if f.name in row and (changed is None or f.name in changed)
+        }
         recorder.change(
             plan,
             op,
@@ -577,6 +587,8 @@ def _statement_rows(recorder: _Recorder, plan, op: str, rows: list[dict]) -> Non
 
 def _on_execute(orm_execute_state):
     if not orm_execute_state.statement.is_dml:
+        return None
+    if orm_execute_state.execution_options.get(SKIP_AUDIT):
         return None
     statement = orm_execute_state.statement
     table = getattr(statement, "table", None)
@@ -606,7 +618,7 @@ def _on_execute(orm_execute_state):
         for row in frozen().mappings()
     ]
     recorder = _Recorder(ctx)
-    _statement_rows(recorder, plan, op, rows)
+    _statement_rows(recorder, plan, op, statement, rows)
     recorder.emit()
     return frozen()
 

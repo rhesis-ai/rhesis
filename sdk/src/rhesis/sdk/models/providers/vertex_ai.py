@@ -240,6 +240,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
         location: Optional[str] = None,
         project: Optional[str] = None,
         timeout: Optional[float] = None,
+        **kwargs,
     ):
         """
         VertexAILLM: Google Vertex AI LLM Provider
@@ -262,6 +263,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
             timeout (Optional[float]): Per-request timeout in seconds passed through to LiteLLM.
                 Defaults to ``DEFAULT_LLM_TIMEOUT`` so a hung Vertex AI call fails loudly
                 instead of blocking the worker thread indefinitely.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., ``on_usage``).
 
         Environment Variables (used as fallback):
             GOOGLE_APPLICATION_CREDENTIALS: Service account credentials
@@ -290,7 +292,7 @@ class VertexAILLM(VertexAICredentialsMixin, LiteLLM):
 
         # Initialize parent LiteLLM with vertex_ai prefix
         # Don't pass api_key as Vertex AI uses credentials
-        super().__init__(f"{self.PROVIDER}/{model_name}", api_key=None, timeout=timeout)
+        super().__init__(f"{self.PROVIDER}/{model_name}", api_key=None, timeout=timeout, **kwargs)
 
     def load_model(self) -> dict:
         """
@@ -441,6 +443,8 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
         project: GCP project ID (usually auto-extracted from credentials)
             - Priority: init parameter > VERTEX_AI_PROJECT env var > credentials file
         dimensions: Optional embedding dimensions (supported by text-embedding-005).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Environment Variables (used as fallback):
         GOOGLE_APPLICATION_CREDENTIALS: Service account credentials
@@ -464,6 +468,7 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
         project: Optional[str] = None,
         dimensions: Optional[int] = None,
         timeout: Optional[float] = None,
+        api_base: Optional[str] = None,
     ):
         self._init_vertex_credentials(credentials, location, project)
         self._vertex_config = self._load_vertex_config()
@@ -474,6 +479,7 @@ class VertexAIEmbedder(VertexAICredentialsMixin, LiteLLMEmbedder):
             model_name=f"{self.PROVIDER}/{model_name}",
             api_key=None,
             dimensions=dimensions,
+            api_base=api_base,
             timeout=timeout,
         )
 

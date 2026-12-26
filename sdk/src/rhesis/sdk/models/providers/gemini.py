@@ -52,6 +52,8 @@ class GeminiEmbedder(LiteLLMEmbedder):
         api_key: Gemini API key. If not provided, uses GEMINI_API_KEY or
             GOOGLE_API_KEY env variable.
         dimensions: Optional embedding dimensions (supported by text-embedding-004).
+        api_base: Optional base URL for the API endpoint.
+        timeout: Optional per-request timeout in seconds.
 
     Usage:
         >>> embedder = GeminiEmbedder()
@@ -66,10 +68,12 @@ class GeminiEmbedder(LiteLLMEmbedder):
         model_name: str = DEFAULT_EMBEDDING_MODEL,
         api_key: Optional[str] = None,
         dimensions: Optional[int] = None,
+        **kwargs,
     ):
         api_key = resolve_api_key(api_key, "GEMINI_API_KEY", "GOOGLE_API_KEY")
         super().__init__(
             model_name=self.PROVIDER + "/" + model_name,
             api_key=api_key,
             dimensions=dimensions,
+            **kwargs,
         )

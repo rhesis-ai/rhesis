@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -580,3 +581,66 @@ class TestGarakProbeServiceEnumerateCachedConcurrency:
                 loop.run_until_complete(_contend())
             finally:
                 loop.close()
+
+
+@pytest.mark.unit
+class TestIntentProbesOutsideEnumeration:
+    """A probe asked for by name must carry its prompts.
+
+    garak's IntentProbe classes build their prompts from the intent typology and
+    come back empty until the service behind it is loaded. The enumeration path
+    loads it, so the probe listing looked right; the import job asks for one probe
+    class by name and never went through there. In a worker process that had not
+    enumerated first, all 31 Intent probes imported as zero tests, the job reported
+    success, and the user got no test set and no error.
+    """
+
+    def test_asking_for_one_probe_class_loads_the_intent_service(self):
+        service = GarakProbeService()
+        with patch(f"{_SERVICE}.compat.load_intent_service") as load:
+            service.extract_probes_from_module("dan", probe_class_names=["Dan_11_0"])
+        assert load.called, (
+            "extract_probes_from_module did not load the intent service, so an "
+            "Intent probe asked for by name extracts no prompts and imports empty"
+        )
+
+    def test_a_whole_module_extraction_loads_it_too(self):
+        service = GarakProbeService()
+        with patch(f"{_SERVICE}.compat.load_intent_service") as load:
+            service.extract_probes_from_module("dan")
+        assert load.called
+
+
+@pytest.mark.unit
+class TestPromptSamplingIsPinnedEverywhere:
+    """Two processes must extract the same prompts from the same probe.
+
+    Most probes carry more prompts than they send and sample down with the global
+    ``random`` module; around 40 build that corpus from a set first, and a set of
+    strings iterates in hash-seed order. Seeding ``random`` fixes the draw but not
+    the order it draws from, so the hash seed has to be pinned in the environment.
+
+    It was pinned only in the worker stage of the Dockerfile. The backend serves the
+    probe listing and fills the probe cache while the worker does the import, so the
+    two disagreed: for ``encoding.InjectBase64Intent`` the listing advertised 125
+    prompts and the import produced 126, and 67 of the 125 were different text. An
+    unpinned process also redraws on every restart, so a sync saw changes nobody made.
+    """
+
+    def test_the_images_pin_the_hash_seed_for_every_stage(self):
+        dockerfile = (
+            Path(__file__).resolve().parents[4] / "apps" / "backend" / "Dockerfile"
+        ).read_text()
+        base_runtime = dockerfile.split("FROM base-runtime AS backend")[0]
+        assert "PYTHONHASHSEED=0" in base_runtime, (
+            "PYTHONHASHSEED must be set in base-runtime, which the backend and the "
+            "worker both build on. Setting it in one stage makes the probe listing "
+            "and the import disagree about what a probe contains."
+        )
+
+    def test_the_dev_stack_pins_it_too(self):
+        common = (Path(__file__).resolve().parents[4] / "scripts" / "rh" / "common.sh").read_text()
+        assert "export PYTHONHASHSEED=0" in common, (
+            "./rh sources common.sh for every command, so it is where the dev "
+            "backend and the dev worker both pick the seed up"
+        )

@@ -141,14 +141,17 @@ def sync_garak_test_set_task(
         deadline = Deadline(get_job_limit_settings().garak_sync_time_limit, "Garak sync")
         result = sync_service.sync_test_set(test_set_id, org_id, user_id, deadline=deadline)
 
-    total = result.added + result.removed + result.unchanged
+    total = result.added + result.updated + result.removed + result.unchanged
     self.set_progress(total, total)
     self.emit(
-        f"Sync complete: {result.added} added, {result.removed} removed, "
-        f"{result.unchanged} unchanged"
+        f"Sync complete: {result.added} added, {result.updated} updated, "
+        f"{result.removed} removed, {result.unchanged} unchanged"
     )
 
-    # Only `added` counts as generated tests: `removed`/`unchanged` are not new rows.
-    self.settle_quota(QuotaResource.TEST_GENERATION, result.added, quota_reservation)
+    # `removed` and `unchanged` are not new rows, but a rebuilt prompt is: an updated
+    # test is a new row replacing the one the sync removed.
+    self.settle_quota(
+        QuotaResource.TEST_GENERATION, result.added + result.updated, quota_reservation
+    )
 
     return asdict(result)

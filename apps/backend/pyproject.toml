@@ -1,11 +1,16 @@
 [project]
 name = "rhesis-backend"
-version = "0.23.1"
+version = "0.24.0"
 description = "Rhesis backend package"
 readme = "README.md"
 requires-python = ">=3.12"
-# Known unpatched vulnerabilities in transitive dependencies:
-# - orjson (CVE-2025-67221): no recursion limit for deeply nested JSON. No patch available.
+# Known unpatched vulnerabilities in transitive dependencies. orjson arrives via
+# accelerate, langgraph-sdk and langsmith, none of them droppable, and every
+# affected range reaches the latest release (3.13.0), so no pin escapes them:
+# - CVE-2025-67221: no recursion limit for deeply nested JSON.
+# - CVE-2026-120506: compact serializer writes past the output buffer on nested arrays.
+# - CVE-2026-111182: wrong JSON object key reused after a hash collision.
+# - CVE-2026-111189: use-after-free in loads() on a released memoryview.
 dependencies = [
     # --- Core (used by migrations, Polyphemus, and the full backend) ---
     "rhesis",
@@ -25,9 +30,11 @@ dependencies = [
     "odata-query==0.10.0",
     "email-validator>=2.0.0",
     "cryptography>=48.0.1",
-    "passlib[bcrypt]>=1.7.4",
+    "passlib[argon2,bcrypt]>=1.7.4",
     "zxcvbn>=4.4.24",
     "bcrypt>=4.0.0,<5.0.0",
+    # passlib 1.7.4 reads argon2.__version__, which argon2-cffi plans to remove.
+    "argon2-cffi>=23.1.0,<26",
     "python-json-logger>=4.0.0",
     # --- Web framework + auth + workers (small/medium, used everywhere) ---
     # Pinned <0.137: 0.137.0 refactored include_router() into a lazy
@@ -92,7 +99,7 @@ all = [
     "umap-learn>=0.5.7",
     "hdbscan>=0.8.39",
     "rhesis-penelope",
-    "garak>=0.14.0",
+    "garak>=0.18.0",
     "mirascope==1.24.0",
     "huggingface_hub",
     "google-genai>=1.13.0",
@@ -200,6 +207,9 @@ constraint-dependencies = [
 # runs garak on datasets 4.x, so lift garak's cap rather than hold gcsfs back.
 override-dependencies = [
     "datasets>=5.0.1",
+    # Match sdk: garak 0.18 pulls llm -> sqlite-utils 4, which needs click >= 8.3.1,
+    # while deepeval caps click < 8.3.0. deepeval is used as a library, never its CLI.
+    "click>=8.3.1,<8.4.0",
     # Match sdk: litellm>=1.83.10 metadata pins python-dotenv==1.0.1, openai==2.24.0; relax for deepeval/CVE fixes.
     "python-dotenv>=1.2.2",
     "pydantic>=2.13.0",

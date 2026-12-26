@@ -77,6 +77,7 @@ from rhesis.backend.app.services.telemetry.rescore import (
     InvalidRescore,
     RescoreRunning,
     plan_rescore,
+    running_rescore,
     start_rescore,
 )
 from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_catalogue
@@ -891,8 +892,11 @@ def rescore_traces(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ) -> TraceRescoreResponse:
-    """Judge stored production traces again with the project's trace metrics, each on its
+    """Judge stored production traces again with the metrics in ``metric_ids``, each on its
     saved target, and overwrite their stored results. Reviewers' verdicts stay.
+
+    Any metric available in the project may be named; it need not be one of its trace metrics.
+    Without ``metric_ids`` the project's trace metrics are used.
 
     Pick traces with ``trace_ids`` or the filters (newest first), at most 500. ``dry_run``
     only counts what would be re-scored, and doesn't count against the job cap or the
@@ -901,14 +905,16 @@ def rescore_traces(
     Raises:
         403: No access to the project, or no permission to update its traces
         409: The project is already re-scoring traces
-        422: A metric isn't one of the project's trace metrics, or no trace matches
+        422: A metric was not found, or no trace matches
         429: Too many re-scores, or the organization's job cap is reached
     """
     with _updatable_project(request, current_user, db, tenant_context, body.project_id):
         try:
             plan = plan_rescore(db, tenant_context[0], body)
             if body.dry_run:
-                return plan.response()
+                # So a drawer reopened mid-job shows that job instead of offering a second.
+                running = running_rescore(db, tenant_context[0], str(body.project_id))
+                return plan.response(running_job_id=running.id if running else None)
             hit_post_parse_limit(
                 EXECUTION_RATE_LIMIT,
                 namespace=f"user:{request.url.path}",

@@ -137,6 +137,11 @@ export function useRequirementInsightsData(
           setError(
             err instanceof Error ? err.message : 'Failed to load insights'
           );
+          // What is still held belongs to the previous filters.
+          setSummary(null);
+          setColumns([]);
+          setRequirementOptions([]);
+          setNoRuns(false);
           setLoading(false);
         }
       })();

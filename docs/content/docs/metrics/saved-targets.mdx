@@ -108,7 +108,7 @@ The proposal returns `conditions`, each with its `part` (`kind`, `name`, `within
 
 <CodeBlock filename="saved_targets.py" language="python">
 {`from rhesis.sdk.entities import SavedTarget, SavedTargets
-from rhesis.sdk.metrics import NumericJudge
+from rhesis.sdk.metrics import Metric
 
 refunds = SavedTarget(
     name="issue_refund tool calls in billing_agent",
@@ -120,12 +120,11 @@ same = SavedTargets.pull(name="issue_refund tool calls in billing_agent")
 for saved in SavedTargets.all():
     print(saved.name)
 
-judge = NumericJudge(
+judge = Metric(
     name="refund_policy",
     evaluation_prompt="The refund follows the refund policy.",
-    min_score=0,
-    max_score=1,
-    threshold=1,
+    categories=["yes", "no"],
+    passing_categories=["yes"],
     target="issue_refund tool calls in billing_agent",
 )
 judge.push()`}

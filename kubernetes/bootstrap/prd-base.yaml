@@ -17,7 +17,7 @@ spec:
     # `argocd app set --revision <write-back commit>` on every release, and
     # rewrites this line so a disaster-recovery apply lands on the latest
     # promoted commit rather than a stale one.
-    targetRevision: d9c9b9594e069eea319933282bda6b66eb06db89
+    targetRevision: 0891499e4c9fdd62f915e9db24df13469bd9753d
     path: kubernetes/clusters/prd
   destination:
     server: https://kubernetes.default.svc

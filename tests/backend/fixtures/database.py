@@ -303,6 +303,9 @@ def admin_test_db(test_org_id, authenticated_user_id, monkeypatch):
         clear_tenant_context,
     )
 
+    # This role sees every organization on purpose.
+    monkeypatch.delenv("RHESIS_SCOPE_STRICT_MODE", raising=False)
+
     connection = admin_engine.connect()
     outer_transaction = connection.begin()
 

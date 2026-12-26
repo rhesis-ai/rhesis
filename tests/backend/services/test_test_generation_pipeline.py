@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from rhesis.backend.app.error_handlers import UserFacingValueError, public_message
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, QuotaVerdict
 from rhesis.backend.app.schemas.services import TestConfigResponse
@@ -161,7 +162,7 @@ class TestFetchDbContext:
             ),
         ):
             requirement_crud.get_requirements.return_value = []
-            with pytest.raises(ValueError, match="not found"):
+            with pytest.raises(UserFacingValueError, match="not found"):
                 _fetch_db_context(
                     db=mock_db,
                     organization_id=org_id,
@@ -319,7 +320,7 @@ class TestStreamConfig:
 
         error_events = [e for e in events if e["type"] == "error"]
         assert len(error_events) == 1
-        assert "LLM exploded" in error_events[0]["message"]
+        assert error_events[0]["message"] == public_message(500)
 
         done_events = [e for e in events if e["type"] == "config_done"]
         assert len(done_events) == 1
@@ -685,7 +686,7 @@ class TestPipelineStream:
         error_events = [e for e in events if e["type"] == "error"]
         assert error_events, "resolution failure must yield an error event, not raise"
         assert error_events[0]["phase"] == "config"
-        assert "model unreachable" in error_events[0]["message"]
+        assert error_events[0]["message"] == public_message(500)
         assert "test" not in types
         assert types[-1] == "done"
 
@@ -704,7 +705,7 @@ class TestPipelineStream:
             ),
             patch(
                 "rhesis.backend.app.services.test_generation_pipeline._fetch_db_context",
-                side_effect=ValueError("Project with id p-1 not found or not accessible"),
+                side_effect=UserFacingValueError("Project with id p-1 not found or not accessible"),
             ),
         ):
             events = await _collect_ndjson(
@@ -807,7 +808,7 @@ class TestPipelineStream:
         types = [e["type"] for e in events]
         assert "config_done" in types
         error_events = [e for e in events if e["type"] == "error"]
-        assert any("generation boom" in e["message"] for e in error_events)
+        assert [e["message"] for e in error_events] == [public_message(500)]
         assert "tests_done" in types
         assert types[-1] == "done"
 

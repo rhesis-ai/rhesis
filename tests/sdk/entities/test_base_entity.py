@@ -213,3 +213,29 @@ class TestHandleHttpErrorsProjectHint:
         monkeypatch.setenv("RHESIS_PROJECT_ID", "some-other-project")
 
         assert self.PROJECT_ID in self._raise(403, "Forbidden", self.PROJECT_ID)
+
+
+class CsvEntity(BaseEntity):
+    name: str
+    description: Optional[str] = None
+
+
+def test_from_csv_reads_utf8_bom(tmp_path):
+    """Excel saves "CSV UTF-8" files with a byte order mark."""
+    path = tmp_path / "entity.csv"
+    path.write_text("name,description\nJosé,café\n", encoding="utf-8-sig")
+
+    entity = CsvEntity.from_csv(str(path))
+
+    assert entity.name == "José"
+    assert entity.description == "café"
+
+
+def test_csv_round_trip_keeps_non_ascii_text(tmp_path):
+    path = tmp_path / "entity.csv"
+    entity = CsvEntity(name="José", description="日本語")
+
+    entity.to_csv(str(path))
+
+    assert path.read_bytes().decode("utf-8").splitlines()[1] == "José,日本語"
+    assert CsvEntity.from_csv(str(path)) == entity

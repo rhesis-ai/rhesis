@@ -64,6 +64,21 @@ class UpstreamHTTPException(PublicHTTPException):
     """
 
 
+class UserFacingError(Exception):
+    """An error of ours whose message is written for the user, so it may be shown as is.
+
+    The message must not include another exception's text.
+    """
+
+    @property
+    def message(self) -> str:
+        return str(self.args[0]) if self.args else public_message(500)
+
+
+class UserFacingValueError(UserFacingError, ValueError):
+    """A :class:`UserFacingError` for callers that already handle ``ValueError``."""
+
+
 def reraise_model_refusal(exc: BaseException) -> None:
     """Re-raise a spend-limit refusal found anywhere in *exc*'s cause chain.
 

@@ -1850,7 +1850,7 @@ class TestEmailRegisterAndLoginHappyPath:
     """End-to-end register-then-login over the real handlers.
 
     Both handlers are ``async def`` and now do all of their database work,
-    bcrypt and SMTP inside ``anyio.to_thread.run_sync``. The response bodies
+    hashing and SMTP inside ``anyio.to_thread.run_sync``. The response bodies
     are built from values read after ``db.commit()``, which expires the ORM
     row -- exactly the shape of bug that bit ``sso_callback`` -- so this walks
     the whole path and checks the payload rather than only the status code.

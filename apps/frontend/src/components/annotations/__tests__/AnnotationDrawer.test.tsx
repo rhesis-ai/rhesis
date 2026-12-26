@@ -5,12 +5,14 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import AnnotationDrawer from '../AnnotationDrawer';
+import { Capability } from '@/constants/capabilities';
 import { ANNOTATION_COPY } from '../annotation-copy';
 import type { Annotation } from '@/utils/api-client/interfaces/annotation';
 
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
 const mockAddAsTuningCase = jest.fn();
+const mockDenied = new Set<string>();
 const mockGetRequirementWithMetrics = jest.fn();
 
 jest.mock('next-auth/react', () => ({
@@ -18,7 +20,7 @@ jest.mock('next-auth/react', () => ({
 }));
 
 jest.mock('@/components/common/Can', () => ({
-  useCan: () => true,
+  useCan: (capability: string) => !mockDenied.has(capability),
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   can: () => true,
@@ -101,6 +103,7 @@ async function fillVerdictAndComment() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDenied.clear();
   mockCreate.mockResolvedValue({ id: 'ann-1' });
   mockUpdate.mockResolvedValue({ id: 'ann-1' });
   mockAddAsTuningCase.mockResolvedValue({
@@ -177,6 +180,20 @@ describe('AnnotationDrawer "improve the evaluation"', () => {
     );
     expect(mockAddAsTuningCase).toHaveBeenCalledWith('ann-1', 'm-custom');
     expect(mockAddAsTuningCase).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [Capability.Metric.CREATE, 1],
+    [Capability.Metric.UPDATE, 0],
+  ])('without %s adds %i tuning cases', async (denied, cases) => {
+    mockDenied.add(denied);
+    renderDrawer({ initialRequirement: REQUIREMENT, automatedPassed: true });
+    const user = await fillVerdictAndComment();
+    if (cases > 0) await screen.findByText(/used to check Advice judge/);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockAddAsTuningCase).toHaveBeenCalledTimes(cases);
   });
 
   it('keeps Save off while "improve" is ticked without a requirement', async () => {

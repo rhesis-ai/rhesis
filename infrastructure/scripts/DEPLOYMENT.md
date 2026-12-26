@@ -117,9 +117,7 @@ By splitting the deployment into stages, we ensure the SQL instance is fully run
 
 ### Variables
 
-1. A GCP service account key, as `GCP_SA_KEY`
-
-2. Terraform variables, following this naming convention:
+Terraform variables, following this naming convention:
    - Common variables for all environments:
      - `REGION`: The GCP region (e.g., "europe-west4")
      - `BILLING_ACCOUNT`: Your GCP billing account ID
@@ -247,7 +245,6 @@ The repository includes a script (`setup-github-secrets.sh`) to automate the cre
 #### Options
 
 - `-r, --repo REPO`: GitHub repository in format 'owner/repo' [required]
-- `-k, --key FILE`: Path to GCP service account key JSON file [default: terraform-deployer-key.json]
 - `-e, --environments`: Comma-separated list of environments to set up [default: dev,stg,prd]
 - `-h, --help`: Show help message
 

@@ -309,10 +309,8 @@ def _issue_login_tokens(db: Session, user: User) -> tuple[str, str, dict]:
 def _authenticate_email_user(db: Session, provider, email: str, password: str) -> tuple[User, str]:
     """Verify email/password credentials and resolve the user row.
 
-    Both halves block -- bcrypt on a core, psycopg on a socket -- so this is
-    called through ``run_sync``. The provider's own checks run in their
-    original order, so a bad password still costs a full bcrypt compare and a
-    missing account still costs none.
+    Both halves block -- hashing on a core, psycopg on a socket -- so this is
+    called through ``run_sync``.
     """
     auth_user = provider.authenticate_sync(email, password, db)
     user = find_or_create_user_from_auth(db, auth_user)
@@ -897,7 +895,7 @@ async def login_with_email(
 
     try:
         # Verify the credentials and find/create the user (updates
-        # last_login_at). bcrypt and every query run in a worker thread.
+        # last_login_at). Hashing and every query run in a worker thread.
         try:
             user, user_id = await anyio.to_thread.run_sync(
                 _authenticate_email_user, db, email_provider, body.email, body.password

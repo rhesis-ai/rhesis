@@ -158,8 +158,9 @@ class TestSyncGarakTestSetTask:
             added=1,
             removed=0,
             unchanged=2,
-            new_garak_version="0.14.0",
-            old_garak_version="0.13.0",
+            updated=1,
+            new_garak_version="0.18.0",
+            old_garak_version="0.14.0",
         )
 
         with (
@@ -191,14 +192,15 @@ class TestSyncGarakTestSetTask:
             "added": 1,
             "removed": 0,
             "unchanged": 2,
-            "new_garak_version": "0.14.0",
-            "old_garak_version": "0.13.0",
+            "updated": 1,
+            "new_garak_version": "0.18.0",
+            "old_garak_version": "0.14.0",
         }
 
-    def test_dispatches_test_generation_accrual_for_added_only(self):
-        """Only newly-created rows count as generated tests -- `removed`/
-        `unchanged` don't create new `test` rows, so accruing the full
-        result would overcount."""
+    def test_dispatches_test_generation_accrual_for_new_rows_only(self):
+        """Only newly-created rows count as generated tests. `removed` and
+        `unchanged` don't create `test` rows, so accruing the full result would
+        overcount; a rebuilt prompt does create one, so `updated` counts."""
         mock_db = MagicMock()
         mock_sync_service = MagicMock()
 
@@ -208,8 +210,9 @@ class TestSyncGarakTestSetTask:
             added=7,
             removed=3,
             unchanged=100,
-            new_garak_version="0.14.0",
-            old_garak_version="0.13.0",
+            updated=2,
+            new_garak_version="0.18.0",
+            old_garak_version="0.14.0",
         )
 
         with (
@@ -229,4 +232,4 @@ class TestSyncGarakTestSetTask:
         ):
             sync_garak_test_set_task(test_set_id="test-set-id")
 
-        mock_dispatch_accrual.assert_called_once_with("org-1", QuotaResource.TEST_GENERATION, 7)
+        mock_dispatch_accrual.assert_called_once_with("org-1", QuotaResource.TEST_GENERATION, 9)

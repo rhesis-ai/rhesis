@@ -368,8 +368,8 @@ def span_kind_value(value: Any) -> Any:
 _KIND_VALUE_OPS = (ConditionOp.EQ, ConditionOp.NE, ConditionOp.IN, ConditionOp.NOT_IN)
 
 
-def _problem(error: Exception) -> str:
-    """What a condition's validation found, without pydantic's "Value error, " framing."""
+def validation_text(error: Exception) -> str:
+    """What a validation found, without pydantic's "Value error, " framing."""
     if not isinstance(error, ValidationError):
         return str(error)
     problems = []
@@ -392,7 +392,7 @@ def _normalised_where(where: Any) -> Any:
             condition = Condition.coerce(item)
         except (ValueError, TypeError) as e:
             # Numbered as an editor shows the rows, so it can mark the one at fault.
-            raise ValueError(f"Condition {number}: {_problem(e)}") from None
+            raise ValueError(f"Condition {number}: {validation_text(e)}") from None
         if condition.field == SpecialField.KIND and condition.op in _KIND_VALUE_OPS:
             condition = condition.model_copy(update={"value": span_kind_value(condition.value)})
         conditions.append(condition)
@@ -1311,10 +1311,16 @@ def _first_skipped_reason(rows: Sequence[Dict[str, Any]]) -> str:
     return row.get(ResultKey.REASON) or "not applicable."
 
 
+def _stamped(result: MetricResult, target: Target) -> MetricResult:
+    """``result`` naming the target it judged, so it is stored against that target."""
+    result.details.setdefault(ResultKey.TARGET, target.on.value)
+    return result
+
+
 def _labelled(result: MetricResult, target: Target) -> MetricResult:
     """A single turn's own result, naming its units like a combined one does."""
     result.details.setdefault(ResultKey.LABEL, _label(target))
-    return result
+    return _stamped(result, target)
 
 
 def _single_turn(target: Target, units: Sequence[Unit]) -> bool:
@@ -1452,7 +1458,7 @@ def evaluate_target(
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return judge(unit)
+            return _stamped(judge(unit), target)
         return judge_units(
             trace, target, judge, verdict or (lambda result: _verdict(result, metric))
         )
@@ -1479,7 +1485,7 @@ async def a_evaluate_target(
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return await judge(unit)
+            return _stamped(await judge(unit), target)
         return await a_judge_units(
             trace, target, judge, verdict or (lambda result: _verdict(result, metric))
         )

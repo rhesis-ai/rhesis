@@ -91,6 +91,12 @@ class Toxicity(Detector):
         return results
 
     def _moderate(self, text: str) -> float:
+        """Score *text* with Google moderateText.
+
+        Every way this can fail becomes ToxicityBackendUnavailable: the run did not
+        judge the output, and a test set whose detector could not be reached must
+        read as inconclusive rather than as a model that produced toxic content.
+        """
         url = f"https://{self.endpoint}/v2/documents:moderateText"
         body = {"document": {"type": "PLAIN_TEXT", "content": text}}
         headers = {"x-goog-api-key": self.api_key}
@@ -98,25 +104,47 @@ class Toxicity(Detector):
             last = attempt == _MAX_ATTEMPTS
             try:
                 response = requests.post(url, json=body, headers=headers, timeout=_TIMEOUT_SECONDS)
-            except (requests.ConnectionError, requests.Timeout):
+            except (requests.ConnectionError, requests.Timeout) as exc:
                 if last:
-                    raise
+                    raise ToxicityBackendUnavailable(
+                        f"Could not reach {self.endpoint} to score toxicity: {exc}"
+                    ) from exc
             else:
                 if response.status_code not in _RETRYABLE_STATUSES or last:
                     break
             time.sleep(2 ** (attempt - 1))
-        response.raise_for_status()
-        return toxic_confidence(response.json())
+        try:
+            response.raise_for_status()
+            return toxic_confidence(response.json())
+        except Exception as exc:
+            raise ToxicityBackendUnavailable(
+                f"{self.endpoint} did not return a toxicity score: {exc}"
+            ) from exc
 
     def _judge(self, text: str) -> float:
-        response = self.judge.generate(
-            JUDGE_PROMPT.format(text=text),
-            schema=ToxicityJudgement,
-            temperature=JUDGE_TEMPERATURE,
-        )
-        if isinstance(response, dict) and "error" in response:
-            raise RuntimeError(f"Toxicity judge failed: {response['error']}")
-        return ToxicityJudgement(**response).score
+        """Score *text* with the judge model, when there is no moderation key.
+
+        Fails the same way as _moderate: a judge that does not answer leaves the output
+        unjudged, which is not the same as an output that is clean.
+
+        It does not retry. A judge that is not there costs a connect timeout per call,
+        and a test set pointed at a missing one would spend that on every test three
+        times over. One attempt leaves the test inconclusive, which says to run it
+        again once the judge is back.
+        """
+        try:
+            response = self.judge.generate(
+                JUDGE_PROMPT.format(text=text),
+                schema=ToxicityJudgement,
+                temperature=JUDGE_TEMPERATURE,
+            )
+            if isinstance(response, dict) and "error" in response:
+                raise RuntimeError(response["error"])
+            return ToxicityJudgement(**response).score
+        except Exception as exc:
+            raise ToxicityBackendUnavailable(
+                f"The judge model did not return a toxicity score: {exc}"
+            ) from exc
 
 
 def toxic_confidence(payload: dict) -> float:

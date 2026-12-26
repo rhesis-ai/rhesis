@@ -23,6 +23,9 @@ concurrency:
   # on main, and cancelling there leaves the earlier commit with no test verdict.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

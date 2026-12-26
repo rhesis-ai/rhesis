@@ -1,7 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { metricTargetKeys, spanAttributeKeys } from '@/constants/query-keys';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -11,6 +16,7 @@ import type {
   MetricTargetDescribeRequest,
   MetricTargetDescription,
   MetricTargetPreview,
+  MetricTargetWords,
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
 import type { SpanAttributeCatalogue } from '@/utils/api-client/interfaces/telemetry';
@@ -20,6 +26,10 @@ import { REPORT_DAYS } from '@/constants/endpoint-report';
 export const TARGET_PREVIEW_DEBOUNCE_MS = 600;
 /** Longer for the estimate, which follows the metric's criteria as they are typed. */
 export const TARGET_ESTIMATE_DEBOUNCE_MS = 1200;
+/** How long the builder waits before wording a target nothing has worded yet. */
+export const TARGET_WORDS_DEBOUNCE_MS = 250;
+/** Targets one request may ask the words for; the route refuses more. */
+export const TARGET_WORDS_AT_ONCE = 24;
 /** The latest traces a preview reads. */
 export const TARGET_PREVIEW_TRACES = 50;
 /** Days of spans the attribute catalogue reads. */
@@ -138,6 +148,75 @@ export function useMetricTargetPreview(
     estimateStale:
       targetStale || subjectKey !== sentSubject || query.isFetching,
   };
+}
+
+/**
+ * *target* in words: what a metric with it judges, its pass rule as a sentence,
+ * and a name for it if it is saved. The words come from the target itself, so
+ * they never change and are kept once read, and nothing is read for them. A
+ * target whose words `usePreloadTargetWords` has already read answers at once,
+ * without a request.
+ *
+ * `pending` says the words for this target are not in yet.
+ */
+export function useTargetWords(target: MetricTarget | null) {
+  const isAuthenticated = useIsAuthenticated();
+  const key = target ? JSON.stringify(target) : '';
+  const sent = useDebouncedValue(key, TARGET_WORDS_DEBOUNCE_MS);
+  const query = useQuery<MetricTargetWords, Error>({
+    queryKey: metricTargetKeys.words(key),
+    queryFn: async ({ signal }) => {
+      const [words] = await new ApiClientFactory()
+        .getMetricsClient()
+        .getTargetWords([JSON.parse(key) as MetricTarget], signal);
+      return words;
+    },
+    // Words already read answer at once, whoever read them; a target no one
+    // has worded waits for the typing to stop, so a name isn't sent letter by
+    // letter.
+    enabled: isAuthenticated && !!key && sent === key,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return {
+    ...query,
+    pending: isAuthenticated && !!key && !query.data && !query.error,
+  };
+}
+
+/**
+ * Reads the words for the *targets* nothing has read yet, in one request, and
+ * keeps each under its own key. Showing one of them afterwards asks nothing,
+ * which is how a segment the editor offers has its summary the moment it is
+ * picked. A request that fails changes nothing: the target it was for reads
+ * its own words when it is shown.
+ */
+export function usePreloadTargetWords(targets: MetricTarget[]) {
+  const client = useQueryClient();
+  const isAuthenticated = useIsAuthenticated();
+  const keys = targets.map(target => JSON.stringify(target)).join('\n');
+  const settled = useDebouncedValue(keys, TARGET_PREVIEW_DEBOUNCE_MS);
+  React.useEffect(() => {
+    if (!isAuthenticated || !settled) return;
+    const missing = [...new Set(settled.split('\n'))]
+      .filter(key => !client.getQueryData(metricTargetKeys.words(key)))
+      .slice(0, TARGET_WORDS_AT_ONCE);
+    if (!missing.length) return;
+    const stop = new AbortController();
+    new ApiClientFactory()
+      .getMetricsClient()
+      .getTargetWords(
+        missing.map(key => JSON.parse(key) as MetricTarget),
+        stop.signal
+      )
+      .then(read =>
+        read.forEach((words, i) =>
+          client.setQueryData(metricTargetKeys.words(missing[i]), words)
+        )
+      )
+      .catch(() => {});
+    return () => stop.abort();
+  }, [settled, client, isAuthenticated]);
 }
 
 /**

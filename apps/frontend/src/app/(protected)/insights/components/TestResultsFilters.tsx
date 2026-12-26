@@ -15,6 +15,7 @@ import {
   InsightsFilters,
   InsightsGroupBy,
 } from '../types';
+import type { SpanSource } from '../utils/span-insights';
 import InsightsFilterDrawer, {
   countActiveInsightsDrawerFilters,
   hasActiveInsightsDrawerFilters,
@@ -54,6 +55,9 @@ interface TestResultsFiltersProps {
   searchPlaceholder?: string;
   /** Which drawer sections the view behind this bar actually filters by. */
   filterScope?: InsightsFilterScope;
+  /** The by-span view's source, offered in the drawer when the scope is 'spans'. */
+  spanSource?: SpanSource;
+  onSpanSourceChange?: (source: SpanSource) => void;
   /** Controls the filter drawer from outside; uncontrolled when omitted. */
   filterDrawerOpen?: boolean;
   onFilterDrawerOpenChange?: (open: boolean) => void;
@@ -77,6 +81,8 @@ export default function TestResultsFilters({
   pillGroupLabel = 'Group by',
   searchPlaceholder = 'Search requirements…',
   filterScope = 'requirements',
+  spanSource,
+  onSpanSourceChange,
   filterDrawerOpen: controlledDrawerOpen,
   onFilterDrawerOpenChange,
 }: TestResultsFiltersProps) {
@@ -205,6 +211,8 @@ export default function TestResultsFilters({
           requirementOptions={requirementOptions}
           onApply={handleDrawerApply}
           scope={filterScope}
+          spanSource={spanSource}
+          onSpanSourceChange={onSpanSourceChange}
         />
       )}
     </>

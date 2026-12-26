@@ -46,6 +46,9 @@ google-adk = [
 haystack = [
     "haystack-ai>=2.22.0",
 ]
+mcp = [
+    "mcp>=1.30.0,<2",
+]
 
 [tool.uv]
 # crewai >=1.15.6 caps google-genai below what google-adk >=2.6 and pydantic-ai >=1.106.0

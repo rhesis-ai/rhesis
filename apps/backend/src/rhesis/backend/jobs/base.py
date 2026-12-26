@@ -586,15 +586,9 @@ class BaseJob(Task):
 
         from rhesis.backend.app.crud.test_run import get_test_run
         from rhesis.backend.app.database import get_db_with_tenant_variables
-        from rhesis.backend.jobs.enums import RunStatus
+        from rhesis.backend.app.quota.enforcement import stream_error_message
+        from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
         from rhesis.backend.jobs.utils import update_test_run_with_error
-
-        terminal = {
-            RunStatus.COMPLETED.value,
-            RunStatus.FAILED.value,
-            RunStatus.CANCELLED.value,
-            RunStatus.PARTIAL.value,
-        }
 
         try:
             headers = getattr(self.request, "headers", {}) or {}
@@ -611,10 +605,10 @@ class BaseJob(Task):
                     return
 
                 current = test_run.status.name if test_run.status else None
-                if current in terminal:
+                if current in TERMINAL_RUN_STATUSES:
                     return
 
-                update_test_run_with_error(db, test_run, str(exc))
+                update_test_run_with_error(db, test_run, stream_error_message(exc))
                 db.commit()
                 self.log_with_context(
                     "info",

@@ -8,19 +8,21 @@ import lightTheme from '@/styles/theme';
 import RequirementExamples, {
   EXAMPLES_EMPTY_TEXT,
 } from '../RequirementExamples';
+import { Capability } from '@/constants/capabilities';
 import type {
   RequirementExample,
   RequirementWithMetrics,
 } from '@/utils/api-client/interfaces/requirement';
 
 const mockAddAsTuningCase = jest.fn();
+const mockDenied = new Set<string>();
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: {} }, status: 'authenticated' }),
 }));
 
 jest.mock('@/components/common/Can', () => ({
-  useCan: () => true,
+  useCan: (capability: string) => !mockDenied.has(capability),
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   can: () => true,
@@ -94,6 +96,7 @@ function renderExamples(examples: RequirementExample[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDenied.clear();
   mockAddAsTuningCase.mockResolvedValue({
     metric_id: 'm-custom',
     case_id: 'c-1',
@@ -140,6 +143,17 @@ describe('RequirementExamples', () => {
     expect(
       screen.queryByRole('button', { name: 'Add as tuning case' })
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [Capability.Metric.CREATE, 1],
+    [Capability.Metric.UPDATE, 0],
+  ])('without %s shows %i tuning case buttons', (denied, count) => {
+    mockDenied.add(denied);
+    renderExamples([example()]);
+    expect(
+      screen.queryAllByRole('button', { name: 'Add as tuning case' })
+    ).toHaveLength(count);
   });
 
   it('adds a tuning case for each custom linked metric', async () => {

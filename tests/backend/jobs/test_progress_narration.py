@@ -204,10 +204,11 @@ class TestGarakSyncNarration:
         mock_sync_service = MagicMock()
         mock_sync_service.sync_test_set.return_value = SyncResult(
             added=1,
+            updated=4,
             removed=2,
             unchanged=3,
-            new_garak_version="0.14.0",
-            old_garak_version="0.13.0",
+            new_garak_version="0.18.0",
+            old_garak_version="0.14.0",
         )
 
         with (
@@ -229,7 +230,7 @@ class TestGarakSyncNarration:
         messages = [call.args[0] for call in mock_emit.call_args_list]
         assert messages == [
             "Syncing Garak test set",
-            "Sync complete: 1 added, 2 removed, 3 unchanged",
+            "Sync complete: 1 added, 4 updated, 2 removed, 3 unchanged",
         ]
 
 

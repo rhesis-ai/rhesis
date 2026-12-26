@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
 from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
 from rhesis.backend.app.services.preflight import (
@@ -671,12 +672,12 @@ class TestCheckMetricEndpointIssues:
     def _make_metric(
         self, name, class_name=None, context_required=False, ground_truth_required=False
     ):
-        m = MagicMock()
-        m.name = name
-        m.class_name = class_name
-        m.context_required = context_required
-        m.ground_truth_required = ground_truth_required
-        return m
+        return Metric(
+            name=name,
+            class_name=class_name,
+            context_required=context_required,
+            ground_truth_required=ground_truth_required,
+        )
 
     def test_no_issues_when_all_compatible(self):
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
@@ -703,7 +704,7 @@ class TestCheckMetricEndpointIssues:
         caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 5, 5)
         assert len(issues) == 1
-        assert "ground truth" in issues[0]
+        assert "needs an expected response" in issues[0]
         assert "5 of 5" in issues[0]
 
     def test_ground_truth_required_partial_missing(self):
@@ -714,6 +715,12 @@ class TestCheckMetricEndpointIssues:
         issues = _check_metric_endpoint_issues([metric], caps, 3, 10)
         assert len(issues) == 1
         assert "3 of 10" in issues[0]
+
+    def test_a_code_metric_reading_expectations_needs_no_reference(self):
+        from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
+
+        metric = self._make_metric("mine", class_name="mine", ground_truth_required=True)
+        assert _check_metric_endpoint_issues([metric], _caps(), 5, 5) == []
 
     def test_ground_truth_required_none_missing(self):
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
@@ -980,11 +987,13 @@ class TestCheckMetricCompatibility:
     async def test_warning_on_partial_ground_truth(self):
         from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
 
-        metric = MagicMock()
-        metric.name = "Correctness"
-        metric.class_name = "CorrectnessMetric"
-        metric.context_required = False
-        metric.ground_truth_required = True
+        metric = Metric(
+            id=uuid4(),
+            name="Correctness",
+            class_name="NumericJudge",
+            context_required=False,
+            ground_truth_required=True,
+        )
         metric.target = None  # no run target, as a selected metric without one
 
         db = MagicMock()

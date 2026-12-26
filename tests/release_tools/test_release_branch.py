@@ -100,3 +100,31 @@ def test_dry_run_reports_the_clash_instead_of_claiming_success(
     output = capsys.readouterr().out
     assert "already exists on origin" in output
     assert "Would create" not in output
+
+
+def test_release_from_a_hotfix_branch_needs_no_answer(origin_and_clone, monkeypatch):
+    """A hotfix is cut from the last release's tag, in CI, where nobody can answer a prompt."""
+    _seed, clone = origin_and_clone
+    _git(clone, "checkout", "-b", "hotfix/judge-timeout")
+    monkeypatch.chdir(clone)
+    monkeypatch.setattr("builtins.input", lambda _prompt: pytest.fail("asked for confirmation"))
+
+    created = create_release_branch({"sdk": "patch"}, lambda _component: "0.24.0")
+
+    assert created is True
+    assert find_existing_branch("release/sdk-v0.24.1") == "locally"
+
+
+@pytest.mark.parametrize(("is_terminal", "expected"), [(False, False), (True, True)])
+def test_other_branches_are_confirmed_or_refused(
+    origin_and_clone, monkeypatch, is_terminal, expected
+):
+    _seed, clone = origin_and_clone
+    _git(clone, "checkout", "-b", "feature/x")
+    monkeypatch.chdir(clone)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: is_terminal, raising=False)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "y")
+
+    created = create_release_branch({"sdk": "patch"}, lambda _component: "0.24.0")
+
+    assert created is expected

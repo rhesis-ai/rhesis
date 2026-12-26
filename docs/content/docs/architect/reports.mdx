@@ -24,6 +24,8 @@ Every chart is drawn from a query against your data, the same one behind the Ins
 
 Charts use shades of teal: a pale teal for context and a deeper teal for what the reply is about. When Architect's answer names a value, such as the weakest topic or the run that regressed, that bar or line is drawn in the deeper teal and the rest stay pale. On a chart that already compares runs or endpoints, a highlighted topic keeps its bars and the other topics fade. Charts that compare two to four series give each its own shade, from dark to light, and name each one in the legend. A chart never shows more than four series; for more, Architect narrows the question or uses a heat table. Pass and fail shading in heat tables keeps its usual green and red.
 
+A radar chart leaves out what has no value, such as a metric that errored on every result, and names it below the chart as **Not drawn, no data**. When one of two endpoints has no value for a metric, the metric is left out for both; **Show data** still lists the other's value. A metric that was judged and always failed is drawn at 0%.
+
 A chart shows at most 200 rows. When a breakdown has more, the chart says so; narrow the question (a shorter date range, fewer runs, or a top-N) to see the rest.
 
 ## What you can ask

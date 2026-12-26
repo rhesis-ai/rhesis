@@ -159,10 +159,22 @@ export function useBatchProgress(batch: TestRunBatchDetail): BatchProgress {
     };
   }, [liveUpdates, channelKey, batchId, subscribe, queryClient]);
 
-  // A stable key for the matrices, so the memo below re-runs when any run
-  // progresses without re-running on every poll that changed nothing.
-  const version = matrices
-    .map(matrix => matrix?.version ?? -1)
+  // What the strips read from each grid, as a key, so the memo below re-runs
+  // when a run moves and not on a poll that changed nothing. Not the grid's
+  // `version`: the server leaves it at 0, and a batch stops polling as soon as
+  // it reads as finished, so the last grid arriving terminal a beat later
+  // would move nothing the memo watches and the strips would never settle.
+  const grids = matrices
+    .map(matrix =>
+      matrix
+        ? [
+            matrix.is_terminal ? 'T' : '-',
+            matrix.elapsed_ds ?? '',
+            matrix.test_status,
+            matrix.rows.map(row => row.verdicts).join('/'),
+          ].join(':')
+        : ''
+    )
     .join(',')
     .concat(`|${runs.map(run => run.id).join(',')}`);
 
@@ -239,8 +251,8 @@ export function useBatchProgress(batch: TestRunBatchDetail): BatchProgress {
       runDuration: everyRunTerminal ? batchDuration : null,
       isLoading,
     };
-    // `version` stands in for the matrices, which are new objects on every
+    // `grids` stands in for the matrices, which are new objects on every
     // poll even when nothing about them changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runs, version, batchRunning, isLoading]);
+  }, [runs, grids, batchRunning, isLoading]);
 }

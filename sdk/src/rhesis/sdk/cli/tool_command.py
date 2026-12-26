@@ -36,9 +36,10 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     if response.status_code >= 400:
         raise error_from_response(response)
     if response.headers.get("Content-Type", "").startswith("text/event-stream"):
-        # Event streams are UTF-8; with no charset, requests would read them as Latin-1.
-        response.encoding = "utf-8"
-        payloads = list(iter_sse_messages(response.text.splitlines()))
+        # Split the bytes: str.splitlines() also breaks at U+2028, which JSON leaves unescaped.
+        # Event streams are UTF-8, whatever the charset.
+        lines = (line.decode("utf-8", "replace") for line in response.content.splitlines())
+        payloads = list(iter_sse_messages(lines))
     else:
         payloads = [response.json()]
     answer = next((p for p in payloads if isinstance(p, dict) and p.get("id") == 1), None)

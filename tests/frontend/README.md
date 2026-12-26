@@ -81,11 +81,21 @@ Specs carry tags, and both the Playwright projects and the Make targets select o
 | `@mocked` | `make test-e2e-local` | deterministic empty/populated/error states |
 | `@visual` | manual only | screenshot baselines |
 | `@performance` | manual only | LCP/TTFB/Load thresholds |
+| `@garak` | `make test-e2e-garak` | importing a garak probe and running the test set it makes, through the screens |
+| `@garak-all` | `make test-e2e-garak-all` | the same for every probe in the catalogue, through the HTTP the screens call |
+| `@garak-dynamic` | `make test-e2e-garak-dynamic` | the 14 probes that ship no prompts: synthesise a test set, then run and score it |
 
 `@visual` and `@performance` have Playwright projects but no Make target and no scheduled
 workflow — nothing runs them unless you invoke them yourself
 (`npx playwright test --project=visual`). The comments in `playwright.config.ts` calling them
 nightly describe an intent, not a job that exists.
+
+The three garak tags are for a garak upgrade, not for a pull request. They need a Celery worker
+and something for a run to call, which only the `garak` profile of
+`tests/docker-compose.frontend.yml` starts; `@garak-all` imports the whole corpus and takes about
+half an hour, and `@garak-dynamic` needs a generation model configured on the worker. Neither make
+target nor the Playwright `chromium` project picks them up, so an ordinary E2E run never touches
+them. The procedure that does is the `garak-upgrade` skill.
 
 Tag every new spec. CI runs `make test-e2e-ci-no-build`, which greps for `@sanity|@crud`, so an
 untagged spec silently never runs there. CI also shards Chromium three ways via

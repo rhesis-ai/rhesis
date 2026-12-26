@@ -15,6 +15,8 @@ interface InsightsSummaryBarProps {
   summary: PassFailStats | null;
   endpointName?: string;
   loading?: boolean;
+  /** What the figures count, when it is not whole test results. */
+  noun?: string;
 }
 
 // One shared scale (constants/outcomes.ts). This widget used to band at
@@ -28,12 +30,13 @@ export default function InsightsSummaryBar({
   summary,
   endpointName,
   loading = false,
+  noun,
 }: InsightsSummaryBarProps) {
-  const passRate = summary?.pass_rate ?? 0;
+  const passRate = summary?.pass_rate ?? null;
   const passed = summary?.passed ?? 0;
   const total = summary?.total ?? 0;
   const failed = summary?.failed ?? 0;
-  const barColor = progressColor(passRate);
+  const barColor = passRate === null ? 'primary' : progressColor(passRate);
   // In a loading view the figures are placeholders and the bar an empty track.
   const skeleton = useSkeletonMode();
 
@@ -58,6 +61,21 @@ export default function InsightsSummaryBar({
           <Box component="span" sx={{ color: 'text.secondary' }}>
             Loading results…
           </Box>
+        ) : passRate === null ? (
+          <>
+            <Box component="span" sx={{ fontWeight: 600 }}>
+              No data
+            </Box>
+            {endpointName ? (
+              <Typography
+                component="span"
+                variant="caption"
+                sx={{ color: 'text.disabled', fontWeight: 400 }}
+              >
+                {` · ${endpointName}`}
+              </Typography>
+            ) : null}
+          </>
         ) : (
           <>
             <Box component="span" sx={{ fontWeight: 600 }}>
@@ -69,7 +87,7 @@ export default function InsightsSummaryBar({
               variant="caption"
               sx={{ color: 'text.disabled', fontWeight: 400 }}
             >
-              {formatInsightsSummaryDetail(passed, total, failed)}
+              {formatInsightsSummaryDetail(passed, total, failed, noun)}
               {endpointName ? ` · ${endpointName}` : ''}
             </Typography>
           </>
@@ -78,8 +96,10 @@ export default function InsightsSummaryBar({
 
       <LinearProgress
         aria-label={loading ? 'Loading pass rate' : 'Pass rate'}
+        // An empty bar would be read out as 0%.
+        aria-valuetext={!loading && passRate === null ? 'No data' : undefined}
         variant={loading && !skeleton ? 'indeterminate' : 'determinate'}
-        value={skeleton ? 0 : loading ? undefined : passRate}
+        value={skeleton ? 0 : loading ? undefined : (passRate ?? 0)}
         color={loading ? 'primary' : barColor}
         sx={{
           height: 4,

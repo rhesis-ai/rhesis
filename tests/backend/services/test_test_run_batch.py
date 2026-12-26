@@ -17,7 +17,7 @@ from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
-from rhesis.backend.app.services.test_run_batch import get_batch, start_batch
+from rhesis.backend.app.services.test_run_batch import get_batch, rerun_batch, start_batch
 
 BATCH = "rhesis.backend.app.services.test_run_batch"
 
@@ -388,6 +388,7 @@ def _batch_of(
     batch_name=None,
     set_tag=None,
     total_tests=0,
+    config_attributes=None,
 ):
     """Real test run rows for one batch over the named sets.
 
@@ -406,6 +407,7 @@ def _batch_of(
             user_id=db_user.id,
             endpoint_id=db_endpoint.id,
             test_set_id=org_sets[name].id,
+            attributes=dict(config_attributes or {}),
         )
         test_db.add(config)
         test_db.flush()
@@ -430,6 +432,95 @@ def _batch_of(
         test_db.add(run)
     test_db.flush()
     return batch_id
+
+
+def test_a_batch_runs_again_with_the_settings_it_ran_with(
+    test_db, org_sets, db_user, db_status, db_endpoint, submit
+):
+    metric = {"id": str(uuid.uuid4()), "name": "Relevance"}
+    batch_id = _batch_of(
+        test_db,
+        org_sets,
+        db_user,
+        db_status,
+        db_endpoint,
+        "alpha",
+        "beta",
+        config_attributes={
+            "execution_mode": "Sequential",
+            "metrics": [metric],
+            # Where the old batch came from, which the new one is no part of.
+            "batch_id": "old",
+            "schedule_id": str(uuid.uuid4()),
+        },
+    )
+
+    result = rerun_batch(test_db, db_user, batch_id)
+
+    assert result["batch_id"] != batch_id
+    assert sorted(m["test_set_name"] for m in result["members"]) == ["alpha", "beta"]
+    for config in _configs(test_db, result):
+        assert config.attributes["execution_mode"] == "Sequential"
+        assert config.attributes["metrics"] == [metric]
+        assert config.attributes["batch_id"] == result["batch_id"]
+        assert "schedule_id" not in config.attributes
+
+
+def test_a_batch_runs_again_over_the_tests_it_filtered_to(
+    test_db, org_sets, db_user, db_status, db_endpoint, submit
+):
+    """Only alpha has a test tagged smoke, so beta is left out again, not run whole."""
+    batch_id = _batch_of(
+        test_db,
+        org_sets,
+        db_user,
+        db_status,
+        db_endpoint,
+        "alpha",
+        "beta",
+        config_attributes={"tests_tagged": ["smoke"], "tests_tagged_match": "all"},
+    )
+
+    result = rerun_batch(test_db, db_user, batch_id)
+
+    assert [m["test_set_name"] for m in result["members"]] == ["alpha"]
+    assert [skipped["test_set"] for skipped in result["skipped"]] == ["beta"]
+    [config] = _configs(test_db, result)
+    assert config.attributes["tests_tagged"] == ["smoke"]
+    assert config.attributes["tests_tagged_match"] == "all"
+
+
+def test_a_batch_of_a_tag_runs_that_tag_again(
+    test_db, org_sets, db_user, db_status, db_endpoint, submit
+):
+    """The tag is the instruction, so a re-run picks up a set tagged since."""
+    batch_id = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", set_tag="nightly"
+    )
+
+    result = rerun_batch(test_db, db_user, batch_id)
+
+    assert result["test_set_tag"] == "nightly"
+    assert sorted(m["test_set_name"] for m in result["members"]) == ["alpha", "beta"]
+
+
+def test_rerunning_a_batch_that_is_not_there_says_so(test_db, db_user):
+    with pytest.raises(LookupError):
+        rerun_batch(test_db, db_user, str(uuid.uuid4()))
+
+
+def test_route_reruns_a_batch(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint, submit
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    test_db.commit()
+
+    missing = authenticated_client.post(f"/test_runs/batches/{uuid.uuid4()}/rerun")
+    assert missing.status_code == 404, missing.text
+
+    response = authenticated_client.post(f"/test_runs/batches/{batch_id}/rerun")
+    assert response.status_code == 200, response.text
+    assert response.json()["batch_id"] != batch_id
 
 
 def test_batches_are_found_by_the_sets_they_ran(test_db, org_sets, db_user, db_status, db_endpoint):

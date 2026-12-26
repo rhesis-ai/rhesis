@@ -32,4 +32,34 @@ describe('InsightsSummaryBar', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/failed/)).not.toBeInTheDocument();
   });
+
+  it('says there is no data when nothing was judged', () => {
+    render(
+      <InsightsSummaryBar
+        summary={{ total: 0, passed: 0, failed: 0, pass_rate: null }}
+        endpointName="Insurance Chatbot"
+      />
+    );
+
+    expect(screen.getByText('No data')).toBeInTheDocument();
+    expect(screen.getByText(/Insurance Chatbot/)).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('progressbar', { name: 'Pass rate' })
+    ).toHaveAttribute('aria-valuetext', 'No data');
+  });
+
+  it('still shows 0% when everything failed', () => {
+    render(
+      <InsightsSummaryBar
+        summary={{ total: 2, passed: 0, failed: 2, pass_rate: 0 }}
+      />
+    );
+
+    expect(screen.getByText('0.0%')).toBeInTheDocument();
+    expect(screen.queryByText('No data')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('progressbar', { name: 'Pass rate' })
+    ).not.toHaveAttribute('aria-valuetext');
+  });
 });

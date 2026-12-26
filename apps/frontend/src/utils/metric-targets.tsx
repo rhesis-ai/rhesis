@@ -174,6 +174,11 @@ export function offeredTargets(
   );
 }
 
+/** Whether a metric needing a reference answer can take this target. */
+export function fitsReferenceAnswer(on: string): boolean {
+  return on === METRIC_TARGET.TURN || on === METRIC_TARGET.RUN;
+}
+
 /**
  * The presets an editor offers plus "Custom spans" when the metric can judge
  * single spans: it can whenever it can take a per-span preset.

@@ -107,7 +107,9 @@ const matrix = (runId: string, isTerminal = true): VerdictMatrix =>
     project_id: 'p1',
     status: isTerminal ? 'completed' : 'progress',
     is_terminal: isTerminal,
-    version: 1,
+    // The server never sets this, so a grid turning terminal changes nothing
+    // about it. The strips have to read the grid itself.
+    version: 0,
     test_ids: null,
     test_status: 'PP',
     test_started_ds: [0, 10],
@@ -214,6 +216,48 @@ describe('useBatchProgress', () => {
     expect(result.current.active).toBe(true);
     expect(result.current.runDuration).toBeNull();
     expect(result.current.serverElapsed).toBeCloseTo(2);
+  });
+
+  it('settles when the last grid turns terminal after the batch has', async () => {
+    // The batch reads as finished a beat before the grid of its last run
+    // does: they are read apart. Nothing is polled once the batch reads as
+    // finished, so that grid arriving terminal is the last thing that can
+    // settle the strips.
+    mockIsConnected = true;
+    mockGetVerdictMatrix.mockImplementation((id: string) =>
+      Promise.resolve(matrix(id, false))
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const live = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const runs = [
+      run('r1', 'Safety checks', '2026-12-02T10:00:00Z'),
+      run('r2', 'Billing rules', '2026-12-02T10:00:00Z'),
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ batch }: { batch: TestRunBatchDetail }) => useBatchProgress(batch),
+      { wrapper: live, initialProps: { batch: batchOf(runs, 'Progress') } }
+    );
+    await waitFor(() => expect(result.current.runs[1].total).toBe(2));
+    expect(result.current.active).toBe(true);
+
+    // The batch finishes while the grids still read as running.
+    rerender({ batch: batchOf(runs, 'Completed') });
+    expect(result.current.active).toBe(true);
+
+    // Then each run's own last tick brings its grid in, terminal.
+    mockGetVerdictMatrix.mockImplementation((id: string) =>
+      Promise.resolve(matrix(id, true))
+    );
+    emit('test_run.progressed', { channel: 'test_run:r1' });
+    emit('test_run.progressed', { channel: 'test_run:r2' });
+
+    await waitFor(() => expect(result.current.active).toBe(false));
+    expect(result.current.runDuration).toBeCloseTo(2);
   });
 });
 

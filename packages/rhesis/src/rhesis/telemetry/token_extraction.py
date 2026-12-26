@@ -57,6 +57,13 @@ _INPUT_KEYS = [
     "promptTokenCount",  # camelCase variant
 ]
 
+# Gemini reports tool-use prompt tokens separately from prompt_token_count.
+# They are billed as input and included in total_token_count.
+_TOOL_USE_PROMPT_KEYS = [
+    "tool_use_prompt_token_count",
+    "toolUsePromptTokenCount",  # camelCase variant
+]
+
 _OUTPUT_KEYS = [
     "output_tokens",
     "completion_tokens",
@@ -105,6 +112,7 @@ _CACHE_READ_KEYS = [
 
 _ALL_KEYS = (
     *_INPUT_KEYS,
+    *_TOOL_USE_PROMPT_KEYS,
     *_OUTPUT_KEYS,
     *_THOUGHTS_KEYS,
     *_TOTAL_KEYS,
@@ -311,6 +319,13 @@ def extract_token_usage(usage: Union[Dict, Any]) -> Tuple[int, int, int]:
     cache_in_input = "input_token_details" in usage or "input_tokens_details" in usage
     if openai_shape or gemini_shape or cache_in_input:
         input_tokens = max(0, input_tokens - cache_creation_tokens - cache_read_tokens)
+
+    # Gemini's prompt_token_count omits tool-use prompt tokens (tool results fed
+    # back as input). They are part of total_token_count, so fold them into input.
+    # Otherwise input is short, and a total we have to compute is short by the same
+    # amount. A payload that already reports input_tokens is left alone.
+    if gemini_shape:
+        input_tokens += get_first_value(usage, _TOOL_USE_PROMPT_KEYS)
 
     # Extract output tokens (try all common key names)
     output_tokens = get_first_value(usage, _OUTPUT_KEYS)

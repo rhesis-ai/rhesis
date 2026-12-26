@@ -17,6 +17,7 @@ from rhesis.sdk.metrics.targets import (
     ResultKey,
     Target,
     TargetKind,
+    a_evaluate_target,
     check_target,
     default_target,
     evaluate_target,
@@ -564,7 +565,11 @@ def test_a_single_turn_gives_the_metrics_own_result():
     result = Longer().evaluate(input="Hi", output="Hello", target="turn")
 
     # Its own result, named like a combined one so "1 of 1 turns" can be said of it.
-    assert result.details == {ResultKey.REASON: "5 chars", ResultKey.LABEL: "turns"}
+    assert result.details == {
+        ResultKey.REASON: "5 chars",
+        ResultKey.LABEL: "turns",
+        ResultKey.TARGET: "turn",
+    }
 
 
 def test_the_whole_run_is_judged_once():
@@ -643,3 +648,22 @@ def test_a_reference_answer_rules_out_the_conversation():
     assert TargetKind.CONVERSATION not in supported_targets(Longer, compares=["response"])
     assert TargetKind.CONVERSATION not in supported_targets(DeepEvalContextualRecall)
     assert TargetKind.TURN in supported_targets(DeepEvalContextualRecall)
+
+
+@pytest.mark.parametrize("on", ["conversation", "run"])
+def test_a_whole_trace_result_names_its_target(on):
+    trace = Trace.from_conversation(CONVERSATION)
+
+    result = evaluate_target(ReadsTrace(), trace, on)
+    a_result = asyncio.run(a_evaluate_target(ReadsTrace(), trace, on))
+
+    assert result.details[ResultKey.TARGET] == on
+    assert a_result.details[ResultKey.TARGET] == on
+
+
+def test_a_single_turn_result_names_its_target():
+    trace = Trace.from_conversation(CONVERSATION[:2])
+
+    result = evaluate_target(Longer(), trace, "turn")
+
+    assert result.details[ResultKey.TARGET] == "turn"

@@ -2,13 +2,14 @@ import { test, expect } from '@playwright/test';
 import { TestSetsPage } from '../pages/TestSetsPage';
 
 /**
- * Garak v0.14 upgrade tests — NEW feature #1477.
+ * The Garak import drawer: it opens, it lists probe modules, and a probe imports
+ * into tests you can see in the grid. Nothing here is tied to a garak version.
  *
- * Covers: B9.1 (dialog opens with v0.14 probes), B9.2 (import probes and verify
- * test cases appear in the grid).
- * Tagged @new-feature for separate CI execution against staging.
+ * The garak upgrade suites go much further (import every probe, run it, read the
+ * verdicts) but need a Celery worker and a target to call. This one runs against
+ * an ordinary stack. Tagged @new-feature, so CI's @sanity|@crud|@a11y grep skips it.
  */
-test.describe('Garak v0.14 — import probe drawer @new-feature', () => {
+test.describe('Garak — import probe drawer @new-feature', () => {
   test('can open the Import from Garak drawer', async ({ page }) => {
     const testSetsPage = new TestSetsPage(page);
     await testSetsPage.goto();
@@ -47,7 +48,7 @@ test.describe('Garak v0.14 — import probe drawer @new-feature', () => {
     );
   });
 
-  test('Garak drawer lists probe modules from v0.14', async ({ page }) => {
+  test('Garak drawer lists probe modules', async ({ page }) => {
     const testSetsPage = new TestSetsPage(page);
     await testSetsPage.goto();
     await testSetsPage.expectLoaded();

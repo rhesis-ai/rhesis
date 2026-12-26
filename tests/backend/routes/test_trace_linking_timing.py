@@ -161,6 +161,53 @@ class TestTraceLinkingTiming:
             test_db.refresh(span)
             assert span.test_result_id == test_result.id
 
+    def test_a_late_batch_links_the_spans_of_every_test_in_it(
+        self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration
+    ):
+        """An SDK running tests side by side sends their spans together. The batch starts with
+        a span outside any test and one whose test has no result yet; neither stops the rest."""
+        org_id = str(test_organization.id)
+        tests = [db_test] + [
+            models.Test(
+                organization_id=db_test.organization_id,
+                user_id=db_test.user_id,
+                prompt_id=db_test.prompt_id,
+                test_type_id=db_test.test_type_id,
+                project_id=db_test.project_id,
+            )
+            for _ in range(2)
+        ]
+        test_db.add_all(tests[1:])
+        test_db.flush()
+        finished = tests[:2]
+        results = {
+            test.id: self.create_test_result(
+                test_db, db_test_run, test, db_test_configuration, org_id
+            ).id
+            for test in finished
+        }
+
+        def span_of(test):
+            return self.create_test_span(
+                trace_id=uuid4().hex,
+                test_run_id=str(db_test_run.id),
+                test_id=str(test.id),
+                test_configuration_id=str(db_test_configuration.id),
+                project_id=str(db_project.id),
+            )
+
+        outside = span_of(db_test)
+        outside.attributes = {}
+        batch = [outside, *(span_of(test) for test in reversed(tests)), span_of(db_test)]
+        stored = create_trace_spans(test_db, batch, org_id)
+
+        linked = TraceLinkingService(test_db).link_traces_for_incoming_batch(stored, org_id)
+
+        assert linked == 3
+        for span in stored:
+            test_db.refresh(span)
+            assert span.test_result_id == results.get(span.test_id)
+
     @pytest.mark.asyncio
     async def test_concurrent_span_arrival_and_result_creation(
         self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration

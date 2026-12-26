@@ -38,7 +38,7 @@ export const PAGE_HEADERS = {
   insights: {
     title: 'Insights',
     description:
-      'View pass rates by requirement, impact or parent requirement, broken down by metric and topic. Filter by time range or pick specific test runs in the filter drawer.',
+      'View pass rates by requirement, or by the tool calls, retrievals and turns a metric judged. Filter by time range or pick specific test runs in the filter drawer.',
     href: '/insights',
   },
   jobs: {

@@ -101,10 +101,10 @@ Region configuration uses two separate variables depending on context:
 | Context | Variable | Source | Where it is consumed |
 |---|---|---|---|
 | Running Polyphemus service | `POLYPHEMUS_LOCATION` | Helm values, e.g. `charts/rhesis/values-prd.yaml` (defaults to `us-central1`) | `apps/polyphemus/src/rhesis/polyphemus/routers/services.py` |
-| Vertex model deployment | `GCP_REGION` | `secrets.REGION` in `.github/workflows/polyphemus-vertex-ai.yml`, or the local environment | `apps/polyphemus/model_deployment/config.py` |
+| Vertex model deployment | `GCP_REGION` | Local environment | `apps/polyphemus/model_deployment/config.py` |
 
-The two are independent — setting one does not affect the other. When running the model deployment
-script locally you must export `GCP_REGION` yourself (see
+The two are independent — setting one does not affect the other. Before running the model deployment
+script, export `GCP_REGION` yourself (see
 `apps/polyphemus/model_deployment/.env.example`).
 
 ### vLLM logging level (v0.2.9+)

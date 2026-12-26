@@ -282,27 +282,25 @@ set is executed without explicit per-execution metrics.
 ### Get Current Metrics
 
 <CodeBlock filename="get_metrics.py" language="python">
-{`metrics = test_set.get_metrics()
-for m in metrics:
-    print(f"  {m['name']} (id: {m['id']})")`}
+{`for metric in test_set.get_metrics():
+    print(metric.name, metric.id)`}
 </CodeBlock>
 
 ### Add Metrics
 
-Add a single metric or a list. Each item can be a dict with an `"id"` key, a UUID string, or a
-metric name string.
+Add a single metric or a list. Each can be a [`Metric`](/sdk/metrics), its name or its id. A name
+that several metrics share raises an error that lists their ids. `execute()` and `rescore()` take
+metrics the same way.
 
 <CodeBlock filename="add_metrics.py" language="python">
-{`# Single metric by name
+{`from rhesis.sdk.metrics import Metrics
+
+test_set.add_metric(Metrics.pull(name="Clarity"))
+
+# By name
 test_set.add_metric("Accuracy")
 
-# Single metric by UUID
-test_set.add_metric("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
-
-# Single metric by dict
-test_set.add_metric({"id": "abc-123"})
-
-# Multiple metrics at once
+# Several at once
 test_set.add_metrics(["Accuracy", "Toxicity", "Relevance"])`}
 </CodeBlock>
 

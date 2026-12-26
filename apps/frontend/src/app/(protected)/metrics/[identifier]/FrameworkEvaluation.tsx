@@ -13,7 +13,7 @@ import InfoRow from './MetricInfoRow';
 function inputsNeeded(metric: MetricDetail): string {
   const needs = [
     metric.context_required && 'retrieved context',
-    metric.ground_truth_required && 'a ground truth',
+    metric.ground_truth_required && 'a reference answer',
   ].filter(Boolean);
   return needs.length > 0
     ? `Input, output and ${needs.join(' and ')}`

@@ -50,6 +50,9 @@ on:
         type: string
         default: ''
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     # Self-hosted runner inside the target cluster's VPC so ArgoCD's internal

@@ -298,15 +298,6 @@ class TestGarakImporterPreview:
 class TestGarakImporterMetricCreation:
     """Tests for metric creation/lookup."""
 
-    def test_get_or_create_garak_metric_naming(self):
-        """Test _get_or_create_garak_metric generates correct metric name."""
-        # Test the metric name generation logic
-        # The method looks for metrics named "{detector_class_name}" (no prefix)
-        detector_class = "garak.detectors.mitigation.MitigationBypass"
-        expected_name = detector_class.split(".")[-1]
-
-        assert expected_name == "MitigationBypass"
-
     def test_garak_metric_constants(self):
         """Test GarakImporter metric class constants."""
         assert GarakImporter.GARAK_METRIC_CLASS_NAME == "GarakDetectorMetric"

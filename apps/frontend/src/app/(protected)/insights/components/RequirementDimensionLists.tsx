@@ -1,8 +1,7 @@
 'use client';
 
 import React from 'react';
-import { alpha, Box, Theme, Typography } from '@mui/material';
-import { getReviewBand } from '@/constants/outcomes';
+import { Box, Typography } from '@mui/material';
 import {
   DimensionItem,
   RequirementInsightColumn,
@@ -12,6 +11,8 @@ import {
   buildInsightsFailedTestsUrl,
   InsightsFailedTestsScope,
 } from '../utils/insights-failed-tests';
+import InsightsRateRow from './InsightsRateRow';
+import InsightsSectionLabel from './InsightsSectionLabel';
 
 /** The column the rows sit in: what a drill-down is scoped to. */
 export type InsightsColumnScope = Pick<
@@ -35,49 +36,6 @@ export function columnScope(
         requirementParentName: column.name,
       };
   }
-}
-
-function passRateTextColor(item: DimensionItem): string {
-  if (item.total === 0) return 'text.secondary';
-  return `${getReviewBand(item.pass_rate).colorKey}.main`;
-}
-
-function passRateRowBackground(
-  item: DimensionItem,
-  clickable: boolean
-): (theme: Theme) => object {
-  return theme => {
-    if (item.total === 0) {
-      return {
-        bgcolor: alpha(theme.palette.grey[500], 0.06),
-        ...(clickable
-          ? {
-              '&:hover': {
-                bgcolor: alpha(theme.palette.grey[500], 0.1),
-              },
-            }
-          : {}),
-      };
-    }
-
-    const { colorKey } = getReviewBand(item.pass_rate);
-    const main = theme.palette[colorKey].main;
-
-    return {
-      bgcolor: alpha(main, 0.08),
-      ...(clickable
-        ? {
-            '&:hover': {
-              bgcolor: alpha(main, 0.14),
-            },
-          }
-        : {}),
-    };
-  };
-}
-
-function formatPassRate(item: DimensionItem): string {
-  return item.total === 0 ? '—' : `${item.pass_rate.toFixed(0)}%`;
 }
 
 interface DimensionRowsProps {
@@ -119,82 +77,17 @@ function DimensionRows({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      {items.map(item => {
-        const clickable = isClickable(item);
-        return (
-          <Box
-            key={item.id ?? item.name}
-            role={clickable ? 'button' : undefined}
-            tabIndex={clickable ? 0 : undefined}
-            onClick={clickable ? () => openTestsForDimension(item) : undefined}
-            onKeyDown={
-              clickable
-                ? e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openTestsForDimension(item);
-                    }
-                  }
-                : undefined
-            }
-            sx={[
-              {
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                py: 0.625,
-                px: 1,
-                cursor: clickable ? 'pointer' : 'default',
-                borderRadius: 1,
-              },
-              passRateRowBackground(item, clickable),
-            ]}
-          >
-            <Typography
-              variant="body2"
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-              title={item.name}
-            >
-              {item.name}
-            </Typography>
-            <Typography
-              variant="body2"
-              fontWeight={600}
-              sx={{
-                flexShrink: 0,
-                color: passRateTextColor(item),
-              }}
-            >
-              {formatPassRate(item)}
-            </Typography>
-          </Box>
-        );
-      })}
+      {items.map(item => (
+        <InsightsRateRow
+          key={item.id ?? item.name}
+          name={item.name}
+          passRate={item.total === 0 ? null : item.pass_rate}
+          onOpen={
+            isClickable(item) ? () => openTestsForDimension(item) : undefined
+          }
+        />
+      ))}
     </Box>
-  );
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <Typography
-      variant="caption"
-      fontWeight={600}
-      color="text.secondary"
-      sx={{
-        display: 'block',
-        mb: 1,
-        textTransform: 'uppercase',
-        letterSpacing: '0.03em',
-      }}
-    >
-      {children}
-    </Typography>
   );
 }
 
@@ -213,7 +106,7 @@ export function RequirementMetricList({
 
   return (
     <Box>
-      <SectionLabel>Metrics</SectionLabel>
+      <InsightsSectionLabel>Metrics</InsightsSectionLabel>
       <DimensionRows
         items={items}
         insightsFilters={insightsFilters}
@@ -233,7 +126,7 @@ export function RequirementTopicList({
 
   return (
     <Box>
-      <SectionLabel>Topics</SectionLabel>
+      <InsightsSectionLabel>Topics</InsightsSectionLabel>
       <DimensionRows
         items={items}
         insightsFilters={insightsFilters}

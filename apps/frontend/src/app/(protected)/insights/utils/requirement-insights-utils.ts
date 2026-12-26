@@ -43,7 +43,8 @@ export interface DimensionItem {
   total: number;
   passed: number;
   failed: number;
-  pass_rate: number;
+  /** Null when there was nothing to rate. */
+  pass_rate: number | null;
 }
 
 /**
@@ -65,15 +66,26 @@ export interface RequirementInsightColumn {
   topics: DimensionItem[];
 }
 
+/** Compare by pass rate, worst first, with no pass rate last. */
+export function comparePassRateAsc(
+  a: { pass_rate: number | null },
+  b: { pass_rate: number | null }
+): number {
+  if (a.pass_rate === null || b.pass_rate === null) {
+    return Number(a.pass_rate === null) - Number(b.pass_rate === null);
+  }
+  return a.pass_rate - b.pass_rate;
+}
+
 /** Sort ascending by pass rate (worst first), with zero-test items last. */
 export function sortByPassRateAsc<
-  T extends { pass_rate: number; total: number },
+  T extends { pass_rate: number | null; total: number },
 >(items: T[]): T[] {
   return [...items].sort((a, b) => {
     const aEmpty = a.total === 0;
     const bEmpty = b.total === 0;
     if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
-    return a.pass_rate - b.pass_rate;
+    return comparePassRateAsc(a, b);
   });
 }
 
@@ -100,7 +112,7 @@ export function rowToPassFailStats(row: InsightsRow): PassFailStats {
     total: passed + failed,
     passed,
     failed,
-    pass_rate: Number(row.pass_rate ?? 0),
+    pass_rate: typeof row.pass_rate === 'number' ? row.pass_rate : null,
   };
 }
 
@@ -469,7 +481,7 @@ export const EMPTY_INSIGHTS_SUMMARY: PassFailStats = {
   total: 0,
   passed: 0,
   failed: 0,
-  pass_rate: 0,
+  pass_rate: null,
 };
 
 /** The fetched half of `RequirementInsightsData` -- what the server prefetch seeds. */

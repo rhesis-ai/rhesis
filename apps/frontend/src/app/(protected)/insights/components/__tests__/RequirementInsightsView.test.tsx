@@ -66,6 +66,22 @@ describe('RequirementInsightsView', () => {
     );
   });
 
+  it('shows only the error, not a zero pass rate, when loading failed', () => {
+    renderView({
+      insights: {
+        summary: null,
+        columns: [],
+        loading: false,
+        error: 'Too many test runs',
+        noRuns: false,
+      },
+      columnRows: [],
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many test runs');
+    expect(screen.queryByText(/Pass Rate/)).not.toBeInTheDocument();
+  });
+
   it('shows loading skeleton while insights are loading', () => {
     renderView({
       insights: {

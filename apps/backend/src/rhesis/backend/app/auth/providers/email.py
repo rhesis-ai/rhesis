@@ -16,10 +16,33 @@ from rhesis.backend.app.auth.constants import AuthProviderType
 from rhesis.backend.app.auth.password_policy import validate_password
 from rhesis.backend.app.auth.providers.base import AuthProvider, AuthUser
 from rhesis.backend.app.config.settings import get_auth_settings
-from rhesis.backend.app.utils.encryption import hash_password, verify_password
+from rhesis.backend.app.models.user import User
+from rhesis.backend.app.utils.encryption import (
+    hash_password,
+    password_needs_rehash,
+    verify_password,
+)
 from rhesis.backend.app.utils.redact import redact_email
 
 logger = logging.getLogger(__name__)
+
+
+def _upgrade_password_hash(db: Session, user: User, password: str) -> None:
+    """Re-hash a just-verified password stored with bcrypt or older parameters.
+
+    Best-effort: a failure keeps the old hash and never blocks the login.
+    """
+    from rhesis.backend.app.crud.user import replace_password_hash
+
+    # bcrypt ignores bytes past 72, so at that length the real password may be longer.
+    if len(password.encode()) >= 72 or not password_needs_rehash(user.password_hash):
+        return
+    try:
+        with db.begin_nested():
+            replace_password_hash(db, user.id, user.password_hash, hash_password(password))
+    except Exception as e:
+        # Only the type: a database error's text includes the hashes.
+        logger.warning("Could not upgrade a password hash: %s", type(e).__name__)
 
 
 class EmailProvider(AuthProvider):
@@ -36,7 +59,7 @@ class EmailProvider(AuthProvider):
     Features:
         - User registration with email/password
         - Login with email/password
-        - Password hashing with bcrypt
+        - Password hashing with Argon2id (older bcrypt hashes are upgraded at login)
         - Configurable registration (can be disabled for invite-only)
     """
 
@@ -107,15 +130,10 @@ class EmailProvider(AuthProvider):
     ) -> AuthUser:
         """Blocking body of :meth:`authenticate`; must run in a worker thread.
 
-        Both the user lookup (psycopg) and the bcrypt compare block, so this
+        Both the user lookup (psycopg) and the password hash compare block, so this
         never runs on the event loop. Callers that are already in a thread --
         ``/auth/login/email`` -- call this directly rather than paying a second
         thread hop.
-
-        The checks stay in their original order: a missing credential is
-        rejected before any lookup, and a user with no password_hash is
-        rejected before the bcrypt compare, so the cost profile of every
-        failure mode is unchanged.
         """
         if not email or not password:
             raise HTTPException(
@@ -166,6 +184,8 @@ class EmailProvider(AuthProvider):
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
             )
+
+        _upgrade_password_hash(db, user, password)
 
         logger.info("Successful email/password login for: %s", redact_email(email))
 
@@ -241,10 +261,10 @@ class EmailProvider(AuthProvider):
         """Blocking tail of :meth:`register`; must run in a worker thread.
 
         Everything here blocks: the MX lookup is DNS I/O, the uniqueness check
-        is a query, bcrypt burns a core, and the insert is another query. The
+        is a query, hashing burns a core, and the insert is another query. The
         password policy check is *not* here -- it stays awaited in
         :meth:`register` so a weak password is still rejected before we spend a
-        DNS round trip or a bcrypt hash on it.
+        DNS round trip or a password hash on it.
         """
         # Import here to avoid circular imports
         from rhesis.backend.app.auth.disposable_email import screen_signup_email

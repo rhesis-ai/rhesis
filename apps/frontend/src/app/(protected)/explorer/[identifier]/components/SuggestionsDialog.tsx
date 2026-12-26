@@ -463,8 +463,8 @@ export default function SuggestionsDialog({
                 break;
               }
 
-              // ── Pipeline-level failure before any suggestion could be
-              // produced (e.g. quota exhaustion during model resolution) --
+              // ── Generation failed, before any suggestion (e.g. quota
+              // exhaustion) or partway, where the ones already sent continue --
               // distinct from the per-item `error` field on output/evaluation
               // events, which reports one row failing while the rest of the
               // pipeline keeps going.

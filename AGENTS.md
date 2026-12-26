@@ -63,9 +63,16 @@ only a release after no image reads it. `quickstart-smoke.yml` runs `./rh start`
 the compose files, `.env.example` or `scripts/rh/`.
 
 When a change needs self-hosters to act on upgrade (a new setting, proxy route, redirect URI or
-removed variable), write numbered steps under `### Upgrading a self-hosted deployment` in the
-`## [Unreleased]` section of the root `CHANGELOG.md`, in the same PR. The release tool moves them
-into the next platform release and its GitHub release notes, and writes "None" when there are none.
+removed variable), write numbered steps under `### Upgrading a self-hosted deployment` in the PR
+description. The release tool copies them into the platform release notes.
+
+## Changelogs
+
+**Don't edit a `CHANGELOG.md` or `docs/content/changelog.mdx` in a feature or fix PR.** When a
+release is cut, the release tool writes them with an AI model from PR descriptions and
+diffs, and CI refuses new text under `## [Unreleased]`. So the PR description has to say what
+changes for users: what happened before, what happens now, and what breaks.
+`penelope/CHANGELOG.md` is the exception: it's still by hand.
 
 ## Worktrees
 
@@ -94,8 +101,8 @@ Port blocks run out after 20 concurrent worktrees, so remove yours when done:
 
 ## Testing
 
-Tests live under `tests/` — `backend/`, `sdk/`, `frontend/`, plus `k6/`, `load/`, `notifications/`,
-`penelope/`, `polyphemus/`, `release_tools/` — never next to source.
+Tests live under `tests/` — `backend/`, `sdk/`, `frontend/`, plus `garak-e2e/`, `k6/`, `load/`,
+`notifications/`, `penelope/`, `polyphemus/`, `release_tools/` — never next to source.
 
 Each suite has different working-directory and Docker requirements. Backend: invoke the
 `backend-testing` skill. SDK: see `sdk/AGENTS.md`.
@@ -114,9 +121,13 @@ function; don't silence it with a `per-file-ignores` entry. That debt list only 
 - **Never commit on `main`.** Check `git branch --show-current` first; if on `main`, create a
   branch before committing: `git fetch origin && git checkout main && git pull origin main &&
 git checkout -b feature/short-description`.
-- **Sign off every commit** — `git commit -s`. The `DCO` check is required and fails the whole PR
-  on a single commit without a `Signed-off-by` trailer matching the commit author. To fix commits
-  already made: `git rebase --signoff origin/main`, then `git push --force-with-lease`.
+- **Sign off every commit** — `git commit -s`. `DCO` is a required check on PRs into `main`, and
+  one commit without a `Signed-off-by` trailer matching its author fails it. To fix commits already
+  made: `git rebase --signoff origin/main`, then `git push --force-with-lease`.
+- **Put the sign-off in the squash body too.** GitHub builds a squash commit's message from the
+  branch and does not carry `Signed-off-by` across, so a squash merge drops it without saying so.
+  That is how the unsigned commits already in this history got in. End every squash body you write
+  with the trailer.
 - Stage changes selectively (`git add <file>` or `git add -p`), not `git add .`/`git add -A`.
 - Group commits by logical change (feature, fix, refactor, docs, config, test) — don't mix them.
 - Follow Conventional Commits: `<type>[optional scope]: <description>`

@@ -23,7 +23,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.services.metric_tuning.improve import RUN_REJECTION_LIMIT
+from rhesis.backend.app.services.metric_tuning.improve import (
+    RUN_REJECTION_LIMIT,
+    count_run_disagreements,
+)
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses
 from tests.backend.routes.test_metric_tuning_improve import (  # noqa: F401
     _make_metric,
@@ -53,6 +56,7 @@ def _result_scored_by(
     *,
     passed: bool = True,
     output: str = RUN_OUTPUT,
+    error: str | None = None,
 ) -> models.TestResult:
     """A test result the metric scored, with a prompt and an expected answer.
 
@@ -88,6 +92,7 @@ def _result_scored_by(
                     "reason": METRIC_REASON,
                     "backend": "custom",
                     "name": metric.name,
+                    "error": error,
                 }
             }
         },
@@ -218,6 +223,47 @@ class TestRunAnnotationsFeedTheImprovement:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "no rejected cases" in response.json()["detail"]
+
+    @pytest.mark.parametrize("passed", [True, False], ids=["pass", "fail"])
+    def test_a_verdict_on_a_metric_that_errored_is_not_a_rejection(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+        run_metric,
+        generation_model,  # noqa: F811
+        passed,
+    ):
+        """It never judged the case, so the reviewer has not found it wrong."""
+        pass_status, fail_status = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        errored, judged = (
+            _result_scored_by(
+                test_db,
+                run_metric,
+                test_organization,
+                authenticated_user,
+                db_project,
+                passed=False,
+                error=error,
+            )
+            for error in ("rate limited", None)
+        )
+        verdict = pass_status if passed else fail_status
+        for result, status_id in ((errored, verdict.id), (judged, pass_status.id)):
+            _overrule(
+                authenticated_client, result.id, run_metric.name, status_id, OVERRULING_COMMENT
+            )
+        test_db.refresh(errored)
+        assert "override" in errored.test_metrics["metrics"][run_metric.name]
+
+        assert count_run_disagreements(test_db, run_metric) == 1
+        assert _improve(authenticated_client, run_metric.id).json()["run_rejections_used"] == 1
 
     def test_a_resolved_disagreement_is_left_alone(
         self,

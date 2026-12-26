@@ -309,11 +309,11 @@ class TestBulkCreateTests:
         mock_status.assert_called_once()
         assert mock_entity.call_count == 3
 
-    def test_create_prompt_skip_duplicate_check_uses_create_item(self, test_db: Session):
+    def test_create_prompt_skip_duplicate_check_stages_the_prompt(self, test_db: Session):
         """skip_duplicate_check=True must bypass get_or_create_entity's
-        duplicate-content SELECT and create the Prompt directly — bulk
-        imports (e.g. Garak) always have unique content, so that lookup is
-        wasted work."""
+        duplicate-content SELECT and stage the Prompt instead. Bulk imports always
+        have unique content, so that lookup never hits, and staging lets
+        bulk_create_tests write a batch of prompts in one statement."""
         defaults = {"prompt": {"status": "New", "language_code": "en-US"}}
 
         with (
@@ -322,7 +322,7 @@ class TestBulkCreateTests:
                 return_value=MagicMock(id=uuid.uuid4()),
             ),
             patch("rhesis.backend.app.services.test.get_or_create_entity") as mock_entity,
-            patch("rhesis.backend.app.services.test.create_item") as mock_create_item,
+            patch("rhesis.backend.app.services.test.prompt_crud.stage_prompt") as mock_stage,
         ):
             test_service.create_prompt(
                 db=test_db,
@@ -334,7 +334,7 @@ class TestBulkCreateTests:
             )
 
         mock_entity.assert_not_called()
-        mock_create_item.assert_called_once()
+        mock_stage.assert_called_once()
 
     def test_create_prompt_default_uses_get_or_create_entity(self, test_db: Session):
         """Without skip_duplicate_check, existing dedup behavior is unchanged."""
@@ -346,7 +346,7 @@ class TestBulkCreateTests:
                 return_value=MagicMock(id=uuid.uuid4()),
             ),
             patch("rhesis.backend.app.services.test.get_or_create_entity") as mock_entity,
-            patch("rhesis.backend.app.services.test.create_item") as mock_create_item,
+            patch("rhesis.backend.app.services.test.prompt_crud.stage_prompt") as mock_stage,
         ):
             test_service.create_prompt(
                 db=test_db,
@@ -357,7 +357,7 @@ class TestBulkCreateTests:
             )
 
         mock_entity.assert_called_once()
-        mock_create_item.assert_not_called()
+        mock_stage.assert_not_called()
 
     def test_bulk_create_tests_skip_prompt_dedup_creates_separate_prompts(
         self,

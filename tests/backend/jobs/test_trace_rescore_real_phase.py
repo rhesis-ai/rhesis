@@ -1,5 +1,6 @@
-"""A production re-score that hits the token limit partway through a trace, through the real
-turn evaluations and write path with real commits: nothing already stored is lost."""
+"""A production re-score through the real turn evaluations and write path with real commits:
+the token limit partway through a trace loses no stored result, and the job counts each trace
+once per metric, by what the metric came to."""
 
 import json
 import uuid
@@ -17,7 +18,8 @@ from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_INPUT_KEY,
     CONVERSATION_OUTPUT_KEY,
 )
-from rhesis.backend.jobs.telemetry.rescore import TraceOutcome, rescore_trace
+from rhesis.backend.jobs.telemetry.rescore import TraceOutcome, rescore_trace, rescore_traces
+from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from tests.backend.fixtures.database import AdminSessionLocal
 
 pytestmark = pytest.mark.integration
@@ -150,7 +152,7 @@ def test_the_limit_partway_through_a_trace_loses_no_result(conversation):
         patch(f"{JOBS}.evaluate.build_evaluator", side_effect=_limit_after_one_turn(metric_id)),
         patch(f"{JOBS}.evaluate._schedule_debounced_conversation_eval"),
     ):
-        outcome = rescore_trace(trace_id, project_id, org_id, [metric_id])
+        outcome, _verdicts = rescore_trace(trace_id, project_id, org_id, [metric_id])
 
     assert outcome is TraceOutcome.QUOTA_EXCEEDED
     # The first turn was judged again and holds the new result.
@@ -172,9 +174,75 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
         patch(f"{JOBS}.rescore.build_evaluator"),
         patch(f"{JOBS}.evaluate.build_evaluator", return_value=judge),
     ):
-        outcome = rescore_trace(trace_id, project_id, org_id, [metric_id])
+        outcome, _verdicts = rescore_trace(trace_id, project_id, org_id, [metric_id])
 
     assert outcome is TraceOutcome.RESCORED
     for root in roots:
         entry, rows = _stored(root)
         assert (entry["score"], rows) == (0.2, [False])
+
+
+PASSED = {"is_successful": True, "score": 5.0}
+FAILED = {"is_successful": False, "score": 0.0}
+TIMED_OUT = MetricResultBuilder.timeout(backend="rhesis", name=NAME, class_name="NumericJudge")
+NOTHING_TO_JUDGE = MetricResultBuilder.success(
+    score=None,
+    reason="Nothing to judge.",
+    is_successful=None,
+    backend="rhesis",
+    name=NAME,
+    class_name="NumericJudge",
+    extra={"not_applicable": True},
+)
+# What the SDK returns when the judge model's answer can't be read.
+NO_VERDICT = MetricResultBuilder.success(
+    score=None,
+    reason="The evaluation model could not produce structured output.",
+    is_successful=None,
+    backend="rhesis",
+    name=NAME,
+    class_name="NumericJudge",
+    extra={"inconclusive": True},
+)
+
+
+@pytest.mark.parametrize(
+    "turns, counted",
+    [
+        pytest.param([PASSED, TIMED_OUT], "passed", id="pass-timeout"),
+        pytest.param([FAILED, TIMED_OUT], "failed", id="fail-timeout"),
+        pytest.param([PASSED, FAILED], "failed", id="pass-fail"),
+        pytest.param([TIMED_OUT, TIMED_OUT], "error", id="every-turn-timed-out"),
+        pytest.param([PASSED, NOTHING_TO_JUDGE], "passed", id="pass-not-applicable"),
+        pytest.param([TIMED_OUT, NOTHING_TO_JUDGE], "error", id="timeout-not-applicable"),
+        pytest.param([NOTHING_TO_JUDGE, NOTHING_TO_JUDGE], "not_applicable", id="nothing-to-judge"),
+        pytest.param([NO_VERDICT, NO_VERDICT], "inconclusive", id="no-verdict"),
+        pytest.param([NO_VERDICT, NOTHING_TO_JUDGE], "inconclusive", id="no-verdict-na"),
+        pytest.param([NO_VERDICT, TIMED_OUT], "error", id="no-verdict-timeout"),
+        pytest.param([NO_VERDICT, PASSED], "passed", id="no-verdict-pass"),
+        pytest.param([NO_VERDICT, FAILED], "failed", id="no-verdict-fail"),
+    ],
+)
+def test_the_job_counts_a_trace_once_by_what_its_turns_came_to(conversation, turns, counted):
+    """The turns run together, so which one times out is not fixed; the counts don't depend
+    on it."""
+    org_id, project_id, metric_id, trace_id, _roots = conversation
+    judges = [
+        MagicMock(**{"evaluate.return_value": {NAME: {**entry, "metric_id": metric_id}}})
+        for entry in turns
+    ]
+
+    with (
+        patch.object(rescore_traces, "get_tenant_context", return_value=(org_id, "", project_id)),
+        patch.object(rescore_traces, "set_progress"),
+        patch.object(rescore_traces, "merge_job_metadata") as metadata,
+        patch(f"{JOBS}.rescore.is_task_revoked", return_value=False),
+        patch(f"{JOBS}.rescore.build_evaluator"),
+        patch(f"{JOBS}.evaluate.build_evaluator", side_effect=judges),
+    ):
+        result = rescore_traces.run([trace_id], [metric_id])
+
+    assert (result["rescored"], result["failed"]) == (1, 0)
+    counts = metadata.call_args.args[0]["metric_counts"]
+    above_zero = {name: {k: n for k, n in row.items() if n} for name, row in counts.items()}
+    assert above_zero == {NAME: {counted: 1}}

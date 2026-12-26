@@ -1,8 +1,16 @@
 name: "[Release] 3. Deploy and publish"
 on:
   workflow_dispatch:  # Allows manual triggering
+    inputs:
+      skip_notes_check:
+        description: "Release even if the notes are not approved or miss changes"
+        type: boolean
+        default: false
 
-# One release, in a fixed order:
+permissions:
+  contents: read
+
+# One release, in a fixed order, once its notes are complete and approved:
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
 #   2. promote-images      copy the images stg tested into prd's registry, same digests
 #   3. deploy-prd          pin the rhesis chart to this commit and set the image
@@ -13,6 +21,36 @@ on:
 # Nothing public goes out unless prd is healthy. To redeploy or roll back prd
 # later, run deploy-all-k8s.yml with environment: prd.
 jobs:
+  # First, because publishing copies the notes to GitHub releases after prd is already live.
+  check-release-notes:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # the approval of the release pull request
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Check the release notes are complete and approved
+        if: ${{ !inputs.skip_notes_check }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/release --check-notes
+          scripts/check-release-notes-reviewed.py
+
   # Promotes prd-base (root app-of-apps) to this release's exact commit; every
   # nested Application under kubernetes/clusters/prd/ cascades from prd-base's
   # own sync (each has its own automated{prune,selfHeal}, see
@@ -32,6 +70,7 @@ jobs:
   # and pinning prd-base to that commit keeps prd-base's own source of truth
   # self-consistent from the moment it's synced.
   promote-prd-config:
+    needs: [check-release-notes]
     if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: arc-runner-prd
     permissions:
@@ -142,22 +181,15 @@ jobs:
           fi
 
           git add "${FILES[@]}"
-          git commit -m "chore(dev): pin prd Application targetRevisions to $GITHUB_SHA"
-
-          # main can advance between the checkout above and this push; retry on
-          # non-fast-forward by rebasing onto the new tip.
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              echo "promoted_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "Push rejected (attempt $attempt) — rebasing onto origin/main and retrying..."
-            git fetch origin main
-            git rebase origin/main
-            sleep 2
-          done
-          echo "Push failed after 3 attempts."
-          exit 1
+          # Through a pull request, not a push: main requires the DCO check and DCO
+          # only runs on pull requests, so a direct push can never satisfy it.
+          PROMOTED=$(.github/scripts/commit-to-main.sh \
+            "chore/pin-prd-${GITHUB_SHA:0:12}" \
+            "chore(dev): pin prd Application targetRevisions to ${GITHUB_SHA:0:12}" \
+            "Pins every prd Application to $GITHUB_SHA, the commit this release deploys.")
+          # The squash commit, not main's tip: another merge can land between the two,
+          # and prd-base selfHeals against whatever commit it is pinned to.
+          echo "promoted_sha=$PROMOTED" >> "$GITHUB_OUTPUT"
 
       - name: Pin prd-base to the promoted commit and sync
         env:

@@ -112,6 +112,8 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
     isLoading: false,
     error: null,
   }),
+  useTargetWords: () => ({ data: undefined, error: null, pending: false }),
+  usePreloadTargetWords: () => undefined,
 }));
 
 function fillRequiredFields() {
@@ -357,6 +359,32 @@ describe('NewMetricForm judge input', () => {
         name: 'Result explanation',
       })
     ).not.toBeInTheDocument();
+  });
+
+  it('needs a reference answer only when asked, on a target that has one', async () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    const targets = screen.getByRole('group', {
+      name: 'What should this metric judge?',
+    });
+    const reference = screen.getByRole('switch', {
+      name: 'Needs a reference answer',
+    });
+    expect(reference).not.toBeChecked();
+
+    fireEvent.click(
+      within(targets).getByRole('button', { name: 'A step inside your agent' })
+    );
+    expect(reference).toBeDisabled();
+    fireEvent.click(within(targets).getByRole('button', { name: 'Each turn' }));
+    fireEvent.click(reference);
+
+    expect(
+      within(targets).queryByRole('button', {
+        name: 'A step inside your agent',
+      })
+    ).not.toBeInTheDocument();
+    fillRequiredFields();
+    expect((await submit()).ground_truth_required).toBe(true);
   });
 
   it('offers no choice for a rule', () => {

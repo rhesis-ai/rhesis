@@ -238,35 +238,3 @@ class TestIntrospectionCompleteness:
                         unknown.append(f"{framework}/{class_name}.{method.__name__}: {name}")
 
         assert unknown == [], "Metrics declare parameters outside the four:\n" + "\n".join(unknown)
-
-
-class TestReferenceAnswer:
-    """A metric that requires a reference answer gets an empty one when the test has none."""
-
-    @staticmethod
-    def _expectations(requires_ground_truth, expectations):
-        def evaluate(output, expectations):
-            return MetricResult(score=1.0)
-
-        metric = _metric(evaluate)
-        metric.requires_ground_truth = requires_ground_truth
-        kwargs = build_metric_evaluate_params(metric, _inputs(expectations=expectations))
-        return kwargs["expectations"]
-
-    def test_no_expectations_become_an_empty_reference(self):
-        assert self._expectations(True, None) == Expectations(response="")
-
-    def test_missing_response_is_filled_and_the_rest_kept(self):
-        given = Expectations(goal="Book a room")
-
-        assert self._expectations(True, given) == Expectations(goal="Book a room", response="")
-
-    def test_a_given_reference_is_passed_unchanged(self):
-        given = Expectations(response="4")
-
-        assert self._expectations(True, given) is given
-
-    def test_other_metrics_get_expectations_as_they_are(self):
-        assert self._expectations(False, None) is None
-        given = Expectations(goal="g")
-        assert self._expectations(False, given) is given

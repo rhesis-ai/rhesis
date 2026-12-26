@@ -124,9 +124,6 @@ KNOWN_LEAKS: dict[str, int] = {
     "services/endpoint/validation.py": 1,
     # model-connection agent: ModelConnectionTestResult(message=f"...{e}").
     "services/model_connection.py": 2,
-    # unowned: association helpers answer 200 with f"...: {str(e)}" in `message`.
-    "services/test.py": 3,
-    "services/test_set.py": 1,
     # mcp agent: handle_mcp_exception picks its class at runtime, so the guard
     # cannot tell the blessed UpstreamHTTPException relay from the masked
     # HTTPException that gets detail=str(e) for a non-application MCPError.

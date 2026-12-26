@@ -17,6 +17,7 @@ from rhesis.backend.app.schemas.base import Base, ServerIdentity
 from rhesis.backend.app.schemas.metric_types import (
     ScoreType,
     ThresholdOperator,
+    check_categories,
     check_score_fields,
 )
 from rhesis.backend.app.schemas.references import RequirementReference
@@ -340,6 +341,9 @@ def check_updated_score_fields(update: "MetricUpdate", stored: Any) -> None:
         value = getattr(update, field)
         return value if field in sent and value is not None else getattr(stored, field, None)
 
+    # Only a changed list: one saved before this rule doesn't stop other changes.
+    if update.categories != getattr(stored, "categories", None):
+        check_categories(update.categories)
     score_type = current("score_type")
     check_score_fields(
         ScoreType(getattr(score_type, "value", score_type)) if score_type else None,
@@ -411,17 +415,29 @@ class _StepsAsList(BaseModel):
         return "\n".join(f"{n}. {step}" for n, step in enumerate(steps, start=1))
 
 
-class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, MetricBase):
+class _Named(BaseModel):
+    """Writes can't leave a metric without a name."""
+
+    @field_validator("name", mode="after", check_fields=False)
+    @classmethod
+    def refuse_an_empty_name(cls, name: Optional[str]) -> Optional[str]:
+        if name is not None and not name.strip():
+            raise ValueError("name can't be empty")
+        return name
+
+
+class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, MetricBase):
     # Stored, so every reader (the response, the UI, MCP) sees what the metric judges.
     fills_default_target: ClassVar[bool] = True
 
     @model_validator(mode="after")
     def validate_score_type_fields(self) -> "MetricCreate":
         check_score_fields(self.score_type, **self._score_fields())
+        check_categories(self.categories)
         return self
 
 
-class MetricUpdate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, MetricBase):
+class MetricUpdate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, MetricBase):
     """The route checks ``config`` again against the stored metric, for the fields the update
     doesn't send (``check_updated_config``)."""
 
@@ -674,6 +690,30 @@ class TargetPreview(BaseModel):
     """A name for the target if it is saved for other metrics to use."""
     estimate: Optional[TargetEstimate] = None
     """With a metric, what judging these traces with it would take; None without one."""
+
+
+class TargetWords(BaseModel):
+    """A target in words. Worked out from the target itself, so no traces are read."""
+
+    target_summary: str
+    """What a metric with this target judges, as ``TargetPreview.target_summary`` reads."""
+    target_summary_short: str
+    pass_rule_summary: Optional[str] = None
+    """The pass rule as a sentence; None for a target judged once."""
+    suggested_name: Optional[str] = None
+    """A name for the target if it is saved for other metrics to use."""
+
+
+#: Targets one call to POST /metrics/targets/words may ask about.
+TARGET_WORDS_LIMIT = 24
+
+
+class TargetWordsRequest(BaseModel):
+    """Body of POST /metrics/targets/words: the targets to put in words."""
+
+    targets: List[Any] = Field(..., min_length=1, max_length=TARGET_WORDS_LIMIT)
+    """Each one a target as ``config.target`` stores it, or a preset's name. An editor sends
+    the target it shows and the ones its other choices would make, and keeps the answers."""
 
 
 #: The longest description a target is read from; the SDK's ``DESCRIPTION_MAX_LENGTH``.

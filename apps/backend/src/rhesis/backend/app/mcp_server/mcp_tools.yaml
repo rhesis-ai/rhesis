@@ -1571,7 +1571,7 @@ tools:
       categories:
         description: >
           List of category label strings. REQUIRED when score_type is
-          "categorical" and must contain at least two labels; omit for
+          "categorical" and must contain at least two different labels; omit for
           numeric metrics.
       passing_categories:
         description: >
@@ -2092,7 +2092,9 @@ tools:
       max_score). Group by source for production versus tests, and by target
       for what the metric judged. count leaves out not applicable results
       (nothing to judge); the not_applicable measure counts them. Report them
-      apart from failures, never as failures. Production rows have no
+      apart from failures, never as failures. Errored results (such as a judge
+      that timed out) are in count but in neither passed nor failed, so read
+      failures from failed, never from count - passed. Production rows have no
       requirement, topic, test_run, test_set or endpoint.
       entity="metric_unit" -- one row per span or turn a per-span or per-turn
       metric judged, such as each tool call, retrieval, model call, agent run,
@@ -2127,6 +2129,9 @@ tools:
       - for descending), limit caps the rows, and min_count drops groups
       smaller than N. Use min_count when ranking rates, so a topic with one
       test at 100% doesn't outrank one with 300 at 95%.
+      pass_rate and completion_rate are null when a group has nothing to rate,
+      such as a metric whose every result errored. Report that as no data,
+      never as 0%. Groups with a null sort last in both directions.
 
       Examples:
       - Which requirements failed in a run: entity=test_result,
@@ -2876,8 +2881,8 @@ tools:
     path: /telemetry/rescore
     requires_confirmation: true
     description: >
-      Judge stored production traces again with the project's trace metrics
-      and overwrite their stored results. Each metric is judged on its saved
+      Judge stored production traces again with the chosen metrics and
+      overwrite their stored results. Each metric is judged on its saved
       target, so to re-score with a new target, change the metric's target
       with update_metric first. A re-scored metric's old results are removed
       from every turn and the conversation before the new ones are written.
@@ -2888,6 +2893,8 @@ tools:
       (409 while one runs). CHAIN: call with dry_run true first and tell the
       user the counts (traces, and matched when more traces match than are
       re-scored; turns, conversations, metrics), then call again without it.
+      Report every line of warnings as it stands before re-scoring: each names
+      a chosen metric a stored trace cannot feed, and re-scoring still runs.
       The response has task_id: poll get_job_status with it. Report the
       re-scored results with list_traces or get_trace once it succeeds.
     parameters:
@@ -2907,8 +2914,10 @@ tools:
         description: "Optional. Only traces of this test run."
       metric_ids:
         description: >
-          Optional. The project trace metrics to re-score. Leave out to
-          re-score every one.
+          Optional. The metrics to judge with: any available in the project,
+          from list_metrics, whether or not it judges traces with them. Judging
+          one here does not add it to the project's trace metrics. Leave out to
+          use that list.
       limit:
         description: "Optional. The most traces to re-score, 1 to 500 (default 500)."
       dry_run:

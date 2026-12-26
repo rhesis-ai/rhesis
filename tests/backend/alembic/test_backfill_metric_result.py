@@ -13,6 +13,11 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricEntryKey
+from rhesis.backend.app.crud.metric_result import SubjectKey
+from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
+from rhesis.backend.app.outcomes import Execution, classify_metrics
+from rhesis.backend.app.services.metric_results import Subject, build_rows, effective_verdict
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
 pytestmark = pytest.mark.skipif(
@@ -176,6 +181,76 @@ class TestBackfill:
         assert by[("Refunds", "unit", 4)]["span_row_id"] is None
         tone = by[("Tone", "metric", None)]
         assert tone["not_applicable"] is True and tone["is_successful"] is None
+
+    def test_every_path_reads_the_same_metrics_as_errored(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id, db_endpoint
+    ):
+        failed = {"is_successful": False, "score": 0.0}
+        reviewed = {"original_value": False, "original_error": "rate limited"}
+        # name: (entry, (is_successful, automated_success, has_override, score))
+        cases = {
+            "Errored": ({**failed, "error": "rate limited"}, (None, None, False, None)),
+            "Label": ({**failed, "score": "error", "error": "x"}, (None, None, False, None)),
+            "Reviewed pass": (
+                {**failed, "is_successful": True, "override": reviewed},
+                (True, None, True, None),
+            ),
+            "Reviewed fail": ({**failed, "override": reviewed}, (False, None, True, None)),
+            "Failed": (failed, (False, False, False, 0.0)),
+            "Overridden": (
+                {**failed, "is_successful": True, "override": {"original_value": False}},
+                (True, False, True, 0.0),
+            ),
+            **{
+                f"No error {value!r}": ({**failed, "error": value}, (False, False, False, 0.0))
+                for value in (None, "", False, 0, 0.0, [], {})
+            },
+            **{
+                f"Error {value!r}": ({**failed, "error": value}, (None, None, False, None))
+                for value in ("0", "false", "null", "[]", "{}", True, 1, [0], {"code": 429})
+            },
+        }
+        metrics = {name: entry for name, (entry, _) in cases.items()}
+        expected = {name: row for name, (_, row) in cases.items()}
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        result_id = _insert_result(
+            conn, test_org_id, authenticated_user_id, project_id, {"metrics": metrics}
+        )
+        config = models.TestConfiguration(endpoint_id=db_endpoint.id, organization_id=test_org_id)
+        run = models.TestRun(test_configuration=config, organization_id=test_org_id)
+        test_db.add(run)
+        test_db.flush()
+        conn.execute(
+            sa.text("UPDATE test_result SET test_run_id = :run WHERE id = :id"),
+            {"run": run.id, "id": result_id},
+        )
+
+        backfill.upgrade()
+
+        def read(rows):
+            columns = ("is_successful", "automated_success", "has_override", "score")
+            assert all(row["score_label"] is None for row in rows)
+            return {row["metric_name"]: tuple(row[c] for c in columns) for row in rows}
+
+        subject = Subject(
+            key=SubjectKey.for_test_result(result_id),
+            organization_id=test_org_id,
+            project_id=project_id,
+            occurred_at=datetime.now(timezone.utc),
+        )
+        assert read(_rows(test_db, project_id, test_result_id=result_id)) == expected
+        assert read(build_rows(subject, metrics, {}, {})) == expected
+
+        verdicts = {name: row[0] for name, row in expected.items()}
+        assert {name: effective_verdict(entry) for name, entry in metrics.items()} == verdicts
+        errored = {name for name, verdict in verdicts.items() if verdict is None}
+        assert {
+            name for name in cases if classify_metrics({name: metrics[name]})[0] == Execution.ERROR
+        } == errored
+        assert get_unjudged_metrics_for_run(test_db, run.id) == {
+            (str(result_id), name): MetricEntryKey.ERROR for name in errored
+        }
 
     def test_production_turns_and_one_copy_of_the_conversation(
         self, test_db, migration_ops, test_org_id, project_id

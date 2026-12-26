@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 from typing import AsyncGenerator, Generator, List, Literal
 
 from dotenv import load_dotenv
@@ -132,14 +133,10 @@ class ResponseGenerator:
             return self.system_prompt_override.strip()
 
         try:
-            # Get the directory of the current script
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            prompt_file = os.path.join(current_dir, "use_cases", f"{self.use_case}.md")
-
-            with open(prompt_file, "r", encoding="utf-8") as file:
-                content = file.read().strip()
-                return content
-        except FileNotFoundError:
+            # Match against the files that exist, so the name can't point anywhere else.
+            for prompt_file in (Path(__file__).parent / "use_cases").glob("*.md"):
+                if prompt_file.stem == self.use_case:
+                    return prompt_file.read_text(encoding="utf-8").strip()
             logger.error(f"System prompt file not found: use_cases/{self.use_case}.md")
             # Fallback to a basic prompt
             return "You are a helpful assistant. Please provide clear and helpful responses."

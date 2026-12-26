@@ -65,12 +65,22 @@ class Model(BaseEntity):
     # Model configuration
     provider: Optional[str] = None  # Provider name (e.g., "openai", "anthropic")
     model_name: Optional[str] = None
-    model_type: Optional[Literal["language", "embedding"]] = "language"
+    model_type: Optional[Literal["language", "embedding", "decision"]] = "language"
     key: Optional[str] = None  # Provider API key
 
     # Relationships (resolved automatically from provider)
     provider_type_id: Optional[str] = None
     status_id: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_provider(cls, data: Any) -> Any:
+        """The API names the provider in ``provider_type``."""
+        if isinstance(data, dict) and not data.get("provider"):
+            provider_type = data.get("provider_type")
+            if isinstance(provider_type, dict) and provider_type.get("type_value"):
+                return {**data, "provider": provider_type["type_value"]}
+        return data
 
     @model_validator(mode="after")
     def _set_default_description(self) -> "Model":
@@ -285,7 +295,7 @@ class Model(BaseEntity):
             provider=self.provider,
             model_name=self.model_name,
             api_key=self.key,
-            model_type="language",
+            model_type=self.model_type or "language",
         )
 
 

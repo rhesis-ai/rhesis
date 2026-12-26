@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react';
 import {
+  fitsReferenceAnswer,
   formatMetricTarget,
   getMetricTargetIcon,
   isTargetOnValue,
@@ -261,5 +262,26 @@ describe('getMetricTargetIcon', () => {
 
   it('falls back to one icon for spans when the kinds are not loaded', () => {
     expect(iconId('tool_call')).toBe('AccountTreeOutlinedIcon');
+  });
+});
+
+describe('fitsReferenceAnswer', () => {
+  it.each([
+    ['turn', true],
+    ['run', true],
+    ['conversation', false],
+    ['span', false],
+    ['tool_call', false],
+  ])('%s: %s', (on, fits) => {
+    expect(fitsReferenceAnswer(on)).toBe(fits);
+  });
+
+  it('agrees with the targets an editor offers', () => {
+    const choices = ['turn', 'run', 'conversation'].map(
+      on => ({ on, label: on, description: '', per_span: false }) as never
+    );
+    expect(
+      offeredTargets(choices, { groundTruthRequired: true }).map(c => c.on)
+    ).toEqual(['turn', 'run']);
   });
 });

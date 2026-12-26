@@ -85,6 +85,25 @@ class TestVertexAILLMInitialization:
         assert llm.model["project"] == "custom-project"  # Should use init parameter
         assert llm.model["location"] == "europe-west3"
 
+    def test_init_forwards_kwargs_to_litellm(self):
+        """Test initialization forwards LiteLLM kwargs like on_usage."""
+        mock_creds = {
+            "type": "service_account",
+            "project_id": "test-project",
+            "client_email": "test@test.iam.gserviceaccount.com",
+        }
+        encoded_creds = base64.b64encode(json.dumps(mock_creds).encode()).decode()
+        callback = Mock()
+
+        llm = VertexAILLM(
+            model_name="gemini-2.0-flash",
+            credentials=encoded_creds,
+            location="europe-west3",
+            on_usage=callback,
+        )
+
+        assert llm.on_usage is callback
+
     def test_init_without_credentials_raises_error(self):
         """Test initialization without credentials raises ValueError."""
         with patch.dict(os.environ, {}, clear=True):
@@ -595,6 +614,16 @@ class TestVertexAIEmbedderLocation:
         ):
             llm = VertexAILLM()
             assert llm.model["location"] == "eu"
+
+    def test_embedder_forwards_api_base_and_timeout(self):
+        with patch.dict(
+            os.environ,
+            {"GOOGLE_APPLICATION_CREDENTIALS": self._encoded_creds(), "VERTEX_AI_LOCATION": "eu"},
+            clear=True,
+        ):
+            embedder = VertexAIEmbedder(api_base="https://example.invalid", timeout=7.0)
+            assert embedder.api_base == "https://example.invalid"
+            assert embedder.timeout == 7.0
 
 
 class TestVertexAICredentialSecurity:

@@ -30,7 +30,7 @@ SERVICE_ACCOUNT = os.getenv("GCP_SERVICE_ACCOUNT", "")
 # Deployment type: dev, stg, or prd (set by CI or .env; default dev)
 ENVIRONMENT = (os.getenv("ENVIRONMENT", "dev") or "dev").strip().lower()
 
-# GCS model path and default model (use existing GitHub secrets)
+# GCS model path and default model
 # POLYPHEMUS_MODEL_PATH e.g. gs://your-bucket-name/cache
 # POLYPHEMUS_DEFAULT_MODEL e.g. your-model-name
 # POLYPHEMUS_MODEL_BUCKET e.g. your-bucket-name (optional; derived from path if not set)

@@ -128,16 +128,11 @@ def test_platform_summary_falls_back_to_a_placeholder_not_commit_subjects(tmp_pa
     from release_tools import changelog as changelog_mod
 
     path = _write(tmp_path, f"# Changelog\n\n{UNRELEASED_MARKER}\n\n## [0.13.0] - 2026-08-20\n")
+    backend = tmp_path / COMPONENTS["backend"].changelog_path
+    backend.parent.mkdir(parents=True)
+    backend.write_text("## [0.14.0] - 2026-08-27\n\n### Added\n\n- A thing (#42)\n")
 
     monkeypatch.setattr(changelog_mod, "PLATFORM_CHANGELOG", "CHANGELOG.md")
-    monkeypatch.setattr(changelog_mod, "get_last_tag", lambda component: "backend-v0.13.0")
-    monkeypatch.setattr(
-        changelog_mod,
-        "get_commits_since_tag",
-        lambda component, tag: [
-            {"hash": "abc1234", "author": "A", "message": "feat: a thing (#42)"}
-        ],
-    )
     # The failure mode under test: the model produced nothing usable
     monkeypatch.setattr(changelog_mod, "call_gemini_api", lambda *a, **k: None)
 
@@ -158,8 +153,6 @@ def _release_platform(tmp_path, monkeypatch, changelog: str) -> str:
 
     path = _write(tmp_path, changelog)
     monkeypatch.setattr(changelog_mod, "PLATFORM_CHANGELOG", "CHANGELOG.md")
-    monkeypatch.setattr(changelog_mod, "get_last_tag", lambda component: None)
-    monkeypatch.setattr(changelog_mod, "get_commits_since_tag", lambda component, tag: [])
 
     changelog_mod.update_platform_changelog(
         {"platform": "0.14.0", "backend": "0.14.0"}, "0.14.0", "", tmp_path
@@ -251,16 +244,18 @@ def test_platform_release_that_fails_leaves_unreleased_intact(tmp_path, monkeypa
     )
     path = _write(tmp_path, original)
     monkeypatch.setattr(changelog_mod, "PLATFORM_CHANGELOG", "CHANGELOG.md")
-    monkeypatch.setattr(changelog_mod, "get_last_tag", lambda component: None)
+    backend = tmp_path / COMPONENTS["backend"].changelog_path
+    backend.parent.mkdir(parents=True)
+    backend.write_text("## [0.14.0] - 2026-08-27\n\n- A thing\n")
 
-    def git_fails(component, tag):
-        raise RuntimeError("git failed")
+    def model_fails(*args, **kwargs):
+        raise RuntimeError("model failed")
 
-    monkeypatch.setattr(changelog_mod, "get_commits_since_tag", git_fails)
+    monkeypatch.setattr(changelog_mod, "call_gemini_api", model_fails)
 
     with pytest.raises(RuntimeError):
         changelog_mod.update_platform_changelog(
-            {"platform": "0.14.0", "backend": "0.14.0"}, "0.14.0", "", tmp_path
+            {"platform": "0.14.0", "backend": "0.14.0"}, "0.14.0", "key", tmp_path
         )
 
     assert path.read_text() == original

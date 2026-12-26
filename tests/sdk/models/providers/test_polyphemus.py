@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from rhesis.sdk.models.factory import get_model
 from rhesis.sdk.models.providers.polyphemus import (
     DEFAULT_POLYPHEMUS_URL,
     PolyphemusLLM,
@@ -476,6 +477,20 @@ class TestPolyphemusLLM:
         assert call_args.args[0] == f"{custom_url}/generate"
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_trailing_slash_in_base_url_is_stripped(self, mock_post):
+        """A trailing slash in base_url must not produce a double slash"""
+        mock_post.return_value = Mock()
+        mock_post.return_value.json.return_value = {}
+
+        llm = PolyphemusLLM(api_key="test_key", base_url="https://custom.url/")
+
+        llm.create_completion(messages=[{"role": "user", "content": "Test"}])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate"
+
+        llm.create_batch_completion(requests_list=[])
+        assert mock_post.call_args.args[0] == "https://custom.url/generate_batch"
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_create_completion_includes_headers(self, mock_post):
         """Test create_completion includes authorization headers"""
         mock_response = Mock()
@@ -684,7 +699,7 @@ class TestGenerateBatch:
         results = llm.generate_batch(["P1", "P2"])
 
         assert results[0] == "OK"
-        assert results[1] == "Internal model error"
+        assert results[1] == "Polyphemus could not answer this request."
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_per_item_error_with_schema(self, mock_post):
@@ -705,7 +720,7 @@ class TestGenerateBatch:
         llm = PolyphemusLLM(api_key="test_key")
         results = llm.generate_batch(["P1"], schema=SimpleSchema)
 
-        assert results == [{"error": "Vertex timeout"}]
+        assert results == [{"error": "Polyphemus could not answer this request."}]
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_per_item_no_choices(self, mock_post):
@@ -809,6 +824,20 @@ class TestGenerateBatch:
 
         called_url = mock_post.call_args.args[0]
         assert called_url == f"{custom_url}/generate_batch"
+
+    @pytest.mark.parametrize("method", ["generate", "generate_batch"])
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_get_model_timeout_reaches_request(self, mock_post, method):
+        """A timeout given to get_model applies to the HTTP requests."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_post.return_value = mock_response
+
+        llm = get_model(provider="polyphemus", api_key="test_key", timeout=120)
+        getattr(llm, method)("hi" if method == "generate" else ["hi"])
+
+        assert mock_post.call_args.kwargs["timeout"] == 120
+        assert "timeout" not in mock_post.call_args.kwargs["json"]
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_respects_scoped_timeout(self, mock_post):
