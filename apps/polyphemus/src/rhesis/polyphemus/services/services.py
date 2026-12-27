@@ -372,21 +372,21 @@ async def generate_text_via_vertex_endpoint(
     data = response.json()
 
     # Map vLLM/OpenAI-style response to Rhesis API format
-    choices = data.get("choices", [])
+    choices = data.get("choices") or []
     if not choices:
         raise RuntimeError("Vertex AI endpoint returned no choices")
-    first = choices[0]
-    message = first.get("message", {})
-    content = message.get("content", "") or ""
-    usage = data.get("usage", {})
-    prompt_tokens = int(usage.get("prompt_tokens", 0))
-    completion_tokens = int(usage.get("completion_tokens", 0))
+    first = choices[0] or {}
+    message = first.get("message") or {}
+    content = message.get("content") or ""
+    usage = data.get("usage") or {}
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
 
     return {
         "choices": [
             {
                 "message": {"role": "assistant", "content": content},
-                "finish_reason": first.get("finish_reason", "stop"),
+                "finish_reason": first.get("finish_reason") or "stop",
             }
         ],
         "model": model_alias,

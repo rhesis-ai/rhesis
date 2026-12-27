@@ -529,6 +529,106 @@ class TestGenerateTextViaVertexEndpoint:
                             req, endpoint_id="ep", project_id="proj"
                         )
 
+    async def test_null_usage_defaults_to_zero_tokens(self):
+        req = GenerateRequest(messages=[Message(role="user", content="hi")])
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {
+            "choices": [
+                {"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}
+            ],
+            "usage": None,
+        }
+
+        with patch.dict(
+            "rhesis.polyphemus.services.services.POLYPHEMUS_MODELS", _CONFIGURED_MODELS
+        ):
+            with patch(
+                "rhesis.polyphemus.services.services._get_vertex_access_token", return_value="t"
+            ):
+                with patch("rhesis.polyphemus.services.services._http_client") as mock_client:
+                    mock_client.post = AsyncMock(return_value=resp)
+                    result = await generate_text_via_vertex_endpoint(
+                        req, endpoint_id="ep", project_id="proj"
+                    )
+
+        assert result["choices"][0]["message"]["content"] == "ok"
+        assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    async def test_null_token_counts_default_to_zero(self):
+        req = GenerateRequest(messages=[Message(role="user", content="hi")])
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {
+            "choices": [
+                {"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": None, "completion_tokens": None},
+        }
+
+        with patch.dict(
+            "rhesis.polyphemus.services.services.POLYPHEMUS_MODELS", _CONFIGURED_MODELS
+        ):
+            with patch(
+                "rhesis.polyphemus.services.services._get_vertex_access_token", return_value="t"
+            ):
+                with patch("rhesis.polyphemus.services.services._http_client") as mock_client:
+                    mock_client.post = AsyncMock(return_value=resp)
+                    result = await generate_text_via_vertex_endpoint(
+                        req, endpoint_id="ep", project_id="proj"
+                    )
+
+        assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    async def test_null_message_and_finish_reason_default_safely(self):
+        req = GenerateRequest(messages=[Message(role="user", content="hi")])
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {
+            "choices": [{"message": None, "finish_reason": None}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 0},
+        }
+
+        with patch.dict(
+            "rhesis.polyphemus.services.services.POLYPHEMUS_MODELS", _CONFIGURED_MODELS
+        ):
+            with patch(
+                "rhesis.polyphemus.services.services._get_vertex_access_token", return_value="t"
+            ):
+                with patch("rhesis.polyphemus.services.services._http_client") as mock_client:
+                    mock_client.post = AsyncMock(return_value=resp)
+                    result = await generate_text_via_vertex_endpoint(
+                        req, endpoint_id="ep", project_id="proj"
+                    )
+
+        assert result["choices"][0]["message"]["content"] == ""
+        assert result["choices"][0]["finish_reason"] == "stop"
+
+    async def test_null_choice_element_defaults_safely(self):
+        req = GenerateRequest(messages=[Message(role="user", content="hi")])
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {
+            "choices": [None],
+            "usage": None,
+        }
+
+        with patch.dict(
+            "rhesis.polyphemus.services.services.POLYPHEMUS_MODELS", _CONFIGURED_MODELS
+        ):
+            with patch(
+                "rhesis.polyphemus.services.services._get_vertex_access_token", return_value="t"
+            ):
+                with patch("rhesis.polyphemus.services.services._http_client") as mock_client:
+                    mock_client.post = AsyncMock(return_value=resp)
+                    result = await generate_text_via_vertex_endpoint(
+                        req, endpoint_id="ep", project_id="proj"
+                    )
+
+        assert result["choices"][0]["message"]["content"] == ""
+        assert result["choices"][0]["finish_reason"] == "stop"
+        assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
     async def test_json_schema_forwarded_to_vertex(self):
         schema = {"type": "object", "properties": {"result": {"type": "string"}}}
         req = GenerateRequest(
