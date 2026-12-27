@@ -34,7 +34,10 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { Tool } from '@/utils/api-client/interfaces/tool';
 import { UUID } from 'crypto';
 import { getErrorMessage } from '@/utils/entity-error-handler';
-import { ExtractedSource } from '@/utils/api-client/services-client';
+import type {
+  ExtractedSource,
+  SkippedItem,
+} from '@/utils/api-client/services-client';
 import { useTypeLookups } from '@/hooks/useLookups';
 import {
   drawerOutlinedFieldSx,
@@ -159,6 +162,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
     const [previewItems, setPreviewItems] = useState<PreviewItem[] | null>(
       null
     );
+    const [leftOut, setLeftOut] = useState<SkippedItem[]>([]);
     const notifications = useNotifications();
     // Links that could not be fetched, so the rest can't count as a clean import
     const failedLinks = useRef(0);
@@ -349,6 +353,8 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       const servicesClient = clientFactory.getServicesClient();
 
       const fetched: PreviewItem[] = [];
+      // By address, because two links can leave out the same subpage
+      const missing = new Map<string, SkippedItem>();
       failedLinks.current = 0;
 
       for (const item of pendingItems) {
@@ -362,6 +368,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
             inputUrl: item.url,
             sources: result.sources,
           });
+          result.skipped?.forEach(left => missing.set(left.url, left));
         } catch (err) {
           const msg = getErrorMessage(err) || 'Failed to fetch this URL';
           setUrlItems(prev =>
@@ -378,8 +385,11 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       if (failedLinks.current > 0 && fetched.length === 0) return;
 
       const total = fetched.reduce((sum, p) => sum + p.sources.length, 0);
+      // A page that one link left out can come in through another
+      fetched.forEach(p => p.sources.forEach(s => missing.delete(s.url ?? '')));
 
-      if (total > PREVIEW_THRESHOLD) {
+      if (total > PREVIEW_THRESHOLD || missing.size > 0) {
+        setLeftOut([...missing.values()]);
         setPreviewItems(fetched);
       } else {
         await commitImport(fetched);
@@ -487,6 +497,49 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
               )}
             </List>
           </Paper>
+
+          {leftOut.length > 0 && (
+            <>
+              <Alert severity="warning">
+                <Typography variant="body2" fontWeight={600} gutterBottom>
+                  {leftOut.length} item{leftOut.length !== 1 ? 's' : ''} will be
+                  left out
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  The list below says why.
+                </Typography>
+              </Alert>
+
+              <Paper
+                variant="outlined"
+                sx={{ maxHeight: 320, overflow: 'auto' }}
+              >
+                <List dense disablePadding>
+                  {leftOut.map((item, i) => (
+                    <React.Fragment key={item.url}>
+                      {i > 0 && <Divider component="li" />}
+                      <ListItem>
+                        <ListItemText
+                          primary={
+                            <Link
+                              href={item.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              underline="hover"
+                              variant="body2"
+                            >
+                              {item.title}
+                            </Link>
+                          }
+                          secondary={item.reason}
+                        />
+                      </ListItem>
+                    </React.Fragment>
+                  ))}
+                </List>
+              </Paper>
+            </>
+          )}
         </Box>
       );
     }

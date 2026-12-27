@@ -116,8 +116,16 @@ export interface ExtractedSource {
   url?: string;
 }
 
+/** A subpage or database an import left out, and why. */
+export interface SkippedItem {
+  title: string;
+  reason: string;
+  url: string;
+}
+
 export interface ExtractToolResponse {
   sources: ExtractedSource[];
+  skipped?: SkippedItem[];
 }
 
 export interface TestToolConnectionRequest {

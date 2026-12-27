@@ -412,6 +412,14 @@ class ExtractedSource(BaseModel):
     url: Optional[str] = None
 
 
+class SkippedItem(BaseModel):
+    """A subpage or database the import left out, and why."""
+
+    title: str
+    reason: str
+    url: str
+
+
 class ExtractToolResponse(BaseModel):
     """Response from tool extract endpoint.
 
@@ -419,6 +427,7 @@ class ExtractToolResponse(BaseModel):
     """
 
     sources: List[ExtractedSource]
+    skipped: List[SkippedItem] = []
 
 
 class TestToolConnectionRequest(BaseModel):

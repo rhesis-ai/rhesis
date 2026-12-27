@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import httpx
 
 from rhesis.backend.app.error_handlers import UserFacingValueError
-from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
+from rhesis.backend.app.services.tool.rest.schemas import FetchedSource, SkippedItem
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,14 @@ def _markdown_link(text: str, url: str) -> str:
     if not url.lower().startswith(("http://", "https://", "mailto:", "tel:")):
         return f"{text} ({url})"
     return f"[{text}]({url})"
+
+
+def _page_url(page_id: str) -> str:
+    return f"https://www.notion.so/{page_id.replace('-', '')}"
+
+
+def _skipped(child: Dict[str, str], reason: str) -> SkippedItem:
+    return SkippedItem(title=child["title"], reason=reason, url=_page_url(child["id"]))
 
 
 class NotionRestClient:
@@ -115,27 +123,30 @@ class NotionRestClient:
     ) -> List[FetchedSource]:
         """Fetch one page and recurse into subpages if requested."""
         title = await self._fetch_page_title(client, page_id)
-        content_blocks, child_pages = await self._fetch_page_blocks(client, page_id)
+        content_blocks, children = await self._fetch_page_blocks(client, page_id)
         content = self._blocks_to_markdown(content_blocks)
-        url = f"https://www.notion.so/{page_id.replace('-', '')}"
 
-        docs = [FetchedSource(id=page_id, title=title, content=content, url=url)]
+        page = FetchedSource(id=page_id, title=title, content=content, url=_page_url(page_id))
+        docs = [page]
 
-        if include_children:
-            for child in child_pages:
-                # A synced block can show a subpage again, even inside that subpage.
-                if child["id"] in seen:
-                    continue
-                seen.add(child["id"])
+        for child in children:
+            # A synced block can show a subpage again, even inside that subpage.
+            if child["id"] in seen:
+                continue
+            seen.add(child["id"])
+            if child["type"] == "child_database":
+                page.skipped.append(_skipped(child, "Databases are not imported."))
+            elif include_children:
                 try:
                     sub_docs = await self._fetch_page(
                         client, child["id"], include_children=True, seen=seen
                     )
                     docs.extend(sub_docs)
-                except UserFacingValueError:  # Notion still limits requests
-                    raise
                 except Exception as e:
-                    logger.warning("Skipping subpage '%s': %s", child["title"], e)
+                    logger.warning("Skipping subpage '%s' (%s): %s", child["title"], child["id"], e)
+                    readable = isinstance(e, UserFacingValueError)
+                    reason = e.message if readable else "Notion did not send it."
+                    page.skipped.append(_skipped(child, reason))
 
         return docs
 
@@ -166,41 +177,43 @@ class NotionRestClient:
         client: httpx.AsyncClient,
         block_id: str,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
-        """Fetch all content blocks and collect child-page references.
+        """Fetch all content blocks and collect references to subpages and databases.
 
         Returns:
-            Tuple of (content_blocks, child_page_infos).
+            Tuple of (content_blocks, children).
             content_blocks: blocks that form the page body (recursively populated).
-            child_page_infos: list of {"id": ..., "title": ...} for subpages.
+            children: list of {"id": ..., "type": ..., "title": ...} for subpages and databases.
         """
         content_blocks: List[Dict[str, Any]] = []
-        child_pages: List[Dict[str, str]] = []
+        children: List[Dict[str, str]] = []
         cursor: Optional[str] = None
 
         while True:
             data = await self._request_blocks(client, block_id, cursor)
 
             for block in data.get("results", []):
-                if block.get("type") == "child_page":
+                block_type = block.get("type")
+                if block_type in ("child_page", "child_database"):
                     # Subpages are separate documents — don't embed their content
-                    child_pages.append(
+                    children.append(
                         {
                             "id": block["id"],
-                            "title": block.get("child_page", {}).get("title", "Untitled"),
+                            "type": block_type,
+                            "title": block.get(block_type, {}).get("title") or "Untitled",
                         }
                     )
                 else:
                     content_blocks.append(block)
                     if block.get("has_children"):
-                        sub_blocks, sub_pages = await self._fetch_page_blocks(client, block["id"])
+                        sub_blocks, below = await self._fetch_page_blocks(client, block["id"])
                         block["_children"] = sub_blocks
-                        child_pages.extend(sub_pages)
+                        children.extend(below)
 
             if not data.get("has_more"):
                 break
             cursor = data.get("next_cursor")
 
-        return content_blocks, child_pages
+        return content_blocks, children
 
     async def _get(
         self,
@@ -236,16 +249,18 @@ class NotionRestClient:
         response = await self._get(client, f"{_NOTION_API}/blocks/{block_id}/children", params)
 
         if response.status_code == 404:
-            raise ValueError(
-                f"Notion page '{block_id}' not found or not accessible. "
+            raise UserFacingValueError(
+                "Notion page not found or not accessible. "
                 "Make sure you have shared the page with your Notion integration: "
                 "open the page in Notion → ··· menu → Connections → Add connections."
             )
         if response.status_code == 401:
-            raise ValueError("Invalid Notion token. Please check your NOTION_TOKEN credentials.")
+            raise UserFacingValueError(
+                "Invalid Notion token. Please check your NOTION_TOKEN credentials."
+            )
         if response.status_code == 403:
-            raise ValueError(
-                f"Access denied to Notion page '{block_id}'. "
+            raise UserFacingValueError(
+                "Access denied to this Notion page. "
                 "Share the page with your integration before importing."
             )
 
