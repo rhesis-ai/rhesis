@@ -180,6 +180,27 @@ def test_lists_tools_handles_null_tools_and_entries(api, api_key, repo, capsys):
     assert capsys.readouterr().out.split() == ["a_tool"]
 
 
+def test_lists_tools_ignores_non_string_names_and_cursors(api, api_key, repo, capsys):
+    api.route(
+        "POST",
+        "/mcp/",
+        _answer(
+            {
+                "tools": [
+                    {"name": {}},
+                    {"name": ["bad"]},
+                    {"name": 123},
+                    {"name": "a_tool"},
+                ],
+                "nextCursor": {"page": 2},
+            }
+        ),
+    )
+    assert main(["tool"]) == 0
+    assert capsys.readouterr().out.split() == ["a_tool"]
+    assert len(api.calls("POST", "/mcp/")) == 1
+
+
 def test_describe_handles_null_description_and_schema(api, api_key, repo, capsys):
     tool = {"name": "run_agent", "description": None, "inputSchema": None}
     api.route("POST", "/mcp/", _answer({"tools": [tool]}))

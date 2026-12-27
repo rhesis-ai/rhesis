@@ -72,13 +72,12 @@ def _list_tools(api: Api) -> list[dict[str, Any]]:
             if not isinstance(tool, dict):
                 continue
             name = tool.get("name")
-            if name is not None and name in seen_names:
+            if not isinstance(name, str) or name in seen_names:
                 continue
-            if name is not None:
-                seen_names.add(name)
+            seen_names.add(name)
             tools.append(tool)
         next_cursor = result.get("nextCursor")
-        if not next_cursor or next_cursor in seen_cursors:
+        if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
             break
         seen_cursors.add(next_cursor)
         cursor = next_cursor
