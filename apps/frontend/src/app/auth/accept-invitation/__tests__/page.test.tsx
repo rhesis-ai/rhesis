@@ -40,4 +40,18 @@ describe('AcceptInvitationPage', () => {
       await screen.findByText('Could not accept the invitation')
     ).toBeInTheDocument();
   });
+
+  it('shows an error when a 200 response is not valid JSON', async () => {
+    (global.fetch as jest.Mock) = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.reject(new SyntaxError('Unexpected token < in JSON')),
+    } as unknown as Response);
+
+    render(<AcceptInvitationPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unexpected token < in JSON'
+    );
+  });
 });
