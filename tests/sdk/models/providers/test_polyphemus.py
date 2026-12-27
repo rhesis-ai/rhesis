@@ -1153,3 +1153,29 @@ class TestPolyphemusNullResponseGuards:
             {"error": "No response generated."},
             {"answer": "yes"},
         ]
+
+    @pytest.mark.parametrize(
+        "batch_payload",
+        [
+            None,
+            ["unexpected"],
+            "unexpected",
+            {"responses": "not-a-list"},
+        ],
+    )
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_batch_handles_non_dict_or_malformed_container(
+        self, mock_post, batch_payload
+    ):
+        mock_response = Mock()
+        mock_response.json.return_value = batch_payload
+        mock_response.raise_for_status = Mock()
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+        results = llm.generate_batch(["p1", "p2"])
+
+        assert results == [
+            "No response from server.",
+            "No response from server.",
+        ]

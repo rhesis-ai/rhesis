@@ -253,7 +253,8 @@ class PolyphemusLLM(BaseLLM):
 
         results: List[Any] = []
         batch_usage: List[Any] = []
-        for item in batch_response.get("responses") or []:
+        responses = batch_response.get("responses") if isinstance(batch_response, dict) else None
+        for item in responses if isinstance(responses, list) else []:
             if not isinstance(item, dict):
                 results.append(err_placeholder("No response generated."))
                 continue
