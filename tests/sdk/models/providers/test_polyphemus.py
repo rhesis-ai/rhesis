@@ -1056,3 +1056,100 @@ class TestPolyphemusOnUsage:
         result = llm.generate("hello")
 
         assert result == "hi"
+
+
+class TestPolyphemusNullResponseGuards:
+    """Guard against null choices, message, or content in generate() and generate_batch()."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"choices": None},
+            {"choices": [None]},
+            {"choices": [{"message": None}]},
+            {"choices": [{"message": {"content": None}}]},
+        ],
+    )
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_handles_null_fields_without_schema(self, mock_post, payload):
+        mock_response = Mock()
+        mock_response.json.return_value = payload
+        mock_response.raise_for_status = Mock()
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+        result = llm.generate("hello")
+
+        assert result == "No response generated."
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"choices": None},
+            {"choices": [{"message": None}]},
+            {"choices": [{"message": {"content": None}}]},
+        ],
+    )
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_handles_null_fields_with_schema(self, mock_post, payload):
+        class Out(BaseModel):
+            answer: str
+
+        mock_response = Mock()
+        mock_response.json.return_value = payload
+        mock_response.raise_for_status = Mock()
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+        result = llm.generate("hello", schema=Out)
+
+        assert result == {"error": "No response generated."}
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_batch_handles_null_fields_without_aborting_batch(self, mock_post):
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "responses": [
+                {"choices": None},
+                {"choices": [None]},
+                {"choices": [{"message": None}]},
+                {"choices": [{"message": {"content": None}}]},
+                {"choices": [{"message": {"content": "ok"}}]},
+            ]
+        }
+        mock_response.raise_for_status = Mock()
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+        results = llm.generate_batch(["p1", "p2", "p3", "p4", "p5"])
+
+        assert results == [
+            "No response generated.",
+            "No response generated.",
+            "No response generated.",
+            "No response generated.",
+            "ok",
+        ]
+
+    @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
+    def test_generate_batch_handles_null_content_with_schema(self, mock_post):
+        class Out(BaseModel):
+            answer: str
+
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "responses": [
+                {"choices": [{"message": {"content": None}}]},
+                {"choices": [{"message": {"content": '{"answer": "yes"}'}}]},
+            ]
+        }
+        mock_response.raise_for_status = Mock()
+        mock_post.return_value = mock_response
+
+        llm = PolyphemusLLM(api_key="test_key")
+        results = llm.generate_batch(["p1", "p2"], schema=Out)
+
+        assert results == [
+            {"error": "No response generated."},
+            {"answer": "yes"},
+        ]

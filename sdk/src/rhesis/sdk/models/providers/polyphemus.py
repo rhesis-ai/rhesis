@@ -132,12 +132,11 @@ class PolyphemusLLM(BaseLLM):
                 **kwargs,
             )
 
-            self._emit_usage(response.get("usage"))
+            self._emit_usage(response.get("usage") if isinstance(response, dict) else None)
 
             # Extract the assistant's message content from the response
-            if "choices" in response and len(response["choices"]) > 0:
-                content = response["choices"][0]["message"]["content"]
-
+            content = self._extract_content(response)
+            if content is not None:
                 # If schema was provided, parse and validate the JSON response
                 if schema:
                     parsed = self._extract_json(content)
@@ -254,18 +253,20 @@ class PolyphemusLLM(BaseLLM):
 
         results: List[Any] = []
         batch_usage: List[Any] = []
-        for item in batch_response.get("responses", []):
+        for item in batch_response.get("responses") or []:
+            if not isinstance(item, dict):
+                results.append(err_placeholder("No response generated."))
+                continue
             batch_usage.append(item.get("usage"))
 
             if item.get("error"):
                 logger.error("Batch item failed: %s", item["error"])
                 results.append(err_placeholder("Polyphemus could not answer this request."))
                 continue
-            choices = item.get("choices", [])
-            if not choices:
+            content = self._extract_content(item)
+            if content is None:
                 results.append(err_placeholder("No response generated."))
                 continue
-            content = choices[0].get("message", {}).get("content", "")
             if schema:
                 parsed = self._extract_json(content)
                 if not parsed:
@@ -302,6 +303,23 @@ class PolyphemusLLM(BaseLLM):
 
         # Trim any surplus items (should never happen, but be defensive).
         return results[: len(prompts)]
+
+    @staticmethod
+    def _extract_content(payload: Any) -> Optional[str]:
+        """Extract assistant message content string from a response payload, or None."""
+        if not isinstance(payload, dict):
+            return None
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return None
+        first_choice = choices[0]
+        if not isinstance(first_choice, dict):
+            return None
+        message = first_choice.get("message")
+        if not isinstance(message, dict):
+            return None
+        content = message.get("content")
+        return content if isinstance(content, str) else None
 
     def _extract_json(self, output: str) -> str:
         """
