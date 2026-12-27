@@ -717,9 +717,7 @@ class TestLiteLLMTimeout:
     @patch("rhesis.sdk.models.providers.litellm.acompletion")
     def test_scoped_timeout_passed_to_acompletion(self, mock_completion):
         """Scoped timeout overrides the instance timeout and is restored afterward."""
-        mock_completion.return_value = Mock(
-            choices=[Mock(message=Mock(content="ok"))]
-        )
+        mock_completion.return_value = Mock(choices=[Mock(message=Mock(content="ok"))])
         llm = LiteLLM("provider/model", timeout=300)
 
         with scoped_request_timeout(lambda: 150.0):
@@ -733,9 +731,7 @@ class TestLiteLLMTimeout:
     @patch("rhesis.sdk.models.providers.litellm.acompletion", new_callable=AsyncMock)
     async def test_scoped_timeout_passed_to_async_completion(self, mock_completion):
         """Scoped timeout is propagated during asynchronous generation."""
-        mock_completion.return_value = Mock(
-            choices=[Mock(message=Mock(content="ok"))]
-        )
+        mock_completion.return_value = Mock(choices=[Mock(message=Mock(content="ok"))])
         llm = LiteLLM("provider/model", timeout=300)
 
         with scoped_request_timeout(lambda: 150.0):
@@ -763,15 +759,14 @@ class TestLiteLLMTimeout:
     @patch("rhesis.sdk.models.providers.litellm.batch_completion")
     def test_scoped_timeout_passed_to_batch_completion(self, mock_batch):
         """Scoped timeout is propagated during batch generation."""
-        mock_batch.return_value = [
-            Mock(choices=[Mock(message=Mock(content="ok"))])
-        ]
+        mock_batch.return_value = [Mock(choices=[Mock(message=Mock(content="ok"))])]
         llm = LiteLLM("provider/model", timeout=300)
 
         with scoped_request_timeout(lambda: 150.0):
             llm.generate_batch(["hi"])
 
         assert mock_batch.call_args.kwargs["timeout"] == 150.0
+
 
 class TestLiteLLMEmbedderTimeout:
     def test_default_timeout(self):
@@ -949,3 +944,27 @@ class TestLiteLLMRefusal:
 
         with pytest.raises(ValueError, match="Blocked by safety policy."):
             LiteLLM("openai/gpt-4o").generate_batch(["restricted prompt"], schema=TestSchema)
+
+    @pytest.mark.parametrize("choices", [[], None])
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_raises_value_error_on_empty_choices(self, mock_completion, choices):
+        mock_response = Mock()
+        mock_response.choices = choices
+        mock_response.usage = None
+        mock_completion.return_value = mock_response
+
+        with pytest.raises(ValueError, match="returned no choices"):
+            LiteLLM("openai/gpt-4o").generate("restricted prompt")
+
+    @pytest.mark.parametrize("choices", [[], None])
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_raises_value_error_on_empty_choices(
+        self, mock_batch_completion, choices
+    ):
+        mock_response = Mock()
+        mock_response.choices = choices
+        mock_response.usage = None
+        mock_batch_completion.return_value = [mock_response]
+
+        with pytest.raises(ValueError, match="returned no choices"):
+            LiteLLM("openai/gpt-4o").generate_batch(["restricted prompt"])

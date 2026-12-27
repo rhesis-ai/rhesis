@@ -666,3 +666,24 @@ class TestLiteLLMProxyRefusal:
 
         with pytest.raises(ValueError, match="Model refused structured output request"):
             llm.generate("hi", schema=Answer)
+
+
+class TestLiteLLMProxyEmptyChoices:
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"id": "test-id", "choices": []},
+            {"id": "test-id", "choices": None},
+            {"id": "test-id"},
+        ],
+    )
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_empty_or_missing_choices_raises_value_error(self, mock_post, payload):
+        response = _mock_openai_response("ignored")
+        response.json.return_value = payload
+        mock_post.return_value = response
+
+        llm = LiteLLMProxy(model_name="gpt")
+
+        with pytest.raises(ValueError, match="returned no choices"):
+            llm.generate("hi")
