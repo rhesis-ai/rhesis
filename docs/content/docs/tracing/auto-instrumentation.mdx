@@ -181,7 +181,7 @@ LangGraph runs on top of LangChain's callback system. To avoid emitting duplicat
 
 ## OpenAI SDK
 
-For applications that call the OpenAI API directly through the `openai` package, with no framework in between. The package comes with `rhesis-sdk`, so there is nothing extra to install.
+For applications that call the OpenAI API directly through the `openai` package, with no framework in between. There is no pip extra for it: the integration traces the `openai` package that your application has installed.
 
 <CodeBlock filename="app.py" language="python">
 {`from openai import OpenAI
@@ -202,14 +202,14 @@ response = openai_client.chat.completions.create(
 
 ### What Gets Traced
 
-- `chat.completions.create()` and `.parse()` on `OpenAI`, `AsyncOpenAI` and the Azure clients, including clients pointed at an OpenAI-compatible endpoint through `base_url`
-- The model, the provider, the finish reason, and one `ai.prompt` event per message sent
+- `create()` and `parse()` of `chat.completions` and of the Responses API (`responses`) on `OpenAI`, `AsyncOpenAI` and the Azure clients, including clients pointed at an OpenAI-compatible endpoint through `base_url`
+- The model, the provider, the finish reason, and one `ai.prompt` event per message or input item sent
 - Token counts, with cached prompt tokens reported apart
-- Streaming responses: the span closes when the stream has been read or closed. OpenAI only reports token counts for a stream when the call passes `stream_options={"include_usage": True}`.
-- The `chat.completions.stream()` helper, which calls `create()` itself. If you leave its `with` block before the stream has been read, the span closes only when the stream is garbage-collected.
+- Streaming responses: the span closes when the stream has been read or closed. OpenAI only reports token counts for a chat completion stream when the call passes `stream_options={"include_usage": True}`. A Responses API stream needs no option for that.
+- The `stream()` helper of both, which calls `create()` itself. If you leave its `with` block before the stream has been read, the span closes only when the stream is garbage-collected.
 - Errors and exceptions
 
-Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI or Microsoft Agent Framework run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response`, and the Responses API (`client.responses.create()`), are not traced; wrap those with [`@observe.llm`](/docs/tracing/decorators).
+Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI or Microsoft Agent Framework run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response` are not traced. In the Responses API, neither are calls with `background=True` that do not stream, nor responses fetched by ID with `retrieve()` or `stream(response_id=...)`. Wrap those with [`@observe.llm`](/docs/tracing/decorators).
 
 Set `RHESIS_DISABLE_CONTENT_CAPTURE=true` to keep prompts and completions out of the spans.
 
@@ -293,7 +293,7 @@ disable_auto_instrument()`}
 | Pydantic AI | Auto-instrument (OTel span translation) | `pydantic_ai` | `pydantic-ai` | Supported |
 | Google ADK | Auto-instrument (OTel span translation) | `google_adk` (alias `adk`) | `google-adk` | Supported |
 | Haystack | Auto-instrument (registers a Haystack tracer) | `haystack` | `haystack` | Supported |
-| OpenAI SDK | Auto-instrument (patches `chat.completions.create` and `.parse`) | `openai` | n/a | Supported |
+| OpenAI SDK | Auto-instrument (patches `create` and `parse` of `chat.completions` and `responses`) | `openai` | n/a | Supported |
 | Other Python frameworks (CrewAI, OpenAI Agents SDK, LlamaIndex, …) | `@observe.*` decorators | n/a | n/a | Use [Decorators](/docs/tracing/decorators) |
 
 Microsoft Agent Framework, Google ADK and Haystack each have their own dedicated guide — see [Microsoft Agent Framework](/docs/tracing/agent-framework), [Google ADK](/docs/tracing/google-adk) and [Haystack](/docs/tracing/haystack) for installation, handoff tracing, and content-capture options. For Pydantic AI, call `auto_instrument("pydantic_ai")` after creating `RhesisClient`.
