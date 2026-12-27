@@ -3,7 +3,8 @@
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from itertools import groupby
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -22,11 +23,30 @@ _WAIT_STATUSES = (429, 529)
 # For one import in total, because the web app gives up on it after 300 seconds.
 _MAX_WAIT_SECONDS = 120
 
+_LIST_ITEMS = ("bulleted_list_item", "numbered_list_item", "to_do")
+
+# Blocks made of an address and a caption.
+_LINK_BLOCKS = ("bookmark", "embed", "link_preview", "image", "video", "pdf", "file", "audio")
+
 
 def _retry_after_seconds(response: httpx.Response) -> int:
     """How long Notion asks to wait, or its full one-minute window if it doesn't say."""
     value = response.headers.get("Retry-After", "")
     return max(int(value), 1) if value.isdigit() else 60
+
+
+def _plain_text(rich_text: Iterable[Dict[str, Any]]) -> str:
+    return "".join(part.get("plain_text", "") for part in rich_text)
+
+
+def _markdown_link(text: str, url: str) -> str:
+    """A Markdown link, or the bare address if the text adds nothing to it."""
+    if not text or text == url:
+        return url
+    # A bookmark can have another kind of address, such as "slack://...". Only these become links.
+    if not url.lower().startswith(("http://", "https://", "mailto:", "tel:")):
+        return f"{text} ({url})"
+    return f"[{text}]({url})"
 
 
 class NotionRestClient:
@@ -135,7 +155,7 @@ class NotionRestClient:
             props = data.get("properties", {})
             # A database row's title is keyed by its column's name, so find it by its content.
             title_items = next((prop["title"] for prop in props.values() if "title" in prop), [])
-            return "".join(item.get("plain_text", "") for item in title_items) or "Untitled"
+            return _plain_text(title_items) or "Untitled"
         except UserFacingValueError:
             raise
         except Exception:
@@ -267,7 +287,37 @@ class NotionRestClient:
         )
 
     def _rich_text_to_str(self, rich_text: List[Dict[str, Any]]) -> str:
-        return "".join(part.get("plain_text", "") for part in rich_text)
+        parts = []
+        # Notion splits a link in several runs when part of it is styled.
+        for href, runs in groupby(rich_text, key=lambda part: part.get("href")):
+            text = _plain_text(runs)
+            if href and href.startswith("/"):  # a link to another page
+                href = f"https://www.notion.so{href}"
+            parts.append(_markdown_link(text, href) if href else text)
+        return "".join(parts)
+
+    def _table_to_markdown(self, block: Dict[str, Any]) -> str:
+        rows = []
+        for row in block.get("_children", []):
+            cells = [self._rich_text_to_str(cell) for cell in row["table_row"]["cells"]]
+            rows.append([cell.replace("|", "\\|").replace("\n", "<br>") for cell in cells])
+        if not rows:
+            return ""
+
+        columns = len(rows[0])
+        if not block["table"].get("has_column_header"):
+            rows.insert(0, [""] * columns)  # a Markdown table can't do without a header
+        rows.insert(1, ["---"] * columns)
+        return "\n".join(f"| {' | '.join(row)} |" for row in rows)
+
+    def _link_block_to_str(self, content: Dict[str, Any]) -> str:
+        caption = content.get("caption", [])
+        # The address of a file uploaded to Notion expires after an hour, so leave that out.
+        url = content.get("url") or content.get("external", {}).get("url", "")
+        if any(part.get("href") for part in caption):  # a link can't hold another one
+            return f"{self._rich_text_to_str(caption)} {url}".rstrip()
+        text = _plain_text(caption) or content.get("name", "")
+        return _markdown_link(text, url) if url else text
 
     def _blocks_to_markdown(self, blocks: List[Dict[str, Any]], depth: int = 0) -> str:
         lines = []
@@ -279,23 +329,36 @@ class NotionRestClient:
             rich_text = content.get("rich_text", [])
             text = self._rich_text_to_str(rich_text)
 
+            if block_type == "table":
+                lines.append(self._table_to_markdown(block))
+                continue  # its rows are its children
+
             if block_type == "heading_1":
                 lines.append(f"# {text}")
             elif block_type == "heading_2":
                 lines.append(f"## {text}")
             elif block_type == "heading_3":
                 lines.append(f"### {text}")
+            elif block_type == "heading_4":
+                lines.append(f"#### {text}")
             elif block_type == "paragraph":
                 lines.append(text)
             elif block_type == "bulleted_list_item":
                 lines.append(f"{indent}- {text}")
             elif block_type == "numbered_list_item":
                 lines.append(f"{indent}1. {text}")
+            elif block_type == "to_do":
+                mark = "x" if content.get("checked") else " "
+                lines.append(f"{indent}- [{mark}] {text}")
             elif block_type == "quote":
                 lines.append(f"> {text}")
             elif block_type == "code":
                 language = content.get("language", "")
-                lines.append(f"```{language}\n{text}\n```")
+                lines.append(f"```{language}\n{_plain_text(rich_text)}\n```")
+            elif block_type == "equation":
+                lines.append(f"$$\n{content.get('expression', '')}\n$$")
+            elif block_type in _LINK_BLOCKS:
+                lines.append(self._link_block_to_str(content))
             elif block_type == "divider":
                 lines.append("---")
             elif block_type in ("callout", "toggle"):
@@ -306,6 +369,8 @@ class NotionRestClient:
 
             children = block.get("_children", [])
             if children:
-                lines.append(self._blocks_to_markdown(children, depth + 1))
+                # Only a list indents what is below it. Inside columns, that would make it code.
+                below = depth + 1 if block_type in _LIST_ITEMS else depth
+                lines.append(self._blocks_to_markdown(children, below))
 
         return "\n\n".join(line for line in lines if line)

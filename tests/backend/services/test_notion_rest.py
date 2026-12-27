@@ -126,6 +126,126 @@ class TestBlocksToMarkdown:
         md = client._blocks_to_markdown([self._block("paragraph", "")])
         assert md == ""
 
+    def _render(self, block_type, **content):
+        block = {"type": block_type, "_children": content.pop("children", [])}
+        block[block_type] = content
+        return NotionRestClient(token="t")._blocks_to_markdown([block])
+
+    def test_smallest_heading(self):
+        assert self._render("heading_4", rich_text=_rt("Exceptions")) == "#### Exceptions"
+
+    def _rows(self, *rows):
+        return [
+            {"type": "table_row", "table_row": {"cells": [_rt(cell) for cell in row]}}
+            for row in rows
+        ]
+
+    def test_table_with_header(self):
+        rows = self._rows(["Plan", "Refund"], ["Free", "14 days"])
+        md = self._render("table", has_column_header=True, children=rows)
+        assert md == "| Plan | Refund |\n| --- | --- |\n| Free | 14 days |"
+
+    def test_table_without_header_keeps_its_first_row(self):
+        rows = self._rows(["Free", "14 days"])
+        md = self._render("table", has_column_header=False, children=rows)
+        assert md == "|  |  |\n| --- | --- |\n| Free | 14 days |"
+
+    def test_table_cell_keeps_pipes_and_line_breaks(self):
+        rows = self._rows(["a|b"], ["one\ntwo"])
+        md = self._render("table", has_column_header=True, children=rows)
+        assert md == "| a\\|b |\n| --- |\n| one<br>two |"
+
+    def test_equation(self):
+        assert self._render("equation", expression="x = 2y") == "$$\nx = 2y\n$$"
+
+    @pytest.mark.parametrize("checked, mark", [(True, "x"), (False, " ")])
+    def test_to_do(self, checked, mark):
+        md = self._render("to_do", rich_text=_rt("Sign off"), checked=checked)
+        assert md == f"- [{mark}] Sign off"
+
+    def test_list_in_a_column_is_not_indented(self):
+        """Four spaces in front would make it a code block."""
+        to_do = self._block("to_do", "Sign off", checked=True)
+        column = {"type": "column", "column": {}, "_children": [to_do]}
+        assert self._render("column_list", children=[column]) == "- [x] Sign off"
+
+    @pytest.mark.parametrize(
+        "block_type, content, expected",
+        [
+            (
+                "bookmark",
+                {"url": "https://example.com", "caption": [{"plain_text": "Terms"}]},
+                "[Terms](https://example.com)",
+            ),
+            ("embed", {"url": "https://example.com", "caption": []}, "https://example.com"),
+            ("link_preview", {"url": "https://example.com"}, "https://example.com"),
+            (
+                "image",
+                {"external": {"url": "https://example.com/a.png"}, "caption": []},
+                "https://example.com/a.png",
+            ),
+            # The address of an uploaded file expires after an hour.
+            ("file", {"file": {"url": "https://s3/x"}, "caption": [], "name": "a.pdf"}, "a.pdf"),
+            # A link can't hold another one, such as the source of a picture.
+            (
+                "image",
+                {
+                    "external": {"url": "https://example.com/a.png"},
+                    "caption": [{"plain_text": "Source", "href": "https://example.com"}],
+                },
+                "[Source](https://example.com) https://example.com/a.png",
+            ),
+            (
+                "image",
+                {
+                    "file": {"url": "https://s3/x"},
+                    "caption": [{"plain_text": "Source", "href": "https://example.com"}],
+                },
+                "[Source](https://example.com)",
+            ),
+        ],
+    )
+    def test_bookmarks_embeds_and_files(self, block_type, content, expected):
+        assert self._render(block_type, **content) == expected
+
+    def test_link_address(self):
+        """Notion splits a link in several runs when part of it is styled."""
+        rich_text = [
+            {"plain_text": "See ", "href": None},
+            {"plain_text": "the price ", "href": "https://example.com/prices"},
+            {"plain_text": "list", "href": "https://example.com/prices"},
+        ]
+        md = self._render("paragraph", rich_text=rich_text)
+        assert md == "See [the price list](https://example.com/prices)"
+
+    def test_link_to_another_page(self):
+        rich_text = [{"plain_text": "Rules", "href": "/30515268a407818fa99bce93e0a7f172"}]
+        md = self._render("paragraph", rich_text=rich_text)
+        assert md == "[Rules](https://www.notion.so/30515268a407818fa99bce93e0a7f172)"
+
+    @pytest.mark.parametrize(
+        "address, expected",
+        [
+            ("mailto:help@example.com", "[Help](mailto:help@example.com)"),
+            ("www.example.com", "Help (www.example.com)"),
+            ("slack://channel?id=C1", "Help (slack://channel?id=C1)"),
+            ("javascript:alert(1)", "Help (javascript:alert(1))"),
+        ],
+    )
+    def test_which_addresses_become_links(self, address, expected):
+        """Notion checks the address of a text link, but not that of a bookmark."""
+        md = self._render("bookmark", url=address, caption=[{"plain_text": "Help"}])
+        assert md == expected
+
+    def test_address_as_its_own_text(self):
+        rich_text = [{"plain_text": "https://example.com", "href": "https://example.com"}]
+        assert self._render("paragraph", rich_text=rich_text) == "https://example.com"
+
+    def test_code_keeps_its_text_as_written(self):
+        rich_text = [{"plain_text": "example.com", "href": "https://example.com"}]
+        md = self._render("code", rich_text=rich_text, language="bash")
+        assert md == "```bash\nexample.com\n```"
+
 
 @pytest.mark.unit
 @pytest.mark.asyncio
