@@ -478,3 +478,53 @@ class TestStreamedCallsKeepTheirCacheTokens:
 
         assert tokens_on(span) == (50, 20, 5070)
         assert cache_tokens_on(span) == (1000, 4000)
+
+
+class TestEmptyGenerations:
+    """Empty inner generation lists (e.g. ``generations=[[]]``) must not raise IndexError."""
+
+    def test_extract_and_set_tokens_handles_empty_inner_generations(self):
+        span = RecordingSpan()
+
+        extract_and_set_tokens(span, result(generations=[[]]))
+
+        assert tokens_on(span) == (None, None, None)
+
+    def test_extract_and_set_tokens_keeps_llm_output_tokens_with_empty_inner_generations(self):
+        span = RecordingSpan()
+
+        extract_and_set_tokens(
+            span,
+            result(
+                llm_output={
+                    "token_usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 20,
+                        "total_tokens": 30,
+                    }
+                },
+                generations=[[]],
+            ),
+        )
+
+        assert tokens_on(span) == (10, 20, 30)
+
+    def test_on_llm_end_handles_empty_inner_generations(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+
+        callback = create_langchain_callback()
+        callback.tracer = tracer_provider.get_tracer("test")
+
+        run_id = "run-empty-gen"
+        callback.on_llm_start(
+            {"_type": "llm", "name": "test-model"},
+            ["hello"],
+            run_id=run_id,
+        )
+        callback.on_llm_end(result(generations=[[]]), run_id=run_id)
+
+        spans = exporter.get_finished_spans()
+        assert len(spans) == 1
+        assert spans[0].name == "ai.llm.invoke"
