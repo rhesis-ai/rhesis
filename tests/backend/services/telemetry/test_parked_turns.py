@@ -131,7 +131,7 @@ def conversation(real_commit_test_db, monkeypatch):
     cache.close()
 
 
-@pytest.mark.parametrize("arrival", ["spans first", "reply first", "all spans in one batch"])
+@pytest.mark.parametrize("arrival", ["spans first", "reply first", "one batch, last turn first"])
 def test_every_turn_keeps_its_own_reply(conversation, arrival):
     turns = [("Hi", "Hello!"), ("yes", "after the first yes"), ("yes", "after the second yes")]
     roots = []
@@ -141,8 +141,8 @@ def test_every_turn_keeps_its_own_reply(conversation, arrival):
         if arrival == "reply first":
             conversation.ingest(root)
         roots.append(root)
-    if arrival == "all spans in one batch":
-        conversation.ingest(*roots)
+    if arrival == "one batch, last turn first":
+        conversation.ingest(*reversed(roots))
 
     assert conversation.replies() == turns
 

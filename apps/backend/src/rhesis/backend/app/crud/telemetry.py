@@ -2195,7 +2195,8 @@ def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.T
 def recent_root_spans(
     db: Session, project_id: Any, trace_id: str, seconds: float
 ) -> List[models.Trace]:
-    """The trace's root spans in one project stored in the last ``seconds``, first ended first."""
+    """The trace's root spans in one project stored in the last ``seconds``."""
+    # Both times are the database's, so a caller whose clock is off still gets the right spans.
     stored_since = func.now() - timedelta(seconds=seconds)
     return (
         db.query(models.Trace)
@@ -2205,7 +2206,6 @@ def recent_root_spans(
             models.Trace.parent_span_id.is_(None),
             models.Trace.created_at >= stored_since,
         )
-        .order_by(models.Trace.end_time)
         .all()
     )
 

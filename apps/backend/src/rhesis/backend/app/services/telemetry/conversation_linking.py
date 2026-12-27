@@ -736,6 +736,8 @@ def _parked_outputs(
     ]
     if scope is None or not roots:
         return []
+    # Oldest first, as the parked turns are. timestamp() also takes a time without a zone.
+    roots.sort(key=lambda root: root.end_time.timestamp())
     turns = _get_cache().turns_of(*scope, roots)
     return [
         (root, turn.output) for root, turn in zip(roots, turns, strict=True) if turn and turn.output
