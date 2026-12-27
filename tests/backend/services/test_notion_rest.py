@@ -7,6 +7,9 @@ import pytest
 
 from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
 
+NOTION = "rhesis.backend.app.services.tool.rest.notion"
+PAGE_ID = "30515268-a407-818f-a99b-ce93e0a7f172"
+
 
 @pytest.mark.unit
 class TestExtractPageId:
@@ -37,9 +40,30 @@ class TestExtractPageId:
             == "30515268-a407-818f-a99b-ce93e0a7f172"
         )
 
-    def test_non_notion_url_raises(self):
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://app.notion.com/p/30515268a407818fa99bce93e0a7f172",
+            "https://app.notion.com/p/acme/My-Page-30515268a407818fa99bce93e0a7f172?source=copy_link",
+            "https://acme.notion.site/My-Page-30515268a407818fa99bce93e0a7f172",
+            # A link to a block ends in the block's id.
+            "https://app.notion.com/p/30515268a407818fa99bce93e0a7f172#0123456789abcdef0123456789abcdef",
+        ],
+    )
+    def test_current_notion_links(self, url):
+        assert NotionRestClient._extract_page_id(url) == PAGE_ID
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://github.com/owner/repo",
+            "https://notion.com.example.org/p/30515268a407818fa99bce93e0a7f172",
+            "https://notnotion.site/My-Page-30515268a407818fa99bce93e0a7f172",
+        ],
+    )
+    def test_non_notion_url_raises(self, url):
         with pytest.raises(ValueError, match="Expected a Notion URL"):
-            NotionRestClient._extract_page_id("https://github.com/owner/repo")
+            NotionRestClient._extract_page_id(url)
 
     def test_invalid_id_raises(self):
         with pytest.raises(ValueError, match="Could not extract a Notion page ID"):
@@ -223,6 +247,135 @@ class TestNotionFetch:
         assert len(docs) == 2
         assert docs[0].title == "Parent"
         assert docs[1].id == "childid"
+
+
+class FakeNotion:
+    """Notion's two read endpoints, answered from dicts over a mocked transport."""
+
+    def __init__(self):
+        self.blocks = {}
+        self.properties = {}
+        self.databases = []
+        # (status, Retry-After) to answer the next requests with, None for a normal answer
+        self.limits = []
+
+    def __call__(self, request):
+        limit = self.limits.pop(0) if self.limits else None
+        if limit:
+            return httpx.Response(limit[0], headers={"Retry-After": limit[1]})
+        kind, item_id = request.url.path.split("/")[2:4]
+        if kind == "pages" and item_id in self.databases:
+            message = f"Provided ID {item_id} is a database, not a page."
+            return httpx.Response(400, json={"code": "validation_error", "message": message})
+        if kind == "pages":
+            return httpx.Response(200, json={"properties": self.properties.get(item_id, {})})
+        return httpx.Response(200, json={"results": self.blocks[item_id], "has_more": False})
+
+
+@pytest.fixture
+def notion():
+    fake = FakeNotion()
+    real_client = httpx.AsyncClient
+
+    def client(**kwargs):
+        return real_client(transport=httpx.MockTransport(fake), **kwargs)
+
+    with (
+        patch(f"{NOTION}.httpx.AsyncClient", side_effect=client),
+        patch(f"{NOTION}.asyncio.sleep", new_callable=AsyncMock) as fake.sleep,
+    ):
+        yield fake
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestNotionPageTitle:
+    async def test_title_column_of_a_database_row(self, notion):
+        """A row's title property is keyed by the column's own name."""
+        notion.properties[PAGE_ID] = {
+            "Done": {"id": "a%3Ab", "type": "checkbox", "checkbox": False},
+            "Ticket": {"id": "title", "type": "title", "title": _rt("Double charge")},
+        }
+        notion.blocks[PAGE_ID] = []
+
+        docs = await NotionRestClient(token="t").fetch_all(PAGE_ID)
+
+        assert docs[0].title == "Double charge"
+
+    async def test_link_to_a_database_is_refused(self, notion):
+        """Its blocks come back as an empty list, so it would be saved as an empty page."""
+        notion.databases = [PAGE_ID]
+        notion.blocks[PAGE_ID] = []
+
+        with pytest.raises(ValueError, match="leads to a Notion database"):
+            await NotionRestClient(token="t").fetch_all(PAGE_ID)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestNotionNestedSubpages:
+    async def test_subpages_in_a_toggle_and_a_column(self, notion):
+        notion.blocks = {
+            PAGE_ID: [_block("toggle", "toggle"), _block("column_list", "columns")],
+            "toggle": [_block("child_page", "in-toggle", title="Exceptions")],
+            "columns": [_block("column", "column")],
+            "column": [_block("child_page", "in-column", title="Contacts")],
+            "in-toggle": [],
+            "in-column": [],
+        }
+
+        docs = await NotionRestClient(token="t").fetch_all(PAGE_ID, include_children=True)
+
+        assert [doc.id for doc in docs] == [PAGE_ID, "in-toggle", "in-column"]
+
+    async def test_a_page_shown_twice_is_fetched_once(self, notion):
+        """A synced block can show a subpage again inside that subpage."""
+        notion.blocks = {
+            PAGE_ID: [_block("child_page", "child", title="Child")],
+            "child": [_block("synced_block", "copy")],
+            "copy": [_block("child_page", "child", title="Child")],
+        }
+
+        docs = await NotionRestClient(token="t").fetch_all(PAGE_ID, include_children=True)
+
+        assert [doc.id for doc in docs] == [PAGE_ID, "child"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestNotionRateLimit:
+    @pytest.mark.parametrize(
+        "status, retry_after, wait", [(429, "7", 7), (529, "7", 7), (429, "", 60)]
+    )
+    async def test_waits_as_long_as_notion_asks(self, notion, status, retry_after, wait):
+        notion.blocks[PAGE_ID] = [{"type": "paragraph", "paragraph": {"rich_text": _rt("Body")}}]
+        notion.limits = [(status, retry_after)]
+
+        docs = await NotionRestClient(token="t").fetch_all(PAGE_ID)
+
+        notion.sleep.assert_awaited_once_with(wait)
+        assert docs[0].content == "Body"
+
+    @pytest.mark.parametrize("answered", [0, 1, 2], ids=["title", "blocks", "subpage"])
+    async def test_gives_up_after_two_minutes(self, notion, answered):
+        """Rather than save a page without its title, or leave out a subpage."""
+        notion.blocks = {PAGE_ID: [_block("child_page", "child", title="Child")], "child": []}
+        notion.limits = [None] * answered + [(429, "60")] * 3
+
+        with pytest.raises(ValueError, match="limiting requests"):
+            await NotionRestClient(token="t").fetch_all(PAGE_ID, include_children=True)
+
+        assert sum(call.args[0] for call in notion.sleep.await_args_list) == 120
+
+
+def _block(block_type, block_id, **content):
+    """Build a Notion block that has children."""
+    return {
+        "id": block_id,
+        "type": block_type,
+        "has_children": True,
+        block_type: content,
+    }
 
 
 def _rt(text):
