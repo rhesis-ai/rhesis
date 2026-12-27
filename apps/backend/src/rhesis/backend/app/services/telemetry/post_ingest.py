@@ -1,8 +1,8 @@
 """What happens to a batch of spans right after it is stored.
 
-Linking to test results, applying pending conversation links and files, queueing
-turn evaluations, and metering the spans. ``ingest_spans`` runs it inline on the
-rows it just stored.
+Linking to test results, applying pending conversation links, outputs and files,
+queueing turn evaluations, and metering the spans. ``ingest_spans`` runs it inline on
+the rows it just stored.
 """
 
 import logging
@@ -32,6 +32,7 @@ def process_stored_spans(
     from rhesis.backend.app.services.telemetry.conversation_linking import (
         apply_pending_conversation_links,
         apply_pending_files,
+        apply_pending_outputs,
     )
     from rhesis.backend.app.services.telemetry.enrichment import EnrichmentService
     from rhesis.backend.app.services.telemetry.linking_service import TraceLinkingService
@@ -54,6 +55,12 @@ def process_stored_spans(
         unique_trace_ids,
         lambda: apply_pending_conversation_links(db, stored_spans),
     )
+    outputs_applied = _step(
+        db,
+        "apply pending outputs",
+        unique_trace_ids,
+        lambda: apply_pending_outputs(db, stored_spans, organization_id, project_id),
+    )
     files_created = _step(
         db,
         "apply pending files",
@@ -73,6 +80,7 @@ def process_stored_spans(
     return {
         "linked": linked_count,
         "conversation_linked": conversation_linked,
+        "outputs_applied": outputs_applied,
         "files_created": files_created,
         "evaluations_queued": queued,
     }

@@ -109,6 +109,7 @@ from rhesis.backend.app.utils.crud_utils import bulk_update, clean_strings_recur
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include, resolve_chain
 from rhesis.backend.app.utils.sql_like import escape_like_pattern
 from rhesis.telemetry.attributes import AIAttributes
+from rhesis.telemetry.constants import ConversationContext
 
 logger = logging.getLogger(__name__)
 
@@ -2001,6 +2002,22 @@ def update_conversation_id_for_trace(
     return count
 
 
+def set_conversation_output(db: Session, span_row_id: Any, output: str) -> int:
+    """Set ``rhesis.conversation.output`` on a stored span. Returns 0 if it is gone.
+
+    Merged in SQL, so an attribute written since the row was read stays. The caller commits."""
+    reply = func.jsonb_build_object(
+        ConversationContext.SpanAttributes.CONVERSATION_OUTPUT, clean_strings_recursive(output)
+    )
+    ids = bulk_update(
+        db,
+        models.Trace,
+        [models.Trace.id == span_row_id],
+        {"attributes": models.Trace.attributes.op("||", return_type=JSONB)(reply)},
+    )
+    return len(ids)
+
+
 # ---------------------------------------------------------------
 # Trace metrics CRUD helpers
 # ---------------------------------------------------------------
@@ -2171,6 +2188,24 @@ def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.T
             models.Trace.parent_span_id.is_(None),
         )
         .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .all()
+    )
+
+
+def recent_root_spans(
+    db: Session, project_id: Any, trace_id: str, seconds: float
+) -> List[models.Trace]:
+    """The trace's root spans in one project stored in the last ``seconds``, first ended first."""
+    stored_since = func.now() - timedelta(seconds=seconds)
+    return (
+        db.query(models.Trace)
+        .filter(
+            models.Trace.project_id == project_id,
+            models.Trace.trace_id == trace_id,
+            models.Trace.parent_span_id.is_(None),
+            models.Trace.created_at >= stored_since,
+        )
+        .order_by(models.Trace.end_time)
         .all()
     )
 
