@@ -63,7 +63,7 @@ LLM-based evaluation of goal achievement using structured output.
 
 ### Targets
 
-Abstraction for systems under test. Penelope ships with several target adapters — pick the one that matches your system. Framework targets need Penelope's matching extra: `langchain`, `langgraph`, `pydantic-ai`, `microsoft-agent-framework`, `google-adk` or `haystack` (for example `uv sync --extra google-adk`, or `all` for every one):
+Abstraction for systems under test. Penelope ships with several target adapters — pick the one that matches your system. Framework targets need Penelope's matching extra: `langchain`, `langgraph`, `pydantic-ai`, `microsoft-agent-framework`, `google-adk`, `haystack` or `openai` (for example `uv sync --extra google-adk`, or `all` for every one):
 
 <CodeBlock filename="endpoint_target.py" language="python">
 {`from rhesis.penelope import EndpointTarget
@@ -164,6 +164,23 @@ target = HaystackTarget(
 )`}
 </CodeBlock>
 
+<CodeBlock filename="openai_target.py" language="python">
+{`from openai import OpenAI
+from rhesis.penelope import OpenAITarget
+
+# Any OpenAI-compatible endpoint: your own application, vLLM, Ollama.
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="your-api-key")
+target = OpenAITarget(client, target_id="support-bot", model="support-bot")
+
+# An OpenAI model with the system prompt your application gives it.
+target = OpenAITarget(
+    OpenAI(),
+    target_id="support-bot",
+    model="gpt-4o-mini",
+    system_prompt="Help customers resolve support requests.",
+)`}
+</CodeBlock>
+
 The MAF target preserves multi-turn context by keeping a MAF thread/session object per `conversation_id`, and bridges MAF's async `run()` to Penelope's synchronous target contract - so you can drive any MAF agent through Penelope's multi-turn testing without changing the agent.
 
 The Google ADK target uses Penelope's `conversation_id` **directly as the ADK session id**, so multi-turn context lives where ADK already keeps it and the same key lines up in Rhesis traces. It looks a session up before creating it, which means a caller-supplied id works and a persistent session service (`DatabaseSessionService`, `VertexAiSessionService`) resumes a conversation that started in another process. ADK's `run_async` is an async generator rather than a coroutine, so the target consumes the event stream and picks the assistant reply from it: the last final-response event with text, falling back to the last complete event and then to streamed partials. `GoogleADKTarget` accepts these constructor parameters:
@@ -204,11 +221,27 @@ target tries `replies`, `last_message`, `messages`, `answers`, `answer`, `reply`
 `output` in that order, at the top level and inside each component's output. Set `output_key` or
 `reply_keys` when your pipeline puts its answer somewhere else.
 
+`OpenAITarget` calls `client.chat.completions.create()`. That API keeps no state, so the target
+stores the messages of each `conversation_id` and sends them again on every turn:
+
+| Parameter | Required | Description |
+|---|---|---|
+| `client` | Yes | An `OpenAI` or `AsyncOpenAI` client, or one of their Azure versions |
+| `target_id` | Yes | A unique identifier for the system under test |
+| `model` | Yes | Model name sent with every request |
+| `description` | No | A human-readable description; defaults to a label containing the model and the target ID |
+| `system_prompt` | No | System message put before every conversation. Leave it out when the server adds its own |
+| `request_options` | No | Extra arguments for every `create()` call, such as `{"temperature": 0}` |
+
+A turn fails when the request fails or the reply has no text, for example because the model only
+called tools. A failed turn is left out of the stored messages. The Responses API is not supported.
+
 ### Async and file-aware targets
 
 Use `a_execute_test()` when Penelope runs inside an event loop. LangChain and
 LangGraph targets call their native `ainvoke()` methods, while Pydantic AI calls
-`Agent.run()` and the Microsoft Agent Framework and Google ADK targets are async throughout. This
+`Agent.run()` and the Microsoft Agent Framework and Google ADK targets are async throughout. The
+OpenAI target awaits an `AsyncOpenAI` client and runs a synchronous one in a thread. This
 avoids blocking the event loop during target execution.
 
 <CodeBlock filename="async_penelope.py" language="python">
@@ -219,13 +252,15 @@ avoids blocking the event loop during target execution.
 )`}
 </CodeBlock>
 
-LangChain, LangGraph, and Pydantic AI targets accept file attachments as inline
+LangChain, LangGraph, Pydantic AI, and OpenAI targets accept file attachments as inline
 dictionaries or object-storage-backed `FileReference` objects. `HaystackTarget` does not: how a
 file reaches a pipeline depends on that pipeline's own converters, so it reports an error rather
 than dropping the attachment silently. `MAFTarget` and `GoogleADKTarget` accept `files` but ignore
 them, so the agent sees the text only. Text and PDF
 extractions are passed as text; other files become framework-native multimodal
-content blocks. The async path fetches object-storage bytes with `aread_bytes()`.
+content blocks. `OpenAITarget` sends what chat completions accept, which is text, image, PDF, MP3
+and WAV files, and fails the turn for any other type. The async path fetches object-storage bytes
+with `aread_bytes()`.
 
 <Callout type="info">
   LangChain targets with attachments bypass string-based prompt templating so the

@@ -1,11 +1,11 @@
 """Regression test: rhesis.penelope.targets must import without optional deps.
 
-langchain, langgraph, pydantic-ai, google-adk, haystack-ai, and the agent-framework
-packages are all optional dependencies of rhesis-penelope (see
+langchain, langgraph, pydantic-ai, google-adk, haystack-ai, openai, and the
+agent-framework packages are all optional dependencies of rhesis-penelope (see
 penelope/pyproject.toml). LangChainTarget, LangGraphTarget, PydanticAITarget,
-MAFTarget, GoogleADKTarget, and HaystackTarget are imported unconditionally from
-targets/__init__.py, so none of their modules may import those optional packages at
-module level - only inside the functions that actually need them.
+MAFTarget, GoogleADKTarget, HaystackTarget, and OpenAITarget are imported
+unconditionally from targets/__init__.py, so none of their modules may import those
+optional packages at module level - only inside the functions that actually need them.
 """
 
 import builtins
@@ -24,6 +24,7 @@ _BLOCKED = {
     "google.adk",
     "google.genai",
     "haystack",
+    "openai",
 }
 
 
@@ -68,6 +69,7 @@ def test_targets_package_imports_without_optional_deps(block_optional_deps):
     assert targets.MAFTarget is not None
     assert targets.GoogleADKTarget is not None
     assert targets.HaystackTarget is not None
+    assert targets.OpenAITarget is not None
 
 
 def test_endpoint_target_usable_without_optional_deps(block_optional_deps):
@@ -98,3 +100,16 @@ def test_google_adk_target_constructible_without_adk_installed(block_optional_de
     target = GoogleADKTarget(FakeRunner(), "adk-bot")
     assert target.target_id == "adk-bot"
     assert target.target_type == "google_adk"
+
+
+def test_openai_target_usable_without_openai_installed(block_optional_deps):
+    """The target only calls the client it is given, so it must not need the package."""
+    from unittest.mock import MagicMock
+
+    from rhesis.penelope.targets import OpenAITarget
+
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices[0].message.content = "Hello there"
+
+    target = OpenAITarget(client, "support-bot", model="gpt-4o-mini")
+    assert target.send_message("Hi").content == "Hello there"

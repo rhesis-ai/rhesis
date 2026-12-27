@@ -89,6 +89,11 @@ google-adk = [
 haystack = [
     "haystack-ai>=2.22.0",
 ]
+# The target only calls the client it is given, so any version with
+# client.chat.completions will do.
+openai = [
+    "openai>=1.0.0",
+]
 all = [
     "langchain>=1.4.0",
     "langchain-core>=1.6.0",
@@ -99,6 +104,7 @@ all = [
     "agent-framework-openai>=1.1.0",
     "google-adk>=2.6,<3",
     "haystack-ai>=2.22.0",
+    "openai>=1.0.0",
 ]
 
 [dependency-groups]
@@ -129,6 +135,9 @@ dev = [
     # via the ``rhesis-penelope[langgraph]`` extra.
     "langgraph>=1.2.0",
     "langchain-core>=1.6.0",
+    # tests/penelope/targets/test_openai.py drives real OpenAI clients. The package also
+    # arrives through litellm, but the tests should not depend on that.
+    "openai>=1.0.0",
 ]
 
 [build-system]
