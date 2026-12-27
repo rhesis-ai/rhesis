@@ -65,6 +65,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
         id: Optional[str] = None,
         judge_input: Union[JudgeInput, str] = JudgeInput.INPUT_OUTPUT,
         trace_text_max_chars: Optional[int] = None,
+        requires_ground_truth: Optional[bool] = False,
         **kwargs,
     ):
         """
@@ -95,6 +96,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                 citing the spans its score rests on. Defaults to "input_output".
             trace_text_max_chars (Optional[int], optional): The most characters of trace
                 text, from 1,000 to 200,000. Defaults to 40,000.
+            requires_ground_truth (bool, optional): Whether a test needs a reference answer for
+                this metric to judge it. Defaults to False.
             **kwargs: Additional keyword arguments passed to the base class
 
         Raises:
@@ -120,6 +123,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             id=id,
             judge_input=judge_input,
             trace_text_max_chars=trace_text_max_chars,
+            requires_ground_truth=requires_ground_truth,
         )
         super().__init__(config=self.config, model=model)
 

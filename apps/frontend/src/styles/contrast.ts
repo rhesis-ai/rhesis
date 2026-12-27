@@ -23,6 +23,10 @@ const MAX_PASSES = 10;
  */
 const HEADROOM = 0.1;
 
+/** Black on white, and how finely `ensureFadedContrast` steps towards it. */
+const MAX_CONTRAST = 21;
+const CONTRAST_STEP = 0.1;
+
 /** Text candidates for a filled background, in order of preference. */
 const TEXT_ON_FILL = ['#FFFFFF', '#1A1A1A', '#000000'];
 
@@ -57,6 +61,29 @@ export function ensureContrastOnAll(
   if (minRatio(current, against(current)) >= target) return current;
   // The guarantee matters more than the hue.
   return mode === 'light' ? '#000000' : '#FFFFFF';
+}
+
+/**
+ * `color`, moved only as far as it takes to reach `ratio` on `background` once
+ * drawn at `alpha`. For fills a canvas or `opacity` fades.
+ */
+export function ensureFadedContrast(
+  color: string,
+  alpha: number,
+  background: string,
+  ratio: number
+): string {
+  const faded = (c: string) =>
+    getContrastRatio(blend(background, c, alpha), background);
+  let current = color;
+  for (
+    let target = ratio;
+    faded(current) < ratio && target <= MAX_CONTRAST;
+    target += CONTRAST_STEP
+  ) {
+    current = ensureContrast(color, background, target);
+  }
+  return current;
 }
 
 /** The most preferred text colour that reaches 4.5:1 plus HEADROOM on `fill`, else the best one. */

@@ -1,8 +1,12 @@
-from typing import Any, ClassVar, Dict, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
+from rhesis.sdk.entities.run_metrics import MetricRef, metric_id_of
+
+if TYPE_CHECKING:
+    from rhesis.sdk.metrics.metric import Metric
 
 ENDPOINT = Endpoints.REQUIREMENTS
 
@@ -13,86 +17,46 @@ class Requirement(BaseEntity):
     description: Optional[str] = None
     id: Optional[str] = None
 
-    def get_metrics(self) -> Dict[str, Any]:
-        """Get all metrics associated with this requirement.
-
-        Returns:
-            Dict containing the list of metrics for this requirement
+    def get_metrics(self) -> List["Metric"]:
+        """The metrics that judge this requirement.
 
         Raises:
             ValueError: If requirement ID is not set
-
-        Example:
-            >>> requirement = Requirement(id='requirement-123')
-            >>> metrics = requirement.get_metrics()
         """
-        if self.id is None:
-            raise ValueError("Requirement ID is required")
+        from rhesis.sdk.metrics.stored import metrics_from_stored
 
-        client = APIClient()
+        return metrics_from_stored(self._metrics_request(Methods.GET))
 
-        response = client.send_request(
-            endpoint=self.endpoint,
-            method=Methods.GET,
-            url_params=f"{self.id}/metrics/",
-        )
-        return response
-
-    def add_metric(self, metric_id: str) -> Dict[str, Any]:
-        """Add a metric to this requirement.
+    def add_metric(
+        self, metric: Optional[MetricRef] = None, *, metric_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Judge this requirement with a metric.
 
         Args:
-            metric_id: The ID of the metric to add to this requirement
-
-        Returns:
-            Dict containing the response from adding the metric
+            metric: A ``Metric``, its name or id, or a dict with an ``"id"`` key
+            metric_id: The metric's id, in place of ``metric``
 
         Raises:
-            ValueError: If requirement ID is not set
-
-        Example:
-            >>> requirement = Requirement(id='requirement-123')
-            >>> response = requirement.add_metric('metric-456')
+            ValueError: If requirement ID is not set, or the metric is not found
         """
+        return self._metrics_request(Methods.POST, metric or metric_id)
+
+    def remove_metric(
+        self, metric: Optional[MetricRef] = None, *, metric_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Stop judging this requirement with a metric, given as for :meth:`add_metric`."""
+        return self._metrics_request(Methods.DELETE, metric or metric_id)
+
+    def _metrics_request(self, method: Methods, metric: Optional[MetricRef] = None) -> Any:
         if self.id is None:
             raise ValueError("Requirement ID is required")
-
+        if metric is None and method is not Methods.GET:
+            raise ValueError("Give the metric to add or remove")
         client = APIClient()
-
-        response = client.send_request(
-            endpoint=self.endpoint,
-            method=Methods.POST,
-            url_params=f"{self.id}/metrics/{metric_id}",
+        path = metric_id_of(metric, client) if metric is not None else ""
+        return client.send_request(
+            endpoint=self.endpoint, method=method, url_params=f"{self.id}/metrics/{path}"
         )
-        return response
-
-    def remove_metric(self, metric_id: str) -> Dict[str, Any]:
-        """Remove a metric from this requirement.
-
-        Args:
-            metric_id: The ID of the metric to remove from this requirement
-
-        Returns:
-            Dict containing the response from removing the metric
-
-        Raises:
-            ValueError: If requirement ID is not set
-
-        Example:
-            >>> requirement = Requirement(id='requirement-123')
-            >>> response = requirement.remove_metric('metric-456')
-        """
-        if self.id is None:
-            raise ValueError("Requirement ID is required")
-
-        client = APIClient()
-
-        response = client.send_request(
-            endpoint=self.endpoint,
-            method=Methods.DELETE,
-            url_params=f"{self.id}/metrics/{metric_id}",
-        )
-        return response
 
     def get_annotations(self):
         """Every annotation on a test result linked to this requirement."""

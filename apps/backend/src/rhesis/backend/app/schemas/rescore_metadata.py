@@ -21,8 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 class RescoreVerdict(StrEnum):
-    """What a re-scored metric came to on one trace. All but ``inconclusive`` name the
-    ``RescoreMetricCount`` field that counts them."""
+    """What a re-scored metric came to on one trace. Each names the ``RescoreMetricCount``
+    field that counts it."""
 
     PASSED = "passed"
     FAILED = "failed"
@@ -42,6 +42,8 @@ class RescoreMetricCount(BaseModel):
     error: int = 0
     #: Traces it found nothing to judge on. Absent from older jobs' counts.
     not_applicable: int = 0
+    #: Traces it finished on without a pass or a fail. Absent from older jobs' counts.
+    inconclusive: int = 0
 
 
 class RescoreMetadata(BaseModel):

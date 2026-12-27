@@ -84,9 +84,10 @@ describe('spanSummaryStats', () => {
     ).toEqual({ total: 10, passed: 9, failed: 1, pass_rate: 90 });
   });
 
-  it('is null with no row, and rates nothing judged at zero', () => {
+  it('is null with no row, and has no rate when nothing was judged', () => {
     expect(spanSummaryStats([])).toBeNull();
-    expect(spanSummaryStats([{ passed: 0, failed: 0 }])?.pass_rate).toBe(0);
+    expect(spanSummaryStats([{ passed: 0, failed: 0 }])?.pass_rate).toBeNull();
+    expect(spanSummaryStats([{ passed: 0, failed: 2 }])?.pass_rate).toBe(0);
   });
 });
 

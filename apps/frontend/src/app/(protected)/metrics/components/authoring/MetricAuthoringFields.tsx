@@ -16,6 +16,7 @@ import MetricTargetBuilder, {
   type TargetSummary,
 } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
 import JudgeInputField from '@/app/(protected)/metrics/components/JudgeInputField';
+import ReferenceAnswerField from '@/app/(protected)/metrics/components/ReferenceAnswerField';
 import RuleFields from '@/app/(protected)/metrics/components/RuleFields';
 import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
 import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
@@ -31,7 +32,7 @@ import {
 import { MODEL_COPY } from '@/app/(protected)/metrics/components/authoring/strings';
 import type { RuleDraft } from '@/utils/metric-rules';
 import { draftFromTarget } from '@/utils/metric-target-draft';
-import { METRIC_TARGET } from '@/utils/metric-targets';
+import { fitsReferenceAnswer, METRIC_TARGET } from '@/utils/metric-targets';
 import { canJudgeScoreType } from '@/utils/model-capabilities';
 
 interface MetricAuthoringFieldsProps {
@@ -156,8 +157,14 @@ export default function MetricAuthoringFields({
     onChange(prev => ({ ...prev, ...fields }));
 
   const targetChoices = React.useMemo(
-    () => metricTargetChoices(isRule, value.rule, allTargets),
-    [isRule, value.rule, allTargets]
+    () =>
+      metricTargetChoices(
+        isRule,
+        value.rule,
+        allTargets,
+        value.ground_truth_required
+      ),
+    [isRule, value.rule, allTargets, value.ground_truth_required]
   );
   const spanKinds = React.useMemo(
     () => allTargets.filter(choice => choice.per_span),
@@ -355,6 +362,17 @@ export default function MetricAuthoringFields({
                 value={value.judge_input}
                 onChange={judge_input => patch({ judge_input })}
               />
+            )}
+            {wholeJudge && (
+              <Box sx={{ mt: 3 }}>
+                <ReferenceAnswerField
+                  value={value.ground_truth_required}
+                  targetFits={fitsReferenceAnswer(value.target.on)}
+                  onChange={ground_truth_required =>
+                    patch({ ground_truth_required })
+                  }
+                />
+              </Box>
             )}
             <TextField
               sx={{ mt: 3 }}

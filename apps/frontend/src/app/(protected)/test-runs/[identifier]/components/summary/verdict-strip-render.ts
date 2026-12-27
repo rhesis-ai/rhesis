@@ -84,9 +84,9 @@ const COLUMN_PHASE_LAG = 0.35;
 const REDUCED_GENERATING = 1.15;
 const REDUCED_EVALUATING = 1;
 
-/** Passed cells drop to ~76% alpha as a run lands (the spec's 0.42 -> 0.32),
- *  moving contrast onto the failures in a run that mostly passed. */
-const PASS_SETTLE_FACTOR = 0.32 / 0.42;
+/** Passed cells fade slightly as a run lands, moving contrast onto the failures
+ *  in a run that mostly passed. Fading further washes them out on white. */
+export const PASS_SETTLE_FACTOR = 0.9;
 
 /** One "look here" moment: failures ring once as the run completes. */
 const FAIL_RING_ALPHA = 0.9;
@@ -100,6 +100,13 @@ const FAIL_RING_INSET = 1;
  * reached the screen.
  */
 export const RING_ROOM = 2;
+
+/**
+ * States drawn as an outline. N/A is one so it can be seen without looking like
+ * a result: most cells are N/A in a run with many requirements.
+ */
+export const isOutlined = (state: CellState) =>
+  state === 'error' || state === 'na';
 
 /** States the ring marks, and that win a bin outright -- see paintBinned. */
 const isFailure = (state: CellState) => state === 'failed' || state === 'error';
@@ -284,19 +291,19 @@ function paintPerCell(
 
     ctx.globalAlpha = alphaFor(state, i, palette, frame, reducedMotion);
 
-    if (state === 'error') {
+    const h = cellHeight(state, bars.height, shapeByState);
+    if (isOutlined(state)) {
       ctx.strokeStyle = entry.color;
       ctx.lineWidth = 1;
       tracePerCellShape(
         ctx,
         x + 0.5,
-        bars.top + 0.5,
+        bars.bottom - h + 0.5,
         cellWidth - 1,
-        bars.height - 1
+        h - 1
       );
       ctx.stroke();
     } else {
-      const h = cellHeight(state, bars.height, shapeByState);
       ctx.fillStyle = entry.color;
       tracePerCellShape(ctx, x, bars.bottom - h, cellWidth, h);
       ctx.fill();
@@ -347,7 +354,13 @@ function paintBinned(
     ctx.globalAlpha = alphaFor(state, col, palette, frame, reducedMotion);
     const h = cellHeight(state, bars.height, opts.shapeByState);
     ctx.fillStyle = palette[state].color;
-    ctx.fillRect(col, bars.bottom - h, 1, h);
+    if (state === 'na') {
+      // Side by side these read as one outlined block.
+      ctx.fillRect(col, bars.bottom - h, 1, 1);
+      ctx.fillRect(col, bars.bottom - 1, 1, 1);
+    } else {
+      ctx.fillRect(col, bars.bottom - h, 1, h);
+    }
 
     // A ring has nowhere to go around a one-pixel column, so the completion
     // moment widens the failure instead: the same "look here", at a density

@@ -179,8 +179,10 @@ make test-e2e-garak-dynamic  # the 14 probes that ship no prompts
 All three start `tests/docker-compose.frontend.yml` under its `garak` profile, which
 adds a Celery worker and a stub target to the usual E2E stack. None runs on a pull
 request: they are for a garak upgrade. Export `GEMINI_API_KEY` first, or the toxicity
-detectors report inconclusive instead of scoring, and the dynamic probes have no model
-to write their prompts with.
+and package hallucination detectors report inconclusive instead of scoring, and the
+dynamic probes have no model to write their prompts with. When garak adds a package
+language, add its detector to `JUDGE_BACKED_METRICS` in `test_probe_catalog.py` and to
+`JUDGE_BACKED` in `garak-api.ts`.
 
 `test-e2e-garak-all` imports each probe whole, because that is what a user gets and
 where import bugs show, then tags a seeded sample of its tests and runs only those

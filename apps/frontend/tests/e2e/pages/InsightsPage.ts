@@ -41,7 +41,10 @@ export class InsightsPage extends BasePage {
       // "No test results yet" or "No test results for <endpoint> yet"
       name: /no test results (for .+ )?yet/i,
     });
-    const passRateMetric = this.page.getByText(/\d+\.\d+%\s*pass rate/i);
+    // "No data" when the runs in scope have no judged result.
+    const passRateMetric = this.page.getByText(
+      /\d+\.\d+%\s*pass rate|^no data$/i
+    );
     const loadingResults = this.page.getByText(/loading results/i);
     // The name carries the active-filter count, e.g. "Filters, 1 active".
     const filterButton = this.page.getByRole('button', {

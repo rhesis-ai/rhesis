@@ -116,8 +116,6 @@ class _Report:
         elif outcome is Outcome.FAILED:
             self._stored.failed += 1
         for name, verdict in verdicts.items():
-            if verdict is RescoreVerdict.INCONCLUSIVE:
-                continue
             count = self._stored.metric_counts.setdefault(name, RescoreMetricCount())
             setattr(count, verdict.value, getattr(count, verdict.value) + 1)
         if (self._stored.rescored + self._stored.failed) % RESCORE_REPORT_EVERY == 0:

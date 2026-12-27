@@ -9,8 +9,10 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from .changelog import DRAFT_MARKER
-from .config import COMPONENTS, follows_platform, format_component_name
+from .changelog import version_notes
+from .changes import file_at
+from .config import COMPONENTS, PLATFORM_CHANGELOG, follows_platform, format_component_name
+from .entries import CHECK_NOTE
 from .utils import error, find_repository_root, info, log, success, warn
 from .version import get_current_version
 
@@ -126,7 +128,7 @@ def get_changelog_content(changelog_path: Path) -> str:
     match = re.search(pattern, content, re.MULTILINE | re.DOTALL)
     if not match:
         raise ValueError(f"{changelog_path} has no '## [version] - date' section to release from")
-    return match.group(3).replace(f"{DRAFT_MARKER}\n\n", "")
+    return CHECK_NOTE.sub("", match.group(3))
 
 
 def create_github_release(
@@ -174,6 +176,40 @@ def create_github_release(
     except subprocess.CalledProcessError as e:
         error(f"Failed to create GitHub release for {tag_name}: {e}")
         return False
+
+
+def sync_releases(repo_root: Path, base: str, dry_run: bool = False) -> bool:
+    """Bring GitHub releases in line with changelog entries corrected since the commit `base`."""
+    done = True
+    paths = {"platform": PLATFORM_CHANGELOG}
+    paths |= {
+        name: c.changelog_path for name, c in COMPONENTS.items() if not follows_platform(name)
+    }
+    for component, path in paths.items():
+        before = version_notes(file_at(repo_root, base, path))
+        now = version_notes((repo_root / path).read_text())
+        for version, notes in now.items():
+            if version not in before or before[version] == notes:
+                continue
+            tag = generate_tag_name(component, version)
+            if dry_run:
+                info(f"Would update the GitHub release {tag}")
+                continue
+            result = subprocess.run(
+                ["gh", "release", "edit", tag, "--notes-file", "-"],
+                cwd=repo_root,
+                input=notes,
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode == 0:
+                success(f"Updated the GitHub release {tag}")
+            elif "not found" in result.stderr:
+                info(f"{tag} has no GitHub release")
+            else:
+                error(f"Could not update {tag}: {result.stderr.strip()}")
+                done = False
+    return done
 
 
 def confirm_publish_action(tags_to_create: List[Tuple[str, str, str]]) -> bool:

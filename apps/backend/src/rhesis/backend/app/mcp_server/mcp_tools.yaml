@@ -1617,8 +1617,9 @@ tools:
         description: >
           Set true only when the metric cannot be scored without the
           turn's expect.response. Defaults to false. Such a metric is not
-          applicable to a test with no expected response on any turn, and
-          can't take the "conversation" target.
+          applicable to a test with no expected response on any turn, nor
+          to live traces, and takes the "turn", "conversation" or "run"
+          target.
       context_required:
         description: >
           Set true only when the metric needs retrieved context to score
@@ -1647,7 +1648,7 @@ tools:
       categories:
         description: >
           List of category label strings. REQUIRED when score_type is
-          "categorical" and must contain at least two labels; omit for
+          "categorical" and must contain at least two different labels; omit for
           numeric metrics.
       passing_categories:
         description: >
@@ -2217,6 +2218,9 @@ tools:
       - for descending), limit caps the rows, and min_count drops groups
       smaller than N. Use min_count when ranking rates, so a topic with one
       test at 100% doesn't outrank one with 300 at 95%.
+      pass_rate and completion_rate are null when a group has nothing to rate,
+      such as a metric whose every result errored. Report that as no data,
+      never as 0%. Groups with a null sort last in both directions.
 
       Examples:
       - Which requirements failed in a run: entity=test_result,

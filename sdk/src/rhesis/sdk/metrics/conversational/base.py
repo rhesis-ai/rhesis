@@ -1,18 +1,19 @@
 """Base class for conversational (multi-turn) metrics."""
 
 import asyncio
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 from rhesis.sdk.metrics.base import MetricConfig, MetricResult, resolve_metric_model
 from rhesis.sdk.metrics.expectations import ExpectationsLike
+from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.models.base import BaseLLM
 
 if TYPE_CHECKING:
     from rhesis.sdk.entities.trace import Trace
 
 
-class ConversationalMetricBase(ABC):
+class ConversationalMetricBase(Metric):
     """
     Base class for all conversational (multi-turn) evaluation metrics.
 

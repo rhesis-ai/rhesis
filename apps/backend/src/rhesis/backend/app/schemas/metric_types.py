@@ -45,6 +45,18 @@ VALID_OPERATORS_BY_SCORE_TYPE = {
 }
 
 
+def check_categories(categories: Optional[List[str]]) -> None:
+    """Raise ValueError for an empty category, or one listed twice."""
+    seen = set()
+    for category in categories or []:
+        key = category.strip().lower()
+        if not key:
+            raise ValueError("a category can't be empty")
+        if key in seen:
+            raise ValueError(f"category {category!r} is listed twice")
+        seen.add(key)
+
+
 def check_score_fields(
     score_type: Optional[ScoreType],
     *,

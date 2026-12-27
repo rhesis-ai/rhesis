@@ -111,6 +111,45 @@ describe('shouldBin', () => {
 });
 
 describe('paintStrip', () => {
+  it.each(['na', 'error'] as const)('outlines %s cells', state => {
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 20,
+      height: 20,
+      dpr: 1,
+      cells: [state],
+      palette,
+      binned: false,
+      frame: runningFrame(),
+      reducedMotion: false,
+    });
+
+    expect(calls.filter(c => c.method === 'stroke')).toHaveLength(1);
+    expect(calls.filter(c => c.method === 'fill')).toHaveLength(0);
+  });
+
+  it('draws only the top and bottom edge of binned N/A cells', () => {
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 1,
+      height: 20,
+      dpr: 1,
+      cells: ['na', 'na'],
+      palette,
+      binned: true,
+      frame: runningFrame(),
+      reducedMotion: false,
+    });
+
+    const { top, bottom } = barBand(20);
+    expect(calls.filter(c => c.method === 'fillRect').map(c => c.args)).toEqual(
+      [
+        [0, top, 1, 1],
+        [0, bottom - 1, 1, 1],
+      ]
+    );
+  });
+
   it('paints per-cell at correct x offsets, with rounded corners', () => {
     const { ctx, calls } = fakeContext();
     const cells: CellState[] = ['passed', 'failed', 'pending'];

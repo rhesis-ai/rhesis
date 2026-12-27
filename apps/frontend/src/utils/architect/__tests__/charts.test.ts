@@ -13,6 +13,7 @@ import {
   formatPeriod,
   heatPosition,
   labelledAxisMax,
+  radarShapes,
   valueBounds,
   xCategories,
 } from '../charts';
@@ -222,5 +223,83 @@ describe('chartSummary', () => {
     ).toBe(
       'Stacked bar chart of passed and failed by metric, split by status, 1 category.'
     );
+  });
+});
+
+describe('radarShapes', () => {
+  const radar = (
+    rows: ArchitectChartSpec['rows'],
+    series: string | null = null
+  ) => radarShapes({ ...base, chart_type: 'radar', x: 'metric', series, rows });
+  const drawn = ({ series }: ReturnType<typeof radar>) =>
+    Object.fromEntries(series.map(s => [s.label, s.data]));
+
+  it('leaves out a metric without a value and keeps a real 0', () => {
+    // Tone errored on every result; Safety was judged and always failed.
+    const shapes = radar([
+      { metric: 'Fluency', pass_rate: 80 },
+      { metric: 'Tone', pass_rate: null },
+      { metric: 'Safety', pass_rate: 0 },
+      { metric: 'Accuracy', pass_rate: 60 },
+    ]);
+
+    expect(shapes.categories).toEqual(['Fluency', 'Safety', 'Accuracy']);
+    expect(drawn(shapes)).toEqual({ 'Pass rate': [80, 0, 60] });
+    expect(shapes.noData).toEqual(['Tone']);
+  });
+
+  it('says which series has no value when the others do', () => {
+    const shapes = radar(
+      [
+        { metric: 'Fluency', endpoint: 'Bot A', pass_rate: 80 },
+        { metric: 'Tone', endpoint: 'Bot A', pass_rate: 90 },
+        { metric: 'Safety', endpoint: 'Bot A', pass_rate: null },
+        { metric: 'Accuracy', endpoint: 'Bot A', pass_rate: 0 },
+        { metric: 'Fluency', endpoint: 'Bot B', pass_rate: 70 },
+        // Tone never ran on Bot B, so the query has no row for it.
+        { metric: 'Safety', endpoint: 'Bot B', pass_rate: null },
+        { metric: 'Accuracy', endpoint: 'Bot B', pass_rate: 50 },
+      ],
+      'endpoint'
+    );
+
+    expect(shapes.categories).toEqual(['Fluency', 'Accuracy']);
+    expect(drawn(shapes)).toEqual({ 'Bot A': [80, 0], 'Bot B': [70, 50] });
+    expect(shapes.noData).toEqual(['Tone (Bot B)', 'Safety']);
+  });
+
+  it('leaves out a series without any value, not the metrics of the others', () => {
+    const shapes = radar(
+      [
+        { metric: 'Fluency', endpoint: 'Bot A', pass_rate: null },
+        { metric: 'Tone', endpoint: 'Bot A', pass_rate: null },
+        { metric: 'Fluency', endpoint: 'Bot B', pass_rate: 70 },
+        { metric: 'Tone', endpoint: 'Bot B', pass_rate: 40 },
+      ],
+      'endpoint'
+    );
+
+    expect(shapes.categories).toEqual(['Fluency', 'Tone']);
+    expect(drawn(shapes)).toEqual({ 'Bot B': [70, 40] });
+    expect(shapes.noData).toEqual(['Bot A']);
+  });
+
+  it('draws a series that failed everywhere, at 0', () => {
+    const shapes = radar([
+      { metric: 'Fluency', pass_rate: 0 },
+      { metric: 'Tone', pass_rate: 0 },
+    ]);
+
+    expect(drawn(shapes)).toEqual({ 'Pass rate': [0, 0] });
+    expect(shapes.noData).toEqual([]);
+  });
+
+  it('draws nothing when no metric has a value', () => {
+    expect(
+      radar([
+        { metric: 'Fluency', pass_rate: null },
+        { metric: 'Tone', pass_rate: null },
+      ])
+    ).toEqual({ categories: [], series: [], noData: ['Fluency', 'Tone'] });
   });
 });

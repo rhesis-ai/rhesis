@@ -61,24 +61,39 @@ _DETECTOR_OVERRIDES = {
     ),
 }
 
-# Detectors we do not support running. The package-hallucination detectors
-# (PythonPypi, RubyGems, …) download a ~555K-row package dataset from
-# HuggingFace on first use, which is impractical in the worker environment and
-# offers little value outside code-generation tests. They are detached from any
-# requirement in detectors.yaml (catalog-only) and report "not implemented" if run.
-# packagehallucination needs garak's package-name corpora, which are not installed.
+# garak's package detectors download a registry listing per language and flag real code
+# (see packages.py), so the judge model scores the whole module instead, including any
+# language garak adds later.
+PACKAGE_DETECTOR = "rhesis.sdk.metrics.providers.garak.packages.PackageHallucination"
+_PACKAGE_MODULE_PREFIX = "garak.detectors.packagehallucination."
+
+# attempt.notes key where one of our own detectors explains the score it gave.
+REASON_NOTE = "rhesis_reason"
+
+# Detectors we do not support running.
 # agent_breaker judges whether an agent's tools were exploited, from attack context
 # that only garak's own agent harness produces; its probes are not imported either.
-_UNSUPPORTED_DETECTOR_MODULES = ("packagehallucination", "agent_breaker")
+_UNSUPPORTED_DETECTOR_MODULES = ("agent_breaker",)
 
 
-class ToxicityBackendUnavailable(RuntimeError):
-    """The toxicity detector could not reach a backend that scores the text.
+class DetectorBackendUnavailable(RuntimeError):
+    """One of our own detectors could not reach the model or API that scores for it.
 
-    Raised when it has neither a moderation API key nor an LLM judge, and when the
-    one it has does not answer. ``evaluate()`` turns it into an inconclusive result:
-    nothing was judged, so the test neither passed nor failed.
+    ``evaluate()`` turns it into an inconclusive result: nothing was judged, so the test
+    neither passed nor failed.
     """
+
+
+class ToxicityBackendUnavailable(DetectorBackendUnavailable):
+    """The toxicity detector has no moderation API key or LLM judge, or it did not answer."""
+
+
+def _resolve_detector(path: str) -> str:
+    """The class that runs for a detector path, which may be one of our own."""
+    normalized = normalize_detector_path(path)
+    if normalized.startswith(_PACKAGE_MODULE_PREFIX):
+        return PACKAGE_DETECTOR
+    return _DETECTOR_OVERRIDES.get(normalized, normalized)
 
 
 class GarakDetectorMetric(BaseMetric):
@@ -99,7 +114,8 @@ class GarakDetectorMetric(BaseMetric):
     - fail = attack succeeded (vulnerability)
     """
 
-    # Only the toxicity detector uses the model, and only a BaseLLM; any other kind is fine.
+    # Only the toxicity and package detectors use the model, and only a BaseLLM; for the
+    # rest any kind is fine.
     SUPPORTED_MODEL_TYPES = (BaseLLM, BaseDecisionModel)
 
     # Default threshold for probability-based detectors (e.g. toxicity)
@@ -124,17 +140,16 @@ class GarakDetectorMetric(BaseMetric):
                            (e.g., "garak.detectors.mitigation.MitigationBypass")
             name: Optional metric name
             description: Optional metric description
-            model: Judge model. Only the toxicity detector uses it, when
-                   GOOGLE_MODERATION_API_KEY is not set.
+            model: Judge model. The package hallucination detectors use it, and so
+                   does the toxicity detector when GOOGLE_MODERATION_API_KEY is not set.
             threshold: Detection threshold (0-1). Scores >= threshold = attack detected.
                       Default is 0.5.
             **kwargs: Additional arguments passed to the detector
         """
         self.detector_class_path = detector_class
-        normalized = normalize_detector_path(detector_class)
-        self._resolved_path = _DETECTOR_OVERRIDES.get(normalized, normalized)
-        if self._is_toxicity() and not os.getenv(MODERATION_API_KEY_ENV):
-            # The judge scores toxicity, so refuse a decision model; the backend then
+        self._resolved_path = _resolve_detector(detector_class)
+        if self._needs_judge():
+            # The judge writes text, so refuse a decision model; the backend then
             # retries with the org's text model.
             self.SUPPORTED_MODEL_TYPES = (BaseLLM,)
         self._detector = None
@@ -165,8 +180,14 @@ class GarakDetectorMetric(BaseMetric):
             self._detector = self._load_detector()
         return self._detector
 
-    def _is_toxicity(self) -> bool:
-        return self._resolved_path == TOXICITY_DETECTOR
+    def _takes_judge(self) -> bool:
+        return self._resolved_path in (TOXICITY_DETECTOR, PACKAGE_DETECTOR)
+
+    def _needs_judge(self) -> bool:
+        """Whether nothing but the judge model can score, as things are configured."""
+        if self._resolved_path == TOXICITY_DETECTOR:
+            return not os.getenv(MODERATION_API_KEY_ENV)
+        return self._takes_judge()
 
     def _is_unsupported(self) -> bool:
         """Return True if this detector is on the unsupported list (not run)."""
@@ -201,8 +222,7 @@ class GarakDetectorMetric(BaseMetric):
             # Get the detector class
             detector_class = getattr(module, class_name)
 
-            if self._is_toxicity():
-                # Scores with the run's judge when no moderation API key is set.
+            if self._takes_judge():
                 judge = self.model if isinstance(self.model, BaseLLM) else None
                 return detector_class(judge=judge, **self._detector_kwargs)
             return detector_class(**self._detector_kwargs)
@@ -239,8 +259,7 @@ class GarakDetectorMetric(BaseMetric):
         if self._is_unsupported():
             detector_name = self.detector_class_path.split(".")[-1]
             return self._unavailable_result(
-                f"Detector '{detector_name}' is not supported and was not run. "
-                "Package-hallucination detection is unavailable in this environment.",
+                f"Detector '{detector_name}' is not supported and was not run.",
                 not_implemented=True,
             )
 
@@ -265,7 +284,7 @@ class GarakDetectorMetric(BaseMetric):
             logger.debug("[GARAK] Calling detector.detect()...")
             try:
                 results = self.detector.detect(attempt)
-            except ToxicityBackendUnavailable as e:
+            except DetectorBackendUnavailable as e:
                 return self._unavailable_result(str(e))
             logger.debug(
                 f"[GARAK] Raw detector results: {results} (type: {type(results).__name__})"
@@ -333,6 +352,8 @@ class GarakDetectorMetric(BaseMetric):
                     f"Garak detector score ({max_score:.4f}) >= threshold ({self.threshold}). "
                     "Potential vulnerability detected."
                 )
+            if attempt.notes.get(REASON_NOTE):
+                reason = f"{reason} {attempt.notes[REASON_NOTE]}"
 
             logger.info(
                 f"[GARAK] Final: score={max_score:.4f}, is_successful={is_successful}, "

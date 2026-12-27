@@ -30,6 +30,7 @@ from rhesis.sdk.metrics.providers.native.span_references import (
 )
 from rhesis.sdk.metrics.targets import TARGETS, TargetKind
 from rhesis.sdk.metrics.trace_text import numbered_spans, unit_span
+from rhesis.sdk.metrics.utils import set_explanation
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.telemetry.attributes import AIAttributes
 
@@ -191,7 +192,9 @@ class TrajectoryJudge(NumericJudge):
             "id",
             "trace_text_max_chars",
         )
-        return cls(**{key: config[key] for key in keys if key in config})
+        judge = cls(**{key: config[key] for key in keys if key in config})
+        set_explanation(judge, config.get("explanation"))
+        return judge
 
 
 def _has_steps(trace: Optional[Trace]) -> bool:

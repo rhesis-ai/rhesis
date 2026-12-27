@@ -67,6 +67,11 @@ describe('metric-form', () => {
     expect(saved.id).toBe(judge.id);
   });
 
+  it('keeps whether a test judge needs a reference answer', () => {
+    const stored = { ...judge, requires_ground_truth: true };
+    expect(roundTrip(stored, () => {}).requires_ground_truth).toBe(true);
+  });
+
   it('starts over when a judge becomes a rule', () => {
     const saved = roundTrip(judge, () => {}, true);
     expect(saved.class_name).not.toBe('NumericJudge');

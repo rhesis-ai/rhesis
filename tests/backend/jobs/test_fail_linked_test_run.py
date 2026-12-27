@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.jobs.base import BaseJob
 from rhesis.backend.jobs.enums import RunStatus
 
@@ -72,7 +73,7 @@ class TestFailsAnOpenRun:
             task._fail_linked_test_run(RuntimeError("worker lost"))
 
         update.assert_called_once()
-        assert "worker lost" in update.call_args[0][2]
+        assert update.call_args[0][2] == public_message(500)
         session.commit.assert_called_once()
 
     def test_also_covers_a_queued_run(self, db_session):

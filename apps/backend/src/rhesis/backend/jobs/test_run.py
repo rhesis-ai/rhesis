@@ -215,5 +215,7 @@ def execute_test_run(self, test_run_id: str):
             self.log_with_context(
                 "warning", "Maximum retries reached, giving up", max_retries=self.max_retries
             )
-            raise TestExecutionError(f"Failed after {self.max_retries} retries: {str(e)}") from e
+            raise TestExecutionError(
+                f"Failed after {self.max_retries} retries: {stream_error_message(e)}"
+            ) from e
         raise

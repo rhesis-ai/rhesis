@@ -9,7 +9,7 @@ from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.status import Status
 from rhesis.sdk.entities.test_run import TestRun
-from rhesis.sdk.entities.topic import Topic
+from rhesis.sdk.entities.topic import Topic, Topics
 
 # ============================================================================
 # Helper Functions
@@ -1035,3 +1035,14 @@ def test_test_set_keeps_every_turn_and_metric_through_the_platform(db_cleanup):
         assert simulated.simulation.max_turns == 4
         assert simulated.expect.goal == "Get a refund"
     assert copied[2].metrics[0].id == stored[2].metrics[0].id
+
+
+def test_all_goes_past_the_first_page(db_cleanup):
+    names = {f"Page test {n}" for n in range(105)}
+    for name in names:
+        Topic(name=name, description="d").push()
+
+    found = [topic.name for topic in Topics.all(filter="contains(name, 'Page test')")]
+    assert len(found) == 105 and set(found) == names
+    newest = Topics.all(filter="contains(name, 'Page test')", limit=3)
+    assert [topic.name for topic in newest] == found[:3]

@@ -699,7 +699,7 @@ class TestGenerateBatch:
         results = llm.generate_batch(["P1", "P2"])
 
         assert results[0] == "OK"
-        assert results[1] == "Internal model error"
+        assert results[1] == "Polyphemus could not answer this request."
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_per_item_error_with_schema(self, mock_post):
@@ -720,7 +720,7 @@ class TestGenerateBatch:
         llm = PolyphemusLLM(api_key="test_key")
         results = llm.generate_batch(["P1"], schema=SimpleSchema)
 
-        assert results == [{"error": "Vertex timeout"}]
+        assert results == [{"error": "Polyphemus could not answer this request."}]
 
     @patch("rhesis.sdk.models.providers.polyphemus.requests.post")
     def test_generate_batch_per_item_no_choices(self, mock_post):

@@ -5,6 +5,8 @@ from unittest.mock import patch
 import pytest
 from fastapi import status
 
+from rhesis.backend.app.models.metric import Metric
+
 from .fixtures.data_factories import MetricDataFactory
 
 NUMERIC = {"score_type": "numeric", "min_score": 0, "max_score": 10, "threshold": 5}
@@ -37,6 +39,49 @@ class TestUpdateChecksTheStoredFields:
 
         response = metric_factory.client.put(
             f"/metrics/{metric['id']}", json={"description": "Clearer wording"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+
+
+CATEGORICAL = {
+    "score_type": "categorical",
+    "categories": ["Pass", "Fail"],
+    "passing_categories": ["Pass"],
+}
+
+
+@pytest.mark.integration
+class TestNamesAndCategories:
+    @pytest.mark.parametrize(
+        "fields, reason",
+        [
+            ({"name": " "}, "name can't be empty"),
+            ({"categories": ["Pass", "Fail", "pass"]}, "is listed twice"),
+            ({"categories": ["Pass", "Fail", ""]}, "a category can't be empty"),
+        ],
+    )
+    def test_refused_when_creating_and_when_changing(self, metric_factory, fields, reason):
+        client = metric_factory.client
+        valid = {**MetricDataFactory.sample_data(), **CATEGORICAL}
+        created = client.post("/metrics/", json={**valid, **fields})
+        metric = metric_factory.create(valid)
+        changed = client.put(f"/metrics/{metric['id']}", json=fields)
+
+        for response in (created, changed):
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+            assert reason in response.text
+
+    def test_categories_saved_before_the_rule_do_not_stop_other_changes(
+        self, metric_factory, test_db
+    ):
+        metric = metric_factory.create({**MetricDataFactory.sample_data(), **CATEGORICAL})
+        doubled = ["Pass", "Fail", "Pass"]
+        test_db.query(Metric).filter(Metric.id == metric["id"]).update({"categories": doubled})
+        test_db.commit()
+
+        response = metric_factory.client.put(
+            f"/metrics/{metric['id']}", json={"description": "Clearer", "categories": doubled}
         )
 
         assert response.status_code == status.HTTP_200_OK

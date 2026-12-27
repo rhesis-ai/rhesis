@@ -28,6 +28,7 @@ from rhesis.backend.app.services.job_deadlines import (
 )
 from rhesis.backend.app.services.run_config import RunConfigKey, build_run_config, run_config_of
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
+from rhesis.backend.metrics.applicability import required_expectations
 
 #: The settings a test re-score keeps from the run it judges, so its plan covers the same tests.
 _KEPT_FROM_SOURCE = (
@@ -249,12 +250,12 @@ def metric_entries(db: Session, organization_id: str, ids: List[Any]) -> List[Di
 
 def _metric_warnings(metrics: List[models.Metric]) -> List[str]:
     """One line per metric that needs a reference answer, which a production trace never
-    carries. A warning, not a refusal: the person picked the metric and may know better."""
+    carries, so it gives no verdict. A warning, not a refusal: the others still judge."""
     return [
         f"{metric.name or metric.class_name} needs a reference answer to compare against, "
-        "which a stored trace does not carry. It would be judged against an empty one."
+        "which a stored trace does not carry. Its result will be not applicable."
         for metric in metrics
-        if metric.ground_truth_required
+        if "response" in required_expectations(metric)
     ]
 
 

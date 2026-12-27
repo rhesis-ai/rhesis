@@ -73,7 +73,7 @@ class TestGetMetrics:
         result = ts.get_metrics()
         assert result is not None
         assert len(result) == 1
-        assert result[0]["name"] == "IntegrationAccuracy"
+        assert result[0].name == "IntegrationAccuracy"
 
 
 class TestAddMetric:
@@ -85,7 +85,7 @@ class TestAddMetric:
         result = ts.add_metric(str(metric["id"]))
 
         assert result is not None
-        names = [m["name"] for m in result]
+        names = [m.name for m in result]
         assert "AddById" in names
 
     def test_add_metric_by_name(self, db_cleanup):
@@ -96,7 +96,7 @@ class TestAddMetric:
         result = ts.add_metric("AddByName")
 
         assert result is not None
-        names = [m["name"] for m in result]
+        names = [m.name for m in result]
         assert "AddByName" in names
 
     def test_add_metric_by_dict(self, db_cleanup):
@@ -107,7 +107,7 @@ class TestAddMetric:
         result = ts.add_metric({"id": str(metric["id"])})
 
         assert result is not None
-        names = [m["name"] for m in result]
+        names = [m.name for m in result]
         assert "AddByDict" in names
 
 
@@ -126,7 +126,7 @@ class TestAddMetrics:
         )
 
         assert result is not None
-        names = [m["name"] for m in result]
+        names = [m.name for m in result]
         assert "ListMetric1" in names
         assert "ListMetric2" in names
 

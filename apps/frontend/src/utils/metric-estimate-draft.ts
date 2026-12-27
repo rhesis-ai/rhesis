@@ -23,6 +23,7 @@ export interface EstimateFormFields {
   threshold_operator: ThresholdOperator;
   model_id: string;
   judge_input: JudgeInputValue;
+  ground_truth_required: boolean;
 }
 
 /** A number input's text as a number, or nothing while it isn't one yet. */
@@ -54,6 +55,7 @@ export function estimateSubjectForForm(
     reasoning: form.reasoning,
     model_id: form.model_id || undefined,
     config: withJudgeInput({}, form.judge_input),
+    ground_truth_required: form.ground_truth_required,
     ...(numeric
       ? {
           min_score: typedNumber(form.min_score),

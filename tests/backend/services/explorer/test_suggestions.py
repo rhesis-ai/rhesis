@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.error_handlers import public_message
 from rhesis.backend.app.services.explorer import suggestions
 from rhesis.backend.app.services.explorer.suggestions import (
     SuggestionContext,
@@ -307,7 +308,7 @@ class TestSuggestionPipeline:
         events = await _run((_ctx(), _generated(_QUESTION)), play)
 
         (event,) = _of(events, "play")
-        assert event["error"] == "endpoint down"
+        assert event["error"] == public_message(500)
         assert event["output"] is None
 
     async def test_an_errored_output_is_reported(self):

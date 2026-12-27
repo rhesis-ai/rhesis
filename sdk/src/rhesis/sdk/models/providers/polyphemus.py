@@ -258,7 +258,8 @@ class PolyphemusLLM(BaseLLM):
             batch_usage.append(item.get("usage"))
 
             if item.get("error"):
-                results.append(err_placeholder(str(item["error"])))
+                logger.error("Batch item failed: %s", item["error"])
+                results.append(err_placeholder("Polyphemus could not answer this request."))
                 continue
             choices = item.get("choices", [])
             if not choices:

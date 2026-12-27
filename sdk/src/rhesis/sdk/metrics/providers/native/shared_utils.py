@@ -96,9 +96,15 @@ def setup_jinja_environment(templates_dir_path: Path) -> Environment:
     return _environment(str(templates_dir_path))
 
 
+class _SharedEnvironment(Environment):
+    def __deepcopy__(self, memo: Dict[int, Any]) -> "_SharedEnvironment":
+        # Compiled templates can't be copied, and a copied metric renders from the same ones.
+        return self
+
+
 @functools.lru_cache(maxsize=None)
 def _environment(templates_dir: str) -> Environment:
-    return Environment(
+    return _SharedEnvironment(
         loader=FileSystemLoader(templates_dir),
         autoescape=select_autoescape(["html", "xml"]),
         trim_blocks=True,

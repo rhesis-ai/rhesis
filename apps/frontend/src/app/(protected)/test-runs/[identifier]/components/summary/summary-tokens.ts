@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { useTheme } from '@mui/material';
+import { blend } from '@mui/system/colorManipulator';
 import type { Theme } from '@mui/material/styles';
-import type { CellState } from './verdict-model';
+import {
+  PASS_SETTLE_FACTOR,
+  type VerdictPalette,
+} from './verdict-strip-render';
+import { ensureFadedContrast, UI_CONTRAST } from '@/styles/contrast';
 import { rem } from '@/styles/theme-constants';
 
 export type DensityMode = 'numbers' | 'shape' | 'detail';
@@ -68,49 +73,55 @@ export function gridMorphTransition(
   return `grid-template-columns ${DURATIONS.morph}ms ${theme.transitions.easing.easeInOut}`;
 }
 
-export function useVerdictPalette(): Record<
-  CellState,
-  { color: string; alpha: number }
-> {
-  const theme = useTheme();
+/**
+ * What a strip's cells sit on: the card, tinted as a requirement's header row
+ * is, which is the harder of the two to stand out from.
+ */
+export function stripBackground(theme: Theme): string {
+  const { action, background, common, mode } = theme.palette;
+  return blend(
+    background.paper,
+    mode === 'dark' ? common.white : common.black,
+    action.hoverOpacity
+  );
+}
+
+export function verdictPalette(theme: Theme): VerdictPalette {
   const isDark = theme.palette.mode === 'dark';
+  const { success, error, warning, info, greyscale } = theme.palette;
+  const background = stripBackground(theme);
 
-  return useMemo(() => {
-    const success = theme.palette.success.main;
-    const error = theme.palette.error.main;
-    const warning = theme.palette.warning.main;
-    const info = theme.palette.info.main;
-    const border = theme.palette.greyscale.border;
-    const surface2 = theme.palette.greyscale.surface2;
-    const label = theme.palette.greyscale.label;
+  // Cells are faded onto the background, so a theme colour that is clear enough
+  // on its own can end up too faint. `fade` is any further fading to allow for.
+  const visible = (color: string, alpha: number, fade = 1) => ({
+    color: ensureFadedContrast(color, alpha * fade, background, UI_CONTRAST),
+    alpha,
+  });
+  const evaluating = visible(warning.main, isDark ? 0.85 : 0.9);
 
-    // Cells are alpha-blended straight onto the card background (no opaque
-    // per-cell backdrop). In dark mode that background sits very close to
-    // both `border` and `surface2`, so at low alpha those cells were nearly
-    // invisible. `label` is much lighter and has real separation from it,
-    // and swapping `pending` to `border` (still muted, but lighter than
-    // `surface2`) restores its contrast too.
-    const pendingColor = isDark ? border : surface2;
-    const naColor = isDark ? label : border;
+  return {
+    // Faint on purpose: an empty track, with nothing to read yet.
+    pending: { color: greyscale.border, alpha: isDark ? 1 : 0.6 },
+    passed: visible(success.main, isDark ? 0.75 : 1, PASS_SETTLE_FACTOR),
+    failed: visible(error.main, isDark ? 0.85 : 0.9),
+    // 'scored' ("No verdict" in the UI) is permanent, not provisional -- a
+    // metric with no pass/fail threshold configured will never resolve to
+    // green or red. It gets its own hue (info blue) rather than sharing
+    // warning with the in-flight states below: sharing amber would read as
+    // "still being judged" for a result that is actually final.
+    scored: visible(info.main, isDark ? 0.7 : 0.9),
+    error: visible(error.main, isDark ? 0.55 : 0.8),
+    na: visible(greyscale.label, 0.6),
+    // The two in-flight bands are deliberately far apart and never overlap
+    // once the pulse depths in verdict-strip-render are applied: generating
+    // stays dim so it can't compete with resolved cells, evaluating stays
+    // bright. That separation is what makes the phase readable at a glance.
+    generating: { color: evaluating.color, alpha: isDark ? 0.3 : 0.38 },
+    evaluating,
+  };
+}
 
-    return {
-      pending: { color: pendingColor, alpha: isDark ? 0.5 : 0.6 },
-      passed: { color: success, alpha: isDark ? 0.85 : 0.9 },
-      failed: { color: error, alpha: isDark ? 0.85 : 0.9 },
-      // 'scored' ("No verdict" in the UI) is permanent, not provisional -- a
-      // metric with no pass/fail threshold configured will never resolve to
-      // green or red. It gets its own hue (info blue) rather than sharing
-      // warning with the in-flight states below: sharing amber would read as
-      // "still being judged" for a result that is actually final.
-      scored: { color: info, alpha: isDark ? 0.7 : 0.8 },
-      error: { color: error, alpha: isDark ? 0.5 : 0.6 },
-      na: { color: naColor, alpha: isDark ? 0.5 : 0.35 },
-      // The two in-flight bands are deliberately far apart and never overlap
-      // once the pulse depths in verdict-strip-render are applied: generating
-      // stays dim so it can't compete with resolved cells, evaluating stays
-      // bright. That separation is what makes the phase readable at a glance.
-      generating: { color: warning, alpha: isDark ? 0.3 : 0.38 },
-      evaluating: { color: warning, alpha: isDark ? 0.85 : 0.9 },
-    };
-  }, [theme, isDark]);
+export function useVerdictPalette(): VerdictPalette {
+  const theme = useTheme();
+  return useMemo(() => verdictPalette(theme), [theme]);
 }

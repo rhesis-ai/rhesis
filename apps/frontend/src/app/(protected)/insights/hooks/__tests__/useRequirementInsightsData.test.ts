@@ -225,7 +225,7 @@ describe('useRequirementInsightsData', () => {
       total: 0,
       passed: 0,
       failed: 0,
-      pass_rate: 0,
+      pass_rate: null,
     });
     expect(result.current.columns).toEqual([]);
   });
@@ -253,7 +253,7 @@ describe('useRequirementInsightsData', () => {
       total: 0,
       passed: 0,
       failed: 0,
-      pass_rate: 0,
+      pass_rate: null,
     });
     expect(result.current.columns).toEqual([]);
   });

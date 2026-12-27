@@ -18,7 +18,16 @@ import {
 } from '@/constants/judge-input';
 import { useSaveMetric } from './useSaveMetric';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
-import { getMetricTargetIcon, METRIC_TARGET } from '@/utils/metric-targets';
+import {
+  fitsReferenceAnswer,
+  getMetricTarget,
+  getMetricTargetIcon,
+  METRIC_TARGET,
+} from '@/utils/metric-targets';
+import ReferenceAnswerField, {
+  REFERENCE_ANSWER_HINT,
+  REFERENCE_ANSWER_LABEL,
+} from './ReferenceAnswerField';
 
 const HINT: Record<JudgeInputValue, string> = {
   [JUDGE_INPUT.INPUT_OUTPUT]:
@@ -89,6 +98,11 @@ export default function JudgeInputField({
   );
 }
 
+interface JudgeSettings {
+  judgeInput: JudgeInputValue;
+  groundTruthRequired: boolean;
+}
+
 interface JudgeInputSectionProps {
   metric: MetricDetail;
   editable: boolean;
@@ -103,13 +117,19 @@ export function JudgeInputSection({
 }: JudgeInputSectionProps) {
   const className = metric.class_name ?? '';
   const traceOnly = TRACE_ONLY_CLASSES.includes(className);
-  const stored = judgeInputOf(metric.config, className);
+  const stored: JudgeSettings = {
+    judgeInput: judgeInputOf(metric.config, className),
+    groundTruthRequired: metric.ground_truth_required === true,
+  };
 
   const save = useSaveMetric(metric.id, onSaved);
-  const handleSave = (draft: JudgeInputValue) =>
+  const handleSave = (draft: JudgeSettings) =>
     // A PUT replaces the whole config, so the target and other settings go back too.
     save(
-      { config: withJudgeInput({ ...(metric.config ?? {}) }, draft) },
+      {
+        config: withJudgeInput({ ...(metric.config ?? {}) }, draft.judgeInput),
+        ground_truth_required: draft.groundTruthRequired,
+      },
       { saved: 'Judge input updated', failed: 'Failed to update judge input' }
     );
 
@@ -119,21 +139,51 @@ export function JudgeInputSection({
     <EditableSectionCard
       editable={editable && !traceOnly}
       title="Judge input"
-      subtitle="What the judge reads of each part it judges"
+      subtitle="What the judge reads and needs"
       initialValue={stored}
       onSave={handleSave}
     >
       {({ draft, setDraft, isEditing }) =>
         isEditing ? (
-          <JudgeInputField value={draft} onChange={setDraft} />
+          <>
+            <JudgeInputField
+              value={draft.judgeInput}
+              onChange={judgeInput =>
+                setDraft(prev => ({ ...prev, judgeInput }))
+              }
+            />
+            <Box sx={{ mt: 3 }}>
+              <ReferenceAnswerField
+                value={draft.groundTruthRequired}
+                targetFits={fitsReferenceAnswer(
+                  getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN
+                )}
+                onChange={groundTruthRequired =>
+                  setDraft(prev => ({ ...prev, groundTruthRequired }))
+                }
+              />
+            </Box>
+          </>
         ) : (
           <>
             <Typography variant="body1">
-              {JUDGE_INPUT_LABELS[stored]}
+              {JUDGE_INPUT_LABELS[stored.judgeInput]}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {traceOnly ? 'This judge always reads the trace.' : HINT[stored]}
+              {traceOnly
+                ? 'This judge always reads the trace.'
+                : HINT[stored.judgeInput]}
             </Typography>
+            {stored.groundTruthRequired && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body1">
+                  {REFERENCE_ANSWER_LABEL}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {REFERENCE_ANSWER_HINT}
+                </Typography>
+              </Box>
+            )}
           </>
         )
       }
