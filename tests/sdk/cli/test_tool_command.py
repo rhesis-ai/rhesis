@@ -132,3 +132,74 @@ def test_an_event_stream_splits_lines_only_at_cr_and_lf(api, api_key, repo, caps
 
     assert main(["tool", "get_metric"]) == 0
     assert capsys.readouterr().out == text + "\n"
+
+
+def test_handles_null_and_malformed_error_and_result_fields(api, api_key, repo, capsys):
+    # JSON-RPC response with error: null and a valid result should succeed.
+    api.route(
+        "POST",
+        "/mcp/",
+        Reply(
+            body={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": None,
+                "result": {"content": [{"type": "text", "text": "ok"}]},
+            }
+        ),
+    )
+    assert main(["tool", "get_metric"]) == 0
+    assert capsys.readouterr().out.strip() == "ok"
+
+    # Non-dict error payload should raise CliError (exit 1), not AttributeError.
+    api.route("POST", "/mcp/", Reply(body={"jsonrpc": "2.0", "id": 1, "error": "server failed"}))
+    assert main(["tool", "get_metric"]) == 1
+    assert "server failed" in capsys.readouterr().err
+
+    # Error dict with null message should fall back to default error message.
+    api.route(
+        "POST",
+        "/mcp/",
+        Reply(body={"jsonrpc": "2.0", "id": 1, "error": {"message": None}}),
+    )
+    assert main(["tool", "get_metric"]) == 1
+    assert "The tool call failed." in capsys.readouterr().err
+
+    # Null result payload should raise CliError (exit 1), not AttributeError/KeyError.
+    api.route("POST", "/mcp/", _answer(None))
+    assert main(["tool", "get_metric"]) == 1
+
+
+def test_lists_tools_handles_null_tools_and_entries(api, api_key, repo, capsys):
+    api.route("POST", "/mcp/", _answer({"tools": None}))
+    assert main(["tool"]) == 0
+    assert capsys.readouterr().out == ""
+
+    api.route("POST", "/mcp/", _answer({"tools": [None, {"name": "a_tool"}]}))
+    assert main(["tool"]) == 0
+    assert capsys.readouterr().out.split() == ["a_tool"]
+
+
+def test_describe_handles_null_description_and_schema(api, api_key, repo, capsys):
+    tool = {"name": "run_agent", "description": None, "inputSchema": None}
+    api.route("POST", "/mcp/", _answer({"tools": [tool]}))
+
+    assert main(["tool", "run_agent", "--describe"]) == 0
+    out = capsys.readouterr().out
+    assert out == "\n{}\n"
+
+
+def test_tool_call_handles_null_content_and_entries(api, api_key, repo, capsys):
+    api.route("POST", "/mcp/", _answer({"content": None}))
+    assert main(["tool", "get_metric"]) == 0
+    assert capsys.readouterr().out == "\n"
+
+    api.route(
+        "POST",
+        "/mcp/",
+        _answer(
+            {"content": [None, {"type": "text", "text": None}, {"type": "text", "text": "hi"}]}
+        ),
+    )
+    assert main(["tool", "get_metric"]) == 0
+    assert capsys.readouterr().out == "hi\n"

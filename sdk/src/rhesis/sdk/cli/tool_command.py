@@ -45,9 +45,17 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     answer = next((p for p in payloads if isinstance(p, dict) and p.get("id") == 1), None)
     if answer is None:
         raise CliError("Rhesis sent no answer to the tool call.")
-    if "error" in answer:
-        raise CliError(answer["error"].get("message", "The tool call failed."))
-    return answer["result"]
+    error = answer.get("error")
+    if error is not None:
+        if isinstance(error, dict):
+            message = error.get("message") or "The tool call failed."
+        else:
+            message = str(error) or "The tool call failed."
+        raise CliError(message)
+    result = answer.get("result")
+    if not isinstance(result, dict):
+        raise CliError("Rhesis sent an invalid answer to the tool call.")
+    return result
 
 
 def _list_tools(api: Api) -> list[dict[str, Any]]:
@@ -59,7 +67,10 @@ def _list_tools(api: Api) -> list[dict[str, Any]]:
     while True:
         params: dict[str, Any] = {"cursor": cursor} if cursor is not None else {}
         result = _call(api, "tools/list", params)
-        for tool in result.get("tools", []):
+        raw_tools = result.get("tools")
+        for tool in raw_tools if isinstance(raw_tools, list) else []:
+            if not isinstance(tool, dict):
+                continue
             name = tool.get("name")
             if name is not None and name in seen_names:
                 continue
@@ -76,26 +87,31 @@ def _list_tools(api: Api) -> list[dict[str, Any]]:
 
 def _describe(api: Api, name: str) -> int:
     """The tool's description and input schema, so a shell-only agent knows what to pass."""
-    tools = {t["name"]: t for t in _list_tools(api)}
+    tools = {t["name"]: t for t in _list_tools(api) if isinstance(t.get("name"), str)}
     tool = tools.get(name)
     if tool is None:
         raise CliError(f"No tool named {name}.", "Run `rhesis tool` to list the tools.")
-    print(tool.get("description", "").strip())
-    print(json.dumps(tool.get("inputSchema", {}), indent=2))
+    print((tool.get("description") or "").strip())
+    print(json.dumps(tool.get("inputSchema") or {}, indent=2))
     return 0
 
 
 def cmd_tool(args: argparse.Namespace) -> int:
     api = Api()
     if args.name is None:
-        tools = _list_tools(api)
+        tools = [t for t in _list_tools(api) if isinstance(t.get("name"), str)]
         for tool in sorted(tools, key=lambda t: t["name"]):
             print(tool["name"])
         return 0
     if args.describe:
         return _describe(api, args.name)
     result = _call(api, "tools/call", {"name": args.name, "arguments": _arguments(args)})
-    text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("text"))
+    content = result.get("content")
+    text = "\n".join(
+        c["text"]
+        for c in (content if isinstance(content, list) else [])
+        if isinstance(c, dict) and isinstance(c.get("text"), str) and c["text"]
+    )
     print(text)
     return 1 if result.get("isError") else 0
 
