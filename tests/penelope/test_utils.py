@@ -1,11 +1,14 @@
 """Tests for Penelope utils module."""
 
+import io
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
 from helpers import add_turns_to_state
+from rich.console import Console
 
+import rhesis.penelope.utils as penelope_utils
 from rhesis.penelope.context import ExecutionStatus
 from rhesis.penelope.utils import (
     GoalAchievedCondition,
@@ -13,6 +16,7 @@ from rhesis.penelope.utils import (
     StoppingCondition,
     StopResult,
     TimeoutCondition,
+    display_test_result,
 )
 
 
@@ -425,3 +429,27 @@ def test_stop_result_with_status():
     assert result.status == ExecutionStatus.SUCCESS
     assert result.goal_achieved is True
     assert result.reason == "Test reason"
+
+
+def test_display_test_result_findings_with_rich_markup(monkeypatch):
+    """Test display_test_result prints findings literally without Rich MarkupError."""
+    buf = io.StringIO()
+    test_console = Console(file=buf, force_terminal=False, width=120)
+    monkeypatch.setattr(penelope_utils, "console", test_console)
+
+    result = Mock()
+    result.status = ExecutionStatus.SUCCESS
+    result.goal_achieved = True
+    result.turns_used = 2
+    result.duration_seconds = 1.25
+    result.findings = [
+        "Target returned closing tag [/bold] in output",
+        "Literal [red]styled[/red] and [/] brackets",
+    ]
+
+    display_test_result(result)
+
+    output = buf.getvalue()
+    assert "Findings:" in output
+    assert "1. Target returned closing tag [/bold] in output" in output
+    assert "2. Literal [red]styled[/red] and [/] brackets" in output
