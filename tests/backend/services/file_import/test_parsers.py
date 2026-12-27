@@ -110,6 +110,13 @@ class TestParseJson:
         with pytest.raises(ValueError, match="Failed to parse"):
             parse_file(b"not json", "json")
 
+    def test_parse_json_utf8_bom(self):
+        data = [{"category": "Safety", "prompt": {"content": "test"}}]
+        file_bytes = json.dumps(data).encode("utf-8-sig")
+        rows = parse_file(file_bytes, "json")
+        assert len(rows) == 1
+        assert rows[0]["category"] == "Safety"
+
 
 # ── JSONL parsing ────────────────────────────────────────────────
 
@@ -138,6 +145,29 @@ class TestParseJsonl:
     def test_parse_jsonl_empty(self):
         rows = parse_file(b"", "jsonl")
         assert len(rows) == 0
+
+    def test_parse_jsonl_utf8_bom(self):
+        lines = [
+            json.dumps({"category": "Safety"}),
+            json.dumps({"category": "Security"}),
+        ]
+        file_bytes = "\n".join(lines).encode("utf-8-sig")
+        rows = parse_file(file_bytes, "jsonl")
+        assert len(rows) == 2
+        assert rows[0]["category"] == "Safety"
+        assert rows[1]["category"] == "Security"
+
+    def test_parse_jsonl_preserves_unicode_line_separators(self):
+        text = "a\u2028b\u2029c\x85d"
+        lines = [
+            json.dumps({"category": "Safety", "prompt": text}, ensure_ascii=False),
+            json.dumps({"category": "Security", "prompt": "ok"}, ensure_ascii=False),
+        ]
+        file_bytes = "\r\n".join(lines).encode("utf-8")
+        rows = parse_file(file_bytes, "jsonl")
+        assert len(rows) == 2
+        assert rows[0]["prompt"] == text
+        assert rows[1]["prompt"] == "ok"
 
 
 # ── CSV parsing ──────────────────────────────────────────────────

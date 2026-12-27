@@ -112,7 +112,7 @@ def extract_headers_and_sample(
 
 def _parse_json(file_bytes: bytes) -> List[Dict[str, Any]]:
     """Parse JSON data – array, object with 'tests' key, or single object."""
-    text = file_bytes.decode("utf-8")
+    text = file_bytes.decode("utf-8-sig")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
@@ -135,9 +135,11 @@ def _parse_json(file_bytes: bytes) -> List[Dict[str, Any]]:
 
 def _parse_jsonl(file_bytes: bytes) -> List[Dict[str, Any]]:
     """Parse newline-delimited JSON (one object per line)."""
-    text = file_bytes.decode("utf-8")
+    text = file_bytes.decode("utf-8-sig")
     rows: List[Dict[str, Any]] = []
-    for line_num, line in enumerate(text.splitlines(), 1):
+    # Split on CR/LF only: str.splitlines() also breaks on U+2028, U+2029, and U+0085,
+    # which JSON allows unescaped inside strings.
+    for line_num, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), 1):
         line = line.strip()
         if not line:
             continue
