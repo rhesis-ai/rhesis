@@ -5,6 +5,7 @@ from uuid import UUID
 
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import stream_error_message
 from rhesis.backend.app.services.rescore import rescore_of
@@ -128,7 +129,7 @@ def execute_test_run(self, test_run_id: str):
                 raise Ignore()
             rescore = rescore_of(test_run)
             if rescore is None and test_run.test_set_id is None:
-                raise ValueError(f"Test run {test_run_id} has no test set")
+                raise UserFacingValueError(f"Test run {test_run_id} has no test set")
 
             # The run may have been cancelled while sitting in the queue.
             current_status = test_run.status.name if test_run.status else None
