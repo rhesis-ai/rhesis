@@ -69,6 +69,12 @@ def test_malformed_node_raises(knowledge_copy: Path) -> None:
         load_knowledge_base(knowledge_copy)
 
 
+def test_malformed_yaml_raises(knowledge_copy: Path) -> None:
+    (knowledge_copy / "taxonomy.yaml").write_text("nodes: [unterminated\n", encoding="utf-8")
+    with pytest.raises(KnowledgeBaseError, match="invalid YAML"):
+        load_knowledge_base(knowledge_copy)
+
+
 # --- indexes and lookup -----------------------------------------------------------------
 
 
