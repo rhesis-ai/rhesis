@@ -54,7 +54,7 @@ export async function changePassword(
   });
 
   if (!response.ok) {
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     throw new Error(data.detail || 'Password change failed');
   }
 

@@ -210,7 +210,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         credentials: 'include',
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         if (response.status === 429) {
@@ -297,7 +297,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       });
 
       if (!response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         throw new Error(data.detail || 'Failed to send magic link');
       }
 

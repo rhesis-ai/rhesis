@@ -33,7 +33,7 @@ export default function MagicLinkPage() {
           body: JSON.stringify({ token }),
         });
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
 
         if (!response.ok) {
           throw new Error(data.detail || 'Magic link verification failed');

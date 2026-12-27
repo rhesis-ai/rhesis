@@ -1,0 +1,43 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import MagicLinkPage from '../page';
+
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams('token=magic-token'),
+}));
+
+jest.mock('next-auth/react', () => ({
+  signIn: jest.fn(),
+}));
+
+jest.mock('@/utils/url-resolver', () => ({
+  getBaseUrl: () => 'https://app.example.com/api/backend',
+}));
+
+jest.mock('@/components/auth/AuthPageShell', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}));
+
+describe('MagicLinkPage', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it('shows a fallback error message when the error response is not valid JSON', async () => {
+    (global.fetch as jest.Mock) = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: () => Promise.reject(new SyntaxError('Unexpected token < in JSON')),
+    } as unknown as Response);
+
+    render(<MagicLinkPage />);
+
+    expect(
+      await screen.findByText('Magic link verification failed')
+    ).toBeInTheDocument();
+  });
+});
