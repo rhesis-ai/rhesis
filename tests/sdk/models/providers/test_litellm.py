@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, Mock, patch
 
+import litellm
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -968,3 +969,14 @@ class TestLiteLLMRefusal:
 
         with pytest.raises(ValueError, match="returned no choices"):
             LiteLLM("openai/gpt-4o").generate_batch(["restricted prompt"])
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_raises_the_provider_error(self, mock_batch_completion):
+        """batch_completion returns a failed request's exception instead of raising it."""
+        error = litellm.RateLimitError(
+            message="Rate limit reached", llm_provider="openai", model="gpt-4o"
+        )
+        mock_batch_completion.return_value = [error]
+
+        with pytest.raises(litellm.RateLimitError, match="Rate limit reached"):
+            LiteLLM("openai/gpt-4o").generate_batch(["prompt"])

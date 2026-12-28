@@ -352,6 +352,9 @@ class LiteLLM(BaseLLM):
         # Extract content from responses (each response has n choices)
         results: List[Union[str, dict]] = []
         for response in responses:
+            # batch_completion returns a failed request's exception in its place in the list.
+            if isinstance(response, Exception):
+                raise response
             choices = getattr(response, "choices", None)
             if not choices:
                 raise ValueError(f"Model {self.model_name!r} returned no choices in response")
