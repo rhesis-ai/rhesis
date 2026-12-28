@@ -85,10 +85,12 @@ def _caller_module() -> str:
     """Name the module that called the patched method.
 
     Frames of the ``openai`` package are passed over: its ``stream()`` helper calls
-    ``create`` itself, and the caller that matters is whoever called the helper.
+    ``create`` itself, and the caller that matters is whoever called the helper. So are
+    those of asyncio and contextlib, which LangChain opens async streams through.
     """
+    passed_over = {"openai", "asyncio", "contextlib"}
     frame = sys._getframe(2)
-    while frame and frame.f_globals.get("__name__", "").startswith("openai."):
+    while frame and frame.f_globals.get("__name__", "").split(".")[0] in passed_over:
         frame = frame.f_back
     return frame.f_globals.get("__name__", "") if frame else ""
 

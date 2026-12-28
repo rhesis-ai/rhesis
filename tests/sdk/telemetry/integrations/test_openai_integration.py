@@ -7,6 +7,7 @@ would in production, and assert on the spans that come out.
 
 import asyncio
 import json
+from contextlib import AsyncExitStack
 from types import SimpleNamespace
 
 import httpx
@@ -122,6 +123,17 @@ def _async_client() -> openai.AsyncOpenAI:
         api_key="test",
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(_respond)),
         max_retries=0,
+    )
+
+
+def _langchain_model(handler=_respond):
+    transport = httpx.MockTransport(handler)
+    return pytest.importorskip("langchain_openai").ChatOpenAI(
+        model="gpt-4o-mini",
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=transport),
+        http_async_client=httpx.AsyncClient(transport=transport),
     )
 
 
@@ -374,13 +386,42 @@ def test_skipped_inside_a_framework_model_span(spans):
 
 def test_calls_from_langchain_are_left_to_its_integration(spans):
     """LangChain asks for a raw response, except when streaming, where it calls create()."""
-    chat_openai = pytest.importorskip("langchain_openai").ChatOpenAI
-    llm = chat_openai(model="gpt-4o-mini", api_key="test", max_retries=0, http_client=_http())
+    llm = _langchain_model()
+
+    async def run() -> str:
+        assert (await llm.ainvoke("Say hello")).content == "Hello there"
+        return "".join([chunk.content async for chunk in llm.astream("Say hello")])
 
     assert llm.invoke("Say hello").content == "Hello there"
     assert "".join(chunk.content for chunk in llm.stream("Say hello")) == "Hello"
+    assert asyncio.run(run()) == "Hello"
 
     assert spans.get_finished_spans() == ()
+
+
+@pytest.mark.parametrize(
+    "caller, traced", [("langchain_openai.chat_models.base", 0), ("my_app.chat", 2)]
+)
+def test_an_async_stream_belongs_to_the_module_that_opened_it(spans, monkeypatch, caller, traced):
+    """langchain-openai 1.8.7 and newer open plain and structured output streams like this."""
+    # The caller is named by the globals of its frame, which here are this module's.
+    monkeypatch.setitem(globals(), "__name__", caller)
+
+    async def run() -> None:
+        completions = _async_client().chat.completions
+        request = {"model": "gpt-4o-mini", "messages": MESSAGES}
+
+        plain = await asyncio.wait_for(completions.create(**request, stream=True), timeout=5)
+        assert [chunk async for chunk in plain]
+
+        async with AsyncExitStack() as stack:
+            opening = stack.enter_async_context(completions.stream(**request))
+            structured = await asyncio.wait_for(opening, timeout=5)
+            assert [event async for event in structured]
+
+    asyncio.run(run())
+
+    assert len(spans.get_finished_spans()) == traced
 
 
 JSON_STREAM = (
@@ -406,15 +447,9 @@ def _respond_json(request: httpx.Request) -> httpx.Response:
 
 def test_structured_output_streams_from_langchain_are_left_to_its_integration(spans):
     """With a response format, LangChain streams through the SDK's ``stream()`` helper."""
-    chat_openai = pytest.importorskip("langchain_openai").ChatOpenAI
-    transport = httpx.MockTransport(_respond_json)
-    llm = chat_openai(
-        model="gpt-4o-mini",
-        api_key="test",
-        max_retries=0,
-        http_client=httpx.Client(transport=transport),
-        http_async_client=httpx.AsyncClient(transport=transport),
-    ).with_structured_output(GREETING_SCHEMA, method="json_schema")
+    llm = _langchain_model(_respond_json).with_structured_output(
+        GREETING_SCHEMA, method="json_schema"
+    )
 
     async def run() -> list:
         return [chunk async for chunk in llm.astream("Say hello")]
