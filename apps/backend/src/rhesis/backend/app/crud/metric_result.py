@@ -9,8 +9,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import and_, false, insert, not_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, exists, false, insert, not_, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import MetricEntryKey, MetricResultLevel, MetricResultSource
@@ -127,6 +127,33 @@ def delete_trace_rows_of_metrics(
         ],
         synchronize_session=False,
     )
+
+
+def move_trace_rows(
+    db: Session, project_id: Any, source_trace_id: str, target_trace_id: str
+) -> None:
+    """Move a trace's rows to the trace its spans moved to.
+
+    Where both have a result of one metric for the same subject, as for the whole
+    conversation, the target's stays."""
+    table, stored = models.MetricResult, aliased(models.MetricResult)
+    of_source = [table.project_id == project_id, table.trace_id == source_trace_id]
+    in_target = exists(
+        select(stored.id).where(
+            stored.project_id == project_id,
+            stored.trace_id == target_trace_id,
+            stored.source == MetricResultSource.TRACE.value,
+            stored.metric_name == table.metric_name,
+            stored.subject_span_id.is_not_distinct_from(table.subject_span_id),
+        )
+    )
+    bulk_delete(
+        db,
+        table,
+        [*of_source, table.source == MetricResultSource.TRACE.value, in_target],
+        synchronize_session=False,
+    )
+    bulk_update(db, table, of_source, {"trace_id": target_trace_id}, synchronize_session=False)
 
 
 def replace_results(

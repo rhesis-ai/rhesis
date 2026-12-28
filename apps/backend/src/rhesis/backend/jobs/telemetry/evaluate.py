@@ -17,9 +17,13 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricEntryKey, TraceMetricsSection
+from rhesis.backend.app.constants import AISpanAttributes, MetricEntryKey, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
-from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
+from rhesis.backend.app.database import (
+    SessionLocal,
+    bind_scope_to_session,
+    get_db_with_tenant_variables,
+)
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.schemas.rescore_metadata import RescoreVerdict
 from rhesis.backend.app.services.metric_results import effective_verdict, entry_error
@@ -38,6 +42,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
+from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_judged
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
@@ -120,14 +125,25 @@ def _already_evaluated(root_span: models.Trace) -> bool:
 
 
 def _turn_trace_loader(
-    trace_id: str, span_id: str, organization_id: str, project_id: str
+    root_span: models.Trace, organization_id: str, project_id: str
 ) -> TraceLoader:
     """Reads one turn's trace. The turns of a conversation share a trace id, so the stored
     trace holds every turn; only this turn's root is kept, numbered for a judge reading the
     trace as it is in the whole trace."""
+    root_id, trace_id, span_id = str(root_span.id), root_span.trace_id, str(root_span.span_id)
+    arrived_under = (root_span.attributes or {}).get(AISpanAttributes.SOURCE_TRACE_ID)
 
     def load() -> Optional[Trace]:
+        if arrived_under:
+            # Spans of a re-filed turn that are still queued are marked with the id they came with.
+            wait_until_stored(organization_id, project_id, arrived_under)
         trace = load_evaluation_trace(trace_id, organization_id, project_id)
+        if trace is None:
+            # The turn may have joined its conversation's trace since its root was read.
+            with get_db_with_tenant_variables(organization_id, "", project_id) as db:
+                root = _turn_root_span(db, trace_id, root_id)
+            if root:
+                trace = load_evaluation_trace(root.trace_id, organization_id, project_id)
         if trace is None:
             return None
         return keep_root(trace, span_id)
@@ -201,11 +217,15 @@ def evaluate_turn_trace_metrics(
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
 
+        root_span = _turn_root_span(db, trace_id, root_span_id)
+        if root_span:
+            # The turn may have joined its conversation's trace since it was queued.
+            trace_id = root_span.trace_id
+
         config = _load_evaluation_config(db, trace_id, organization_id, project_id, force)
         if config is None:
             return {"status": "skipped", "trace_id": trace_id}
 
-        root_span = _turn_root_span(db, trace_id, root_span_id)
         if not root_span:
             logger.warning(f"No root span found for trace {trace_id}")
             return {"status": "no_root_span", "trace_id": trace_id}
@@ -263,7 +283,7 @@ def evaluate_turn_trace_metrics(
         # End the read transaction so the connection goes back to the pool for the trace
         # read and the judge calls; the writes below open a new one (GUCs re-applied on begin).
         db.commit()
-        loader = _turn_trace_loader(trace_id, str(root_span.span_id), organization_id, project_id)
+        loader = _turn_trace_loader(root_span, organization_id, project_id)
         if input_text or output_text:
             trace = ResponseTrace(input=input_text, output=output_text, loader=loader)
         else:
@@ -280,6 +300,8 @@ def evaluate_turn_trace_metrics(
         rescored = None if metric_ids is None else rescore_match(db, metric_ids)
         if not record_turn_results(db, root_span, turn_metrics, metric_configs, rescored=rescored):
             return {"status": "no_root_span", "trace_id": trace_id}
+        # Recording read the span again, which may have moved while it was judged.
+        trace_id = root_span.trace_id
 
         logger.info(
             f"Completed turn metrics evaluation for trace {trace_id}: "

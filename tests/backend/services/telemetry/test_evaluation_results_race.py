@@ -8,12 +8,15 @@ decides who waits. Whichever commits last must see what the others stored.
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
 import sqlalchemy as sa
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import AISpanAttributes
+from rhesis.backend.app.crud.telemetry import move_spans_to_trace
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.outcomes import Verdict
 from rhesis.backend.app.services.annotation import create_annotation
@@ -90,6 +93,7 @@ def _evaluate(org_id, project_id, span_row_id, record, results):
         span = db.get(models.Trace, span_row_id)
         db.commit()
         record(db, span, results, [])
+        return span.trace_id
     finally:
         db.close()
 
@@ -156,6 +160,42 @@ def test_the_verdict_counts_both_evaluations(
 
     assert set(trace_metrics) == {"turn_metrics", "conversation_metrics"}
     assert verdict == Verdict.FAIL.value
+
+
+@pytest.mark.parametrize("move_first", [False, True], ids=["evaluation-first", "move-first"])
+def test_results_end_on_the_trace_their_turn_moves_to(conversation, slow_writes, move_first):
+    org_id, project_id, first = conversation
+    source = uuid.uuid4().hex
+    trace_of = sa.text("SELECT trace_id FROM trace WHERE id = :id")
+    with AdminSessionLocal() as admin:
+        target = admin.execute(trace_of, {"id": first}).scalar()
+        turn = _insert_span(admin, org_id, project_id, source, 20)
+        admin.commit()
+
+    def evaluate():
+        record = evaluation_results.record_turn_results
+        return _evaluate(org_id, project_id, turn, record, _metrics("Fast", True))
+
+    def move():
+        with SessionLocal() as db:
+            bind_scope_to_session(db, org_id, "", project_id)
+            move_spans_to_trace(db, source, target, None, AISpanAttributes.SOURCE_TRACE_ID)
+            time.sleep(HOLD_SECONDS)
+            db.commit()
+
+    with ThreadPoolExecutor() as pool:
+        running = {}
+        for job in (move, evaluate) if move_first else (evaluate, move):
+            running[job] = pool.submit(job)
+            time.sleep(HOLD_SECONDS / 3)
+        running[move].result(timeout=30)
+        seen = running[evaluate].result(timeout=30)
+
+    # The evaluation goes on with the trace it found the turn in.
+    assert seen == (target if move_first else source)
+    results_of = sa.text("SELECT trace_id FROM metric_result WHERE span_row_id = :id")
+    with AdminSessionLocal() as admin:
+        assert admin.execute(results_of, {"id": turn}).scalars().all() == [target]
 
 
 def test_both_passing_is_a_pass(conversation, slow_writes):

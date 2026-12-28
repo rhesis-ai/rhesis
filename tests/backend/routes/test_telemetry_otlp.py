@@ -21,6 +21,7 @@ from rhesis.backend.app.features import FeatureRegistry
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaVerdict
 from rhesis.backend.app.routers import telemetry_intake
+from rhesis.backend.app.services.metric_results import store_trace_rows
 from rhesis.backend.app.services.telemetry import admission
 from rhesis.backend.app.services.telemetry import ingest as ingest_service
 from rhesis.backend.app.services.telemetry.ingest import (
@@ -290,6 +291,31 @@ class TestSplitDelivery:
         # Every moved span keeps the id it arrived under, even after two moves.
         sources = {r.attributes.get("rhesis.otlp.source_trace_id") for r in rows}
         assert sources == {None, turns[1].trace_id, turns[2].trace_id}
+
+    def test_a_turn_that_moves_keeps_its_metric_results(
+        self, authenticated_client, test_db, db_project
+    ):
+        project_id = str(db_project.id)
+        conversation = f"conv-{uuid.uuid4()}"
+        turn_1, turn_2 = (
+            fx.research_run(project_id=project_id, conversation_id=conversation, question=q)
+            for q in ("first question", "second question")
+        )
+        post(authenticated_client, fx.protobuf_body(turn_2.spans))
+        [root] = [r for r in stored(test_db, project_id, turn_2.trace_id) if not r.parent_span_id]
+        store_trace_rows(test_db, root, root.span_id, {"Polite": {"is_successful": True}}, [])
+
+        post(authenticated_client, fx.protobuf_body(turn_1.spans))
+
+        trace = authenticated_client.get(
+            f"/telemetry/traces/{turn_1.trace_id}", params={"project_id": project_id}
+        ).json()
+        assert {
+            root["attributes"]["rhesis.conversation.input"]: [
+                result["metric_name"] for result in root["metric_results"]
+            ]
+            for root in trace["root_spans"]
+        } == {"first question": [], "second question": ["Polite"]}
 
     def test_two_turns_in_one_request_share_the_first_turns_trace(
         self, authenticated_client, test_db, db_project

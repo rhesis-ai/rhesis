@@ -61,6 +61,7 @@ from rhesis.backend.app.constants import (
     TestExecutionContext,
     TraceMetricsSection,
 )
+from rhesis.backend.app.crud.metric_result import move_trace_rows
 from rhesis.backend.app.crud.span_sql import (
     SKIP_AGENT,
     SKIP_MODEL,
@@ -483,6 +484,10 @@ def move_spans_to_trace(
             .all()
         )
         update_agent_paths(db, [(org, project, target_trace_id) for org, project in owners])
+        # After the spans: an evaluation locks its span first, so its rows are committed by
+        # now or will be written under the new id.
+        for _, project in owners:
+            move_trace_rows(db, project, source_trace_id, target_trace_id)
         # The target's usage grows by the moved spans; the emptied source loses its row.
         for org in {org for org, _ in owners}:
             refresh_trace_usage_isolated(db, org, [source_trace_id, target_trace_id])
