@@ -11,6 +11,9 @@ from rhesis.sdk.telemetry.integrations.haystack import get_integration as _get_h
 from rhesis.sdk.telemetry.integrations.langchain import get_integration as _get_langchain
 from rhesis.sdk.telemetry.integrations.langgraph import get_integration as _get_langgraph
 from rhesis.sdk.telemetry.integrations.openai import get_integration as _get_openai
+from rhesis.sdk.telemetry.integrations.openai_agents import (
+    get_integration as _get_openai_agents,
+)
 from rhesis.sdk.telemetry.integrations.pydantic_ai import get_integration as _get_pydantic_ai
 
 # Singleton instances for direct access
@@ -22,6 +25,7 @@ pydantic_ai = _get_pydantic_ai()
 google_adk = _get_google_adk()
 haystack = _get_haystack()
 openai = _get_openai()
+openai_agents = _get_openai_agents()
 
 __all__ = [
     "langchain",
@@ -32,6 +36,7 @@ __all__ = [
     "google_adk",
     "haystack",
     "openai",
+    "openai_agents",
     "get_all_integrations",
 ]
 
@@ -58,4 +63,5 @@ def get_all_integrations():
         "adk": google_adk,
         "haystack": haystack,
         "openai": openai,
+        "openai_agents": openai_agents,
     }

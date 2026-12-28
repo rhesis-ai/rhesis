@@ -25,6 +25,8 @@ from rhesis.telemetry.token_extraction import extract_cache_tokens, extract_toke
 
 logger = logging.getLogger(__name__)
 
+UNKNOWN_MODEL = "unknown"
+
 # Set by ``with_raw_response`` / ``with_streaming_response``.
 _RAW_RESPONSE_HEADER = "X-Stainless-Raw-Response"
 
@@ -41,6 +43,11 @@ def _text(content: Any) -> str:
     return str(content or "")
 
 
+def _message_tools(message: Any) -> List[str]:
+    """Name the tools a chat completion message calls."""
+    return [str(_get(_get(call, "function"), "name")) for call in _get(message, "tool_calls") or []]
+
+
 def _tool_called(item: Any) -> Optional[str]:
     """Name the tool a Responses item calls, if it is a tool call.
 
@@ -53,7 +60,9 @@ def _tool_called(item: Any) -> Optional[str]:
 def _input_item(item: Any) -> Tuple[Any, str]:
     """Role and text of a Responses ``input`` item, which need not be a message."""
     if role := _get(item, "role"):
-        return role, _text(_get(item, "content"))
+        # The Agents SDK reports the messages of a chat completion as input items too.
+        tools = ", ".join(_message_tools(item))
+        return role, _text(_get(item, "content")) or (f"[Tool calls: {tools}]" if tools else "")
     if tool := _tool_called(item):
         return "assistant", f"[Tool calls: {tool}]"
     # Only a reference to an earlier item may leave its type out.
@@ -66,10 +75,10 @@ def _input_item(item: Any) -> Tuple[Any, str]:
 
 def _completion_text(message: Any) -> Any:
     """Assistant text, or ``refusal`` when content is empty (message and stream delta)."""
-    content = getattr(message, "content", None)
+    content = _get(message, "content")
     if content:
         return content
-    refusal = getattr(message, "refusal", None)
+    refusal = _get(message, "refusal")
     if isinstance(refusal, str) and refusal:
         return refusal
     return content
@@ -100,7 +109,7 @@ def _already_traced(kwargs: dict, caller: str) -> bool:
         return True
 
     # Pydantic AI and Microsoft Agent Framework open their own model span and call the
-    # client inside it.
+    # client inside it, and the integration for the OpenAI Agents SDK opens one too.
     attributes = getattr(trace.get_current_span(), "attributes", None) or {}
     return (
         attributes.get(GEN_AI_OPERATION_NAME) == OP_CHAT
@@ -133,15 +142,29 @@ def _provider(resource: Any, model: str) -> Optional[str]:
     return identify_provider_from_model_name(model)
 
 
+def _model_name(span: trace.Span) -> Optional[str]:
+    """The model a span says it calls."""
+    return (getattr(span, "attributes", None) or {}).get(AIAttributes.MODEL_NAME)
+
+
+def _set_model(span: trace.Span, resource: Any, model: Any) -> None:
+    """Write which model a span calls, and the provider behind the client, unless it says so."""
+    if _model_name(span) not in (None, UNKNOWN_MODEL):
+        return
+    model = str(model or UNKNOWN_MODEL)
+    span.set_attribute(AIAttributes.MODEL_NAME, model)
+    if provider := _provider(resource, model):
+        span.set_attribute(AIAttributes.MODEL_PROVIDER, provider)
+
+
 class _Call:
     """One traced call: its span, and what the response has said so far.
 
     Reads chat completions. :class:`_ResponsesCall` reads the Responses API.
     """
 
-    def __init__(self, resource: Any, kwargs: dict) -> None:
+    def __init__(self, resource: Any, kwargs: dict, span: Optional[trace.Span] = None) -> None:
         self._model = kwargs.get("model")
-        model = str(self._model or "unknown")
         self._capture = content_capture_enabled()
         self._text: List[str] = []
         self._text_length = 0
@@ -151,14 +174,12 @@ class _Call:
         self._failure: Optional[str] = None
         self._ended = False
 
-        self.span = trace.get_tracer(__name__).start_span(
+        self.span = span or trace.get_tracer(__name__).start_span(
             AIOperationType.LLM_INVOKE.value, kind=SpanKind.CLIENT
         )
         self.span.set_attribute(AIAttributes.OPERATION_TYPE, AIAttributes.OPERATION_LLM_INVOKE)
-        self.span.set_attribute(AIAttributes.MODEL_NAME, model)
         self.span.set_attribute(AIAttributes.LLM_REQUEST_TYPE, "chat")
-        if provider := _provider(resource, model):
-            self.span.set_attribute(AIAttributes.MODEL_PROVIDER, provider)
+        _set_model(self.span, resource, self._model)
 
         if self._capture:
             for role, content in self._prompts(kwargs):
@@ -212,6 +233,11 @@ class _Call:
         if self._ended:
             return
         self._ended = True
+        self.write(error)
+        self.span.end()
+
+    def write(self, error: Optional[BaseException] = None) -> None:
+        """Write what was collected to the span, and leave it open."""
         span = self.span
         failure = error or self._failure
         try:
@@ -243,8 +269,6 @@ class _Call:
                 span.record_exception(error)
         except Exception:
             logger.debug("Could not finish OpenAI span", exc_info=True)
-        finally:
-            span.end()
 
 
 class _ResponsesCall(_Call):
@@ -276,23 +300,24 @@ class _ResponsesCall(_Call):
             self._failure = getattr(response, "message", None) or kind
 
     def _read_reply(self, reply: Any) -> None:
-        self._usage = reply.usage
-        if reply.error or reply.status == "failed":
-            self._failure = getattr(reply.error, "message", None) or "failed"
+        self._usage = _get(reply, "usage")
+        error = _get(reply, "error")
+        if error or _get(reply, "status") == "failed":
+            self._failure = _get(error, "message") or "failed"
         # Why the reply was cut short, or else "completed".
-        cut_short = reply.incomplete_details
-        self._finish_reason = (cut_short and cut_short.reason) or reply.status
+        cut_short = _get(reply, "incomplete_details")
+        self._finish_reason = _get(cut_short, "reason") or _get(reply, "status")
         if not self._model:
             # A stored prompt can name the model instead of the request.
-            self.span.set_attribute(AIAttributes.MODEL_NAME, str(reply.model))
+            self.span.set_attribute(AIAttributes.MODEL_NAME, str(_get(reply, "model")))
 
-        if reply.output:
+        if output := _get(reply, "output"):
             # All of it, so it replaces what the stream has said so far.
             self._text, self._text_length, self._tools = [], 0, []
-            for item in reply.output:
+            for item in output:
                 self._add_tool(item)
-                if item.type == "message":
-                    for part in item.content or []:
+                if _get(item, "type") == "message":
+                    for part in _get(item, "content") or []:
                         self._add_text(_get(part, "text") or _get(part, "refusal"))
 
     def _add_tool(self, item: Any) -> None:
@@ -385,10 +410,15 @@ class _TracedAsyncStream(_TracedStreamBase):
 def _begin(traced: Type[_Call], resource: Any, kwargs: dict, caller: str) -> Optional[_Call]:
     """Open a span for this call, or None when it should go through untraced."""
     try:
-        return None if _already_traced(kwargs, caller) else traced(resource, kwargs)
+        if not _already_traced(kwargs, caller):
+            return traced(resource, kwargs)
+        span = trace.get_current_span()
+        if _model_name(span) == UNKNOWN_MODEL:
+            # The Agents SDK reports no model when a call fails or its content is kept out.
+            _set_model(span, resource, kwargs.get("model"))
     except Exception:
         logger.debug("Could not start OpenAI span", exc_info=True)
-        return None
+    return None
 
 
 def _finish(call: _Call, kwargs: dict, result: Any, stream_wrapper: type) -> Any:

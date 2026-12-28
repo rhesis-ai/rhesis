@@ -64,6 +64,12 @@ const FRAMEWORK_TRACING_ITEMS = [
     src: '/integrations/haystack.svg',
     kind: 'simpleIcon',
   },
+  {
+    name: 'OpenAI Agents SDK',
+    href: '/docs/tracing/auto-instrumentation#openai-agents-sdk',
+    src: '/integrations/providers/openai.svg',
+    kind: 'simpleIcon',
+  },
 ]
 
 /** LangChain, LangGraph, and SDK Connector — single Observability section on /docs/integrations */
@@ -479,8 +485,8 @@ export function ObservabilitySection() {
         >
           Auto-instrumentation
         </a>{' '}
-        works out of the box for LangChain, LangGraph, Microsoft Agent Framework, Google ADK, and
-        Haystack; connect any Python app using the{' '}
+        works out of the box for LangChain, LangGraph, Microsoft Agent Framework, Google ADK,
+        Haystack, and the OpenAI Agents SDK; connect any Python app using the{' '}
         <a
           href="/sdk/connector"
           style={{ color: 'var(--integration-showcase-link)', fontWeight: 600 }}

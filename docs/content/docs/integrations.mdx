@@ -17,8 +17,8 @@ Beyond those four layers, Rhesis also bundles **evaluation frameworks** (DeepEva
 
 Your application emits OpenTelemetry spans through the Rhesis SDK. How you attach them depends on the framework:
 
-- **LangChain**, **LangGraph**, **Microsoft Agent Framework**, **Pydantic AI**, **Google ADK**, **Haystack**, and direct **OpenAI SDK** calls auto-instrument with a single `auto_instrument()` call.
-- Other Python frameworks (CrewAI, OpenAI Agents SDK, LlamaIndex, …) use the `@observe.*` decorators on the functions, tools, or agents you want to capture.
+- **LangChain**, **LangGraph**, **Microsoft Agent Framework**, **Pydantic AI**, **Google ADK**, **Haystack**, the **OpenAI Agents SDK**, and direct **OpenAI SDK** calls auto-instrument with a single `auto_instrument()` call.
+- Other Python frameworks (CrewAI, LlamaIndex, …) use the `@observe.*` decorators on the functions, tools, or agents you want to capture.
 - Any OpenTelemetry-compatible exporter can target the Rhesis ingestion endpoint directly.
 
 See: [Tracing overview](/docs/tracing) · [Auto-instrumentation](/docs/tracing/auto-instrumentation) · [Decorators](/docs/tracing/decorators) · [Multi-agent tracing](/docs/tracing/multi-agent)
