@@ -282,7 +282,7 @@ def notion():
 
     with (
         patch(f"{NOTION}.httpx.AsyncClient", side_effect=client),
-        patch(f"{NOTION}.asyncio.sleep", new_callable=AsyncMock) as fake.sleep,
+        patch("asyncio.sleep", new_callable=AsyncMock) as fake.sleep,
     ):
         yield fake
 

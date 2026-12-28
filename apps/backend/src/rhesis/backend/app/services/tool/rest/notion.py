@@ -124,7 +124,7 @@ class NotionRestClient:
         try:
             response = await self._get(client, f"{_NOTION_API}/pages/{page_id}")
             # A database's blocks come back as an empty list, so only this message gives it away.
-            if response.status_code == 400 and "is a database" in response.text:
+            if response.status_code == 400 and "is a database" in response.json()["message"]:
                 raise UserFacingValueError(
                     "This link leads to a Notion database, and only pages can be imported. "
                     "Open a page in the database and paste its link instead."
