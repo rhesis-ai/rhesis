@@ -722,7 +722,7 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 | `entity` | One row per | `group_by` | `measures` |
 |---|---|---|---|
 | `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
-| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `error_count`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
 | `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate` |
 | `test` | test, including never-run ones | `requirement`, `category`, `topic`, `priority`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |

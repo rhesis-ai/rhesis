@@ -76,6 +76,7 @@ class MetricStatsView(Base):
     source = Column(String)
     target = Column(String)
     not_applicable = Column(Boolean)
+    errored = Column(Boolean)
     environment = Column(String)
     has_override = Column(Boolean)
     automated_success = Column(Boolean)

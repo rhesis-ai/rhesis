@@ -240,6 +240,7 @@ class TestMetricEntity:
                 "count",
                 "passed",
                 "failed",
+                "error_count",
                 "automated_failed",
                 "pass_rate",
                 "avg_score",
@@ -249,7 +250,48 @@ class TestMetricEntity:
         )
 
         assert _key(row, "count", "passed", "failed", "automated_failed") == (10, 8, 0, 0)
+        assert row["error_count"] == 2
         assert _key(row, "pass_rate", "avg_score", "min_score") == (100.0, 5.0, 5.0)
+
+    def test_errors_are_counted_apart_from_results_without_a_verdict(
+        self, authenticated_client, results, test_db, test_organization, db_project
+    ):
+        """An error a reviewer then judged counts under their verdict."""
+        entries = {
+            "Errored": {"is_successful": False, "score": 0.0, "error": "timed out"},
+            "Reviewed": {
+                "is_successful": True,
+                "score": 0.0,
+                "override": {"original_value": False, "original_error": "timed out"},
+            },
+            "No verdict": {"is_successful": None, "score": 0.5},
+            "Not applicable": {"is_successful": None, "not_applicable": True},
+        }
+        trace_id = uuid4().hex
+        subject = Subject(
+            key=SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+            organization_id=test_organization.id,
+            project_id=db_project.id,
+            occurred_at=WHEN,
+            trace_id=trace_id,
+        )
+        store_metric_results(test_db, subject, entries, {})
+        test_db.commit()
+
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "passed", "failed", "error_count"],
+            metric_names=list(entries),
+        )
+
+        assert {r["metric"]: _key(r, "count", "passed", "failed", "error_count") for r in rows} == {
+            "Errored": (1, 0, 0, 1),
+            "Reviewed": (1, 1, 0, 0),
+            "No verdict": (1, 0, 0, 0),
+            "Not applicable": (0, 0, 0, 0),
+        }
 
     def test_nothing_judged_has_no_pass_rate(self, authenticated_client, mixed_metrics):
         """0.0 is kept for a metric that was judged and always failed."""

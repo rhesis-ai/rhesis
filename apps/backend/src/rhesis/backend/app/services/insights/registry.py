@@ -325,6 +325,13 @@ REGISTRY: Dict[str, Entity] = {
             "failed": Measure(
                 _count_where(ME.effective_success.is_(False)), "count", "Evaluations that failed"
             ),
+            "error_count": Measure(
+                # A reviewer's verdict counts as passed or failed instead.
+                _count_where(ME.errored.is_(True) & ME.effective_success.is_(None)),
+                "count",
+                "Evaluations that errored (a judge timed out...); in count, but neither passed "
+                "nor failed",
+            ),
             "pass_rate": Measure(
                 _rate(
                     _count_where(ME.effective_success.is_(True)),

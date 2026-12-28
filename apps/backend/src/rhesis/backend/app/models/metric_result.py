@@ -79,6 +79,8 @@ class MetricResult(Base):
 
     is_successful = Column(Boolean, nullable=True)
     not_applicable = Column(Boolean, nullable=False, server_default="false", default=False)
+    #: The metric could not judge. Stays true when a reviewer then gave a verdict.
+    errored = Column(Boolean, nullable=False, server_default="false", default=False)
     score = Column(Float, nullable=True)
     score_label = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)

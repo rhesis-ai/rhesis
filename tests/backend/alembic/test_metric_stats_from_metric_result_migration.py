@@ -32,6 +32,8 @@ def _load(filename: str):
 
 _migration = _load("80adc3d3a157_metric_stats_from_metric_result.py")
 _backfill = _load("8cce560cced1_backfill_metric_result.py")
+# Appended a column to v_metric_stats since, which a replace-in-place can't take away.
+_errored = _load("c3f7a9e15d82_metric_result_errored.py")
 
 # Every column v_metric_stats had before it read metric_result.
 _OLD_COLUMNS = (
@@ -47,7 +49,9 @@ _OLD_COLUMNS = (
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _errored.downgrade()
         yield connection
+        _errored.upgrade()
 
 
 def _insert(conn, table: str, **values) -> uuid.UUID:

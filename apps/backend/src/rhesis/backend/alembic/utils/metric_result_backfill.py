@@ -24,7 +24,7 @@ import logging
 import time
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Callable, Dict, Iterator, Optional
+from typing import Callable, Dict, FrozenSet, Iterator, Optional
 
 import sqlalchemy as sa
 
@@ -224,8 +224,15 @@ def _has_error(value: str) -> str:
 # error inside itself, and its verdict then stands.
 _OVERRIDDEN = """COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
              AND m.entry -> 'override' <> '{}'::jsonb, false)"""
-_ERRORED = f"""({_has_error("m.entry -> 'error'")}
-             OR {_has_error("m.entry #> '{override,original_error}'")})"""
+
+
+def errored_sql(entry: str) -> str:
+    """Whether a stored metric entry errored, as ``entry_error`` reads it."""
+    return f"""({_has_error(f"{entry} -> 'error'")}
+             OR {_has_error(f"{entry} #> '{{override,original_error}}'")})"""
+
+
+_ERRORED = errored_sql("m.entry")
 
 
 def _verdict(entry: str, errored: str = "false", overridden: str = "false") -> str:
@@ -273,14 +280,19 @@ def _citations(entry: str) -> str:
     ) END"""
 
 
-def _rows_sql(kind: _Kind, agent_path: bool, citations: bool = False) -> str:
+def _rows_sql(kind: _Kind, agent_path: bool, newer: FrozenSet[str] = frozenset()) -> str:
     path_agent = "sp.agent_path[array_upper(sp.agent_path, 1)]" if agent_path else "NULL"
     path_column = ", t.agent_path" if agent_path else ""
     target = f"COALESCE(m.entry ->> 'target', '{kind.target}')"
-    # relevant_spans arrived after migration 8cce560cced1, which runs this too.
-    columns = f"{_COLUMNS}, relevant_spans" if citations else _COLUMNS
-    metric_citations = f", {_citations('m.entry')}" if citations else ""
-    unit_citations = f", {_citations('u.value')}" if citations else ""
+    columns, metric_newer, unit_newer = _COLUMNS, "", ""
+    if "relevant_spans" in newer:
+        columns += ", relevant_spans"
+        metric_newer += f", {_citations('m.entry')}"
+        unit_newer += f", {_citations('u.value')}"
+    if "errored" in newer:
+        columns += ", errored"
+        metric_newer += f", {_ERRORED}"
+        unit_newer += ", false"
     return f"""
 WITH subjects AS ({kind.subjects}),
 entries AS (
@@ -301,7 +313,7 @@ SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metri
     CASE WHEN NOT {_ERRORED} THEN COALESCE({_bool("m.entry #> '{override,original_value}'")},
              {_bool("m.entry -> 'is_successful'")}) END,
     {_OVERRIDDEN},
-    m.environment, m.occurred_at, m.deleted_at{metric_citations}
+    m.environment, m.occurred_at, m.deleted_at{metric_newer}
 FROM entries m
 UNION ALL
 SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_name,
@@ -310,7 +322,7 @@ SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_
     COALESCE(u.value ->> 'kind', sp.span_type), u.value ->> 'name',
     COALESCE(NULLIF(u.value ->> 'agent', ''), {path_agent}),
     {_verdict("u.value")},
-    NULL, false, m.environment, m.occurred_at, m.deleted_at{unit_citations}
+    NULL, false, m.environment, m.occurred_at, m.deleted_at{unit_newer}
 FROM entries m
 CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(m.entry -> 'spans') = 'array' THEN m.entry -> 'spans'
@@ -386,9 +398,13 @@ def _with_since(sql: str, since: Optional[datetime]) -> str:
     return sql.replace("{since:r.occurred_at}", condition)
 
 
-def _has_citations(conn) -> bool:
+# Columns added after migration 8cce560cced1, which runs this before they exist.
+_NEWER_COLUMNS = frozenset({"relevant_spans", "errored"})
+
+
+def _newer_columns(conn) -> FrozenSet[str]:
     columns = sa.inspect(conn).get_columns("metric_result")
-    return "relevant_spans" in {c["name"] for c in columns}
+    return _NEWER_COLUMNS & {c["name"] for c in columns}
 
 
 def backfill_scope(
@@ -398,7 +414,7 @@ def backfill_scope(
     since: Optional[datetime] = None,
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
-    citations: Optional[bool] = None,
+    newer: Optional[FrozenSet[str]] = None,
     clock: Optional["_Clock"] = None,
 ) -> int:
     """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
@@ -414,8 +430,8 @@ def backfill_scope(
     ``iter_tenant_scopes`` before each scope, for the migration and the reconcile job alike."""
     if agent_path is None:
         agent_path = _has_agent_path(conn)
-    if citations is None:
-        citations = _has_citations(conn)
+    if newer is None:
+        newer = _newer_columns(conn)
     if clock is None:
         clock = _Clock()
     scope = {"org_id": org_id, "project_id": project_id}
@@ -424,7 +440,7 @@ def backfill_scope(
     written = 0
     for kind in KINDS:
         pending = sa.text(_pending_sql(kind, since))
-        rows = sa.text(_rows_sql(kind, agent_path, citations))
+        rows = sa.text(_rows_sql(kind, agent_path, newer))
         subject = f"{kind.source}/{kind.target}"
         with clock.time(f"find {subject}"):
             ids = [str(row[0]) for row in conn.execute(pending, scope)]
@@ -446,13 +462,13 @@ def backfill(
     """``backfill_scope`` over every organization and project. ``iter_tenant_scopes`` binds
     each scope's GUCs (transaction-local) before yielding it, so a caller that commits in
     ``after_scope`` gets them bound again for the next scope. Returns the rows written."""
-    agent_path, citations = _has_agent_path(conn), _has_citations(conn)
+    agent_path, newer = _has_agent_path(conn), _newer_columns(conn)
     clock = _Clock()
     written = scopes = 0
     for org_id, project_id in iter_tenant_scopes(conn):
         at = time.monotonic()
         written += backfill_scope(
-            conn, org_id, project_id, since, batch_size, agent_path, citations, clock
+            conn, org_id, project_id, since, batch_size, agent_path, newer, clock
         )
         took = time.monotonic() - at
         scopes += 1
