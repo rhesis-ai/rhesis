@@ -8,8 +8,7 @@ workflow:
   - Pipeline boundary (ai.agent.invoke) via @observe on the RAG entrypoint
 
 Note: LlamaIndex supports OpenTelemetry / OpenInference, but this example uses
-explicit @observe wrappers so retrieval and synthesis boundaries are visible in
-Rhesis today. Full framework auto-instrumentation is tracked in #1083.
+explicit @observe wrappers, because auto_instrument() does not wrap LlamaIndex.
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
@@ -45,11 +44,10 @@ if env_path.exists():
 
 RhesisClient.from_environment()
 
-print("\n🔧 Calling auto_instrument() (LangChain/LangGraph if installed)...")
+print("\n🔧 Calling auto_instrument()...")
 instrumented = auto_instrument()
-print(f"✅ Auto-instrumented: {instrumented or '(none — LlamaIndex not yet covered)'}\n")
-print("📋 Retrieval + synthesis use @observe in this example.")
-print("   Native LlamaIndex auto_instrument(): https://github.com/rhesis-ai/rhesis/issues/1083\n")
+print(f"✅ Auto-instrumented: {instrumented or '(none detected)'}\n")
+print("📋 Retrieval + synthesis use @observe in this example.\n")
 
 Provider = Literal["openai", "gemini"]
 TOP_K = 3
@@ -198,7 +196,6 @@ def main() -> None:
     print("  • @observe — ai.agent.invoke on llamaindex_rag_pipeline")
     print("  • @observe — ai.retrieval on chunk retrieval")
     print("  • @observe — ai.llm.invoke on synthesis")
-    print("  • auto_instrument() — future native LlamaIndex support (#1083)")
     print(f"\nProvider: {provider} ({llm_provider})")
     print(f"Model: {model_name}")
     print("=" * 70 + "\n")

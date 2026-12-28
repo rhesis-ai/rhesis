@@ -126,7 +126,7 @@ Demonstrates (see [issue #1828](https://github.com/rhesis-ai/rhesis/issues/1828)
   - `ai.retrieval` — chunk lookup (`llamaindex` backend, top-k)
   - `ai.llm.invoke` — answer synthesis
 - OpenAI or Gemini via `LLAMAINDEX_PROVIDER` and matching API key in `.env`
-- `auto_instrument()` does not yet wrap LlamaIndex; [#1083](https://github.com/rhesis-ai/rhesis/issues/1083) tracks full auto-instrumentation
+- `auto_instrument()` does not wrap LlamaIndex, so the example uses `@observe`
 
 **Use Case**: Debug RAG pipelines with visible retrieval and synthesis spans in Rhesis.
 
