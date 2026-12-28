@@ -1,6 +1,7 @@
 """Which license signing keys an install trusts."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -18,13 +19,14 @@ NONPROD_PEM = REPO_ROOT / "ee/backend/license-keys" / f"{NONPROD_KID}.pem"
 
 
 @pytest.fixture(autouse=True)
-def _real_keys(monkeypatch, patch_public_keys):
+def _real_keys(patch_public_keys, monkeypatch):
     """Undo the shared fixture's key patch: these tests are about the real key loading."""
-    monkeypatch.setattr("rhesis.backend.ee.licensing.verify.get_public_keys", get_public_keys)
     monkeypatch.delenv(ENV_LICENSE_PUBLIC_KEY, raising=False)
     get_public_keys.cache_clear()
     _parse_token.cache_clear()
-    yield
+    # Not monkeypatch: it can be undone after the shared patch, which puts that patch's mock back.
+    with patch("rhesis.backend.ee.licensing.verify.get_public_keys", get_public_keys):
+        yield
     get_public_keys.cache_clear()
     _parse_token.cache_clear()
 
