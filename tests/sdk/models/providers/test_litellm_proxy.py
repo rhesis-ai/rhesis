@@ -666,3 +666,46 @@ class TestLiteLLMProxyRefusal:
 
         with pytest.raises(ValueError, match="Model refused structured output request"):
             llm.generate("hi", schema=Answer)
+
+
+# A LiteLLM proxy's HTTP 200 answer when Gemini returned a finishReason but no content,
+# as recorded in https://github.com/BerriAI/litellm/issues/40477.
+_RECORDED_EMPTY_CHOICES_RESPONSE = {
+    "id": "EcuhaqKDKbPSjMcP_f3XkAM",
+    "created": 1788988177,
+    "model": "gemini-2.5-flash-image",
+    "object": "chat.completion",
+    "choices": [],
+    "usage": {
+        "completion_tokens": 0,
+        "prompt_tokens": 19,
+        "total_tokens": 19,
+        "prompt_tokens_details": {"text_tokens": 19},
+    },
+    "vertex_ai_grounding_metadata": [],
+    "vertex_ai_url_context_metadata": [],
+    "vertex_ai_safety_results": [],
+    "vertex_ai_citation_metadata": [],
+    "service_tier": "default",
+}
+
+
+class TestLiteLLMProxyEmptyChoices:
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            _RECORDED_EMPTY_CHOICES_RESPONSE,
+            {"id": "test-id", "choices": None},
+            {"id": "test-id"},
+        ],
+    )
+    @patch("rhesis.sdk.models.providers.litellm_proxy.requests.post")
+    def test_empty_or_missing_choices_raises_value_error(self, mock_post, payload):
+        response = _mock_openai_response("ignored")
+        response.json.return_value = payload
+        mock_post.return_value = response
+
+        llm = LiteLLMProxy(model_name="gpt")
+
+        with pytest.raises(ValueError, match="returned no choices"):
+            llm.generate("hi")

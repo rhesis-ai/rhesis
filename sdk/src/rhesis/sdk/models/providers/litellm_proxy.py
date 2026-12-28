@@ -127,7 +127,10 @@ class LiteLLMProxy(BaseLLM):
         # alongside the content. `generate_batch` loops over `generate`, so
         # emitting here covers the batch path too.
         self._emit_usage(data.get("usage"))
-        content = _extract_message_content(data["choices"][0]["message"], has_schema=bool(schema))
+        choices = data.get("choices")
+        if not choices:
+            raise ValueError(f"Model {self.model_name!r} returned no choices in response")
+        content = _extract_message_content(choices[0]["message"], has_schema=bool(schema))
 
         if schema:
             content = json.loads(content)

@@ -194,9 +194,11 @@ class LiteLLM(BaseLLM):
         # ``_emit_usage`` no-ops when no callback is wired.
         self._emit_usage(getattr(response, "usage", None))
 
-        response_content = _extract_message_content(
-            response.choices[0].message, has_schema=bool(schema)
-        )  # type: ignore
+        choices = getattr(response, "choices", None)
+        if not choices:
+            raise ValueError(f"Model {self.model_name!r} returned no choices in response")
+
+        response_content = _extract_message_content(choices[0].message, has_schema=bool(schema))  # type: ignore
         if schema:
             response_content = json.loads(response_content)
             validate_llm_response(response_content, schema)
@@ -350,7 +352,13 @@ class LiteLLM(BaseLLM):
         # Extract content from responses (each response has n choices)
         results: List[Union[str, dict]] = []
         for response in responses:
-            for choice in response.choices:
+            # batch_completion returns a failed request's exception in its place in the list.
+            if isinstance(response, Exception):
+                raise response
+            choices = getattr(response, "choices", None)
+            if not choices:
+                raise ValueError(f"Model {self.model_name!r} returned no choices in response")
+            for choice in choices:
                 content = _extract_message_content(choice.message, has_schema=bool(schema))
                 if schema:
                     content = json.loads(content)
