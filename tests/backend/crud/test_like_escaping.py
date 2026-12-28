@@ -45,7 +45,8 @@ def test_annotations_query_escapes_like_wildcards_in_search():
     sql, params = _compile_pg(qb.build())
 
     expected_pattern = r"%50\%\_foo\\bar%"
-    like_params = [v for v in params.values() if isinstance(v, str) and "50" in v]
+    # "foo", since the random organization id is hex and can contain "50".
+    like_params = [v for v in params.values() if isinstance(v, str) and "foo" in v]
 
     assert like_params == [expected_pattern, expected_pattern]
     assert sql.count("ESCAPE") >= 2
