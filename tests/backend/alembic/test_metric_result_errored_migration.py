@@ -91,9 +91,11 @@ def _store(conn, org_id, user_id, project_id) -> set:
     return {(*subject, name) for subject in subjects for name in ERRORED}
 
 
+@pytest.mark.parametrize("batch_size", [1, 1000])
 def test_stored_errors_are_flagged_and_nothing_else(
-    conn, test_org_id, authenticated_user_id, project_id
+    conn, test_org_id, authenticated_user_id, project_id, monkeypatch, batch_size
 ):
+    monkeypatch.setattr(_migration, "_BATCH_SIZE", batch_size)
     _migration.downgrade()
     expected = _store(conn, test_org_id, authenticated_user_id, project_id)
     backfill(conn)

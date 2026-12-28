@@ -63,6 +63,8 @@ WHERE {_CANDIDATES}
   )
 """
 
+_BATCH_SIZE = 1000
+
 _FLAG = sa.text("""
 UPDATE metric_result
 SET errored = true, automated_success = NULL, score = NULL, score_label = NULL,
@@ -106,7 +108,8 @@ def upgrade() -> None:
     )
     for org_id, project_id, ids in errored:
         bind_tenant_scope(conn, org_id, project_id)
-        conn.execute(_FLAG, {"ids": ids})
+        for start in range(0, len(ids), _BATCH_SIZE):
+            conn.execute(_FLAG, {"ids": ids[start : start + _BATCH_SIZE]})
     # Appending a column is allowed in a replace, which keeps the view's grants.
     op.execute(_METRIC_STATS)
 
