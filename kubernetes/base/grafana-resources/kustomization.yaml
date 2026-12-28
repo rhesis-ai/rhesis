@@ -19,6 +19,8 @@ resources:
   # EE licensing overview from the Rhesis Enterprise registry DB that the private
   # rhesis-ee repo writes, via the per-cluster "* Enterprise" datasource.
   - licensing-dashboard.yaml
+  # Requests and tokens, read from the usage log lines Polyphemus writes.
+  - polyphemus-dashboard.yaml
   # Alerting: identical in every env. Each cluster's ExternalSecret (see
   # clusters/*/grafana-resources/discord-webhook-secret.yaml and
   # grafana-smtp-credentials.yaml) fills in the two things that differ — the Discord

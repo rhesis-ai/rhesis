@@ -23,6 +23,20 @@ Polyphemus supports two authentication methods:
 1. **API Tokens (rh-*)**: User-initiated requests using Rhesis API tokens
 2. **JWT Delegation Tokens**: Service-to-service requests from Backend/Worker that maintain user attribution
 
+## Usage Log
+
+Each request that reaches the model writes one log line when it ends:
+
+```
+usage endpoint=generate_batch user_id=<uuid> status=ok items=3 failed_items=1 input_tokens=420 output_tokens=950 duration_ms=5210
+```
+
+- `items` is 1 for `/generate` and the batch size for `/generate_batch`.
+- `status` is `error` when the whole request failed. Single failures in a batch only count in `failed_items`.
+- Token counts come from the model's response. Failed items count as 0.
+
+The "Polyphemus Usage" dashboard in Grafana reads these lines, so it goes back only as far as the logs are kept.
+
 ## Local Development
 
 1. Create a `.env` file in `apps/polyphemus/` with:

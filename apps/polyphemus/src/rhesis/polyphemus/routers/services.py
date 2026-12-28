@@ -20,6 +20,7 @@ from rhesis.polyphemus.services import (
     generate_text_via_vertex_endpoint,
 )
 from rhesis.polyphemus.utils.rate_limit import check_rate_limit
+from rhesis.polyphemus.utils.usage import log_usage
 
 logger = logging.getLogger("rhesis-polyphemus")
 
@@ -54,8 +55,6 @@ async def generate(
         Rhesis API response format
     """
     try:
-        logger.info(f"Generation request from user: {current_user.email}")
-
         # Get Vertex AI config from environment
         endpoint_id = os.getenv("POLYPHEMUS_ENDPOINT_ID")
         project_id = os.getenv("POLYPHEMUS_PROJECT_ID")
@@ -67,12 +66,15 @@ async def generate(
                 "Set POLYPHEMUS_ENDPOINT_ID and POLYPHEMUS_PROJECT_ID."
             )
 
-        return await generate_text_via_vertex_endpoint(
-            generate_request,
-            endpoint_id=endpoint_id,
-            project_id=project_id,
-            location=location,
-        )
+        with log_usage("generate", current_user.id) as usage:
+            result = await generate_text_via_vertex_endpoint(
+                generate_request,
+                endpoint_id=endpoint_id,
+                project_id=project_id,
+                location=location,
+            )
+            usage.add(result)
+        return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
@@ -112,12 +114,6 @@ async def generate_batch(
         BatchGenerationResponse with one response (or error) per request.
     """
     try:
-        logger.info(
-            "Batch generation request from user: %s (%d items)",
-            current_user.email,
-            len(batch_request.requests),
-        )
-
         endpoint_id = os.getenv("POLYPHEMUS_ENDPOINT_ID")
         project_id = os.getenv("POLYPHEMUS_PROJECT_ID")
         location = os.getenv("POLYPHEMUS_LOCATION", "us-central1")
@@ -128,12 +124,15 @@ async def generate_batch(
                 "Set POLYPHEMUS_ENDPOINT_ID and POLYPHEMUS_PROJECT_ID."
             )
 
-        results = await generate_text_batch_via_vertex_endpoint(
-            batch_request.requests,
-            endpoint_id=endpoint_id,
-            project_id=project_id,
-            location=location,
-        )
+        with log_usage("generate_batch", current_user.id, len(batch_request.requests)) as usage:
+            results = await generate_text_batch_via_vertex_endpoint(
+                batch_request.requests,
+                endpoint_id=endpoint_id,
+                project_id=project_id,
+                location=location,
+            )
+            for result in results:
+                usage.add(result)
 
         responses = [BatchItemResponse(**r) for r in results]
         return BatchGenerationResponse(responses=responses)
