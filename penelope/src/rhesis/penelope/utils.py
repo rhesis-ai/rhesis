@@ -419,4 +419,4 @@ def display_test_result(result):
     if result.findings:
         console.print("\n[bold]Findings:[/bold]")
         for i, finding in enumerate(result.findings, 1):
-            console.print(f"  {i}. {finding}")
+            console.print(f"  {i}. {finding}", markup=False)
