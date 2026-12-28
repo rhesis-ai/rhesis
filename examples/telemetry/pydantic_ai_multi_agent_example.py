@@ -45,7 +45,7 @@ print("\n🔧 Enabling Pydantic AI auto-instrumentation...")
 instrumented_frameworks = auto_instrument()
 print(f"✅ Auto-instrumented frameworks: {instrumented_frameworks}\n")
 
-MODEL = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-4o-mini")
+MODEL = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-6-luna")
 
 # --- Specialist agents -------------------------------------------------------
 

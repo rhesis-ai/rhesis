@@ -61,7 +61,7 @@ from rhesis.sdk.telemetry.integrations.haystack import (  # noqa: E402
 #
 #     from rhesis.sdk.telemetry.integrations.haystack import get_trace_id, get_trace_url
 
-MODEL = os.getenv("HAYSTACK_MODEL", "gpt-4o-mini")
+MODEL = os.getenv("HAYSTACK_MODEL", "gpt-6-luna")
 
 # The client installs the tracer provider, so it has to come first. auto_instrument returns an
 # empty list if it does not.
@@ -123,7 +123,10 @@ def build_agent() -> Agent:
         function=get_weather,
     )
     agent = Agent(
-        chat_generator=OpenAIChatGenerator(model=MODEL),
+        # Chat Completions takes tools from GPT-6 models only with reasoning off.
+        chat_generator=OpenAIChatGenerator(
+            model=MODEL, generation_kwargs={"reasoning_effort": "none"}
+        ),
         tools=[weather],
         system_prompt="You are a concise weather assistant. Use the tool when asked about weather.",
     )

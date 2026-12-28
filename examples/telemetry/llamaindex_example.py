@@ -93,7 +93,7 @@ def configure_llamaindex_settings(provider: Provider) -> tuple[str, str]:
         from llama_index.embeddings.openai import OpenAIEmbedding
         from llama_index.llms.openai import OpenAI
 
-        model = os.getenv("LLAMAINDEX_MODEL", "gpt-4o-mini")
+        model = os.getenv("LLAMAINDEX_MODEL", "gpt-6-luna")
         embed_model = os.getenv("LLAMAINDEX_EMBED_MODEL", "text-embedding-3-small")
         Settings.llm = OpenAI(model=model, api_key=os.environ["OPENAI_API_KEY"])
         Settings.embed_model = OpenAIEmbedding(
