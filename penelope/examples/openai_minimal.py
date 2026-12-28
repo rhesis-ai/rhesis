@@ -33,7 +33,7 @@ target = OpenAITarget(
     client,
     target_id="customer-service-bot",
     description="Customer service chatbot",
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     system_prompt="You are a helpful customer service assistant.",
 )
 
@@ -41,7 +41,7 @@ target = OpenAITarget(
 from rhesis.penelope import PenelopeAgent
 
 agent = PenelopeAgent(
-    model="openai/gpt-4o-mini", enable_transparency=True, verbose=True, max_turns=5
+    model="openai/gpt-6-luna", enable_transparency=True, verbose=True, max_turns=5
 )
 
 result = agent.execute_test(

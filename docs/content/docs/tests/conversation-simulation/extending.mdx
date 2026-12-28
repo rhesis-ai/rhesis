@@ -176,7 +176,7 @@ target = OpenAITarget(client, target_id="support-bot", model="support-bot")
 target = OpenAITarget(
     OpenAI(),
     target_id="support-bot",
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     system_prompt="Help customers resolve support requests.",
 )`}
 </CodeBlock>
@@ -231,7 +231,7 @@ stores the messages of each `conversation_id` and sends them again on every turn
 | `model` | Yes | Model name sent with every request |
 | `description` | No | A human-readable description; defaults to a label containing the model and the target ID |
 | `system_prompt` | No | System message put before every conversation. Leave it out when the server adds its own |
-| `request_options` | No | Extra arguments for every `create()` call, such as `{"temperature": 0}` |
+| `request_options` | No | Extra arguments for every `create()` call, such as `{"reasoning_effort": "low"}` |
 
 A turn fails when the request fails or the reply has no text, for example because the model only
 called tools. A failed turn is left out of the stored messages. The Responses API is not supported.

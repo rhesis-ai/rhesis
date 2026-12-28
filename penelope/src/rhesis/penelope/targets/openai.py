@@ -120,7 +120,7 @@ class OpenAITarget(Target):
         >>>
         >>> # An OpenAI model with your system prompt
         >>> target = OpenAITarget(
-        ...     OpenAI(), "support-bot", model="gpt-4o-mini", system_prompt="You help customers."
+        ...     OpenAI(), "support-bot", model="gpt-6-luna", system_prompt="You help customers."
         ... )
     """
 
@@ -145,7 +145,7 @@ class OpenAITarget(Target):
             system_prompt: System message put before every conversation. Leave it out when the
                 server adds its own.
             request_options: Extra arguments for every ``create()`` call, such as
-                ``{"temperature": 0}``.
+                ``{"reasoning_effort": "low"}``.
         """
         self.client = client
         self.model = model

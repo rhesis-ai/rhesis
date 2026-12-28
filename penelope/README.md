@@ -68,7 +68,7 @@ target = HaystackTarget(haystack_agent, target_id="haystack-bot")
 target = HaystackTarget(rag_pipeline, target_id="rag-bot", input_component="prompt")
 
 # OpenAI client. One with a base_url tests your own OpenAI-compatible endpoint, vLLM or Ollama.
-target = OpenAITarget(openai_client, target_id="openai-bot", model="gpt-4o-mini")
+target = OpenAITarget(openai_client, target_id="openai-bot", model="gpt-6-luna")
 
 result = penelope.execute_test(
     target=target,
