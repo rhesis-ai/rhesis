@@ -21,6 +21,17 @@ sync_backend_venv() {
     uv sync $BACKEND_UV_EXTRAS || die "Error: uv sync failed"
 }
 
+# Developer licenses are signed with a key that images don't trust by default.
+trust_dev_license_key() {
+    local key_file="$SCRIPT_DIR/ee/backend/license-keys/rhesis-nonprod-v1.pem"
+    [ -z "${RHESIS_LICENSE_PUBLIC_KEY:-}" ] || return 0
+    # The worker doesn't let .env replace exported variables, so leave a key set there alone.
+    ! grep -qsE '^(export )?RHESIS_LICENSE_PUBLIC_KEY=.' "$DEV_BACKEND_ENV" || return 0
+    [ -f "$key_file" ] || return 0
+    RHESIS_LICENSE_PUBLIC_KEY="$(cat "$key_file")"
+    export RHESIS_LICENSE_PUBLIC_KEY
+}
+
 # ============================================================================
 # Backend
 # ============================================================================
@@ -39,6 +50,7 @@ start_backend() {
     # timeout, so the foreground server below is never blocked.
     ( seed_dev_resources ) &
 
+    trust_dev_license_key
     [ -f "start.sh" ] || die "Error: Backend start.sh not found"
     ./start.sh
 }
@@ -219,6 +231,7 @@ start_worker() {
     # Run from the backend venv: apps/worker has no Python deps of its own, and
     # the Docker worker likewise reuses the backend image.
     export PYTHONPATH="${SCRIPT_DIR}/apps/backend/src${PYTHONPATH:+:$PYTHONPATH}"
+    trust_dev_license_key
 
     trap 'cleanup_worker_stack; exit 130' INT
     trap 'cleanup_worker_stack; exit 143' TERM

@@ -17,6 +17,11 @@ global:
 # ---------------------------------------------------------------------------
 config:
   environment: "development"
+  # Same as ee/backend/license-keys/rhesis-nonprod-v1.pem.
+  licensePublicKey: |-
+    -----BEGIN PUBLIC KEY-----
+    MCowBQYDK2VwAyEAmzJU4hs9bZ/EsyqILT301iwjJ4l9qGOFUlvUGVQaiVQ=
+    -----END PUBLIC KEY-----
   # Hosted Rhesis sends as Rhesis AI GmbH.
   emailImprint: |-
     Rhesis AI GmbH

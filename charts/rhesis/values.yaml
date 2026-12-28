@@ -141,6 +141,10 @@ config:
   # embedding UI. Read by the backend and the worker, which share this ConfigMap.
   embeddingsEnabled: false
 
+  # Extra public key (PEM) to accept Enterprise licenses from. Leave empty: the
+  # production key is built in. Our dev and staging values set it.
+  licensePublicKey: ""
+
   # Platform-wide daily cap, in USD, on what the default (hosted) models cost us.
   # Empty means no cap. Can be changed live with Redis; see
   # apps/backend/src/rhesis/backend/app/quota/hosted_spend.py.
