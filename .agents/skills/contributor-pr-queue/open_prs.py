@@ -278,6 +278,7 @@ def waiting_issues():
                 "assignees": [a["login"] for a in issue["assignees"]["nodes"]],
             }
         )
+    # Newest first, so that issues left open for months don't bury the ones that need a quick reply.
     return sorted(found, key=lambda i: i["days"])
 
 

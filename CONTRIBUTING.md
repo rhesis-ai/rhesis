@@ -96,7 +96,7 @@ We aim to reply within two days. If you haven't heard from us by then, please le
 
 [This list](.agents/skills/contributor-pr-queue/SKILL.md#4-rank) shows how we decide what to review first.
 
-We use AI to help us review. An AI reviewer called peqy comments on most pull requests first, and we also use AI to check changes and draft replies. A maintainer decides what we ask for and what we merge. If peqy and a maintainer disagree, follow the maintainer. You're welcome to use AI too, as long as you understand the change and have tested it.
+We use AI to help us review. An AI reviewer called peqy comments on most pull requests first, and we also use AI to check changes and draft replies. A maintainer decides what we ask for and what we merge. Please fix each point peqy raises, or reply to it and say why no change is needed. If peqy and a maintainer disagree, follow the maintainer. You're welcome to use AI too, as long as you understand the change and have tested it.
 
 ## Changelogs
 

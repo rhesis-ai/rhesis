@@ -189,6 +189,9 @@ isn't ours.
   same for our own PRs.
 - Tell the contributor which points matter and which need no change, with the reason, so they don't
   have to guess between two reviewers. Don't repeat a point peqy already made. Refer to it.
+- **Every peqy point is fixed or answered in its thread before we merge**, on our own PRs too. If the
+  contributor hasn't done either, ask them to, or answer it ourselves when no change is needed. A
+  verdict that only the maintainer sees doesn't count.
 - peqy can't resolve threads. The contributor or we do, once the point is settled.
 
 ## 10. Recommend
