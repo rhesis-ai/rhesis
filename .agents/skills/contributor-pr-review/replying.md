@@ -125,6 +125,39 @@ Give the real reason, credit what was good, and point to something else only if 
 
 Offer a follow-up only if it's real and useful. "Merged, thank you!" is fine too.
 
+## On issues
+
+**Someone offers to work on it**
+
+> Thanks @name, we'd love your help with this! I've assigned it to you. `export.py` is a good place to
+> start, and the CSV export next to it already handles the same case. `CONTRIBUTING.md` has the setup
+> and the sign-off we need on commits. Ask here if you get stuck.
+
+If it changes the design, the database or deletes data, ask for a short plan first:
+
+> Thanks @name! Before you write any code, could you sketch the approach here in a few lines? We need
+> to decide what happens to files that are already stored, and it's easier to settle that now.
+
+If someone else has it:
+
+> Thanks for offering, @name! @other is already working on this one. #123 is similar and still free,
+> if you'd like it.
+
+**A bug report**
+
+> Thanks for the clear steps, @name! I get the same error on `main`. It happens when the file has no
+> header row. Would you like to fix it? If not, no problem, we'll take it from here.
+
+If you can't reproduce it, say what you tried and ask for the one thing that would help most:
+
+> Thanks for reporting this, @name. I tried it on `main` with a file of 10 and of 5,000 rows, and both
+> loaded. Could you share the first lines of a file that fails, without any private data?
+
+**A question or an idea**
+
+Answer the question first, then link to the docs. If the docs should have answered it, say that we'll
+fix them. For an idea, say whether it fits and what's still open. If we need to think about it, say so.
+
 ## Before you show the draft
 
 - Every claim is something you ran or read.
