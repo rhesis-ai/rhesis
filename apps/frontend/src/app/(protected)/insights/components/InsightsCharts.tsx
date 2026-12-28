@@ -25,7 +25,8 @@ export function useResultRows(
   name: 'trend' | 'breakdown' | 'testRuns',
   queryKey: readonly unknown[],
   filters: InsightsFilters,
-  build: (ids: string[]) => InsightsQuery
+  build: (ids: string[]) => InsightsQuery,
+  runFilters = filters
 ) {
   const authenticated = useIsAuthenticated();
   const skeleton = useSkeletonMode();
@@ -43,7 +44,7 @@ export function useResultRows(
       if (name !== 'testRuns' && selections.some(ids => ids?.length === 0)) {
         return [];
       }
-      const ids = await fetchInsightsQueryTestRunIds(client, filters);
+      const ids = await fetchInsightsQueryTestRunIds(client, runFilters);
       return ids.length ? fetchChartRows(name, build(ids)) : [];
     },
   });

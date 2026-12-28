@@ -72,6 +72,18 @@ it.each(['topic', 'category', 'test_set', 'endpoint'] as const)(
   }
 );
 
+it('leaves the time range out when runs are picked by hand', () => {
+  const picked = { ...filters, runFilterMode: 'testRuns' as const };
+  for (const query of [
+    buildPassRateTrendQuery(picked, ['run'], 'week'),
+    buildBreakdownQuery(picked, ['run'], 'topic'),
+    buildTestRunsQuery(picked, ['run']),
+  ]) {
+    expect(query).not.toHaveProperty('months');
+    expect(query.filters).toMatchObject(scope);
+  }
+});
+
 it('splits the run response by unit without changing missing durations', () => {
   expect(buildTestRunsQuery(filters)).toEqual({
     entity: 'test_run',

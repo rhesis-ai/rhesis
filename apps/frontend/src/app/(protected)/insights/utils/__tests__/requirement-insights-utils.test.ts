@@ -5,7 +5,7 @@ import {
   assertInsightsTestRunIdsWithinLimit,
   buildRequirementColumns,
   fetchTestRunsForEndpoint,
-  MAX_INSIGHTS_TEST_RUN_IDS,
+  MAX_INSIGHTS_QUERY_TEST_RUN_IDS,
   type RequirementInsightColumn,
   resolveEndpointId,
   resolveInsightsQueryTestRunIds,
@@ -484,8 +484,8 @@ describe('requirement-insights-utils', () => {
       return { factory, getTestRuns };
     };
 
-    it('restricts the run lookup by testSetIds before applying the 100-run cap', async () => {
-      const allRuns = makeRuns(MAX_INSIGHTS_TEST_RUN_IDS + 5, 'all');
+    it('restricts the run lookup by testSetIds before applying the run cap', async () => {
+      const allRuns = makeRuns(MAX_INSIGHTS_QUERY_TEST_RUN_IDS + 5, 'all');
       const narrowedRuns = makeRuns(2, 'ts1');
       const { factory, getTestRuns } = fakeFactory(
         ({ filter = '', skip = 0 }) => {
@@ -521,6 +521,32 @@ describe('requirement-insights-utils', () => {
           filter: expect.stringContaining(
             "test_configuration/test_set_id eq 'ts-1'"
           ),
+        })
+      );
+    });
+
+    it('resolves more than 100 runs, across every endpoint without an endpointId', async () => {
+      const runs = makeRuns(150, 'run');
+      const { factory, getTestRuns } = fakeFactory(({ skip = 0 }) => ({
+        data: runs.slice(skip, skip + 100),
+      }));
+      const ids = await resolveInsightsQueryTestRunIds(
+        {
+          endpointId: '',
+          runFilterMode: 'timeRange',
+          timeRange: 'always',
+          testRunIds: [],
+          testSetIds: ['ts-1'],
+          includeExperiments: false,
+          runTags: [],
+        },
+        factory
+      );
+      expect(ids).toHaveLength(150);
+      expect(getTestRuns).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filter:
+            "experiment_id eq null and test_configuration/test_set_id eq 'ts-1'",
         })
       );
     });
@@ -574,10 +600,8 @@ describe('requirement-insights-utils', () => {
     it('allows selections at or below the cap', () => {
       expect(() =>
         assertInsightsTestRunIdsWithinLimit(
-          Array.from(
-            { length: MAX_INSIGHTS_TEST_RUN_IDS },
-            (_, i) => `run-${i}`
-          )
+          Array.from({ length: 5 }, (_, i) => `run-${i}`),
+          5
         )
       ).not.toThrow();
     });
@@ -585,10 +609,8 @@ describe('requirement-insights-utils', () => {
     it('throws when the allowlist exceeds the cap', () => {
       expect(() =>
         assertInsightsTestRunIdsWithinLimit(
-          Array.from(
-            { length: MAX_INSIGHTS_TEST_RUN_IDS + 1 },
-            (_, i) => `run-${i}`
-          )
+          Array.from({ length: 6 }, (_, i) => `run-${i}`),
+          5
         )
       ).toThrow(/Too many test runs/);
     });

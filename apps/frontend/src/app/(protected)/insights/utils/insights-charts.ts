@@ -13,6 +13,7 @@ import {
   type InsightsFilters,
   type InsightsTimeGrain,
 } from '../types';
+import { insightsRunTimeParams } from './requirement-insights-utils';
 
 export type ChartBreakdown = Exclude<InsightsBreakdown, 'requirement'>;
 
@@ -47,7 +48,7 @@ export function buildPassRateTrendQuery(
     time_grain: grain,
     order_by: ['period'],
     filters: resultFilters(filters, ids),
-    ...timeRangeToStatsParams(filters.timeRange),
+    ...insightsRunTimeParams(filters),
   };
 }
 
@@ -77,7 +78,7 @@ export function buildBreakdownQuery(
     measures: [passRate.key],
     order_by: [passRate.key],
     filters: resultFilters(filters, ids),
-    ...timeRangeToStatsParams(filters.timeRange),
+    ...insightsRunTimeParams(filters),
   };
 }
 
@@ -117,7 +118,7 @@ export function buildTestRunsQuery(
     measures: runMeasures.map(m => m.key),
     order_by: ['test_set'],
     filters: scope,
-    ...timeRangeToStatsParams(filters.timeRange),
+    ...insightsRunTimeParams(filters),
   };
 }
 

@@ -6,13 +6,18 @@ import {
   cleanRunTags,
   resolveInsightsTimeRange,
 } from '../types';
-import { resolveInsightsQueryTestRunIds } from './requirement-insights-utils';
+import {
+  MAX_INSIGHTS_URL_TEST_RUN_IDS,
+  assertInsightsTestRunIdsWithinLimit,
+  resolveInsightsQueryTestRunIds,
+} from './requirement-insights-utils';
 
 export const INSIGHTS_FAILED_TESTS_QUERY = 'failedFromInsights';
 export const INSIGHTS_OUTCOME_ALL = 'all';
 export const INSIGHTS_RUN_FILTER_MODE_PARAM = 'runFilterMode';
 export const INSIGHTS_TIME_RANGE_PARAM = 'timeRange';
 export const INSIGHTS_TEST_RUN_IDS_PARAM = 'testRunIds';
+export const INSIGHTS_TEST_SET_IDS_PARAM = 'testSetIds';
 export const INSIGHTS_INCLUDE_EXPERIMENTS_PARAM = 'includeExperiments';
 /** Repeated once per tag, since a tag name can contain a comma. */
 export const INSIGHTS_RUN_TAG_PARAM = 'runTag';
@@ -44,6 +49,7 @@ export interface InsightsFailedTestsFilter extends InsightsFailedTestsScope {
   runFilterMode: InsightsRunFilterMode;
   timeRange: InsightsTimeRange;
   testRunIds: string[];
+  testSetIds?: string[];
   includeExperiments: boolean;
   runTags: string[];
 }
@@ -89,6 +95,9 @@ export function buildInsightsFailedTestsUrl(
   } else if (filters.runFilterMode === 'testRuns') {
     // Explicit empty list = all runs for the endpoint (parsed the same way).
     params.set(INSIGHTS_TEST_RUN_IDS_PARAM, filters.testRunIds.join(','));
+  }
+  if (filters.testSetIds?.length) {
+    params.set(INSIGHTS_TEST_SET_IDS_PARAM, filters.testSetIds.join(','));
   }
   if (filters.includeExperiments) {
     params.set(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM, '1');
@@ -211,9 +220,14 @@ export function parseInsightsFailedTestsSearchParams(
     return null;
   }
 
+  const testSetIds = (searchParams.get(INSIGHTS_TEST_SET_IDS_PARAM) ?? '')
+    .split(',')
+    .filter(Boolean);
+
   return {
     endpointId,
     ...runFilters,
+    ...(testSetIds.length ? { testSetIds } : {}),
     includeExperiments:
       searchParams.get(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM) === '1',
     runTags: cleanRunTags(searchParams.getAll(INSIGHTS_RUN_TAG_PARAM)),
@@ -258,11 +272,17 @@ export async function fetchFailedTestIdsForInsights(
     return [];
   }
 
+  assertInsightsTestRunIdsWithinLimit(
+    testRunIds,
+    MAX_INSIGHTS_URL_TEST_RUN_IDS
+  );
+
   const client = new ApiClientFactory().getInsightsClient();
   const result = await client.getInsightsIds({
     entity: filters.metricName ? 'metric' : 'test_result',
     test_run_ids: testRunIds,
     outcome: filters.outcome === 'all' ? 'all' : 'fail',
+    ...(filters.testSetIds?.length ? { test_set_ids: filters.testSetIds } : {}),
     ...(filters.requirementId
       ? { requirement_ids: [filters.requirementId] }
       : {}),
@@ -385,6 +405,7 @@ export function insightsFailedFilterToRunContext(
     runFilterMode: filter.runFilterMode,
     timeRange: filter.timeRange,
     testRunIds: filter.testRunIds,
+    ...(filter.testSetIds ? { testSetIds: filter.testSetIds } : {}),
     includeExperiments: filter.includeExperiments,
     runTags: filter.runTags,
   };

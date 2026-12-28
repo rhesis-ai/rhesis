@@ -4,6 +4,7 @@ import {
   formatInsightsRunFilterLabel,
   formatInsightsSummaryDetail,
   formatInsightsTimeRangeLabel,
+  insightsFailedFilterToRunContext,
   parseInsightsFailedTestsSearchParams,
 } from '../insights-failed-tests';
 
@@ -37,6 +38,25 @@ describe('insights-failed-tests', () => {
       new URLSearchParams(url.split('?')[1])
     );
     expect(parsed?.includeExperiments).toBe(true);
+  });
+
+  it('carries the selected test sets through the tests URL', () => {
+    const url = buildInsightsFailedTestsUrl({
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: '1m',
+      testRunIds: [],
+      testSetIds: ['ts-1', 'ts-2'],
+      includeExperiments: false,
+      runTags: [],
+    });
+    const parsed = parseInsightsFailedTestsSearchParams(
+      new URLSearchParams(url.split('?')[1])
+    );
+    expect(parsed?.testSetIds).toEqual(['ts-1', 'ts-2']);
+    expect(parsed && insightsFailedFilterToRunContext(parsed)).toMatchObject({
+      testSetIds: ['ts-1', 'ts-2'],
+    });
   });
 
   it('carries run tags through the tests URL, commas included', () => {

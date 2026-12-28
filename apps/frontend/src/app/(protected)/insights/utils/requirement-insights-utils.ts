@@ -219,6 +219,7 @@ export function buildTestSetRunFilter(testSetIds: string[]): string {
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */
 const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
 
+/** Runs of one endpoint, or of every endpoint in the project when `endpointId` is empty. */
 export async function fetchTestRunsForEndpoint(
   endpointId: string,
   timeRange?: InsightsTimeRange,
@@ -228,7 +229,7 @@ export async function fetchTestRunsForEndpoint(
   testSetIds: string[] = []
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
-  const filterParts = [buildEndpointRunFilter(endpointId)];
+  const filterParts = endpointId ? [buildEndpointRunFilter(endpointId)] : [];
   if (!includeExperiments) {
     filterParts.push('experiment_id eq null');
   }
@@ -246,7 +247,7 @@ export async function fetchTestRunsForEndpoint(
       filterParts.push(timeFilter);
     }
   }
-  const filter = filterParts.join(' and ');
+  const filter = filterParts.join(' and ') || undefined;
   const runs: Pick<TestRun, 'id' | 'name' | 'created_at'>[] = [];
   let skip = 0;
   const limit = 100;
@@ -318,24 +319,29 @@ export async function fetchTestRunIdsForEndpoint(
   return runs.map(run => run.id);
 }
 
+/** Soft cap for `/insights/query`, which takes the run IDs in a POST body. */
+export const MAX_INSIGHTS_QUERY_TEST_RUN_IDS = 1000;
+
 /**
- * Soft cap for `test_run_ids` query params on Insights endpoints.
+ * Soft cap for `/insights/ids`, which takes the run IDs as query params.
  * Beyond this, GET URLs risk proxy/browser length limits.
  */
-export const MAX_INSIGHTS_TEST_RUN_IDS = 100;
+export const MAX_INSIGHTS_URL_TEST_RUN_IDS = 100;
 
 export function assertInsightsTestRunIdsWithinLimit(
-  testRunIds: string[]
+  testRunIds: string[],
+  max: number
 ): void {
-  if (testRunIds.length > MAX_INSIGHTS_TEST_RUN_IDS) {
+  if (testRunIds.length > max) {
     throw new Error(
-      `Too many test runs to query at once (${testRunIds.length}; max ${MAX_INSIGHTS_TEST_RUN_IDS}). Narrow your selection or use a shorter time range.`
+      `Too many test runs to query at once (${testRunIds.length}; max ${max}). Narrow your selection or use a shorter time range.`
     );
   }
 }
 
 /**
- * Resolve which test run IDs to query based on Insights filter state.
+ * Resolve which test run IDs to query based on Insights filter state. An empty
+ * `endpointId` resolves the runs of every endpoint in the project.
  * `factory` is only passed by the server prefetch; client callers use the
  * default no-arg factory (BFF proxy).
  */
@@ -376,7 +382,10 @@ export async function resolveInsightsQueryTestRunIds(
     );
   }
 
-  assertInsightsTestRunIdsWithinLimit(testRunIds);
+  assertInsightsTestRunIdsWithinLimit(
+    testRunIds,
+    MAX_INSIGHTS_QUERY_TEST_RUN_IDS
+  );
   return testRunIds;
 }
 
@@ -495,6 +504,15 @@ export function buildRequirementColumns(
   return sortRequirementColumns(columns);
 }
 
+/** The time range only applies when it is what selects the runs. */
+export function insightsRunTimeParams(
+  filters: Pick<InsightsFilters, 'runFilterMode' | 'timeRange'>
+) {
+  return filters.runFilterMode === 'timeRange'
+    ? timeRangeToStatsParams(resolveInsightsTimeRange(filters.timeRange))
+    : {};
+}
+
 export const EMPTY_INSIGHTS_SUMMARY: PassFailStats = {
   total: 0,
   passed: 0,
@@ -530,10 +548,7 @@ export async function fetchRequirementInsights(
     };
   }
 
-  const timeParams =
-    filters.runFilterMode === 'timeRange'
-      ? timeRangeToStatsParams(resolveInsightsTimeRange(filters.timeRange))
-      : {};
+  const timeParams = insightsRunTimeParams(filters);
   const measures = ['passed', 'failed', 'pass_rate'];
 
   // `null` means "no filter" (default); `[]` means the user explicitly

@@ -7,6 +7,7 @@ import {
   filters,
   mockBarChart,
   mockQuery,
+  mockRunIds,
 } from '../chart-test-utils';
 import BreakdownInsightsSection from '../BreakdownInsightsSection';
 import type { InsightsBreakdown } from '../../types';
@@ -52,6 +53,15 @@ it('switches dimensions, filters rows and focuses the selected endpoint', async 
         group_by: [name.toLowerCase().replace(' ', '_')],
       }),
     });
+    // Only the endpoint comparison looks up the runs of every endpoint.
+    expect(mockRunIds).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        endpointId: name === 'Endpoint' ? '' : 'ep',
+        testSetIds: ['set'],
+        timeRange: '1m',
+      })
+    );
     expectControls(1);
   }
   expect(mockBarChart).toHaveBeenLastCalledWith(

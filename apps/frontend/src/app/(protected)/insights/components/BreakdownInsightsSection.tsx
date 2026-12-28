@@ -31,7 +31,9 @@ function BreakdownChart({
     'breakdown',
     insightsBreakdownKeys.scope(filters, dimension),
     filters,
-    ids => buildBreakdownQuery(filters, ids, dimension)
+    ids => buildBreakdownQuery(filters, ids, dimension),
+    // Comparing endpoints needs the runs of all of them, not just the selected one.
+    dimension === 'endpoint' ? { ...filters, endpointId: '' } : filters
   );
   const search = searchQuery.trim().toLowerCase();
   const rows = (query.data ?? []).filter(row =>
