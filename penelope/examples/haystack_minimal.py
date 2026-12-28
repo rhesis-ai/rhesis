@@ -25,7 +25,7 @@ from haystack.components.agents import Agent
 from haystack.components.generators.chat import OpenAIChatGenerator
 
 agent_under_test = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     system_prompt="You are a helpful customer service assistant.",
     tools=[],
 )

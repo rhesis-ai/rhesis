@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The oscillation check flagged the normal analyse-then-send cycle (send, analyze, send, analyze) and ended tests whose target gave the same reply every turn (#3014).
 - Infinite loop scenarios where analysis tools could execute indefinitely without incrementing turn count.
 - Cost explosion risks from unbounded tool executions.
+- A finding with square brackets, such as `[/bold]`, no longer crashes the final output of a verbose run. It is printed as written.
 
 ## [0.1.0] - 2025-01-31
 
