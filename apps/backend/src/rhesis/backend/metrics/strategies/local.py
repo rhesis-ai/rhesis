@@ -34,7 +34,7 @@ from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.strategies.base import OnMetricComplete
 from rhesis.sdk.metrics import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.base import UnsupportedModelType
-from rhesis.sdk.metrics.targets import ResultKey
+from rhesis.sdk.metrics.targets import ResultKey, reported_error
 from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 logger = logging.getLogger(__name__)
@@ -288,20 +288,7 @@ class LocalStrategy:
                         lambda r: self._is_successful(r, metric_config),
                     )
 
-                description = metric_config.description or f"{class_name} evaluation metric"
-
-                return unique_key, MetricResultBuilder.success(
-                    score=result.score,
-                    reason=result.details.get("reason", f"Score: {result.score}"),
-                    is_successful=self._is_successful(result, metric_config),
-                    backend=backend,
-                    name=metric_config.name or class_name,
-                    class_name=class_name,
-                    description=description,
-                    threshold=metric_config.threshold,
-                    reference_score=metric_config.reference_score,
-                    extra=_extract_extra_details(result.details),
-                )
+                return unique_key, self._entry(result, class_name, metric_config, backend)
             except (TimeoutError, ConnectionError, OSError) as e:
                 last_exc = e
                 remaining = deadline - time.monotonic()
@@ -614,6 +601,34 @@ class LocalStrategy:
             lambda result: self._is_successful(result, metric_config),
         )
 
+    def _entry(
+        self, result: MetricResult, class_name: str, metric_config: MetricConfig, backend: str
+    ) -> Dict[str, Any]:
+        """The entry stored for a metric's result, or for the error it reports in it."""
+        common = {
+            "backend": backend,
+            "name": metric_config.name or class_name,
+            "class_name": class_name,
+            "description": metric_config.description or f"{class_name} evaluation metric",
+            "threshold": metric_config.threshold,
+            "reference_score": metric_config.reference_score,
+            "extra": _extract_extra_details(result.details),
+        }
+        error = reported_error(result)
+        if error:
+            return MetricResultBuilder.error(
+                reason=result.details.get("reason") or error,
+                error=error,
+                error_type=result.details.get("exception_type"),
+                **common,
+            )
+        return MetricResultBuilder.success(
+            score=result.score,
+            reason=result.details.get("reason", f"Score: {result.score}"),
+            is_successful=self._is_successful(result, metric_config),
+            **common,
+        )
+
     def _process_metric_result(
         self,
         future: concurrent.futures.Future,
@@ -623,21 +638,8 @@ class LocalStrategy:
     ) -> Dict[str, Any]:
         try:
             result = future.result()
-            description = metric_config.description or f"{class_name} evaluation metric"
-
             logger.debug(f"Completed metric '{class_name}' with score {result.score}")
-            return MetricResultBuilder.success(
-                score=result.score,
-                reason=result.details.get("reason", f"Score: {result.score}"),
-                is_successful=self._is_successful(result, metric_config),
-                backend=backend,
-                name=metric_config.name or class_name,
-                class_name=class_name,
-                description=description,
-                threshold=metric_config.threshold,
-                reference_score=metric_config.reference_score,
-                extra=_extract_extra_details(result.details),
-            )
+            return self._entry(result, class_name, metric_config, backend)
 
         except Exception as exc:
             import traceback

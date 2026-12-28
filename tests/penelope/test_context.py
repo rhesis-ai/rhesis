@@ -446,6 +446,26 @@ def test_generate_metrics_with_multiple_metrics():
     assert metrics["Custom Metric"]["score"] == 0.85
 
 
+def test_generate_metrics_keeps_the_error_of_a_goal_metric():
+    """Without it, a goal judge whose model failed is stored as a failed goal."""
+    from rhesis.sdk.metrics.base import MetricResult
+
+    state = TestState(
+        context=TestContext(target_id="t", target_type="test", instructions="Test", goal="Goal")
+    )
+    details = {
+        "name": "goal_achievement",
+        "is_goal_achievement_metric": True,
+        "is_successful": False,
+        "error": "rate limited",
+    }
+    state.metric_results = [MetricResult(score=0.0, details=details)]
+
+    metrics = state._generate_metrics(goal_achieved=False)
+
+    assert metrics["Goal Achievement"]["error"] == "rate limited"
+
+
 def test_generate_metrics_with_criteria_evaluations():
     """Test _generate_metrics includes criteria counts for goal achievement."""
     from rhesis.sdk.metrics.base import MetricResult

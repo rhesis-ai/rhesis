@@ -816,7 +816,7 @@ def get_metric_verdicts_for_run(
 ) -> List[Row]:
     """Return one row per (test, metric) evaluated in this run, from ``v_metric_stats``.
 
-    Projects the five columns the verdict grid reads rather than hydrating
+    Projects the columns the verdict grid reads rather than hydrating
     ``MetricStatsView`` instances: the verdict-matrix endpoint is refetched
     on every coalesced progress tick, per connected client, and a large run
     is tens of thousands of rows -- ORM hydration there is pure overhead for
@@ -829,6 +829,7 @@ def get_metric_verdicts_for_run(
         models.MetricStatsView.metric_name,
         models.MetricStatsView.effective_success,
         models.MetricStatsView.has_override,
+        models.MetricStatsView.errored,
         models.MetricStatsView.created_at,
     ).filter(models.MetricStatsView.test_run_id == test_run_id)
     if organization_id:

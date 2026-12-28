@@ -12,6 +12,7 @@ from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.scope import RequestScope
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
+from tests.backend.metrics.test_judge_reports_its_own_error import OUTAGE, evaluate, numeric
 
 WHEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 
@@ -240,6 +241,7 @@ class TestMetricEntity:
                 "count",
                 "passed",
                 "failed",
+                "error_count",
                 "automated_failed",
                 "pass_rate",
                 "avg_score",
@@ -249,7 +251,79 @@ class TestMetricEntity:
         )
 
         assert _key(row, "count", "passed", "failed", "automated_failed") == (10, 8, 0, 0)
+        assert row["error_count"] == 2
         assert _key(row, "pass_rate", "avg_score", "min_score") == (100.0, 5.0, 5.0)
+
+    def test_errors_are_counted_apart_from_results_without_a_verdict(
+        self, authenticated_client, results, test_db, test_organization, db_project
+    ):
+        """An error a reviewer then judged counts under their verdict."""
+        entries = {
+            "Errored": {"is_successful": False, "score": 0.0, "error": "timed out"},
+            "Reviewed": {
+                "is_successful": True,
+                "score": 0.0,
+                "override": {"original_value": False, "original_error": "timed out"},
+            },
+            "No verdict": {"is_successful": None, "score": 0.5},
+            "Not applicable": {"is_successful": None, "not_applicable": True},
+            "Both": {"is_successful": None, "not_applicable": True, "error": "timed out"},
+        }
+        trace_id = uuid4().hex
+        subject = Subject(
+            key=SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+            organization_id=test_organization.id,
+            project_id=db_project.id,
+            occurred_at=WHEN,
+            trace_id=trace_id,
+        )
+        store_metric_results(test_db, subject, entries, {})
+        test_db.commit()
+
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "passed", "failed", "error_count"],
+            metric_names=list(entries),
+        )
+
+        assert {r["metric"]: _key(r, "count", "passed", "failed", "error_count") for r in rows} == {
+            "Errored": (1, 0, 0, 1),
+            "Reviewed": (1, 1, 0, 0),
+            "No verdict": (1, 0, 0, 0),
+            "Not applicable": (0, 0, 0, 0),
+            "Both": (0, 0, 0, 0),
+        }
+
+    def test_a_real_judge_whose_model_is_down_is_counted_as_errored(
+        self, authenticated_client, results, test_db, test_organization, db_project
+    ):
+        """From the judge to the API: two outages, one pass and one fail."""
+        good, bad = {"score": 0.9, "reason": "good"}, {"score": 0.1, "reason": "bad"}
+        for reply in (RuntimeError(OUTAGE), RuntimeError(OUTAGE), good, bad):
+            trace_id = uuid4().hex
+            subject = Subject(
+                key=SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+                organization_id=test_organization.id,
+                project_id=db_project.id,
+                occurred_at=WHEN,
+                trace_id=trace_id,
+            )
+            entry = evaluate(*numeric(reply), is_async=False)
+            store_metric_results(test_db, subject, {"Helpful": entry}, {})
+        test_db.commit()
+
+        [row] = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "passed", "failed", "error_count", "pass_rate", "avg_score"],
+            metric_names=["Helpful"],
+        )
+
+        assert _key(row, "count", "passed", "failed", "error_count") == (4, 1, 1, 2)
+        assert _key(row, "pass_rate", "avg_score") == (50.0, 0.5)
 
     def test_nothing_judged_has_no_pass_rate(self, authenticated_client, mixed_metrics):
         """0.0 is kept for a metric that was judged and always failed."""

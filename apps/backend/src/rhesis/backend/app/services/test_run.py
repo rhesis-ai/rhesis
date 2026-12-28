@@ -523,6 +523,9 @@ def _verdict_index(
             continue
         verdict_seen_at[cell] = row.created_at
         why = unjudged.get((str(row.test_result_id), row.metric_name))
+        if why is None and row.errored:
+            # Older results keep a judge's own error only in their reason, not in the JSON.
+            why = MetricEntryKey.ERROR
         verdict_index[cell] = (row.effective_success, bool(row.has_override), why)
     return verdict_index
 

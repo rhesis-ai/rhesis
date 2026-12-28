@@ -19,8 +19,10 @@ from rhesis.sdk.metrics.targets import (
     TargetKind,
     a_evaluate_target,
     check_target,
+    combine,
     default_target,
     evaluate_target,
+    matching_units,
     supported_targets,
 )
 
@@ -667,3 +669,37 @@ def test_a_single_turn_result_names_its_target():
     result = evaluate_target(Longer(), trace, "turn")
 
     assert result.details[ResultKey.TARGET] == "turn"
+
+
+PASS = MetricResult(score=0.9, details={"is_successful": True})
+FAIL = MetricResult(score=0.2, details={"is_successful": False, "reason": "wrong"})
+ERROR = MetricResult(score=0.0, details={"is_successful": False, "error": "rate limited"})
+
+
+@pytest.mark.parametrize(
+    ("aggregate", "results", "passed", "errored"),
+    [
+        ("all", [PASS, ERROR], None, True),
+        ("all", [FAIL, ERROR], False, False),
+        ("any", [PASS, ERROR], True, False),
+        ("any", [FAIL, ERROR], None, True),
+        ("share", [PASS, ERROR], None, True),
+        ("all", [ERROR, ERROR], None, True),
+        ("all", [PASS, FAIL], False, False),
+    ],
+)
+def test_a_metric_that_errored_on_a_unit_did_not_fail_it(aggregate, results, passed, errored):
+    extra = {"min_share": 0.5} if aggregate == "share" else {}
+    target = Target.coerce({"on": "tool_call", "aggregate": aggregate, **extra})
+    units = matching_units(agent_trace(), target)[: len(results)]
+    verdicts = [result.details["is_successful"] for result in results]
+
+    details = combine(target, units, results, verdicts, len(units)).details
+
+    assert details["is_successful"] is passed
+    assert details.get("error") == ("rate limited" if errored else None)
+    assert "inconclusive" not in details
+    for row, result in zip(details["spans"], results, strict=True):
+        assert (row["is_successful"], row["score"]) == (
+            (None, None) if result is ERROR else (result.details["is_successful"], result.score)
+        )

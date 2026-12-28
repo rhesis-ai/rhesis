@@ -94,6 +94,7 @@ class MetricResultBuilder:
         threshold: Optional[float] = None,
         reference_score: Optional[Union[float, str]] = None,
         duration_ms: Optional[float] = None,
+        extra: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Build an error result dict (score=0.0, is_successful=False)."""
         return cls(
@@ -109,6 +110,7 @@ class MetricResultBuilder:
             error_message=error,
             error_type=error_type,
             duration_ms=duration_ms,
+            extra=extra,
         ).to_dict()
 
     @classmethod

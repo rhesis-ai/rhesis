@@ -215,13 +215,15 @@ def _target(entry: Mapping[str, Any]) -> str:
 def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id) -> Dict:
     automated, has_override = override_state(entry)
     values = _verdict_values(entry)
-    if entry_error(entry):
+    errored = bool(entry_error(entry))
+    if errored:
         # The stored 0.0 is a placeholder; counted, it would pull averages down.
         values.update(score=None, score_label=None)
     return {
         **_base(subject, name, metric_id),
         **values,
         "is_successful": effective_verdict(entry),
+        "errored": errored,
         "level": MetricResultLevel.METRIC.value,
         "target": _target(entry),
         "trace_id": subject.trace_id,
@@ -266,6 +268,7 @@ def _unit_rows(
             {
                 **_base(subject, name, metric_id),
                 **_verdict_values(unit),
+                "errored": False,
                 "level": MetricResultLevel.UNIT.value,
                 "target": _target(entry),
                 "trace_id": trace_id,
