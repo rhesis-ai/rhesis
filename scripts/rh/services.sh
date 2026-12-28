@@ -23,7 +23,7 @@ sync_backend_venv() {
 
 # Developer licenses are signed with a key that images don't trust by default.
 trust_dev_license_key() {
-    local key_file="$SCRIPT_DIR/ee/backend/license-keys/rhesis-nonprod-v1.pem"
+    local key_file="$SCRIPT_DIR/ee/backend/license-keys/rhesis-nonprod-v2.pem"
     [ -z "${RHESIS_LICENSE_PUBLIC_KEY:-}" ] || return 0
     # The worker doesn't let .env replace exported variables, so leave a key set there alone.
     ! grep -qsE '^(export )?RHESIS_LICENSE_PUBLIC_KEY=.' "$DEV_BACKEND_ENV" || return 0

@@ -156,7 +156,7 @@ def mint_token(
         when *expires_at* is given.
     :param kid: Key ID header — identifies which baked-in public key to verify
         against.  Use ``"rhesis-prod-v1"`` for production,
-        ``"rhesis-nonprod-v1"`` for dev and staging, which add that key through
+        ``"rhesis-nonprod-v2"`` for dev and staging, which add that key through
         ``RHESIS_LICENSE_PUBLIC_KEY``.
     :param custom_features: When set, overrides the tier-default feature list
         (a sorted list of :class:`~rhesis.backend.app.features.FeatureName`
