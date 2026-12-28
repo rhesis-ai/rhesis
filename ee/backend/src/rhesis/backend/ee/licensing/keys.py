@@ -1,7 +1,8 @@
 """Public key loader for license JWT verification.
 
 Baked-in Ed25519 public keys live alongside this package in
-``public_keys/<kid>.pem``.  An operator may override or supplement them by
+``public_keys/<kid>.pem``.  Only the production key is baked in. Development and
+staging add the non-production key, and an operator may add their own, by
 setting ``RHESIS_LICENSE_PUBLIC_KEY`` to a PEM-encoded public key; the
 override is registered under the synthetic kid ``"env"``.
 
@@ -29,7 +30,7 @@ from rhesis.backend.ee.licensing.entitlements import ENV_LICENSE_PUBLIC_KEY
 logger = logging.getLogger(__name__)
 
 # Names of the baked-in keypairs bundled with this package.
-_BAKED_KIDS = ("rhesis-prod-v1", "rhesis-nonprod-v1")
+_BAKED_KIDS = ("rhesis-prod-v1",)
 
 # Synthetic kid under which a RHESIS_LICENSE_PUBLIC_KEY override is registered.
 _ENV_KID = "env"

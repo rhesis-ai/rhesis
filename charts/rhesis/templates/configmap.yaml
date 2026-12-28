@@ -68,6 +68,9 @@ data:
   QUICK_START: {{ .Values.config.quickStart | quote }}
   USAGE_QUOTAS_ENABLED: {{ .Values.config.usageQuotasEnabled | quote }}
   EMBEDDINGS_ENABLED: {{ .Values.config.embeddingsEnabled | quote }}
+  {{- with .Values.config.licensePublicKey }}
+  RHESIS_LICENSE_PUBLIC_KEY: {{ . | quote }}
+  {{- end }}
   {{- if .Values.config.hostedModelDailyBudgetUsd }}
   HOSTED_MODEL_DAILY_BUDGET_USD: {{ .Values.config.hostedModelDailyBudgetUsd | quote }}
   {{- end }}

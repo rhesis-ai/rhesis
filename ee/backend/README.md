@@ -189,16 +189,22 @@ order:
 There is no environment-based bypass. A missing, invalid, or expired
 license results in the `community` edition — identically in local
 development, staging, production, and self-hosted deployments. To
-exercise EE features locally, mint a real non-prod token with the CLI
-(`python -m rhesis.backend.ee.licensing.cli mint --org "*" --edition
-enterprise --kid rhesis-nonprod-v1`) and set it as `RHESIS_LICENSE`.
+exercise EE features locally, get a developer license from the
+`[Enterprise] Mint Self-Hosted License` workflow in the private `rhesis-ee`
+repo (choose `dev`) and set it as `RHESIS_LICENSE` in `apps/backend/.env`.
+
+Developer licenses are signed with the non-production key, which images don't
+trust by default. `./rh dev backend` and `./rh dev worker` add its public half,
+`license-keys/rhesis-nonprod-v1.pem`, and dev and staging set it in their Helm
+values. If you start the backend another way, set `RHESIS_LICENSE_PUBLIC_KEY`
+to the contents of that file.
 
 ### Licensing self-hosted deployments
 
 Self-hosted customers run their own database, so `issue` (which writes to
 `organization.license`) doesn't apply — there's no org row of ours to
 write to. They always get a blanket (`sub:"*"`) token minted with `mint`,
-signed with `--kid rhesis-prod-v1` (the key already baked into every
+trials included, signed with `--kid rhesis-prod-v1` (the key already baked into every
 shipped image, so they configure nothing beyond `RHESIS_LICENSE`), and
 delivered to them directly since we have no channel into their
 environment.
