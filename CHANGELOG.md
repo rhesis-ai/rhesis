@@ -41,6 +41,9 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [0.24.0] - 2026-12-18
 
+> [!IMPORTANT]
+> **Known issue:** this release needs PostgreSQL 16 or later. On PostgreSQL 15, a new installation or an upgrade from 0.19.1 or earlier stops with `function pg_input_is_valid(text, unknown) does not exist`. Support for PostgreSQL 15 returns in the next release. The bundled database already runs 16.
+
 ### Platform Release
 
 This release includes the following component versions:
@@ -50,7 +53,7 @@ This release includes the following component versions:
 
 ### Upgrading a self-hosted deployment
 
-1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
+1. The upgrade needs PostgreSQL 16 or later. The bundled database runs 16. If you run your own database on 15 or earlier, upgrade it first, or the migrations fail. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
 2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint. The key each one connects with needs a project: a connector authenticating with a key that has none, which the app has not issued since projects arrived, is now refused.
 3. If you choose **Keep forever** for audit log retention, don't roll back to an earlier release afterwards: earlier releases read that setting as 90 days and delete older audit events.
 4. Set `RHESIS_PUBLIC_API_URL` to the address where people and coding agents reach your API (for example `https://rhesis-api.example.com`). It is the issuer for browser sign-in. Docker Compose sets it to `http://localhost:<BACKEND_PORT>`; with Helm it is `config.publicApiUrl`. Left unset on a host that is not localhost, browser sign-in stays off and API keys keep working as before.
