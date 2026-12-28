@@ -78,8 +78,12 @@ def upgrade() -> None:
         # project_id column is guaranteed to exist at this point (see comment above)
         garak_metrics = (
             session.query(models.Metric)
-            # metric.config and metric.saved_target_id are added by later revisions.
-            .options(defer(models.Metric.config), defer(models.Metric.saved_target_id))
+            # These columns are added by later revisions.
+            .options(
+                defer(models.Metric.config),
+                defer(models.Metric.saved_target_id),
+                defer(models.Metric.content_hash),
+            )
             .filter(models.Metric.class_name == "GarakDetectorMetric")
             .all()
         )

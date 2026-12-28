@@ -7,6 +7,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -69,9 +70,19 @@ class Metric(
             "categories",
             "passing_categories",
             "config",
+            "content_hash",
         )
     )
-    __table_args__ = (Index("ix_metric_org_created", "organization_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_metric_org_created", "organization_id", "created_at"),
+        Index(
+            "uq_metric_version",
+            "project_id",
+            "content_hash",
+            unique=True,
+            postgresql_where=text("content_hash IS NOT NULL"),
+        ),
+    )
 
     name = Column(String, nullable=False)
     description = Column(Text)
@@ -94,6 +105,9 @@ class Metric(
     # Settings of the metric's class, passed to it when it is built (e.g. a trajectory
     # metric's match mode), and under "target" what the metric judges.
     config = Column(JSONB)
+    # For a metric defined in a test set's file: a hash of its name and settings. Each edited
+    # version is its own row. Set only when the file is synced, not client-settable.
+    content_hash = Column(String(64), nullable=True)
 
     # Foreign keys
     metric_type_id = Column(GUID(), ForeignKey("type_lookup.id"))

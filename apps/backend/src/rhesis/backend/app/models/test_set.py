@@ -8,6 +8,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -87,7 +88,9 @@ class TestSet(
     ExampleDataMixin,
 ):
     __tablename__ = "test_set"
-    __audit__ = AuditPolicy(plain=("description", "short_description", "attributes", "visibility"))
+    __audit__ = AuditPolicy(
+        plain=("description", "short_description", "attributes", "visibility", "file_source")
+    )
     name = Column(String, nullable=False)
     description = Column(Text)
     short_description = Column(Text)
@@ -111,10 +114,24 @@ class TestSet(
     owner_id = Column(GUID(), ForeignKey("user.id"))
     assignee_id = Column(GUID(), ForeignKey("user.id"))
     priority = Column(Integer, default=0)
+    # For a test set kept as a file: the file's name without its extension, and
+    # {"repo", "path", "branch", "commit"}, where repo is the normalised remote or null.
+    # Set only when the file is synced, not client-settable.
+    key = Column(String(100), nullable=True)
+    file_source = Column(JSONB, nullable=True)
 
     __table_args__ = (
         CheckConstraint("visibility IN ('organization', 'user')", name="test_set_visibility_check"),
         Index("ix_test_set_org_created", "organization_id", "created_at"),
+        # Two repositories in one project may each have a file with this name.
+        Index(
+            "uq_test_set_file",
+            "project_id",
+            text("coalesce(file_source->>'repo', '')"),
+            "key",
+            unique=True,
+            postgresql_where=text("key IS NOT NULL"),
+        ),
     )
 
     # Relationship to subscriptions
