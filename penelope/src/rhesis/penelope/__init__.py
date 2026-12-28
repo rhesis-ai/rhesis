@@ -27,6 +27,7 @@ from rhesis.penelope.targets import (
     LangChainTarget,
     LangGraphTarget,
     MAFTarget,
+    OpenAITarget,
     PydanticAITarget,
     Target,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "LangGraphTarget",
     "HaystackTarget",
     "MAFTarget",
+    "OpenAITarget",
     "PydanticAITarget",
     "GoogleADKTarget",
 ]

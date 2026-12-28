@@ -9,6 +9,7 @@ Targets represent what Penelope tests. Currently supports:
 - PydanticAITarget: Pydantic AI agents
 - GoogleADKTarget: Google ADK runners and agents
 - HaystackTarget: Haystack pipelines and agents
+- OpenAITarget: OpenAI clients, including ones for OpenAI-compatible endpoints
 
 Future targets may include:
 - AgentTarget: Other AI agents
@@ -22,6 +23,7 @@ from rhesis.penelope.targets.haystack import HaystackTarget
 from rhesis.penelope.targets.langchain import LangChainTarget
 from rhesis.penelope.targets.langgraph import LangGraphTarget
 from rhesis.penelope.targets.maf import MAFTarget
+from rhesis.penelope.targets.openai import OpenAITarget
 from rhesis.penelope.targets.pydantic_ai import PydanticAITarget
 from rhesis.sdk.targets import Target, TargetResponse
 
@@ -35,6 +37,7 @@ __all__ = [
     "PydanticAITarget",
     "GoogleADKTarget",
     "HaystackTarget",
+    "OpenAITarget",
 ]
 
 # Deprecated alias: MicrosoftAgentFrameworkTarget was renamed to MAFTarget.

@@ -50,6 +50,7 @@ from rhesis.penelope import (
     LangChainTarget,
     LangGraphTarget,
     MAFTarget,
+    OpenAITarget,
     PydanticAITarget,
 )
 
@@ -65,6 +66,9 @@ target = GoogleADKTarget(adk_runner, target_id="adk-bot")
 # Haystack agent, or a pipeline told which component and socket the message goes to.
 target = HaystackTarget(haystack_agent, target_id="haystack-bot")
 target = HaystackTarget(rag_pipeline, target_id="rag-bot", input_component="prompt")
+
+# OpenAI client. One with a base_url tests your own OpenAI-compatible endpoint, vLLM or Ollama.
+target = OpenAITarget(openai_client, target_id="openai-bot", model="gpt-6-luna")
 
 result = penelope.execute_test(
     target=target,
@@ -146,7 +150,7 @@ uv sync
 
 - **True Multi-Turn Understanding**: Native support for stateful conversations
 - **Provider Agnostic**: Works with OpenAI, Anthropic, Vertex AI, and more
-- **Target Flexible**: Test any conversational system (Rhesis endpoints, LangChain, LangGraph, Pydantic AI, Microsoft Agent Framework, Google ADK, Haystack, custom targets)
+- **Target Flexible**: Test any conversational system (Rhesis endpoints, LangChain, LangGraph, Pydantic AI, Microsoft Agent Framework, Google ADK, Haystack, OpenAI-compatible endpoints, custom targets)
 - **Smart Defaults**: Just specify a goal, Penelope plans the rest
 - **LLM-Driven Evaluation**: Intelligent goal achievement detection
 - **Transparent Reasoning**: See Penelope's thought process
@@ -159,7 +163,7 @@ See the [examples directory](./examples) for complete working examples:
 - **`basic_example.py`** - Simple getting started examples
 - **`langchain_minimal.py`** - Quick LangChain integration (5 minutes)
 - **`langchain_example.py`** - Comprehensive LangChain examples
-- **`langgraph_minimal.py`**, **`pydantic_ai_minimal.py`**, **`maf_minimal.py`**, **`google_adk_minimal.py`**, **`haystack_minimal.py`** - The same minimal test against each framework target; install the matching extra first (`uv sync --extra langgraph`, `pydantic-ai`, `microsoft-agent-framework`, `google-adk` or `haystack`)
+- **`langgraph_minimal.py`**, **`pydantic_ai_minimal.py`**, **`maf_minimal.py`**, **`google_adk_minimal.py`**, **`haystack_minimal.py`**, **`openai_minimal.py`** - The same minimal test against each framework target; install the matching extra first (`uv sync --extra langgraph`, `pydantic-ai`, `microsoft-agent-framework`, `google-adk`, `haystack` or `openai`)
 - **`testing_with_restrictions.py`** - Using restrictions for safe, focused testing
 - **`security_testing.py`** - Security vulnerability testing with proper boundaries
 - **`compliance_testing.py`** - Regulatory compliance verification
