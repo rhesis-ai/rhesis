@@ -7,9 +7,9 @@ Demonstrates manual Rhesis instrumentation when calling provider SDKs directly
   - LLM call spans (ai.llm.invoke) via @observe with token usage from the API
   - Optional function/tool call round-trip (OpenAI tools or Anthropic tool_use)
 
-Note: auto_instrument() does not yet wrap the OpenAI/Anthropic Python SDKs. This
-example uses explicit @observe for application and LLM boundaries. Native SDK
-auto-instrumentation is tracked in https://github.com/rhesis-ai/rhesis/issues/1083.
+Note: of these two SDKs, auto_instrument() traces only OpenAI calls on its own. This
+example uses explicit @observe for application and LLM boundaries. Its OpenAI calls
+are still traced only once.
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
@@ -48,11 +48,11 @@ if env_path.exists():
 
 RhesisClient.from_environment()
 
-print("\n🔧 Calling auto_instrument() (LangChain/LangGraph if installed)...")
+print("\n🔧 Calling auto_instrument()...")
 instrumented = auto_instrument()
-print(f"✅ Auto-instrumented: {instrumented or '(none — OpenAI/Anthropic SDK not yet covered)'}\n")
+print(f"✅ Auto-instrumented: {instrumented or '(none detected)'}\n")
 print("📋 Application + LLM boundaries use @observe in this example.")
-print("   Native OpenAI/Anthropic SDK support: https://github.com/rhesis-ai/rhesis/issues/1083\n")
+print("   Of the two SDKs, auto_instrument() alone would trace only OpenAI calls.\n")
 
 Provider = Literal["openai", "anthropic"]
 DEFAULT_OPENAI_MODEL = "gpt-6-luna"
@@ -299,7 +299,7 @@ def main() -> None:
     print("  • @observe — ai.agent.invoke on the chat pipeline")
     print("  • @observe — ai.llm.invoke per SDK completion (tokens attached)")
     print("  • @observe — ai.tool.invoke when the model calls lookup_observability_fact")
-    print("  • auto_instrument() — reserved for future native SDK support (#1083)")
+    print("  • auto_instrument() — adds no span here: the OpenAI calls already have one")
     print(f"\nProvider: {provider}")
     print(f"Model: {model}")
     print("=" * 70 + "\n")

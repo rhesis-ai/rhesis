@@ -67,7 +67,7 @@ Demonstrates (see [issue #1832](https://github.com/rhesis-ai/rhesis/issues/1832)
   - `ai.agent.invoke` — chat pipeline boundary
   - `ai.llm.invoke` — each SDK completion (prompt/completion tokens attached)
   - `ai.tool.invoke` — `lookup_observability_fact` when the model calls it
-- `auto_instrument()` is called for consistency; native OpenAI/Anthropic SDK wrapping is in [#1083](https://github.com/rhesis-ai/rhesis/issues/1083)
+- Of the two SDKs, `auto_instrument()` traces only OpenAI calls on its own
 
 **Use Case**: Teams that call provider SDKs directly and need token/latency visibility in Rhesis today.
 
