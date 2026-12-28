@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import and_, delete, func, insert, select
+from sqlalchemy import and_, delete, func, insert, or_, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -127,6 +127,42 @@ def create_test_set(
 ) -> models.TestSet:
     """Create test_set."""
     return create_item(db, models.TestSet, test_set, organization_id, user_id)
+
+
+def get_file_test_set(
+    db: Session, project_id: uuid.UUID, repo: Optional[str], key: str
+) -> Optional[models.TestSet]:
+    """The project's test set for the file ``key`` of ``repo``, deleted or not. One synced
+    before the repository had a remote is this file's too."""
+    stored_repo = models.TestSet.file_source["repo"].astext
+    return (
+        QueryBuilder(db, models.TestSet)
+        .with_deleted()
+        .with_custom_filter(
+            lambda q: q.filter(
+                models.TestSet.project_id == project_id,
+                models.TestSet.key == key,
+                or_(stored_repo == repo, stored_repo.is_(None)),
+            ).order_by(stored_repo.is_(None))
+        )
+        .first()
+    )
+
+
+def get_linked_test_ids(db: Session, test_set_id: uuid.UUID) -> Set[uuid.UUID]:
+    """Every test linked to the set, deleted ones too."""
+    association = models.test_test_set_association
+    return set(
+        db.scalars(select(association.c.test_id).where(association.c.test_set_id == test_set_id))
+    )
+
+
+def get_linked_metric_ids(db: Session, test_set_id: uuid.UUID) -> Set[uuid.UUID]:
+    """Every metric linked to the set, deleted ones too."""
+    association = models.test_set_metric_association
+    return set(
+        db.scalars(select(association.c.metric_id).where(association.c.test_set_id == test_set_id))
+    )
 
 
 def update_test_set(
@@ -487,6 +523,15 @@ def add_tests_to_test_set(
         for test_id in test_ids
     ]
     return list(db.scalars(insert(association).returning(association.c.test_id), rows))
+
+
+def unlink_metric(db: Session, test_set_id: uuid.UUID, metric_id: uuid.UUID) -> None:
+    association = models.test_set_metric_association
+    db.execute(
+        delete(association).where(
+            association.c.test_set_id == test_set_id, association.c.metric_id == metric_id
+        )
+    )
 
 
 def get_test_contents(

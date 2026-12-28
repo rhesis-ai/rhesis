@@ -256,6 +256,8 @@ from .test_set import (
     TestSetCreate,
     TestSetDetail,
     TestSetExecutionRequest,
+    TestSetSync,
+    TestSetSyncResponse,
     TestSetTestTag,
     TestSetUpdate,
 )
@@ -382,6 +384,8 @@ __all__ = [
     "TestData",
     "TestSetBulkCreate",
     "TestSetBulkResponse",
+    "TestSetSync",
+    "TestSetSyncResponse",
     "TestSetBulkAssociateResponse",
     "TestSetTestTag",
     "TestSetBulkAssociateRequest",

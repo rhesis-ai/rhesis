@@ -1,6 +1,5 @@
 import json
 import logging
-from types import SimpleNamespace
 from typing import Any, List, Optional, Tuple, Union
 from uuid import UUID
 
@@ -48,8 +47,7 @@ from rhesis.backend.app.services.metric_target_choices import metrics_for_target
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.saved_target import (
     SavedTargetNotFound,
-    check_same_project,
-    linked_config,
+    follow_saved_target,
     refuse_diverging_target,
     resolve_saved_target,
 )
@@ -112,45 +110,11 @@ def _follow_saved_target(
     """Point ``metric`` at the saved target it names by id or name, its config.target the
     saved definition plus its own pass rule. 422 for a name or id the project doesn't hold, or
     a target the metric's class can't take."""
-    if metric.saved_target_id is None and not metric.saved_target_name:
-        return
+    project_id = stored.project_id if stored else project_id_from_scope(db)
     try:
-        # Locked, so an edit to it can't pass this metric by.
-        saved = resolve_saved_target(
-            db, organization_id, metric.saved_target_id, metric.saved_target_name, lock=True
-        )
-    except SavedTargetNotFound as e:
+        follow_saved_target(db, organization_id, metric, project_id, stored)
+    except (SavedTargetNotFound, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    config = metric.config if metric.config is not None else (stored.config if stored else None)
-    try:
-        check_same_project(stored.project_id if stored else project_id_from_scope(db), saved)
-        metric.config = linked_config(_class_of(metric, stored), saved.target, config)
-    except (ValueError, TypeError) as e:
-        raise HTTPException(
-            status_code=422, detail=f"The saved target “{saved.name}” doesn't fit: {e}"
-        ) from e
-    metric.saved_target_id = saved.id
-    metric.saved_target_name = None
-
-
-# What a target is checked against on a metric (linked_config reads them).
-_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
-
-
-def _class_of(
-    metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
-    stored: Optional[models.Metric],
-) -> Any:
-    """The fields a target is checked against: the update's, else the stored metric's."""
-    if stored is None:
-        return metric
-    sent = metric.model_dump(exclude_unset=True)
-    return SimpleNamespace(
-        **{
-            field: sent[field] if field in sent else getattr(stored, field, None)
-            for field in _CLASS_FIELDS
-        }
-    )
 
 
 def _lock_saved_target(db: Session, organization_id: str, saved_target_id: Any) -> None:
@@ -823,7 +787,7 @@ def _target_json(raw: str) -> Any:
 
 
 @router.get("/", response_model=list[schemas.MetricDetail])
-@with_count_header(model=models.Metric)
+@with_count_header(model=models.Metric, extra_filter=metric_crud.metric_list_filter())
 def read_metrics(
     response: Response,
     skip: int = 0,
@@ -871,7 +835,7 @@ def read_metrics(
                 filter,
                 organization_id,
                 user_id,
-                extra_filter=metric_crud.metric_target_filter(target),
+                extra_filter=metric_crud.metric_list_filter(target),
             )
         )
 

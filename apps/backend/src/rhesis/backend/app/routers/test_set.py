@@ -1,8 +1,9 @@
 import logging
 import uuid
 from typing import Optional
+from uuid import UUID
 
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -10,7 +11,9 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.feature_gates import require_embeddings_enabled
+from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.quota_gates import require_job_capacity, require_quota
+from rhesis.backend.app.auth.rbac import authorize, denial, project_id_from_scope
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import TestSetMetricSource
 from rhesis.backend.app.crud import metric as metric_crud
@@ -36,6 +39,7 @@ from rhesis.backend.app.schemas.embedding import (
     EmbeddingGraphReadyResponse,
     Scatter2DGraph,
 )
+from rhesis.backend.app.services import test_set_sync
 from rhesis.backend.app.services.audit_events import record_audit_event
 from rhesis.backend.app.services.generation import requirement_descriptions_in_project
 from rhesis.backend.app.services.prompt import get_prompts_for_test_set, prompts_to_csv
@@ -366,6 +370,50 @@ def create_test_set_bulk(
     counted = ((test_set.attributes or {}).get("metadata") or {}).get("total_tests")
     response.total_tests = counted if isinstance(counted, int) else len(test_set.tests)
     return response
+
+
+def _require_sync_permissions(
+    request: Request, user: User, db: Session, project_id: UUID, defines_metrics: bool
+) -> None:
+    """403, audited, unless the caller may also do what a sync does beside creating."""
+    needed = [Permission.TestSet.UPDATE]
+    if defines_metrics:
+        needed.append(Permission.Metric.CREATE)
+    principal = resolve_principal_from_request(user, request)
+    for permission in needed:
+        if not authorize(principal, permission, project_id=project_id, db=db):
+            detail = f"Syncing this test set needs {permission}"
+            raise denial(permission, request, user, detail, project_id=project_id)
+
+
+@router.post("/sync", response_model=schemas.TestSetSyncResponse)
+@handle_database_exceptions(entity_name="test set")
+def sync_test_set(
+    data: schemas.TestSetSync,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Create or update a test set kept as a file in a repository, all or nothing.
+
+    Every edited version of a test, or of a metric the file defines, is its own row, so runs
+    from two branches never mix. The test set shows the default branch's versions, or the
+    first synced branch's until the default branch has synced.
+    """
+    if len(data.tests) > MAX_BULK_ITEMS:
+        raise HTTPException(status_code=422, detail=f"At most {MAX_BULK_ITEMS} tests per request")
+    project_id = project_id_from_scope(db)
+    if project_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail="A test set kept as a file belongs to a project: send X-Project-Id, or set "
+            "RHESIS_PROJECT_ID.",
+        )
+    defines_metrics = any(not isinstance(metric, str) for metric in data.metrics)
+    _require_sync_permissions(request, current_user, db, project_id, defines_metrics)
+    return test_set_sync.sync_test_set(
+        db, data, project_id, str(current_user.organization_id), str(current_user.id)
+    )
 
 
 @router.post("/", response_model=schemas.TestSet)

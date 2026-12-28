@@ -288,6 +288,64 @@ def generate_test_set_attributes(
     }
 
 
+def set_type_id(db: Session, type_value: str, organization_id: str, user_id: str) -> UUID:
+    return get_or_create_type_lookup(
+        db=db,
+        type_name="TestSetType",
+        type_value=type_value,
+        organization_id=organization_id,
+        user_id=user_id,
+    ).id
+
+
+def create_test_set_row(
+    db: Session,
+    data: schemas.TestSetBulkCreate,
+    type_value: str,
+    organization_id: str,
+    user_id: str,
+    **columns: Any,
+) -> models.TestSet:
+    """The test set a bulk request describes, still without its tests and metrics.
+    ``columns`` are set beside what the request names."""
+    defaults = load_defaults()["test_set"]
+    status = get_or_create_status(
+        db=db,
+        name=defaults["status"],
+        entity_type=EntityType.GENERAL,
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    license_type = get_or_create_type_lookup(
+        db=db,
+        type_name="LicenseType",
+        type_value=defaults["license_type"],
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    return test_set_crud.create_test_set(
+        db,
+        dict(
+            name=data.name,
+            description=data.description,
+            short_description=data.short_description,
+            status_id=status.id,
+            license_type_id=license_type.id,
+            test_set_type_id=set_type_id(db, type_value, organization_id, user_id),
+            user_id=user_id,
+            organization_id=organization_id,
+            owner_id=ensure_owner_id(data.owner_id, user_id),
+            assignee_id=sanitize_uuid_field(data.assignee_id),
+            priority=data.priority or defaults["priority"],
+            visibility=defaults["visibility"],
+            attributes={},  # Will be updated after tests are created
+            **columns,
+        ),
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+
+
 def bulk_create_test_set(
     db: Session,
     test_set_data: Dict[str, Any] | schemas.TestSetBulkCreate,
@@ -325,62 +383,14 @@ def bulk_create_test_set(
         if isinstance(test_set_data, dict):
             test_set_data = schemas.TestSetBulkCreate(**test_set_data)
 
-        # Get or create required relationships
-        test_set_status = get_or_create_status(
-            db=db,
-            name=defaults["test_set"]["status"],
-            entity_type=EntityType.GENERAL,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-        license_type = get_or_create_type_lookup(
-            db=db,
-            type_name="LicenseType",
-            type_value=defaults["test_set"]["license_type"],
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
         # Use provided test_set_type or fall back to default
         if test_set_type:
             test_set_type_value = TestSetType.get_value(test_set_type)
         else:
             test_set_type_value = defaults["test_set"]["test_set_type"]
 
-        test_set_type_lookup = get_or_create_type_lookup(
-            db=db,
-            type_name="TestSetType",
-            type_value=test_set_type_value,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-        # Sanitize UUID fields for test set
-        raw_owner_id = getattr(test_set_data, "owner_id", None)
-        raw_assignee_id = getattr(test_set_data, "assignee_id", None)
-
-        # Create test set with minimal attributes
-        test_set = test_set_crud.create_test_set(
-            db,
-            dict(
-                name=test_set_data.name,
-                description=test_set_data.description,
-                short_description=test_set_data.short_description,
-                status_id=test_set_status.id,
-                license_type_id=license_type.id,
-                test_set_type_id=test_set_type_lookup.id,
-                user_id=user_id,
-                organization_id=organization_id,
-                owner_id=ensure_owner_id(raw_owner_id, user_id),
-                assignee_id=sanitize_uuid_field(raw_assignee_id),  # Sanitize assignee_id
-                priority=getattr(test_set_data, "priority", None)
-                or defaults["test_set"]["priority"],
-                visibility=defaults["test_set"]["visibility"],
-                attributes={},  # Will be updated after tests are created
-            ),
-            organization_id=organization_id,
-            user_id=user_id,
+        test_set = create_test_set_row(
+            db, test_set_data, test_set_type_value, organization_id, user_id
         )
 
         # Create tests and associate with test set, using the same type as the test set
@@ -403,7 +413,7 @@ def bulk_create_test_set(
 
         # Generate and update attributes
         test_set.attributes = generate_test_set_attributes(
-            db=db, test_set=test_set, defaults=defaults, license_type=license_type
+            db=db, test_set=test_set, defaults=defaults, license_type=test_set.license_type
         )
 
         # Transaction commit/rollback is handled by the session context manager

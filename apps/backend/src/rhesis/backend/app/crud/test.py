@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Query, Session
@@ -24,8 +24,12 @@ from rhesis.backend.app.utils.crud_utils import (
     get_items_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
-from rhesis.backend.app.utils.query_utils import include
+from rhesis.backend.app.utils.hidden_rows import (
+    exclude_metric_owned,
+    is_current_test,
+    only_listed_tests,
+)
+from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 
 def get_test(
@@ -78,11 +82,12 @@ def get_tests(
     filter: str | None = None,
     organization_id: str | None = None,
     user_id: str | None = None,
-    extra_filter: Callable[[Query], Query] = exclude_metric_owned(models.Test),
+    extra_filter: Callable[[Query], Query] = only_listed_tests,
 ) -> List[models.Test]:
     """Get tests, minus the Explorer-owned ones (those belong to the /explorer API).
 
-    ``extra_filter`` hides the metric-owned ones; one of your own has to do that too."""
+    ``extra_filter`` hides the metric-owned ones and old versions of a file's tests; one of
+    your own has to hide the metric-owned ones too."""
     # NOTE: No secondary_sort_by: Test.content sorting is a slow correlated subquery
     return get_items_detail(
         db,
@@ -104,7 +109,8 @@ def get_tests(
 
 
 def with_ids(test_ids: Query) -> Callable[[Query], Query]:
-    """The tests whose id the given query returns, minus the metric-owned ones."""
+    """The tests whose id the given query returns, minus the metric-owned ones. Old versions of
+    a file's tests stay: a run that used one links to it."""
     not_metric_owned = exclude_metric_owned(models.Test)
     return lambda query: not_metric_owned(query).filter(models.Test.id.in_(test_ids))
 
@@ -130,6 +136,22 @@ def stage_test(db: Session, params: Dict, prompt: Optional[models.Prompt] = None
         set_committed_value(test, "prompt", prompt)
     db.add(test)
     return test
+
+
+def get_file_test_versions(
+    db: Session, test_set_id: uuid.UUID, keys: Sequence[str]
+) -> List[models.Test]:
+    """Every version of the tests with these keys in a test set kept as a file, deleted ones
+    too: a version is one row for good."""
+    return (
+        QueryBuilder(db, models.Test)
+        .with_deleted()
+        .with_related(include(Test.topic))
+        .with_custom_filter(
+            lambda q: q.filter(Test.file_test_set_id == test_set_id, Test.key.in_(keys))
+        )
+        .all()
+    )
 
 
 def update_test(
@@ -365,6 +387,7 @@ def get_test_facets(
         Test.deleted_at.is_(None),
         Test.explorer_row.is_(False),
         Test.metric_id.is_(None),
+        is_current_test(),
         Test.organization_id == organization_id,
     ]
     if project_id is not None:

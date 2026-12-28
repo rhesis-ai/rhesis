@@ -29,6 +29,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_items_detail,
     update_item,
 )
+from rhesis.backend.app.utils.hidden_rows import is_current_test
 from rhesis.backend.app.utils.query_utils import include
 
 _REQUIREMENT_BASE_RELATED_FIELDS = (
@@ -186,6 +187,7 @@ def get_test_counts_by_requirement(
             Test.deleted_at.is_(None),
             Test.explorer_row.is_(False),
             Test.metric_id.is_(None),
+            is_current_test(),
             Test.organization_id == uuid.UUID(str(organization_id)),
         )
         .group_by(Test.requirement_id, is_multi_turn)

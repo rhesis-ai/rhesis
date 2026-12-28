@@ -7,11 +7,11 @@ Import the functions directly::
 
 import logging
 import uuid
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 from uuid import UUID
 
 from sqlalchemy import delete
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.schemas.metric import default_judge_class
@@ -23,6 +23,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_items_detail,
     update_item,
 )
+from rhesis.backend.app.utils.hidden_rows import is_current_metric
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,35 @@ def get_metric_by_name(db: Session, organization_id: str, name: str) -> Optional
     )
 
 
+def get_metric_versions(
+    db: Session, project_id: uuid.UUID, hashes: Sequence[str]
+) -> List[models.Metric]:
+    """The project's metrics defined in files with these hashes, deleted ones too: a version
+    is one row for good."""
+    return (
+        QueryBuilder(db, models.Metric)
+        .with_deleted()
+        .with_custom_filter(
+            lambda q: q.filter(
+                models.Metric.project_id == project_id, models.Metric.content_hash.in_(hashes)
+            )
+        )
+        .all()
+    )
+
+
+def metric_list_filter(target: str | None = None) -> Callable[[Query], Query]:
+    """The rows ``GET /metrics`` shows: no version of a file's metric that is out of use, and
+    only the asked targets."""
+    by_target = metric_target_filter(target)
+
+    def _filter(query: Query) -> Query:
+        query = query.filter(is_current_metric())
+        return by_target(query) if by_target else query
+
+    return _filter
+
+
 def metric_target_filter(target: str | None):
     """Build a query transform keeping metrics whose target is one of a comma-separated list
     of target kinds (``turn,conversation``).
@@ -143,7 +173,7 @@ def get_metrics(
         related_fields=_METRIC_RELATED_FIELDS,
         organization_id=organization_id,
         user_id=user_id,
-        extra_filter=metric_target_filter(target),
+        extra_filter=metric_list_filter(target),
     )
 
 
@@ -157,7 +187,7 @@ def get_metric_target_traits(db: Session, search: str | None = None) -> List[Any
         models.Metric.ground_truth_required,
         models.Metric.evaluation_examples,
         models.Metric.score_type,
-    ).filter(models.Metric.deleted_at.is_(None))
+    ).filter(models.Metric.deleted_at.is_(None), is_current_metric())
     if search and search.strip():
         query = query.filter(models.Metric.name.icontains(search.strip(), autoescape=True))
     return query.order_by(models.Metric.name, models.Metric.id).all()
@@ -294,12 +324,14 @@ def create_metric(
     metric: schemas.MetricCreate,
     organization_id: str | None = None,
     user_id: str | None = None,
+    content_hash: str | None = None,
 ) -> models.Metric:
-    """Create a new metric."""
+    """Create a new metric. ``content_hash`` marks a version of one defined in a file."""
 
     try:
         # Preprocess SDK data: convert string types to IDs
         metric_data = _preprocess_metric_data(db, metric, organization_id, user_id)
+        metric_data["content_hash"] = content_hash
 
         # Create the metric
         result = create_item(db, models.Metric, metric_data, organization_id, user_id)

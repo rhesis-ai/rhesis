@@ -1,0 +1,285 @@
+"""Saves a test set kept as a file in a repository.
+
+Every edited version of a test, or of a metric the file defines, is its own row. The test set
+links the versions of one branch: the default branch's, or the first synced branch's until the
+default branch has synced. Another branch's versions are saved for its runs and stay out of the
+lists (``utils/hidden_rows.py``).
+"""
+
+from typing import Any, Dict, List, Tuple
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import EntityType, TestSetType
+from rhesis.backend.app.crud import metric as metric_crud
+from rhesis.backend.app.crud import test as test_crud
+from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.database import advisory_xact_lock
+from rhesis.backend.app.schemas.test_set import (
+    FileSource,
+    SyncedMetricVersion,
+    SyncedTestVersion,
+)
+from rhesis.backend.app.services.content_hash import hash_metric, hash_test
+from rhesis.backend.app.services.saved_target import SavedTargetNotFound, follow_saved_target
+from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
+from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
+from rhesis.backend.app.services.test import (
+    _BulkEntityCache,
+    bulk_create_tests,
+    create_entity_with_status,
+    load_defaults,
+)
+from rhesis.backend.app.services.test_set import (
+    create_test_set_row,
+    set_type_id,
+    update_test_set_attributes,
+)
+from rhesis.backend.app.utils.crud_utils import revive_item
+from rhesis.backend.app.utils.user_model_utils import check_metric_model_fits
+from rhesis.dev_cycle import normalise_remote
+
+
+def sync_test_set(
+    db: Session, data: schemas.TestSetSync, project_id: UUID, organization_id: str, user_id: str
+) -> schemas.TestSetSyncResponse:
+    """Raises ValueError, naming the metric, for one that doesn't exist or can't be saved."""
+    # Two syncs at once would both find a version missing. One lock for the project, since
+    # its files share their metrics.
+    advisory_xact_lock(db, f"test_set_sync:{project_id}")
+    test_set, created = _test_set(db, data, project_id, organization_id, user_id)
+    shown = created or _takes_over(test_set, data.source)
+    metrics, new_metric_ids, warnings = _metrics(
+        db, data, shown, project_id, organization_id, user_id
+    )
+    tests = _tests(db, data, test_set, shown, organization_id, user_id)
+    if shown:
+        _show(db, data, test_set, tests, metrics, organization_id, user_id)
+    db.flush()
+    return schemas.TestSetSyncResponse(
+        id=test_set.id,
+        key=data.key,
+        name=test_set.name,
+        created=created,
+        shown=shown,
+        shown_branch=(test_set.file_source or {}).get("branch"),
+        tests=tests,
+        metrics=[
+            SyncedMetricVersion(name=m.name, id=m.id, created=m.id in new_metric_ids)
+            for m in metrics
+        ],
+        warnings=warnings,
+    )
+
+
+# --- The test set ------------------------------------------------------------------------
+
+
+def _file_source(source: FileSource) -> Dict[str, Any]:
+    return {
+        "repo": normalise_remote(source.remote_url),
+        "path": source.path,
+        "branch": source.branch,
+        "commit": source.commit,
+    }
+
+
+def _takes_over(test_set: models.TestSet, source: FileSource) -> bool:
+    return source.on_default_branch or test_set.file_source.get("branch") == source.branch
+
+
+def _test_set(
+    db: Session, data: schemas.TestSetSync, project_id: UUID, organization_id: str, user_id: str
+) -> Tuple[models.TestSet, bool]:
+    """The file's test set, back from the trash if it was there, and whether it is new."""
+    source = _file_source(data.source)
+    test_set = test_set_crud.get_file_test_set(db, project_id, source["repo"], data.key)
+    if test_set is None:
+        type_value = TestSetType.get_value(data.test_set_type)
+        return (
+            create_test_set_row(
+                db,
+                data,
+                type_value,
+                organization_id,
+                user_id,
+                key=data.key,
+                file_source=source,
+            ),
+            True,
+        )
+    if test_set.deleted_at is not None:
+        revive_item(db, test_set, organization_id)
+    if test_set.file_source.get("repo") != source["repo"]:  # it has a remote now
+        test_set.file_source = {**test_set.file_source, "repo": source["repo"]}
+    return test_set, False
+
+
+def _show(
+    db: Session,
+    data: schemas.TestSetSync,
+    test_set: models.TestSet,
+    tests: List[SyncedTestVersion],
+    metrics: List[models.Metric],
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Make the test set what the file says."""
+    test_set.name = data.name
+    test_set.description = data.description
+    test_set.short_description = data.short_description
+    test_set.test_set_type_id = set_type_id(
+        db, TestSetType.get_value(data.test_set_type), organization_id, user_id
+    )
+    test_set.file_source = _file_source(data.source)
+
+    wanted = {test.id for test in tests}
+    linked = test_set_crud.get_linked_test_ids(db, test_set.id)
+    test_set_crud.remove_tests_from_test_set(
+        db, test_set.id, list(linked - wanted), organization_id
+    )
+    test_set_crud.add_tests_to_test_set(
+        db, test_set.id, list(wanted - linked), organization_id, user_id
+    )
+    wanted_metrics = {metric.id for metric in metrics}
+    for metric_id in test_set_crud.get_linked_metric_ids(db, test_set.id) - wanted_metrics:
+        test_set_crud.unlink_metric(db, test_set.id, metric_id)
+    attach_judges(db, test_set.id, metrics, organization_id, user_id)
+    db.flush()
+    update_test_set_attributes(db, str(test_set.id), organization_id, user_id)
+
+
+# --- Its tests ---------------------------------------------------------------------------
+
+
+def _tests(
+    db: Session,
+    data: schemas.TestSetSync,
+    test_set: models.TestSet,
+    shown: bool,
+    organization_id: str,
+    user_id: str,
+) -> List[SyncedTestVersion]:
+    """The row of each test's version, in the file's order; the missing ones are created."""
+    keys = [test.key for test in data.tests]
+    stored = {
+        (row.key, row.content_hash): row
+        for row in test_crud.get_file_test_versions(db, test_set.id, keys)
+    }
+    versions = [(test, hash_test(test)) for test in data.tests]
+    ids: Dict[str, Any] = {}
+    missing = []
+    cache = _BulkEntityCache()
+    for test, content_hash in versions:
+        row = stored.get((test.key, content_hash))
+        if row is None:
+            missing.append((test, content_hash))
+            continue
+        ids[test.key] = row.id
+        if row.deleted_at is not None:
+            revive_item(db, row, organization_id)
+        if shown:
+            _set_topic(db, row, test.topic, cache, organization_id, user_id)
+    new_ids = bulk_create_tests(
+        db,
+        [
+            {
+                **test.model_dump(),
+                "content_hash": content_hash,
+                "file_test_set_id": test_set.id,
+            }
+            for test, content_hash in missing
+        ],
+        organization_id,
+        user_id,
+        test_type_value=TestSetType.get_value(data.test_set_type),
+        # A prompt shared with another test would change with it.
+        skip_prompt_dedup=True,
+    )
+    created = {test.key: new_id for (test, _), new_id in zip(missing, new_ids, strict=True)}
+    return [
+        SyncedTestVersion(key=key, id=ids.get(key) or created[key], created=key in created)
+        for key in keys
+    ]
+
+
+def _set_topic(
+    db: Session,
+    row: models.Test,
+    name: str,
+    cache: _BulkEntityCache,
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Give a stored version the file's topic, which is not part of the version."""
+    if row.topic is not None and row.topic.name == name:
+        return
+    row.topic_id = create_entity_with_status(
+        db=db,
+        model=models.Topic,
+        name=name,
+        defaults=load_defaults(),
+        entity_type=EntityType.TOPIC,
+        organization_id=organization_id,
+        user_id=user_id,
+        cache=cache,
+    ).id
+
+
+# --- Its metrics -------------------------------------------------------------------------
+
+
+def _metrics(
+    db: Session,
+    data: schemas.TestSetSync,
+    shown: bool,
+    project_id: UUID,
+    organization_id: str,
+    user_id: str,
+) -> Tuple[List[models.Metric], set, List[str]]:
+    """The saved metrics the file names and the versions of those it defines, which of them
+    are new, and what the platform noticed about the new ones."""
+    names = [metric for metric in data.metrics if isinstance(metric, str)]
+    defined = {hash_metric(m): m for m in data.metrics if not isinstance(m, str)}
+    metrics = resolve_judges(db, names, organization_id, user_id)
+    stored = {
+        row.content_hash: row
+        for row in metric_crud.get_metric_versions(db, project_id, list(defined))
+    }
+    new_ids, warnings = set(), []
+    for content_hash, metric in defined.items():
+        row = stored.get(content_hash)
+        if row is None:
+            row = _create_metric(db, metric, content_hash, project_id, organization_id, user_id)
+            new_ids.add(row.id)
+            found = target_key_warnings(db, organization_id, str(project_id), row.config)
+            warnings += [f"metric {metric.name!r}: {warning}" for warning in found]
+        elif row.deleted_at is not None:
+            revive_item(db, row, organization_id)
+        if shown:  # not part of the version
+            row.description, row.explanation = metric.description, metric.explanation
+        metrics.append(row)
+    unique = {metric.id: metric for metric in metrics}
+    return list(unique.values()), new_ids, warnings
+
+
+def _create_metric(
+    db: Session,
+    metric: schemas.MetricCreate,
+    content_hash: str,
+    project_id: UUID,
+    organization_id: str,
+    user_id: str,
+) -> models.Metric:
+    model_id = str(metric.model_id) if metric.model_id else None
+    try:
+        check_metric_model_fits(db, model_id, organization_id, metric.score_type)
+        follow_saved_target(db, organization_id, metric, project_id)
+    except (SavedTargetNotFound, ValueError) as error:
+        raise ValueError(f"metric {metric.name!r}: {error}") from error
+    metric.owner_id = metric.owner_id or UUID(user_id)
+    return metric_crud.create_metric(
+        db, metric, organization_id, user_id, content_hash=content_hash
+    )

@@ -7,7 +7,8 @@ target (evaluation, the filters, previews, MCP, older SDKs) sees the current one
 judges with the target as it is when the run loads its metrics.
 """
 
-from typing import Any, Dict, List, Optional
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional, Union
 
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
@@ -21,7 +22,13 @@ from rhesis.backend.app.crud.saved_target import (
     metrics_using,
     set_metric_config,
 )
-from rhesis.backend.app.schemas.metric import accepted_params, check_metric_config, read_target
+from rhesis.backend.app.schemas.metric import (
+    MetricCreate,
+    MetricUpdate,
+    accepted_params,
+    check_metric_config,
+    read_target,
+)
 from rhesis.backend.app.schemas.saved_target import PASS_RULE_KEYS
 
 _TARGET = MetricConfigKey.TARGET.value
@@ -128,6 +135,49 @@ def check_same_project(metric_project_id: Any, saved_target: models.SavedTarget)
             f"The saved target “{saved_target.name}” belongs to another project than this "
             "metric. A metric can follow only a saved target of its own project."
         )
+
+
+# What a target is checked against on a metric (linked_config reads them).
+_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
+
+
+def _class_of(metric: Union[MetricCreate, MetricUpdate], stored: Optional[models.Metric]) -> Any:
+    """The fields a target is checked against: the update's, else the stored metric's."""
+    if stored is None:
+        return metric
+    sent = metric.model_dump(exclude_unset=True)
+    return SimpleNamespace(
+        **{
+            field: sent[field] if field in sent else getattr(stored, field, None)
+            for field in _CLASS_FIELDS
+        }
+    )
+
+
+def follow_saved_target(
+    db: Session,
+    organization_id: str,
+    metric: Union[MetricCreate, MetricUpdate],
+    project_id: Any,
+    stored: Optional[models.Metric] = None,
+) -> None:
+    """Point ``metric`` at the saved target it names by id or name, its config.target the
+    saved definition plus its own pass rule. Raises SavedTargetNotFound for one the project
+    doesn't hold, and ValueError for one the metric's class can't take."""
+    if metric.saved_target_id is None and not metric.saved_target_name:
+        return
+    # Locked, so an edit to it can't pass this metric by.
+    saved = resolve_saved_target(
+        db, organization_id, metric.saved_target_id, metric.saved_target_name, lock=True
+    )
+    config = metric.config if metric.config is not None else (stored.config if stored else None)
+    try:
+        check_same_project(project_id, saved)
+        metric.config = linked_config(_class_of(metric, stored), saved.target, config)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"The saved target “{saved.name}” doesn't fit: {e}") from e
+    metric.saved_target_id = saved.id
+    metric.saved_target_name = None
 
 
 def resolved_target(metric: models.Metric) -> Any:

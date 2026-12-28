@@ -1,11 +1,22 @@
+from collections import Counter
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    UUID4,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.user import UserReference
@@ -256,6 +267,92 @@ class TestSetBulkCreate(BaseModel):
             f"test[{index}] resolves to '{effective_type}', which does not match test set "
             f"type '{declared_type}'; {fix}."
         )
+
+
+class SyncedTest(TestData):
+    """A test kept in a file. Its key names it for good; its content decides its version."""
+
+    key: str = Field(max_length=100, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
+
+    # The turn limits the file gives, before the platform's default fills one in.
+    _own_limits: frozenset = PrivateAttr(default=frozenset())
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def note_the_limits(cls, data: Any, handler: ModelWrapValidatorHandler) -> "SyncedTest":
+        test = handler(data)
+        if test.prompt is None and not test.test_configuration:
+            raise ValueError("give it a prompt, or a test_configuration with a goal")
+        sent = (data.get("test_configuration") if isinstance(data, dict) else None) or {}
+        test._own_limits = frozenset(n for n in sent if sent[n] is not None and "turns" in n)
+        return test
+
+    def sets_limit(self, name: str) -> bool:
+        return name in self._own_limits
+
+
+class FileSource(BaseModel):
+    """Where a synced file is: its repository, its path there, and the checkout's branch."""
+
+    remote_url: Optional[str] = Field(
+        default=None, max_length=2048, description="The repository's remote, if it has one"
+    )
+    path: Optional[str] = Field(default=None, max_length=1024)
+    branch: Optional[str] = Field(default=None, max_length=200)
+    commit: Optional[str] = Field(default=None, max_length=64)
+    on_default_branch: bool = False
+
+
+class TestSetSync(TestSetBulkCreate):
+    """A test set kept as a file, whole: a test it no longer lists leaves the test set."""
+
+    key: str = Field(
+        max_length=100,
+        pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+        description="The file's name without its extension",
+    )
+    source: FileSource = Field(default_factory=FileSource)
+    tests: List[SyncedTest] = Field(min_length=1)
+    metrics: List[Union[str, MetricCreate]] = Field(
+        default_factory=list,
+        description="Saved metrics by name or id, and metrics defined in the file.",
+    )
+
+    @field_validator("tests")
+    @classmethod
+    def keys_are_unique(cls, tests: List[SyncedTest]) -> List[SyncedTest]:
+        counts = Counter(test.key for test in tests)
+        if repeated := sorted(key for key, count in counts.items() if count > 1):
+            raise ValueError(f"two tests have the key {', '.join(repeated)}")
+        return tests
+
+
+class SyncedTestVersion(BaseModel):
+    key: str
+    id: UUID4
+    created: bool
+
+
+class SyncedMetricVersion(BaseModel):
+    name: str
+    id: UUID4
+    created: bool
+
+
+class TestSetSyncResponse(BaseModel):
+    """The rows that hold this version of the file. A run takes them by id: the test set
+    itself may show another branch's."""
+
+    id: UUID4
+    key: str
+    name: str
+    created: bool
+    # Whether the test set now shows these versions, and else whose it shows.
+    shown: bool
+    shown_branch: Optional[str] = None
+    tests: List[SyncedTestVersion]
+    metrics: List[SyncedMetricVersion]
+    warnings: List[str] = Field(default_factory=list)
 
 
 class TestSetBulkResponse(BaseModel):

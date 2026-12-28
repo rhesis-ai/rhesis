@@ -41,7 +41,7 @@ from rhesis.backend.app.utils.execution_validation import (
     handle_execution_error,
     model_setup_http_exception,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
+from rhesis.backend.app.utils.hidden_rows import only_listed_tests
 from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
 from rhesis.backend.app.utils.rate_limit import (
     EXECUTION_RATE_LIMIT,
@@ -224,7 +224,7 @@ def extract_test_from_conversation_endpoint(
 @with_count_header(
     model=models.Test,
     exclude_explorer_rows=True,
-    extra_filter=exclude_metric_owned(models.Test),
+    extra_filter=only_listed_tests,
 )
 def read_tests(
     response: Response,

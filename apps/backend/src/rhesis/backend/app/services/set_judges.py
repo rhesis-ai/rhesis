@@ -20,6 +20,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_or_create_status,
     get_or_create_type_lookup,
 )
+from rhesis.backend.app.utils.hidden_rows import is_current_metric
 from rhesis.backend.app.utils.query_utils import QueryBuilder
 
 EXPECTED_ANSWER_JUDGE = "Matches the expected answer"
@@ -59,9 +60,9 @@ def _named(db: Session, name: str, organization_id: str, user_id: str):
         .with_organization_filter(organization_id)
         .with_visibility_filter(user_id)
         .with_custom_filter(
-            lambda q: q.filter(func.lower(models.Metric.name) == lowered).order_by(
-                models.Metric.created_at
-            )
+            lambda q: q.filter(
+                func.lower(models.Metric.name) == lowered, is_current_metric()
+            ).order_by(models.Metric.created_at)
         )
         .first()
     )

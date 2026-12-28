@@ -1,9 +1,12 @@
-"""Filters that keep metric-owned rows out of the user-facing lists.
+"""Filters that keep rows the user doesn't manage out of the user-facing lists.
 
 A metric's tuning test set and its test cases live in the normal ``test_set`` /
 ``test`` tables but belong to a metric rather than to the user's own library.
 Both the list query and the ``X-Total-Count`` header beside it have to exclude
 them, or a grid shows a total that does not match the rows it can page through.
+
+The same goes for a test or metric kept in a file: each edited version is its own row, and
+only the versions a test set links are listed.
 
 Used by ``crud/`` list functions and by the ``with_count_header`` decorator, so
 it lives here rather than in either one.
@@ -11,7 +14,10 @@ it lives here rather than in either one.
 
 from typing import Callable, Type
 
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Query
+
+from rhesis.backend.app import models
 
 
 def exclude_metric_owned(model: Type) -> Callable[[Query], Query]:
@@ -25,3 +31,23 @@ def exclude_metric_owned(model: Type) -> Callable[[Query], Query]:
         return query.filter(model.metric_id.is_(None))
 
     return _filter
+
+
+def is_current_test() -> ColumnElement[bool]:
+    """Not a version of a file's test that no test set uses now."""
+    # Aliased: a caller may join the association table itself.
+    links = models.test_test_set_association.alias()
+    linked = select(links.c.test_id).where(links.c.test_id == models.Test.id).exists()
+    return or_(models.Test.key.is_(None), linked)
+
+
+def is_current_metric() -> ColumnElement[bool]:
+    """Not a version of a file's metric that no test set uses now."""
+    links = models.test_set_metric_association.alias()
+    linked = select(links.c.metric_id).where(links.c.metric_id == models.Metric.id).exists()
+    return or_(models.Metric.content_hash.is_(None), linked)
+
+
+def only_listed_tests(query: Query) -> Query:
+    """The tests ``GET /tests`` shows, apart from the Explorer's."""
+    return exclude_metric_owned(models.Test)(query).filter(is_current_test())
