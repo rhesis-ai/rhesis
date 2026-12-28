@@ -188,6 +188,35 @@ def test_a_batch_without_the_root_span_leaves_the_reply_parked(conversation):
     assert conversation.replies() == [("Hi", "Hello!")]
 
 
+def test_a_reply_that_comes_before_its_span_takes_no_connection(conversation, monkeypatch):
+    # The invoker's caller may hold one already, so a second one could use up the pool.
+    connect = Mock(side_effect=conversation_linking.get_db_with_tenant_variables)
+    monkeypatch.setattr(conversation_linking, "get_db_with_tenant_variables", connect)
+    for question, reply in [("Hi", "Hello!"), ("Any news?", ""), ("And now?", "Yes.")]:
+        conversation.ask(question, reply)
+        conversation.ingest(conversation.span(question))
+    connect.assert_not_called()
+
+    conversation.ask("Bye", "See you!", flushed=[conversation.span("Bye")])
+    connect.assert_called_once()
+
+
+def test_a_reply_that_comes_after_its_span_without_redis(conversation, monkeypatch):
+    # Then ingest, which runs in another process, can't tell the invoker about the span.
+    monkeypatch.setattr(conversation_linking, "_cache", _cache(in_redis=False))
+    conversation.ask("Hi", "Hello!", flushed=[conversation.span("Hi")])
+
+    assert conversation.replies() == [("Hi", "Hello!")]
+
+
+def test_a_reply_finds_its_span_even_if_ingest_does_not_look_again(conversation, monkeypatch):
+    # The worker can be stopped right after it stored the span.
+    monkeypatch.setattr(ingest_job, "process_stored_spans", Mock(side_effect=SystemError))
+    conversation.ask("Hi", "Hello!", flushed=[conversation.span("Hi")])
+
+    assert conversation.replies() == [("Hi", "Hello!")]
+
+
 def test_a_reply_parked_while_its_span_is_being_stored(conversation, monkeypatch):
     # After ingest looked for a reply, and before the invoker can see the span.
     store_spans = ingest.store_spans
@@ -231,6 +260,7 @@ def test_a_reply_is_returned_even_if_linking_it_fails(conversation, monkeypatch)
     monkeypatch.setattr(conversation_linking, "recent_root_spans", unreachable)
     conversation.ask("Hi", "Hello!", flushed=[conversation.span("Hi")])
 
+    unreachable.assert_called_once()
     assert conversation.replies() == [("Hi", None)]
 
 

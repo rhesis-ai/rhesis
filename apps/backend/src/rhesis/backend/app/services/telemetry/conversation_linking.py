@@ -42,10 +42,10 @@ SDK endpoints, however, emit spans asynchronously via the SDK's
 output/files and injecting them when the spans arrive.
 
 An output can also come after its spans, since a test run flushes them
-before the SDK returns the reply.  So both sides look for the other: ingest
-looks for a parked turn before it stores a root span and again after the
-commit, and the invoker parks the turn, then looks for a stored root span
-(``link_pending_output``).
+before the SDK returns the reply.  So ingest looks for a parked turn before
+it stores a root span and again after the commit, and leaves a note if there
+is none.  An invoker that finds the note when it parks the turn looks for the
+stored root span (``link_pending_output``).
 """
 
 import json
@@ -139,6 +139,7 @@ _PREFIX_PENDING = "convlink:v2:pending:"
 _PREFIX_REVERSE = "convlink:v2:reverse:"
 _PREFIX_TURNS = "convlink:v2:turns:"  # per trace, a sorted set of its turns by time
 _PREFIX_ROOTS = "convlink:v2:roots:"  # per trace, a hash of turn id to root span id
+_PREFIX_WAITING = "convlink:v2:waiting:"  # per trace, a note that a root span came without a turn
 _PREFIX_FILES = "convlink:v2:files:"
 
 
@@ -338,8 +339,11 @@ class ConversationLinkingCache(RedisBackedCache):
 
     def park_turn(
         self, organization_id: str, project_id: str, trace_id: str, turn: ParkedTurn
-    ) -> None:
-        """Keep a turn for ``_CACHE_TTL``, however long its conversation goes on."""
+    ) -> bool:
+        """Keep a turn for ``_CACHE_TTL``, however long its conversation goes on.
+
+        Returns whether its root span may have come already.
+        """
         key = (organization_id, project_id, trace_id)
         if self._using_redis:
             try:
@@ -348,13 +352,14 @@ class ConversationLinkingCache(RedisBackedCache):
                 pipe.zadd(turns_key, {json.dumps(asdict(turn)): turn.parked_at})
                 pipe.zremrangebyscore(turns_key, "-inf", time.time() - _CACHE_TTL)
                 pipe.expire(turns_key, _CACHE_TTL)
-                pipe.execute()
-                return
+                pipe.exists(_key(_PREFIX_WAITING, *key))
+                return bool(pipe.execute()[-1])
             except Exception as exc:
                 logger.warning(f"Redis write failed for park_turn, falling back to memory: {exc}")
 
         with self._lock:
             self._parked_turns = [*self._fresh_turns(), (key, turn)]
+        return True  # ingest runs in another process, so it can't leave a note here
 
     def turns_of(
         self, organization_id: str, project_id: str, roots: List[Any]
@@ -362,16 +367,20 @@ class ConversationLinkingCache(RedisBackedCache):
         """The turn that each root span belongs to, None where none is parked.
 
         A turn stays with the first root span that fits it. So a retry, a resent batch, and
-        ingest and the invoker asking at the same moment all get the same answer.
+        ingest and the invoker asking at the same moment all get the same answer. A root
+        span without a turn leaves the note that ``park_turn`` looks for.
         """
         keys = [(organization_id, project_id, root.trace_id) for root in roots]
         if self._using_redis:
             try:
                 turns = self._load_turns(set(keys))
-                return [
+                found = [
                     _match(root, turns[key], partial(self._claim, key))
                     for key, root in zip(keys, roots, strict=True)
                 ]
+                waiting = [key for key, turn in zip(keys, found, strict=True) if not turn]
+                self._pipeline_set({_key(_PREFIX_WAITING, *key): "1" for key in waiting})
+                return found
             except Exception as exc:
                 logger.warning(f"Redis read failed for turns_of, falling back to memory: {exc}")
 
@@ -628,7 +637,7 @@ def register_pending_output(
     project_id: Any,
     mapped_input: str,
     seconds: float = math.inf,
-) -> None:
+) -> bool:
     """Park a turn's mapped output for the turn's root span.
 
     Called by ``SdkEndpointInvoker.invoke()`` after response mapping.
@@ -639,14 +648,18 @@ def register_pending_output(
     Park an empty output too, or that turn's root span gets the next
     turn with the same question. ``organization_id``/``project_id``
     must be the scope the spans will be ingested under.
+
+    Returns whether that root span may be stored already. If so, call
+    ``link_pending_output``, as ingest may not come back for the output.
     """
     scope = _scope(organization_id, project_id)
     if scope is None:
-        return
+        return False
     output = mapped_output[: ConversationContext.MAX_IO_LENGTH]
     turn = ParkedTurn(_question(mapped_input), output, seconds)
-    _get_cache().park_turn(*scope, trace_id, turn)
+    may_be_stored = _get_cache().park_turn(*scope, trace_id, turn)
     logger.debug(f"[CONVERSATION_IO] Parked pending output for trace_id={trace_id}")
+    return may_be_stored
 
 
 def inject_pending_output(
@@ -705,8 +718,8 @@ def link_pending_output(
 ) -> None:
     """Write the output just parked on its turn's root span, if that is stored already.
 
-    Ingest takes what is parked after its commit, and this looks for the span
-    after parking, so whichever comes second finds the other. ``sent_at`` is the
+    Only call it when ``register_pending_output`` says so: a caller may hold a database
+    connection during the call, and this takes a second one. ``sent_at`` is the
     ``time.monotonic()`` of the call: a span stored before it is an earlier turn's.
     """
     scope = _scope(organization_id, project_id)

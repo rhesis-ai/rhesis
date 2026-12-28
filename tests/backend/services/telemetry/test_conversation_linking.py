@@ -592,6 +592,13 @@ class TestConversationLinkingCacheRedis:
         assert _k("trace-1") in cache._pending_links
         assert cache._pending_links[_k("trace-1")].conversation_id == "conv-1"
 
+    def test_a_turn_redis_did_not_take_may_have_a_stored_root_span(self):
+        cache = self._make_cache_with_redis()
+        cache._redis.pipeline.side_effect = ConnectionError("Redis down")
+
+        assert cache.park_turn(ORG, PROJ, "trace-1", ParkedTurn("Hi", "Hello!", seconds=1))
+        assert len(cache._parked_turns) == 1
+
     def test_redis_read_failure_falls_back_to_memory(self):
         """When Redis GET fails, reverse lookup falls back to in-memory."""
         cache = self._make_cache_with_redis()
