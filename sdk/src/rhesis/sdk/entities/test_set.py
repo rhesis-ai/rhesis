@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Union
 
 from jinja2 import Template
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities import BaseEntity, Endpoint
@@ -20,7 +20,7 @@ from rhesis.sdk.entities.run_metrics import (
     metric_list,
     run_metric,
 )
-from rhesis.sdk.entities.test import Test
+from rhesis.sdk.entities.test import Test, check_key
 from rhesis.sdk.enums import ExecutionMode, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.models.base import BaseLLM
@@ -122,10 +122,16 @@ class TestSet(BaseEntity):
         "test_set_type",
         "metadata",
         "id",
+        "key",
     )
 
     id: Optional[str] = None
+    # Names the test set for good when it is kept as a file: the file's name.
+    key: Optional[str] = None
     tests: Optional[list[Test]] = None
+    # The metrics that judge every test, for a new test set: names, or metrics. On a saved
+    # one, use get_metrics(), add_metric() and remove_metric().
+    metrics: Optional[List[Any]] = Field(default=None, exclude=True)
     categories: Optional[list[str]] = None
     topics: Optional[list[str]] = None
     requirements: Optional[list[str]] = None
@@ -135,6 +141,11 @@ class TestSet(BaseEntity):
     short_description: Optional[str] = None
     test_set_type: Optional[TestType] = None
     metadata: Optional[dict] = None
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, value: Optional[str]) -> Optional[str]:
+        return check_key(value)
 
     @field_validator("test_set_type", mode="before")
     @classmethod
@@ -1017,6 +1028,8 @@ class TestSet(BaseEntity):
         # Validate that each test has required fields set
         if self.tests:
             for i, test in enumerate(self.tests):
+                if test.key:  # from a file, where the platform's defaults fill these in
+                    continue
                 missing_test_fields = [
                     field for field in Test._push_required_fields if not getattr(test, field, None)
                 ]
@@ -1031,6 +1044,8 @@ class TestSet(BaseEntity):
         data = self.model_dump(mode="json", exclude_none=True)
         # Bulk endpoint requires a tests list; default to empty when none provided
         data.setdefault("tests", [])
+        if self.metrics:
+            data["metrics"] = self._metrics_to_create_with()
 
         client = APIClient()
         response = client.send_request(
@@ -1044,6 +1059,51 @@ class TestSet(BaseEntity):
             self.id = response["id"]
 
         return response
+
+    def _metrics_to_create_with(self) -> List[str]:
+        """Each metric by name or id. The platform finds the names, and makes the built-in
+        "Matches the expected answer" the first time one is needed."""
+        return [m if isinstance(m, str) else metric_id_of(m) for m in self.metrics or []]
+
+    @classmethod
+    def from_yaml(cls, filename: Union[str, Path]) -> "TestSet":
+        """Load a test set from a YAML file, such as one kept in ``.rhesis/test-sets/``.
+
+        The file's name is the test set's key, and every test has a key of its own::
+
+            name: Plans and prices
+            metrics: [Matches the expected answer]
+            tests:
+              - key: starter-price
+                input: How much does the Starter plan cost?
+                expected_response: 29 EUR per workspace per month
+
+        A simulated test has a ``goal`` instead of an ``input``, and optionally
+        ``restrictions``, ``instructions``, ``scenario``, ``min_messages`` and
+        ``max_messages``. Either kind takes ``expect: {tool_calls: [...]}``, ``requirement``,
+        ``topic`` and ``test_parameters``. A metric is a saved one's name, the settings of
+        ``Metric(...)``, or a rule's ``class_name`` and ``config``.
+
+        Raises:
+            FileNotFoundError: If the file does not exist.
+            TestSetFileError: With every problem in the file, and the test each one is in.
+        """
+        from rhesis.sdk.entities.test_set_yaml import read_test_set
+
+        return cls(**read_test_set(Path(filename)))
+
+    def to_yaml(self, filename: Union[str, Path]) -> None:
+        """Save the test set as a YAML file that ``from_yaml`` reads.
+
+        A test without a key gets one from its first words. Saved metrics are written by name.
+        A test's category, metadata and language are not written.
+
+        Raises:
+            ValueError: If a test or a metric holds something the file can't.
+        """
+        from rhesis.sdk.entities.test_set_yaml import write_test_set
+
+        write_test_set(self, Path(filename))
 
     def to_csv(self, filename: Union[str, Path]) -> None:
         """Save the tests from this test set to a CSV file.

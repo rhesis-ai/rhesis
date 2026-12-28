@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Union
 
 from pydantic import BaseModel, field_validator, model_validator
@@ -35,6 +36,45 @@ _CONFIGURATION_FIELDS = (
 _TOOL_CALL_FIELDS = ("expected_tool_calls", "expected_tool_calls_per_turn")
 
 
+#: Shorthands ``Test(...)`` takes for a turn limit, and the field each one fills.
+_LIMIT_SHORTHANDS = {"min_messages": "min_turns", "max_messages": "max_turns"}
+
+_KEY_PATTERN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
+_MAX_KEY_LENGTH = 100
+KEY_HINT = "lower-case letters, digits, '-', '_' and '.', such as refund-twice"
+
+
+def is_key(value: str) -> bool:
+    return len(value) <= _MAX_KEY_LENGTH and _KEY_PATTERN.fullmatch(value) is not None
+
+
+def check_key(value: Optional[str]) -> Optional[str]:
+    if value is not None and not is_key(value):
+        raise ValueError(f"{value!r} is not a key: use {KEY_HINT}")
+    return value
+
+
+def _expand_shorthands(data: Dict[str, Any]) -> Dict[str, Any]:
+    """``input``, ``expected_response``, ``min_messages`` and ``max_messages`` written out."""
+    data = dict(data)
+    message = data.pop("input", None)
+    response = data.pop("expected_response", None)
+    if message is not None:
+        if data.get("prompt") is not None:
+            raise ValueError("Pass input or prompt, not both")
+        data["prompt"] = Prompt(content=message, expected_response=response)
+    elif response is not None:
+        raise ValueError("expected_response needs an input; beside a prompt, put it in the prompt")
+    for shorthand, field in _LIMIT_SHORTHANDS.items():
+        limit = data.pop(shorthand, None)
+        if limit is None:
+            continue
+        if data.get(field) is not None:
+            raise ValueError(f"Pass {shorthand} or {field}, not both")
+        data[field] = limit
+    return data
+
+
 class TestConfiguration(BaseModel):
     goal: Optional[str] = None  # Required on multi-turn tests; single-turn tests have none
     instructions: str = ""  # Optional - how Penelope should conduct the test
@@ -61,10 +101,18 @@ def _kept(calls: List[ExpectedToolCall], arguments: bool) -> List[ExpectedToolCa
 
 
 class Test(BaseEntity):
+    """A test: one message, or a goal that a simulated user works towards::
+
+    Test(input="How long is the free trial?", expected_response="21 days")
+    Test(goal="Get order ORD-1 refunded twice", max_messages=6)
+    """
+
     endpoint = ENDPOINT
     _push_required_fields: ClassVar[tuple[str, ...]] = ("category", "requirement")
     _write_only_fields: ClassVar[tuple[str, ...]] = ("files",)
 
+    # Names the test for good in a test set kept as a file.
+    key: Optional[str] = None
     category: Optional[str] = None
     topic: Optional[str] = None
     requirement: Optional[str] = None
@@ -95,6 +143,7 @@ class Test(BaseEntity):
         """
         if not isinstance(data, dict):
             return data
+        data = _expand_shorthands(data)
 
         # If test_configuration already provided, use it and remove separate fields
         if "test_configuration" in data and data["test_configuration"] is not None:
@@ -155,6 +204,11 @@ class Test(BaseEntity):
                 # Remove test_metadata if metadata already exists
                 data.pop("test_metadata", None)
         return data
+
+    @field_validator("key")
+    @classmethod
+    def _valid_key(cls, value: Optional[str]) -> Optional[str]:
+        return check_key(value)
 
     @field_validator("category", "topic", "requirement", mode="before")
     @classmethod
