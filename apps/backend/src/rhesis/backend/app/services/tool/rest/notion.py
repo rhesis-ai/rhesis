@@ -1,17 +1,32 @@
 """Notion REST API source for deterministic page content extraction."""
 
+import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
 
 import httpx
 
-from .schemas import FetchedSource
+from rhesis.backend.app.error_handlers import UserFacingValueError
+from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 
 logger = logging.getLogger(__name__)
 
 _NOTION_API = "https://api.notion.com/v1"
 _NOTION_VERSION = "2022-06-28"
+_NOTION_DOMAINS = ("notion.so", "notion.com", "notion.site")
+
+# Rate limited and overloaded: Notion asks clients to wait, then try again.
+_WAIT_STATUSES = (429, 529)
+# For one import in total, because the web app gives up on it after 300 seconds.
+_MAX_WAIT_SECONDS = 120
+
+
+def _retry_after_seconds(response: httpx.Response) -> int:
+    """How long Notion asks to wait, or its full one-minute window if it doesn't say."""
+    value = response.headers.get("Retry-After", "")
+    return max(int(value), 1) if value.isdigit() else 60
 
 
 class NotionRestClient:
@@ -26,6 +41,7 @@ class NotionRestClient:
             "Authorization": f"Bearer {token}",
             "Notion-Version": _NOTION_VERSION,
         }
+        self._wait_left = _MAX_WAIT_SECONDS
 
     async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
         """Verify credentials by calling GET /v1/users/me."""
@@ -68,13 +84,14 @@ class NotionRestClient:
         """
         page_id = self._extract_page_id(page_id_or_url)
         async with httpx.AsyncClient(headers=self._headers, timeout=30) as client:
-            return await self._fetch_page(client, page_id, include_children)
+            return await self._fetch_page(client, page_id, include_children, seen={page_id})
 
     async def _fetch_page(
         self,
         client: httpx.AsyncClient,
         page_id: str,
         include_children: bool,
+        seen: Set[str],
     ) -> List[FetchedSource]:
         """Fetch one page and recurse into subpages if requested."""
         title = await self._fetch_page_title(client, page_id)
@@ -86,9 +103,17 @@ class NotionRestClient:
 
         if include_children:
             for child in child_pages:
+                # A synced block can show a subpage again, even inside that subpage.
+                if child["id"] in seen:
+                    continue
+                seen.add(child["id"])
                 try:
-                    sub_docs = await self._fetch_page(client, child["id"], include_children=True)
+                    sub_docs = await self._fetch_page(
+                        client, child["id"], include_children=True, seen=seen
+                    )
                     docs.extend(sub_docs)
+                except UserFacingValueError:  # Notion still limits requests
+                    raise
                 except Exception as e:
                     logger.warning("Skipping subpage '%s': %s", child["title"], e)
 
@@ -97,15 +122,22 @@ class NotionRestClient:
     async def _fetch_page_title(self, client: httpx.AsyncClient, page_id: str) -> str:
         """Fetch the title of a Notion page from its properties."""
         try:
-            response = await client.get(f"{_NOTION_API}/pages/{page_id}")
+            response = await self._get(client, f"{_NOTION_API}/pages/{page_id}")
+            # A database's blocks come back as an empty list, so only this message gives it away.
+            if response.status_code == 400 and "is a database" in response.json()["message"]:
+                raise UserFacingValueError(
+                    "This link leads to a Notion database, and only pages can be imported. "
+                    "Open a page in the database and paste its link instead."
+                )
             if response.status_code != 200:
                 return "Untitled"
             data = response.json()
             props = data.get("properties", {})
-            # Title property can be named "title" or "Name" depending on page type
-            title_prop = props.get("title") or props.get("Name") or {}
-            title_items = title_prop.get("title", [])
+            # A database row's title is keyed by its column's name, so find it by its content.
+            title_items = next((prop["title"] for prop in props.values() if "title" in prop), [])
             return "".join(item.get("plain_text", "") for item in title_items) or "Untitled"
+        except UserFacingValueError:
+            raise
         except Exception:
             return "Untitled"
 
@@ -140,14 +172,35 @@ class NotionRestClient:
                 else:
                     content_blocks.append(block)
                     if block.get("has_children"):
-                        sub_blocks, _ = await self._fetch_page_blocks(client, block["id"])
+                        sub_blocks, sub_pages = await self._fetch_page_blocks(client, block["id"])
                         block["_children"] = sub_blocks
+                        child_pages.extend(sub_pages)
 
             if not data.get("has_more"):
                 break
             cursor = data.get("next_cursor")
 
         return content_blocks, child_pages
+
+    async def _get(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> httpx.Response:
+        """GET, waiting as long as Notion asks to when it limits requests."""
+        while True:
+            response = await client.get(url, params=params)
+            if response.status_code not in _WAIT_STATUSES:
+                return response
+            wait = _retry_after_seconds(response)
+            if wait > self._wait_left:
+                raise UserFacingValueError(
+                    "Notion is limiting requests right now. Try the import again in a few minutes."
+                )
+            self._wait_left -= wait
+            logger.info("Notion limits requests, waiting %d seconds", wait)
+            await asyncio.sleep(wait)
 
     async def _request_blocks(
         self,
@@ -160,7 +213,7 @@ class NotionRestClient:
         if cursor:
             params["start_cursor"] = cursor
 
-        response = await client.get(f"{_NOTION_API}/blocks/{block_id}/children", params=params)
+        response = await self._get(client, f"{_NOTION_API}/blocks/{block_id}/children", params)
 
         if response.status_code == 404:
             raise ValueError(
@@ -184,7 +237,8 @@ class NotionRestClient:
         """Normalize a Notion page ID or URL to UUID format with dashes.
 
         Accepts:
-        - Full Notion URL: https://www.notion.so/Page-Title-30515268a407818fa99bce93e0a7f172
+        - Full Notion URL: https://app.notion.com/p/30515268a407818fa99bce93e0a7f172
+        - Older Notion URL: https://www.notion.so/Page-Title-30515268a407818fa99bce93e0a7f172
         - Raw 32-char ID:  30515268a407818fa99bce93e0a7f172
         - UUID format:     30515268-a407-818f-a99b-ce93e0a7f172
 
@@ -192,16 +246,14 @@ class NotionRestClient:
             ValueError: If the input is a non-Notion URL or does not contain a valid page ID.
         """
         if input.startswith("http"):
-            from urllib.parse import urlparse
-
-            host = urlparse(input).hostname or ""
-            if not (host == "notion.so" or host.endswith(".notion.so")):
+            url = urlparse(input)
+            host = url.hostname or ""
+            if not any(host == d or host.endswith(f".{d}") for d in _NOTION_DOMAINS):
                 raise ValueError(
-                    f"Expected a Notion URL (notion.so) but got: {input!r}. "
+                    f"Expected a Notion URL ({', '.join(_NOTION_DOMAINS)}) but got: {input!r}. "
                     "Make sure you selected the correct tool for this URL."
                 )
-            path = input.split("?")[0].rstrip("/")
-            last_segment = path.split("/")[-1]
+            last_segment = url.path.rstrip("/").split("/")[-1]
             raw = re.sub(r"[^a-f0-9]", "", last_segment.lower())[-32:]
         else:
             raw = input.replace("-", "").lower()
