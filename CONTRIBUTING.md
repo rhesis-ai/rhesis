@@ -64,8 +64,9 @@ make format && make lint && make test
 
 4. **Commit your changes:**
 ```bash
-git commit -m "feat: your descriptive commit message"
+git commit -s -m "feat: your descriptive commit message"
 ```
+> `-s` adds the [sign-off](#developer-certificate-of-origin-dco) that every commit needs.
 
 5. **Push and create a Pull Request:**
 ```bash
@@ -94,7 +95,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ## How We Review
 
-We aim to reply within two days. If you haven't heard from us by then, please leave a comment to remind us. Checks on pull requests from forks wait for our approval after every push, so it's normal if yours don't start right away.
+We aim to reply within two days. If you haven't heard from us by then, please leave a comment. Checks on pull requests from forks wait for our approval after every push, so it's normal if yours don't start right away.
 
 [This list](.agents/skills/contributor-pr-queue/SKILL.md#4-rank) shows how we decide what to review first.
 

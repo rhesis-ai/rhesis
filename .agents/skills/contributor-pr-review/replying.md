@@ -10,35 +10,32 @@ come back. We're polite, kind and professional, and we write like colleagues.
 ## How we sound
 
 - **Thank them for something specific.** "The before and after pictures made this easy to review"
-  tells them what to repeat. "Amazing work!!!" doesn't. One thank-you at the start is enough, and a
-  short one at the end of a long review.
-- **Know who you're talking to.** Welcome a first contribution. Notice a returning contributor, or
-  the third PR this week. Address them by `@handle`, and check it's the right person.
+  tells them what to repeat. "Amazing work!!!" doesn't. Once is enough, plus a short thank-you at the
+  end of a long review.
+- **Know who you're talking to.** Welcome a first contribution, and notice a returning contributor.
+  Address them by `@handle`, and check it's the right person. Don't repeat the same phrases to
+  someone with several open PRs.
 - **Write "we" and "let's".** "Let's cover the async path too", not "you forgot the async path" or
-  "how will you handle async?".
-- **Say what we checked**, so the praise and the requests both carry weight. "Your new tests fail on
-  `main` and pass here" is the most useful sentence in a review.
+  "how will you handle async?". "I" is fine for what you tried yourself.
+- **Say what we checked.** "Your new tests fail on `main` and pass here" is the most useful sentence
+  in a review.
 - **Give each request its reason and its evidence**: the file and line, the input and the wrong
   output, or the sibling that already does it.
 - **Say what blocks and what doesn't.** Number the points that must change. Mark the others
   "optional", and mean it.
-- **Own our mistakes**: a wrong suggestion, a vague issue, a slow reply, or a check that broke
-  because `main` moved. Say sorry once and move on.
+- **Own our mistakes**, such as a wrong suggestion, a slow reply, or a check that broke because `main`
+  moved. Say sorry once and move on.
 - **End with the next step** and who takes it.
 
-Keep it short. A clean PR needs two to four sentences. Match the praise to the work, and don't
-repeat the same phrases to someone with several open PRs.
-
-Write plain sentences. No em dashes, no marketing words, no "setup: payoff" sentences, at most one
-emoji and usually none.
+Keep it short. A clean PR needs two to four sentences. Write plain sentences, with no em dashes, no
+marketing words, no "setup: payoff" sentences, and at most one emoji.
 
 ## What stays out
 
-The repo is public. Leave out other customers and contributors, internal plans and dates, production
-details, and how a weakness could be abused. Never guess at someone's motives, skill, gender or use
+The repo is public. Leave out customers, remarks about other contributors, internal plans and dates,
+production details, and how a weakness could be abused. If a PR shows a security problem, tell the maintainer
+first and reply only when they've decided how. Never guess at someone's motives, skill, gender or use
 of AI. Don't promise a merge or release date.
-
-If a PR shows a security problem, tell the maintainer first and reply only when they've decided how.
 
 ## Shapes that work
 
@@ -115,19 +112,16 @@ Or, if the evidence still points the other way:
 > once in the shared helper. Could we continue in #1 and close the other two? The rest are
 > separate, and we'll go through them one by one.
 
-**A friendly nudge** (after about five quiet days)
+**A friendly nudge**
 
 > Hi @name, just checking in! This is close. Only the test for the empty case is left, and then we
 > can merge. If you're short on time, tell us and we'll gladly finish it, with your name on it.
 
-List exactly what's left each time. A second nudge, about a week later, offers to finish it or close
-it for now, and says they can reopen it whenever they like.
-
 **We finished it ourselves**
 
 > I made the last two changes so we can get this in: a rebase onto `main` and the missing blank line.
-> Your commits are unchanged. If you keep working on this branch, run `git fetch` and reset to it
-> first. Thank you for the fix!
+> You're still the author of your commits. If you keep working on this branch, run `git fetch` and
+> reset to it first. Thank you for the fix!
 
 **Decline**
 
@@ -153,7 +147,7 @@ Offer a follow-up only if it's real and useful. "Merged, thank you!" is fine too
 > start, and the CSV export next to it already handles the same case. `CONTRIBUTING.md` has the setup
 > and the sign-off we need on commits. Ask here if you get stuck.
 
-If it changes the design, the database or deletes data, ask for a short plan first:
+If we need a plan first:
 
 > Thanks @name! Before you write any code, could you sketch the approach here in a few lines? We need
 > to decide what happens to files that are already stored, and it's easier to settle that now.
@@ -175,12 +169,11 @@ If you can't reproduce it, say what you tried and ask for the one thing that wou
 
 **A question or an idea**
 
-Answer the question first, then link to the docs. If the docs should have answered it, say that we'll
-fix them. For an idea, say whether it fits and what's still open. If we need to think about it, say so.
+Answer the question first, then link to the docs, and say we'll fix them if they should have answered
+it. For an idea, say whether it fits and what's still open, or that we need to think about it.
 
 ## Before you show the draft
 
-- Every sentence that states a fact has its evidence in the report, and you ran or read it yourself.
-- Every suggestion was tried, or is written as a question.
-- The head commit is still the one you reviewed, and nothing you ask for is already done.
+- Each fact has its evidence in the report, and each suggestion was tried or is written as a question.
+- Nothing you ask for is already done, or goes against what we told them before.
 - It reads well to someone who is new here and whose first language may not be English.
