@@ -128,6 +128,11 @@ class TestReading:
         with pytest.raises(FileNotFoundError):
             SdkTestSet.from_yaml(tmp_path / "none.yaml")
 
+    def test_a_file_that_is_not_utf8(self, tmp_path):
+        (tmp_path / "s.yaml").write_bytes(b"name: \xff")
+        with pytest.raises(TestSetFileError, match="is not UTF-8 text"):
+            SdkTestSet.from_yaml(tmp_path / "s.yaml")
+
     def test_the_file_name_must_be_a_key(self, read):
         with pytest.raises(TestSetFileError, match="the file's name is the test set's key"):
             read(FACTS, "Bad Name.yaml")
@@ -260,7 +265,20 @@ class TestWriting:
 
     @pytest.mark.parametrize(
         "text",
-        ["no", "on", "29", "1.5e3", "2026-12-28", "12:30", "a: b\n# c\n", " x ", "é, 你", "="],
+        [
+            "no",
+            "on",
+            "29",
+            "1.5e3",
+            "2026-12-28",
+            "12:30",
+            "a: b\n# c\n",
+            " x ",
+            "é, 你",
+            "=",
+            "a\x85b",
+            "a\u2028b\r\n",
+        ],
     )
     def test_any_text_reads_back_the_same(self, tmp_path, text):
         path = tmp_path / "s.yaml"
@@ -297,6 +315,11 @@ class TestShorthands:
         assert SdkTest(input="hi", expected_response="ho").prompt.expected_response == "ho"
         config = SdkTest(goal="g", min_messages=2, max_messages=4).test_configuration
         assert (config.min_turns, config.max_turns) == (2, 4)
+
+    @pytest.mark.parametrize("own", [None, "own"])
+    def test_an_expected_response_beside_a_prompt(self, own):
+        test = SdkTest(prompt={"content": "a", "expected_response": own}, expected_response="b")
+        assert (test.prompt.content, test.prompt.expected_response) == ("a", own or "b")
 
     @pytest.mark.parametrize(
         "fields",

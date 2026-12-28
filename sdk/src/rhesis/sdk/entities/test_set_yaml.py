@@ -126,10 +126,13 @@ for _name, _pattern, _first in _PLAIN_VALUES:
         )
 
 
+#: Line breaks to YAML 1.1, which would read them back as a space or a plain line break.
+_RARE_BREAKS = re.compile("[\r\x85\u2028\u2029]")
+
+
 def _text_node(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
-    return dumper.represent_scalar(
-        "tag:yaml.org,2002:str", text, style="|" if "\n" in text else None
-    )
+    style = '"' if _RARE_BREAKS.search(text) else "|" if "\n" in text else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", text, style=style)
 
 
 _Dumper.add_representer(str, _text_node)
@@ -147,6 +150,8 @@ def read_test_set(path: Path) -> Dict[str, Any]:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
     except yaml.YAMLError as error:
         raise TestSetFileError([f"{path}: {_yaml_problem(error)}"]) from error
+    except UnicodeDecodeError as error:
+        raise TestSetFileError([f"{path}: is not UTF-8 text"]) from error
     if not isinstance(data, dict):
         raise TestSetFileError([f"{path}: must hold a name and tests"])
     problems = _field_problems(data, _SET_FIELDS, required=("name", "tests"))

@@ -54,6 +54,16 @@ def check_key(value: Optional[str]) -> Optional[str]:
     return value
 
 
+def _with_response(prompt: Any, response: str) -> Prompt:
+    """0.24.0 took an expected response beside a prompt; the prompt's own one wins."""
+    if prompt is None:
+        raise ValueError("expected_response needs an input")
+    prompt = Prompt.model_validate(prompt)
+    if prompt.expected_response is not None:
+        return prompt
+    return prompt.model_copy(update={"expected_response": response})
+
+
 def _expand_shorthands(data: Dict[str, Any]) -> Dict[str, Any]:
     """``input``, ``expected_response``, ``min_messages`` and ``max_messages`` written out."""
     data = dict(data)
@@ -64,7 +74,7 @@ def _expand_shorthands(data: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("Pass input or prompt, not both")
         data["prompt"] = Prompt(content=message, expected_response=response)
     elif response is not None:
-        raise ValueError("expected_response needs an input; beside a prompt, put it in the prompt")
+        data["prompt"] = _with_response(data.get("prompt"), response)
     for shorthand, field in _LIMIT_SHORTHANDS.items():
         limit = data.pop(shorthand, None)
         if limit is None:
