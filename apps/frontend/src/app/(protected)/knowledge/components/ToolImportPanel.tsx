@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   forwardRef,
   useImperativeHandle,
 } from 'react';
@@ -153,6 +154,9 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       null
     );
     const notifications = useNotifications();
+    // Links that could not be fetched, so the rest can't count as a clean import
+    const failedLinks = useRef(0);
+    const savedAny = useRef(false);
 
     const [urlItems, setUrlItems] = useState<UrlItem[]>([
       { id: safeRandomUUID(), url: '', status: 'pending' },
@@ -177,22 +181,25 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       if (importing) return;
       if (previewItems) {
         setPreviewItems(null);
+        // Rows saved by an earlier run stay done, or they'd be saved twice
         setUrlItems(prev =>
-          prev.map(i => ({
-            ...i,
-            status: 'pending',
-            error: undefined,
-            title: undefined,
-          }))
+          prev.map(i =>
+            i.status === 'success'
+              ? i
+              : { ...i, status: 'pending', error: undefined, title: undefined }
+          )
         );
       } else {
         setUrlItems([{ id: safeRandomUUID(), url: '', status: 'pending' }]);
         setError(null);
         setIncludeChildren(false);
         setPreviewItems(null);
-        onClose();
+        // A kept-open panel may have saved sources the list doesn't show yet
+        if (savedAny.current && onSuccess) onSuccess();
+        else onClose();
+        savedAny.current = false;
       }
-    }, [importing, previewItems, onClose]);
+    }, [importing, previewItems, onClose, onSuccess]);
 
     const handleUrlChange = (id: string, url: string) => {
       setUrlItems(prev =>
@@ -238,7 +245,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
 
         const provider = tool.tool_provider_type?.type_value ?? 'tool';
         let successCount = 0;
-        let errorCount = 0;
+        let errorCount = failedLinks.current;
 
         for (const preview of items) {
           try {
@@ -255,6 +262,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
                 },
                 toolSourceTypeId
               );
+              savedAny.current = true;
             }
             setUrlItems(prev =>
               prev.map(i =>
@@ -298,7 +306,10 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
             { severity: 'error', autoHideDuration: 6000 }
           );
         }
-        if (successCount > 0 && errorCount === 0) onSuccess?.();
+        if (successCount > 0 && errorCount === 0) {
+          savedAny.current = false;
+          onSuccess?.();
+        }
       },
       [tool, toolSourceTypeId, notifications, onSuccess]
     );
@@ -332,7 +343,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       const servicesClient = clientFactory.getServicesClient();
 
       const fetched: PreviewItem[] = [];
-      let fetchError = false;
+      failedLinks.current = 0;
 
       for (const item of pendingItems) {
         try {
@@ -352,13 +363,13 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
               i.id === item.id ? { ...i, status: 'error', error: msg } : i
             )
           );
-          fetchError = true;
+          failedLinks.current++;
         }
       }
 
       setPreviewing(false);
 
-      if (fetchError && fetched.length === 0) return;
+      if (failedLinks.current > 0 && fetched.length === 0) return;
 
       const total = fetched.reduce((sum, p) => sum + p.sources.length, 0);
 
