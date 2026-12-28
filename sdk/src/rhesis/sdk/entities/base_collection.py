@@ -3,9 +3,12 @@ from typing import Any, Generic, Optional, Type, TypeVar
 from requests.exceptions import HTTPError
 
 from rhesis.sdk.clients import APIClient, Endpoints, HTTPStatus, Methods
-from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
+from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors, odata_text
 
 T = TypeVar("T", bound=BaseEntity)
+
+#: The most records the API returns at once.
+_PAGE_SIZE = 100
 
 
 class BaseCollection(Generic[T]):
@@ -19,28 +22,42 @@ class BaseCollection(Generic[T]):
     entity_class: Type[T]
 
     @classmethod
-    def all(cls, filter: Optional[str] = None) -> Optional[list[Any]]:
-        """Retrieve all records from the API for the given endpoint.
+    def _from_api(cls, record: Any) -> T:
+        """One record of a response, keeping only the fields the entity has."""
+        return cls.entity_class.model_validate(record)
+
+    @classmethod
+    @handle_http_errors
+    def all(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> list[Any]:
+        """Retrieve all records from the API for the given endpoint, reading every page.
 
         Args:
             filter: Optional OData filter string to filter results
                    (e.g., "tolower(name) eq 'test'" or "status eq 'active'")
+            limit: The most records to return, such as the 50 newest test runs
 
         Returns:
             List of records matching the filter, or all records if no filter is provided
         """
         client = APIClient()
+        params: dict[str, Any] = {"$filter": filter} if filter else {}
+        # By id: a record created while reading shifts the pages.
+        records: dict[str, Any] = {}
+        skip, previous = 0, None
+        while limit is None or len(records) < limit:
+            page = client.send_request(
+                endpoint=cls.endpoint,
+                method=Methods.GET,
+                params={**params, "skip": skip, "limit": _PAGE_SIZE},
+            )
+            ids = [str(record["id"]) for record in page]
+            records.update(zip(ids, page, strict=True))
+            # The same page again: a route that returns everything at once.
+            if len(page) < _PAGE_SIZE or ids == previous:
+                break
+            skip, previous = skip + _PAGE_SIZE, ids
 
-        params = {"$filter": filter} if filter else None
-        response = client.send_request(
-            endpoint=cls.endpoint,
-            method=Methods.GET,
-            params=params,
-        )
-
-        # Validate response using Pydantic - automatically filters fields not in the schema
-        validated_instances = [cls.entity_class.model_validate(item) for item in response]
-        return validated_instances
+        return [cls._from_api(record) for record in records.values()][:limit]
 
     @classmethod
     @handle_http_errors
@@ -62,8 +79,7 @@ class BaseCollection(Generic[T]):
         )
 
         if response and len(response) > 0:
-            # Validate response using Pydantic - automatically filters fields not in the schema
-            return cls.entity_class.model_validate(response[0])
+            return cls._from_api(response[0])
         return None
 
     @classmethod
@@ -99,7 +115,7 @@ class BaseCollection(Generic[T]):
             response = client.send_request(
                 endpoint=cls.endpoint,
                 method=Methods.GET,
-                params={"$filter": f"tolower(name) eq '{name.lower()}'"},
+                params={"$filter": f"tolower(name) eq {odata_text(name.lower())}"},
             )
             if isinstance(response, list):
                 if len(response) == 0:
@@ -119,9 +135,7 @@ class BaseCollection(Generic[T]):
                     )
                 response = response[0]
 
-        # Validate response using Pydantic - automatically filters fields not in the schema
-        validated_instance = cls.entity_class.model_validate(response)
-        return validated_instance
+        return cls._from_api(response)
 
     @classmethod
     def exists(cls, id: str) -> bool:

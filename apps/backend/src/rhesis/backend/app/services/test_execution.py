@@ -19,6 +19,7 @@ from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud.endpoint import get_endpoint
 from rhesis.backend.app.database import scope_project_id
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.metric_scope import MetricScopes
@@ -114,7 +115,7 @@ async def execute_test_in_place(
 
     endpoint = get_endpoint(db, UUID(str(endpoint_id)), organization_id, None)
     if endpoint is None:
-        raise ValueError(f"Endpoint {endpoint_id} not found or not accessible")
+        raise UserFacingValueError(f"Endpoint {endpoint_id} not found or not accessible")
     started = time.monotonic()
     conversation = await _converse(
         db, test, endpoint, organization_id, user_id, execution_model, evaluation_model
@@ -269,7 +270,7 @@ def _load_test_for_execution(
     if not test_crud.get_test(
         db, test_id=test_id, organization_id=organization_id, user_id=user_id
     ):
-        raise ValueError(f"Test not found: {test_id}")
+        raise UserFacingValueError(f"Test not found: {test_id}")
     return get_test(db, str(test_id), organization_id)
 
 

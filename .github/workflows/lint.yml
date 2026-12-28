@@ -164,7 +164,9 @@ jobs:
           python-version: '3.12'
 
       # Every pull request used to add a line here, and they all conflicted with each other.
+      # An experimental branch brings along entries written before that, or on main.
       - name: Check no entries were added under Unreleased
+        if: ${{ !startsWith(github.head_ref, 'experimental/') }}
         run: scripts/check-unreleased-untouched.py HEAD^1
 
       # The release tool writes these notes with a model and leaves a marker for a person to

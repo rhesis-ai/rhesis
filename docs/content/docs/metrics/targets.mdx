@@ -239,7 +239,7 @@ A metric with no target, such as one a test lists for itself without one or one 
 | | Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |
 | --- | --- | --- | --- | --- | --- | --- |
 | Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | A function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
-| Targets | Every target. One that needs a reference answer takes neither the per-span targets nor `conversation` | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
+| Targets | Every target. One that needs a reference answer doesn't take the per-span targets | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
 | Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The conversation's turns | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the conversation |
 | Expectations | The expected response, when it needs a reference answer | The test's goal, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
 | Model calls per unit | 1 | 1 | 1 | Not known ahead | 0 | Not known ahead |
@@ -250,7 +250,7 @@ Every family is held to the expectations a unit answers for, as described under 
 
 - Every target runs on every test. A one-turn test is a conversation of one turn, so a `conversation` metric judges it too.
 - On a test with several turns, `turn` judges every turn on its own. The metric fails when a turn fails, and the result reads "2 of 3 turns passed".
-- A metric that compares with an expected response or expected tool calls is not applicable to a test that gives none, on any turn.
+- A metric that compares with an expected response (`ground_truth_required`, or **Needs a reference answer** on a judge) or with expected tool calls is not applicable to a test that gives none, on any turn, and to live traces. That doesn't count as a pass or a failure.
 
 ### Turns without stamps
 
@@ -342,17 +342,16 @@ When a save returns `warnings`, such as a key no recent span carries, a notifica
 
 On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, each turn's root span, or each trace's first root span for the run and the conversation. The link is `/traces?view=spans&target=…&from_metric=…`. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
 
-In the SDK, a judge takes `target` in its constructor, and `push()` and `pull()` carry it in the metric's `config`:
+In the SDK, `Metric` takes a `target`, and `push()` and `Metrics.pull()` carry it in the metric's `config`:
 
 <CodeBlock filename="target.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 
-coherence = NumericJudge(
+coherence = Metric(
     name="conversation_coherence",
-    evaluation_prompt="Rate the overall coherence of this conversation.",
-    min_score=0,
-    max_score=10,
-    threshold=6,
+    evaluation_prompt="Does the conversation stay coherent from start to end?",
+    categories=["coherent", "partly coherent", "incoherent"],
+    passing_categories=["coherent"],
     target="conversation",
 )
 coherence.push()`}
@@ -365,14 +364,13 @@ A per-span target is a dict with `on` and, when needed, `name`, `within` and `ag
 Pass `target` to `evaluate()` with a trace, or with the parts a trace is built from:
 
 <CodeBlock filename="targets.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 
-judge = NumericJudge(
+judge = Metric(
     name="refund_policy",
     evaluation_prompt="The refund matches the policy: at most one refund per order.",
-    min_score=0,
-    max_score=1,
-    threshold=1,
+    categories=["yes", "no"],
+    passing_categories=["yes"],
 )
 result = judge.evaluate(
     input="Refund order 42",

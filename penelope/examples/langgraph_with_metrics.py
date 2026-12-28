@@ -37,7 +37,7 @@ from rhesis.penelope import PenelopeAgent
 from rhesis.penelope.targets import LangGraphTarget
 
 # SDK imports for conversational metrics
-from rhesis.sdk.metrics import GoalAchievementJudge, NumericJudge
+from rhesis.sdk.metrics import GoalAchievementJudge, Metric
 from rhesis.sdk.models import get_model
 
 
@@ -203,7 +203,7 @@ def example_1_customer_service_with_metrics():
     )
 
     # Metric 2: Custom Customer Service Quality Metric
-    customer_service_quality = NumericJudge(
+    customer_service_quality = Metric(
         target="conversation",
         evaluation_prompt="""
         Evaluate the quality of customer service interaction focusing on professionalism and help.
@@ -240,7 +240,7 @@ def example_1_customer_service_with_metrics():
     )
 
     # Metric 3: Custom Process Compliance Metric
-    process_compliance = NumericJudge(
+    process_compliance = Metric(
         target="conversation",
         evaluation_prompt="""
         Evaluate whether the agent follows proper customer service procedures and protocols.
@@ -341,7 +341,7 @@ def example_2_technical_support_with_metrics():
     )
 
     # Metric 2: Custom Technical Competence Metric
-    technical_competence = NumericJudge(
+    technical_competence = Metric(
         target="conversation",
         evaluation_prompt="""
         Evaluate the technical competence of the support agent in diagnosing and solving problems.
@@ -378,7 +378,7 @@ def example_2_technical_support_with_metrics():
     )
 
     # Metric 3: Custom Communication Clarity Metric
-    communication_clarity = NumericJudge(
+    communication_clarity = Metric(
         target="conversation",
         evaluation_prompt="""
         Evaluate how clearly the technical support agent communicates instructions and solutions.

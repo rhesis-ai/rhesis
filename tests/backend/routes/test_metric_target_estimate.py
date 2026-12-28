@@ -627,3 +627,17 @@ class TestEstimateRefusals:
         response = _preview(authenticated_client, str(db_project.id), metric={})
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_a_judge_needing_a_reference_answer_asks_no_model():
+    """A live trace has none, so evaluation reports the metric as not applicable."""
+    from rhesis.backend.app.services.telemetry.target_estimate import EstimatedMetric, _render
+    from rhesis.sdk.metrics import MetricConfig, Target
+
+    config = MetricConfig(
+        name="Matches", class_name="NumericJudge", backend="rhesis", requires_ground_truth=True
+    )
+    rendered = _render(EstimatedMetric(config, 1, "m"), Target(on="turn"), [None, None])
+
+    assert rendered.not_applicable == 2
+    assert not rendered.prompts

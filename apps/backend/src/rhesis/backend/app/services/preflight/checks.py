@@ -76,6 +76,7 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
+from rhesis.backend.metrics.applicability import required_expectations
 
 logger = logging.getLogger(__name__)
 
@@ -964,10 +965,10 @@ def _check_metric_endpoint_issues(
             issues.append(
                 f"{name} requires context but endpoint response mapping has no context field"
             )
-        if m.ground_truth_required and missing_ground_truth_count > 0:
+        if missing_ground_truth_count > 0 and "response" in required_expectations(m):
             issues.append(
-                f"{name} requires ground truth but {missing_ground_truth_count} of "
-                f"{total_turns} sent turn(s) have no expected response"
+                f"{name} needs an expected response, and {missing_ground_truth_count} of "
+                f"{total_turns} sent turn(s) have none. It is not applicable to those."
             )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
@@ -1070,7 +1071,7 @@ def _metric_compatibility_result(
 
     capabilities = endpoint_capabilities(endpoint)
 
-    if any(m.ground_truth_required for m in fitting):
+    if any("response" in required_expectations(m) for m in fitting):
         total_turns, missing_ground_truth = _ground_truth_counts(db, test_set_id)
     else:
         total_turns = missing_ground_truth = 0

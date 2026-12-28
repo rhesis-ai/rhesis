@@ -36,7 +36,7 @@ class CategoricalJudge(JudgeBase):
         name: Optional[str] = None,
         description: Optional[str] = None,
         model: Optional[Union[BaseLLM, BaseDecisionModel, str]] = None,
-        requires_ground_truth: bool = True,
+        requires_ground_truth: bool = False,
         requires_context: bool = False,
         target: Optional[Union[str, Dict[str, Any]]] = None,
         id: Optional[str] = None,
@@ -60,8 +60,8 @@ class CategoricalJudge(JudgeBase):
                 Defaults to empty string.
             model (Optional[str], optional): The language model to use for evaluation.
                 If None, uses the default model. Defaults to None.
-            requires_ground_truth (bool, optional): Whether this metric requires ground truth
-                for evaluation. Defaults to True.
+            requires_ground_truth (bool, optional): Whether a test needs a reference answer for
+                this metric to judge it. Defaults to False.
             requires_context (bool, optional): Whether this metric requires context chunks
                 for evaluation. Defaults to False.
             target (Optional[Union[str, Dict[str, Any]]], optional): What the metric judges in

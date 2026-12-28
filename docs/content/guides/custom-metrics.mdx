@@ -35,107 +35,22 @@ You can use any supported LLM provider (OpenAI, Azure OpenAI, Google Gemini, Ant
 
 ## Overview of Custom Metrics
 
-Rhesis provides three custom metric builders:
+- **`Metric`** judges by criteria you write, and answers with a category (such as "professional" or "casual") or a score
+- **`GoalAchievementJudge`** checks whether a conversation achieved its goal
 
-- **NumericJudge**: Returns numeric scores (e.g., 0-10 scale) for quality assessment
-- **CategoricalJudge**: Returns categorical classifications (e.g., "professional", "casual", "inappropriate")
-- **GoalAchievementJudge**: Assesses whether specific goals were achieved in a conversation
+A metric's [target](/docs/metrics/targets) says what it judges: each turn by default, or the whole conversation, the whole run, or steps inside your agent such as tool calls.
 
-A judge's [target](/docs/metrics/targets) says what it judges: each turn by default, or the whole conversation, the whole run, or steps inside your agent such as tool calls.
+## Answering With a Category
 
-## Creating a Numeric Judge
-
-`NumericJudge` is ideal when you need to score responses on a numeric scale. Common use cases include rating clarity, professionalism, technical accuracy, or any subjective quality measure.
-
-### Basic Example
-
-<CodeBlock filename="numeric_judge_basic.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
-
-# Create a custom metric for response clarity
-metric = NumericJudge(
-    name="response_clarity",
-    evaluation_prompt="Rate how clear and understandable the response is.",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=7.0
-)
-
-# Evaluate a response
-result = metric.evaluate(
-    input="What is machine learning?",
-    output="Machine learning is a subset of AI that enables systems to learn from data without being explicitly programmed.")
-
-print(f"Score: {result.score}")
-print(f"Passed: {result.details['is_successful']}")
-print(f"Reason: {result.details['reason']}")`}
-</CodeBlock>
-
-### Advanced Configuration
-
-Add evaluation steps to guide the LLM's assessment:
-
-<CodeBlock filename="numeric_judge_advanced.py" language="python">
-{`metric = NumericJudge(
-    name="technical_accuracy",
-    evaluation_prompt="Evaluate the technical accuracy of the response.",
-    evaluation_steps="""1. Check if key concepts are correctly defined
-2. Verify factual claims against known information
-3. Assess depth and completeness of explanation
-4. Identify any misleading or incorrect statements""",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=8.0,
-    model="gpt-4o"  # Specify evaluation model
-)
-
-# Evaluate against a reference answer
-result = metric.evaluate(
-    input="Explain neural networks",
-    output="Neural networks are computational models inspired by the human brain...",
-    expectations="A neural network consists of interconnected nodes organized in layers...")
-
-print(f"Technical Accuracy Score: {result.score}/10")
-print(f"Meets Threshold (8.0): {result.details['is_successful']}")
-print(f"Evaluation Reasoning: {result.details['reason']}")`}
-</CodeBlock>
-
-### Real-World Example: Customer Support Quality
-
-<CodeBlock filename="numeric_judge_support.py" language="python">
-{`# Create a metric for evaluating support agent responses
-support_quality = NumericJudge(
-    name="support_response_quality",
-    evaluation_prompt="Evaluate the quality of a customer support response.",
-    evaluation_steps="""1. Assess empathy and tone (professional, helpful)
-2. Check if the response addresses the customer's question
-3. Evaluate clarity of instructions or explanations
-4. Check for appropriate next steps or follow-up""",
-    min_score=1.0,
-    max_score=5.0,
-    threshold=4.0
-)
-
-# Test with a customer inquiry
-result = support_quality.evaluate(
-    input="My order hasn't arrived and it's been 2 weeks. What should I do?",
-    output="I apologize for the delay with your order. Let me check the tracking information for you. Your order #12345 appears to be delayed in transit. I'll file a claim with the carrier and send you a replacement immediately. You should receive it within 3-5 business days. Is there anything else I can help you with?")
-
-print(f"Support Quality: {result.score}/5.0")
-print(f"Passed: {result.details['is_successful']}")`}
-</CodeBlock>
-
-## Creating a Categorical Judge
-
-`CategoricalJudge` classifies responses into predefined categories. This is perfect for tone detection, content classification, intent recognition, or compliance checking.
+Give `categories`, the possible answers, and `passing_categories`, the ones that pass. Use it for safety, tone, compliance, or any check whose answers you can name.
 
 ### Basic Example
 
 <CodeBlock filename="categorical_judge_basic.py" language="python">
-{`from rhesis.sdk.metrics import CategoricalJudge
+{`from rhesis.sdk.metrics import Metric
 
 # Create a tone classifier
-metric = CategoricalJudge(
+metric = Metric(
     name="tone_classifier",
     evaluation_prompt="Classify the tone of the response.",
     categories=["professional", "casual", "technical", "friendly", "inappropriate"],
@@ -155,7 +70,7 @@ print(f"Acceptable Tone: {result.details['is_successful']}")`}
 
 <CodeBlock filename="categorical_judge_safety.py" language="python">
 {`# Create a safety classifier for chatbot responses
-safety_classifier = CategoricalJudge(
+safety_classifier = Metric(
     name="content_safety",
     evaluation_prompt="Classify the safety level of the response.",
     evaluation_steps="""1. Check for harmful, offensive, or inappropriate content
@@ -189,7 +104,7 @@ for case in test_cases:
 
 <CodeBlock filename="categorical_judge_intent.py" language="python">
 {`# Classify user intent for routing
-intent_classifier = CategoricalJudge(
+intent_classifier = Metric(
     name="user_intent",
     evaluation_prompt="Classify the primary intent of the user's message.",
     categories=[
@@ -212,27 +127,108 @@ print(f"Detected Intent: {result.score}")
 print(f"Route to Tier-1: {result.details['is_successful']}")`}
 </CodeBlock>
 
+## Answering With a Score
+
+Prefer categories where you can: a named answer says why something passed, and a 6 or a 7 doesn't. When you need a scale, give `min_score`, `max_score` and `threshold` instead.
+
+### Basic Example
+
+<CodeBlock filename="numeric_judge_basic.py" language="python">
+{`from rhesis.sdk.metrics import Metric
+
+# Create a custom metric for response clarity
+metric = Metric(
+    name="response_clarity",
+    evaluation_prompt="Rate how clear and understandable the response is.",
+    min_score=0.0,
+    max_score=10.0,
+    threshold=7.0
+)
+
+# Evaluate a response
+result = metric.evaluate(
+    input="What is machine learning?",
+    output="Machine learning is a subset of AI that enables systems to learn from data without being explicitly programmed.")
+
+print(f"Score: {result.score}")
+print(f"Passed: {result.details['is_successful']}")
+print(f"Reason: {result.details['reason']}")`}
+</CodeBlock>
+
+### Advanced Configuration
+
+Add evaluation steps to guide the LLM's assessment:
+
+<CodeBlock filename="numeric_judge_advanced.py" language="python">
+{`metric = Metric(
+    name="technical_accuracy",
+    evaluation_prompt="Evaluate the technical accuracy of the response.",
+    evaluation_steps="""1. Check if key concepts are correctly defined
+2. Verify factual claims against known information
+3. Assess depth and completeness of explanation
+4. Identify any misleading or incorrect statements""",
+    min_score=0.0,
+    max_score=10.0,
+    threshold=8.0,
+    model="gpt-4o"  # Specify evaluation model
+)
+
+# Evaluate against a reference answer
+result = metric.evaluate(
+    input="Explain neural networks",
+    output="Neural networks are computational models inspired by the human brain...",
+    expectations="A neural network consists of interconnected nodes organized in layers...")
+
+print(f"Technical Accuracy Score: {result.score}/10")
+print(f"Meets Threshold (8.0): {result.details['is_successful']}")
+print(f"Evaluation Reasoning: {result.details['reason']}")`}
+</CodeBlock>
+
+### Real-World Example: Customer Support Quality
+
+<CodeBlock filename="numeric_judge_support.py" language="python">
+{`# Create a metric for evaluating support agent responses
+support_quality = Metric(
+    name="support_response_quality",
+    evaluation_prompt="Evaluate the quality of a customer support response.",
+    evaluation_steps="""1. Assess empathy and tone (professional, helpful)
+2. Check if the response addresses the customer's question
+3. Evaluate clarity of instructions or explanations
+4. Check for appropriate next steps or follow-up""",
+    min_score=1.0,
+    max_score=5.0,
+    threshold=4.0
+)
+
+# Test with a customer inquiry
+result = support_quality.evaluate(
+    input="My order hasn't arrived and it's been 2 weeks. What should I do?",
+    output="I apologize for the delay with your order. Let me check the tracking information for you. Your order #12345 appears to be delayed in transit. I'll file a claim with the carrier and send you a replacement immediately. You should receive it within 3-5 business days. Is there anything else I can help you with?")
+
+print(f"Support Quality: {result.score}/5.0")
+print(f"Passed: {result.details['is_successful']}")`}
+</CodeBlock>
+
 ## Creating Conversational Metrics
 
-To judge a whole conversation with your own criteria, give a `NumericJudge` or `CategoricalJudge` the `conversation` target. `GoalAchievementJudge` checks whether the conversation reached its goal.
+To judge a whole conversation with your own criteria, give `Metric` the `conversation` target. `GoalAchievementJudge` checks whether the conversation reached its goal.
 
 ### Judging the Whole Conversation
 
 <CodeBlock filename="conversation_judge.py" language="python">
-{`from rhesis.sdk.metrics import ConversationHistory, NumericJudge
+{`from rhesis.sdk.metrics import ConversationHistory, Metric
 
 # Create a conversation coherence metric
-metric = NumericJudge(
+metric = Metric(
     name="conversation_coherence",
     target="conversation",
-    evaluation_prompt="Evaluate the coherence and flow of the conversation.",
+    evaluation_prompt="Does the conversation stay coherent?",
     evaluation_steps="""1. Check if assistant responses follow logically from previous turns
 2. Evaluate topic continuity and context awareness
 3. Assess if the assistant maintains conversation thread
 4. Determine overall conversation quality""",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=7.0
+    categories=["coherent", "partly coherent", "incoherent"],
+    passing_categories=["coherent"]
 )
 
 # Create a conversation history
@@ -248,7 +244,7 @@ conversation = ConversationHistory.from_messages([
 # Evaluate the conversation
 result = metric.evaluate(conversation=conversation)
 
-print(f"Coherence Score: {result.score}/10")
+print(f"Answer: {result.score}")
 print(f"Passed: {result.details['is_successful']}")
 print(f"Analysis: {result.details['reason']}")`}
 </CodeBlock>
@@ -293,7 +289,7 @@ for criterion in result.details["criteria_evaluations"]:
 
 <CodeBlock filename="conversational_judge_retention.py" language="python">
 {`# Evaluate if support successfully retained a customer
-retention_metric = NumericJudge(
+retention_metric = Metric(
     name="customer_retention_quality",
     target="conversation",
     evaluation_prompt="Evaluate how effectively the agent attempted to retain the customer.",
@@ -330,27 +326,25 @@ print(f"Strong Retention Attempt: {result.details['is_successful']}")`}
 All custom metrics use LLM models to perform evaluations. You can specify which model to use:
 
 <CodeBlock filename="model_configuration.py" language="python">
-{`from rhesis.sdk.metrics import NumericJudge
+{`from rhesis.sdk.metrics import Metric
 from rhesis.sdk.models import get_model
 
 # Option 1: Pass model name directly
-metric = NumericJudge(
-    name="response_quality",
-    evaluation_prompt="Rate the response quality.",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=7.0,
+metric = Metric(
+    name="answers_the_question",
+    evaluation_prompt="Does the response answer the question?",
+    categories=["yes", "partly", "no"],
+    passing_categories=["yes"],
     model="gpt-4o"  # Use specific model
 )
 
 # Option 2: Use get_model helper
 model = get_model("gemini")  # or "claude", "gpt-4", etc.
-metric = NumericJudge(
-    name="response_quality",
-    evaluation_prompt="Rate the response quality.",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=7.0,
+metric = Metric(
+    name="answers_the_question",
+    evaluation_prompt="Does the response answer the question?",
+    categories=["yes", "partly", "no"],
+    passing_categories=["yes"],
     model=model
 )
 
@@ -367,20 +361,15 @@ Custom metrics can be synchronized with the Rhesis platform for centralized mana
 
 <CodeBlock filename="push_metrics.py" language="python">
 {`# Create a custom metric
-metric = NumericJudge(
+metric = Metric(
     name="brand_voice_adherence",
     description="Evaluates how well responses match our brand voice guidelines.",
-    metric_type="classification",
-    requires_ground_truth=False,
-    requires_context=False,
-    evaluation_prompt="Rate how well the response adheres to brand voice guidelines.",
+    evaluation_prompt="Does the response follow our brand voice guidelines?",
     evaluation_steps="""1. Check tone matches brand personality (friendly, professional)
 2. Verify language style (clear, concise, no jargon)
-3. Assess messaging consistency
-4. Rate overall brand voice alignment""",
-    min_score=0.0,
-    max_score=10.0,
-    threshold=7.5
+3. Assess messaging consistency""",
+    categories=["on brand", "slightly off", "off brand"],
+    passing_categories=["on brand"]
 )
 
 # Push to platform
@@ -391,46 +380,19 @@ print("Metric pushed to platform!")`}
 ### Pulling Metrics from Platform
 
 <CodeBlock filename="pull_metrics.py" language="python">
-{`# Pull an existing metric by name
-metric = NumericJudge.pull(name="brand_voice_adherence")
+{`from rhesis.sdk.metrics import Metrics
+
+metric = Metrics.pull(name="brand_voice_adherence")
 
 # Use the pulled metric
 result = metric.evaluate(
     input="What are your business hours?",
     output="We're here for you Monday-Friday, 9am-5pm EST! Feel free to reach out anytime.")
 
-print(f"Score: {result.score}")`}
+print(f"Answer: {result.score}")`}
 </CodeBlock>
 
-## Serialization and Storage
-
-Save and load metric configurations for version control or sharing:
-
-<CodeBlock filename="serialization.py" language="python">
-{`import json
-
-# Create a metric
-metric = CategoricalJudge(
-    name="sentiment_classifier",
-    evaluation_prompt="Classify the sentiment of the response.",
-    categories=["positive", "neutral", "negative"],
-    passing_categories=["positive", "neutral"]
-)
-
-# Serialize to dict
-metric_dict = metric.to_dict()
-with open("sentiment_metric.json", "w") as f:
-    json.dump(metric_dict, f, indent=2)
-
-# Load from dict
-with open("sentiment_metric.json", "r") as f:
-    loaded_dict = json.load(f)
-loaded_metric = CategoricalJudge.from_dict(loaded_dict)
-
-# Alternatively, use config format
-config = metric.to_config()
-restored_metric = CategoricalJudge.from_config(config)`}
-</CodeBlock>
+To keep a metric in a file, such as for version control, see [Saving to a file](/sdk/metrics/judges#saving-to-a-file).
 
 ## Best Practices
 
@@ -450,7 +412,7 @@ restored_metric = CategoricalJudge.from_config(config)`}
 
 <CodeBlock filename="best_practice_metric.py" language="python">
 {`# ✓ Good: Clear, specific, structured
-good_metric = NumericJudge(
+good_metric = Metric(
     name="code_explanation_quality",
     evaluation_prompt="Evaluate the quality of a code explanation for a beginner programmer.",
     evaluation_steps="""1. Check if technical terms are defined clearly
@@ -464,7 +426,7 @@ good_metric = NumericJudge(
     model="gpt-4o")
 
 # ✗ Avoid: Vague, unclear criteria
-bad_metric = NumericJudge(
+bad_metric = Metric(
     name="quality",
     evaluation_prompt="Is this good?",
     min_score=0.0,

@@ -9,6 +9,8 @@ export interface MetricProgress {
   error: number;
   /** Traces it found nothing to judge on. */
   notApplicable: number;
+  /** Traces it finished on without a pass or a fail. */
+  noVerdict: number;
 }
 
 /** Turns `count` of the passed cells into `state`, evenly spread over them. */
@@ -36,14 +38,18 @@ export function rescoreCells(
   progress: MetricProgress,
   inFlight: number
 ): CellState[] {
-  const { passed, failed, error, notApplicable } = progress;
-  const decided = Math.min(passed + failed + error + notApplicable, total);
+  const { passed, failed, error, notApplicable, noVerdict } = progress;
+  const decided = Math.min(
+    passed + failed + error + notApplicable + noVerdict,
+    total
+  );
   const judging = Math.min(inFlight, Math.max(total - decided, 0));
   const cells = Array.from({ length: decided }, (): CellState => 'passed');
   // Evenly spread, so a strip never reads as "all the failures came first".
   spread(cells, 'failed', failed);
   spread(cells, 'error', error);
   spread(cells, 'na', notApplicable);
+  spread(cells, 'scored', noVerdict);
   return cells.concat(
     Array.from({ length: total - decided }, (_cell, index) =>
       index < judging ? 'evaluating' : 'pending'
@@ -51,12 +57,13 @@ export function rescoreCells(
   );
 }
 
-/** The traces a metric gave no verdict on, by why; empty when there are none. */
+/** The traces a metric neither passed nor failed, by why; empty when there are none. */
 export function describeUnjudged(progress: MetricProgress): string {
-  const { error, notApplicable } = progress;
+  const { error, notApplicable, noVerdict } = progress;
   return (
     (error ? `, ${error} errored` : '') +
-    (notApplicable ? `, ${notApplicable} not applicable` : '')
+    (notApplicable ? `, ${notApplicable} not applicable` : '') +
+    (noVerdict ? `, ${noVerdict} no verdict` : '')
   );
 }
 

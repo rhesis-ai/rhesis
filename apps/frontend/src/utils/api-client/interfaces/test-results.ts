@@ -285,5 +285,6 @@ export interface PassFailStats {
   total: number;
   passed: number;
   failed: number;
-  pass_rate: number;
+  /** Null when there was nothing to rate, which is not the same as 0%. */
+  pass_rate: number | null;
 }

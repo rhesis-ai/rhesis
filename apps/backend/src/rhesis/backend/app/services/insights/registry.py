@@ -98,7 +98,8 @@ def _sum(column):
 
 
 def _rate(passed, failed):
-    """passed / (passed + failed) * 100. Callers decide what counts as failed: on
+    """passed / (passed + failed) * 100, or null when both are 0, so a group with
+    nothing judged doesn't read as all failed. Callers decide what counts as failed: on
     test results that includes errors, as on the run page; on metric verdicts there
     are no errors to count.
 
@@ -110,7 +111,7 @@ def _rate(passed, failed):
         passed_expr = passed()
         failed_expr = failed()
         total = passed_expr + failed_expr
-        rate = case((total == 0, 0), else_=passed_expr * 100.0 / total)
+        rate = case((total > 0, passed_expr * 100.0 / total))
         # A bound 100.0 is float8, and Postgres has round(numeric, int) only.
         return cast(func.round(cast(rate, Numeric), 2), Float)
 

@@ -25,6 +25,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, TypeVar, Union
 
 from pydantic import BaseModel, Field
 
+from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 from rhesis.sdk.models.base import BaseModel as SdkModel
 from rhesis.sdk.models.factory import get_model
@@ -171,7 +172,13 @@ def resolve_metric_model(
     supported_model_types: tuple = (BaseLLM,),
 ) -> JudgeModel:
     """Build the metric's model and refuse a kind of model the metric can't judge with."""
-    resolved = get_model(model) if model is None or isinstance(model, str) else model
+    from rhesis.sdk.entities.model import Model
+    from rhesis.sdk.metrics.saved_model import model_to_judge_with
+
+    if isinstance(model, Model):
+        resolved = model_to_judge_with(model)
+    else:
+        resolved = get_model(model) if model is None or isinstance(model, str) else model
     # Only real models of the wrong kind are refused; duck-typed stand-ins pass as before.
     if isinstance(resolved, SdkModel) and not isinstance(resolved, supported_model_types):
         raise UnsupportedModelType(
@@ -181,7 +188,7 @@ def resolve_metric_model(
     return resolved
 
 
-class BaseMetric(ABC):
+class BaseMetric(Metric):
     """Base class for all evaluation metrics."""
 
     # The model kinds this metric can judge with; metrics that can use a decision model add it.

@@ -31,7 +31,9 @@ Leave `target_type` and `target_reference` unset for a judgement on the parent a
 Start from whatever you already have in hand:
 
 <CodeBlock filename="read_annotations.py" language="python">
-{`# From the parent entity
+{`from rhesis.sdk.metrics import Metrics
+
+# From the parent entity
 test_result.get_annotations()
 test.get_annotations()
 test_run.get_annotations()     # everything in the run: its results and its traces
@@ -41,11 +43,11 @@ requirement.get_annotations()  # on the results of tests linked to it
 trace.get_annotations()        # on the trace and on every span in it
 
 # A metric reaches the judgements people left about it
-metric = NumericJudge.pull(name="Answer Relevancy")
+metric = Metrics.pull(name="Answer Relevancy")
 metric.get_annotations()`}
 </CodeBlock>
 
-There is no `Metric` entity class: a platform metric in the SDK is the judge itself, from `rhesis.sdk.metrics`, and `get_annotations` hangs off that.
+`Metrics` comes from `rhesis.sdk.metrics`; see [Metrics](/sdk/metrics).
 
 Or query the collection directly when you have an id rather than an object:
 

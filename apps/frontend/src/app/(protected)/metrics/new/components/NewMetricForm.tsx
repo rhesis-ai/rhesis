@@ -47,6 +47,7 @@ import {
 } from '@/utils/error-utils';
 import type { TargetSummary } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
 import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
+import { REFERENCE_ANSWER_LABEL } from '@/app/(protected)/metrics/components/ReferenceAnswerField';
 import { JUDGE_INPUT_LABELS, withJudgeInput } from '@/constants/judge-input';
 import { RuleSummary } from '@/app/(protected)/metrics/components/RuleFields';
 import MetricAuthoringFields from '@/app/(protected)/metrics/components/authoring/MetricAuthoringFields';
@@ -243,6 +244,7 @@ export default function NewMetricForm({
             reasoning: formData.reasoning || '',
             ...scoreFieldsFromForm(formData),
             explanation: formData.explanation || '',
+            ground_truth_required: formData.ground_truth_required,
             metric_type_id: typeLookups[0].id as UUID,
             backend_type_id: backendTypes[0].id as UUID,
             model_id: formData.model_id
@@ -787,6 +789,18 @@ export default function NewMetricForm({
             The judge reads
           </Typography>
           <Typography>{JUDGE_INPUT_LABELS[formData.judge_input]}</Typography>
+        </Box>
+        <Box sx={{ mb: 3 }}>
+          <Typography
+            variant="subtitle2"
+            color="text.secondary"
+            sx={{ fontWeight: 'medium', mb: 1 }}
+          >
+            {REFERENCE_ANSWER_LABEL}
+          </Typography>
+          <Typography>
+            {formData.ground_truth_required ? 'Yes' : 'No'}
+          </Typography>
         </Box>
         <Box>
           <Typography

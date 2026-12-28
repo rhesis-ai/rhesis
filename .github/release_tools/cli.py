@@ -10,7 +10,7 @@ from pathlib import Path
 
 from release_tools.config import BUMP_TYPES, COMPONENTS, follows_platform
 from release_tools.processor import ReleaseProcessor
-from release_tools.publish import publish_releases
+from release_tools.publish import publish_releases, sync_releases
 from release_tools.utils import error, find_repository_root
 
 
@@ -71,12 +71,17 @@ Publish Mode:
     parser.add_argument(
         "--update-notes",
         action="store_true",
-        help="On a release branch, add later changes to the notes and redraft the docs changelog",
+        help="On a release branch, add later changes to the notes and rewrite the docs changelog",
     )
     parser.add_argument(
         "--check-notes",
         action="store_true",
-        help="On a release branch, fail if the notes miss a change or the docs are out of date",
+        help="On a release branch, fail if the notes are out of date or not approved",
+    )
+    parser.add_argument(
+        "--sync-releases",
+        metavar="COMMIT",
+        help="Update the GitHub releases whose changelog entry was corrected since COMMIT",
     )
 
     return parser
@@ -157,6 +162,8 @@ def main():
     if args.only:
         error("--only works with --publish")
         sys.exit(1)
+    if args.sync_releases:
+        sys.exit(0 if sync_releases(repo_root, args.sync_releases, args.dry_run) else 1)
     if args.update_notes or args.check_notes:
         key = args.gemini_key or os.environ.get("GEMINI_API_KEY", "")
         processor = ReleaseProcessor(repo_root, args.dry_run, key)

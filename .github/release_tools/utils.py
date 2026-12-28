@@ -148,6 +148,7 @@ def call_gemini_api(
     prompt: str,
     max_tokens: int = LLM_MAX_OUTPUT_TOKENS,
     schema: Optional[Dict[str, Any]] = None,
+    model: str = GEMINI_MODEL,
 ) -> Union[str, Dict[str, Any], None]:
     """Call Gemini API with the given prompt. With a `schema`, the answer is the parsed JSON.
 
@@ -164,7 +165,7 @@ def call_gemini_api(
         {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": config}
     ).encode()
     req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         data=data,
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
     )

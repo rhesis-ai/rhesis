@@ -86,16 +86,15 @@ The **Trajectory Judge** scores the path an agent took: which tools, agents and 
 
 <CodeBlock filename="trace_judges.py" language="python">
 {`from rhesis.sdk.entities import Traces
-from rhesis.sdk.metrics import NumericJudge, TrajectoryJudge
+from rhesis.sdk.metrics import Metric, TrajectoryJudge
 
 trace = Traces.pull("4bf92f3577b34da6a3ce929d0e0e4736")
 
-judge = NumericJudge(
+judge = Metric(
     name="Lookup before refund",
     evaluation_prompt="Refunds are issued only after the order was looked up.",
-    min_score=0,
-    max_score=1,
-    threshold=0.5,
+    categories=["yes", "no"],
+    passing_categories=["yes"],
     judge_input="trace",
 )
 result = judge.evaluate(trace=trace, target="run")

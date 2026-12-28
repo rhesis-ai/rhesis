@@ -24,11 +24,16 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.database import advisory_xact_lock
-from rhesis.backend.app.error_handlers import public_message
+from rhesis.backend.app.error_handlers import (
+    PublicHTTPException,
+    UserFacingError,
+    public_message,
+)
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.usage import Usage
 from rhesis.backend.app.quota import QuotaRegistry, QuotaResource, resource_label
@@ -41,6 +46,12 @@ from rhesis.backend.app.services.usage import (
     dispatch_accrual,
     release_usage,
     reserve_usage,
+)
+from rhesis.backend.app.utils.model_errors import (
+    ModelConfigurationError,
+    ModelNotConfiguredError,
+    describe_model_error,
+    provider_status,
 )
 from rhesis.errors import RebuiltFromInitArgs
 
@@ -158,25 +169,63 @@ def stream_error_message(e: Exception) -> str:
     value is the fix. Also used for errors reported inside a normal response
     body and for the reason stored on a failed generation.
 
-    A :class:`QuotaExceededError` gets the same organization-subject copy
-    every other quota surface uses instead of its own technical
-    ``__str__`` ("Quota exceeded for model_tokens: ..."); anything else
-    falls back to its own message -- these pipelines show the underlying
-    LLM/provider error verbatim by design, so a user can see *why*
-    generation failed (a rate limit, an invalid key, and so on).
-
-    A database error, wrapped (``raise ... from``) or not, is the exception:
-    its text carries SQL and parameters, so the caller gets the generic
-    message. Log the original at the call site.
+    Never returns raw exception text, which can quote the request a provider rejected.
+    Keeps text written for the user, describes a provider failure by its HTTP status, and
+    is generic otherwise. Checks causes (``raise ... from``) too; a database error among
+    them always gives the generic message. Log the original at the call site.
     """
+    chain = _cause_chain(e)
+    if any(isinstance(error, SQLAlchemyError) for error in chain):
+        return public_message(500)
+    for error in chain:
+        text = _user_facing_text(error)
+        if text is not None:
+            return text
+    for error in chain:
+        if isinstance(error, TimeoutError):
+            return public_message(504)
+        if provider_status(error) is not None:
+            return describe_model_error(error)
+    return public_message(500)
+
+
+def _cause_chain(e: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    current: Optional[BaseException] = e
+    while current is not None and current not in chain:
+        chain.append(current)
+        current = current.__cause__
+    return chain
+
+
+def _user_facing_text(e: BaseException) -> Optional[str]:
+    """The message of an error whose text is meant for the user, else None."""
+    # Imported here to avoid an import cycle, and so Polyphemus, which never calls this,
+    # can import the module without the SDK.
+    from rhesis.backend.app.services.invokers.common.errors import (
+        INTERNAL_ERROR_TYPE,
+        EndpointInvocationError,
+    )
+    from rhesis.sdk.models.base import ModelCallRefused
+    from rhesis.sdk.synthesizers.base import TestGenerationError
+
     if isinstance(e, QuotaExceededError):
         return quota_exceeded_response_body(e.verdict)["message"]
-    cause: Optional[BaseException] = e
-    while cause is not None:
-        if isinstance(cause, SQLAlchemyError):
-            return public_message(500)
-        cause = cause.__cause__
-    return str(e)
+    if isinstance(e, (UserFacingError, ModelConfigurationError, ModelNotConfiguredError)):
+        return e.message
+    if isinstance(e, ModelCallRefused):
+        return e.args[0] if e.args else None
+    if isinstance(e, TestGenerationError):
+        return e.reason
+    if isinstance(e, EndpointInvocationError):
+        return public_message(500) if e.error_type == INTERNAL_ERROR_TYPE else e.message
+    if isinstance(e, HTTPException):
+        # The same rule as the global handler: a 5xx detail is hidden unless marked public.
+        if e.status_code >= 500 and not isinstance(e, PublicHTTPException):
+            return public_message(e.status_code)
+        detail = e.detail.get("message") if isinstance(e.detail, dict) else e.detail
+        return detail if isinstance(detail, str) else public_message(e.status_code)
+    return None
 
 
 def _read_usage(db: Session, org_id: str, resource: QuotaResource) -> int:

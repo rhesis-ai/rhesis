@@ -62,6 +62,7 @@ export interface MetricForm {
   model_id: string;
   target: TargetDraft;
   judge_input: JudgeInputValue;
+  ground_truth_required: boolean;
   rule: RuleDraft;
 }
 
@@ -82,6 +83,7 @@ export const initialMetricForm: MetricForm = {
   model_id: '',
   target: draftFromTarget(null, METRIC_TARGET.TURN),
   judge_input: JUDGE_INPUT.INPUT_OUTPUT,
+  ground_truth_required: false,
   rule: initialRuleDraft,
 };
 
@@ -92,11 +94,12 @@ export const RULE_SCORE = { min: 0, max: 1, threshold: 1 } as const;
 export function metricTargetChoices(
   isRule: boolean,
   rule: RuleDraft,
-  allTargets: MetricTargetChoice[]
+  allTargets: MetricTargetChoice[],
+  groundTruthRequired = false
 ): MetricTargetChoice[] {
-  return offeredTargetsWithCustom(
-    isRule ? ruleTargetChoices(rule.ruleClass, allTargets) : allTargets
-  );
+  return isRule
+    ? offeredTargetsWithCustom(ruleTargetChoices(rule.ruleClass, allTargets))
+    : offeredTargetsWithCustom(allTargets, { groundTruthRequired });
 }
 
 /** Whether the fields are complete enough to save. */
@@ -190,6 +193,7 @@ export function metricFormFromTestMetric(
       explanation: metric?.explanation ?? '',
       model_id: typeof modelId === 'string' ? modelId : '',
       judge_input: judgeInputOf(parameters, metric?.class_name),
+      ground_truth_required: metric?.requires_ground_truth === true,
       rule: isRule
         ? ruleDraftFromConfig(metric?.class_name, parameters)
         : initialRuleDraft,
@@ -249,6 +253,7 @@ export function testMetricFromForm(
     ...fields,
     ...scoreFieldsFromForm(form),
     class_name: TEST_JUDGE_CLASS[form.score_type],
+    requires_ground_truth: form.ground_truth_required,
     parameters: {
       ...keptParameters,
       [JUDGE_INPUT_KEY]: form.judge_input,

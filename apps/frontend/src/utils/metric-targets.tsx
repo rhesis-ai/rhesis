@@ -132,7 +132,7 @@ export function formatMetricTarget(
 /**
  * The targets an editor offers, in registry order. `supported` narrows to a
  * metric's `supported_targets` (null means unknown, so everything). A metric
- * that needs a reference answer can't judge single spans or a conversation.
+ * that needs a reference answer can't judge single spans.
  */
 export function offeredTargets(
   choices: MetricTargetChoice[],
@@ -144,10 +144,16 @@ export function offeredTargets(
   return choices.filter(
     c =>
       (!supported || supported.includes(c.on)) &&
-      !(
-        groundTruthRequired &&
-        (c.per_span || c.on === METRIC_TARGET.CONVERSATION)
-      )
+      !(groundTruthRequired && c.per_span)
+  );
+}
+
+/** Whether a metric needing a reference answer can take this target. */
+export function fitsReferenceAnswer(on: string): boolean {
+  return (
+    on === METRIC_TARGET.TURN ||
+    on === METRIC_TARGET.CONVERSATION ||
+    on === METRIC_TARGET.RUN
   );
 }
 

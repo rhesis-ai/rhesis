@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud.test_run import planned_metrics_by_test
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
@@ -296,7 +297,7 @@ def prefetch_execution_context(
         session, test_run.endpoint_id, organization_id, user_id, project_id=project_id or None
     )
     if not endpoint:
-        raise ValueError(f"Endpoint {test_run.endpoint_id} not found")
+        raise UserFacingValueError(f"Endpoint {test_run.endpoint_id} not found")
     # A run with no project of its own stores its spans in the endpoint's, as spans need one.
     project_id = project_id or str(endpoint.project_id or "")
     _prime_auth(session, endpoint)

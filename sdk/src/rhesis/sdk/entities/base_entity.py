@@ -34,6 +34,11 @@ def _detail_text(detail: Any) -> Optional[str]:
     return "; ".join(problems) or None
 
 
+def odata_text(value: str) -> str:
+    """``value`` as a text in an OData filter, where a quote inside it is doubled."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 def handle_http_errors(func: Callable[..., T]) -> Callable[..., T]:
     """Decorator to handle HTTP errors in API requests.
 

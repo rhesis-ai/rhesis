@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.error_handlers import UserFacingValueError, public_message
 from rhesis.backend.app.services.explorer import suggestions
 from rhesis.backend.app.services.explorer.suggestions import (
     SuggestionContext,
@@ -301,13 +302,20 @@ class TestSuggestionPipeline:
         assert args[1] == "endpoint-1"
         assert kwargs == {"test_set_id": "set-1", "project_id": "project-1"}
 
-    async def test_a_failed_play_reports_its_error(self):
-        play = AsyncMock(side_effect=RuntimeError("endpoint down"))
+    @pytest.mark.parametrize(
+        "error, shown",
+        [
+            (RuntimeError("secret"), public_message(500)),
+            (UserFacingValueError("Endpoint e-1 not found"), "Endpoint e-1 not found"),
+        ],
+    )
+    async def test_a_failed_play_reports_its_error(self, error, shown):
+        play = AsyncMock(side_effect=error)
 
         events = await _run((_ctx(), _generated(_QUESTION)), play)
 
         (event,) = _of(events, "play")
-        assert event["error"] == "endpoint down"
+        assert event["error"] == shown
         assert event["output"] is None
 
     async def test_an_errored_output_is_reported(self):
