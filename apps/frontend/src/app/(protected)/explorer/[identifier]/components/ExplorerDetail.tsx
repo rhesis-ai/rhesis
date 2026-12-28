@@ -143,6 +143,14 @@ function getLabelColor(label: string): 'success' | 'error' | 'default' {
   return 'default';
 }
 
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
  * Build a hierarchical tree from flat topic list and tests.
  */
@@ -170,7 +178,7 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
         const path = parts.slice(0, i + 1).join('/');
         if (!nodeMap.has(path)) {
           nodeMap.set(path, {
-            name: decodeURIComponent(parts[i]),
+            name: safeDecodeURIComponent(parts[i]),
             path,
             children: [],
             directTestCount: 0,
@@ -367,7 +375,7 @@ function TreeNodeView({
         <Box sx={{ width: 28, flexShrink: 0 }}>
           {hasChildren && (
             <IconButton
-              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${decodeURIComponent(node.name)}`}
+              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${safeDecodeURIComponent(node.name)}`}
               size="small"
               onClick={e => {
                 e.stopPropagation();
@@ -416,13 +424,13 @@ function TreeNodeView({
             fontWeight: isSelected ? 600 : 400,
           }}
         >
-          {decodeURIComponent(node.name)}
+          {safeDecodeURIComponent(node.name)}
         </Typography>
 
         {/* Edit Topic Button */}
         {onEditTopic && (
           <IconButton
-            aria-label={`Edit topic ${decodeURIComponent(node.name)}`}
+            aria-label={`Edit topic ${safeDecodeURIComponent(node.name)}`}
             size="small"
             onClick={e => {
               e.stopPropagation();
@@ -611,7 +619,7 @@ function AddTopicDialog({
       <DialogContent>
         {parentTopic && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Parent: {decodeURIComponent(parentTopic)}
+            Parent: {safeDecodeURIComponent(parentTopic)}
           </Typography>
         )}
         <TextField
@@ -730,7 +738,7 @@ function RenameTopicDialog({
       <DialogContent>
         {topicPath && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Current path: {decodeURIComponent(topicPath)}
+            Current path: {safeDecodeURIComponent(topicPath)}
           </Typography>
         )}
         <TextField
@@ -1442,7 +1450,7 @@ function TopicTreePanel({
         >
           Add topic
           {selectedTopic
-            ? ` under ${decodeURIComponent(selectedTopic.split('/').pop() || selectedTopic)}`
+            ? ` under ${safeDecodeURIComponent(selectedTopic.split('/').pop() || selectedTopic)}`
             : ''}
         </Button>
       </Box>
@@ -3238,7 +3246,7 @@ export default function ExplorerDetail({
                   {selectedTopic
                     ? selectedTopic === NO_TOPIC_FILTER
                       ? 'Tests without topic'
-                      : decodeURIComponent(selectedTopic)
+                      : safeDecodeURIComponent(selectedTopic)
                     : 'All Tests'}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -3512,7 +3520,7 @@ export default function ExplorerDetail({
             </Typography>
             {deletingTopicPath && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                {decodeURIComponent(deletingTopicPath)}
+                {safeDecodeURIComponent(deletingTopicPath)}
               </Typography>
             )}
           </DialogContent>
