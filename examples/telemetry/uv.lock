@@ -4541,6 +4541,7 @@ dev = [
     { name = "langchain-anthropic", specifier = ">=1.7.0" },
     { name = "langchain-openai", specifier = ">=1.4.0" },
     { name = "mistralai", specifier = ">=1.2.0" },
+    { name = "openai-agents", specifier = ">=0.20.0,<0.21" },
     { name = "pre-commit", specifier = ">=4.3.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.6" },
     { name = "pydantic-ai-slim", specifier = ">=0.0.49" },
