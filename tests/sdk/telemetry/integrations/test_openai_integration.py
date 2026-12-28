@@ -1,29 +1,34 @@
 """Tests for the OpenAI SDK integration.
 
-These drive real ``openai`` clients over a mocked HTTP transport, so the patched
-``chat.completions.create`` sees the same completion, stream and error objects it
-would in production, and assert on the spans that come out.
+These drive real ``openai`` clients over a mocked HTTP transport, so the patched methods
+see the same completion, response, stream and error objects they would in production, and
+assert on the spans that come out.
 """
 
 import asyncio
 import json
-from contextlib import AsyncExitStack
+import sys
+from contextlib import AsyncExitStack, nullcontext
 from types import SimpleNamespace
 
 import httpx
 import openai
 import pytest
 from openai.resources.chat.completions import AsyncCompletions, Completions
+from openai.resources.responses import AsyncResponses, Responses
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
-from rhesis.telemetry.attributes import AIAttributes, AIEvents
+from rhesis.telemetry.attributes import MAX_CONTENT_LENGTH, AIAttributes, AIEvents
 from rhesis.telemetry.context import set_llm_observation_active
 
 from rhesis.sdk.telemetry.integrations import get_all_integrations
+from rhesis.sdk.telemetry.integrations.agent_framework import MAFIntegration
 from rhesis.sdk.telemetry.integrations.genai import DISABLE_CONTENT_CAPTURE_ENV
+from rhesis.sdk.telemetry.integrations.haystack import HaystackIntegration
+from rhesis.sdk.telemetry.integrations.langchain import LangChainIntegration
 from rhesis.sdk.telemetry.integrations.openai import (
     OpenAIIntegration,
     _provider,
@@ -102,7 +107,77 @@ STREAM = (
 )
 
 
+# The Responses API: another request, another reply, and streams made of typed events.
+RESPONSE_REQUEST = {"model": "gpt-5-mini", "input": "Say hello"}
+
+MESSAGE = {
+    "id": "msg_1",
+    "type": "message",
+    "role": "assistant",
+    "status": "completed",
+    "content": [{"type": "output_text", "text": "Hello there", "annotations": []}],
+}
+
+RESPONSE = {
+    "id": "resp_1",
+    "object": "response",
+    "created_at": 1,
+    "model": "gpt-5-mini-2025-08-07",
+    "status": "completed",
+    "output": [
+        {
+            "id": "rs_1",
+            "type": "reasoning",
+            "summary": [],
+            # OpenAI keeps this to itself; servers for open-weight models send it.
+            "content": [{"type": "reasoning_text", "text": "They want a greeting."}],
+        },
+        MESSAGE,
+    ],
+    "parallel_tool_calls": True,
+    "tool_choice": "auto",
+    "tools": [],
+    "usage": {
+        "input_tokens": 100,
+        "input_tokens_details": {"cached_tokens": 40},
+        "output_tokens": 25,
+        "output_tokens_details": {"reasoning_tokens": 20},
+        "total_tokens": 125,
+    },
+}
+
+
+def _event(kind: str, **fields) -> dict:
+    return {"type": kind, "item_id": "msg_1", "output_index": 0, "content_index": 0, **fields}
+
+
+RESPONSE_EVENTS = [
+    _event("response.created", response={**RESPONSE, "status": "in_progress", "output": []}),
+    _event("response.output_item.added", item={**MESSAGE, "content": []}),
+    _event("response.content_part.added", part={**MESSAGE["content"][0], "text": ""}),
+    _event("response.output_text.delta", delta="Hello", logprobs=[]),
+    _event("response.output_text.delta", delta=" there", logprobs=[]),
+    _event("response.completed", response=RESPONSE),
+]
+
+
+def _answer(reply: dict, events: list[dict]):
+    """A handler for the Responses API: ``reply``, or ``events`` when asked to stream."""
+    stream = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content).get("stream"):
+            return httpx.Response(
+                200, content=stream.encode(), headers={"content-type": "text/event-stream"}
+            )
+        return httpx.Response(200, json=reply)
+
+    return respond
+
+
 def _respond(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/responses"):
+        return _answer(RESPONSE, RESPONSE_EVENTS)(request)
     if json.loads(request.content).get("stream"):
         return httpx.Response(
             200, content=STREAM.encode(), headers={"content-type": "text/event-stream"}
@@ -126,7 +201,7 @@ def _async_client() -> openai.AsyncOpenAI:
     )
 
 
-def _langchain_model(handler=_respond):
+def _langchain_model(handler=_respond, **options):
     transport = httpx.MockTransport(handler)
     return pytest.importorskip("langchain_openai").ChatOpenAI(
         model="gpt-4o-mini",
@@ -134,6 +209,7 @@ def _langchain_model(handler=_respond):
         max_retries=0,
         http_client=httpx.Client(transport=transport),
         http_async_client=httpx.AsyncClient(transport=transport),
+        **options,
     )
 
 
@@ -145,6 +221,7 @@ def spans(monkeypatch):
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     # The global provider can only be set once per process, and other tests own it.
     monkeypatch.setattr(trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
 
     integration = OpenAIIntegration()
     assert integration.enable()
@@ -159,6 +236,22 @@ def _only(exporter: InMemorySpanExporter):
 
 def _events(span, name: str) -> list[dict]:
     return [dict(event.attributes) for event in span.events if event.name == name]
+
+
+def _completion(span) -> str:
+    (event,) = _events(span, AIEvents.COMPLETION)
+    return event[AIAttributes.COMPLETION_CONTENT]
+
+
+def _chat(client: openai.OpenAI):
+    return client.chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+
+
+def _response(client: openai.OpenAI):
+    return client.responses.create(**RESPONSE_REQUEST)
+
+
+both_apis = pytest.mark.parametrize("call", [_chat, _response])
 
 
 def test_completion_is_traced(spans):
@@ -335,11 +428,12 @@ def test_async_completion_and_stream_are_traced(spans):
     assert streamed.status.status_code == StatusCode.OK
 
 
-def test_error_is_recorded_and_raised(spans):
+@both_apis
+def test_error_is_recorded_and_raised(spans, call):
     client = _client(lambda request: httpx.Response(500, json={"error": {"message": "boom"}}))
 
     with pytest.raises(openai.InternalServerError):
-        client.chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+        call(client)
 
     span = _only(spans)
     assert span.status.status_code == StatusCode.ERROR
@@ -347,14 +441,15 @@ def test_error_is_recorded_and_raised(spans):
     assert _events(span, AIEvents.COMPLETION) == []
 
 
-def test_content_capture_opt_out(spans, monkeypatch):
+@both_apis
+def test_content_capture_opt_out(spans, monkeypatch, call):
     monkeypatch.setenv(DISABLE_CONTENT_CAPTURE_ENV, "true")
 
-    _client().chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+    result = call(_client())
 
     span = _only(spans)
     assert span.events == ()
-    assert span.attributes[AIAttributes.LLM_TOKENS_TOTAL] == 105
+    assert span.attributes[AIAttributes.LLM_TOKENS_TOTAL] == result.usage.total_tokens
 
 
 def test_raw_response_is_not_traced(spans):
@@ -363,38 +458,43 @@ def test_raw_response_is_not_traced(spans):
     assert spans.get_finished_spans() == ()
 
 
-def test_skipped_under_observe_llm(spans):
+@both_apis
+def test_skipped_under_observe_llm(spans, call):
     set_llm_observation_active(True)
     try:
-        _client().chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+        call(_client())
     finally:
         set_llm_observation_active(False)
 
     assert spans.get_finished_spans() == ()
 
 
-def test_skipped_inside_a_framework_model_span(spans):
+@both_apis
+def test_skipped_inside_a_framework_model_span(spans, call):
     """Pydantic AI and Agent Framework call the client inside their own chat span."""
     tracer = TracerProvider().get_tracer("framework")
 
     with tracer.start_as_current_span("chat gpt-4o-mini") as framework_span:
         framework_span.set_attribute("gen_ai.operation.name", "chat")
-        _client().chat.completions.create(model="gpt-4o-mini", messages=MESSAGES)
+        call(_client())
 
     assert spans.get_finished_spans() == ()
 
 
-def test_calls_from_langchain_are_left_to_its_integration(spans):
+@pytest.mark.parametrize(
+    "options, streamed", [({}, "Hello"), ({"use_responses_api": True}, "Hello there")]
+)
+def test_calls_from_langchain_are_left_to_its_integration(spans, options, streamed):
     """LangChain asks for a raw response, except when streaming, where it calls create()."""
-    llm = _langchain_model()
+    llm = _langchain_model(**options)
 
     async def run() -> str:
-        assert (await llm.ainvoke("Say hello")).content == "Hello there"
-        return "".join([chunk.content async for chunk in llm.astream("Say hello")])
+        assert (await llm.ainvoke("Say hello")).text == "Hello there"
+        return "".join([chunk.text async for chunk in llm.astream("Say hello")])
 
-    assert llm.invoke("Say hello").content == "Hello there"
-    assert "".join(chunk.content for chunk in llm.stream("Say hello")) == "Hello"
-    assert asyncio.run(run()) == "Hello"
+    assert llm.invoke("Say hello").text == "Hello there"
+    assert "".join(chunk.text for chunk in llm.stream("Say hello")) == streamed
+    assert asyncio.run(run()) == streamed
 
     assert spans.get_finished_spans() == ()
 
@@ -502,6 +602,330 @@ def test_multimodal_content_keeps_text_and_drops_image_data(spans):
     assert prompt[AIAttributes.PROMPT_CONTENT] == "What is this? [image_url]"
 
 
+def test_response_is_traced(spans):
+    result = _client().responses.create(**RESPONSE_REQUEST, instructions="Be brief.")
+
+    assert result.output_text == "Hello there"
+    span = _only(spans)
+    assert span.name == "ai.llm.invoke"
+    assert span.status.status_code == StatusCode.OK
+    assert span.attributes[AIAttributes.OPERATION_TYPE] == AIAttributes.OPERATION_LLM_INVOKE
+    assert span.attributes[AIAttributes.MODEL_NAME] == "gpt-5-mini"
+    assert span.attributes[AIAttributes.MODEL_PROVIDER] == "openai"
+    assert span.attributes[AIAttributes.LLM_FINISH_REASON] == "completed"
+    assert span.attributes[AIAttributes.LLM_TOKENS_INPUT] == 60
+    assert span.attributes[AIAttributes.LLM_TOKENS_OUTPUT] == 25
+    assert span.attributes[AIAttributes.LLM_TOKENS_TOTAL] == 125
+    assert span.attributes[AIAttributes.LLM_TOKENS_CACHE_READ] == 40
+    assert _events(span, AIEvents.PROMPT) == [
+        {AIAttributes.PROMPT_ROLE: "system", AIAttributes.PROMPT_CONTENT: "Be brief."},
+        {AIAttributes.PROMPT_ROLE: "user", AIAttributes.PROMPT_CONTENT: "Say hello"},
+    ]
+    # The answer without the reasoning.
+    assert _completion(span) == "Hello there"
+
+
+def test_every_way_to_get_a_response_is_traced(spans):
+    responses = _client().responses
+    responses.parse(**RESPONSE_REQUEST)
+    assert list(responses.create(**RESPONSE_REQUEST, stream=True))
+    with responses.stream(**RESPONSE_REQUEST) as stream:
+        assert stream.get_final_response().output_text == "Hello there"
+
+    async def run() -> None:
+        responses = _async_client().responses
+        await responses.create(**RESPONSE_REQUEST)
+        await responses.parse(**RESPONSE_REQUEST)
+        assert [event async for event in await responses.create(**RESPONSE_REQUEST, stream=True)]
+        async with responses.stream(**RESPONSE_REQUEST) as stream:
+            assert (await stream.get_final_response()).output_text == "Hello there"
+
+    asyncio.run(run())
+
+    finished = spans.get_finished_spans()
+    assert [_completion(span) for span in finished] == ["Hello there"] * 7
+    assert [span.attributes[AIAttributes.LLM_TOKENS_TOTAL] for span in finished] == [125] * 7
+    assert {span.status.status_code for span in finished} == {StatusCode.OK}
+
+
+def test_response_stream_ends_its_span_with_the_last_event(spans):
+    """Many callers stop at that event, and leave the stream itself open."""
+    stream = _client().responses.create(**RESPONSE_REQUEST, stream=True)
+    assert spans.get_finished_spans() == ()
+
+    assert next(event for event in stream if event.type == "response.completed")
+
+    assert isinstance(stream, openai.Stream)
+    span = _only(spans)
+    assert _completion(span) == "Hello there"
+    assert span.attributes[AIAttributes.LLM_TOKENS_TOTAL] == 125
+
+
+def test_response_stream_closed_early_keeps_what_arrived(spans):
+    with _client().responses.create(**RESPONSE_REQUEST, stream=True) as stream:
+        assert next(event for event in stream if event.type == "response.output_text.delta")
+
+    span = _only(spans)
+    assert _completion(span) == "Hello"
+    assert AIAttributes.LLM_TOKENS_TOTAL not in span.attributes
+
+
+def test_long_texts_are_cut_to_the_limit(spans):
+    """A stream fills the limit with its parts, and then repeats the whole reply."""
+    text = "x" * (MAX_CONTENT_LENGTH + 1)
+    reply = {
+        **RESPONSE,
+        "output": [{**MESSAGE, "content": [{**MESSAGE["content"][0], "text": text}]}],
+    }
+    events = [
+        _event("response.output_text.delta", delta=text),
+        _event("response.completed", response=reply),
+    ]
+    client = _client(_answer(reply, events))
+
+    assert list(client.responses.create(model="gpt-5-mini", input=text, stream=True))
+
+    span = _only(spans)
+    (prompt,) = _events(span, AIEvents.PROMPT)
+    assert prompt[AIAttributes.PROMPT_CONTENT] == text[:MAX_CONTENT_LENGTH]
+    assert _completion(span) == text[:MAX_CONTENT_LENGTH]
+
+
+FUNCTION_CALL = {
+    "id": "fc_1",
+    "type": "function_call",
+    "call_id": "call_1",
+    "name": "get_weather",
+    "arguments": "{}",
+}
+
+WEB_SEARCH = {
+    "id": "ws_1",
+    "type": "web_search_call",
+    "status": "completed",
+    "action": {"type": "search", "query": "weather"},
+}
+
+
+@pytest.mark.parametrize(
+    "output, events, expected",
+    [
+        # OpenAI sends the call alone; a compatible server may add an empty message.
+        (
+            [{**MESSAGE, "content": None}, FUNCTION_CALL],
+            [_event("response.output_item.added", item=FUNCTION_CALL)],
+            "[Tool calls: get_weather]",
+        ),
+        # A built-in tool has a type and no name.
+        (
+            [WEB_SEARCH],
+            [_event("response.output_item.added", item=WEB_SEARCH)],
+            "[Tool calls: web_search_call]",
+        ),
+        (
+            [{**MESSAGE, "content": [{"type": "refusal", "refusal": REFUSAL}]}],
+            [
+                _event("response.refusal.delta", delta="I cannot "),
+                _event("response.refusal.delta", delta="assist with that request."),
+            ],
+            REFUSAL,
+        ),
+    ],
+)
+def test_response_without_text_says_what_came_instead(spans, output, events, expected):
+    """Also when a stream breaks off before the event that repeats the whole reply."""
+    responses = _client(_answer({**RESPONSE, "output": output}, events)).responses
+
+    responses.create(**RESPONSE_REQUEST)
+    assert list(responses.create(**RESPONSE_REQUEST, stream=True))
+
+    assert [_completion(span) for span in spans.get_finished_spans()] == [expected] * 2
+
+
+def test_response_cut_short_says_why(spans):
+    reply = {
+        **RESPONSE,
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+    }
+    responses = _client(_answer(reply, [_event("response.incomplete", response=reply)])).responses
+
+    responses.create(**RESPONSE_REQUEST)
+    assert list(responses.create(**RESPONSE_REQUEST, stream=True))
+
+    finished = spans.get_finished_spans()
+    assert len(finished) == 2
+    for span in finished:
+        assert span.status.status_code == StatusCode.OK
+        assert span.attributes[AIAttributes.LLM_FINISH_REASON] == "max_output_tokens"
+        assert span.attributes[AIAttributes.LLM_TOKENS_TOTAL] == 125
+
+
+@pytest.mark.parametrize(
+    "error, description",
+    [({"code": "server_error", "message": "Overloaded"}, "Overloaded"), (None, "failed")],
+)
+def test_failed_response_is_an_error_although_nothing_is_raised(spans, error, description):
+    reply = {**RESPONSE, "status": "failed", "output": [], "usage": None, "error": error}
+    events = [
+        _event("response.output_text.delta", delta="Hel"),
+        _event("response.failed", response=reply),
+    ]
+    responses = _client(_answer(reply, events)).responses
+
+    responses.create(**RESPONSE_REQUEST)
+    assert list(responses.create(**RESPONSE_REQUEST, stream=True))
+
+    completed, streamed = spans.get_finished_spans()
+    for span in (completed, streamed):
+        assert span.status.status_code == StatusCode.ERROR
+        assert span.status.description == description
+    assert _events(completed, AIEvents.COMPLETION) == []
+    assert _completion(streamed) == "Hel"
+
+
+@pytest.mark.parametrize(
+    "fields, outcome, description",
+    [
+        ({"message": "Overloaded"}, nullcontext(), "Overloaded"),
+        ({}, nullcontext(), "error"),
+        ({"error": {"message": "Overloaded"}}, pytest.raises(openai.APIError), "Overloaded"),
+    ],
+)
+def test_error_event_in_a_response_stream_is_an_error(spans, fields, outcome, description):
+    """The SDK hands the event to the caller, or raises if it wraps an ``error``."""
+    events = [_event("response.output_text.delta", delta="Hel"), _event("error", **fields)]
+    stream = _client(_answer(RESPONSE, events)).responses.create(**RESPONSE_REQUEST, stream=True)
+
+    with outcome:
+        assert list(stream)
+
+    span = _only(spans)
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.status.description == description
+    assert _completion(span) == "Hel"
+
+
+def test_response_input_items_become_prompts(spans):
+    """An agent sends the reply back with the next question, and what its tools returned."""
+    client = _client()
+    reply = client.responses.create(**RESPONSE_REQUEST)
+    spans.clear()
+    screenshot = {"type": "computer_screenshot", "image_url": "data:image/png;base64,AAAA"}
+
+    client.responses.create(
+        model="gpt-5-mini",
+        input=[
+            *reply.output,
+            FUNCTION_CALL,
+            {"type": "function_call_output", "call_id": "call_1", "output": "Sunny"},
+            {"type": "custom_tool_call_output", "call_id": "call_2", "output": "Warm"},
+            {"type": "computer_call_output", "call_id": "call_3", "output": screenshot},
+            {"id": "msg_0"},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "And this?"},
+                    {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+                ],
+            },
+        ],
+    )
+
+    prompts = _events(_only(spans), AIEvents.PROMPT)
+    assert [
+        (prompt[AIAttributes.PROMPT_ROLE], prompt[AIAttributes.PROMPT_CONTENT])
+        for prompt in prompts
+    ] == [
+        ("assistant", "[reasoning]"),
+        ("assistant", "Hello there"),
+        ("assistant", "[Tool calls: get_weather]"),
+        ("tool", "Sunny"),
+        ("tool", "Warm"),
+        ("tool", "[computer_call_output]"),
+        ("assistant", "[item_reference]"),
+        ("user", "And this? [input_image]"),
+    ]
+
+
+def test_model_of_a_stored_prompt_is_read_from_the_response(spans):
+    _client().responses.create(prompt={"id": "pmpt_1"})
+
+    assert _only(spans).attributes[AIAttributes.MODEL_NAME] == "gpt-5-mini-2025-08-07"
+
+
+def test_responses_that_come_back_unread_are_not_traced(spans):
+    responses = _client().responses
+
+    responses.with_raw_response.create(**RESPONSE_REQUEST)
+    with responses.with_streaming_response.create(**RESPONSE_REQUEST) as response:
+        response.parse()
+    responses.create(**RESPONSE_REQUEST, background=True)
+
+    assert spans.get_finished_spans() == ()
+
+    # A stream has the answer in it, in the background or not.
+    assert list(responses.create(**RESPONSE_REQUEST, background=True, stream=True))
+    assert _completion(_only(spans)) == "Hello there"
+
+
+def _ask_langchain() -> str:
+    return _langchain_model(use_responses_api=True).invoke("Say hello").text
+
+
+def _ask_haystack() -> str:
+    haystack = pytest.importorskip("haystack")
+    generators = pytest.importorskip("haystack.components.generators.chat")
+    generator = generators.OpenAIResponsesChatGenerator(
+        api_key=haystack.utils.Secret.from_token("test"),
+        http_client_kwargs={"transport": httpx.MockTransport(_respond)},
+    )
+    pipeline = haystack.Pipeline()
+    pipeline.add_component("llm", generator)
+    question = haystack.dataclasses.ChatMessage.from_user("Say hello")
+    return pipeline.run({"llm": {"messages": [question]}})["llm"]["replies"][0].text
+
+
+def _ask_agent_framework() -> str:
+    agent_framework = pytest.importorskip("agent_framework")
+    chat_client = pytest.importorskip("agent_framework.openai").OpenAIChatClient(
+        model="gpt-5-mini", async_client=_async_client()
+    )
+
+    async def run() -> str:
+        return (await agent_framework.Agent(client=chat_client).run("Say hello")).text
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "integration, ask",
+    [
+        (LangChainIntegration, _ask_langchain),
+        (HaystackIntegration, _ask_haystack),
+        (MAFIntegration, _ask_agent_framework),
+    ],
+)
+def test_frameworks_on_the_responses_api_are_traced_once(spans, monkeypatch, integration, ask):
+    """By their own integration, with this one enabled next to it."""
+    # Haystack's integration asks the default client, and other tests can leave one behind.
+    monkeypatch.setattr("rhesis.sdk.decorators.get_default_client", lambda: None)
+    # Agent Framework stays instrumented once its integration has been on, so reset it.
+    settings = pytest.importorskip("agent_framework.observability").OBSERVABILITY_SETTINGS
+    for name in ("enable_instrumentation", "enable_sensitive_data"):
+        monkeypatch.setattr(settings, name, getattr(settings, name))
+
+    framework = integration()
+    assert framework.enable()
+    try:
+        assert ask() == "Hello there"
+    finally:
+        framework.disable()
+
+    names = [span.name for span in spans.get_finished_spans()]
+    assert names.count("ai.llm.invoke") == 1
+
+
 @pytest.mark.parametrize(
     "client, model, expected",
     [
@@ -520,7 +944,8 @@ def test_provider_detection(client, model, expected):
 
 
 def test_disable_restores_the_client():
-    classes, names = (Completions, AsyncCompletions), ("create", "parse")
+    classes = (Completions, AsyncCompletions, Responses, AsyncResponses)
+    names = ("create", "parse")
     originals = [getattr(cls, name) for cls in classes for name in names]
     integration = OpenAIIntegration()
 
@@ -531,6 +956,22 @@ def test_disable_restores_the_client():
     integration.disable()
     assert [getattr(cls, name) for cls in classes for name in names] == originals
     assert integration.enabled is False
+
+
+def test_older_openai_versions_are_traced_as_far_as_they_go(monkeypatch):
+    """``responses`` came with openai 1.66, and ``chat.completions.parse`` with 1.92."""
+    monkeypatch.setitem(sys.modules, "openai.resources.responses", None)
+    classes = (Completions, AsyncCompletions)
+    for cls in classes:
+        monkeypatch.delattr(cls, "parse")
+    originals = [cls.create for cls in classes]
+    integration = OpenAIIntegration()
+
+    assert integration.enable()
+    assert all(cls.create is not old for cls, old in zip(classes, originals, strict=True))
+
+    integration.disable()
+    assert [cls.create for cls in classes] == originals
 
 
 def test_registered_for_auto_instrument():

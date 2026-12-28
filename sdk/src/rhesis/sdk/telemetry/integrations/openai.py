@@ -1,14 +1,14 @@
 """OpenAI SDK integration.
 
-Wraps ``chat.completions.create`` and ``.parse`` on the sync and async clients so a
-direct call to the OpenAI API (or any OpenAI-compatible endpoint) is recorded as an
-``ai.llm.invoke`` span, streamed or not, with no change to the calling code.
+Wraps ``create`` and ``parse`` of ``chat.completions`` and ``responses`` on the sync and
+async clients so a direct call to the OpenAI API (or any OpenAI-compatible endpoint) is
+recorded as an ``ai.llm.invoke`` span, streamed or not, with no change to the calling code.
 """
 
 import functools
 import logging
 import sys
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Iterator, List, Optional, Tuple, Type
 
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
@@ -41,6 +41,29 @@ def _text(content: Any) -> str:
     return str(content or "")
 
 
+def _tool_called(item: Any) -> Optional[str]:
+    """Name the tool a Responses item calls, if it is a tool call.
+
+    Built-in tools, such as web search, are named by the type of the item only.
+    """
+    kind = str(_get(item, "type"))
+    return str(_get(item, "name") or kind) if kind.endswith("_call") else None
+
+
+def _input_item(item: Any) -> Tuple[Any, str]:
+    """Role and text of a Responses ``input`` item, which need not be a message."""
+    if role := _get(item, "role"):
+        return role, _text(_get(item, "content"))
+    if tool := _tool_called(item):
+        return "assistant", f"[Tool calls: {tool}]"
+    # Only a reference to an earlier item may leave its type out.
+    kind = str(_get(item, "type") or "item_reference")
+    if kind in ("function_call_output", "custom_tool_call_output"):
+        return "tool", _text(_get(item, "output"))
+    # Reasoning, or what a built-in tool returned, which can be a whole screenshot.
+    return "tool" if kind.endswith("_output") else "assistant", f"[{kind}]"
+
+
 def _completion_text(message: Any) -> Any:
     """Assistant text, or ``refusal`` when content is empty (message and stream delta)."""
     content = getattr(message, "content", None)
@@ -70,6 +93,10 @@ def _already_traced(kwargs: dict, caller: str) -> bool:
     if caller.startswith("langchain_openai"):
         return True
     if _RAW_RESPONSE_HEADER in (kwargs.get("extra_headers") or {}):
+        return True
+
+    # A background response is returned before the model has answered, unless it is streamed.
+    if kwargs.get("background") and not kwargs.get("stream"):
         return True
 
     # Pydantic AI and Microsoft Agent Framework open their own model span and call the
@@ -107,16 +134,21 @@ def _provider(resource: Any, model: str) -> Optional[str]:
 
 
 class _Call:
-    """One traced chat completion: its span, and what the response has said so far."""
+    """One traced call: its span, and what the response has said so far.
+
+    Reads chat completions. :class:`_ResponsesCall` reads the Responses API.
+    """
 
     def __init__(self, resource: Any, kwargs: dict) -> None:
-        model = str(kwargs.get("model") or "unknown")
+        self._model = kwargs.get("model")
+        model = str(self._model or "unknown")
         self._capture = content_capture_enabled()
         self._text: List[str] = []
         self._text_length = 0
         self._tools: List[str] = []
         self._usage: Any = None
         self._finish_reason: Optional[str] = None
+        self._failure: Optional[str] = None
         self._ended = False
 
         self.span = trace.get_tracer(__name__).start_span(
@@ -129,42 +161,51 @@ class _Call:
             self.span.set_attribute(AIAttributes.MODEL_PROVIDER, provider)
 
         if self._capture:
-            # ``messages`` may be a one-shot iterable; reading it must not use it up.
-            kwargs["messages"] = messages = list(kwargs.get("messages") or [])
-            for message in messages:
-                content = _text(_get(message, "content"))[:MAX_CONTENT_LENGTH]
+            for role, content in self._prompts(kwargs):
                 self.span.add_event(
                     AIEvents.PROMPT,
                     {
-                        AIAttributes.PROMPT_ROLE: str(_get(message, "role") or "user"),
-                        AIAttributes.PROMPT_CONTENT: content,
+                        AIAttributes.PROMPT_ROLE: str(role or "user"),
+                        AIAttributes.PROMPT_CONTENT: content[:MAX_CONTENT_LENGTH],
                     },
                 )
 
+    def _prompts(self, kwargs: dict) -> Iterator[Tuple[Any, str]]:
+        """Role and text of each message in the request."""
+        # ``messages`` may be a one-shot iterable; reading it must not use it up.
+        kwargs["messages"] = messages = list(kwargs.get("messages") or [])
+        for message in messages:
+            yield _get(message, "role"), _text(_get(message, "content"))
+
     def record(self, response: Any) -> None:
-        """Take in a completion, or one chunk of a streamed one.
+        """Take in a response, or one part of a streamed one.
 
         Never raises: this runs inside the caller's request.
         """
         try:
-            # The usage chunk of a stream has no choices, and arrives last.
-            if usage := getattr(response, "usage", None):
-                self._usage = usage
-            for choice in getattr(response, "choices", None) or []:
-                message = getattr(choice, "message", None) or getattr(choice, "delta", None)
-                content = _completion_text(message)
-                # The event is cut to MAX_CONTENT_LENGTH, so a long stream need not be kept.
-                if content and self._text_length < MAX_CONTENT_LENGTH:
-                    self._text.append(str(content))
-                    self._text_length += len(self._text[-1])
-                for tool_call in getattr(message, "tool_calls", None) or []:
-                    # A streamed tool call names its function in the first chunk only.
-                    if name := getattr(getattr(tool_call, "function", None), "name", None):
-                        self._tools.append(name)
-                if reason := getattr(choice, "finish_reason", None):
-                    self._finish_reason = reason
+            self._read(response)
         except Exception:
             logger.debug("Could not read OpenAI response", exc_info=True)
+
+    def _read(self, response: Any) -> None:
+        # The usage chunk of a stream has no choices, and arrives last.
+        if usage := getattr(response, "usage", None):
+            self._usage = usage
+        for choice in getattr(response, "choices", None) or []:
+            message = getattr(choice, "message", None) or getattr(choice, "delta", None)
+            self._add_text(_completion_text(message))
+            for tool_call in getattr(message, "tool_calls", None) or []:
+                # A streamed tool call names its function in the first chunk only.
+                if name := getattr(getattr(tool_call, "function", None), "name", None):
+                    self._tools.append(name)
+            if reason := getattr(choice, "finish_reason", None):
+                self._finish_reason = reason
+
+    def _add_text(self, text: Any) -> None:
+        # The event is cut to MAX_CONTENT_LENGTH, so a long stream need not be kept.
+        if text and self._text_length < MAX_CONTENT_LENGTH:
+            self._text.append(str(text))
+            self._text_length += len(self._text[-1])
 
     def end(self, error: Optional[BaseException] = None) -> None:
         """Write what was collected to the span and close it. Safe to call twice."""
@@ -172,11 +213,12 @@ class _Call:
             return
         self._ended = True
         span = self.span
+        failure = error or self._failure
         try:
             text = "".join(self._text)
             if not text and self._tools:
                 text = f"[Tool calls: {', '.join(self._tools)}]"
-            if self._capture and (text or error is None):
+            if self._capture and (text or failure is None):
                 content = (text or "[No content]")[:MAX_CONTENT_LENGTH]
                 span.add_event(AIEvents.COMPLETION, {AIAttributes.COMPLETION_CONTENT: content})
             if self._finish_reason:
@@ -193,15 +235,69 @@ class _Call:
                 if cache_read:
                     span.set_attribute(AIAttributes.LLM_TOKENS_CACHE_READ, cache_read)
 
-            if error is None:
+            if failure is None:
                 span.set_status(Status(StatusCode.OK))
             else:
-                span.set_status(Status(StatusCode.ERROR, str(error)))
+                span.set_status(Status(StatusCode.ERROR, str(failure)))
+            if error is not None:
                 span.record_exception(error)
         except Exception:
             logger.debug("Could not finish OpenAI span", exc_info=True)
         finally:
             span.end()
+
+
+class _ResponsesCall(_Call):
+    """A traced Responses API call, whose request and reply have another shape."""
+
+    def _prompts(self, kwargs: dict) -> Iterator[Tuple[Any, str]]:
+        if instructions := kwargs.get("instructions"):
+            yield "system", str(instructions)
+        items = kwargs.get("input") or []
+        if isinstance(items, str):
+            items = [{"role": "user", "content": items}]
+        for item in items:
+            yield _input_item(item)
+
+    def _read(self, response: Any) -> None:
+        # Only the events of a stream have a type.
+        kind = getattr(response, "type", None)
+        if kind is None:
+            self._read_reply(response)
+        elif kind in ("response.output_text.delta", "response.refusal.delta"):
+            self._add_text(response.delta)
+        elif kind == "response.output_item.added":
+            self._add_tool(response.item)
+        elif kind in ("response.completed", "response.incomplete", "response.failed"):
+            self._read_reply(response.response)
+            # The last event. Callers often stop reading here, so do not wait for more.
+            self.end()
+        elif kind == "error":
+            self._failure = getattr(response, "message", None) or kind
+
+    def _read_reply(self, reply: Any) -> None:
+        self._usage = reply.usage
+        if reply.error or reply.status == "failed":
+            self._failure = getattr(reply.error, "message", None) or "failed"
+        # Why the reply was cut short, or else "completed".
+        cut_short = reply.incomplete_details
+        self._finish_reason = (cut_short and cut_short.reason) or reply.status
+        if not self._model:
+            # A stored prompt can name the model instead of the request.
+            self.span.set_attribute(AIAttributes.MODEL_NAME, str(reply.model))
+
+        if reply.output:
+            # All of it, so it replaces what the stream has said so far.
+            self._text, self._text_length, self._tools = [], 0, []
+            for item in reply.output:
+                self._add_tool(item)
+                if item.type == "message":
+                    for part in item.content or []:
+                        self._add_text(_get(part, "text") or _get(part, "refusal"))
+
+    def _add_tool(self, item: Any) -> None:
+        if tool := _tool_called(item):
+            self._tools.append(tool)
 
 
 class _TracedStreamBase:
@@ -286,10 +382,10 @@ class _TracedAsyncStream(_TracedStreamBase):
         await self._stream.close()
 
 
-def _begin(resource: Any, kwargs: dict, caller: str) -> Optional[_Call]:
+def _begin(traced: Type[_Call], resource: Any, kwargs: dict, caller: str) -> Optional[_Call]:
     """Open a span for this call, or None when it should go through untraced."""
     try:
-        return None if _already_traced(kwargs, caller) else _Call(resource, kwargs)
+        return None if _already_traced(kwargs, caller) else traced(resource, kwargs)
     except Exception:
         logger.debug("Could not start OpenAI span", exc_info=True)
         return None
@@ -304,10 +400,10 @@ def _finish(call: _Call, kwargs: dict, result: Any, stream_wrapper: type) -> Any
     return result
 
 
-def _trace_create(original: Callable) -> Callable:
+def _trace_create(original: Callable, traced: Type[_Call]) -> Callable:
     @functools.wraps(original)
     def create(self: Any, *args: Any, **kwargs: Any) -> Any:
-        call = _begin(self, kwargs, _caller_module())
+        call = _begin(traced, self, kwargs, _caller_module())
         if call is None:
             return original(self, *args, **kwargs)
         try:
@@ -320,10 +416,10 @@ def _trace_create(original: Callable) -> Callable:
     return create
 
 
-def _trace_async_create(original: Callable) -> Callable:
+def _trace_async_create(original: Callable, traced: Type[_Call]) -> Callable:
     @functools.wraps(original)
     async def create(self: Any, *args: Any, **kwargs: Any) -> Any:
-        call = _begin(self, kwargs, _caller_module())
+        call = _begin(traced, self, kwargs, _caller_module())
         if call is None:
             return await original(self, *args, **kwargs)
         try:
@@ -337,7 +433,7 @@ def _trace_async_create(original: Callable) -> Callable:
 
 
 class OpenAIIntegration(BaseIntegration):
-    """OpenAI SDK integration: traces ``chat.completions`` calls, sync and async."""
+    """OpenAI SDK integration: traces ``chat.completions`` and ``responses``, sync and async."""
 
     @property
     def framework_name(self) -> str:
@@ -356,11 +452,27 @@ class OpenAIIntegration(BaseIntegration):
         """Patch ``create`` and ``parse`` on both clients, returning the originals."""
         from openai.resources.chat.completions import AsyncCompletions, Completions
 
+        patches = [
+            (Completions, _trace_create, _Call),
+            (AsyncCompletions, _trace_async_create, _Call),
+        ]
+        try:
+            from openai.resources.responses import AsyncResponses, Responses
+
+            patches += [
+                (Responses, _trace_create, _ResponsesCall),
+                (AsyncResponses, _trace_async_create, _ResponsesCall),
+            ]
+        except ImportError:
+            logger.debug("No Responses API to trace: it needs openai 1.66 or newer")
+
         originals = {}
-        for cls, wrap in ((Completions, _trace_create), (AsyncCompletions, _trace_async_create)):
+        for cls, wrap, traced in patches:
             for name in ("create", "parse"):
-                originals[cls, name] = getattr(cls, name)
-                setattr(cls, name, wrap(originals[cls, name]))
+                # Before openai 1.92, chat completions have no ``parse`` of their own.
+                if original := getattr(cls, name, None):
+                    originals[cls, name] = original
+                    setattr(cls, name, wrap(original, traced))
         return originals
 
     def disable(self) -> None:
