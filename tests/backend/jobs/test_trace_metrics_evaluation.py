@@ -8,7 +8,7 @@ If Alembic session setup fails locally (e.g. multiple heads), run with::
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from celery.exceptions import Retry
@@ -17,7 +17,10 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+from rhesis.backend.app.constants import (
+    DEFAULT_CONVERSATION_DEBOUNCE_SECONDS,
+    AISpanAttributes,
+)
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.jobs.telemetry.evaluate import (
@@ -379,6 +382,55 @@ class TestEvaluateTurnTraceMetrics:
         ]
         mock_schedule.assert_called_once_with(
             TRACE_ID, PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+        )
+
+    @pytest.mark.parametrize("moves", ["while it is queued", "while it is judged"])
+    def test_a_turn_that_moves_is_judged_and_scheduled_where_it_is(self, moves):
+        stored = _stored_conversation()
+        root = _mock_root_span(conversation_id="conv-1")
+        root.span_id = stored.root_spans[1].span_id
+        db = _db_mock_turn(_mock_project(), root, _mock_status_row())
+
+        def move(*_args, **_kwargs):
+            root.trace_id = "conversation-trace"
+            return True
+
+        if moves == "while it is queued":
+            move()
+        started_in = root.trace_id
+        judged = []
+
+        def judge(_metrics, trace):
+            judged.extend(span.span_id for span in trace.load().root_spans)
+            return {"m1": {"is_successful": True}}
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate._should_evaluate", return_value=True
+            ) as sampled,
+            patch(LOAD_METRICS, return_value=[_mock_metric_model()]),
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace",
+                side_effect=lambda trace_id, *_: stored if trace_id == started_in else None,
+            ),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
+            # Recording locks the span and reads it again.
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results", side_effect=move),
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval",
+            ) as mock_schedule,
+        ):
+            mock_eval_cls.return_value.evaluate.side_effect = judge
+            evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID, SPAN_DB_ID)
+
+        # Sampling goes by the trace id, so that the turns of a conversation share the answer.
+        assert sampled.call_args.args[1] == started_in
+        assert judged == [root.span_id]
+        mock_schedule.assert_called_once_with(
+            "conversation-trace", PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
         )
 
     def test_no_conversation_metric_schedules_nothing(self):
@@ -1166,25 +1218,59 @@ class TestScheduleDebounceSkipsWhenComplete:
 class TestTurnTraceLoader:
     """The turns of a conversation share a trace id; a turn's metrics see only that turn."""
 
-    def test_keeps_only_the_current_turns_root(self):
-        stored = _stored_conversation()
-        first, second = stored.root_spans
+    @pytest.fixture
+    def storage(self):
+        """What the loader asks for, in order; ``by_trace`` holds the stored traces."""
+        evaluate = "rhesis.backend.jobs.telemetry.evaluate"
+        storage = MagicMock(by_trace={})
+        storage.load.side_effect = lambda trace_id, *_: storage.by_trace.get(trace_id)
+        storage.root.return_value = None
+        with (
+            patch(f"{evaluate}.wait_until_stored", storage.wait),
+            patch(f"{evaluate}.load_evaluation_trace", storage.load),
+            patch(f"{evaluate}.get_db_with_tenant_variables"),
+            patch(f"{evaluate}._turn_root_span", storage.root),
+        ):
+            yield storage
 
-        with patch(
-            "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace", return_value=stored
-        ) as load:
-            trace = _turn_trace_loader(TRACE_ID, second.span_id, ORG_ID, PROJECT_ID)()
+    @staticmethod
+    def _second_turn(stored: Trace, **attributes) -> MagicMock:
+        root = _mock_root_span(attributes={CONVERSATION_INPUT_KEY: "u2", **attributes})
+        root.span_id = stored.root_spans[1].span_id
+        return root
 
-        load.assert_called_once_with(TRACE_ID, ORG_ID, PROJECT_ID)
-        assert [root.span_id for root in trace.root_spans] == [second.span_id]
+    def test_keeps_only_the_current_turns_root(self, storage):
+        storage.by_trace[TRACE_ID] = stored = _stored_conversation()
+        root = self._second_turn(stored)
+
+        trace = _turn_trace_loader(root, ORG_ID, PROJECT_ID)()
+
+        assert storage.mock_calls == [call.load(TRACE_ID, ORG_ID, PROJECT_ID)]
+        assert [kept.span_id for kept in trace.root_spans] == [root.span_id]
         assert (trace.input, trace.output) == ("u2", "a2")
         assert trace.tool_calls == []
 
-    def test_nothing_stored_reads_as_none(self):
-        with patch(
-            "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace", return_value=None
-        ):
-            assert _turn_trace_loader(TRACE_ID, "x" * 16, ORG_ID, PROJECT_ID)() is None
+    def test_nothing_stored_reads_as_none(self, storage):
+        assert _turn_trace_loader(_mock_root_span(), ORG_ID, PROJECT_ID)() is None
+
+    def test_a_turn_that_moves_while_it_is_evaluated_is_read_where_it_is(self, storage):
+        storage.by_trace["conversation-trace"] = stored = _stored_conversation()
+        root = self._second_turn(stored)
+        loader = _turn_trace_loader(root, ORG_ID, PROJECT_ID)
+        storage.root.return_value = MagicMock(trace_id="conversation-trace")
+
+        assert loader().output == "a2"
+
+    def test_waits_for_spans_queued_under_the_id_the_turn_arrived_with(self, storage):
+        storage.by_trace[TRACE_ID] = stored = _stored_conversation()
+        root = self._second_turn(stored, **{AISpanAttributes.SOURCE_TRACE_ID: "arrived-with"})
+
+        _turn_trace_loader(root, ORG_ID, PROJECT_ID)()
+
+        assert storage.mock_calls == [
+            call.wait(ORG_ID, PROJECT_ID, "arrived-with"),
+            call.load(TRACE_ID, ORG_ID, PROJECT_ID),
+        ]
 
     def test_the_turn_phase_passes_a_lazy_trace_of_the_turn(self):
         """The evaluator gets the turn's input and output without reading the trace."""

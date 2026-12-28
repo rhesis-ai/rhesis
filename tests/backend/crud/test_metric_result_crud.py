@@ -11,6 +11,7 @@ from rhesis.backend.app.constants import MetricResultLevel, MetricResultSource
 from rhesis.backend.app.crud.metric_result import (
     SubjectKey,
     metric_ids_by_name,
+    move_trace_rows,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -229,6 +230,53 @@ class TestReads:
         test_db.flush()
 
         assert metric_ids_by_name(test_db, [one.name, twin, "missing"]) == {one.name: one.id}
+
+
+@pytest.mark.integration
+class TestMoveTraceRows:
+    @pytest.fixture
+    def save(self, test_db, result):
+        """Store a result on a trace: of the turn ``subject_span_id``, else of all of it."""
+
+        def save(trace_id, name, level=MetricResultLevel.METRIC, **values):
+            values = {"source": MetricResultSource.TRACE.value, "trace_id": trace_id, **values}
+            values = row(result.organization_id, result.project_id, name, level, **values)
+            test_db.add(models.MetricResult(**values))
+            test_db.flush()
+
+        return save
+
+    def test_results_follow_their_turn(self, test_db, result, save):
+        source, target, turn = uuid4().hex, uuid4().hex, "2" * 16
+        save(target, "m", subject_span_id="1" * 16)
+        save(source, "m", subject_span_id=turn)
+        save(source, "m", MetricResultLevel.UNIT, subject_span_id=turn, unit_index=0)
+        save(source, "m", source=MetricResultSource.TEST.value, test_result_id=result.id)
+
+        move_trace_rows(test_db, result.project_id, source, target)
+
+        assert stored(test_db, trace_id=source) == []
+        moved = [r for r in stored(test_db, trace_id=target) if r.subject_span_id != "1" * 16]
+        assert sorted((r.source, r.level, r.subject_span_id) for r in moved) == [
+            ("test", "metric", None),
+            ("trace", "metric", turn),
+            ("trace", "unit", turn),
+        ]
+
+    def test_a_conversation_keeps_one_result_per_metric(self, test_db, result, save):
+        source, target = uuid4().hex, uuid4().hex
+        save(target, "judged in both", score=1.0)
+        save(source, "judged in both", score=0.0)
+        save(source, "judged in both", MetricResultLevel.UNIT, unit_index=0, score=0.0)
+        save(source, "judged in one", score=0.5)
+
+        move_trace_rows(test_db, result.project_id, source, target)
+
+        assert stored(test_db, trace_id=source) == []
+        assert {r.metric_name: r.score for r in stored(test_db, trace_id=target)} == {
+            "judged in both": 1.0,
+            "judged in one": 0.5,
+        }
 
 
 @pytest.mark.integration
