@@ -7,6 +7,7 @@ each other's entries. Runs against the testcontainers Redis.
 
 import json
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -74,6 +75,9 @@ def _root_span(trace_id: str, project_id: str) -> SimpleNamespace:
         span_id=uuid.uuid4().hex[:16],
         parent_span_id=None,
         project_id=project_id,
+        status_code="OK",
+        start_time=datetime.now(timezone.utc),
+        end_time=datetime.now(timezone.utc),
         attributes={_INPUT_KEY: "hello"},
     )
 
@@ -185,8 +189,8 @@ class TestPendingLinkIsolation:
 @pytest.mark.unit
 class TestPendingOutputIsolation:
     def test_other_org_span_does_not_receive_parked_output(self, redis_cache, orgs):
-        _sdk_invoker(_endpoint(orgs.a))._park_mapped_output(
-            {"trace_id": orgs.trace_id}, {"output": "org A secret answer"}
+        _sdk_invoker(_endpoint(orgs.a), {"input": "hello"})._park_mapped_output(
+            {"trace_id": orgs.trace_id}, {"output": "org A secret answer"}, seconds=1
         )
 
         span_b = _root_span(orgs.trace_id, orgs.b.project)
@@ -198,8 +202,8 @@ class TestPendingOutputIsolation:
         assert span_a.attributes[_OUTPUT_KEY] == "org A secret answer"
 
     def test_same_trace_id_outputs_stay_separate(self, redis_cache, orgs):
-        cl.register_pending_output(orgs.trace_id, "from A", orgs.a.org, orgs.a.project)
-        cl.register_pending_output(orgs.trace_id, "from B", orgs.b.org, orgs.b.project)
+        cl.register_pending_output(orgs.trace_id, "from A", orgs.a.org, orgs.a.project, "hello")
+        cl.register_pending_output(orgs.trace_id, "from B", orgs.b.org, orgs.b.project, "hello")
 
         span_a = _root_span(orgs.trace_id, orgs.a.project)
         span_b = _root_span(orgs.trace_id, orgs.b.project)
@@ -238,7 +242,7 @@ class TestPendingFilesIsolation:
 @pytest.mark.unit
 class TestMissingScope:
     def test_missing_org_or_project_parks_nothing(self, redis_cache, orgs):
-        cl.register_pending_output(orgs.trace_id, "x", None, orgs.a.project)
+        cl.register_pending_output(orgs.trace_id, "x", None, orgs.a.project, "hello")
         cl.register_pending_conversation_link(orgs.trace_id, orgs.conversation_id, orgs.a.org, None)
 
         span = _root_span(orgs.trace_id, orgs.a.project)

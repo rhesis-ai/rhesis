@@ -4,9 +4,11 @@ import asyncio
 import json
 import logging
 import os
+import time
 import uuid
 from typing import Any, ClassVar, Dict, Optional, Union
 
+import anyio
 from fastapi import HTTPException
 
 from rhesis.backend.app.constants import TestExecutionContext as TestContextConstants
@@ -448,7 +450,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
         else:
             conversation_id = find_conversation_id(input_data)
 
-        mapped_input = str(input_data.get("input", ""))
+        mapped_input = self._mapped_input()
 
         existing_trace_id: Optional[str] = None
         if conversation_id and endpoint.project_id:
@@ -490,6 +492,9 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
 
         return conversation_id, existing_trace_id, mapped_input
 
+    def _mapped_input(self) -> str:
+        return str(self.context.input_data.get("input", ""))
+
     def _inject_conversation_context(
         self,
         conversation_field: Optional[str],
@@ -530,32 +535,55 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
         self,
         result: Dict[str, Any],
         mapped_response: Dict[str, Any],
-    ) -> None:
-        """Park the response-mapped output for injection at span ingest time.
+        seconds: float,
+    ) -> bool:
+        """Park the response-mapped output for the turn's root span.
 
         The SDK tracer sets ``rhesis.conversation.input`` per-span, but cannot
         set ``rhesis.conversation.output`` because it only has the raw function
-        return value.  We park the mapped output here; it will be injected into
-        the span's attributes when the SDK exports it to the telemetry ingest
-        endpoint — before storage.
+        return value.  We park the mapped output here; it is added to the
+        turn's root span when the SDK exports it to the telemetry ingest
+        endpoint. Returns whether that may have happened already.
         """
         endpoint = self.context.endpoint
         raw_output = mapped_response.get("output", "")
         if isinstance(raw_output, (dict, list)):
             mapped_output = json.dumps(raw_output)
         else:
-            mapped_output = str(raw_output) or None
-        if result.get("trace_id") and endpoint.project_id and mapped_output:
+            mapped_output = str(raw_output)
+        if result.get("trace_id") and endpoint.project_id:
             from rhesis.backend.app.services.telemetry.conversation_linking import (
                 register_pending_output,
             )
 
-            register_pending_output(
+            return register_pending_output(
                 trace_id=result["trace_id"],
                 mapped_output=mapped_output,
                 organization_id=endpoint.organization_id,
                 project_id=endpoint.project_id,
+                mapped_input=self._mapped_input(),
+                seconds=seconds,
             )
+        return False
+
+    async def _link_mapped_output(self, trace_id: str, sent_at: float) -> None:
+        """Write the output just parked on the turn's root span, if that is stored already.
+
+        In a test run the SDK flushes its spans before it returns the reply. Chats need
+        this too, as the flush takes along their spans if the same agent serves them.
+        """
+        from rhesis.backend.app.services.telemetry.conversation_linking import (
+            link_pending_output,
+        )
+
+        endpoint = self.context.endpoint
+        await anyio.to_thread.run_sync(
+            link_pending_output,
+            trace_id,
+            endpoint.organization_id,
+            endpoint.project_id,
+            sent_at,
+        )
 
     def _park_input_files(
         self,
@@ -654,6 +682,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
             if tp:
                 execute_extras["test_parameters"] = tp
             timeout = call_timeout(endpoint)
+            sent_at = time.monotonic()
 
             if use_rpc:
                 result = await self._execute_via_rpc(
@@ -703,8 +732,11 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
             # Park mapped output and files only when tracing is active;
             # there are no spans to attach them to when tracing is disabled.
             if not endpoint.disable_tracing:
-                self._park_mapped_output(result, mapped_response)
+                seconds = time.monotonic() - sent_at
+                may_be_stored = self._park_mapped_output(result, mapped_response, seconds)
                 self._park_input_files(result)
+                if may_be_stored:
+                    await self._link_mapped_output(result["trace_id"], sent_at)
 
             logger.info(
                 f"SDK function {function_name} completed successfully "

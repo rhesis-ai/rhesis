@@ -124,6 +124,7 @@ def architect_chat_task(
                         mapped_output=result.content,
                         organization_id=ingest_scope[0],
                         project_id=ingest_scope[1],
+                        mapped_input=user_message,
                     )
                     logger.debug(
                         "Parked conversation output for trace_id=%s",

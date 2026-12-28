@@ -10,6 +10,7 @@ class (Redis mode with mocks, in-memory mode, fallback behaviour).
 
 import json
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
@@ -19,8 +20,8 @@ from rhesis.backend.app.config.settings import get_redis_settings
 from rhesis.backend.app.services.telemetry.conversation_linking import (
     _CACHE_TTL,
     ConversationLinkingCache,
+    ParkedTurn,
     PendingConversationLink,
-    PendingOutput,
     _cache,
     _evict_stale,
     apply_pending_conversation_links,
@@ -38,12 +39,17 @@ def _k(trace_id: str) -> tuple:
     return (ORG, PROJ, trace_id)
 
 
+def _outputs(trace_id: str) -> list:
+    """The outputs parked in memory for a trace."""
+    return [turn.output for key, turn in _cache._parked_turns if key == _k(trace_id)]
+
+
 @pytest.fixture(autouse=True)
 def clear_caches(monkeypatch):
     """Ensure both in-memory caches are empty before and after each test."""
     get_redis_settings.cache_clear()
     _cache._pending_links.clear()
-    _cache._pending_outputs.clear()
+    _cache._parked_turns.clear()
     # Ensure module-level cache uses in-memory mode for unit tests
     orig_redis = _cache._redis
     _cache._redis = None
@@ -51,7 +57,7 @@ def clear_caches(monkeypatch):
     monkeypatch.setattr(_cache, "_retry_at", float("inf"))
     yield
     _cache._pending_links.clear()
-    _cache._pending_outputs.clear()
+    _cache._parked_turns.clear()
     _cache._redis = orig_redis
     get_redis_settings.cache_clear()
 
@@ -248,16 +254,15 @@ class TestRegisterPendingOutput:
     """Tests for register_pending_output()."""
 
     def test_parks_output_in_cache(self):
-        register_pending_output("trace-1", "Hello, world!", ORG, PROJ)
+        register_pending_output("trace-1", "Hello, world!", ORG, PROJ, "Hello")
 
-        assert _k("trace-1") in _cache._pending_outputs
-        assert _cache._pending_outputs[_k("trace-1")].mapped_output == "Hello, world!"
+        assert _outputs("trace-1") == ["Hello, world!"]
 
-    def test_overwrites_existing_entry(self):
-        register_pending_output("trace-1", "old output", ORG, PROJ)
-        register_pending_output("trace-1", "new output", ORG, PROJ)
+    def test_keeps_the_outputs_of_earlier_turns(self):
+        register_pending_output("trace-1", "first output", ORG, PROJ, "Hello")
+        register_pending_output("trace-1", "second output", ORG, PROJ, "And then?")
 
-        assert _cache._pending_outputs[_k("trace-1")].mapped_output == "new output"
+        assert _outputs("trace-1") == ["first output", "second output"]
 
 
 @pytest.mark.unit
@@ -276,11 +281,14 @@ class TestInjectPendingOutput:
             trace_id=trace_id,
             span_id=span_id,
             parent_span_id=parent_span_id,
+            status_code="OK",
+            start_time=datetime.now(timezone.utc),
+            end_time=datetime.now(timezone.utc),
             attributes=attributes if attributes is not None else {},
         )
 
     def test_injects_into_root_span_with_input(self):
-        register_pending_output("trace-1", "Mapped output text", ORG, PROJ)
+        register_pending_output("trace-1", "Mapped output text", ORG, PROJ, "Hello")
 
         span = self._make_span(
             attributes={"rhesis.conversation.input": "Hello"},
@@ -293,7 +301,7 @@ class TestInjectPendingOutput:
 
     def test_skips_child_spans(self):
         """Output should only be injected into root spans (no parent)."""
-        register_pending_output("trace-1", "Output", ORG, PROJ)
+        register_pending_output("trace-1", "Output", ORG, PROJ, "Hello")
 
         child_span = self._make_span(
             parent_span_id="parent-123",
@@ -307,7 +315,7 @@ class TestInjectPendingOutput:
 
     def test_skips_spans_without_input(self):
         """Spans that don't carry conversation.input should not get output."""
-        register_pending_output("trace-1", "Output", ORG, PROJ)
+        register_pending_output("trace-1", "Output", ORG, PROJ, "Hello")
 
         span = self._make_span(attributes={})
 
@@ -317,7 +325,7 @@ class TestInjectPendingOutput:
 
     def test_does_not_overwrite_existing_output(self):
         """If output is already present, don't overwrite it."""
-        register_pending_output("trace-1", "New output", ORG, PROJ)
+        register_pending_output("trace-1", "New output", ORG, PROJ, "Hello")
 
         span = self._make_span(
             attributes={
@@ -331,19 +339,20 @@ class TestInjectPendingOutput:
         assert count == 0
         assert span.attributes["rhesis.conversation.output"] == "Existing output"
 
-    def test_removes_entry_after_injection(self):
-        register_pending_output("trace-1", "Output", ORG, PROJ)
+    def test_an_output_stays_with_the_first_span_that_got_it(self):
+        register_pending_output("trace-1", "Output", ORG, PROJ, "Hello")
 
-        span = self._make_span(
-            attributes={"rhesis.conversation.input": "Hello"},
-        )
+        injected = []
+        for span_id in ("first", "second", "first"):
+            span = self._make_span(
+                span_id=span_id, attributes={"rhesis.conversation.input": "Hello"}
+            )
+            injected.append(inject_pending_output([span], ORG, PROJ))
 
-        inject_pending_output([span], ORG, PROJ)
-
-        assert _k("trace-1") not in _cache._pending_outputs
+        assert injected == [1, 0, 1]
 
     def test_no_match_returns_zero(self):
-        register_pending_output("trace-other", "Output", ORG, PROJ)
+        register_pending_output("trace-other", "Output", ORG, PROJ, "Hello")
 
         span = self._make_span(
             trace_id="trace-unrelated",
@@ -354,11 +363,11 @@ class TestInjectPendingOutput:
 
         assert count == 0
         # Unmatched entry should remain
-        assert _k("trace-other") in _cache._pending_outputs
+        assert _outputs("trace-other") == ["Output"]
 
     def test_truncates_output_at_10000_chars(self):
         long_output = "x" * 20000
-        register_pending_output("trace-1", long_output, ORG, PROJ)
+        register_pending_output("trace-1", long_output, ORG, PROJ, "Hello")
 
         span = self._make_span(
             attributes={"rhesis.conversation.input": "Hello"},
@@ -370,7 +379,7 @@ class TestInjectPendingOutput:
 
     def test_multiple_spans_same_trace(self):
         """Only the root span with input gets the output; child spans are skipped."""
-        register_pending_output("trace-1", "Output", ORG, PROJ)
+        register_pending_output("trace-1", "Output", ORG, PROJ, "Hello")
 
         root_span = self._make_span(
             span_id="root",
@@ -389,7 +398,7 @@ class TestInjectPendingOutput:
         assert "rhesis.conversation.output" not in child_span.attributes
 
     def test_empty_spans_returns_zero(self):
-        register_pending_output("trace-1", "Output", ORG, PROJ)
+        register_pending_output("trace-1", "Output", ORG, PROJ, "Hello")
 
         count = inject_pending_output([], ORG, PROJ)
 
@@ -409,43 +418,40 @@ class TestEvictStale:
         """Entries older than _CACHE_TTL should be removed."""
         stale_time = time.monotonic() - _CACHE_TTL - 1
 
-        _cache._pending_outputs[_k("stale-trace")] = PendingOutput(
-            mapped_output="old",
+        _cache._pending_links[_k("stale-trace")] = PendingConversationLink(
+            conversation_id="old",
             registered_at=stale_time,
         )
-        _cache._pending_outputs[_k("fresh-trace")] = PendingOutput(
-            mapped_output="new",
+        _cache._pending_links[_k("fresh-trace")] = PendingConversationLink(
+            conversation_id="new",
             registered_at=time.monotonic(),
         )
 
-        _evict_stale(_cache._pending_outputs)
+        _evict_stale(_cache._pending_links)
 
-        assert _k("stale-trace") not in _cache._pending_outputs
-        assert _k("fresh-trace") in _cache._pending_outputs
+        assert _k("stale-trace") not in _cache._pending_links
+        assert _k("fresh-trace") in _cache._pending_links
 
     def test_keeps_fresh_entries(self):
         """Entries within TTL should be kept."""
-        _cache._pending_outputs[_k("fresh")] = PendingOutput(
-            mapped_output="data",
+        _cache._pending_links[_k("fresh")] = PendingConversationLink(
+            conversation_id="data",
             registered_at=time.monotonic(),
         )
 
-        _evict_stale(_cache._pending_outputs)
+        _evict_stale(_cache._pending_links)
 
-        assert _k("fresh") in _cache._pending_outputs
+        assert _k("fresh") in _cache._pending_links
 
     def test_eviction_triggered_on_register(self):
         """Registering a new entry should trigger eviction of stale ones."""
-        stale_time = time.monotonic() - _CACHE_TTL - 1
-        _cache._pending_outputs[_k("stale")] = PendingOutput(
-            mapped_output="old",
-            registered_at=stale_time,
-        )
+        stale = ParkedTurn("Hello", "old", 1, parked_at=time.time() - _CACHE_TTL - 1)
+        _cache._parked_turns.append((_k("stale"), stale))
 
-        register_pending_output("new-trace", "new output", ORG, PROJ)
+        register_pending_output("new-trace", "new output", ORG, PROJ, "Hello")
 
-        assert _k("stale") not in _cache._pending_outputs
-        assert _k("new-trace") in _cache._pending_outputs
+        assert _outputs("stale") == []
+        assert _outputs("new-trace") == ["new output"]
 
     def test_eviction_on_conversation_link_register(self):
         """Registering a conversation link should trigger eviction."""
@@ -507,30 +513,6 @@ class TestConversationLinkingCacheInMemory:
         assert matched[0] == ("trace-1", "conv-1")
         # Should be removed after pop
         assert cache.get_trace_id_for_conversation(ORG, PROJ, "conv-1") is None
-
-    def test_register_and_pop_output(self):
-        """Register an output, then pop it by trace_id."""
-        cache = ConversationLinkingCache()
-        cache._initialized = True
-
-        cache.register_output(ORG, PROJ, "trace-1", "Hello output")
-        matched = cache.pop_outputs_for_traces(ORG, PROJ, ["trace-1"])
-
-        assert matched == {"trace-1": "Hello output"}
-        # Should be removed after pop
-        assert cache.pop_outputs_for_traces(ORG, PROJ, ["trace-1"]) == {}
-
-    def test_output_not_truncated_on_register_inmemory(self):
-        """In-memory mode does not truncate on register; truncation is at inject."""
-        cache = ConversationLinkingCache()
-        cache._initialized = True
-
-        long_output = "x" * 20000
-        cache.register_output(ORG, PROJ, "trace-1", long_output)
-
-        matched = cache.pop_outputs_for_traces(ORG, PROJ, ["trace-1"])
-        # In-memory stores the full string; truncation happens at inject time
-        assert len(matched["trace-1"]) == 20000
 
 
 @pytest.mark.unit
@@ -599,35 +581,6 @@ class TestConversationLinkingCacheRedis:
             "convlink:v2:reverse:org-1:proj-1:conv-1",
         )
 
-    def test_register_output_writes_to_redis(self):
-        cache = self._make_cache_with_redis()
-
-        cache.register_output(ORG, PROJ, "trace-1", "Hello output")
-
-        cache._redis.set.assert_called_once_with(
-            "convlink:v2:output:org-1:proj-1:trace-1",
-            "Hello output",
-            ex=120,
-        )
-
-    def test_register_output_truncates_at_10000(self):
-        cache = self._make_cache_with_redis()
-
-        long_output = "x" * 20000
-        cache.register_output(ORG, PROJ, "trace-1", long_output)
-
-        stored_value = cache._redis.set.call_args[0][1]
-        assert len(stored_value) == 10000
-
-    def test_pop_outputs_fetches_and_deletes_redis_keys(self):
-        cache = self._make_cache_with_redis()
-        cache._redis.mget.return_value = ["Output text", None]
-
-        matched = cache.pop_outputs_for_traces(ORG, PROJ, ["trace-1", "trace-2"])
-
-        assert matched == {"trace-1": "Output text"}
-        cache._redis.delete.assert_called_once_with("convlink:v2:output:org-1:proj-1:trace-1")
-
     def test_redis_failure_falls_back_to_memory(self):
         """When Redis raises an exception, operations fall back to in-memory."""
         cache = self._make_cache_with_redis()
@@ -638,6 +591,13 @@ class TestConversationLinkingCacheRedis:
 
         assert _k("trace-1") in cache._pending_links
         assert cache._pending_links[_k("trace-1")].conversation_id == "conv-1"
+
+    def test_a_turn_redis_did_not_take_may_have_a_stored_root_span(self):
+        cache = self._make_cache_with_redis()
+        cache._redis.pipeline.side_effect = ConnectionError("Redis down")
+
+        assert cache.park_turn(ORG, PROJ, "trace-1", ParkedTurn("Hi", "Hello!", seconds=1))
+        assert len(cache._parked_turns) == 1
 
     def test_redis_read_failure_falls_back_to_memory(self):
         """When Redis GET fails, reverse lookup falls back to in-memory."""
@@ -676,7 +636,7 @@ class TestConversationLinkingCacheReconnect:
         ):
             cache.initialize()
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
-        register_pending_output("trace-1", "parked output", ORG, PROJ)
+        register_pending_output("trace-1", "parked output", ORG, PROJ, "Hello")
 
         mock_redis = MagicMock()
         mock_redis.get.return_value = "trace-1"
@@ -684,20 +644,21 @@ class TestConversationLinkingCacheReconnect:
         with patch(
             "rhesis.backend.app.services.cache._create_redis_client", return_value=mock_redis
         ):
-            register_pending_output("trace-2", "new output", ORG, PROJ)
+            register_pending_output("trace-2", "new output", ORG, PROJ, "Hello")
 
-        pipe_keys = [c.args[0] for c in mock_redis.pipeline.return_value.set.call_args_list]
+        pipe = mock_redis.pipeline.return_value
+        pipe_keys = [c.args[0] for c in pipe.set.call_args_list]
         assert pipe_keys == [
             "convlink:v2:pending:org-1:proj-1:trace-1",
             "convlink:v2:reverse:org-1:proj-1:conv-1",
         ]
-        set_keys = [c.args[0] for c in mock_redis.set.call_args_list]
-        assert set_keys == [
-            "convlink:v2:output:org-1:proj-1:trace-1",
-            "convlink:v2:output:org-1:proj-1:trace-2",
+        turn_keys = [c.args[0] for c in pipe.zadd.call_args_list]
+        assert turn_keys == [
+            "convlink:v2:turns:org-1:proj-1:trace-1",
+            "convlink:v2:turns:org-1:proj-1:trace-2",
         ]
         assert cache._pending_links == {}
-        assert cache._pending_outputs == {}
+        assert cache._parked_turns == []
 
         assert get_trace_id_from_pending_links("conv-1", ORG, PROJ) == "trace-1"
         mock_redis.get.assert_called_once_with("convlink:v2:reverse:org-1:proj-1:conv-1")

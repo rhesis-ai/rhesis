@@ -14,9 +14,13 @@ Three separate concerns are handled here, each with its own cache:
    The SDK tracer sets ``rhesis.conversation.input`` per-span, but
    cannot set ``rhesis.conversation.output`` because it only has the
    raw function return value — not the response-mapped output.  The
-   backend parks the mapped output after invocation and injects it
-   into the span's attributes *before* storage, when the SDK spans
-   arrive at the telemetry ingest endpoint.
+   backend parks the mapped output after invocation and adds it to
+   the turn's root span.
+
+   All turns of a conversation share one trace id, so a turn is parked
+   with its question.  It goes to the first root span that can be its
+   own (``ParkedTurn.fits``) and stays with it: asking again for that
+   span gives the same turn.
 
 3. **Input file linking** (SDK turns with file attachments)
    When a test includes file attachments, the files are available at
@@ -34,32 +38,49 @@ REST/WebSocket endpoints (see ``tracing.py``) create their trace span
 synchronously inside ``create_invocation_trace()``, so both input and
 output are available when the span is constructed — no caching needed.
 SDK endpoints, however, emit spans asynchronously via the SDK's
-``BatchSpanProcessor``.  The backend receives the mapped output after
-``invoke()`` returns, but the SDK spans haven't arrived at the
-``/telemetry/traces`` ingest endpoint yet.  This module bridges that
-gap by parking the output/files and injecting them when the spans arrive.
+``BatchSpanProcessor``.  This module bridges that gap by parking the
+output/files and injecting them when the spans arrive.
+
+An output can also come after its spans, since a test run flushes them
+before the SDK returns the reply.  So ingest looks for a parked turn before
+it stores a root span and again after the commit, and leaves a note if there
+is none.  An invoker that finds the note when it parks the turn looks for the
+stored root span (``link_pending_output``).
 """
 
 import json
 import logging
+import math
 import time
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+import uuid
+from dataclasses import asdict, dataclass, field
+from functools import partial
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 
+from rhesis.telemetry.constants import ConversationContext
+from rhesis.telemetry.schemas import StatusCode
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.telemetry import update_conversation_id_for_trace
+from rhesis.backend.app.crud.telemetry import (
+    recent_root_spans,
+    set_conversation_output,
+    update_conversation_id_for_trace,
+)
+from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.cache import RedisBackedCache
 from rhesis.backend.app.services.redis_constants import RedisDatabase
+from rhesis.backend.app.utils.crud_utils import clean_strings_recursive
 
 logger = logging.getLogger(__name__)
 
 _CACHE_TTL = 120  # seconds
 
-# Import lazily inside functions to avoid circular imports, but
-# keep a module-level alias for the max I/O length so the cache
-# class (which runs outside those functions) can reference it.
-_MAX_IO_LENGTH = 10000  # synced with ConversationConstants.MAX_IO_LENGTH
+_INPUT_KEY = ConversationContext.SpanAttributes.CONVERSATION_INPUT
+_OUTPUT_KEY = ConversationContext.SpanAttributes.CONVERSATION_OUTPUT
+
+# A span limit can cut a long question. One shorter than this counts as whole.
+_SHORTEST_CUT = 100
 
 
 # ---------------------------------------------------------------
@@ -75,11 +96,25 @@ class PendingConversationLink(NamedTuple):
     endpoint_id: Optional[str] = None
 
 
-class PendingOutput(NamedTuple):
-    """Mapped output waiting to be injected into an arriving SDK span."""
+@dataclass
+class ParkedTurn:
+    """A turn's mapped output, waiting for the root span that the SDK records for the turn."""
 
-    mapped_output: str
-    registered_at: float
+    question: str
+    output: str
+    seconds: float  # how long the call took
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    parked_at: float = field(default_factory=time.time)
+    root_span_id: Optional[str] = None  # the root span that has this turn
+
+    def fits(self, root: Any) -> bool:
+        """Whether ``root`` can be this turn's root span."""
+        asked = _question(root.attributes[_INPUT_KEY])
+        is_cut = len(asked) >= _SHORTEST_CUT and self.question.startswith(asked)
+        # One that ran for longer than the call is an earlier turn's, which timed out.
+        # One second of slack, as the SDK's clock measured it.
+        ran = (root.end_time - root.start_time).total_seconds()
+        return (asked == self.question or is_cut) and ran <= self.seconds + 1
 
 
 class PendingFiles(NamedTuple):
@@ -102,7 +137,9 @@ ScopedKey = Tuple[str, str, str]
 # keeps these apart from the un-scoped keys written by older releases.
 _PREFIX_PENDING = "convlink:v2:pending:"
 _PREFIX_REVERSE = "convlink:v2:reverse:"
-_PREFIX_OUTPUT = "convlink:v2:output:"
+_PREFIX_TURNS = "convlink:v2:turns:"  # per trace, a sorted set of its turns by time
+_PREFIX_ROOTS = "convlink:v2:roots:"  # per trace, a hash of turn id to root span id
+_PREFIX_WAITING = "convlink:v2:waiting:"  # per trace, a note that a root span came without a turn
 _PREFIX_FILES = "convlink:v2:files:"
 
 
@@ -142,21 +179,21 @@ class ConversationLinkingCache(RedisBackedCache):
             ttl=_CACHE_TTL,
         )
         self._pending_links: Dict[ScopedKey, PendingConversationLink] = {}
-        self._pending_outputs: Dict[ScopedKey, PendingOutput] = {}
+        self._parked_turns: List[Tuple[ScopedKey, ParkedTurn]] = []
         self._pending_files: Dict[ScopedKey, PendingFiles] = {}
 
     def _on_reconnect(self) -> None:
-        # Pops read Redis now, so entries parked here would never be found.
+        # Lookups read Redis now, so entries parked here would never be found.
         with self._lock:
-            for pending in (self._pending_links, self._pending_outputs, self._pending_files):
+            for pending in (self._pending_links, self._pending_files):
                 _evict_stale(pending)
             links, self._pending_links = self._pending_links, {}
-            outputs, self._pending_outputs = self._pending_outputs, {}
+            turns, self._parked_turns = self._fresh_turns(), []
             files, self._pending_files = self._pending_files, {}
         for (org, project, trace_id), link in links.items():
             self.register_link(org, project, trace_id, link.conversation_id, link.endpoint_id)
-        for (org, project, trace_id), output in outputs.items():
-            self.register_output(org, project, trace_id, output.mapped_output)
+        for (org, project, trace_id), turn in turns:
+            self.park_turn(org, project, trace_id, turn)
         for (org, project, trace_id), entry in files.items():
             self.register_files(org, project, trace_id, entry.files_json)
 
@@ -297,62 +334,95 @@ class ConversationLinkingCache(RedisBackedCache):
         return matched
 
     # -----------------------------------------------------------
-    # Output methods
+    # Turn methods
     # -----------------------------------------------------------
 
-    def register_output(
-        self,
-        organization_id: str,
-        project_id: str,
-        trace_id: str,
-        mapped_output: str,
-    ) -> None:
-        """Park a mapped output for injection when SDK spans arrive."""
-        if self._using_redis:
-            try:
-                self._redis.set(
-                    _key(_PREFIX_OUTPUT, organization_id, project_id, trace_id),
-                    mapped_output[:_MAX_IO_LENGTH],
-                    ex=_CACHE_TTL,
-                )
-                return
-            except Exception as exc:
-                logger.warning(
-                    f"Redis write failed for register_output, falling back to memory: {exc}"
-                )
+    def park_turn(
+        self, organization_id: str, project_id: str, trace_id: str, turn: ParkedTurn
+    ) -> bool:
+        """Keep a turn for ``_CACHE_TTL``, however long its conversation goes on.
 
-        with self._lock:
-            self._pending_outputs[(organization_id, project_id, trace_id)] = PendingOutput(
-                mapped_output=mapped_output,
-                registered_at=time.monotonic(),
-            )
-            _evict_stale(self._pending_outputs)
-
-    def pop_outputs_for_traces(
-        self,
-        organization_id: str,
-        project_id: str,
-        trace_ids: List[str],
-    ) -> Dict[str, str]:
-        """Pop pending outputs in this scope for any of the given trace_ids.
-
-        Returns dict of {trace_id: mapped_output}.
+        Returns whether its root span may have come already.
         """
+        key = (organization_id, project_id, trace_id)
         if self._using_redis:
             try:
-                return self._pop_plain_redis(_PREFIX_OUTPUT, organization_id, project_id, trace_ids)
+                turns_key = _key(_PREFIX_TURNS, *key)
+                pipe = self._redis.pipeline()
+                pipe.zadd(turns_key, {json.dumps(asdict(turn)): turn.parked_at})
+                pipe.zremrangebyscore(turns_key, "-inf", time.time() - _CACHE_TTL)
+                pipe.expire(turns_key, _CACHE_TTL)
+                pipe.exists(_key(_PREFIX_WAITING, *key))
+                return bool(pipe.execute()[-1])
             except Exception as exc:
-                logger.warning(
-                    f"Redis read failed for pop_outputs_for_traces, falling back to memory: {exc}"
-                )
+                logger.warning(f"Redis write failed for park_turn, falling back to memory: {exc}")
 
-        matched = {}
         with self._lock:
-            for tid in trace_ids:
-                entry = self._pending_outputs.pop((organization_id, project_id, tid), None)
-                if entry is not None:
-                    matched[tid] = entry.mapped_output
-        return matched
+            self._parked_turns = [*self._fresh_turns(), (key, turn)]
+        return True  # ingest runs in another process, so it can't leave a note here
+
+    def turns_of(
+        self, organization_id: str, project_id: str, roots: List[Any]
+    ) -> List[Optional[ParkedTurn]]:
+        """The turn that each root span belongs to, None where none is parked.
+
+        A turn stays with the first root span that fits it. So a retry, a resent batch, and
+        ingest and the invoker asking at the same moment all get the same answer. A root
+        span without a turn leaves the note that ``park_turn`` looks for.
+        """
+        keys = [(organization_id, project_id, root.trace_id) for root in roots]
+        if self._using_redis:
+            try:
+                turns = self._load_turns(set(keys))
+                found = [
+                    _match(root, turns[key], partial(self._claim, key))
+                    for key, root in zip(keys, roots, strict=True)
+                ]
+                waiting = [key for key, turn in zip(keys, found, strict=True) if not turn]
+                self._pipeline_set({_key(_PREFIX_WAITING, *key): "1" for key in waiting})
+                return found
+            except Exception as exc:
+                logger.warning(f"Redis read failed for turns_of, falling back to memory: {exc}")
+
+        with self._lock:
+            fresh = self._fresh_turns()
+            return [
+                _match(
+                    root,
+                    [turn for turn_key, turn in fresh if turn_key == key],
+                    lambda root, _turn: root.span_id,
+                )
+                for key, root in zip(keys, roots, strict=True)
+            ]
+
+    def _fresh_turns(self) -> List[Tuple[ScopedKey, ParkedTurn]]:
+        """The turns in memory that have not expired (caller holds lock)."""
+        since = time.time() - _CACHE_TTL
+        return [(key, turn) for key, turn in self._parked_turns if turn.parked_at >= since]
+
+    def _load_turns(self, keys: Set[ScopedKey]) -> Dict[ScopedKey, List[ParkedTurn]]:
+        """Each trace's turns in Redis, oldest first, with the root spans that have them."""
+        pipe = self._redis.pipeline()
+        for key in keys:
+            pipe.zrangebyscore(_key(_PREFIX_TURNS, *key), time.time() - _CACHE_TTL, "+inf")
+            pipe.hgetall(_key(_PREFIX_ROOTS, *key))
+        results = pipe.execute()
+
+        loaded = {}
+        for key, members, root_ids in zip(keys, results[::2], results[1::2], strict=True):
+            loaded[key] = [ParkedTurn(**json.loads(member)) for member in members]
+            for turn in loaded[key]:
+                turn.root_span_id = root_ids.get(turn.id, turn.root_span_id)
+        return loaded
+
+    def _claim(self, key: ScopedKey, root: Any, turn: ParkedTurn) -> str:
+        """Give a free turn to ``root``, and return the root span that has it now."""
+        roots_key = _key(_PREFIX_ROOTS, *key)
+        pipe = self._redis.pipeline()
+        pipe.hsetnx(roots_key, turn.id, root.span_id)
+        pipe.expire(roots_key, _CACHE_TTL)
+        pipe.hget(roots_key, turn.id)
+        return pipe.execute()[-1]
 
     def _pop_plain_redis(
         self,
@@ -556,7 +626,7 @@ def apply_pending_conversation_links(
 
 
 # ---------------------------------------------------------------
-# 2. Mapped output injection (per-turn, before span storage)
+# 2. Mapped output injection (per-turn)
 # ---------------------------------------------------------------
 
 
@@ -565,20 +635,31 @@ def register_pending_output(
     mapped_output: str,
     organization_id: Any,
     project_id: Any,
-) -> None:
-    """Park a mapped output for injection when SDK spans arrive.
+    mapped_input: str,
+    seconds: float = math.inf,
+) -> bool:
+    """Park a turn's mapped output for the turn's root span.
 
     Called by ``SdkEndpointInvoker.invoke()`` after response mapping.
     The SDK tracer already stamps ``rhesis.conversation.input`` on
     each root span — only the output needs to be added by the
-    backend. ``organization_id``/``project_id`` must be the scope the
-    spans will be ingested under.
+    backend. ``mapped_input`` is that same question; with ``seconds``,
+    how long the call took, it tells the turns of one trace apart.
+    Park an empty output too, or that turn's root span gets the next
+    turn with the same question. ``organization_id``/``project_id``
+    must be the scope the spans will be ingested under.
+
+    Returns whether that root span may be stored already. If so, call
+    ``link_pending_output``, as ingest may not come back for the output.
     """
     scope = _scope(organization_id, project_id)
     if scope is None:
-        return
-    _get_cache().register_output(*scope, trace_id, mapped_output)
+        return False
+    output = mapped_output[: ConversationContext.MAX_IO_LENGTH]
+    turn = ParkedTurn(_question(mapped_input), output, seconds)
+    may_be_stored = _get_cache().park_turn(*scope, trace_id, turn)
     logger.debug(f"[CONVERSATION_IO] Parked pending output for trace_id={trace_id}")
+    return may_be_stored
 
 
 def inject_pending_output(
@@ -589,8 +670,9 @@ def inject_pending_output(
     """Inject parked mapped output into span attributes before storage.
 
     Called by the telemetry ingest endpoint *before*
-    ``create_trace_spans()`` so the output is part of the span from
-    the moment it is stored — no post-hoc UPDATE required.
+    ``create_trace_spans()`` so an output that is already here is part
+    of the span from the moment it is stored — no post-hoc UPDATE
+    required. ``apply_pending_outputs`` is for one that comes later.
 
     Only injects into root spans (no parent) that already carry
     ``rhesis.conversation.input`` but lack ``rhesis.conversation.output``.
@@ -604,44 +686,75 @@ def inject_pending_output(
     Returns:
         Number of spans that received an output injection.
     """
-    from rhesis.telemetry.constants import (
-        ConversationContext as ConversationConstants,
-    )
+    found = _parked_outputs(spans, organization_id, project_id)
+    for span, output in found:
+        span.attributes[_OUTPUT_KEY] = output
+        logger.debug(
+            f"[CONVERSATION_IO] Injected output into span {span.span_id} (trace {span.trace_id})"
+        )
+    return len(found)
 
+
+def apply_pending_outputs(
+    db: Session,
+    stored_spans: List[models.Trace],
+    organization_id: Any,
+    project_id: Any,
+) -> int:
+    """Write parked mapped output on stored root spans that still lack it.
+
+    ``db`` is already bound to the tenant that the spans are stored under.
+    Returns the number of spans updated. The caller commits.
+    """
+    found = _parked_outputs(stored_spans, organization_id, project_id)
+    return sum(set_conversation_output(db, span.id, output) for span, output in found)
+
+
+def link_pending_output(
+    trace_id: str,
+    organization_id: Any,
+    project_id: Any,
+    sent_at: float,
+) -> None:
+    """Write the output just parked on its turn's root span, if that is stored already.
+
+    Only call it when ``register_pending_output`` says so: a caller may hold a database
+    connection during the call, and this takes a second one. ``sent_at`` is the
+    ``time.monotonic()`` of the call: a span stored before it is an earlier turn's.
+    """
     scope = _scope(organization_id, project_id)
-    if not spans or scope is None:
-        return 0
+    if scope is None:
+        return
+    try:
+        with get_db_with_tenant_variables(organization_id=scope[0], project_id=scope[1]) as db:
+            roots = recent_root_spans(db, project_id, trace_id, time.monotonic() - sent_at)
+            apply_pending_outputs(db, roots, *scope)
+    except Exception:
+        # The call succeeded; only its trace is missing the reply.
+        logger.warning(f"Failed to link a parked output (trace={trace_id})", exc_info=True)
 
-    input_key = ConversationConstants.SpanAttributes.CONVERSATION_INPUT
-    output_key = ConversationConstants.SpanAttributes.CONVERSATION_OUTPUT
 
-    trace_ids = list({span.trace_id for span in spans})
-
-    matched = _get_cache().pop_outputs_for_traces(*scope, trace_ids)
-
-    if not matched:
-        return 0
-
-    injected_count = 0
-    for span in spans:
-        pending_output = matched.get(span.trace_id)
-        if pending_output is None:
-            continue
-
-        # Only inject into root spans that have input but no output
-        is_root = not span.parent_span_id
-        has_input = input_key in span.attributes
-        has_output = output_key in span.attributes
-
-        if is_root and has_input and not has_output:
-            span.attributes[output_key] = pending_output[:_MAX_IO_LENGTH]
-            injected_count += 1
-            logger.debug(
-                f"[CONVERSATION_IO] Injected output into span "
-                f"{span.span_id} (trace {span.trace_id})"
-            )
-
-    return injected_count
+def _parked_outputs(
+    spans: List[Any], organization_id: Any, project_id: Any
+) -> List[Tuple[Any, str]]:
+    """The turns' root spans that still lack an output, each with the one parked for it."""
+    scope = _scope(organization_id, project_id)
+    roots = [
+        span
+        for span in spans
+        if not span.parent_span_id
+        and span.status_code != StatusCode.ERROR  # a failed turn has no reply
+        and _INPUT_KEY in span.attributes
+        and _OUTPUT_KEY not in span.attributes
+    ]
+    if scope is None or not roots:
+        return []
+    # Oldest first, as the parked turns are. timestamp() also takes a time without a zone.
+    roots.sort(key=lambda root: root.end_time.timestamp())
+    turns = _get_cache().turns_of(*scope, roots)
+    return [
+        (root, turn.output) for root, turn in zip(roots, turns, strict=True) if turn and turn.output
+    ]
 
 
 # ---------------------------------------------------------------
@@ -785,6 +898,26 @@ def apply_pending_files(
 # ---------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------
+
+
+def _question(text: Any) -> str:
+    """The question as its stored root span has it: without NULs and surrogates."""
+    return clean_strings_recursive(str(text))[: ConversationContext.MAX_IO_LENGTH]
+
+
+def _match(
+    root: Any, turns: List[ParkedTurn], claim: Callable[[Any, ParkedTurn], str]
+) -> Optional[ParkedTurn]:
+    """The turn that ``root`` has already, or else the oldest free one that fits it."""
+    for turn in turns:
+        if turn.root_span_id == root.span_id:
+            return turn
+    for turn in turns:
+        if turn.root_span_id is None and turn.fits(root):
+            turn.root_span_id = claim(root, turn)
+            if turn.root_span_id == root.span_id:
+                return turn
+    return None
 
 
 def _evict_stale(cache: dict) -> None:
