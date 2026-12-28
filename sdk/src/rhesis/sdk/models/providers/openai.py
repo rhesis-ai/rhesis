@@ -13,7 +13,49 @@ DEFAULT_MODEL_NAME = model_name_from_id(DEFAULT_MODEL)
 DEFAULT_EMBEDDING_MODEL = model_name_from_id(DEFAULT_EMBEDDING_MODELS["openai"])
 
 
-class OpenAILLM(LiteLLM):
+def _supports_reasoning_effort_none(model_name: str) -> bool:
+    """Whether litellm's model map lists reasoning_effort="none" for the model."""
+    import litellm  # already loaded by the LiteLLM provider module
+
+    try:
+        return bool(litellm.get_model_info(model_name).get("supports_none_reasoning_effort"))
+    except Exception:
+        # get_model_info raises for a model that is not in the map
+        return False
+
+
+class ReasoningOffForTemperatureMixin:
+    """Adds reasoning_effort="none" to a call that sets a temperature other than 1.
+
+    GPT-5.x and GPT-6 models take a temperature other than 1 only with reasoning_effort "none";
+    litellm refuses the call otherwise. The metric judges send temperature=0.0.
+    """
+
+    model_name: str
+
+    def _reasoning_model_id(self) -> str:
+        """The id litellm's model map knows the model by."""
+        return self.model_name
+
+    async def a_generate(self, *args, **kwargs):
+        return await super().a_generate(*args, **self._reasoning_off_for_temperature(kwargs))
+
+    def generate_batch(self, *args, **kwargs):
+        return super().generate_batch(*args, **self._reasoning_off_for_temperature(kwargs))
+
+    def _reasoning_off_for_temperature(self, kwargs: dict) -> dict:
+        temperature = kwargs.get("temperature")
+        if (
+            temperature is not None
+            and temperature != 1
+            and kwargs.get("reasoning_effort") is None
+            and _supports_reasoning_effort_none(self._reasoning_model_id())
+        ):
+            return {**kwargs, "reasoning_effort": "none"}
+        return kwargs
+
+
+class OpenAILLM(ReasoningOffForTemperatureMixin, LiteLLM):
     PROVIDER = "openai"
 
     def __init__(self, model_name=DEFAULT_MODEL_NAME, api_key=None, **kwargs):

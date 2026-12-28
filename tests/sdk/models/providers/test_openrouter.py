@@ -12,8 +12,7 @@ from rhesis.sdk.models.providers.openrouter import (
 
 def test_openrouter_defaults():
     assert OpenRouterLLM.PROVIDER == "openrouter"
-    assert DEFAULT_MODEL_NAME is not None
-    assert DEFAULT_MODEL_NAME != ""
+    assert DEFAULT_MODEL_NAME == "openai/gpt-6-luna"
 
 
 class TestOpenRouterLLM:
@@ -150,6 +149,8 @@ class TestOpenRouterLLM:
             timeout=300,
             temperature=0.7,
             max_tokens=100,
+            # the default model takes a temperature only with reasoning off
+            reasoning_effort="none",
         )
 
     @patch("rhesis.sdk.models.providers.litellm.acompletion")
@@ -204,3 +205,51 @@ class TestOpenRouterLLM:
             extra_headers={"Connection": "close"},
             timeout=300,
         )
+
+
+def _response(content="ok"):
+    response = Mock()
+    response.choices = [Mock()]
+    response.choices[0].message.content = content
+    return response
+
+
+class TestReasoningOffForTemperature:
+    """The model behind the route decides, as on the OpenAI provider."""
+
+    def test_looks_up_the_model_behind_the_route(self):
+        llm = OpenRouterLLM(api_key="test_key")
+
+        assert llm._reasoning_model_id() == DEFAULT_MODEL_NAME
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_sends_reasoning_effort_none(self, mock_completion):
+        mock_completion.return_value = _response()
+
+        OpenRouterLLM(api_key="test_key").generate("Rate this answer", temperature=0.0)
+
+        sent = mock_completion.call_args.kwargs
+        assert sent["model"] == "openrouter/openai/gpt-6-luna"
+        assert sent["temperature"] == 0.0
+        assert sent["reasoning_effort"] == "none"
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_sends_reasoning_effort_none(self, mock_batch_completion):
+        mock_batch_completion.return_value = [_response()]
+
+        OpenRouterLLM(api_key="test_key").generate_batch(["Rate this answer"], temperature=0.0)
+
+        sent = mock_batch_completion.call_args.kwargs
+        assert sent["temperature"] == 0.0
+        assert sent["reasoning_effort"] == "none"
+
+    @pytest.mark.parametrize("model_name", ["openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet"])
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_other_models_are_left_as_they_are(self, mock_completion, model_name):
+        mock_completion.return_value = _response()
+
+        OpenRouterLLM(model_name=model_name, api_key="test_key").generate("Hi", temperature=0.0)
+
+        sent = mock_completion.call_args.kwargs
+        assert sent["temperature"] == 0.0
+        assert "reasoning_effort" not in sent
