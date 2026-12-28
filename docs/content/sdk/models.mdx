@@ -74,7 +74,7 @@ Some providers accept extra connection parameters:
 
 model = get_model(
     provider="litellm_proxy",
-    model_name="gpt-4o-mini",
+    model_name="gpt-6-luna",
     api_base="http://localhost:4000",
     api_key="proxy-key",  # optional
 )`}
@@ -164,7 +164,7 @@ are ignored because the full chat payload is supplied by the caller.
 
 from rhesis.sdk.models import get_model
 
-model = get_model("openai/gpt-4o-mini")
+model = get_model("openai/gpt-6-luna")
 
 messages = [
     {"role": "system", "content": "You are a concise support assistant."},
@@ -225,7 +225,7 @@ output = model.generate(
 <CodeBlock filename="batch_basic.py" language="python">
 {`from rhesis.sdk.models import get_model
 
-model = get_model("openai/gpt-4o-mini")
+model = get_model("openai/gpt-6-luna")
 
 # Process multiple prompts in a single batch call
 prompts = [
@@ -251,7 +251,7 @@ class CityInfo(BaseModel):
     country: str
     population: int
 
-model = get_model("openai/gpt-4o-mini")
+model = get_model("openai/gpt-6-luna")
 
 prompts = [
     "Provide info about Paris",
@@ -272,7 +272,7 @@ results = model.generate_batch(
 <CodeBlock filename="batch_multiple.py" language="python">
 {`from rhesis.sdk.models import get_model
 
-model = get_model("openai/gpt-4o-mini")
+model = get_model("openai/gpt-6-luna")
 
 prompts = ["Generate a creative product name for a coffee brand"]
 
@@ -347,10 +347,10 @@ You can save an LLM configuration to the Rhesis platform as a [Model entity](/sd
 {`from rhesis.sdk.models import get_model
 
 # Create an LLM instance
-llm = get_model("openai", "gpt-4", api_key="sk-...")
+llm = get_model("openai", "gpt-6-luna", api_key="sk-...")
 
 # Save to platform as a Model entity
-model = llm.push(name="GPT-4 Production")
+model = llm.push(name="GPT-6 Luna Production")
 
 # Set as default for generation or evaluation
 model.set_default_generation()
@@ -364,7 +364,7 @@ You can also retrieve saved configurations and convert them back to LLM instance
 {`from rhesis.sdk.entities import Models
 
 # Pull saved model from platform
-model = Models.pull(name="GPT-4 Production")
+model = Models.pull(name="GPT-6 Luna Production")
 
 # Convert to LLM instance
 llm = model.get_model_instance()
@@ -389,7 +389,7 @@ Pass `on_usage` to watch one model:
 {`from rhesis.sdk.models import get_model
 
 totals = []
-llm = get_model("openai/gpt-4o", api_key="sk-...", on_usage=totals.append)
+llm = get_model("openai/gpt-6-luna", api_key="sk-...", on_usage=totals.append)
 
 llm.generate("Hello")
 print(totals)  # [{'input_tokens': 8, 'output_tokens': 12, 'total_tokens': 20}]`}
@@ -409,7 +409,7 @@ def record(usage, model):
 set_default_usage_callback(record)
 
 # No on_usage argument, and no reference to the sink.
-get_model("openai/gpt-4o", api_key="sk-...").generate("Hello")`}
+get_model("openai/gpt-6-luna", api_key="sk-...").generate("Hello")`}
 
 </CodeBlock>
 

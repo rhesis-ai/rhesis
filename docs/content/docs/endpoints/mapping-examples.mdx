@@ -41,15 +41,13 @@ For APIs that follow the OpenAI chat completions format.
 
 <CodeBlock filename="openai-request.json" language="json">
   {`{
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "messages": [
     {
       "role": "user",
       "content": "{{ input }}"
     }
-  ],
-  "temperature": 0.7,
-  "max_tokens": 1024
+  ]
 }`}
 </CodeBlock>
 
@@ -194,7 +192,7 @@ The `to_anthropic` filter converts images to `\{"type": "image", "source": \{"ty
 
 <CodeBlock filename="openai-files-request.json" language="json">
   {`{
-  "model": "gpt-4o",
+  "model": "gpt-6-luna",
   "messages": [
     {
       "role": "user",
@@ -316,9 +314,8 @@ LLM provider APIs).
 
 <CodeBlock filename="stateless-request.json" language="json">
   {`{
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "messages": "{{ messages }}",
-  "temperature": 0.7,
   "conversation_id": "{{ conversation_id }}",
   "system_prompt": "You are a knowledgeable insurance advisor."
 }`}

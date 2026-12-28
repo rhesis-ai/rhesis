@@ -19,14 +19,13 @@ For nested message formats:
 
 <CodeBlock filename="openai-style-request.json" language="json">
   {`{
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "messages": [
     {
       "role": "user",
       "content": "{{ input }}"
     }
-  ],
-  "temperature": 0.7
+  ]
 }`}
 </CodeBlock>
 
@@ -50,7 +49,7 @@ Each test can carry a freeform JSON object in its `test_parameters` field. These
 
 <CodeBlock filename="test-parameters-request.json" language="json">
   {`{
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "messages": [
     {
       "role": "user",
@@ -131,7 +130,7 @@ Most provider APIs expect the user message `content` field to contain both the t
 
 <CodeBlock filename="openai-combined.json" language="json">
   {`{
-  "model": "gpt-4o",
+  "model": "gpt-6-luna",
   "messages": [{ "role": "user", "content": {{ files | openai_content | tojson }} }]
 }`}
 </CodeBlock>
@@ -224,9 +223,8 @@ Use the `messages` template variable. Rhesis detects this and switches to statel
 
 <CodeBlock filename="stateless-request.json" language="json">
   {`{
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "messages": "{{ messages }}",
-  "temperature": 0.7,
   "system_prompt": "You are a helpful assistant."
 }`}
 </CodeBlock>
@@ -250,7 +248,7 @@ Rhesis builds the messages array incrementally during multi-turn execution:
   {`// Your request template:
 {
   "messages": "{{ messages }}",
-  "model": "gpt-4",
+  "model": "gpt-6-luna",
   "system_prompt": "You are a helpful insurance expert."
 }
 
@@ -260,7 +258,7 @@ Rhesis builds the messages array incrementally during multi-turn execution:
     { "role": "system", "content": "You are a helpful insurance expert." },
     { "role": "user", "content": "What is term life insurance?" }
   ],
-  "model": "gpt-4"
+  "model": "gpt-6-luna"
 }`}
 </CodeBlock>
 

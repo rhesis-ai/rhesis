@@ -96,7 +96,7 @@ target = LangGraphTarget(
 from rhesis.penelope import PydanticAITarget
 
 pydantic_agent = Agent(
-    "openai:gpt-4o",
+    "openai:gpt-6-luna",
     name="support-agent",
     instructions="Help customers resolve support requests.",
 )
@@ -148,7 +148,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from rhesis.penelope import HaystackTarget
 
 haystack_agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     system_prompt="Help customers resolve support requests.",
     tools=[],
 )
