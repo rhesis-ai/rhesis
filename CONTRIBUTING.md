@@ -40,6 +40,8 @@ Each component has its own detailed contributing guide:
 
 **Show the problem.** Tell us how to reproduce it, and add a test that fails without your change. If you're guarding against bad input, tell us where that input comes from.
 
+**Follow what's already there.** If you're adding one more integration, provider, target or tool, use the closest existing one as your template. If yours has to work differently, tell us why in the description.
+
 **Add pictures for visual changes.** Show before and after, in light and dark mode. A short video helps when the change is about interaction. If you can't run the app locally, tell us where you got stuck and we'll help.
 
 ## Development Workflow

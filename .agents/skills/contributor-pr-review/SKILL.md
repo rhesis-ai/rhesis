@@ -1,6 +1,6 @@
 ---
 name: contributor-pr-review
-description: Review one pull request from an outside contributor, with evidence for the problem, the fix and every suggestion, and draft the reply. Covers architecture, completeness, conciseness, correctness and UI pictures. Use when asked to review, re-review, approve or merge a PR from a fork or an external contributor. To see which PRs need attention, use contributor-pr-queue.
+description: Review one pull request from an outside contributor, with evidence for the problem, the fix and every suggestion, and draft the reply. Covers architecture, established patterns, completeness, conciseness, correctness and UI pictures. Use when asked to review, re-review, approve or merge a PR from a fork or an external contributor. To see which PRs need attention, use contributor-pr-queue.
 ---
 
 # Review a contributor's pull request
@@ -146,11 +146,36 @@ For something we'd like but the PR doesn't need, offer a follow-up. Don't grow t
   the name the contributor chose. Name the file and line if you find one.
 - **The third copy is the time for one helper**, and only if it makes the callers simpler. Look at
   the contributor's other open PRs too, since the same guard may be in several.
-- **Match the leanest sibling.** A new integration needs no options its siblings live without.
 - Remove what does nothing: unused parameters, unreachable branches, checks for impossible values,
   tests that repeat a shared test, and hand-written code that a library we already use provides.
 - Comments: one line, and only for a reason the code can't show. Ask for useful ones back if the PR
   removed them.
+
+### Does it follow the pattern we already have?
+
+When a PR adds one more of something, such as a tracing integration, an agent framework, a model
+provider or a tool, the existing ones are the template. Compare before you judge the details:
+
+1. **Find the template.** Read the base class, any guide for that area, and the two or three existing
+   ones closest to it. Prefer recent ones, because older ones may predate the current pattern. If they
+   differ from each other, say which one we should follow.
+
+   | New | Where to look |
+   |---|---|
+   | Tracing integration | `docs/content/contribute/sdk/integrations.mdx`, `sdk/src/rhesis/sdk/telemetry/integrations/` |
+   | Penelope target | `penelope/src/rhesis/penelope/targets/` |
+   | Model provider | `sdk/src/rhesis/sdk/models/providers/` |
+   | Tool provider | `apps/backend/src/rhesis/backend/app/services/tool/providers/`, and `rest/` or `mcp/` next to it |
+
+2. **Compare point by point**: base class and registration, names, constructor options and defaults,
+   sync, async and streaming, what it records or returns, errors, the optional dependency, shared
+   tests, docs and example. Start from the leanest one: no options that the others live without.
+3. **Ask why for each difference.** A good reason is something the new library or API really does
+   differently, or a clear improvement. Check the reason in the code or the library's documentation. If
+   there is none, ask for the existing pattern and name the file to follow. If you can't tell, ask the
+   contributor before you call it wrong.
+4. **If the new way is better**, keep it and offer a follow-up to bring the others in line. Two patterns
+   side by side is what we want to avoid.
 
 ## 7. UI changes need pictures
 
@@ -225,6 +250,7 @@ Report to the maintainer in this shape:
 **Problem:** real or not, and how you know
 **Fix:** what you ran, with and without the change
 **Architecture · Completeness · Conciseness:** one line each, with what you searched
+**Pattern:** what you compared it with, and each difference with its reason, or "nothing similar exists"
 **Pictures:** seen / missing / nothing visible changes
 **peqy:** each open point and your verdict
 **Their questions:** each one with our answer
