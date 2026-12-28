@@ -1,13 +1,15 @@
 """``TestSet.from_yaml`` and ``to_yaml``: what a file holds, and what a wrong one says."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from rhesis.sdk.entities.test import Test as SdkTest
 from rhesis.sdk.entities.test_set import TestSet as SdkTestSet
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError
 from rhesis.sdk.enums import TestType as SdkTestType
+from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.metrics.metric import Metric
 
 FACTS = """
@@ -334,20 +336,77 @@ class TestShorthands:
             SdkTest(**fields)
 
 
-class TestPush:
-    def test_creates_with_the_metrics_and_without_labels(self, read):
-        with patch("rhesis.sdk.entities.test_set.APIClient") as client:
-            client.return_value.send_request.return_value = {"id": "1"}
-            read(FACTS).push()
-        body = client.return_value.send_request.call_args.kwargs["data"]
-        assert body["metrics"] == ["Matches the expected answer"]
-        assert body["tests"][0]["prompt"]["content"] == "How much does the Starter plan cost?"
-        assert body["tests"][0]["key"] == "starter-price"
+@pytest.fixture
+def api():
+    """The platform's answer to a sync, and the call it got."""
+    with patch("rhesis.sdk.entities.test_set.APIClient") as client:
+        send = client.return_value.send_request
 
-    def test_an_unsaved_metric_says_to_save_it(self, read):
-        with patch("rhesis.sdk.entities.test_set.APIClient"):
-            with pytest.raises(ValueError, match="is not saved yet"):
-                read(REFUNDS).push()
+        def answer(data, **_):
+            tests = [{"key": t["key"], "id": f"id-{t['key']}"} for t in data["tests"]]
+            return {"id": "1", "tests": tests, "warnings": answer.warnings}
+
+        answer.warnings = []
+        send.side_effect = answer
+        send.answer = answer
+        yield send
+
+
+class TestPush:
+    def test_saves_the_whole_file_in_one_call(self, read, api):
+        test_set = read(FACTS)
+        test_set.push()
+        test_set.push()  # an id doesn't turn it into an update of the name alone
+        assert [call.kwargs["url_params"] for call in api.call_args_list] == ["sync", "sync"]
+        body = api.call_args.kwargs["data"]
+        assert body["metrics"] == ["Matches the expected answer"]
+        assert body["test_set_type"] == "Single-Turn"
+        assert body["source"]["path"] == "refunds.yaml"
+        assert body["tests"][0]["prompt"]["content"] == "How much does the Starter plan cost?"
+        assert (test_set.id, test_set.tests[0].id) == ("1", "id-starter-price")
+
+    def test_defines_its_metrics_without_saving_them_first(self, read, api, tmp_path):
+        test_set = read(REFUNDS)
+        test_set.push()
+        rule, calls, judge, *_ = api.call_args.kwargs["data"]["metrics"]
+        assert rule["class_name"] == "FieldRule"
+        assert rule["config"]["field"] == "attributes.ai.effect.delta"
+        assert rule["config"]["target"]["on"] == "effect"
+        assert calls["config"]["match"] == "superset"
+        assert calls["explanation"] == "The refund tool must be called."
+        assert judge["evaluation_prompt"].startswith("The assistant must not promise")
+        # Still defined in the file, not a saved metric it names.
+        test_set.to_yaml(tmp_path / "again.yaml")
+        assert "One Refund Per Order" in (tmp_path / "again.yaml").read_text()
+        assert "class_name: FieldRule" in (tmp_path / "again.yaml").read_text()
+
+    def test_sends_a_response_rule(self, read, api):
+        rule = (
+            "{name: Close, class_name: ResponseRule, config: {match: similar, min_similarity: 1}}"
+        )
+        read(FACTS.replace("- Matches the expected answer", f"- {rule}")).push()
+        sent = api.call_args.kwargs["data"]["metrics"][0]
+        assert sent["class_name"] == "ResponseRule"
+        assert sent["config"]["min_similarity"] == 1
+
+    def test_passes_on_what_the_platform_noticed(self, read, api):
+        api.answer.warnings = ["no recent trace has this attribute"]
+        with pytest.warns(UserWarning, match="was saved, but: no recent trace"):
+            read(FACTS).push()
+
+    def test_an_older_platform_says_to_upgrade(self, read, api):
+        response = Mock(status_code=405, content=b"{}")
+        api.side_effect = requests.exceptions.HTTPError(response=response)
+        with pytest.raises(RhesisAPIError, match="too old for test sets kept as files"):
+            read(FACTS).push()
+
+    @pytest.mark.parametrize(
+        "tests, problem", [([], "at least one test"), ([SdkTest(input="x")], "test 1 has none")]
+    )
+    def test_needs_tests_with_keys(self, api, tests, problem):
+        with pytest.raises(ValueError, match=problem):
+            SdkTestSet(key="s", name="S", tests=tests).push()
+        api.assert_not_called()
 
     def test_a_test_without_a_key_still_needs_its_labels(self):
         with pytest.raises(ValueError, match="missing required fields"):

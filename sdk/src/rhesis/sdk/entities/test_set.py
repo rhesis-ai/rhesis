@@ -2,12 +2,15 @@ import csv
 import json
 import logging
 import uuid as uuid_mod
+import warnings
 from enum import Enum
+from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Union
 
+import requests
 from jinja2 import Template
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities import BaseEntity, Endpoint
@@ -128,6 +131,7 @@ class TestSet(BaseEntity):
     id: Optional[str] = None
     # Names the test set for good when it is kept as a file: the file's name.
     key: Optional[str] = None
+    _path: Optional[Path] = PrivateAttr(default=None)
     tests: Optional[list[Test]] = None
     # The metrics that judge every test, for a new test set: names, or metrics. On a saved
     # one, use get_metrics(), add_metric() and remove_metric().
@@ -971,6 +975,11 @@ class TestSet(BaseEntity):
         On creation, a missing ``test_set_type`` is inferred from the tests.
         The API accepts at most 10,000 tests in one request.
 
+        A test set with a ``key``, as ``from_yaml`` loads one, is saved whole each time: tests
+        and metrics that changed get a new version, and a test it no longer lists leaves the
+        test set but keeps its results. From a branch other than the default one, the versions
+        are saved and the test set on the platform stays as it is. This needs a project.
+
         Returns:
             Dict containing the response from the API.
 
@@ -992,6 +1001,8 @@ class TestSet(BaseEntity):
             >>> test_set.name = "Updated Name"
             >>> test_set.push()  # Updates via PUT
         """
+        if self.key is not None:
+            return self._push_file()
         if self.id is not None:
             return self._push_update()
         return self._push_create()
@@ -1060,6 +1071,51 @@ class TestSet(BaseEntity):
 
         return response
 
+    @handle_http_errors
+    def _push_file(self) -> Dict[str, Any]:
+        """Create or update the test set with this key, in one all-or-nothing call."""
+        if not self.tests:
+            raise ValueError("A test set with a key needs at least one test")
+        if unnamed := [n for n, test in enumerate(self.tests, start=1) if not test.key]:
+            raise ValueError(
+                f"Every test in a test set with a key needs a key: test {unnamed[0]} has none"
+            )
+        from rhesis.sdk.work_context import file_source
+
+        data = self.model_dump(mode="json", exclude_none=True)
+        data["test_set_type"] = self.test_set_type or self._infer_test_set_type(self.tests)
+        data["metrics"] = [self._metric_to_sync(metric) for metric in self.metrics or []]
+        data["source"] = file_source(self._path)
+        try:
+            response = APIClient().send_request(
+                endpoint=self.endpoint, method=Methods.POST, url_params="sync", data=data
+            )
+        except requests.exceptions.HTTPError as error:
+            if error.response.status_code != HTTPStatus.METHOD_NOT_ALLOWED:
+                raise
+            raise RhesisAPIError(
+                "This Rhesis instance is too old for test sets kept as files: upgrade it.",
+                status_code=error.response.status_code,
+            ) from error
+        for warning in response.get("warnings") or []:
+            warnings.warn(f"Test set {self.key!r} was saved, but: {warning}", stacklevel=4)
+        self.id = response["id"]
+        ids = {test["key"]: test["id"] for test in response["tests"]}
+        for test in self.tests:
+            test.id = ids[test.key]
+        return response
+
+    @staticmethod
+    def _metric_to_sync(metric: Any) -> Union[str, Dict[str, Any]]:
+        """A saved metric by name or id, and one the test set defines by its settings."""
+        if isinstance(metric, str):
+            return metric
+        if metric.id or not hasattr(metric, "_push_body"):
+            return metric_id_of(metric)
+        from rhesis.sdk.metrics.providers.native.serialization import definition_body
+
+        return definition_body(metric)
+
     def _metrics_to_create_with(self) -> List[str]:
         """Each metric by name or id. The platform finds the names, and makes the built-in
         "Matches the expected answer" the first time one is needed."""
@@ -1090,7 +1146,9 @@ class TestSet(BaseEntity):
         """
         from rhesis.sdk.entities.test_set_yaml import read_test_set
 
-        return cls(**read_test_set(Path(filename)))
+        test_set = cls(**read_test_set(Path(filename)))
+        test_set._path = Path(filename)
+        return test_set
 
     def to_yaml(self, filename: Union[str, Path]) -> None:
         """Save the test set as a YAML file that ``from_yaml`` reads.
