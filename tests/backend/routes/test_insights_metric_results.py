@@ -266,6 +266,7 @@ class TestMetricEntity:
             },
             "No verdict": {"is_successful": None, "score": 0.5},
             "Not applicable": {"is_successful": None, "not_applicable": True},
+            "Both": {"is_successful": None, "not_applicable": True, "error": "timed out"},
         }
         trace_id = uuid4().hex
         subject = Subject(
@@ -291,6 +292,7 @@ class TestMetricEntity:
             "Reviewed": (1, 1, 0, 0),
             "No verdict": (1, 0, 0, 0),
             "Not applicable": (0, 0, 0, 0),
+            "Both": (0, 0, 0, 0),
         }
 
     def test_nothing_judged_has_no_pass_rate(self, authenticated_client, mixed_metrics):

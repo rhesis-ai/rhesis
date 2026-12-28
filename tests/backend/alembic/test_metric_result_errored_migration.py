@@ -42,9 +42,10 @@ ENTRIES = {
     "Failed": FAILED,
     "No verdict": {"is_successful": None, "score": 0.5},
     "Not applicable": {"is_successful": None, "not_applicable": True},
+    "Both": {"is_successful": None, "not_applicable": True, "error": "timed out"},
 }
 CLEAN = {name: FAILED for name in ENTRIES}
-ERRORED = {"Errored", "Reviewed"}
+ERRORED = {"Errored", "Reviewed", "Both"}
 
 
 @pytest.fixture
@@ -136,6 +137,7 @@ def test_errors_once_stored_as_failures_lose_the_verdict_and_the_score(
         "Failed": (False, False, 0.0),
         "No verdict": (None, None, 0.5),
         "Not applicable": (None, None, None),
+        "Both": (None, None, None),
     }
 
 

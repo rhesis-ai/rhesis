@@ -327,7 +327,11 @@ REGISTRY: Dict[str, Entity] = {
             ),
             "error_count": Measure(
                 # A reviewer's verdict counts as passed or failed instead.
-                _count_where(ME.errored.is_(True) & ME.effective_success.is_(None)),
+                _count_where(
+                    ME.errored.is_(True)
+                    & ME.effective_success.is_(None)
+                    & ME.not_applicable.is_(False)
+                ),
                 "count",
                 "Evaluations that errored (a judge timed out...); in count, but neither passed "
                 "nor failed",

@@ -30,7 +30,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 _CANDIDATES = """r.organization_id = CAST(:org_id AS uuid)
   AND r.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
-  AND r.level = 'metric' AND NOT r.not_applicable"""
+  AND r.level = 'metric'"""
 
 _TESTS = f"""
 SELECT r.id FROM metric_result r, test_result trs
