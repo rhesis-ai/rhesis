@@ -195,7 +195,7 @@ repo (choose `dev`) and set it as `RHESIS_LICENSE` in `apps/backend/.env`.
 
 Developer licenses are signed with the non-production key, which images don't
 trust by default. `./rh dev backend` and `./rh dev worker` add its public half,
-`license-keys/rhesis-nonprod-v1.pem`, and dev and staging set it in their Helm
+`license-keys/rhesis-nonprod-v2.pem`, and dev and staging set it in their Helm
 values. If you start the backend another way, set `RHESIS_LICENSE_PUBLIC_KEY`
 to the contents of that file.
 

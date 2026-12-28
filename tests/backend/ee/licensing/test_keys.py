@@ -13,7 +13,7 @@ from rhesis.backend.ee.licensing.mint import mint_token
 from rhesis.backend.ee.licensing.verify import _parse_token, verify_token
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-NONPROD_KID = "rhesis-nonprod-v1"
+NONPROD_KID = "rhesis-nonprod-v2"
 NONPROD_PEM = REPO_ROOT / "ee/backend/license-keys" / f"{NONPROD_KID}.pem"
 
 

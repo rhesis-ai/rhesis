@@ -24,10 +24,10 @@ database:
 # ---------------------------------------------------------------------------
 config:
   environment: "staging"
-  # Same as ee/backend/license-keys/rhesis-nonprod-v1.pem.
+  # Same as ee/backend/license-keys/rhesis-nonprod-v2.pem.
   licensePublicKey: |-
     -----BEGIN PUBLIC KEY-----
-    MCowBQYDK2VwAyEAmzJU4hs9bZ/EsyqILT301iwjJ4l9qGOFUlvUGVQaiVQ=
+    MCowBQYDK2VwAyEA1ile+xWtX1RT5B2Phq8rYCCnEmlSGMwqFzqi9WojUm4=
     -----END PUBLIC KEY-----
   # Hosted Rhesis sends as Rhesis AI GmbH.
   emailImprint: |-
