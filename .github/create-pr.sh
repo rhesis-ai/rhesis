@@ -208,7 +208,6 @@ else
 fi
 
 # Get commit information  
-COMMIT_DETAILS=$(git log --pretty=format:"%h - %s (%an, %ad)" --date='format:%Y-%m-%d %H:%M' --first-parent --no-merges origin/$BASE_BRANCH..$CURRENT_BRANCH)
 CHANGED_FILES=$(git log --first-parent --no-merges --format= --name-only origin/$BASE_BRANCH..$CURRENT_BRANCH | sort -u)
 FILE_COUNT=$(echo "$CHANGED_FILES" | wc -l)
 
@@ -277,49 +276,9 @@ generate_title() {
     echo "$title"
 }
 
-# Generate PR description
+# Use the same template as pull requests opened on GitHub
 generate_description() {
-    cat << EOF
-This PR introduces changes from the \`$CURRENT_BRANCH\` branch.
-
-## 📝 Summary
-
-<!-- Add a brief summary of the changes here -->
-
-
-## 📁 Files Changed ($FILE_COUNT files)
-
-\`\`\`
-$CHANGED_FILES
-\`\`\`
-
-## 📋 Commit Details
-
-\`\`\`
-$COMMIT_DETAILS
-\`\`\`
-
-## ✅ Checklist
-
-- [ ] Code follows the project's style guidelines
-- [ ] Self-review of code has been performed
-- [ ] Code is commented, particularly in hard-to-understand areas
-- [ ] Corresponding changes to documentation have been made
-- [ ] Tests have been added/updated for new functionality
-- [ ] All tests pass locally
-
-## 🧪 Testing
-
-<!-- Describe how to test the changes -->
-
-## 📸 Screenshots (if applicable)
-
-<!-- Add screenshots for UI changes -->
-
-## 🔗 Related Issues
-
-<!-- Link any related issues: Closes #123 -->
-EOF
+    cat "$(git rev-parse --show-toplevel)/.github/PULL_REQUEST_TEMPLATE.md"
 }
 
 PR_TITLE=$(generate_title)

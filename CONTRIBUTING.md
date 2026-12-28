@@ -34,6 +34,14 @@ Each component has its own detailed contributing guide:
 - [Backend Contributing Guide](apps/backend/CONTRIBUTING.md)
 - [Frontend Contributing Guide](apps/frontend/CONTRIBUTING.md)
 
+## Before You Start
+
+**Agree on large changes first.** If your change is large, adds a dependency or a setting, or touches the database or the architecture, open an issue or comment on an existing one before you write the code. We'll settle the approach there, so you don't have to redo work later. Small fixes can go straight to a pull request.
+
+**Show the problem.** Tell us how to reproduce it, and add a test that fails without your change. If you're guarding against bad input, tell us where that input comes from.
+
+**Add pictures for visual changes.** Show before and after, in light and dark mode. A short video helps when the change is about interaction. If you can't run the app locally, tell us where you got stuck and we'll help.
+
 ## Development Workflow
 
 1. **Create a feature branch:**
@@ -78,8 +86,17 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 - [ ] Code follows our coding standards
 - [ ] Tests added/updated for changes
 - [ ] Documentation updated if needed
+- [ ] Pictures added if anything on screen changes
 - [ ] The description says what changes for users (see [Changelogs](#changelogs))
 - [ ] All CI checks pass
+
+## How We Review
+
+We aim to reply within two days. Checks on pull requests from forks wait for our approval after every push, so it's normal if yours don't start right away.
+
+[This list](.agents/skills/contributor-pr-queue/SKILL.md#4-rank) shows how we decide what to review first.
+
+We use AI to help us review. An AI reviewer called peqy comments on most pull requests first, and we also use AI to check changes and draft replies. A maintainer decides what we ask for and what we merge. If peqy and a maintainer disagree, follow the maintainer. You're welcome to use AI too, as long as you understand the change and have tested it.
 
 ## Changelogs
 
