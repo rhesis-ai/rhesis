@@ -184,7 +184,7 @@ A Pass or Fail annotation on a trace with metrics overrides its automated outcom
 # One trace metric, leaving the others on their automated verdicts
 trace.annotate("pass", "Grounded after all.", metric="Groundedness")
 
-# One turn of a multi-turn conversation
+# One reply of a conversation
 trace.annotate("fail", "Went off script here.", turn=2)
 
 # Or judge the one operation that went wrong
@@ -199,14 +199,14 @@ A trace nobody set metrics for has no automated outcome to override. There, a Pa
 
 ## Creating a test from a trace
 
-A conversation you find in Traces can become a test. `to_test()` drafts a simulated test from the whole conversation. `to_test(turn=2)` drafts a scripted test of turns 1 and 2. Turn 1 is [given history](/docs/tests#given-history) with the reply it got, and turn 2 is sent, expecting the reply it got. Given history runs only on endpoints that take the message history. The platform drafts the requirement, topic path, and the turns or the goal and simulation with your organization's generation model, so check them before saving. Nothing is saved until you call `push()`:
+A conversation you find in Traces can become a test. `to_test()` drafts a test with a simulation from the whole conversation. `to_test(turn=2)` drafts a test of the first two user messages. The first is [history](/docs/tests#history) with the reply it got, and the second is sent, expecting the reply it got. The platform drafts the requirement, topic path, and the messages or the simulation with your organization's generation model, so check them before saving. Nothing is saved until you call `push()`:
 
 <CodeBlock filename="test_from_trace.py" language="python">
-{`test = trace.to_test()            # a simulation, from every turn
-print(test.expect.goal)
+{`test = trace.to_test()            # a simulation, from the whole conversation
+print(test.simulation.goal)
 test.push()
 
-single = trace.to_test(turn=2)    # turn 1 given, turn 2 sent
+single = trace.to_test(turn=2)    # the first message is history, the second is sent
 single.push()`}
 </CodeBlock>
 

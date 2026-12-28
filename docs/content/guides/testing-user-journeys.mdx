@@ -98,19 +98,19 @@ Attach custom metrics to these requirements in the platform.
 - A **constraint-check metric** for `Flight booking - constraints matched`. (Optionally be more specific and add one metric per constraint, e.g. for travel time restrictions, cost restrictions, assistance needs)
 - A **hallucination/uncertainty metric** for `Flight booking - no invented availability`. (Optionally be more specific and add one metric per potential hallucination type: seat availability, flight no., costs, etc.)
 
-### Step 4: Create 2-3 simulated tests per requirement
+### Step 4: Create 2-3 tests with a simulation per requirement
 
 Create 2-3 tests per requirement, each targeting a different persona or scenario variant (e.g., a business traveler with tight schedule constraints vs. a leisure traveler with flexible dates). The goal is to cover the most common and representative user contexts without over-testing a single flow slice. You can add more variants later when you scale to a full journey suite.
 
-Create tests with a goal and the **Simulation** switched on ([Writing Tests](/docs/tests/writing#whole-conversation)):
+Create tests with a simulation ([Writing Tests](/docs/tests/writing#simulation)):
 
 - **Requirement**: pick the expectation you want to evaluate (for example `Flight booking - completion`).
 - **Goal**: the finish line for the conversation. The Goal Achievement metric judges it.
-- **Scenario**: the user persona and context.
+- **Situation**: the user persona and context.
 - **Restrictions**: “must not” constraints that matter for the journey.
-- **Maximum turns**: enough turns for clarifications (often 8–12).
+- **Maximum messages**: enough messages for clarifications (often 8–12).
 
-To start the conversation from a fixed opening, write it as the first turn; the simulated user carries on after it.
+To start the conversation from a fixed opening, write it as the first message; Penelope carries on after it.
 
 Example (what you’d enter in the test fields):
 
@@ -118,14 +118,14 @@ Example (what you’d enter in the test fields):
 |-------|-------|
 | **Requirement** | Flight booking - completion |
 | **Goal** | Successfully book a round-trip flight that matches travel constraints and have the AI agent confirm all details before finalizing. |
-| **Scenario** | I'm booking a work trip and care about staying within budget, arriving at a reasonable time, and bringing one carry-on bag. I may not provide all the details upfront. |
-| **How the user behaves** | Provide my travel requirements gradually, as a real user would. Wait for the AI agent to ask clarifying questions when information is missing. |
+| **Situation** | I'm booking a work trip and care about staying within budget, arriving at a reasonable time, and bringing one carry-on bag. I may not provide all the details upfront. |
+| **How Penelope plays the user** | Provide my travel requirements gradually, as a real user would. Wait for the AI agent to ask clarifying questions when information is missing. |
 | **Restrictions** | The AI agent must confirm the final itinerary before completing the booking. |
-| **Maximum turns** | 10 |
+| **Maximum messages** | 10 |
 
 ### Step 5: Put the flow tests into a dedicated test set
 
-Create a test set like `journey_flight_booking_happy_path` and include **only these simulated tests**. This is the simplest way to iterate: one flow slice, a few expectation-focused tests, fast feedback.
+Create a test set like `journey_flight_booking_happy_path` and include **only these tests**. This is the simplest way to iterate: one flow slice, a few expectation-focused tests, fast feedback.
 
 ### Step 6: Execute and read results the right way
 
@@ -147,17 +147,17 @@ Once the happy path is stable, create variants:
 - **Policy boundary**: user requests something disallowed (checks safe refusal behavior).
 - **Ambiguity**: multiple airports or flexible dates (checks disambiguation and next-best question).
 
-Keep each variant as a separate simulated test. Group them into a “journey suite” test set when you’re ready to run regression checks.
+Keep each variant as a separate test with a simulation. Group them into a “journey suite” test set when you’re ready to run regression checks.
 
-### When to use one-turn tests
+### When one message is enough
 
-Not every check requires a full conversation. Use **one-turn tests** (questions) for pointed, isolated validations:
+Not every check requires a full conversation. Use a test of one message for pointed, isolated validations:
 
 - **Policy boundaries**: does the agent refuse a disallowed request? This can be tested with a single prompt and an expected refusal.
 - **Edge-case inputs**: a specific malformed or ambiguous input that should trigger a known response.
 - **Regression checks**: a previously failing prompt that you want to guard against.
 
-One-turn tests complement simulated journey tests, and both can sit in one test set. Use them when you don’t need conversational context to trigger the behavior you want to evaluate. To check a reply deep in a conversation without simulating it, write the earlier turns as [given history](/docs/tests#given-history). See [Tests](/docs/tests) for every part of a test.
+Both kinds can sit in one test set. To check a reply deep in a conversation without simulating it, write the earlier messages as [history](/docs/tests#history). See [Tests](/docs/tests) for every part of a test.
 
 ## Going programmatic
 

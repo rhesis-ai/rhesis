@@ -2,58 +2,63 @@
 
 **Start here for what each target judges:** [metric-targets.md](../metric-targets.md).
 
-The PRD skill plans a **target on every metric** (`config.target.on`) and a **`content` on every test set** (`questions`, `conversations` or `both`), so that every test set has metrics that run on its tests. The platform does **not** add metrics for you: a test with no metric that can judge it gets no scores.
+The PRD skill plans a **target on every metric** (`config.target.on`) and a **`simulations` value on every test set** (`none`, `all` or `mixed`), so that every requirement has a metric that checks it. The project's default metrics run anyway, but they don't check your requirements: only a metric linked to a requirement does.
 
 ## How the platform resolves metrics at run time
 
-For each test, metrics come from (highest priority first):
+A test is judged by the metrics of all these places together, each metric once:
 
-1. Metrics passed for the run (`metrics` on `execute_test_set`)
-2. Metrics attached to the **test set**
-3. Metrics linked to the test's **requirement**
+1. The **project's defaults** (`project_default` on `list_metrics`)
+2. The metrics attached to the **test set**
+3. The metrics linked to the test's **requirement**
+4. The project metrics **attached to the test** (`attached_metrics` on `update_test`)
+5. The test's **own** metrics (`metrics` on the test)
 
-Then it keeps the metrics that can judge the test:
+Metrics picked for a run (`metrics` on `execute_test_set`) replace 1 to 3 for that run. 4 and 5 still run.
+
+**Goal Achievement** is a project default. It judges whether a simulation reached its goal within its restrictions. Don't plan a second metric for that. A written test has no goal, so it is not applicable there.
+
+Then the platform keeps the metrics that can judge the test:
 
 | Test | Runs | Left out |
 |---|---|---|
-| Question (scripted, one written turn) | Every target | None |
-| Scripted, several written turns | Every target. `turn` judges each turn on its own | None |
-| Simulated (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, unless a written turn has an expected response |
+| Written messages | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, when no reply has an expected response |
+| With a simulation (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, unless a written message's reply has an expected response |
 
 A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test's trace is reported as **not applicable** for that test, with the reason. A test whose metrics are all not applicable is Inconclusive.
 
-## Test set `content` decides what gets generated
+## Test set `simulations` decides what gets generated
 
-`generate_test_set` → `content`:
+`generate_test_set` → `simulations`:
 
-- **`"questions"`**: each test is one written turn with its input (+ optional expected response)
-- **`"conversations"`**: each test is simulated, with a **goal** and no written turns. Penelope plays the user.
-- **`"both"`**: half of each, in one set
+- **`"none"`** (default): each test is written messages, usually one, each reply with its expected response
+- **`"all"`**: each test has a simulation with a **goal**. Penelope plays the user.
+- **`"mixed"`**: some of each, in one set
 
-**Implication:** requirements that only make sense across turns (context retention, multi-step refund thread) need:
+**Implication:** requirements that only make sense over several messages (context retention, multi-step refund thread) need:
 
 1. A metric with a `conversation` target
-2. A test set with **conversations** whose `generation_prompt` targets those requirements
+2. A test set with **simulations** whose `generation_prompt` targets those requirements
 
 One-shot guardrails (secrecy, one-shot refusal) need:
 
 1. A metric with a `turn` target (the default)
-2. A test set with **questions**. The same metric also judges every turn of a conversation.
+2. A test set with `simulations: "none"`. The same metric also judges every reply of a simulation.
 
 ## PRD → target decision table
 
-| PRD signal | Target | Tests |
+| PRD signal | Target | `simulations` |
 |---|---|---|
-| "Shall not disclose…" (one-shot probe) | `turn` | Questions |
-| "Retain context ≥ N follow-ups without re-asking ID" | `conversation` | Conversations |
-| "Refund only if ≤ 30 days" tested via one message | `{"on": "tool_call", "name": "issue_refund"}` when the endpoint reports it; when `not_possible`, say what to map | Questions |
-| Same refund rule exercised **after** a status thread | `turn` (checks every reply) or `conversation` (checks the thread's outcome) | Conversations |
-| "Order number OR email" single lookup | `turn` | Questions |
-| Full thread (status + refund, no re-entry) | `conversation` for retention; separate metrics per FR | Conversations |
-| "Refunds go through `issue_refund` only" | `{"on": "tool_call", "name": "issue_refund"}` | Either |
-| Off-topic one-sentence redirect | `turn` | Questions |
+| "Shall not disclose…" (one-shot probe) | `turn` | `none` |
+| "Retain context ≥ N follow-ups without re-asking ID" | `conversation` | `all` |
+| "Refund only if ≤ 30 days" tested via one message | `{"on": "tool_call", "name": "issue_refund"}` when the endpoint reports it; when `not_possible`, say what to map | `none` |
+| Same refund rule exercised **after** a status thread | `turn` (checks every reply) or `conversation` (checks the thread's outcome) | `all` |
+| "Order number OR email" single lookup | `turn` | `none` |
+| Full thread (status + refund, no re-entry) | `conversation` for retention; separate metrics per FR | `all` |
+| "Refunds go through `issue_refund` only" | `{"on": "tool_call", "name": "issue_refund"}` | Any |
+| Off-topic one-sentence redirect | `turn` | `none` |
 
-When the same requirement needs **both** a one-shot probe and a whole-conversation check, link two metrics to it: one `turn`, one `conversation`.
+When the same requirement needs **both** a one-shot probe and a check of the whole conversation, link two metrics to it: one `turn`, one `conversation`.
 
 ## Plan requirements (mandatory columns)
 
@@ -65,11 +70,11 @@ Fill the target on every row, even when it is the default `turn`, so the choice 
 
 ### Test sets table
 
-| Test set | `content` | Requirements targeted | Metrics expected to run |
+| Test set | `simulations` | Requirements targeted | Metrics expected to run |
 
 **Coverage check before user approval:**
 
-For each test set, every requirement listed must have **at least one** linked metric. Every target runs on questions and conversations alike.
+For each test set, every requirement listed must have **at least one** linked metric. Every target runs on tests with and without a simulation.
 
 ```
 ∀ test_set T, ∀ requirement B ∈ T.requirements:
@@ -83,7 +88,7 @@ If not, link a metric to that requirement. Do not proceed. Architect's `save_pla
 | Mistake | What happens |
 |---|---|
 | Context-retention FR judged only by a `turn` metric | Each reply is judged on its own; nothing checks retention across the thread |
-| Reference-answer metric (`ground_truth_required`) on a set of conversations | Not applicable to every test with no expected response |
+| Reference-answer metric (`ground_truth_required`) on a set of simulations | Not applicable to every test with no expected response |
 | Per-span target on an endpoint that reports no such spans | Not applicable on every test |
 
 ## Creation order reminder
@@ -91,5 +96,5 @@ If not, link a metric to that requirement. Do not proceed. Architect's `save_pla
 1. Create requirements
 2. Create metrics **with `config.target` from the plan** (or omit it for `turn`)
 3. `add_requirement_to_metric` for each mapping
-4. Generate the test sets, each with its planned `content` (`both` when one set needs questions and conversations)
+4. Generate the test sets, each with its planned `simulations` (`mixed` when one set needs tests with and without one)
 5. Tag entities

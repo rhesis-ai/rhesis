@@ -2,7 +2,9 @@
 
 > **Docs:** https://docs.rhesis.ai/docs/metrics/targets.md
 
-Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is **scripted** (turns you write) or **simulated** (a simulated user works toward a goal), and one test set can hold both.
+Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is a list of **messages**. A written test sends the user messages you wrote; a test with a **simulation** has a simulated user who works toward a goal. One test set can hold both.
+
+The endpoint's answer to a message is a **reply**. (Other tools call a message and its reply a turn.)
 
 See [Glossary](https://docs.rhesis.ai/glossary.md) (`glossary/metric-target.md`) for the term; `definitions.md` for confusions.
 
@@ -12,16 +14,17 @@ See [Glossary](https://docs.rhesis.ai/glossary.md) (`glossary/metric-target.md`)
 
 | `on` | Label | Judges |
 |---|---|---|
-| `turn` | Each turn | The test's one response, or every turn of a conversation on its own |
-| `conversation` | The conversation | The whole conversation, once |
+| `turn` | Each turn | Every reply the endpoint sent, on its own, with the message it answered |
+| `conversation` | The conversation | Every message of the test, judged once |
 | `run` | The whole run | The whole trace, once |
 | `tool_call` | Each tool call | Each tool call: arguments as input, result as output |
 | `retrieval` | Each retrieval | Each retrieval: query as input, documents as output |
 | `model_call` | Each model call | Each call to a model: prompt as input, completion as output |
 | `agent` | Each agent | Each agent run: task as input, final answer as output |
 | `guardrail` | Each guardrail check | Each guardrail check: what it checked as input, its decision as output |
+| `effect` | Each change | Each change a probe found in the agent's state: one key, its value before and after |
 
-The per-span targets (`tool_call`, `retrieval`, `model_call`, `agent`, `guardrail`) also take `name` (only spans with that tool, agent or model name), `within` (only spans inside that agent), and `aggregate`: `"all"` (default, every span passes), `"any"`, or `"share"` with `min_share` (0 to 1).
+The per-span targets (`tool_call`, `retrieval`, `model_call`, `agent`, `guardrail`, `effect`) also take `name` (only spans with that tool, agent or model name), `within` (only spans inside that agent), and `aggregate`: `"all"` (default, every span passes), `"any"`, or `"share"` with `min_share` (0 to 1).
 
 The per-span targets and `turn` also take `where`, a list of the conditions the span must meet, such as `[{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}]` (see [Span targets](#span-targets)). Use it to judge only a slice, for example only email conversations.
 
@@ -31,22 +34,23 @@ Each thing a target picks is judged as its own trace: the span and everything un
 
 ## Which tests a metric runs on
 
-- Every target runs on every test. A **question** (one written turn) is a conversation of one turn, so a `conversation` metric judges it too.
-- On a conversation, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- Each turn is held to its own expected response and tool calls, found by its place in the test. A metric with `ground_truth_required` is not applicable to a test with no expected response on any turn, nor to live traces. It takes `turn`, `conversation` or `run`.
-- On an SDK connector endpoint whose app runs rhesis-sdk older than 0.25.0, a metric on each turn of a conversation is **not judged** (no verdict, the reason names the version). Upgrade the app's SDK.
+- Every target runs on every test. A test of one message is a conversation with one reply, so a `conversation` metric judges it too.
+- When a test sends several messages, `turn` judges every reply on its own. The metric fails when a reply fails ("2 of 3 turns passed").
+- Each reply is held to its own expected response and tool calls, from its place in `expect.replies`. A metric with `ground_truth_required` is not applicable to a test with no expected response on any reply, nor to live traces. It takes `turn`, `conversation` or `run`.
+- History (an assistant message written into the test) is never sent and never judged.
+- On an SDK connector endpoint whose app runs rhesis-sdk older than 0.25.0, a `turn` metric on a test of several messages is **not judged** (no verdict, the reason names the version). Upgrade the app's SDK.
 
 ---
 
 ## When to keep the default `turn`
 
-Most metrics. Each reply must hold up on its own: refusals, one-shot format rules, factual checks, adversarial probes, tone. A `turn` metric also runs on every turn of a conversation, so one metric covers questions and conversations.
+Most metrics. Each reply must hold up on its own: refusals, one-shot format rules, factual checks, adversarial probes, tone. A `turn` metric judges every reply of a longer test too, so one metric covers tests of one message and of many.
 
 ---
 
 ## When to use `conversation`
 
-Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the session goal reached. Pair it with a test set of conversations whose `generation_prompt` describes the thread goal.
+Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the goal reached. Pair it with a test set that has simulations (`simulations: "all"` or `"mixed"`) and a `generation_prompt` that describes the thread's goal.
 
 ---
 
@@ -67,7 +71,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 | Kind | Targets | Reads | Expectations | Model calls per unit |
 |---|---|---|---|---|
 | Judge (numeric, categorical, OWASP) | Every target; with `ground_truth_required`, no per-span target and no `conversation` | Input and output, or the unit's trace with `judge_input: trace` | The expected response, when it needs one | 1 |
-| Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The conversation's turns | The test's goal, for Goal Achievement | 1 |
+| Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The test's messages | The simulation's goal, for Goal Achievement | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
 | Code metric | What its parameters allow: `input`/`output` give `turn` and per-span, `trace` gives every target | The arguments its function declares | What it reads from `expectations` | Not known ahead |
 | Rule | Field rule: every target. `ResponseRule`: `turn`. Tool Call Trajectory: `turn`, `conversation`, `run` | One field of the unit, or its tool calls | Expected response or expected tool calls, for the expectation rules | 0 |
@@ -77,7 +81,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 
 ## What a target costs
 
-A per-span target judges every matching span, up to 25 in each turn, so a judge's model calls grow with it. Before saving a per-span target on a judge, call **`preview_target`** with `metric_id` (an existing metric; leave `target` out to preview its saved target, or send the new one). Its `estimate` gives `model_calls_per_trace`, `cost_usd_per_trace` and `cost_usd_per_1000_traces`, worked out from the metric's own prompt on the project's recent traces and priced with the model production judges with (the metric's own, else the project owner's). Units the metric judges without a prompt count no call. Tell the user the calls per trace and the cost per 1,000 traces, and call it an estimate. A target the metric can't take is refused.
+A per-span target judges every matching span, up to 25 for each reply, so a judge's model calls grow with it. Before saving a per-span target on a judge, call **`preview_target`** with `metric_id` (an existing metric; leave `target` out to preview its saved target, or send the new one). Its `estimate` gives `model_calls_per_trace`, `cost_usd_per_trace` and `cost_usd_per_1000_traces`, worked out from the metric's own prompt on the project's recent traces and priced with the model production judges with (the metric's own, else the project owner's). Units the metric judges without a prompt count no call. Tell the user the calls per trace and the cost per 1,000 traces, and call it an estimate. A target the metric can't take is refused.
 
 - `cost_usd_*` is 0 when nothing needs a model call. It is null when the model has no listed price, or when no prompt could be rendered (`failed_units`, with `input_tokens_per_call` null). Say which, and report the calls.
 - The calls are null for a framework or code metric: say the cost can't be estimated, don't guess.
@@ -123,7 +127,7 @@ A condition reads the judged span's own fields. A key set only on the turn's roo
 
 ### What the metric reads
 
-`read` sets what each unit hands the metric as `input` and `output`, when the kind's own (a tool call's arguments and result, a retrieval's query and documents) aren't what the criteria judge. Each side is an attribute key, `input`, `output`, `conversation.input`, `conversation.output`, or `event:<name>`, such as `event:ai.retrieval.query`. The conversation readers read the turn the unit belongs to. They take its root span's `rhesis.conversation.input` or `rhesis.conversation.output`, else that root span's own input or output. Use `{"input": "conversation.input"}` to judge a tool call against what the user asked in that turn. Leave a side out to keep the kind's own. `read` is refused on `conversation` and `run`.
+`read` sets what each unit hands the metric as `input` and `output`, when the kind's own (a tool call's arguments and result, a retrieval's query and documents) aren't what the criteria judge. Each side is an attribute key, `input`, `output`, `conversation.input`, `conversation.output`, or `event:<name>`, such as `event:ai.retrieval.query`. `conversation.input` and `conversation.output` read the reply the unit belongs to, and the message it answered. They take its root span's `rhesis.conversation.input` or `rhesis.conversation.output`, else that root span's own input or output. Use `{"input": "conversation.input"}` to judge a tool call against what the user asked in that message. Leave a side out to keep the kind's own. `read` is refused on `conversation` and `run`.
 
 ### Example: refund policy
 
@@ -230,7 +234,7 @@ Conversational judges, such as Goal Achievement, can't read the trace.
 
 To score the path an agent took when several paths are acceptable, reuse the seeded
 **Trajectory Judge**. It always reads the trace, compares the path with the tests'
-`expected_tool_calls` (or its criteria when there are none), and passes at 0.7. It takes `run`,
+expected tool calls (or its criteria when there are none), and passes at 0.7. It takes `run`,
 `conversation`, `turn` and `agent`. When the calls must match the expected ones, reuse the
 **Tool Call Trajectory** rule instead.
 
@@ -265,10 +269,10 @@ To score the path an agent took when several paths are acceptable, reuse the see
 ## Planning checklist
 
 1. A target on every metric in the plan (default `turn`; copy `config.target.on` from `list_metrics` when reusing). A per-span target that a saved target already picks follows it by name.
-2. A `content` for each test set: `questions`, `conversations` or `both`.
+2. A `simulations` value for each test set: `none`, `all` or `mixed`.
 3. Requirements listed on each test set.
 4. Coverage: every requirement on a set has a linked metric.
-5. Retention and other whole-conversation requirements are tested with conversations and a `conversation` metric.
+5. Retention and other whole-conversation requirements are tested with simulations (or written tests of several messages) and a `conversation` metric.
 
 ---
 
@@ -276,6 +280,6 @@ To score the path an agent took when several paths are acceptable, reuse the see
 
 **Metrics:** Metric | Requirement | AC source | Target (or saved target) | Score type | Pass definition
 
-**Test sets:** Test set | `content` | Requirements | Metrics expected to run
+**Test sets:** Test set | `simulations` | Requirements | Metrics expected to run
 
-**Coverage matrix:** Test set | content | Requirement | Linked metric | Runs on these tests?
+**Coverage matrix:** Test set | simulations | Requirement | Linked metric | Runs on these tests?

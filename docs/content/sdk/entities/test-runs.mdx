@@ -72,7 +72,7 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | `test_id` | `str` | Executed test |
 | `status_id` | `str` | Result status |
 | `status` | `Status` | Status object with name/description |
-| `test_output` | `TestOutput` | The turns that ran and why the conversation stopped (below) |
+| `test_output` | `TestOutput` | The messages of the conversation and why it stopped (below) |
 | `test_spec` | `TestSpec` | The test as it ran; later edits to the test don't change it |
 | `execution` | `str` | `ok`, `error`, `not_run`, `running` or `cancelled` |
 | `verdict` | `str` | `pass`, `fail` or `inconclusive`, set only when `execution` is `ok` |
@@ -85,13 +85,25 @@ A `TestResult` contains the output and evaluation for a single test execution.
 
 ### The output
 
-`test_output` holds every turn that ran, each with its `index` (its place in the conversation, as
-stamped on its trace), its `source` (`script`, `given` or `simulated`), the `input`, the `reply`,
-the files sent with it, and the `context`, `metadata` and `tool_calls` the endpoint returned. A
-turn whose call failed has an `error` instead of a reply. The output also holds `stop_reason`
-(`script_ended`, `goal_achieved`, `goal_failed`, `max_turns`, `timeout` or `error`), `error` when
-the result is an Error and was not judged, `trace_id`, and for a simulated test Penelope's
-`simulation.findings`. Verdicts are in `metric_results`, not in the output.
+`test_output.messages` holds the whole conversation, user messages and replies, in order:
+
+| Field | Description |
+| --- | --- |
+| `role` | `user` or `assistant` |
+| `place` | The message's place in the conversation, from 0. A user message and its reply share it |
+| `source` | `script` (written and sent), `given` (history) or `simulated` (sent by Penelope) |
+| `content` | The text. Empty when the call failed |
+| `files` | The files that went with it |
+| `context`, `metadata`, `tool_calls`, `fields` | On a reply, what the endpoint returned |
+| `reasoning` | On Penelope's messages, why she sent it |
+| `error` | On a reply, why the call failed |
+
+The output also holds `stop_reason` (`script_ended`, `goal_achieved`, `goal_failed`, `max_messages`,
+`timeout` or `error`), `error` when the result is an Error and was not judged, `trace_id`, and
+Penelope's `simulation.findings` when the test has a simulation. Verdicts are in `metric_results`, not
+in the output.
+
+`user_messages`, `sent_replies`, `last_reply` and `reply_to(place)` pick messages out of it.
 
 ### Fetching Test Results
 
@@ -118,10 +130,10 @@ failed_results = TestResults.all(filter="status_id eq 'failed'")`}
 
 result = TestResults.pull(id="result-123")
 
-# Each turn that ran, in order. A given turn was written history, never sent.
+# The conversation in order. A "given" message was written history, never sent.
 if result.test_output:
-    for turn in result.test_output.turns:
-        print(f"Turn {turn.index + 1} ({turn.source}): {turn.input} -> {turn.reply}")
+    for message in result.test_output.messages:
+        print(f"{message.place + 1} {message.role} ({message.source}): {message.content}")
     print(f"Stopped: {result.test_output.stop_reason}")
     if result.test_output.error:
         print(f"Error: {result.test_output.error.message}")

@@ -6,11 +6,10 @@ Generate test sets automatically from templates or a custom description.
 
 On the [Test Sets page](https://app.rhesis.ai/test-sets), choose **AI generated Test Set**. Under **What to generate**, choose:
 
-- **Questions**: one message to your application, with the answer you expect back.
-- **Conversations**: a goal that a simulated user works toward over several turns.
-- **Both**: a mix of questions and conversations, in one test set.
-
-See [Tests](/docs/tests) for what each becomes.
+- **Messages only**: messages to your application, usually one, each with the response you expect back.
+- **With a simulation**: a goal that [Penelope](/docs/tests#simulation) works toward, playing the user
+  over several messages.
+- **A mix**: some tests with a simulation and some without, in one test set.
 
 To generate a test set, either:
 - Describe what to test and refine the requirements and topics
@@ -21,7 +20,7 @@ To generate a test set, either:
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-generation-setup.webp"
   darkSrc="/screenshots/rhesis-ai-generation-setup-dark.webp"
-  alt="Generate Test Set page with Both chosen under What to generate and a description of what to test"
+  alt="Generate Test Set page with A mix chosen under What to generate and a description of what to test"
 />
 
 Under **Test Set configuration**, pick what to generate, optional [knowledge](/docs/knowledge) sources to ground the tests on, and the generation model. Under **Describe what you want to test**, write what to test; the chips below the box add common phrases. Click **Continue**.
@@ -31,7 +30,7 @@ Under **Test Set configuration**, pick what to generate, optional [knowledge](/d
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-generation-samples.webp"
   darkSrc="/screenshots/rhesis-ai-generation-samples-dark.webp"
-  alt="Review Samples step: requirements and topics on the left, generated questions and conversations on the right"
+  alt="Review Samples step: requirements and topics on the left, generated tests on the right"
 />
 
 Based on the test description provided or the selected template, the system generates configuration (left side) and test samples (right side):
@@ -40,7 +39,7 @@ The configuration has two parts:
 - **Requirements**: what the target system should meet. Generation uses only the requirements you give it, and leaves a test's requirement empty otherwise
 - **Topics**: the subject matter of the tests. Each sample's [topic](/docs/tests/organising#topics) is a path, for example `Functional › Refund Processing`
 
-Each sample says whether it is a **Question** or a **Conversation**; open **Show details** on a conversation for its simulation.
+A sample with a simulation is marked **Simulation** and shows its goal; open **Show details** for the rest. The others show their messages, each with its expected response.
 
 Use "Further refine test generation" to modify the configuration chips, which automatically generates new test samples based on your changes. Activate "Live Responses" to test samples against your endpoint in real-time.
 

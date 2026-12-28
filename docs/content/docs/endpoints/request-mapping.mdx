@@ -233,8 +233,8 @@ Use the `messages` template variable. Rhesis detects this and switches to statel
 
 Rhesis builds the messages array turn by turn from the system prompt, the conversation so far and the
 current input, so a one-turn test sends a one-message array. You do not provide the array yourself.
-A test's [given history](/docs/tests#given-history) goes into the array as earlier turns, which is
-why given history needs this mapping:
+A test's [history](/docs/tests#history) goes into the array as earlier messages, which is
+why history needs this mapping:
 
 <CodeBlock filename="messages-format.json" language="json">
   {`[

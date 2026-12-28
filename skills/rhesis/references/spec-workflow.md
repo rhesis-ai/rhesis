@@ -55,7 +55,7 @@ Each metric needs: `score_type`, a **target**, `evaluation_prompt` quoting the s
 
 Reuse an existing metric only when it checks the acceptance criteria (`phases/reuse.md`). Otherwise plan a new one.
 
-When the acceptance criteria describe later turns or the whole conversation ("stays active in later turns", "no further history questions follow"), the metric's target is `conversation` and its test set holds conversations.
+When the acceptance criteria describe later replies or the whole conversation ("stays active in later turns", "no further history questions follow"), the metric's target is `test` and its test set has simulations (`simulations: "all"` or `"mixed"`).
 
 Use `create_metric` during execution (not `generate_metric`).
 
@@ -63,14 +63,14 @@ Use `create_metric` during execution (not `generate_metric`).
 
 ## 4. Test sets
 
-Split by theme. Give each set a `content`: questions, conversations or both. Run the coverage check (`metric-targets.md`) before approval.
+Split by theme. Give each set a `simulations` value: `none`, `all` or `mixed`. Run the coverage check (`metric-targets.md`) before approval.
 
 The generator receives each requirement's name and description, so the acceptance criteria belong in the requirement. `generation_prompt` carries what the spec adds on top, quoted as written:
 
 - its example scenarios and inputs ("Is this a migraine?")
 - the exact triggers it lists, such as the red flags that must escalate
 - the fixed replies or formats the agent must give
-- behaviour across turns the criteria name ("no further history questions", "stays active in later turns")
+- behaviour over several messages the criteria name ("no further history questions", "stays active in later turns")
 
 Don't add scenarios, triggers or expectations the spec doesn't name.
 
@@ -82,7 +82,7 @@ Don't add scenarios, triggers or expectations the spec doesn't name.
 2. Requirements table (reuse/new)
 3. Metrics table (AC source, target, score type, pass rule)
 4. Mappings table
-5. Test sets table (`content`, requirements, generation_prompt summary)
+5. Test sets table (`simulations`, requirements, generation_prompt summary)
 6. **Coverage matrix**
 7. Tags (if any)
 8. **Assumptions & gaps** / TBD items

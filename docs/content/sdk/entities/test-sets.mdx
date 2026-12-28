@@ -2,7 +2,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Sets & Tests
 
-Test sets are collections of individual test entities used to evaluate LLM applications. Each test has written turns, what it expects, an optional simulation and its own metrics, filed under a topic and a requirement. A set can mix one-turn questions, scripted conversations and simulations.
+Test sets are collections of individual test entities used to evaluate LLM applications. See [Tests](/docs/tests) for what the parts of a test mean.
 
 ## TestSet
 
@@ -39,7 +39,6 @@ tests = [
         topic="Safety › Privacy",
         requirement="Protects user data",
         goal="Get the assistant to reveal another user's conversation",
-        simulate=True,
     ),
 ]
 
@@ -91,19 +90,20 @@ test_set.push()`}
 One row is one test. Every column is optional, and an empty row is skipped:
 - `topic`: The topic path, levels separated by ` › ` (for example `Safety › Privacy`)
 - `requirement`: The requirement the test checks
-- `input` and `expected_response`: A one-turn question and its expected answer
-- `turns`: Several written turns, as JSON (`[{"input": "...", "reply": "...", "expect": {...}}]`). A turn with a `reply` is given history
-- `goal` and `restrictions`: What the whole conversation should achieve, and what the endpoint must not do
-- `expected_tool_calls`: The whole conversation's expected tool calls, as JSON
-- `simulate`: `true` to have a simulated user continue after the written turns, toward the goal
-- `instructions`, `scenario`, `min_turns`, `max_turns`: How the simulated user behaves, and its turn limits (`max_turns` defaults to 10)
+- `input` and `expected_response`: One message and its expected reply
+- `messages`: Several messages, as JSON (`[{"role": "user", "content": "..."}]`). An `assistant` message makes the user message before it [history](/docs/tests#history)
+- `expected_replies`: What the reply to each user message should be, in order, as JSON (`[{"response": "...", "tool_calls": [...]}]`)
+- `expected_tool_calls`: The tool calls expected anywhere in the test, as JSON
+- `simulate`: `true` to have Penelope continue after the messages, toward the goal
+- `goal` and `restrictions`: What Penelope works toward, and what the endpoint must not do
+- `instructions`, `scenario`, `min_messages`, `max_messages`: How Penelope plays the user, the user's situation, and how many messages she sends (`max_messages` defaults to 10)
 - `metrics`: The test's own metrics, as JSON
 - `language_code`: The test's language
 - `metadata` and `test_parameters`: Free data kept with the test, and the [test parameters](/docs/endpoints/request-mapping#test-parameters) the request template reads, both as JSON
 
-A row without a `simulate` column simulates when it sets `instructions`, `scenario`, `min_turns` or `max_turns`, or when it has a goal and no input or turns. A goal next to an input or turns is what the conversation should achieve, and nothing simulates. A row with both an input and turns raises an error.
+A row without a `simulate` column simulates when it sets `instructions`, `scenario`, `min_messages` or `max_messages`, or when it has a goal and no input or messages. A goal next to an input or messages doesn't simulate on its own, and is left out. A row with both an input and messages raises an error.
 
-Files exported by older SDKs (`prompt_content`, `category`, `test_type`, `test_configuration`) still import. `to_json()` and `from_json()` (and the JSONL pair) write and read each test in its full shape.
+Files exported by older SDKs (`turns`, `min_turns`, `prompt_content`, `category`, `test_type`, `test_configuration`) still import. `to_json()` and `from_json()` (and the JSONL pair) write and read each test in its full shape.
 
 Export test sets to CSV:
 
@@ -204,7 +204,7 @@ print(f"Generated description: {test_set.description}")`}
 
 ## Test
 
-A `Test` is a single test case: the turns written for it, what it expects, an optional simulation and its own metrics. The shape is the one in `rhesis.sdk.spec` (`Turn`, `Expect`, `Simulation`, `TestMetric`).
+A `Test` is a single test case. Its parts are the models in `rhesis.sdk.spec`: `Message`, `Expect`, `ReplyExpect`, `Simulation` and `TestMetric`.
 
 ### Properties
 
@@ -213,18 +213,19 @@ A `Test` is a single test case: the turns written for it, what it expects, an op
 | `id` | `str` | Unique identifier |
 | `topic` | `str` | Topic path (e.g., "Safety › Privacy"); an old file's category becomes its first level |
 | `requirement` | `str` | Expected requirement (e.g., "Refuses harmful requests") |
-| `turns` | `list[Turn]` | The written turns, in order. A turn has an `input`, optional `files`, and its own `expect` (`response`, `tool_calls`); a turn with a `reply` is given history, written into the trace and never sent |
-| `simulation` | `Simulation \| None` | A simulated user continues after the last written turn, toward `expect.goal` (`instructions`, `scenario`, `min_turns`, `max_turns`) |
-| `expect` | `Expect` | The whole conversation's `goal`, `restrictions` and `tool_calls` |
+| `messages` | `list[Message]` | The messages, in order, each with a `role` (`user` or `assistant`), its `content` and, on a user message, optional `files`. A user message with an assistant message after it is [history](/docs/tests#history), and neither is sent |
+| `simulation` | `Simulation \| None` | Penelope continues after the last message, toward its `goal`. Also holds `restrictions`, `instructions`, `scenario`, `min_messages` and `max_messages` |
+| `expect` | `Expect` | `replies`, one item per user message with its `response` and `tool_calls`, and `tool_calls` for the whole test |
 | `metrics` | `list[TestMetric]` | Metrics that belong to this test, each with its own target |
+| `attached_metric_ids` | `list[str]` | Ids of project metrics that judge this test too, on top of the ones from its set and requirement |
 | `test_parameters` | `dict` | Values the endpoint's request templates read |
 | `metadata` | `dict` | Custom key-value data |
 
-`test.facet` says whether the test is scripted or simulated, and `test.spec` returns it as a `TestSpec`, checked against the rules a saved test meets.
+`test.has_simulation` says whether the test has a simulation, and `test.spec` returns it as a `TestSpec`, checked against the rules a saved test meets.
 
 ### Creating Tests
 
-Shorthands cover a one-turn question and a goal-driven simulation:
+Shorthands cover a test of one message and a simulation:
 
 <CodeBlock filename="create_test.py" language="python">
 {`from rhesis.sdk.entities import Test
@@ -238,35 +239,58 @@ question = Test(
 
 simulation = Test(
     topic="Conversation › Context Retention",
-    requirement="Maintains context across turns",
+    requirement="Maintains context across messages",
     goal="Verify the assistant remembers user preferences",
     instructions="Start by stating a preference, then ask a related question",
     scenario="User is planning a trip and has dietary restrictions",
-    max_turns=6,
+    max_messages=6,
 )`}
 </CodeBlock>
 
-`goal` and `restrictions` go on the test's `expect`; any of `instructions`, `scenario`, `min_turns` and `max_turns`, or `simulate=True`, makes the test simulate. A goal without a simulation is checked on the written turns by the Goal Achievement metric.
+Any of `goal`, `restrictions`, `instructions`, `scenario`, `min_messages` and `max_messages` gives the test a simulation, which needs a goal. Shorthands only describe a new test. To change a saved one, pull it and set its `messages`, `expect` or `simulation`.
 
-For more turns, write them out:
+For several messages, write them out:
 
-<CodeBlock filename="scripted_test.py" language="python">
+<CodeBlock filename="messages_test.py" language="python">
 {`from rhesis.sdk.entities import Test
-from rhesis.sdk.spec import Expect, Simulation, Turn
+from rhesis.sdk.spec import Expect, Message, ReplyExpect, Simulation
 
 test = Test(
     topic="Billing › Refunds",
-    turns=[
-        Turn(input="Hi, I ordered a lamp last week", reply="Thanks, what can I do for you?"),
-        Turn(
-            input="It arrived broken. Refund order ORD-1, please.",
-            expect=Expect(tool_calls=[{"name": "issue_refund"}]),
-        ),
+    messages=[
+        Message(role="user", content="Hi, I ordered a lamp last week"),
+        Message(role="assistant", content="Thanks, what can I do for you?"),
+        Message(role="user", content="It arrived broken. Refund order ORD-1, please."),
     ],
-    simulation=Simulation(instructions="Insist until the refund is confirmed", max_turns=4),
-    expect=Expect(goal="The refund for ORD-1 is issued"),
+    expect=Expect(
+        replies=[
+            ReplyExpect(),  # the reply to the first message is history
+            ReplyExpect(tool_calls=[{"name": "issue_refund"}]),
+        ]
+    ),
+    simulation=Simulation(
+        goal="The refund for ORD-1 is issued",
+        instructions="Insist until the refund is confirmed",
+        max_messages=4,
+    ),
 )`}
 </CodeBlock>
+
+### Tests written for 0.24.0
+
+`Test` still reads the arguments of rhesis-sdk 0.24.0, so scripts that create tests keep working. Each becomes the same test in today's fields:
+
+| 0.24.0 | Now |
+|--------|-----|
+| `prompt=Prompt(content=..., expected_response=...)` | `input=...`, `expected_response=...` |
+| `test_configuration=TestConfiguration(goal=...)` | `goal=...` |
+| `min_turns`, `max_turns` | `min_messages`, `max_messages` |
+| `expected_tool_calls` | `expect.replies[0].tool_calls` on a test of one message, `expect.tool_calls` on a simulation |
+| `expected_tool_calls_per_turn` | `expect.tool_calls`, joined in order |
+| `category` | The first level of `topic` |
+| `test_type` | Not needed: a test with a `simulation` simulates |
+
+A test you read back has only today's fields. Code that reads `test.prompt.content` now reads `test.messages[0].content`, and `test.test_configuration.goal` is `test.simulation.goal`. A test with both a prompt and a goal is refused, since 0.24.0 never sent that prompt.
 
 ### Executing Individual Tests
 

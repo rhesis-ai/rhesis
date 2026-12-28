@@ -73,7 +73,7 @@ baseline.
 
 ## 4. Create the checks and tests
 
-Answers that must state known facts: put the right answer in each turn's `expect.response`
+Answers that must state known facts: put the right answer for each reply in `expect.replies`
 and name the built-in judge for the set. No requirement or topic is needed:
 
 ```bash
@@ -81,8 +81,10 @@ rhesis tool create_test_set_bulk --args '{
   "name": "Plans and prices",
   "metrics": ["Matches the expected answer"],
   "tests": [
-    {"turns": [{"input": "How much does the Starter plan cost?", "expect": {"response": "29 EUR per workspace per month"}}]},
-    {"turns": [{"input": "How long is the free trial?", "expect": {"response": "21 days, no card needed"}}]}
+    {"messages": [{"role": "user", "content": "How much does the Starter plan cost?"}],
+     "expect": {"replies": [{"response": "29 EUR per workspace per month"}]}},
+    {"messages": [{"role": "user", "content": "How long is the free trial?"}],
+     "expect": {"replies": [{"response": "21 days, no card needed"}]}}
   ]
 }'
 ```
@@ -114,10 +116,10 @@ rhesis tool create_metric --args '{
 }'
 ```
 
-For a flow with back-and-forth, a test carries a `simulation` instead of written turns:
-`expect.goal` (what the agent should achieve) and `expect.restrictions`, with
-`simulation.instructions` (how to play the user) and `simulation.max_turns` (4 to 6 for a first
-check); Penelope plays it and judges the goal. Aim tests at the risk: retries, a user who repeats
+For a flow with back-and-forth, a test carries a `simulation` instead of written messages.
+It takes a `goal` (what the agent should achieve), `restrictions`, `instructions` (how to play the
+user) and `max_messages` (4 to 6 for a first check). Penelope plays the user, and the Goal
+Achievement metric judges the goal. Aim tests at the risk: retries, a user who repeats
 themselves, an id that doesn't exist.
 `rhesis tool <name> --describe` shows everything a tool takes; targets are in
 `metric-targets.md`.

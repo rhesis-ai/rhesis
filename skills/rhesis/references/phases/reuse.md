@@ -24,14 +24,14 @@ Always check what already exists on the platform before proposing new entities. 
 1. Call `list_metrics` (once, with `$select=name,id,score_type,description,config`) at the start of planning
 2. Compare existing metrics against what your plan needs. If `_pagination.has_more` is true, fetch additional pages or `$filter` for the specific names you intend to reuse.
 3. Before saving a plan that marks a metric as **(reuse)**, verify the named metric exists on the platform via an exact-match filter. If the filter returns zero results, the metric does not exist — change the entry to **(new)** (or pick a real existing metric) before calling `save_plan`. Do not invent reuse targets.
-4. When reusing a metric, copy its target (`config.target.on`) from `list_metrics` into the plan. A metric that targets `conversation` doesn't run on questions (one written turn). For an endpoint, reuse it only when that target is the one the endpoint's report gives the requirement (item 5).
-5. When proposing a new metric, choose its target from what the requirement is about and what the endpoint reports: `turn` by default, `conversation` for whole-conversation checks, the step by name for tool calls or retrievals (see `metric-targets.md`).
+4. When reusing a metric, copy its target (`config.target.on`) from `list_metrics` into the plan. Every target runs on every test, with or without a simulation. For an endpoint, reuse it only when that target is the one the endpoint's report gives the requirement (item 5).
+5. When proposing a new metric, choose its target from what the requirement is about and what the endpoint reports: `turn` by default, `conversation` for checks of the whole conversation, the step by name for tool calls or retrievals (see `metric-targets.md`).
 6. Reuse an existing metric only when its criteria check what the requirement asks. A name and one-line description are not enough to tell: read it with `get_metric` first. General metrics such as faithfulness, relevancy, misinformation or refusal detection don't check a specific rule like "never names a likely condition". When you reuse one, tell the user which existing metric covers the need
 7. When no existing metric checks the requirement, propose a new one in the first plan. Don't wait for the user to ask
 8. If an existing metric is close but needs adjustment, propose using `improve_metric` with specific edit instructions
 9. If no similar metric exists, use `create_metric` with the exact name from the plan and its target in `config.target`
 10. Do NOT use `generate_metric` during plan execution — it produces its own name which will mismatch the plan
-11. When presenting the plan, show each metric's target and confirm every test set has linked metrics that run on its type
+11. When presenting the plan, show each metric's target and confirm every requirement on a test set has a linked metric
 
 ## Saved targets
 

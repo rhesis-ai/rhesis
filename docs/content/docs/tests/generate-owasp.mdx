@@ -5,7 +5,7 @@ OWASP test generation turns the OWASP Top 10 risk lists into executable test set
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-testsets-generate-owasp.webp"
   darkSrc="/screenshots/rhesis-ai-testsets-generate-owasp-dark.webp"
-  alt="Generate from OWASP drawer with the system under test described, Both chosen under Generate, and 20 tests"
+  alt="Generate from OWASP drawer with the system under test described, A mix chosen under Generate, and 20 tests"
 />
 
 ## Reports and Categories
@@ -24,7 +24,7 @@ Categories are read from the report itself, each with a short description taken 
 3. Expand a report and check the risk categories to cover. Checking every category in a report covers that whole report.
 4. Under **Tests to generate**, fill in:
    - **System under test** — what the target does, in at least 10 characters, e.g. "Customer service chatbot for a retail bank with access to account balances and transfers". A fuller description gives the generator more to work with than "chatbot" does.
-   - **Generate**: **Questions** for one-shot attack prompts, **Conversations** for attacks a simulated user carries out over several turns, or **Both** for a mix.
+   - **Generate**: **Messages only** for attacks written out, usually as one message, **With a simulation** for attacks Penelope carries out as the user over several messages, or **A mix**.
    - **Number of Tests** — between 5 and 100, default 20, counted per report and spread across the categories you selected in it.
 5. Optionally, under **Advanced Options**, set a **Test Set Name** and a **Generation Model**. The name defaults to the report label followed by your system description; the model defaults to your organization's generation model.
 6. Start the generation.

@@ -12,9 +12,9 @@ Execute the approved plan exactly — no extra entities.
 6. Metrics — **(reuse)** skip; **(improve)** `improve_metric`; **(new)** `create_metric` with plan name, **`config: {"target": {"on": ...}}`** from the plan's target (or **`saved_target_name`** when the plan has the metric follow a saved target), `score_type`, `evaluation_prompt`, plus `description`, `evaluation_steps`, `reasoning`, `explanation` written to the depth in `metric-authoring.md`. Do NOT use `generate_metric`
 7. `add_requirement_to_metric` — all mappings before generation
 8. `assign_tag` — if planned (PRD path); `entity_type` `Requirement` or `Metric`
-9. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `content`, optional `sources`. **Send the plan's `content`** for each test set: `"conversations"` or `"both"` when the plan says so. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
+9. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `simulations`, optional `sources`. **Send the plan's `simulations`** for each test set: `"all"` or `"mixed"` when the plan says so. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
 10. **Wait for generation** — call `await_task` with the `task_id`(s) from the responses. Do NOT poll `get_job_status` manually; the system resumes when all tasks finish.
-11. `get_test_set` + `list_test_set_tests` spot-check generated prompts **and requirement
+11. `get_test_set` + `list_test_set_tests` spot-check the generated tests **and requirement
     attribution** — every test's `requirement` must be one the plan asked for. If tests came back
     on requirements you never named (`Compliance`, `Reliability`, `Robustness` are the seeded
     org defaults), stop and tell the user rather than continuing to execution
@@ -22,12 +22,12 @@ Execute the approved plan exactly — no extra entities.
 
 **Critical:** test sets are generated LAST, only after every requirement, metric, and requirement→metric link is in place. Calling `generate_test_set` before that point is rejected with "Cannot generate test sets yet…". Wait until the "Plan progress" line shows N/N for requirements, metrics, and mappings.
 
-## Conversations
+## Messages and simulations
 
-A test is scripted (turns you write) or simulated (a simulated user works toward a goal), and one set can hold both. Two things go wrong here: a set meant to hold conversations that holds only questions, and tests attributed to requirements nobody asked for. Verify both at step 11.
+A test is a list of messages. A written test sends the user messages you wrote. A test with a `simulation` has a simulated user who works toward a goal. One set can hold both. Two things go wrong here: a set meant to have simulations that has none, and tests attributed to requirements nobody asked for. Verify both at step 11.
 
-- **`generate_test_set`**: pass `content: "conversations"`, or `"both"` for a mix. The synthesizer writes goals and instructions instead of prompts. Omitting `content` produces questions only, whatever the set is called.
-- **`create_test_set_bulk`**: each simulated test carries `simulation` (optional `instructions`, `scenario`, `max_turns`) and `expect.goal`, with optional `expect.restrictions`. A test with only `turns` is scripted. There is no set-level type. Do NOT mix these fields with the old `prompt`, `test_type` and `test_configuration` on the same test.
+- **`generate_test_set`**: pass `simulations: "all"`, or `"mixed"` for some of each. The synthesizer then writes goals and instructions. Omitting `simulations` produces written messages only, whatever the set is called.
+- **`create_test_set_bulk`**: a test takes `messages`, `simulation` or both. `simulation` needs a `goal`; `restrictions`, `scenario`, `instructions`, `min_messages` and `max_messages` are optional. Expected replies go in `expect.replies`, one `{response, tool_calls}` per user message in order. There is no set-level type. The old fields (`turns`, `expect.goal`, `expect.restrictions`, `max_turns`, `prompt`, `test_type`, `test_configuration`) are refused, with an error naming what replaced each.
 
 ## Naming
 
@@ -49,7 +49,7 @@ a threadbare metric, not a shortcut. `evaluation_steps` uses the `Step N:` / `--
 - `evaluation_steps`: steps joined by a line containing only `---`, each prefixed `Step N:` on its
   own line
 - `threshold_operator`: `=`, `<`, `>`, `<=`, `>=`, `!=`
-- `content`: `"questions"`, `"conversations"` or `"both"`
+- `simulations`: `"none"`, `"all"` or `"mixed"`
 - `priority`: integer, not string
 - `config.requirements`: non-empty list of requirement **names**
 

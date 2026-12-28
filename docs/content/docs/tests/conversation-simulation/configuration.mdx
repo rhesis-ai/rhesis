@@ -79,7 +79,7 @@ agent = PenelopeAgent(model=OpenAILLM(model_name="gpt-4"))`}
 
 A **turn** in Penelope is one complete user-assistant exchange: Penelope sends a message to the target and receives a response. Within a single turn, Penelope may also use internal analysis tools (e.g., `analyze_response`, `extract_information`), but these do not count as separate turns.
 
-The `max_turns` parameter controls how many of these exchanges Penelope will complete before stopping. Default: **10**.
+The `max_turns` parameter controls how many of these exchanges Penelope will complete before stopping. Default: **10**. A test on the platform sets it as **Maximum messages** (`simulation.max_messages`), and `min_turns` as **Minimum messages**.
 
 ### Setting Max Turns
 

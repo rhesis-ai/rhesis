@@ -13,7 +13,9 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Requirement vs topic** — Topics organize tests. A topic is a path whose first level is the category (`Safety > Jailbreak`). Topics do not replace requirements or metrics. See glossary: `topic`, `requirement`.
 
-**Scripted or simulated vs metric target** — Whether a test is scripted (turns you write) or simulated (a simulated user works toward a goal) is how it runs, and one test set can hold both. A metric's target is what it judges. Every target runs on every test: a `conversation` target judges a question as a conversation of one turn. See `metric-targets.md` and glossary `metric-target`.
+**Simulation vs metric target** — A test is written messages, a simulation (a simulated user works toward a goal), or both. That is how it runs, and one test set can mix them. A metric's target is what it judges. Every target runs on every test: a `test` target judges a test of one message as a conversation with one reply.
+
+**Message vs reply** — A message is what the test sends. A reply is what the endpoint answers. There is no "turn" in a test; traces and Penelope still use the word for one message and its reply. See `metric-targets.md` and glossary `metric-target`.
 
 **Target vs saved target.** A target is part of one metric (`config.target`). A saved target is a named target in the project that several metrics follow (`saved_target_name`); editing it changes all of them. It holds no pass rule: each metric keeps its own `aggregate` and `min_share`. See `metric-targets.md`.
 
