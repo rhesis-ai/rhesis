@@ -13,6 +13,7 @@ Create Date: 2026-10-24
 
 from typing import Sequence, Union
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e5a1c7d93b42"
@@ -20,9 +21,23 @@ down_revision: Union[str, None] = "b3e7c91d4a20"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# Values come from JSON, so each is checked with pg_input_is_valid (Postgres 16+)
-# before the cast: a malformed value becomes NULL instead of failing every
-# insights query on runs.
+# Postgres 15 has no pg_input_is_valid. c47fd570587b's views use this one too. After an
+# upgrade to 16 they keep using it, and new queries find the built-in first.
+_INPUT_IS_VALID = """
+CREATE OR REPLACE FUNCTION public.pg_input_is_valid(value text, type_name text)
+RETURNS boolean LANGUAGE plpgsql STABLE STRICT AS $$
+BEGIN
+    EXECUTE format('SELECT CAST($1 AS %s)', CAST(type_name AS regtype)) USING value;
+    RETURN true;
+EXCEPTION WHEN data_exception THEN
+    RETURN false;
+END
+$$
+"""
+
+# Values come from JSON, so each is checked with pg_input_is_valid before the
+# cast: a malformed value becomes NULL instead of failing every insights query
+# on runs.
 _DURATION_MS = """CASE
         WHEN pg_input_is_valid(tr.attributes->>'total_execution_time_ms', 'double precision')
             THEN CAST(tr.attributes->>'total_execution_time_ms' AS double precision)
@@ -65,7 +80,13 @@ WHERE tr.deleted_at IS NULL
 """
 
 
+def _has_input_is_valid(conn) -> bool:
+    return conn.execute(sa.text("SHOW server_version_num")).scalar_one() >= "160000"
+
+
 def upgrade() -> None:
+    if not _has_input_is_valid(op.get_bind()):
+        op.execute(_INPUT_IS_VALID)
     # The new column comes last, so the view can be replaced in place.
     op.execute(_view(f",\n    {_DURATION_MS} AS duration_ms", "CREATE OR REPLACE VIEW"))
 
@@ -73,3 +94,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP VIEW IF EXISTS v_test_run_stats")
     op.execute(_view(""))
+    op.execute("DROP FUNCTION IF EXISTS public.pg_input_is_valid(text, text)")

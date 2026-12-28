@@ -19,7 +19,7 @@ Both get the extensions a managed-Postgres admin pre-creates (``uuid-ossp``,
 
 Exits non-zero if either upgrade fails or anything differs.
 
-Needs a Postgres 16 server and a superuser to set it up, read from the usual
+Needs a Postgres 15 or 16 server and a superuser to set it up, read from the usual
 libpq variables (default ``postgres@localhost:5432``)::
 
     docker run -d --name rls-check -p 55432:5432 -e POSTGRES_PASSWORD=postgres \\

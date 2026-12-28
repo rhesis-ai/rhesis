@@ -182,12 +182,17 @@ jobs:
           BASE_REF: origin/${{ github.base_ref }}
 
   managed-postgres-migrations:
-    name: Migrations without BYPASSRLS (managed Postgres)
+    name: Migrations without BYPASSRLS (managed Postgres ${{ matrix.postgres }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the docs support, and the one we ship.
+        postgres: ['15', '16']
 
     services:
       postgres:
-        image: mirror.gcr.io/pgvector/pgvector:pg16
+        image: mirror.gcr.io/pgvector/pgvector:pg${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
