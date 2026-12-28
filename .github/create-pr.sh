@@ -296,30 +296,13 @@ check_existing_pr() {
     fi
 }
 
-# Update existing PR
-update_existing_pr() {
-    log "Updating existing PR..."
-    if gh pr edit "$CURRENT_BRANCH" \
-        --title "$PR_TITLE" \
-        --body "$PR_DESCRIPTION" 2>/dev/null; then
-        success "Pull request updated successfully!"
-        PR_URL=$(gh pr view "$CURRENT_BRANCH" --json url --jq '.url' 2>/dev/null || gh pr view "$CURRENT_BRANCH" 2>/dev/null | head -1)
-        success "URL: $PR_URL"
-        return 0
-    else
-        error "Failed to update existing PR"
-        return 1
-    fi
-}
-
-# Create or update the PR
+# Create the PR, or leave an existing one as it is
 if check_existing_pr; then
     log "Found existing PR for branch '$CURRENT_BRANCH'"
-    if update_existing_pr; then
-        PR_UPDATED=true
-    else
-        exit 1
-    fi
+    log "Its title and description stay as they are. Edit them on GitHub or with 'gh pr edit'."
+    PR_URL=$(gh pr view "$CURRENT_BRANCH" --json url --jq '.url')
+    PR_TITLE=$(gh pr view "$CURRENT_BRANCH" --json title --jq '.title')
+    PR_EXISTED=true
 else
     log "Creating new PR..."
     # Create the PR
@@ -331,7 +314,7 @@ else
         2>&1); then
         success "Pull request created successfully!"
         success "URL: $PR_URL"
-        PR_UPDATED=false
+        PR_EXISTED=false
     else
         error "Failed to create PR: $PR_URL"
         exit 1
@@ -347,9 +330,9 @@ fi
 
 # Display summary
 echo
-if [ "$PR_UPDATED" = true ]; then
-    log "PR Update Summary:"
-    echo "  • Action: Updated existing PR"
+if [ "$PR_EXISTED" = true ]; then
+    log "PR Summary:"
+    echo "  • Action: None, the PR already exists"
 else
     log "PR Creation Summary:"
     echo "  • Action: Created new PR"
