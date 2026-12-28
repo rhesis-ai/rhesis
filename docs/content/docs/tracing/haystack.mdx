@@ -71,7 +71,7 @@ pipe.add_component("prompt", ChatPromptBuilder(
     template=[ChatMessage.from_user("{{question}}")],
     required_variables=["question"],
 ))
-pipe.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+pipe.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 pipe.connect("prompt.prompt", "llm.messages")
 
 result = pipe.run({"prompt": {"question": "What is Haystack?"}})

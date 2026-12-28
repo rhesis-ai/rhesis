@@ -78,7 +78,7 @@ A common pattern is to use Polyphemus for adversarial edge cases alongside a com
 from rhesis.sdk.synthesizers import PromptSynthesizer
 
 # Standard tests with a commercial model
-standard_model = get_model("openai/gpt-4o")
+standard_model = get_model("openai/gpt-6-luna")
 standard_synthesizer = PromptSynthesizer(
     prompt="Generate typical user questions for a customer support chatbot",
     model=standard_model,

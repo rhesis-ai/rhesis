@@ -170,7 +170,7 @@ Add evaluation steps to guide the LLM's assessment:
     min_score=0.0,
     max_score=10.0,
     threshold=8.0,
-    model="gpt-4o"  # Specify evaluation model
+    model="openai/gpt-6-luna"  # Specify evaluation model
 )
 
 # Evaluate against a reference answer
@@ -335,11 +335,11 @@ metric = Metric(
     evaluation_prompt="Does the response answer the question?",
     categories=["yes", "partly", "no"],
     passing_categories=["yes"],
-    model="gpt-4o"  # Use specific model
+    model="openai/gpt-6-luna"  # Use specific model
 )
 
 # Option 2: Use get_model helper
-model = get_model("gemini")  # or "claude", "gpt-4", etc.
+model = get_model("gemini")  # or "anthropic", "openai", etc.
 metric = Metric(
     name="answers_the_question",
     evaluation_prompt="Does the response answer the question?",
@@ -423,7 +423,7 @@ good_metric = Metric(
     min_score=1.0,
     max_score=10.0,
     threshold=7.0,
-    model="gpt-4o")
+    model="openai/gpt-6-luna")
 
 # ✗ Avoid: Vague, unclear criteria
 bad_metric = Metric(

@@ -63,7 +63,7 @@ class ObservabilityBrief(BaseModel):
 
 def resolve_model() -> str:
     """Resolve LiteLLM-style model id from PYDANTIC_AI_MODEL and API keys in .env."""
-    model = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-4o-mini")
+    model = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-6-luna")
     model_lower = model.lower()
 
     if model_lower.startswith("openai:") or "gpt" in model_lower:
@@ -120,7 +120,7 @@ def main() -> None:
     print("=" * 70)
     print("\nThis example demonstrates ZERO-CONFIG observability for Pydantic AI.")
     print("Agent runs, model calls, and tool executions are traced automatically.")
-    model_name = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-4o-mini")
+    model_name = os.getenv("PYDANTIC_AI_MODEL", "openai:gpt-6-luna")
     print(f"\nModel: {model_name}")
     print("=" * 70 + "\n")
 

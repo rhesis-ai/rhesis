@@ -55,7 +55,7 @@ print("📋 Application + LLM boundaries use @observe in this example.")
 print("   Native OpenAI/Anthropic SDK support: https://github.com/rhesis-ai/rhesis/issues/1083\n")
 
 Provider = Literal["openai", "anthropic"]
-DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 DEFAULT_ANTHROPIC_MODEL = "claude-3-5-haiku-20241022"
 
 TOOL_DEFINITIONS_OPENAI = [
@@ -166,6 +166,8 @@ def _run_openai_chat(
         kwargs: dict[str, Any] = {"model": model, "messages": messages}
         if tools:
             kwargs["tools"] = tools
+            # Chat Completions takes tools from GPT-6 models only with reasoning off.
+            kwargs["reasoning_effort"] = "none"
         response = client.chat.completions.create(**kwargs)
         span = trace.get_current_span()
         _attach_usage(span, response.usage, "openai")

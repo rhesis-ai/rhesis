@@ -82,7 +82,7 @@ class PydanticAITarget(Target):
     Usage:
         >>> from pydantic_ai import Agent
         >>>
-        >>> agent = Agent("openai:gpt-4o", name="support-bot")
+        >>> agent = Agent("openai:gpt-6-luna", name="support-bot")
         >>> target = PydanticAITarget(agent, "my-agent", "My support bot")
         >>> response = target.send_message("Hello!")
     """

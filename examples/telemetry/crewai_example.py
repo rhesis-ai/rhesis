@@ -53,7 +53,7 @@ print("   Agent invoke/handoff spans use @observe decorators in this example.\n"
 def build_llm() -> LLM:
     """Build CrewAI LLM from CREWAI_MODEL and provider API keys in .env."""
     model = os.getenv("CREWAI_MODEL", "gemini/gemini-2.0-flash")
-    temperature = float(os.getenv("CREWAI_TEMPERATURE", "0.7"))
+    temperature = os.getenv("CREWAI_TEMPERATURE")
     model_lower = model.lower()
 
     api_key: str | None = None
@@ -70,7 +70,9 @@ def build_llm() -> LLM:
         if not api_key:
             raise ValueError(f"ANTHROPIC_API_KEY is required for model {model!r}")
 
-    kwargs: dict = {"model": model, "temperature": temperature}
+    kwargs: dict = {"model": model}
+    if temperature:
+        kwargs["temperature"] = float(temperature)
     if api_key:
         kwargs["api_key"] = api_key
     return LLM(**kwargs)

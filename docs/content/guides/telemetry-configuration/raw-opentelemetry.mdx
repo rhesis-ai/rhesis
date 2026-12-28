@@ -139,7 +139,7 @@ tracer = trace.get_tracer("my-app")
 def call_llm(prompt: str) -> str:
     with tracer.start_as_current_span(AIOperationType.LLM_INVOKE) as span:
         span.set_attribute(AIAttributes.MODEL_PROVIDER, "openai")
-        span.set_attribute(AIAttributes.MODEL_NAME, "gpt-4o")
+        span.set_attribute(AIAttributes.MODEL_NAME, "gpt-6-luna")
 
         span.add_event(AIEvents.PROMPT, attributes={
             AIAttributes.PROMPT_ROLE: "user",
@@ -147,7 +147,7 @@ def call_llm(prompt: str) -> str:
         })
 
         response = openai.chat.completions.create(
-            model="gpt-4o",
+            model="gpt-6-luna",
             messages=[{"role": "user", "content": prompt}],
         )
         result = response.choices[0].message.content

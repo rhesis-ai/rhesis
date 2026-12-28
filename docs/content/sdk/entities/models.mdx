@@ -18,9 +18,9 @@ Pass a provider name and the SDK resolves it to the correct provider type on `pu
 {`from rhesis.sdk.entities import Model
 
 model = Model(
-    name="GPT-4 Production",
+    name="GPT-6 Luna Production",
     provider="openai",
-    model_name="gpt-4",
+    model_name="gpt-6-luna",
     key="sk-..."
 )
 model.push()
@@ -47,7 +47,7 @@ for m in Models.all():
     print(f"{m.name}: {m.provider}/{m.model_name}")
 
 # By name (case-insensitive) or ID
-model = Models.pull(name="GPT-4 Production")`}
+model = Models.pull(name="GPT-6 Luna Production")`}
 </CodeBlock>
 
 ## Setting default models
@@ -55,7 +55,7 @@ model = Models.pull(name="GPT-4 Production")`}
 Mark a saved model as the default for a task. This updates your user settings:
 
 <CodeBlock filename="set_defaults.py" language="python">
-{`model = Models.pull(name="GPT-4 Production")
+{`model = Models.pull(name="GPT-6 Luna Production")
 
 model.set_default_generation()   # test generation
 model.set_default_evaluation()   # evaluation (LLM as judge)
@@ -68,7 +68,7 @@ model.set_default_embedding()    # embedding generation`}
 Turn a stored configuration into an LLM (or embedder) client:
 
 <CodeBlock filename="to_llm_instance.py" language="python">
-{`model = Models.pull(name="GPT-4 Production")
+{`model = Models.pull(name="GPT-6 Luna Production")
 llm = model.get_model_instance()
 
 response = llm.generate("What is the capital of France?")
@@ -82,8 +82,8 @@ An LLM instance created with `get_model` can be saved back as a Model entity:
 <CodeBlock filename="push_llm.py" language="python">
 {`from rhesis.sdk.models import get_model
 
-llm = get_model("openai", "gpt-4", api_key="sk-...")
-model = llm.push(name="My GPT-4 Production")
+llm = get_model("openai", "gpt-6-luna", api_key="sk-...")
+model = llm.push(name="My GPT-6 Luna Production")
 model.set_default_generation()`}
 </CodeBlock>
 
@@ -95,7 +95,7 @@ model.set_default_generation()`}
 | `name` | `str` | Human-readable name |
 | `description` | `str` | Optional description (auto-generated from the provider if omitted) |
 | `provider` | `str` | Provider name (e.g. `"openai"`, `"anthropic"`) |
-| `model_name` | `str` | Model identifier (e.g. `"gpt-4"`, `"claude-3-opus-20240229"`) |
+| `model_name` | `str` | Model identifier (e.g. `"gpt-6-luna"`, `"claude-3-opus-20240229"`) |
 | `model_type` | `str` | `"language"` (default) or `"embedding"` |
 | `key` | `str` | API key for the provider |
 | `provider_type_id` | `str` | Auto-resolved from the provider name |
