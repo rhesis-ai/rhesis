@@ -3,6 +3,10 @@
 People give us their free time. We want them to feel welcome, to know exactly what's next, and to
 come back. We're polite, kind and professional, and we write like colleagues.
 
+**Contents:** [How we sound](#how-we-sound) · [What stays out](#what-stays-out) ·
+[Shapes that work](#shapes-that-work) for pull requests · [On issues](#on-issues) ·
+[Before you show the draft](#before-you-show-the-draft)
+
 ## How we sound
 
 - **Thank them for something specific.** "The before and after pictures made this easy to review"
@@ -88,6 +92,17 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 > descriptions at release time. Could we move that line into the description?
 
 If peqy, an old review of ours or our own docs told them otherwise, say that the mix-up is ours.
+
+**They disagree with us**
+
+> That's a fair point, @name. I tried your version with 5,000 rows and it's as fast as the one I
+> suggested, so let's keep yours.
+
+Or, if the evidence still points the other way:
+
+> Thanks for explaining, @name. I see why you'd keep the check here. The import calls the same function
+> without it, though, and still fails on an empty file, so I'd move it into the function. Does that
+> work for you?
 
 **Several PRs from one person**
 

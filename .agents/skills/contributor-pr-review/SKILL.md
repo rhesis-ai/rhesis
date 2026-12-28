@@ -185,7 +185,14 @@ run the tests, so that we never send a contributor a suggestion that doesn't wor
 - **Optional**: better, but fine to merge without.
 - **Follow-up**: real, but not this PR.
 
-Drop the rest. Report to the maintainer in this shape:
+Drop the rest. **When only optional points are left, recommend merging.** The change has to make the
+code clearly better, not perfect.
+
+If the contributor disagrees with a point, look at it again with their reasons. Evidence decides. If
+both ways work equally well, take theirs. If we still can't agree, bring both sides to the maintainer
+for a decision, so that the PR doesn't sit.
+
+Report to the maintainer in this shape:
 
 ```markdown
 **Recommendation:** merge / merge after small fixes / changes needed / ask for the case / agree the direction first / decline
