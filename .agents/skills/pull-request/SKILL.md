@@ -33,26 +33,7 @@ git checkout -b feature/your-feature-name`.
   old text: GitHub keeps it in the edit history.
 - **Keep the description short.** A few plain bullets. Internals like error codes, which
   endpoints refuse what, or exemptions belong in the code and docs, not the PR.
-- **An AI model writes the changelog from the description and the diff**, so say what changes for
-  users: what happened before, what happens now, and what breaks. Don't edit a
-  `CHANGELOG.md`. If self-hosters have to do something on upgrade, add numbered steps under
-  `### Upgrading a self-hosted deployment`.
-- Description must include these sections:
-
-  ```markdown
-  ## Purpose
-
-  [One or two sentences on what the change adds or fixes, stated neutrally]
-
-  ## What Changed
-
-  - [Key change 1]
-
-  ## Additional Context
-
-  - [Links to issues, tickets, breaking changes]
-
-  ## Testing
-
-  [How to test these changes]
-  ```
+- **An AI model writes the changelog from the description and the diff.** Follow "Changelogs" in the
+  root `AGENTS.md`, and "Keep `main` installable" there if self-hosters have to act on upgrade.
+- **Use the sections in `.github/PULL_REQUEST_TEMPLATE.md`.** `gh pr create --body` skips the
+  template, so read it and fill it in. Delete its comments and any section that doesn't apply.
