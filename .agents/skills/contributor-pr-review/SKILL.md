@@ -103,7 +103,8 @@ git restore --source=HEAD -- <the same files>
 
 Files the PR adds don't exist there, so move them aside instead of restoring them. If your own test needs
 the repo's fixtures or config, put it next to the PR's tests and delete it afterwards. When you're done,
-remove the worktree.
+switch back to your branch. If you made a worktree for the review, run `./rh worktree <name> --remove`
+from the main checkout.
 
 1. **The new tests pass with the change and fail without it.** Record which ones fail and how. A
    test that passes both ways proves nothing, and neither does one that fails on an import because the

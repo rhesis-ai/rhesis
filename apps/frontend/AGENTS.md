@@ -127,20 +127,22 @@ Build screens from the components in `src/components/common/`, and copy the layo
 a similar job. Don't add a new kind of UI element without a very strong reason, and agree on it with a
 maintainer first.
 
-| Need                                       | Use                                                                         |
-| ------------------------------------------ | --------------------------------------------------------------------------- |
-| Create, edit or show details beside a page | `BaseDrawer`, not a dialog                                                  |
-| Filter a list                              | `FilterDrawerShell` and `FilterSection` from `FilterDrawer.tsx`             |
-| Confirm something short                    | `DeleteModal` to delete, otherwise a small MUI `Dialog`                     |
-| A list page                                | `EntityGrid`, which brings search, filters, bulk delete and the empty state |
-| A table inside a page                      | `BaseDataGrid`                                                              |
-| A section on a page                        | `SectionCard`                                                               |
-| Tabs on a detail page                      | `DetailTabNav`                                                              |
-| A page's main action                       | `Fab`                                                                       |
-| Nothing to show yet                        | `EntityEmptyState`, or `SectionEmptyState` inside a section                 |
-| Tell the user it worked or failed          | `useNotifications()`                                                        |
+| Need                                       | Use                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Create, edit or show details beside a page | `BaseDrawer`, not a dialog                                                                  |
+| Switch a list between a few states         | The pills in `GridToolbar.tsx` (`ToolbarPillTabs`, `PrimarySegmentedPills`), not a dropdown |
+| More filters for a list                    | `FilterDrawerShell` and `FilterSection` from `FilterDrawer.tsx`                             |
+| Confirm something short                    | `DeleteModal` to delete, otherwise a small MUI `Dialog`                                     |
+| A list page                                | `EntityGrid`, which brings search, filters, bulk delete and the empty state                 |
+| A table inside a page                      | `BaseDataGrid`                                                                              |
+| A section on a page                        | `SectionCard`                                                                               |
+| Tabs on a detail page                      | `DetailTabNav`                                                                              |
+| A page's main action                       | `Fab`                                                                                       |
+| Nothing to show yet                        | `EntityEmptyState`, or `SectionEmptyState` inside a section                                 |
+| Tell the user it worked or failed          | `useNotifications()`                                                                        |
 
-Some older screens, such as the Explorer, still have forms in dialogs. Don't copy those.
+The table isn't complete, so look at how similar pages do it before you build something. Some older
+screens, such as the Explorer, still have forms in dialogs. Don't copy those.
 
 ## Styling — no hardcoded values
 
