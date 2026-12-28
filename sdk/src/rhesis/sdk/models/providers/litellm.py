@@ -9,6 +9,7 @@ from rhesis.sdk._extras import requires_full_sdk
 with requires_full_sdk("The LiteLLM model provider"):
     import litellm
     from litellm import acompletion, aembedding, batch_completion, embedding
+    from litellm.utils import get_optional_params
 
 from rhesis.sdk.async_utils import use_per_loop_litellm_logging_worker
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
@@ -16,6 +17,8 @@ from rhesis.sdk.errors import NO_MODEL_NAME_PROVIDED
 from rhesis.sdk.models.base import BaseEmbedder, BaseLLM, Embedding, ModelCall, UsageCallback
 from rhesis.sdk.models.request_timeout import resolve_request_timeout
 from rhesis.sdk.models.utils import validate_llm_response
+
+logger = logging.getLogger(__name__)
 
 litellm.suppress_debug_info = True
 # Prevents "attached to a different loop" errors in threaded/Celery contexts.
@@ -28,6 +31,34 @@ for _logger_name in ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy"):
 #: LiteLLM routes that turn a ``cache_control`` mark into a prompt cache: Anthropic's
 #: cache breakpoints, and Gemini's cached content (on AI Studio and Vertex).
 _CACHE_MARK_ROUTES = ("anthropic/", "gemini/", "vertex_ai/gemini", "vertex_ai/claude")
+
+
+#: The sampling parameters that current Claude models no longer take.
+_CLAUDE_SAMPLING_PARAMETERS = ("temperature", "top_p")
+#: The LiteLLM routes that serve Claude under its own name.
+_CLAUDE_ROUTES = ("anthropic", "azure_ai", "bedrock", "vertex_ai")
+
+
+def _refused_claude_sampling(model_id: str, kwargs: dict) -> List[str]:
+    """Names of the sampling parameters in *kwargs* that litellm refuses for a Claude model.
+
+    Claude Opus 4.7 and the Claude models released after it take no ``top_p`` and no
+    ``temperature`` other than 1, on Anthropic's API and on Azure, Bedrock and Vertex AI
+    alike, and litellm refuses a call that sets one without sending it. Asks litellm's own
+    check, without making a call. Returns nothing for other models: an OpenAI model that
+    refuses a temperature takes it with reasoning off (see ``ReasoningOffForTemperatureMixin``).
+    """
+    given = [name for name in _CLAUDE_SAMPLING_PARAMETERS if kwargs.get(name) is not None]
+    provider, _, model = model_id.partition("/")
+    if not given or provider not in _CLAUDE_ROUTES or "claude" not in model.lower():
+        return []
+    refused = []
+    for name in given:
+        try:
+            get_optional_params(model=model, custom_llm_provider=provider, **{name: kwargs[name]})
+        except litellm.UnsupportedParamsError:
+            refused.append(name)
+    return refused
 
 
 def _unique_ordered_model_ids(models: List[str]) -> List[str]:
@@ -155,6 +186,7 @@ class LiteLLM(BaseLLM):
                 if system_prompt
                 else [{"role": "user", "content": prompt}]
             )
+        kwargs = self._without_refused_sampling(kwargs)
         call = self._start_call([messages], kwargs, response_format=schema)
 
         if stream:
@@ -204,6 +236,18 @@ class LiteLLM(BaseLLM):
             validate_llm_response(response_content, schema)
             return response_content
         return response_content
+
+    def _without_refused_sampling(self, kwargs: dict) -> dict:
+        """Leave out a ``temperature`` or ``top_p`` that a Claude model does not take.
+
+        The metric judges send temperature=0.0 to every model, and litellm would refuse
+        the call. A value the caller set is left out in the same way, with a debug log.
+        """
+        refused = _refused_claude_sampling(self.model_name, kwargs)
+        if not refused:
+            return kwargs
+        logger.debug("%s takes no %s, left out of the call", self.model_name, ", ".join(refused))
+        return {k: v for k, v in kwargs.items() if k not in refused}
 
     async def generate_stream(
         self,
@@ -316,6 +360,7 @@ class LiteLLM(BaseLLM):
         else:
             messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
 
+        kwargs = self._without_refused_sampling(kwargs)
         call = self._start_call(messages, kwargs, n, response_format=schema)
 
         # Handle schema format for LiteLLM

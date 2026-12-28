@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, Mock, patch
 
 import litellm
@@ -980,3 +981,144 @@ class TestLiteLLMRefusal:
 
         with pytest.raises(litellm.RateLimitError, match="Rate limit reached"):
             LiteLLM("openai/gpt-4o").generate_batch(["prompt"])
+
+
+def _sampling_response(content="ok"):
+    response = Mock()
+    response.choices = [Mock()]
+    response.choices[0].message.content = content
+    return response
+
+
+CLAUDE_WITHOUT_SAMPLING = [
+    "anthropic/claude-haiku-5-5",
+    "anthropic/claude-opus-4-7-20260416",
+    "azure_ai/claude-haiku-5-5",
+    "bedrock/us.anthropic.claude-haiku-5-5",
+    "bedrock/converse/global.anthropic.claude-opus-5-6",
+    "vertex_ai/claude-haiku-5-5",
+    "vertex_ai/claude-haiku-5-5@default",
+]
+
+MODELS_THAT_KEEP_SAMPLING = [
+    "anthropic/claude-haiku-4-5",
+    "azure_ai/claude-haiku-4-5",
+    "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "vertex_ai/claude-haiku-4-5@20251001",
+    "anthropic/a-claude-model-litellm-does-not-know",
+    "an-unknown-route/claude-haiku-5-5",
+    "openrouter/anthropic/claude-haiku-5.5",
+    # refuses temperature=0.0 too, but takes it with reasoning off (see OpenAILLM)
+    "openai/gpt-6-luna",
+    "gemini/gemini-3.1-flash-lite",
+]
+
+
+class TestRefusedClaudeSamplingIsLeftOut:
+    """Claude Opus 4.7 and the models after it take no top_p and no temperature other than 1."""
+
+    @pytest.mark.parametrize("model_id", CLAUDE_WITHOUT_SAMPLING)
+    @pytest.mark.parametrize("temperature", [0.0, 0.7])
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_leaves_out_temperature(self, mock_completion, temperature, model_id):
+        mock_completion.return_value = _sampling_response()
+
+        LiteLLM(model_id).generate("Rate this answer", temperature=temperature, max_tokens=100)
+
+        sent = mock_completion.call_args.kwargs
+        assert "temperature" not in sent
+        assert sent["max_tokens"] == 100
+
+    @pytest.mark.parametrize("model_id", CLAUDE_WITHOUT_SAMPLING)
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_generate_leaves_out_top_p(self, mock_completion, model_id):
+        mock_completion.return_value = _sampling_response()
+
+        LiteLLM(model_id).generate("Hi", top_p=0.9)
+
+        assert "top_p" not in mock_completion.call_args.kwargs
+
+    @pytest.mark.parametrize("model_id", CLAUDE_WITHOUT_SAMPLING)
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_generate_batch_leaves_out_temperature(self, mock_batch_completion, model_id):
+        mock_batch_completion.return_value = [_sampling_response()]
+
+        LiteLLM(model_id).generate_batch(["Rate this answer"], temperature=0.0)
+
+        assert "temperature" not in mock_batch_completion.call_args.kwargs
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_stream_leaves_out_temperature(self, mock_completion):
+        async def chunks():
+            return
+            yield
+
+        mock_completion.return_value = chunks()
+
+        async def consume():
+            stream = await LiteLLM("anthropic/claude-haiku-5-5").a_generate(
+                "Hi", stream=True, temperature=0.0
+            )
+            return [chunk async for chunk in stream]
+
+        asyncio.run(consume())
+
+        sent = mock_completion.call_args.kwargs
+        assert sent["stream"] is True
+        assert "temperature" not in sent
+
+    @pytest.mark.parametrize("kwargs", [{}, {"temperature": 1}, {"top_k": 5}])
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_other_calls_are_left_as_they_are(self, mock_completion, kwargs):
+        mock_completion.return_value = _sampling_response()
+
+        LiteLLM("anthropic/claude-haiku-5-5").generate("Hi", **kwargs)
+
+        sent = mock_completion.call_args.kwargs
+        assert {k: sent[k] for k in ("temperature", "top_p", "top_k") if k in sent} == kwargs
+
+    @pytest.mark.parametrize("model_id", MODELS_THAT_KEEP_SAMPLING)
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_other_models_keep_their_sampling_parameters(self, mock_completion, model_id):
+        mock_completion.return_value = _sampling_response()
+
+        LiteLLM(model_id).generate("Hi", temperature=0.0, top_p=0.9)
+
+        sent = mock_completion.call_args.kwargs
+        assert (sent["temperature"], sent["top_p"]) == (0.0, 0.9)
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_provider_classes_leave_out_temperature(self, mock_completion):
+        from rhesis.sdk.models.providers.azure_ai import AzureAILLM
+        from rhesis.sdk.models.providers.bedrock import BedrockLLM
+
+        mock_completion.return_value = _sampling_response()
+        models = [
+            AzureAILLM("claude-haiku-5-5", api_key="test_key", api_base="https://example.test"),
+            BedrockLLM("us.anthropic.claude-haiku-5-5", api_key="test_key"),
+        ]
+
+        for model in models:
+            model.generate("Rate this answer", temperature=0.0)
+            assert "temperature" not in mock_completion.call_args.kwargs
+
+    @patch("rhesis.sdk.models.providers.litellm.get_optional_params")
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_litellm_is_not_asked_without_a_sampling_parameter(self, mock_completion, mock_check):
+        mock_completion.return_value = _sampling_response()
+
+        LiteLLM("anthropic/claude-haiku-5-5").generate("Hi", max_tokens=100)
+        LiteLLM("openai/gpt-6-luna").generate("Hi", temperature=0.0)
+
+        mock_check.assert_not_called()
+
+    @pytest.mark.parametrize("model_id", CLAUDE_WITHOUT_SAMPLING)
+    def test_litellm_refuses_the_judge_temperature(self, model_id):
+        from litellm.utils import get_optional_params
+
+        provider, _, model = model_id.partition("/")
+
+        # litellm's own check, without making a call. If it stops refusing, the code under
+        # test is no longer needed.
+        with pytest.raises(litellm.UnsupportedParamsError):
+            get_optional_params(model=model, custom_llm_provider=provider, temperature=0.0)
