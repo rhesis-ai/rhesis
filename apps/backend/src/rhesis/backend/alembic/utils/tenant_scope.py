@@ -21,10 +21,6 @@ _ORGANIZATIONS = sa.text("SELECT id FROM organization WHERE deleted_at IS NULL")
 _PROJECTS = sa.text("SELECT id FROM project WHERE organization_id = CAST(:org_id AS uuid)")
 
 
-def bind_tenant_scope(conn, org_id: str, project_id: Optional[str], local: bool = True) -> None:
-    conn.execute(_BIND, {"org_id": org_id, "project_id": project_id or "", "local": local})
-
-
 def iter_tenant_scopes(conn, local: bool = True) -> Iterator[Tuple[str, Optional[str]]]:
     """Yield ``(org_id, project_id)`` with the GUCs bound to that scope.
 
@@ -38,9 +34,9 @@ def iter_tenant_scopes(conn, local: bool = True) -> Iterator[Tuple[str, Optional
     """
     org_ids = [str(row[0]) for row in conn.execute(_ORGANIZATIONS)]
     for org_id in org_ids:
-        bind_tenant_scope(conn, org_id, None, local)
+        conn.execute(_BIND, {"org_id": org_id, "project_id": "", "local": local})
         project_ids = [str(row[0]) for row in conn.execute(_PROJECTS, {"org_id": org_id})]
         yield org_id, None
         for project_id in project_ids:
-            bind_tenant_scope(conn, org_id, project_id, local)
+            conn.execute(_BIND, {"org_id": org_id, "project_id": project_id, "local": local})
             yield org_id, project_id

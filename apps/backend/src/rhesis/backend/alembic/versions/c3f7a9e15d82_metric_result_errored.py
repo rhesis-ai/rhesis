@@ -7,7 +7,11 @@ new last column, so Insights can count errors.
 Stored results get the flag from the ``error`` in their JSONB entry. Older ones were stored as a
 fail with a score of 0.0; they lose both, as an errored result is stored today. So do results
 whose judge caught its model's error: their entry has no ``error``, only the judge's reason. A
-reviewer's verdict stays.
+reviewer's verdict stays, also one that agreed with the fail and so was not kept as an override.
+
+Every step commits on its own (``autocommit_block()``). In one transaction, adding the column
+and replacing the view deadlocks with anyone reading the view, and the table stays locked until
+the whole upgrade ends. A rerun after a failure starts over and changes nothing twice.
 
 Revision ID: c3f7a9e15d82
 Revises: b1f7a3c9e204
@@ -15,14 +19,16 @@ Create Date: 2026-12-28
 """
 
 import importlib.util
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Sequence, Union
+from typing import Iterator, Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
 
+from rhesis.backend.alembic.utils.idempotency import column_exists
 from rhesis.backend.alembic.utils.metric_result_backfill import errored_sql
-from rhesis.backend.alembic.utils.tenant_scope import bind_tenant_scope, iter_tenant_scopes
+from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "c3f7a9e15d82"
 down_revision: Union[str, None] = "b1f7a3c9e204"
@@ -72,12 +78,31 @@ WHERE {_CANDIDATES}
 """
 
 _BATCH_SIZE = 1000
+_LOCK_TIMEOUT = "120s"
 
-_FLAG = sa.text("""
-UPDATE metric_result
+
+def _comparable(name: str) -> str:
+    """As ``normalize_metric_name``: an annotation can spell the metric's name differently."""
+    return f"trim(BOTH '-' FROM regexp_replace(lower({name}), '[^a-z0-9]+', '-', 'g'))"
+
+
+_FLAG = sa.text(f"""
+UPDATE metric_result r
 SET errored = true, automated_success = NULL, score = NULL, score_label = NULL,
-    is_successful = CASE WHEN has_override THEN is_successful END
-WHERE id = ANY(:ids)
+    is_successful = CASE WHEN r.has_override OR EXISTS (
+        SELECT 1 FROM annotation a
+        WHERE a.organization_id = r.organization_id
+          AND ((a.entity_type = 'TestResult' AND a.entity_id = r.test_result_id)
+               OR (a.entity_type = 'Trace' AND a.entity_id = r.span_row_id))
+          AND a.target_type = 'metric' AND a.deleted_at IS NULL
+          AND {_comparable("a.target_reference")} = {_comparable("r.metric_name")}
+    ) THEN r.is_successful END
+WHERE r.id = ANY(:ids)
+""")
+
+_UNBIND = sa.text("""
+    SELECT set_config('app.current_organization', '', false),
+           set_config('app.current_project', '', false)
 """)
 
 
@@ -97,29 +122,45 @@ _METRIC_STATS = _previous._METRIC_STATS.replace(
 )
 
 
+def _flag_errored(conn) -> None:
+    """Flag the stored results of every tenant, on a connection that commits each statement:
+    the scope is bound for the session, and blanked again at the end."""
+    try:
+        for org_id, project_id in iter_tenant_scopes(conn, local=False):
+            scope = {"org_id": org_id, "project_id": project_id}
+            ids = {
+                row[0]
+                for statement in (_TESTS, _TURNS, _CONVERSATIONS, _CAUGHT_BY_JUDGE)
+                for row in conn.execute(sa.text(statement), scope)
+            }
+            pending = sorted(ids)
+            for start in range(0, len(pending), _BATCH_SIZE):
+                conn.execute(_FLAG, {"ids": pending[start : start + _BATCH_SIZE]})
+    finally:
+        conn.execute(_UNBIND)
+
+
+@contextmanager
+def _autocommit_with_lock_timeout() -> Iterator[sa.engine.Connection]:
+    with op.get_context().autocommit_block():
+        conn = op.get_bind()
+        conn.execute(sa.text(f"SET lock_timeout = '{_LOCK_TIMEOUT}'"))
+        try:
+            yield conn
+        finally:
+            conn.execute(sa.text("RESET lock_timeout"))
+
+
 def upgrade() -> None:
-    conn = op.get_bind()
-    # Looked up first: adding the column locks the table until the migration commits.
-    errored = []
-    for org_id, project_id in iter_tenant_scopes(conn):
-        scope = {"org_id": org_id, "project_id": project_id}
-        ids = [
-            row[0]
-            for statement in (_TESTS, _TURNS, _CONVERSATIONS, _CAUGHT_BY_JUDGE)
-            for row in conn.execute(sa.text(statement), scope)
-        ]
-        if ids:
-            errored.append((org_id, project_id, ids))
-    op.add_column(
-        "metric_result",
-        sa.Column("errored", sa.Boolean(), nullable=False, server_default="false"),
-    )
-    for org_id, project_id, ids in errored:
-        bind_tenant_scope(conn, org_id, project_id)
-        for start in range(0, len(ids), _BATCH_SIZE):
-            conn.execute(_FLAG, {"ids": ids[start : start + _BATCH_SIZE]})
-    # Appending a column is allowed in a replace, which keeps the view's grants.
-    op.execute(_METRIC_STATS)
+    with _autocommit_with_lock_timeout() as conn:
+        if not column_exists(conn, "metric_result", "errored"):
+            op.add_column(
+                "metric_result",
+                sa.Column("errored", sa.Boolean(), nullable=False, server_default="false"),
+            )
+        # Appending a column is allowed in a replace, which keeps the view's grants.
+        op.execute(_METRIC_STATS)
+        _flag_errored(conn)
 
 
 def downgrade() -> None:

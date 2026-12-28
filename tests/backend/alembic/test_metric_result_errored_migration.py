@@ -6,7 +6,10 @@ Runs inside the ``admin_test_db`` transaction, so every DDL rolls back at teardo
 import importlib.util
 import os
 import uuid
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import sqlalchemy as sa
@@ -49,7 +52,9 @@ ERRORED = {"Errored", "Reviewed", "Both"}
 
 
 @pytest.fixture
-def conn(admin_test_db):
+def conn(admin_test_db, monkeypatch):
+    # The tests roll back at the end, so nothing may commit as the migration does.
+    monkeypatch.setattr(MigrationContext, "autocommit_block", nullcontext)
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
         yield connection
@@ -198,3 +203,100 @@ def test_an_error_the_judge_caught_is_flagged_by_its_reason(
         "Quotes it": (False, False, False, 0.0),
         "Passed": (False, True, True, 0.0),
     }
+
+
+def test_a_reviewer_who_agreed_with_the_fail_keeps_their_verdict(
+    conn, test_org_id, authenticated_user_id, project_id
+):
+    """Agreeing with the stored fail was not kept as an override; only the annotation says so."""
+    errored = {**FAILED, "error": "timed out"}
+    entries = {"Tool Accuracy": errored, "Other": errored, "Withdrawn": errored}
+    _migration.downgrade()
+    result_id = _insert_result(
+        conn, test_org_id, authenticated_user_id, project_id, {"metrics": entries}
+    )
+    backfill(conn)
+    conn.execute(
+        sa.text(
+            "UPDATE metric_result SET is_successful = false, automated_success = false"
+            " WHERE test_result_id = :id"
+        ),
+        {"id": result_id},
+    )
+    status_id = _insert(conn, "status", name="Fail", organization_id=test_org_id)
+    for reference, withdrawn in (("tool-accuracy", False), ("Withdrawn", True)):
+        annotation_id = _insert(
+            conn,
+            "annotation",
+            organization_id=test_org_id,
+            project_id=project_id,
+            user_id=authenticated_user_id,
+            entity_type="TestResult",
+            entity_id=result_id,
+            target_type="metric",
+            target_reference=reference,
+            status_id=status_id,
+        )
+        if withdrawn:
+            conn.execute(
+                sa.text("UPDATE annotation SET deleted_at = now() WHERE id = :id"),
+                {"id": annotation_id},
+            )
+
+    _migration.upgrade()
+
+    rows = conn.execute(
+        sa.text(
+            "SELECT metric_name, errored, is_successful FROM metric_result"
+            " WHERE test_result_id = :id"
+        ),
+        {"id": result_id},
+    )
+    assert {row[0]: tuple(row[1:]) for row in rows} == {
+        "Tool Accuracy": (True, False),
+        "Other": (True, None),
+        "Withdrawn": (True, None),
+    }
+
+
+def test_a_rerun_after_a_failure_finishes_the_job(
+    conn, test_org_id, authenticated_user_id, project_id
+):
+    expected = _store(conn, test_org_id, authenticated_user_id, project_id)
+    backfill(conn)
+    conn.execute(sa.text("UPDATE metric_result SET errored = false"))
+
+    _migration.upgrade()
+    assert _errored(conn, project_id) == expected
+    _migration.upgrade()
+
+    assert _errored(conn, project_id) == expected
+    assert conn.execute(
+        sa.text("SELECT current_setting('app.current_project', true)")
+    ).scalar() in ("", None)
+
+
+def test_every_step_commits_on_its_own(monkeypatch):
+    """One transaction for all of them deadlocks with anyone reading the view."""
+    events = []
+
+    class Context:
+        @contextmanager
+        def autocommit_block(self):
+            events.append("autocommit")
+            yield
+            events.append("done")
+
+    fake_op = SimpleNamespace(
+        get_bind=lambda: MagicMock(),
+        get_context=Context,
+        add_column=lambda _table, column: events.append(f"add {column.name}"),
+        execute=lambda _sql: events.append("view"),
+    )
+    monkeypatch.setattr(_migration, "op", fake_op)
+    monkeypatch.setattr(_migration, "column_exists", lambda *_: False)
+    monkeypatch.setattr(_migration, "_flag_errored", lambda _conn: events.append("flag"))
+
+    _migration.upgrade()
+
+    assert events == ["autocommit", "add errored", "view", "flag", "done"]

@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,7 +47,9 @@ _OLD_COLUMNS = (
 
 
 @pytest.fixture
-def conn(admin_test_db):
+def conn(admin_test_db, monkeypatch):
+    # The tests roll back at the end, so nothing may commit as c3f7a9e15d82 does.
+    monkeypatch.setattr(MigrationContext, "autocommit_block", nullcontext)
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
         _errored.downgrade()
