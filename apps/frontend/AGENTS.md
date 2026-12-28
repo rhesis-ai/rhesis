@@ -121,6 +121,27 @@ hand-mirrored from the backend enums and must stay in sync with them.
 Fail-closed: features are `false` during the initial fetch and on error. See
 `apps/backend/AGENTS.md` for the registration flow behind them.
 
+## Reuse the UI we have
+
+Build screens from the components in `src/components/common/`, and copy the layout of a page that does
+a similar job. Don't add a new kind of UI element without a very strong reason, and agree on it with a
+maintainer first.
+
+| Need                                       | Use                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| Create, edit or show details beside a page | `BaseDrawer`, not a dialog                                                  |
+| Filter a list                              | `FilterDrawerShell` and `FilterSection` from `FilterDrawer.tsx`             |
+| Confirm something short                    | `DeleteModal` to delete, otherwise a small MUI `Dialog`                     |
+| A list page                                | `EntityGrid`, which brings search, filters, bulk delete and the empty state |
+| A table inside a page                      | `BaseDataGrid`                                                              |
+| A section on a page                        | `SectionCard`                                                               |
+| Tabs on a detail page                      | `DetailTabNav`                                                              |
+| A page's main action                       | `Fab`                                                                       |
+| Nothing to show yet                        | `EntityEmptyState`, or `SectionEmptyState` inside a section                 |
+| Tell the user it worked or failed          | `useNotifications()`                                                        |
+
+Some older screens, such as the Explorer, still have forms in dialogs. Don't copy those.
+
 ## Styling — no hardcoded values
 
 CI runs `scripts/check-hardcoded-styles.js` on every touched file and blocks the PR on any

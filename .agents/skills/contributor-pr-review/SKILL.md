@@ -151,33 +151,38 @@ For something we'd like but the PR doesn't need, offer a follow-up. Don't grow t
 - Comments: one line, and only for a reason the code can't show. Ask for useful ones back if the PR
   removed them.
 
-### Does it follow the pattern we already have?
+## 7. Established patterns: does it fit what we already do?
 
-When a PR adds one more of something, such as a tracing integration, an agent framework, a model
-provider or a tool, the existing ones are the template. Compare before you judge the details:
+Most of what a PR adds has been done here before: an endpoint, a page, a form, a migration, a job, a
+test, an integration. The way we already do it is the template, and a different way needs a good reason.
 
-1. **Find the template.** Read the base class, any guide for that area, and the two or three existing
-   ones closest to it. Prefer recent ones, because older ones may predate the current pattern. If they
-   differ from each other, say which one we should follow.
+1. **Find the template.** Read the `AGENTS.md` for the area, its guide in `docs/content/contribute/`,
+   and the two or three closest existing examples. Prefer recent ones, because older ones may predate
+   the current pattern. If they differ from each other, say which one we should follow.
 
-   | New | Where to look |
+   | Contribution | Where to look |
    |---|---|
+   | Anything on screen | "Reuse the UI we have" in `apps/frontend/AGENTS.md`, `apps/frontend/src/components/common/`, a page that does a similar job |
+   | Endpoint, model, migration, background job | The same layers of a similar entity: router, schema, `crud/`, service, tests |
    | Tracing integration | `docs/content/contribute/sdk/integrations.mdx`, `sdk/src/rhesis/sdk/telemetry/integrations/` |
    | Penelope target | `penelope/src/rhesis/penelope/targets/` |
    | Model provider | `sdk/src/rhesis/sdk/models/providers/` |
    | Tool provider | `apps/backend/src/rhesis/backend/app/services/tool/providers/`, and `rest/` or `mcp/` next to it |
+   | Tests, docs, examples | The ones next to the new one, with their fixtures and layout |
 
-2. **Compare point by point**: base class and registration, names, constructor options and defaults,
-   sync, async and streaming, what it records or returns, errors, the optional dependency, shared
-   tests, docs and example. Start from the leanest one: no options that the others live without.
-3. **Ask why for each difference.** A good reason is something the new library or API really does
-   differently, or a clear improvement. Check the reason in the code or the library's documentation. If
-   there is none, ask for the existing pattern and name the file to follow. If you can't tell, ask the
-   contributor before you call it wrong.
-4. **If the new way is better**, keep it and offer a follow-up to bring the others in line. Two patterns
+2. **Compare point by point**: structure, names, options and defaults, errors, permissions, sync and
+   async, tests, docs. Start from the leanest example: no options that the others live without.
+3. **Ask why for each difference.** A good reason is something this case really needs and the pattern
+   can't do, or a clear improvement. Check it in the code or the library's documentation. If there is
+   none, ask for the existing pattern and name the file to follow. If you can't tell, ask the contributor
+   before you call it wrong.
+4. **A new UI element needs a very strong reason.** That means a new component, layout, interaction or
+   style. Look for the existing one first. If nothing fits, it's a decision for the maintainer and the
+   frontend code owner, not something to settle in a review comment.
+5. **If the new way is better**, keep it and offer a follow-up to bring the others in line. Two patterns
    side by side is what we want to avoid.
 
-## 7. UI changes need pictures
+## 8. UI changes need pictures
 
 If anything on screen changes, we need to see it before we approve. "Before You Start" in
 `CONTRIBUTING.md` says which pictures we ask for. Also ask for the empty, loading and error states
@@ -190,7 +195,7 @@ contrast. A `.tsx` change with nothing to see needs no picture, and a backend ch
 what a page shows. Say which it is in the summary.
 Questions about how a screen should look go to the frontend code owner in `.github/CODEOWNERS`.
 
-## 8. Repo rules
+## 9. Repo rules
 
 Check the PR against these, and mention only what's missing, with the fix:
 
@@ -203,7 +208,7 @@ It should also be one logical change. Unrelated fixes go in their own PR.
 
 Using AI to write a PR is fine. It's held to the same evidence as any other.
 
-## 9. peqy
+## 10. peqy
 
 peqy reviews first, and it's useful for local bugs. It doesn't replace this review, and its approval
 isn't ours.
@@ -219,7 +224,7 @@ isn't ours.
   verdict that only the maintainer sees doesn't count.
 - peqy can't resolve threads. The contributor or we do, once the point is settled.
 
-## 10. Recommend
+## 11. Recommend
 
 Check each finding again before it goes in the reply. For anything you suggest, apply it locally and
 run the tests, so that we never send a contributor a suggestion that doesn't work. For a larger fix that
@@ -250,7 +255,7 @@ Report to the maintainer in this shape:
 **Problem:** real or not, and how you know
 **Fix:** what you ran, with and without the change
 **Architecture · Completeness · Conciseness:** one line each, with what you searched
-**Pattern:** what you compared it with, and each difference with its reason, or "nothing similar exists"
+**Pattern:** what you compared it with, each difference with its reason, and any new UI element
 **Pictures:** seen / missing / nothing visible changes
 **peqy:** each open point and your verdict
 **Their questions:** each one with our answer
@@ -264,7 +269,7 @@ A sentence without evidence comes out of the draft, or becomes a question. Watch
 
 Security problems and internal details go only to the maintainer, never in the public reply.
 
-## 11. After the OK
+## 12. After the OK
 
 - **Post** one review with the overview as its body and inline comments on their lines
   (`gh api repos/rhesis-ai/rhesis/pulls/<n>/reviews`), not separate comments. Use `APPROVE` when it's
