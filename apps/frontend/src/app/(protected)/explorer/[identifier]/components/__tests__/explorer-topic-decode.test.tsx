@@ -81,7 +81,16 @@ jest.setTimeout(15000);
 describe('ExplorerDetail topic URI decoding', () => {
   it('renders topics with literal percent signs without throwing URIError', async () => {
     const topics: Topic[] = [
-      { name: '100% safe', path: '100% safe', test_count: 1 },
+      {
+        path: '100% safe',
+        name: '100% safe',
+        parent_path: null,
+        depth: 0,
+        display_name: '100% safe',
+        display_path: '100% safe',
+        has_direct_tests: true,
+        has_subtopics: false,
+      },
     ];
     const tests: TestNode[] = [
       makeTest('t-1', '100% safe'),
