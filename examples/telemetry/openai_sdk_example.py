@@ -56,7 +56,7 @@ print("   Of the two SDKs, auto_instrument() alone would trace only OpenAI calls
 
 Provider = Literal["openai", "anthropic"]
 DEFAULT_OPENAI_MODEL = "gpt-6-luna"
-DEFAULT_ANTHROPIC_MODEL = "claude-3-5-haiku-20241022"
+DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
 
 TOOL_DEFINITIONS_OPENAI = [
     {
