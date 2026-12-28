@@ -1,0 +1,163 @@
+import React from 'react';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+import type { Tool } from '@/utils/api-client/interfaces/tool';
+import ToolImportPanel, {
+  type ToolImportPanelHandle,
+  type PanelFooterState,
+} from '../ToolImportPanel';
+
+const mockExtractTool = jest.fn();
+const mockCreateSource = jest.fn();
+const mockNotifications = { show: jest.fn() };
+
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn(() => ({
+    getServicesClient: () => ({ extractTool: mockExtractTool }),
+    getSourcesClient: () => ({ createSourceFromContent: mockCreateSource }),
+  })),
+}));
+
+jest.mock('@/hooks/useLookups', () => ({
+  useTypeLookups: () => ({ data: [{ id: 'source-type' }] }),
+}));
+
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => mockNotifications,
+}));
+
+const github = {
+  id: 'tool-1',
+  name: 'GitHub',
+  tool_provider_type: { type_value: 'github' },
+} as unknown as Tool;
+
+const good = 'https://github.com/acme/handbook/blob/main/refunds.md';
+const bad = 'https://github.com/acme/handbook/blob/main/gone.md';
+const file = (title: string) => ({ id: title, title, content: `# ${title}` });
+
+async function importLinks(...links: string[]) {
+  const panel = React.createRef<ToolImportPanelHandle>();
+  const onClose = jest.fn();
+  const onSuccess = jest.fn();
+  let footer: PanelFooterState | undefined;
+  render(
+    <ToolImportPanel
+      ref={panel}
+      open
+      tool={github}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      onFooterStateChange={state => {
+        footer = state;
+      }}
+    />
+  );
+  for (const [index, url] of links.entries()) {
+    if (index > 0) await userEvent.click(screen.getByText('Add another URL'));
+    await userEvent.type(
+      screen.getAllByPlaceholderText(/Paste GitHub/)[index],
+      url
+    );
+  }
+  const confirm = () => act(async () => panel.current?.triggerPrimary());
+  await confirm();
+  return {
+    confirm,
+    onClose,
+    onSuccess,
+    cancel: () => act(() => footer?.onBack()),
+  };
+}
+
+describe('ToolImportPanel', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('closes once every link is imported', async () => {
+    mockExtractTool.mockResolvedValue({ sources: [file('Refunds')] });
+
+    const { onSuccess } = await importLinks(good);
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open and names the link that failed', async () => {
+    mockExtractTool
+      .mockResolvedValueOnce({ sources: [file('Refunds')] })
+      .mockRejectedValueOnce(new Error('File not found.'));
+
+    const { onSuccess, onClose, cancel } = await importLinks(good, bad);
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByText('Imported: Refunds')).toBeInTheDocument();
+    expect(screen.getByText('File not found.')).toBeInTheDocument();
+    expect(mockNotifications.show).toHaveBeenCalledWith(
+      'Failed to import 1 item. Check the errors above.',
+      expect.objectContaining({ severity: 'error' })
+    );
+
+    // Closing it now still refreshes the list with what was saved
+    await cancel();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('stays open when a link fails ahead of a long import', async () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map(file);
+    mockExtractTool
+      .mockRejectedValueOnce(new Error('File not found.'))
+      .mockResolvedValueOnce({ sources: many });
+
+    const { confirm, onSuccess } = await importLinks(bad, good);
+    expect(screen.getByText(/This will import 6 sources/)).toBeInTheDocument();
+    await confirm();
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(6);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByText('File not found.')).toBeInTheDocument();
+  });
+
+  it('closes after the failed link is corrected and imported', async () => {
+    mockExtractTool
+      .mockResolvedValueOnce({ sources: [file('Refunds')] })
+      .mockRejectedValueOnce(new Error('File not found.'))
+      .mockResolvedValueOnce({ sources: [file('Returns')] });
+
+    const { confirm, onSuccess } = await importLinks(good, bad);
+    await userEvent.type(screen.getByDisplayValue(bad), 'x');
+    await confirm();
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(2);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not save an imported link again after Back', async () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map(file);
+    mockExtractTool
+      .mockResolvedValueOnce({ sources: [file('Refunds')] })
+      .mockRejectedValueOnce(new Error('File not found.'))
+      .mockResolvedValue({ sources: many });
+
+    const { confirm, cancel } = await importLinks(good, bad);
+    await userEvent.type(screen.getByDisplayValue(bad), 'x');
+    await confirm();
+    await cancel();
+    await confirm();
+
+    const fetchedLinks = mockExtractTool.mock.calls.map(call => call[1].url);
+    expect(fetchedLinks).toEqual([good, bad, `${bad}x`, `${bad}x`]);
+  });
+
+  it('closes without a refresh when nothing was saved', async () => {
+    mockExtractTool.mockRejectedValue(new Error('File not found.'));
+
+    const { onSuccess, onClose, cancel } = await importLinks(bad);
+    await cancel();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+});
