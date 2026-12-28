@@ -241,7 +241,12 @@ def _read(directory: Path, filename: str) -> dict[str, Any]:
     path = directory / filename
     if not path.is_file():
         raise KnowledgeBaseError(f"Knowledge base file missing: {path}")
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise KnowledgeBaseError(
+            f"Knowledge base file contains invalid YAML: {path}: {exc}"
+        ) from exc
     if not isinstance(loaded, dict):
         raise KnowledgeBaseError(f"Knowledge base file is not a mapping: {path}")
     return loaded
