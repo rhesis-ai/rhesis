@@ -90,6 +90,7 @@ class ResultKey(StrEnum):
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"
     INCONCLUSIVE = "inconclusive"
+    ERROR = "error"
     REASON = "reason"
     TARGET = "target"
     MATCHED = "matched"
@@ -1187,6 +1188,13 @@ def _is_not_applicable(result: MetricResult) -> bool:
     return bool(result.details.get(ResultKey.NOT_APPLICABLE))
 
 
+def reported_error(result: MetricResult) -> Optional[str]:
+    """The error a metric caught and reports in its result, such as a judge whose model
+    failed. An inconclusive result says why it has no verdict; that is not an error."""
+    error = result.details.get(ResultKey.ERROR)
+    return str(error) if error and not result.details.get(ResultKey.INCONCLUSIVE) else None
+
+
 #: Facts about a unit written on its row when known, so storage never looks the span up.
 _UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.TURN)
 #: Copied from the unit's result when present: what a rule read and compared it with, and
@@ -1197,12 +1205,14 @@ _RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED, ResultKey.RELEVANT_SPAN
 def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict[str, Any]:
     """One judged unit's row in the combined result."""
     skipped = _is_not_applicable(result)
+    errored = reported_error(result) is not None
     row: Dict[str, Any] = {
         ResultKey.SPAN_ID: unit.span.span_id,
         ResultKey.NAME: unit.name,
         ResultKey.KIND: unit.span.kind,
-        ResultKey.SCORE: result.score,
-        ResultKey.IS_SUCCESSFUL: None if skipped else verdict,
+        # The score of a result that reports an error is a placeholder.
+        ResultKey.SCORE: None if errored else result.score,
+        ResultKey.IS_SUCCESSFUL: None if skipped or errored else verdict,
         ResultKey.REASON: result.details.get(ResultKey.REASON),
     }
     # A trace built in memory has a made-up id that names nothing stored.
@@ -1226,7 +1236,8 @@ def combine(
     verdicts: Sequence[Optional[bool]],
     matched: int,
 ) -> MetricResult:
-    """One result from the results of each judged unit."""
+    """One result from the results of each judged unit. When a metric errored on a unit, so
+    does the result, unless the other units settle it: a fail under "all", a pass under "any"."""
     rows = [
         _unit_row(unit, result, verdict)
         for unit, result, verdict in zip(units, results, verdicts, strict=True)
@@ -1268,6 +1279,16 @@ def combine(
         ResultKey.LABEL: _label(target),
         ResultKey.SPANS: rows,
     }
+    errors = [error for error in map(reported_error, results) if error]
+    settled = {Aggregation.ALL: False, Aggregation.ANY: True}.get(target.aggregate)
+    if errors and (is_successful is None or is_successful is not settled):
+        reason = (
+            f"{len(errors)} of {len(rows)} {_described(target, len(rows))} errored: {errors[0]}"
+        )
+        details.update(
+            {ResultKey.IS_SUCCESSFUL: None, ResultKey.ERROR: errors[0], ResultKey.REASON: reason}
+        )
+        return MetricResult(score=None, details=details)
     if is_successful is None:
         details[ResultKey.INCONCLUSIVE] = True
     return MetricResult(score=_score(target, decided, share), details=details)
