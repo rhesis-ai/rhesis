@@ -200,7 +200,7 @@ def execution_context(ctx: ExecutionContext, play: Play) -> Dict[str, Any]:
 async def converse(
     ctx: ExecutionContext, play: Play, test: Test, limit: Optional[asyncio.Timeout] = None
 ) -> ConversationRun:
-    """The test's conversation with the run's endpoint under ``limit``: its written turns,
+    """The test's conversation with the run's endpoint under ``limit``: its messages,
     then Penelope. Probes read state around it, outside the limit."""
     effects = await start_effects(_effects_target(ctx), execution_context(ctx, play))
     async with limit or nullcontext():

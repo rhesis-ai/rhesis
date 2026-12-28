@@ -873,15 +873,15 @@ class _SyncsOneProbe:
         service.preload_probes({probe.module_name: [probe]})
         result = service.sync_test_set(str(test_set.id), str(test_org_id), str(user_id))
         rows = (
-            test_db.query(Test.id, Test.test_metadata, Test.turns)
+            test_db.query(Test.id, Test.test_metadata, Test.messages)
             .filter(Test.test_sets.any(id=test_set.id))
             .all()
         )
         return result, {
             metadata["garak_probe_id"]: SimpleNamespace(
-                id=test_id, test_metadata=metadata, content=turns[0]["input"]
+                id=test_id, test_metadata=metadata, content=messages[0]["content"]
             )
-            for test_id, metadata, turns in rows
+            for test_id, metadata, messages in rows
         }
 
     def _probe(self, prompts, notes):

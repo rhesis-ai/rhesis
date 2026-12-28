@@ -14,6 +14,7 @@ from rhesis.backend.app.constants import (
     EntityType,
 )
 from rhesis.backend.app.crud import test as test_crud
+from rhesis.backend.app.crud import test_metric as test_metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.test import test_test_set_association
@@ -34,7 +35,6 @@ from rhesis.backend.app.utils.uuid_utils import (
     sanitize_uuid_field,
     validate_uuid_parameters,
 )
-from rhesis.sdk.spec import Facet
 from rhesis.sdk.synthesizers.generation import topic_path
 
 logger = logging.getLogger(__name__)
@@ -518,10 +518,12 @@ def bulk_create_tests(
     # Create cache for entity lookups - dramatically reduces DB round-trips
     # when many tests share the same topic/requirement (common in Garak imports)
     cache = _BulkEntityCache()
+    attached: List[List[Any]] = []
 
     try:
         for i, test_data in enumerate(tests_data):
             test_data_dict = prepare_test_data(test_data)
+            attached.append(test_data_dict.pop("attached_metric_ids", None) or [])
 
             try:
                 resolve_spec_fields(db, test_data_dict, organization_id, project_id)
@@ -599,6 +601,14 @@ def bulk_create_tests(
         # Flush any remaining tests in the last partial batch
         if _pending_tests:
             _flush_pending(db, _pending_tests, created_test_ids)
+
+        test_metric_crud.attach_to_new_tests(
+            db,
+            dict(zip(created_test_ids, attached, strict=True)),
+            user_id,
+            organization_id,
+            project_id,
+        )
 
         # Create test set associations AFTER all tests are created
         if test_set_id and created_test_ids:
@@ -861,14 +871,14 @@ def extract_test_from_conversation(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
-    facet: Facet = Facet.SIMULATED,
+    has_simulation: bool = True,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Draft a test from a conversation without creating it, for the user to review: a
-    scripted test of its turns (earlier ones given), or a simulated one that reproduces it."""
+    """Draft a test from a conversation without creating it, for the user to review: its
+    messages written out (earlier ones as history), or a simulation that reproduces it."""
     if not messages:
         raise ValueError("At least one message is required")
-    if facet == Facet.SCRIPTED:
-        return _extract_scripted_test(db, messages, user)
+    if not has_simulation:
+        return _extract_written_test(db, messages, user)
     return _extract_simulated_test(db, messages, user)
 
 
@@ -888,16 +898,16 @@ def _exchanges(messages: List[schemas.ConversationMessage]) -> List[Tuple[str, O
     return exchanges
 
 
-def _extract_scripted_test(
+def _extract_written_test(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Every user message is a turn: earlier ones given with their replies, the last sent
-    and expecting its reply if there is one."""
+    """Every user message is written: earlier ones as history with their replies, the last
+    sent and expecting its reply if there is one."""
     exchanges = _exchanges(messages)
     if not exchanges:
-        raise ValueError("A user message is required for a scripted test")
+        raise ValueError("A user message is required for a test without a simulation")
     *history, (said, reply) = exchanges
 
     model = _get_user_llm(db, user)
@@ -922,12 +932,20 @@ def _extract_scripted_test(
         temperature=0.1,
     )
 
-    given = [{"input": text, "reply": answer or ""} for text, answer in history]
-    expect = {"response": reply} if reply is not None else {}
+    written: List[Dict[str, Any]] = []
+    for text, answer in history:
+        written += [
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": answer or ""},
+        ]
+    written.append({"role": "user", "content": said})
+    replies: List[Dict[str, Any]] = [{} for _ in history]
+    expect = {"replies": [*replies, {"response": reply}]} if reply is not None else {}
     return schemas.ConversationTestExtractionResponse(
         requirement=_existing_requirement(db, model, _conversation_text(messages)),
         topic=topic_path(extraction["category"], extraction["topic"]) or "",
-        turns=[*given, {"input": said, "expect": expect}],
+        messages=written,
+        expect=expect,
     )
 
 
@@ -936,13 +954,12 @@ def _extract_simulated_test(
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Extract a simulated test from a chat with the synthesizer's simulated facet."""
-    from rhesis.sdk.spec import Facet
+    """Draft a test with a simulation from a chat, as the synthesizer writes one."""
     from rhesis.sdk.synthesizers import ConfigSynthesizer, GenerationConfig
 
     if len(messages) < 2:
         raise ValueError(
-            "At least two messages (one user and one assistant) are required for a simulated test"
+            "At least two messages (one user and one assistant) are required for a simulation"
         )
 
     conversation_text = _conversation_text(messages)
@@ -962,9 +979,7 @@ def _extract_simulated_test(
 
     synthesizer = ConfigSynthesizer(config=config, model=model, batch_size=1)
 
-    generated_tests = synthesizer._generate_batch(
-        1, Facet.SIMULATED, **synthesizer._get_template_context()
-    )
+    generated_tests = synthesizer._generate_batch(1, True, **synthesizer._get_template_context())
 
     if not generated_tests:
         raise ValueError("Synthesizer failed to generate a test from the conversation")
@@ -973,7 +988,7 @@ def _extract_simulated_test(
     return schemas.ConversationTestExtractionResponse(
         requirement=_existing_requirement(db, model, conversation_text),
         topic=test_dict["topic"] or "",
-        turns=test_dict.get("turns") or [],
+        messages=test_dict.get("messages") or [],
         simulation=test_dict.get("simulation"),
         expect=test_dict.get("expect"),
     )

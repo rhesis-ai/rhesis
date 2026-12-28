@@ -39,7 +39,7 @@ from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 if TYPE_CHECKING:
     # Old migrations import this module, and run without the SDK installed.
-    from rhesis.sdk.spec import OutputTurn
+    from rhesis.sdk.spec import OutputMessage
 
 _TEST_RESULT_RELATED_FIELDS = (
     include(
@@ -98,8 +98,8 @@ def get_test_results(
 ) -> List[models.TestResult]:
     """Get test_results with relationships (tags, test, test_run) eagerly loaded.
 
-    ``strip_conversation=True`` keeps only each turn's texts in ``test_output`` (see
-    ``strip_turns``), in memory, before the rows are returned: a results grid reads the
+    ``strip_conversation=True`` keeps only each message's text in ``test_output`` (see
+    ``strip_messages``), in memory, before the rows are returned: a results grid reads the
     texts, never the context, tool calls or reasoning. Expunges the rows from the session
     before mutating so the change can never be flushed back to the database.
     """
@@ -116,23 +116,23 @@ def get_test_results(
     if strip_conversation:
         for result in results:
             db.expunge(result)
-            result.test_output = strip_turns(result.test_output)
+            result.test_output = strip_messages(result.test_output)
     return results
 
 
-# What a grid reads of a turn; the rest can be large.
-_TURN_TEXTS = ("index", "source", "input", "reply", "files", "span_id", "error")
+# What a grid reads of a message; the rest can be large.
+_MESSAGE_TEXTS = ("role", "place", "source", "content", "files", "span_id", "error")
 
 
-def strip_turns(output: Any) -> Any:
-    """A stored ``test_output`` with each turn cut down to its texts and failure."""
-    if not isinstance(output, dict) or not isinstance(output.get("turns"), list):
+def strip_messages(output: Any) -> Any:
+    """A stored ``test_output`` with each message cut down to its text and failure."""
+    if not isinstance(output, dict) or not isinstance(output.get("messages"), list):
         return output
-    turns = [
-        {k: v for k, v in turn.items() if k in _TURN_TEXTS} if isinstance(turn, dict) else turn
-        for turn in output["turns"]
+    messages = [
+        {k: v for k, v in m.items() if k in _MESSAGE_TEXTS} if isinstance(m, dict) else m
+        for m in output["messages"]
     ]
-    return {**output, "turns": turns}
+    return {**output, "messages": messages}
 
 
 def create_test_result(
@@ -283,9 +283,9 @@ def get_test_results_with_tests(
     return {row.id: row for row in rows}
 
 
-def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
-    """The turns of the test result a trace's first root span points at, one or more, or None
-    when that root points at no test result with turns in the session's scope.
+def get_trace_messages(db: Session, trace_id: str) -> Optional[List["OutputMessage"]]:
+    """The messages of the test result a trace's first root span points at, or None when that
+    root points at no test result with messages in the session's scope.
 
     The first root is the earliest by start time, then id, as everywhere else a trace's
     first root is picked; a later root's link is not used."""
@@ -304,6 +304,6 @@ def get_trace_turns(db: Session, trace_id: str) -> Optional[List["OutputTurn"]]:
     from rhesis.backend.app.services.test_output import stored_output
 
     stored = stored_output(output)
-    if stored is None or not stored.turns:
+    if stored is None or not stored.messages:
         return None
-    return stored.turns
+    return stored.messages

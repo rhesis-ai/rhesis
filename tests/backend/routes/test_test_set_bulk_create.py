@@ -16,7 +16,7 @@ def _payload(name: str, prompts: list[str]) -> dict:
         "name": name,
         "tests": [
             {
-                "turns": [{"input": content}],
+                "messages": [{"role": "user", "content": content}],
                 "requirement": "Answers the question",
                 "topic": "Functional › General",
             }
@@ -67,7 +67,7 @@ class TestBulkCreateTestSetReportsItsSize:
                 "test_set_id": test_set_id,
                 "tests": [
                     {
-                        "turns": [{"input": content}],
+                        "messages": [{"role": "user", "content": content}],
                         "requirement": "Answers the question",
                         "topic": "Functional › General",
                     }
@@ -138,7 +138,12 @@ class TestBulkCreateNamesItsJudges:
         payload = {
             "name": "Facts",
             "metrics": ["Matches the expected answer"],
-            "tests": [{"turns": [{"input": "Trial?", "expect": {"response": "21 days"}}]}],
+            "tests": [
+                {
+                    "messages": [{"role": "user", "content": "Trial?"}],
+                    "expect": {"replies": [{"response": "21 days"}]},
+                }
+            ],
         }
 
         created = authenticated_client.post("/test_sets/bulk", json=payload)

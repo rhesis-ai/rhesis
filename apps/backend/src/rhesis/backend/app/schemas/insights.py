@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -21,7 +21,7 @@ class InsightsQuery(BaseModel):
     entity: str
     group_by: List[str] = Field(default_factory=list)
     measures: List[str] = Field(default_factory=lambda: ["count"])
-    filters: Dict[str, List[str]] = Field(default_factory=dict)
+    filters: Dict[str, List[Union[bool, int, str]]] = Field(default_factory=dict)
     months: Optional[int] = None
     start_date: Optional[str] = None
     end_date: Optional[str] = None

@@ -138,17 +138,17 @@ class TestGetTestFacets:
         data = response.json()
         assert data["requirements"] == [names["linked_req"]]
         assert data["topics"] == [names["topic"]]
-        assert data["facets"] == ["scripted"]
+        assert data["has_simulation"] == [False]
 
     @pytest.mark.parametrize(
-        "simulates, facets",
+        "simulates, expected",
         [
-            ([False], ["scripted"]),
-            ([True], ["simulated"]),
-            ([False, True, True], ["scripted", "simulated"]),
+            ([False], [False]),
+            ([True], [True]),
+            ([False, True, True], [False, True]),
         ],
     )
-    def test_facets_name_how_the_sets_tests_run(
+    def test_facets_say_whether_the_sets_tests_simulate(
         self,
         authenticated_client: TestClient,
         test_db: Session,
@@ -157,7 +157,7 @@ class TestGetTestFacets:
         db_status,
         facet_scenario,
         simulates,
-        facets,
+        expected,
     ):
         """Scoped to the set: the scenario's own tests outside it don't count."""
         org_id, user_id = test_organization.id, db_user.id
@@ -172,7 +172,7 @@ class TestGetTestFacets:
                 user_id=user_id,
                 simulate=simulate,
                 goal="Book a flight" if simulate else None,
-                turns=[] if simulate else [{"input": "Hi"}],
+                messages=[] if simulate else [{"role": "user", "content": "Hi"}],
             )
             test_db.add(test)
             test_db.flush()
@@ -191,7 +191,7 @@ class TestGetTestFacets:
         )
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["facets"] == facets
+        assert response.json()["has_simulation"] == expected
 
     def test_unknown_test_set_returns_empty_facets(
         self, authenticated_client: TestClient, facet_scenario
@@ -203,7 +203,7 @@ class TestGetTestFacets:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {
-            "facets": [],
+            "has_simulation": [],
             "requirements": [],
             "topics": [],
         }

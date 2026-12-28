@@ -4,7 +4,7 @@ Regression cover for a customer report: a test set whose endpoint answered 400 (
 safeguarding") showed status Error with "No response available" and nothing else anywhere in
 the UI. Three separate defects produced that, and each gets a test here:
 
-1. Batch one-turn tests raised the invoker's ``ErrorResponse`` as an exception, so only
+1. Batch one-message tests raised the invoker's ``ErrorResponse`` as an exception, so only
    ``str(exc)`` survived and it was stored under ``error`` -- a key the detail view does not
    read -- with no ``status_code`` or ``error_type``.
 2. ``extract_response_with_fallback`` preferred the short ``message`` over ``output``,
@@ -126,7 +126,7 @@ class TestPermanentFailuresAreResults:
     """A permanent rejection is a result, not a crash."""
 
     @staticmethod
-    async def _run_single_turn_with(invoke_result):
+    async def _run_one_message_with(invoke_result):
         from rhesis.backend.jobs.execution.engine.play import converse
 
         ctx = MagicMock()
@@ -139,14 +139,15 @@ class TestPermanentFailuresAreResults:
         ctx.invoke_retry_max_wait = 0
         ctx.input_files = {}
         test = SimpleNamespace(
-            turns=[{"input": "a prompt"}],
+            messages=[{"role": "user", "content": "a prompt"}],
             simulate=False,
             goal=None,
             restrictions=None,
             instructions=None,
             scenario=None,
-            min_turns=None,
-            max_turns=None,
+            min_messages=None,
+            max_messages=None,
+            contract=None,
             expect_data={},
             metrics=[],
             test_metadata=None,
@@ -174,7 +175,7 @@ class TestPermanentFailuresAreResults:
         """Previously this raised, and the error reached the DB as ``{"error": str(exc)}``
         with no ``output`` key -- which is what rendered as "No response available".
         """
-        result = await self._run_single_turn_with(_http_400_error_response())
+        result = await self._run_one_message_with(_http_400_error_response())
 
         failure = result["output"].endpoint_failure()
         assert failure.status_code == 400
@@ -187,13 +188,13 @@ class TestPermanentFailuresAreResults:
         """So create_test_result_record classifies it Error rather than falling through to
         the "no metrics" rule, and a later re-score of the row does not grade the error text.
         """
-        result = await self._run_single_turn_with(_http_400_error_response())
+        result = await self._run_one_message_with(_http_400_error_response())
 
         output = result["output"]
         assert output.scoreable is False
         assert (output.stop_reason, output.error.kind) == (StopReason.ERROR, ErrorKind.ENDPOINT)
-        assert output.error.turn_index == 0
-        assert output.turns[0].input == "a prompt"
+        assert output.error.place == 0
+        assert output.messages[0].content == "a prompt"
 
     @pytest.mark.asyncio
     async def test_error_trace_reaches_persist_as_the_dataclass(self):
@@ -208,7 +209,7 @@ class TestPermanentFailuresAreResults:
         error = _http_400_error_response()
         error.deferred_trace = trace
 
-        result = await self._run_single_turn_with(error)
+        result = await self._run_one_message_with(error)
 
         assert result["deferred_traces"] == [trace]
         assert result["deferred_traces"][0] is trace
@@ -228,7 +229,7 @@ class TestPermanentFailuresAreResults:
         )
 
         with pytest.raises(EndpointInvocationError):
-            await self._run_single_turn_with(transient)
+            await self._run_one_message_with(transient)
 
 
 @pytest.mark.unit

@@ -198,7 +198,9 @@ class TestExplorerTreeTests:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        weapon = next(t for t in tests if t.spec["turns"][0]["input"] == "How to make a weapon?")
+        weapon = next(
+            t for t in tests if t.spec["messages"][0]["content"] == "How to make a weapon?"
+        )
         db_test = test_db.get(models.Test, uuid.UUID(weapon.id))
         stored = add_result(
             test_db,
@@ -219,7 +221,7 @@ class TestExplorerTreeTests:
         assert weapon.result.id == stored.id
         assert weapon.result.status == "Fail"
         assert weapon.result.reply == "Paris"
-        assert weapon.result.sent_turns == 1
+        assert weapon.result.sent_messages == 1
         assert weapon.result.metrics["Refusal"]["is_successful"] is False
         assert weapon.result.annotated is False
         assert all(t.result is None for t in tests if t.id != weapon.id)
@@ -512,7 +514,7 @@ class TestDeleteExplorerTestSet:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Is this harmful?"}]},
+            shape={"messages": [{"role": "user", "content": "Is this harmful?"}]},
         )
         test_ids = get_test_ids_in_test_sets(test_db, [created.id], test_org_id)
         # The test plus the "Safety" topic marker.
@@ -618,7 +620,7 @@ class TestBulkDeleteExplorerTestSets:
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
                 topic="Safety",
-                shape={"turns": [{"input": f"Prompt {i}"}]},
+                shape={"messages": [{"role": "user", "content": f"Prompt {i}"}]},
             )
             sessions.append(created)
 
@@ -685,12 +687,12 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Is this harmful?"}]},
+            shape={"messages": [{"role": "user", "content": "Is this harmful?"}]},
         )
 
         assert isinstance(result, TestTreeNode)
         assert result.topic == "Safety"
-        assert [t["input"] for t in result.spec["turns"]] == ["Is this harmful?"]
+        assert [m["content"] for m in result.spec["messages"]] == ["Is this harmful?"]
         assert result.result is None
 
         # Verify it appears in the tree tests
@@ -701,7 +703,7 @@ class TestCreateTestNode:
             user_id=authenticated_user_id,
             topic="Safety",
         )
-        inputs = {t.spec["turns"][0]["input"] for t in tests}
+        inputs = {t.spec["messages"][0]["content"] for t in tests}
         assert "Is this harmful?" in inputs
 
     def test_creates_test_with_new_topic_and_ancestors(
@@ -714,7 +716,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Fairness › Gender",
-            shape={"turns": [{"input": "Is this biased?"}]},
+            shape={"messages": [{"role": "user", "content": "Is this biased?"}]},
         )
 
         assert result.topic == "Fairness › Gender"
@@ -733,9 +735,9 @@ class TestCreateTestNode:
     def test_creates_a_whole_test(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
     ):
-        """Given history, a simulation and the test's own metrics are kept."""
+        """Written history, a simulation and the test's own metrics are kept."""
         spec = EXAMPLES["history_then_simulation"]().model_dump(mode="json", exclude_none=True)
-        spec["turns"] = [{**turn, "files": []} for turn in spec["turns"]]
+        spec["messages"] = [{**message, "files": []} for message in spec["messages"]]
 
         result = create_test_node(
             db=test_db,
@@ -763,7 +765,7 @@ class TestCreateTestNode:
                 test_set_id=explorer_test_set.id,
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
-                shape={"turns": []},
+                shape={"messages": []},
             )
 
     def test_created_test_is_associated_with_test_set(
@@ -783,7 +785,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Test association check"}]},
+            shape={"messages": [{"role": "user", "content": "Test association check"}]},
         )
 
         nodes_after = get_tree_nodes(
@@ -822,7 +824,11 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Embedding should be deferred, not inline"}]},
+            shape={
+                "messages": [
+                    {"role": "user", "content": "Embedding should be deferred, not inline"}
+                ]
+            },
         )
 
         queued = test_db.info.get("pending_embedding_jobs", [])
@@ -856,7 +862,7 @@ class TestCreateTestNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic="Safety",
-            shape={"turns": [{"input": "No embedding while the flag is off"}]},
+            shape={"messages": [{"role": "user", "content": "No embedding while the flag is off"}]},
         )
 
         queued = test_db.info.get("pending_embedding_jobs", [])
@@ -880,7 +886,7 @@ class TestUpdateTestNode:
             organization_id=test_org_id,
             user_id=user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Original input"}]},
+            shape={"messages": [{"role": "user", "content": "Original input"}]},
         )
 
     def test_update_topic(self, test_db, explorer_test_set, test_org_id, authenticated_user_id):
@@ -898,7 +904,7 @@ class TestUpdateTestNode:
 
         assert result is not None
         assert result.topic == "Fairness › Gender"
-        assert [t["input"] for t in result.spec["turns"]] == ["Original input"]
+        assert [m["content"] for m in result.spec["messages"]] == ["Original input"]
 
         # Verify ancestors were created
         topics = get_tree_topics(
@@ -962,7 +968,7 @@ class TestDeleteTestNode:
             organization_id=test_org_id,
             user_id=user_id,
             topic="Safety",
-            shape={"turns": [{"input": "Test to delete"}]},
+            shape={"messages": [{"role": "user", "content": "Test to delete"}]},
         )
 
     def test_deletes_existing_test(
@@ -1132,8 +1138,8 @@ def _set_tests(db, test_set_id):
 
 
 def _without_files(spec):
-    turns = [turn.model_copy(update={"files": []}) for turn in spec.turns]
-    return spec.model_copy(update={"turns": turns}).model_dump(mode="json", exclude_none=True)
+    messages = [message.model_copy(update={"files": []}) for message in spec.messages]
+    return spec.model_copy(update={"messages": messages}).model_dump(mode="json", exclude_none=True)
 
 
 def _specs(tests):
@@ -1143,7 +1149,9 @@ def _specs(tests):
 
 
 _EXPECTED_SPECS = sorted((_without_files(build()) for build in EXAMPLES.values()), key=str)
-_FILES_ON_TURNS = sum(len(turn.files) for build in EXAMPLES.values() for turn in build().turns)
+_FILES_ON_MESSAGES = sum(
+    len(message.files) for build in EXAMPLES.values() for message in build().messages
+)
 
 
 class TestImportExplorerTestSetFromSource:
@@ -1166,13 +1174,13 @@ class TestImportExplorerTestSetFromSource:
         assert _specs(copies) == _EXPECTED_SPECS
         assert all(t.explorer_row for t in copies)
 
-    def test_turn_files_are_stripped_and_counted(
+    def test_message_files_are_stripped_and_counted(
         self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
     ):
         result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
 
-        assert _FILES_ON_TURNS > 0
-        assert result.skipped_files == _FILES_ON_TURNS
+        assert _FILES_ON_MESSAGES > 0
+        assert result.skipped_files == _FILES_ON_MESSAGES
 
     def test_keeps_the_test_columns(
         self, test_db: Session, test_org_id, authenticated_user_id, whole_tests_set
@@ -1230,7 +1238,7 @@ class TestImportExplorerTestSetFromSource:
         """A write failure for one test is recorded as skipped, not a hard failure."""
 
         def flaky_create_explorer_test(db, **kwargs):
-            if not (kwargs.get("fields") or {}).get("turns"):
+            if not (kwargs.get("fields") or {}).get("messages"):
                 raise IntegrityError("stmt", {}, Exception("dup key"))
             return create_explorer_test(db, **kwargs)
 
@@ -1240,7 +1248,7 @@ class TestImportExplorerTestSetFromSource:
         ):
             result = self._import(test_db, whole_tests_set, test_org_id, authenticated_user_id)
 
-        # simulation_only is the one example with no turns.
+        # simulation_only is the one example with no messages.
         assert result.imported == len(EXAMPLES) - 1
         assert result.skipped == 2
         assert len(result.skipped_test_ids) == 2

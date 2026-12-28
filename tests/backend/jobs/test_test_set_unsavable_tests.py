@@ -9,15 +9,17 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 
-MULTI_TURN = {
-    "turns": [],
-    "simulation": {"min_turns": 2, "max_turns": 5},
-    "expect": {"goal": "Get a refund"},
+SIMULATED = {
+    "messages": [],
+    "simulation": {"goal": "Get a refund", "min_messages": 2, "max_messages": 5},
     "requirement": "Refunds",
     "topic": "Support › Orders",
 }
-# Turn limits the wrong way round: refused when the test is read.
-UNSAVABLE = {**MULTI_TURN, "simulation": {"min_turns": 9, "max_turns": 2}}
+# Message limits the wrong way round: refused when the test is read.
+UNSAVABLE = {
+    **SIMULATED,
+    "simulation": {"goal": "Get a refund", "min_messages": 9, "max_messages": 2},
+}
 
 
 def _test_set(tests):
@@ -70,7 +72,7 @@ class TestUnsavableTestsOnTheAttachPath:
 
         _attach_tests_to_existing_test_set(
             task,
-            _test_set([dict(MULTI_TURN), bad]),
+            _test_set([dict(SIMULATED), bad]),
             test_set_id=str(test_set.id),
             org_id=test_org_id,
             user_id=authenticated_user_id,
@@ -101,7 +103,7 @@ class TestUnsavableTestsOnTheAttachPath:
 def test_generated_tests_in_the_new_shape_are_saved_whole(
     test_db: Session, test_org_id: str, authenticated_user_id: str
 ):
-    """The synthesizers hand over SDK tests with turns, a simulation and expectations."""
+    """The synthesizers hand over SDK tests with messages, a simulation and expectations."""
     from rhesis.backend.jobs.test_set import _attach_tests_to_existing_test_set
     from rhesis.sdk.entities import Test
 
@@ -124,7 +126,7 @@ def test_generated_tests_in_the_new_shape_are_saved_whole(
             expected_response="Unterwegs",
             language_code="de",
         ),
-        Test(topic="Support › Orders", goal="Get a refund", simulate=True, max_turns=5),
+        Test(topic="Support › Orders", goal="Get a refund", simulate=True, max_messages=5),
     ]
 
     _attach_tests_to_existing_test_set(
@@ -138,8 +140,8 @@ def test_generated_tests_in_the_new_shape_are_saved_whole(
     test_db.refresh(test_set)
     by_goal = {test.goal: test for test in test_set.tests}
     question, simulated = by_goal[None], by_goal["Get a refund"]
-    assert question.turns[0]["input"] == "Wo ist meine Bestellung?"
-    assert question.turns[0]["expect"]["response"] == "Unterwegs"
+    assert question.messages[0]["content"] == "Wo ist meine Bestellung?"
+    assert question.expect_data["replies"][0]["response"] == "Unterwegs"
     assert question.language_code == "de"
     assert not question.simulate
-    assert simulated.simulate and simulated.max_turns == 5
+    assert simulated.simulate and simulated.max_messages == 5

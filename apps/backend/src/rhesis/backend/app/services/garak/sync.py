@@ -326,7 +326,7 @@ class GarakSyncService:
                 if current is None:
                     plan.to_add.append(data)
                 elif any(
-                    test.content != data.turns[0].input
+                    test.content != data.messages[0].content
                     or test.notes != data.metadata.get("garak_notes")
                     for test in current
                 ):

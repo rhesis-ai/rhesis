@@ -476,36 +476,44 @@ class TestGetTestsExcludesExplorer:
         assert counted == total - 1
 
 
-# (turns, simulate, is_conversation, has_given_turns)
+def _user(content):
+    return {"role": "user", "content": content}
+
+
+def _assistant(content):
+    return {"role": "assistant", "content": content}
+
+
+# (messages, simulate, has_history)
 _SHAPES = {
-    "one_sent_turn": ([{"input": "Hi"}], False, False),
-    "one_turn_with_reply": ([{"input": "Hi", "reply": "Hello"}], False, True),
-    "two_turns": ([{"input": "Hi"}, {"input": "And?"}], False, False),
+    "one_message": ([_user("Hi")], False, False),
+    "history_only": ([_user("Hi"), _assistant("Hello")], False, True),
+    "two_messages": ([_user("Hi"), _user("And?")], False, False),
     "simulate": ([], True, False),
-    "null_reply": ([{"input": "Hi", "reply": None}], False, False),
+    "empty_reply": ([_user("Hi"), _assistant("")], False, True),
 }
 
 
 @pytest.mark.unit
-class TestGivenTurnsExpression:
-    """``Test.has_given_turns`` reads the same in SQL as in Python."""
+class TestHasHistoryExpression:
+    """``Test.has_history`` reads the same in SQL as in Python."""
 
     @pytest.mark.parametrize("shape", list(_SHAPES))
     def test_sql_agrees_with_python(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str, shape
     ):
-        turns, simulate, given = _SHAPES[shape]
+        messages, simulate, history = _SHAPES[shape]
         test = models.Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            turns=turns,
+            messages=messages,
             simulate=simulate,
             goal="Book a flight" if simulate else None,
         )
         test_db.add(test)
         test_db.flush()
 
-        sql = test_db.query(models.Test.has_given_turns).filter(models.Test.id == test.id).scalar()
+        sql = test_db.query(models.Test.has_history).filter(models.Test.id == test.id).scalar()
 
-        assert test.has_given_turns is given
-        assert bool(sql) is given
+        assert test.has_history is history
+        assert bool(sql) is history

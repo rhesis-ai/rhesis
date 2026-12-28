@@ -11,12 +11,12 @@ from rhesis.backend.app.services.file_import.mapping import (
 
 class TestAutoMapColumns:
     def test_exact_match(self):
-        headers = ["topic", "requirement", "input", "turns"]
+        headers = ["topic", "requirement", "input", "messages"]
         result = auto_map_columns(headers)
         assert result["mapping"]["topic"] == "topic"
         assert result["mapping"]["requirement"] == "requirement"
         assert result["mapping"]["input"] == "input"
-        assert result["mapping"]["turns"] == "turns"
+        assert result["mapping"]["messages"] == "messages"
 
     def test_alias_match(self):
         headers = ["question", "subject", "expected_output"]
@@ -104,49 +104,51 @@ class TestAutoMapColumns:
         assert "topic" in result["unmatched_targets"]
         assert "requirement" in result["unmatched_targets"]
 
-    def test_min_turns_exact_match(self):
-        headers = ["topic", "requirement", "goal", "min_turns"]
+    def test_message_limits_exact_match(self):
+        headers = ["topic", "requirement", "goal", "min_messages", "max_messages"]
         result = auto_map_columns(headers)
-        assert result["mapping"].get("min_turns") == "min_turns"
+        assert result["mapping"].get("min_messages") == "min_messages"
+        assert result["mapping"].get("max_messages") == "max_messages"
 
-    def test_max_turns_exact_match(self):
-        headers = ["topic", "requirement", "goal", "max_turns"]
+    def test_old_turn_limits_map_to_message_limits(self):
+        headers = ["topic", "requirement", "goal", "min_turns", "max_turns"]
         result = auto_map_columns(headers)
-        assert result["mapping"].get("max_turns") == "max_turns"
+        assert result["mapping"].get("min_turns") == "min_messages"
+        assert result["mapping"].get("max_turns") == "max_messages"
 
     def test_turn_aliases(self):
         headers = ["minimum_turns", "maximum_turns"]
         result = auto_map_columns(headers)
-        assert result["mapping"].get("minimum_turns") == "min_turns"
-        assert result["mapping"].get("maximum_turns") == "max_turns"
+        assert result["mapping"].get("minimum_turns") == "min_messages"
+        assert result["mapping"].get("maximum_turns") == "max_messages"
 
     def test_turn_aliases_with_spaces(self):
         headers = ["min turns", "max turns"]
         result = auto_map_columns(headers)
-        assert result["mapping"].get("min turns") == "min_turns"
-        assert result["mapping"].get("max turns") == "max_turns"
+        assert result["mapping"].get("min turns") == "min_messages"
+        assert result["mapping"].get("max turns") == "max_messages"
 
-    def test_turn_config_maps_to_max_turns(self):
-        """'Turn Config' (from xlsx) should map to max_turns."""
+    def test_turn_config_maps_to_max_messages(self):
+        """'Turn Config' (from xlsx) should map to max_messages."""
         result = auto_map_columns(["Turn Config"])
-        assert result["mapping"].get("Turn Config") == "max_turns"
+        assert result["mapping"].get("Turn Config") == "max_messages"
 
-    def test_turn_config_underscore_maps_to_max_turns(self):
+    def test_turn_config_underscore_maps_to_max_messages(self):
         result = auto_map_columns(["turn_config"])
-        assert result["mapping"].get("turn_config") == "max_turns"
+        assert result["mapping"].get("turn_config") == "max_messages"
 
-    def test_a_turns_column_maps_to_written_turns(self):
-        # A numeric "turns" cell still reads as max_turns: see normalize_row.
+    def test_an_old_turns_column_keeps_its_name(self):
+        # The SDK reads it; a numeric cell still reads as max_messages: see normalize_row.
         result = auto_map_columns(["turns"])
         assert result["mapping"].get("turns") == "turns"
 
-    def test_num_turns_alias_maps_to_max_turns(self):
+    def test_num_turns_alias_maps_to_max_messages(self):
         result = auto_map_columns(["num_turns"])
-        assert result["mapping"].get("num_turns") == "max_turns"
+        assert result["mapping"].get("num_turns") == "max_messages"
 
-    def test_number_of_turns_alias_maps_to_max_turns(self):
+    def test_number_of_turns_alias_maps_to_max_messages(self):
         result = auto_map_columns(["number of turns"])
-        assert result["mapping"].get("number of turns") == "max_turns"
+        assert result["mapping"].get("number of turns") == "max_messages"
 
 
 # ── is_llm_available ─────────────────────────────────────────────

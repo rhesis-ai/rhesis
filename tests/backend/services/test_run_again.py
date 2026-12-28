@@ -47,7 +47,9 @@ def _results(db: Session, run: models.TestRun, outcomes, *, in_set: bool = True)
     test_ids = []
     for execution, verdict in outcomes:
         test = models.Test(
-            turns=[{"input": "Hi"}], organization_id=run.organization_id, user_id=run.user_id
+            messages=[{"role": "user", "content": "Hi"}],
+            organization_id=run.organization_id,
+            user_id=run.user_id,
         )
         db.add(test)
         db.flush()
@@ -267,7 +269,7 @@ class TestBatchAgain:
             models.TestSet(name=name, project_id=run.test_set.project_id, **owner)
             for name in ("Now", "Empty")
         )
-        test = models.Test(turns=[{"input": "Hi"}], **owner)
+        test = models.Test(messages=[{"role": "user", "content": "Hi"}], **owner)
         tag = models.Tag(name="nightly", **owner)
         test_db.add_all([now, empty, test, tag])
         test_db.flush()

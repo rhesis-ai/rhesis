@@ -8,10 +8,7 @@ from rhesis.backend.app.constants import ExecutionMode
 from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference
-from rhesis.backend.app.schemas.replaced_fields import (
-    RefusesOldTestFields,
-    RefusesOldTestSetFields,
-)
+from rhesis.backend.app.schemas.replaced_fields import ReadsReleasedTest
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.topic import TopicPath
@@ -49,7 +46,7 @@ class TestSetBase(Base):
     organization_id: Optional[UUID4] = None
 
 
-class TestSetCreate(RefusesOldTestSetFields, TestSetBase):
+class TestSetCreate(TestSetBase):
     pass
 
 
@@ -60,7 +57,7 @@ class ExplorerTestSetCreate(Base):
     description: Optional[str] = None
 
 
-class TestSetUpdate(RefusesOldTestSetFields, TestSetBase):
+class TestSetUpdate(TestSetBase):
     name: str = None
 
 
@@ -92,7 +89,7 @@ class TestSetDetail(TestSet):
 
 
 # Bulk creation models
-class TestData(RefusesOldTestFields, TestShape):
+class TestData(ReadsReleasedTest, TestShape):
     # Blank links none.
     requirement: Optional[str] = None
     topic: Optional[TopicPath] = None
@@ -102,6 +99,7 @@ class TestData(RefusesOldTestFields, TestShape):
     origin: Optional[TestOrigin] = None
     language_code: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = {}
+    attached_metric_ids: Optional[List[UUID4]] = None
 
     @field_validator("assignee_id", "owner_id")
     @classmethod
@@ -120,7 +118,7 @@ class TestData(RefusesOldTestFields, TestShape):
             return None
 
 
-class TestSetBulkCreate(RefusesOldTestSetFields):
+class TestSetBulkCreate(BaseModel):
     name: str
     description: Optional[str] = None
     short_description: Optional[str] = None
@@ -133,8 +131,8 @@ class TestSetBulkCreate(RefusesOldTestSetFields):
     metrics: List[str] = Field(
         default_factory=list,
         description="Judges for every test in the set, by name or id. "
-        "'Matches the expected answer' is built in: it compares each reply with its turn's "
-        "expect.response.",
+        "'Matches the expected answer' is built in: it compares each reply with its "
+        "expected response in expect.replies.",
     )
 
     @field_validator("owner_id", "assignee_id")

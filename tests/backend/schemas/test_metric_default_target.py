@@ -37,7 +37,7 @@ class TestDefaultTarget:
     def test_a_judge_judges_each_turn(self):
         assert MetricCreate(**_payload()).config == {"target": {"on": "turn"}}
 
-    def test_a_conversational_metric_judges_the_conversation(self):
+    def test_a_conversational_metric_judges_the_whole_test(self):
         metric = MetricCreate(**_payload(class_name="ConversationalJudge"))
         assert metric.config == {"target": {"on": "conversation"}}
 
@@ -63,8 +63,8 @@ class TestDefaultTarget:
         with pytest.raises(ValidationError, match="can't judge 'turn'"):
             MetricCreate(**_payload(class_name="ConversationalJudge", config={"target": "turn"}))
 
-    def test_a_reference_answer_can_judge_the_conversation(self):
-        """Each turn shows its expected response beside its reply."""
+    def test_a_reference_answer_can_judge_the_whole_test(self):
+        """Each reply is shown beside its expected response."""
         created = MetricCreate(
             **_payload(ground_truth_required=True, config={"target": "conversation"})
         )

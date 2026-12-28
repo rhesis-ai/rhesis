@@ -22,15 +22,15 @@ TARGET_FIELDS = [
     "requirement",
     "input",
     "expected_response",
-    "turns",
+    "messages",
     "language_code",
-    # Conversation fields
+    # Simulation fields
     "goal",
     "instructions",
     "restrictions",
     "scenario",
-    "min_turns",
-    "max_turns",
+    "min_messages",
+    "max_messages",
     "simulate",
     "expected_tool_calls",
     "metrics",
@@ -110,28 +110,28 @@ _ALIASES: Dict[str, List[str]] = {
         "setting",
         "test_scenario",
     ],
-    "min_turns": [
+    "min_messages": [
+        "min_messages",
+        "minimum_messages",
         "min_turns",
-        "min turns",
         "minimum_turns",
-        "minimum turns",
     ],
-    "max_turns": [
+    "max_messages": [
+        "max_messages",
+        "maximum_messages",
         "max_turns",
-        "max turns",
         "maximum_turns",
-        "maximum turns",
-        # A single "Turn Config" value is treated as max_turns
+        # A single "Turn Config" value is treated as max_messages
         "turn_config",
-        "turn config",
         "num_turns",
-        "num turns",
-        "number of turns",
         "number_of_turns",
+        "num_messages",
+        "number_of_messages",
     ],
-    "turns": [
-        "turns",
-        "written_turns",
+    # An old export's "turns" column isn't one: the SDK reads it under its own name.
+    "messages": [
+        "messages",
+        "conversation",
     ],
     "simulate": [
         "simulate",
@@ -219,9 +219,9 @@ def auto_map_columns(
             mapping[header] = norm
             matched_targets.add(norm)
 
-    # Confidence from the core fields matched; a row's text is an input, turns or a goal.
+    # Confidence from the core fields matched; a row's text is an input, messages or a goal.
     core = {"topic"}
-    text_matched = bool({"input", "turns", "goal"} & matched_targets)
+    text_matched = bool({"input", "messages", "goal"} & matched_targets)
     confidence = (len(core & matched_targets) + text_matched) / (len(core) + 1)
 
     unmatched_headers = [h for h in headers if h not in mapping]
@@ -244,9 +244,9 @@ class ImportMappingOutput(BaseModel):
     mapping: Dict[str, str] = Field(
         description=(
             "Map from source column name to target field name. "
-            "Target fields: topic, requirement, input, expected_response, turns, "
-            "language_code, goal, instructions, restrictions, scenario, min_turns, "
-            "max_turns, simulate, expected_tool_calls, metrics, category, metadata"
+            "Target fields: topic, requirement, input, expected_response, messages, "
+            "language_code, goal, instructions, restrictions, scenario, min_messages, "
+            "max_messages, simulate, expected_tool_calls, metrics, category, metadata"
         )
     )
     confidence: float = Field(

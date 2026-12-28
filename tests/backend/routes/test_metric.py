@@ -611,14 +611,14 @@ class TestMetricPerformance(MetricTestMixin, BaseEntityTests):
         """The target filter keeps matching metrics and the X-Total-Count override."""
         whole = self.get_sample_data()
         whole["config"] = {"target": {"on": "conversation"}}
-        conversation_id = metric_factory.create(whole)["id"]
-        turn_id = metric_factory.create(self.get_sample_data())["id"]
+        whole_id = metric_factory.create(whole)["id"]
+        reply_id = metric_factory.create(self.get_sample_data())["id"]
 
         response = metric_factory.client.get(f"{self.endpoints.list}?target=conversation&limit=100")
 
         assert response.status_code == status.HTTP_200_OK
         ids = {m["id"] for m in response.json()}
-        assert conversation_id in ids and turn_id not in ids
+        assert whole_id in ids and reply_id not in ids
         assert all(m["config"]["target"]["on"] == "conversation" for m in response.json())
         assert int(response.headers["X-Total-Count"]) == len(response.json())
 
@@ -1100,7 +1100,7 @@ class TestRuleMetrics(MetricTestMixin):
     def _create(self, metric_factory, data):
         return metric_factory.client.post(self.endpoints.create, json=data)
 
-    def test_a_field_rule_is_stored_as_a_rule_judging_each_turn(self, metric_factory):
+    def test_a_field_rule_is_stored_as_a_rule_judging_each_reply(self, metric_factory):
         response = self._create(
             metric_factory,
             self._rule("FieldRule", {"field": "duration_ms", "op": "<=", "value": 5000}),
@@ -1164,7 +1164,7 @@ class TestRuleMetrics(MetricTestMixin):
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         assert "word boundary" in response.text
 
-    def test_a_response_rule_judges_turns_but_not_spans_or_the_conversation(self, metric_factory):
+    def test_a_response_rule_judges_replies_but_not_spans_or_the_whole_test(self, metric_factory):
         response = self._create(
             metric_factory,
             self._rule("ResponseRule", {"match": "exact"}, ground_truth_required=True),

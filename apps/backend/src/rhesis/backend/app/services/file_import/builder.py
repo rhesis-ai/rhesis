@@ -19,9 +19,10 @@ def _problem(exc: ValueError) -> str:
     first = exc.errors()[0]
     message = first["msg"].removeprefix(_VALUE_ERROR_PREFIX)
     loc = list(first["loc"])
-    if len(loc) > 1 and loc[0] == "turns" and isinstance(loc[1], int):
+    if len(loc) > 1 and loc[0] == "messages" and isinstance(loc[1], int):
         rest = ".".join(str(part) for part in loc[2:])
-        return f"Turn {loc[1] + 1}: {rest}: {message}" if rest else f"Turn {loc[1] + 1}: {message}"
+        where = f"Message {loc[1] + 1}"
+        return f"{where}: {rest}: {message}" if rest else f"{where}: {message}"
     where = ".".join(str(part) for part in loc)
     return f"{where}: {message}" if where else message
 
@@ -38,20 +39,20 @@ def read_row(row: Dict[str, Any]) -> Tuple[Optional[Test], Optional[str]]:
     return test, None
 
 
-def turns_with_files(test: Test) -> List[int]:
-    """The places (from 1) of the turns that list files."""
-    return [place for place, turn in enumerate(test.turns, start=1) if turn.files]
+def messages_with_files(test: Test) -> List[int]:
+    """The positions (from 1) of the messages that list files."""
+    return [n for n, message in enumerate(test.messages, start=1) if message.files]
 
 
 def _without_files(test: Test) -> Test:
-    # A turn's files are ids of the exported test's files, which the new test doesn't own.
-    turns = [turn.model_copy(update={"files": []}) for turn in test.turns]
-    return test.model_copy(update={"turns": turns})
+    # A message's files are ids of the exported test's files, which the new test doesn't own.
+    messages = [message.model_copy(update={"files": []}) for message in test.messages]
+    return test.model_copy(update={"messages": messages})
 
 
 def rows_to_test_data(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The rows' tests as TestData payloads, without their turns' files. Rows that hold no
-    test are skipped."""
+    """The rows' tests as TestData payloads, without their messages' files. Rows that hold
+    no test are skipped."""
     tests = [test for test, _ in map(read_row, rows) if test is not None]
     return [
         {**record_of(_without_files(test)), "origin": TestOrigin.IMPORT.value} for test in tests

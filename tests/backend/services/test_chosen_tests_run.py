@@ -41,9 +41,12 @@ def chosen_set(test_db, test_organization, db_user, db_status):
             )
         return test
 
-    tests = {key: _test(True, turns=[{"input": f"Hi {key}"}]) for key in ("a", "b", "c")}
+    tests = {
+        key: _test(True, messages=[{"role": "user", "content": f"Hi {key}"}])
+        for key in ("a", "b", "c")
+    }
     tests["marker"] = _test(True, test_metadata={"label": TOPIC_MARKER_LABEL})
-    tests["outside"] = _test(False, turns=[{"input": "Elsewhere"}])
+    tests["outside"] = _test(False, messages=[{"role": "user", "content": "Elsewhere"}])
     test_db.commit()
     return test_set, tests
 

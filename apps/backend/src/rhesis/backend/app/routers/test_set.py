@@ -134,7 +134,7 @@ def generate_test_set(
     _job_capacity: None = Depends(require_job_capacity),
 ):
     """
-    Generate a test set of scripted tests, simulated tests or both (``facet``).
+    Generate a test set of tests with or without a simulation (``simulations``).
 
     - Small requests (num_tests ≤ 10): Could run synchronously (currently all async)
     - Large requests (num_tests > 10): Run as background task
@@ -229,7 +229,7 @@ def generate_test_set(
                     batch_size=request.batch_size,
                     sources=[s.model_dump(mode="json") for s in sources] or None,
                     name=name,
-                    facet=request.facet.value,
+                    simulations=request.simulations.value,
                     model_id=str(request.model_id) if request.model_id else None,
                     test_set_id=str(db_test_set.id),
                     quota_reservation=reservation.to_wire(),
@@ -312,8 +312,9 @@ def create_test_set_bulk(
         "short_description": "Optional short description",
         "tests": [
             {
-                "turns": [{"input": "What the user says", "expect": {"response": "Optional"}}],
-                "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
+                "messages": [{"role": "user", "content": "What the user says"}],
+                "expect": {"replies": [{"response": "Optional"}]},
+                "simulation": null,  # Or {"goal": ..., "max_messages": ...} to simulate
                 "expect": {},  # Test-level: goal, restrictions, tool_calls
                 "requirement": "Requirement name",
                 "topic": "Category › Topic",
@@ -336,7 +337,8 @@ def create_test_set_bulk(
 
     Notes:
     - a turn's expect.response is the answer expected for it
-    - the old test fields (prompt, test_type, category, priority, status_id) are refused
+    - a test as 0.24.0 wrote it (prompt, test_type, test_configuration, category) is read too;
+      priority and status_id are refused
       with a 422 naming what replaced each
     - at most 10,000 tests per request
     """

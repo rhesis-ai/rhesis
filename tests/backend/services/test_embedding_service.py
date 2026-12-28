@@ -101,7 +101,8 @@ def test_entity(
     test_db.refresh(requirement)
 
     test = Test(
-        turns=[{"input": "What is the capital of France?", "expect": {"response": "Paris"}}],
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        expect_data={"replies": [{"response": "Paris"}]},
         topic_id=topic.id,
         requirement_id=requirement.id,
         organization_id=test_org_id,

@@ -1,4 +1,4 @@
-"""Each turn's place and source: on the target's sends, and on the spans they make."""
+"""Each exchange's place and source: on the target's sends, and on the spans they make."""
 
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -21,7 +21,7 @@ from rhesis.backend.app.services.invokers.tracing import (
     turn_attributes,
 )
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 
 PENELOPE_TARGET = "rhesis.backend.jobs.execution.penelope_target"
 db_session = object()
@@ -72,7 +72,7 @@ def _sent_contexts(target) -> list:
 
 
 @pytest.mark.asyncio
-class TestTargetTurnStamps:
+class TestTargetStamps:
     async def test_each_send_carries_its_index_and_source(self):
         target = _target()
         target.endpoint_service.invoke_endpoint.side_effect = [
@@ -81,24 +81,24 @@ class TestTargetTurnStamps:
             {"output": "three", "conversation_id": "conv-1"},
         ]
 
-        await target.send_turn("first")
-        await target.send_turn("second")
+        await target.send_written("first")
+        await target.send_written("second")
         await target.a_send_message("third", conversation_id="conv-1")
 
         contexts = _sent_contexts(target)
         assert [c["turn_index"] for c in contexts] == [0, 1, 2]
         assert [c["turn_source"] for c in contexts] == ["script", "script", "simulated"]
         assert contexts[0]["test_id"] == target.test_execution_context["test_id"]
-        assert target.turn_index == 3
+        assert target.place == 3
 
     async def test_no_context_sends_none(self):
         target = _target(context={})
         target.endpoint_service.invoke_endpoint.return_value = {"output": "hi"}
 
-        await target.send_turn("hello")
+        await target.send_written("hello")
 
         assert _sent_contexts(target) == [None]
-        assert target.turn_index == 1
+        assert target.place == 1
 
     async def test_second_send_reuses_the_conversation(self):
         target = _target()
@@ -107,8 +107,8 @@ class TestTargetTurnStamps:
             {"output": "two"},
         ]
 
-        await target.send_turn("first")
-        await target.send_turn("second")
+        await target.send_written("first")
+        await target.send_written("second")
 
         calls = target.endpoint_service.invoke_endpoint.await_args_list
         assert "conversation_id" not in calls[0].kwargs["input_data"]
@@ -122,8 +122,8 @@ class TestTargetTurnStamps:
             {"output": "two", "trace_id": "b" * 32},
         ]
 
-        await target.send_turn("first")
-        await target.send_turn("second")
+        await target.send_written("first")
+        await target.send_written("second")
 
         calls = target.endpoint_service.invoke_endpoint.await_args_list
         assert calls[0].kwargs["trace_id"] is None
@@ -138,7 +138,7 @@ class TestTargetTurnStamps:
             "_deferred_trace": deferred,
         }
 
-        result = await target.send_turn("first")
+        result = await target.send_written("first")
 
         assert target.deferred_traces == [deferred]
         assert target.trace_id == "c" * 32
@@ -146,12 +146,12 @@ class TestTargetTurnStamps:
 
 
 @pytest.mark.asyncio
-class TestWriteGiven:
+class TestWriteHistory:
     async def test_seeds_the_conversation_and_defers_a_trace(self):
         target = _target()
 
-        target.write_given("Change my address.", "Sure, what is it?")
-        target.write_given("12 Rue de Rivoli.", "Done.")
+        target.write_history("Change my address.", "Sure, what is it?")
+        target.write_history("12 Rue de Rivoli.", "Done.")
 
         store = get_conversation_store()
         messages = store.get_messages(
@@ -163,7 +163,7 @@ class TestWriteGiven:
             ("user", "12 Rue de Rivoli."),
             ("assistant", "Done."),
         ]
-        assert target.turn_index == 2
+        assert target.place == 2
         assert len(target.deferred_traces) == 2
         spans = [trace.otel_span for trace in target.deferred_traces]
         assert {span.trace_id for span in spans} == {target.trace_id}
@@ -171,12 +171,12 @@ class TestWriteGiven:
         assert {span.attributes[TURN_SOURCE] for span in spans} == {"given"}
         assert {span.conversation_id for span in spans} == {target.conversation_id}
 
-    async def test_the_next_send_continues_the_given_conversation(self):
+    async def test_the_next_send_continues_the_history(self):
         target = _target()
         target.endpoint_service.invoke_endpoint.return_value = {"output": "To Paris."}
 
-        target.write_given("Change my address.", "Sure.")
-        await target.send_turn("Where will it go?")
+        target.write_history("Change my address.", "Sure.")
+        await target.send_written("Where will it go?")
 
         call = target.endpoint_service.invoke_endpoint.await_args
         assert call.kwargs["input_data"]["conversation_id"] == target.conversation_id
@@ -187,40 +187,43 @@ class TestWriteGiven:
     async def test_no_project_writes_no_trace(self):
         target = _target(endpoint=_endpoint(project_id=None))
 
-        target.write_given("hi", "hello")
+        target.write_history("hi", "hello")
 
         assert target.deferred_traces == []
-        assert target.turn_index == 1
+        assert target.place == 1
 
 
 @pytest.mark.asyncio
-class TestTargetRecordsEachTurn:
-    """The target records every turn as it runs: what the stored output's turns are."""
+class TestTargetRecordsEachMessage:
+    """The target records every message as it runs: what the stored output's messages are."""
 
-    async def test_given_sent_and_simulated_turns_in_order(self):
+    async def test_history_sent_and_simulated_messages_in_order(self):
         target = _target()
         target.endpoint_service.invoke_endpoint.side_effect = [
             {"output": "To Paris.", "context": ["addresses.md"], "intent": "where"},
             {"output": "Refund started.", "tool_calls": [{"name": "refund"}]},
         ]
 
-        target.write_given("Change my address.", "Sure.")
-        await target.send_turn("Where will it go?")
+        target.write_history("Change my address.", "Sure.")
+        await target.send_written("Where will it go?")
         await target.a_send_message("Refund?", conversation_id=target.conversation_id)
 
-        turns = target.turns
-        assert [(t.index, t.source, t.input, t.reply) for t in turns] == [
-            (0, TurnSource.GIVEN, "Change my address.", "Sure."),
-            (1, TurnSource.SCRIPT, "Where will it go?", "To Paris."),
-            (2, TurnSource.SIMULATED, "Refund?", "Refund started."),
+        messages = target.messages
+        assert [(m.role, m.place, m.source, m.content) for m in messages] == [
+            ("user", 0, MessageSource.GIVEN, "Change my address."),
+            ("assistant", 0, MessageSource.GIVEN, "Sure."),
+            ("user", 1, MessageSource.SCRIPT, "Where will it go?"),
+            ("assistant", 1, MessageSource.SCRIPT, "To Paris."),
+            ("user", 2, MessageSource.SIMULATED, "Refund?"),
+            ("assistant", 2, MessageSource.SIMULATED, "Refund started."),
         ]
-        # The given turn's span is the one the target wrote for it.
-        assert turns[0].span_id == target.deferred_traces[0].otel_span.span_id
-        assert turns[1].context == ["addresses.md"]
-        assert turns[1].fields == {"intent": "where"}
-        assert turns[2].tool_calls == [{"name": "refund"}]
+        # The history's span is the one the target wrote for it.
+        assert messages[0].span_id == target.deferred_traces[0].otel_span.span_id
+        assert messages[3].context == ["addresses.md"]
+        assert messages[3].fields == {"intent": "where"}
+        assert messages[5].tool_calls == [{"name": "refund"}]
 
-    async def test_a_deferred_span_is_the_turns_span(self):
+    async def test_a_deferred_span_is_the_messages_span(self):
         target = _target()
         deferred = given_turn_trace(target._endpoint, "org-1", None, "c" * 32, None, "m", "r")
         target.endpoint_service.invoke_endpoint.return_value = {
@@ -228,11 +231,11 @@ class TestTargetRecordsEachTurn:
             "_deferred_trace": deferred,
         }
 
-        await target.send_turn("first")
+        await target.send_written("first")
 
-        assert target.turns[0].span_id == deferred.otel_span.span_id
+        assert {m.span_id for m in target.messages} == {deferred.otel_span.span_id}
 
-    async def test_a_failed_simulated_turn_is_recorded_with_its_failure(self):
+    async def test_a_failed_simulated_message_is_recorded_with_its_failure(self):
         target = _target()
         target.endpoint_service.invoke_endpoint.side_effect = EndpointInvocationError(
             "Bad Request", transient=False, status_code=400, error_type="http_error"
@@ -241,11 +244,11 @@ class TestTargetRecordsEachTurn:
         response = await target.a_send_message("Hello?")
 
         assert response.success is False
-        (turn,) = target.turns
-        assert (turn.index, turn.source, turn.reply) == (0, TurnSource.SIMULATED, None)
-        assert turn.error.message == "Bad Request"
+        _, answer = target.messages
+        assert (answer.place, answer.source, answer.content) == (0, MessageSource.SIMULATED, None)
+        assert answer.error.message == "Bad Request"
 
-    async def test_returned_files_are_kept_off_the_turn(self):
+    async def test_returned_files_are_kept_off_the_message(self):
         target = _target()
         returned = {"filename": "a.png", "content_type": "image/png", "data": "aGk="}
         target.endpoint_service.invoke_endpoint.return_value = {
@@ -253,10 +256,10 @@ class TestTargetRecordsEachTurn:
             "output_files": [returned],
         }
 
-        await target.send_turn("Draw it")
+        await target.send_written("Draw it")
 
         assert target.output_files == [returned]
-        assert target.turns[0].fields is None
+        assert target.last_reply.fields is None
 
 
 UNAVAILABLE = ErrorResponse(
@@ -272,7 +275,7 @@ class TestRaiseTransient:
 
         # Raised so a run's recovery rounds can try the test again.
         with pytest.raises(EndpointInvocationError):
-            await target.send_turn("hello")
+            await target.send_written("hello")
 
     async def test_off_returns_the_failure_as_the_result(self):
         target = BackendEndpointTarget(
@@ -284,7 +287,7 @@ class TestRaiseTransient:
         target.endpoint_service = AsyncMock()
         target.endpoint_service.invoke_endpoint.return_value = UNAVAILABLE
 
-        result = await target.send_turn("hello")
+        result = await target.send_written("hello")
 
         assert result["status_code"] == 503
         assert result["error_type"] == "http_error"
@@ -295,14 +298,14 @@ class TestRaiseTransient:
             error_type="http_error", output="nope", message="HTTP 404", status_code=404
         )
 
-        result = await target.send_turn("hello")
+        result = await target.send_written("hello")
 
         assert result["status_code"] == 404
 
 
 @pytest.mark.asyncio
 class TestTraceSession:
-    """With a session, each turn's trace is written as it comes instead of collected."""
+    """With a session, each exchange's trace is written as it comes instead of collected."""
 
     async def test_traces_are_written_not_collected(self):
         target = BackendEndpointTarget(
@@ -318,8 +321,8 @@ class TestTraceSession:
             "_deferred_trace": deferred,
         }
         with patch(f"{PENELOPE_TARGET}.persist_deferred_trace") as persist:
-            target.write_given("hi", "hello")
-            await target.send_turn("next")
+            target.write_history("hi", "hello")
+            await target.send_written("next")
 
         assert target.deferred_traces == []
         assert [c.args[0] for c in persist.call_args_list] == [db_session, db_session]
@@ -390,12 +393,12 @@ class TestGivenTurnTrace:
 
 
 @pytest.mark.asyncio
-async def test_send_turn_stamp_reaches_the_invocation_span():
+async def test_a_sent_messages_stamp_reaches_the_invocation_span():
     """The context a send carries is what create_endpoint_attributes stamps on its span."""
     target = _target()
     target.endpoint_service.invoke_endpoint.return_value = {"output": "ok"}
 
-    await target.send_turn("hello")
+    await target.send_written("hello")
 
     context = target.endpoint_service.invoke_endpoint.await_args.kwargs["test_execution_context"]
     attrs = create_endpoint_attributes(target._endpoint, context)

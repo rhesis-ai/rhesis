@@ -11,8 +11,7 @@ import pytest
 
 from rhesis.backend.jobs.test_set import generate_and_save_test_set
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.spec import Facet
-from rhesis.sdk.synthesizers import ConfigSynthesizer
+from rhesis.sdk.synthesizers import ConfigSynthesizer, Simulations
 
 NAME = "R3: Escalates genuine red flags immediately"
 CRITERIA = "Chest pain with arm numbness gets the fixed escalation reply."
@@ -26,7 +25,7 @@ def _fake_db_test_set():
     return row
 
 
-def _config_passed_to_synthesizer(facet: Facet):
+def _config_passed_to_synthesizer(simulations: Simulations):
     synthesizer = MagicMock()
     synthesizer.generate.return_value.tests = []
 
@@ -54,26 +53,27 @@ def _config_passed_to_synthesizer(facet: Facet):
                 "requirement_descriptions": {NAME: CRITERIA},
             },
             num_tests=1,
-            facet=facet.value,
+            simulations=simulations.value,
         )
 
-    assert synth_cls.call_args.kwargs["facet"] == facet
+    assert synth_cls.call_args.kwargs["simulations"] == simulations
     return synth_cls.call_args.kwargs["config"]
 
 
-def _prompt(facet: Facet, config) -> str:
+def _prompt(simulations: Simulations, simulated: bool, config) -> str:
     model = Mock(spec=BaseLLM)
     model.generate.return_value = {"tests": []}
-    synth = ConfigSynthesizer(config=config, model=model, facet=facet)
-    synth._generate_batch(1, facet, **synth._get_template_context())
+    synth = ConfigSynthesizer(config=config, model=model, simulations=simulations)
+    synth._generate_batch(1, simulated, **synth._get_template_context())
     call = model.generate.call_args
     return call.args[0] if call.args else call.kwargs["prompt"]
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("facet", list(Facet))
-def test_descriptions_reach_the_generation_prompt(facet):
-    config = _config_passed_to_synthesizer(facet)
+@pytest.mark.parametrize("simulations", list(Simulations))
+def test_descriptions_reach_the_generation_prompt(simulations):
+    config = _config_passed_to_synthesizer(simulations)
 
     assert config.requirement_descriptions == {NAME: CRITERIA}
-    assert CRITERIA in _prompt(facet, config)
+    for simulated, _ in simulations.split(2):
+        assert CRITERIA in _prompt(simulations, simulated, config)

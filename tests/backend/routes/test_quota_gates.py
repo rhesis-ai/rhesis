@@ -460,7 +460,7 @@ class TestFlowResourceQuotaGate:
 
 def _generated_test(i: int) -> dict:
     return {
-        "turns": [{"input": f"prompt {i}"}],
+        "messages": [{"role": "user", "content": f"prompt {i}"}],
         "requirement": "Accuracy",
         "topic": "Harmless › General",
         "metadata": {"generated_by": "test"},
@@ -533,8 +533,8 @@ class TestSyncGenerationAccrual:
     @pytest.mark.parametrize(
         "old, message",
         [
-            ({"test_type": "Multi-Turn"}, "test_type was replaced by facet"),
-            ({"content": "conversations"}, "content was replaced by facet"),
+            ({"facet": "simulated"}, "facet was replaced by simulations"),
+            ({"content": "conversations"}, "content was replaced by simulations"),
         ],
     )
     def test_a_request_with_a_replaced_field_is_a_422(
@@ -789,7 +789,9 @@ def three_test_target(test_db, test_organization, db_user, db_status, db_endpoin
     test_db.flush()
     for _ in range(3):
         test = Test(
-            turns=[{"input": "Hi"}], user_id=db_user.id, organization_id=test_organization.id
+            messages=[{"role": "user", "content": "Hi"}],
+            user_id=db_user.id,
+            organization_id=test_organization.id,
         )
         test_db.add(test)
         test_db.flush()

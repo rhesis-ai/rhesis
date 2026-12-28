@@ -116,7 +116,7 @@ class TestRequirementDescriptions:
         assert scopes == [("org", "user", "project")]
 
     @pytest.mark.asyncio
-    async def test_single_turn_uses_stored_descriptions_in_the_same_worker_thread(self):
+    async def test_generation_uses_stored_descriptions_in_the_same_worker_thread(self):
         model_threads: list = []
         lookup_threads: list = []
         # A client-sent value is replaced, and the caller's config is left alone.
@@ -145,7 +145,7 @@ class TestRequirementDescriptions:
         assert config.requirement_descriptions == {"R1": "from the client"}
 
     @pytest.mark.asyncio
-    async def test_single_turn_stream_looks_up_off_the_loop(self):
+    async def test_stream_looks_up_off_the_loop(self):
         threads: list = []
         config = generation.GenerationConfig(requirements=["R1"])
 
@@ -220,12 +220,12 @@ class TestGroundingSources:
                 user=MagicMock(),
                 config=generation.GenerationConfig(requirements=["R1"]),
                 num_tests=1,
-                facet=generation.GenerationFacet.BOTH,
+                simulations=generation.Simulations.MIXED,
             )
 
         assert loaded == [linked]
         assert synth_cls.call_args.kwargs["sources"] == ["spec"]
-        assert synth_cls.call_args.kwargs["facet"] == generation.GenerationFacet.BOTH
+        assert synth_cls.call_args.kwargs["simulations"] == generation.Simulations.MIXED
 
     @pytest.mark.asyncio
     async def test_stream_with_sources_generates_the_whole_batch_first(self):

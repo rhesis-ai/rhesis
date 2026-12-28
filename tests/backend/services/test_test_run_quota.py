@@ -55,7 +55,9 @@ def three_test_set(test_db, test_organization, db_user, db_status) -> TestSet:
     test_db.flush()
     for _ in range(RUN_SIZE):
         test = Test(
-            turns=[{"input": "Hi"}], user_id=db_user.id, organization_id=test_organization.id
+            messages=[{"role": "user", "content": "Hi"}],
+            user_id=db_user.id,
+            organization_id=test_organization.id,
         )
         test_db.add(test)
         test_db.flush()

@@ -185,6 +185,7 @@ from .test import (
     TestBulkDeleteResponse,
     TestCreate,
     TestDetail,
+    TestEvaluationMetric,
     TestExecuteRequest,
     TestExecuteResponse,
     TestFacets,

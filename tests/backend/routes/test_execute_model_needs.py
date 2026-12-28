@@ -25,13 +25,18 @@ _OWN_MODEL_BROKEN = ModelConfigurationError("API key not found for provider 'ope
 
 # The shapes a test takes, by its columns.
 _SHAPES = {
-    "one_turn": {"turns": [{"input": "Hi"}]},
-    "simulated": {"turns": [], "simulate": True, "goal": "Book a flight"},
-    "scripted": {"turns": [{"input": "Hi"}, {"input": "Book a flight"}]},
+    "one_message": {"messages": [{"role": "user", "content": "Hi"}]},
+    "simulated": {"messages": [], "simulate": True, "goal": "Book a flight"},
+    "written": {
+        "messages": [
+            {"role": "user", "content": "Hi"},
+            {"role": "user", "content": "Book a flight"},
+        ]
+    },
 }
 
 
-def _test_set_with_metric(test_db, organization, user, db_status, backend, shape="one_turn"):
+def _test_set_with_metric(test_db, organization, user, db_status, backend, shape="one_message"):
     """A test set holding one test of *shape*, scored by one metric of *backend*."""
     org_id, user_id = organization.id, user.id
     backend_type = get_or_create_type_lookup(
@@ -119,9 +124,9 @@ def conversation_sdk_target(
 
 
 @pytest.fixture
-def scripted_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
+def written_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(
-        test_db, test_organization, db_user, db_status, "sdk", shape="scripted"
+        test_db, test_organization, db_user, db_status, "sdk", shape="written"
     )
     return _target(test_db, db_test_run, test_set, db_endpoint)
 
@@ -235,15 +240,15 @@ class TestExecuteTestSet:
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
         assert plan["has_simulated"] is True
 
-    def test_scripted_conversation_with_sdk_metrics_asks_for_no_model(
-        self, authenticated_client: TestClient, test_db, scripted_sdk_target
+    def test_written_conversation_with_sdk_metrics_asks_for_no_model(
+        self, authenticated_client: TestClient, test_db, written_sdk_target
     ):
         """Nothing drives it, and its metrics, not its shape, decide whether it needs a judge."""
         with (
             patch(_RESOLVE, return_value=MagicMock()) as resolve,
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
         ):
-            response = _execute(authenticated_client, scripted_sdk_target)
+            response = _execute(authenticated_client, written_sdk_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
@@ -346,8 +351,8 @@ class TestRescore:
         resolve.assert_not_called()
 
 
-def _one_turn_test(test_db, organization, user, db_status, backend):
-    """A one-turn test whose requirement carries one metric of *backend*."""
+def _one_message_test(test_db, organization, user, db_status, backend):
+    """A one-message test whose requirement carries one metric of *backend*."""
     org_id, user_id = organization.id, user.id
     backend_type = get_or_create_type_lookup(
         test_db, "BackendType", backend, str(org_id), str(user_id)
@@ -381,7 +386,8 @@ def _one_turn_test(test_db, organization, user, db_status, backend):
     test = models.Test(
         user_id=user_id,
         organization_id=org_id,
-        turns=[{"input": "What is 2+2?", "expect": {"response": "4"}}],
+        messages=[{"role": "user", "content": "What is 2+2?"}],
+        expect_data={"replies": [{"response": "4"}]},
         requirement_id=requirement.id,
     )
     test_db.add(test)
@@ -434,7 +440,7 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _one_turn_test(test_db, test_organization, db_user, db_status, "sdk")
+        test = _one_message_test(test_db, test_organization, db_user, db_status, "sdk")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
             response, run = self._execute(authenticated_client, test, db_endpoint)
@@ -452,7 +458,7 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _one_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _one_message_test(test_db, test_organization, db_user, db_status, "rhesis")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN):
             response, run = self._execute(authenticated_client, test, db_endpoint)
@@ -471,7 +477,7 @@ class TestExecuteSingleTest:
         db_endpoint,
     ):
         """``evaluate_metrics=false`` judges nothing, whatever metrics the test has."""
-        test = _one_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _one_message_test(test_db, test_organization, db_user, db_status, "rhesis")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
             response, run = self._execute(

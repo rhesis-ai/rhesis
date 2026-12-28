@@ -144,24 +144,33 @@ class TestImportServiceConfirm:
 
         assert sorted(test.simulate for test in test_set.tests) == [False, True]
 
-    def test_written_turns_confirm_as_one_test(self, test_db, test_org_id, authenticated_user_id):
-        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Refund ORD-1"}]
-        rows = [{"topic": "T", "requirement": "R", "turns": json.dumps(turns)}]
+    def test_written_messages_confirm_as_one_test(
+        self, test_db, test_org_id, authenticated_user_id
+    ):
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "Refund ORD-1"},
+        ]
+        rows = [{"topic": "T", "requirement": "R", "messages": json.dumps(messages)}]
         test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
 
         (test,) = test_set.tests
-        assert [turn["input"] for turn in test.turns] == ["Hi", "Refund ORD-1"]
-        assert test.turns[0]["reply"] == "Hello"
+        assert [(m["role"], m["content"]) for m in test.messages] == [
+            ("user", "Hi"),
+            ("assistant", "Hello"),
+            ("user", "Refund ORD-1"),
+        ]
 
-    def test_a_goal_next_to_an_input_confirms_scripted_without_a_requirement(
+    def test_a_goal_next_to_an_input_confirms_without_a_simulation_or_requirement(
         self, test_db, test_org_id, authenticated_user_id
     ):
         rows = [{"topic": "T", "input": "My lamp broke", "goal": "Refunded"}]
         test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
 
         (test,) = test_set.tests
-        assert (test.simulate, test.goal, test.requirement_id) == (False, "Refunded", None)
-        assert [turn["input"] for turn in test.turns] == ["My lamp broke"]
+        assert (test.simulate, test.goal, test.requirement_id) == (False, None, None)
+        assert [m["content"] for m in test.messages] == ["My lamp broke"]
 
     def test_an_unread_column_is_warned_in_the_preview(self):
         rows = [{"topic": "T", "input": "Hi", "owner": "qa"}]

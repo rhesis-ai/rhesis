@@ -41,15 +41,15 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
     def _test(**kwargs):
         return _row(models.Test, requirement_id=requirement.id, **kwargs)
 
-    one_turn = [{"input": "Hi"}]
-    simulated = {"simulate": True, "goal": "Book a flight", "turns": []}
+    one_message = [{"role": "user", "content": "Hi"}]
+    simulated = {"simulate": True, "goal": "Book a flight", "messages": []}
     _test(**simulated)
-    _test(turns=[{"input": "Hi"}, {"input": "And then?"}])
-    _test(turns=one_turn)
-    _test(turns=[{"input": "Hi", "reply": None}])
+    _test(messages=[{"role": "user", "content": "Hi"}, {"role": "user", "content": "And then?"}])
+    _test(messages=one_message)
+    _test(messages=[{"role": "user", "content": "Hi"}])
     _test(**simulated, deleted_at=datetime.now(timezone.utc))
     _test(**simulated, explorer_row=True)
-    _test(turns=one_turn, metric_id=metric.id)
+    _test(messages=one_message, metric_id=metric.id)
     test_db.flush()
 
     return {"requirement_id": requirement.id, "empty_requirement_id": empty_requirement.id}

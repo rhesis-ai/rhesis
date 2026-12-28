@@ -108,9 +108,9 @@ async def test_a_simulated_test_without_penelope_reports_an_error():
     from rhesis.backend.app.services.test_spec import spec_columns
     from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
     from rhesis.backend.jobs.execution.engine.play import converse
-    from rhesis.sdk.spec import Expect, Simulation, TestSpec
+    from rhesis.sdk.spec import Simulation, TestSpec
 
-    spec = TestSpec(simulation=Simulation(), expect=Expect(goal="Book a flight"))
+    spec = TestSpec(simulation=Simulation(goal="Book a flight"))
     test = SimpleNamespace(test_metadata=None, test_parameters=None, **spec_columns(spec))
     ctx = _make_execution_context(test_run=MagicMock(attributes={}))
 

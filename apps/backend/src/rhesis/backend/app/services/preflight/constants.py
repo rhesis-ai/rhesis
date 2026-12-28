@@ -29,7 +29,7 @@ LABELS = {
     CHECK_ENDPOINT_CONNECTIVITY: "Endpoint Connectivity",
     CHECK_EVALUATION_MODEL: "Evaluation Model",
     CHECK_EXECUTION_MODEL: "Execution Model",
-    CHECK_GIVEN_TURNS: "Given Turns",
+    CHECK_GIVEN_TURNS: "Written History",
     CHECK_REQUIREMENT_METRIC_COVERAGE: "Requirement-Metric Coverage",
     CHECK_METRIC_COMPATIBILITY: "Metric-Endpoint Compatibility",
     CHECK_METRIC_FUNCTIONALITY: "Metric Functionality",

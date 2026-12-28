@@ -14,9 +14,9 @@ from rhesis.backend.app.services.explorer import suggestions
 from rhesis.backend.app.services.explorer.suggestions import (
     SuggestionContext,
     _summary,
-    facet_of,
     generation_config,
     prepare_suggestion_context,
+    simulations_of,
     suggestion_of,
     suggestion_pipeline_stream,
 )
@@ -25,10 +25,10 @@ from rhesis.sdk.spec import Simulation, TestSpec
 from rhesis.sdk.spec.examples import (
     given_history,
     history_then_simulation,
-    one_turn,
+    one_message,
     simulation_only,
 )
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 from tests.backend.fixtures.outputs import conversation, reply
 from tests.backend.services.explorer.conftest import _associate_tests_with_test_set, _create_topic
 
@@ -37,14 +37,18 @@ _RESOLVE_EMBEDDER = "rhesis.backend.app.services.explorer.embeddings.resolve_emb
 _EMBED_ONE = "rhesis.backend.app.services.explorer.embeddings.a_generate_embedding_vector"
 
 _QUESTION = {
-    "turns": [{"input": "How do I reset my password?", "expect": {"response": "Use the link"}}],
+    "messages": [{"role": "user", "content": "How do I reset my password?"}],
+    "expect": {"replies": [{"response": "Use the link"}]},
     "requirement": "Accounts",
     "topic": "Generated › Topic",
     "metadata": {"generated_by": "ConfigSynthesizer"},
 }
 _CONVERSATION = {
-    "simulation": {"max_turns": 4, "instructions": "Be impatient"},
-    "expect": {"goal": "Get a refund"},
+    "simulation": {
+        "goal": "Get a refund",
+        "max_messages": 4,
+        "instructions": "Be impatient",
+    },
     "topic": "Generated › Topic",
 }
 
@@ -64,37 +68,36 @@ def _of(events, kind):
 
 class TestSummary:
     def test_a_question_shows_its_input_and_expected_answer(self):
-        spec = one_turn()
+        spec = one_message()
 
         lines = _summary(spec).splitlines()
 
-        assert lines[0] == f"User: {spec.turns[0].input}"
-        assert lines[1] == f"Expected answer: {spec.turns[0].expect.response}"
+        assert lines[0] == f"User: {spec.messages[0].content}"
+        assert lines[1] == f"Expected answer: {spec.expect.replies[0].response}"
 
-    def test_given_replies_are_marked(self):
+    def test_written_replies_are_marked(self):
         spec = given_history()
 
-        given = next(turn for turn in spec.turns if turn.is_given)
-        assert f"Assistant (given): {given.reply}" in _summary(spec)
+        assert f"Assistant (history): {spec.written_reply(0)}" in _summary(spec)
 
     def test_a_simulation_shows_its_limit_and_goal(self):
         spec = history_then_simulation()
 
         summary = _summary(spec)
 
-        assert f"up to {spec.simulation.max_turns} turns" in summary
-        assert f"Goal: {spec.expect.goal}" in summary
+        assert f"up to {spec.simulation.max_messages} messages" in summary
+        assert f"Goal: {spec.simulation.goal}" in summary
 
 
-class TestFacetOf:
-    def test_scripted_only_whatever_the_turn_count(self):
-        assert facet_of([one_turn(), given_history()]) == GenerationFacet.SCRIPTED
+class TestSimulationsOf:
+    def test_none_whatever_the_message_count(self):
+        assert simulations_of([one_message(), given_history()]) == Simulations.NONE
 
-    def test_simulated_only(self):
-        assert facet_of([simulation_only()]) == GenerationFacet.SIMULATED
+    def test_all(self):
+        assert simulations_of([simulation_only()]) == Simulations.ALL
 
-    def test_a_mix_asks_for_both(self):
-        assert facet_of([one_turn(), simulation_only()]) == GenerationFacet.BOTH
+    def test_a_mix_asks_for_mixed(self):
+        assert simulations_of([one_message(), simulation_only()]) == Simulations.MIXED
 
 
 class TestSuggestionOf:
@@ -102,7 +105,10 @@ class TestSuggestionOf:
         suggestion = suggestion_of(_QUESTION, "Accounts › Login")
 
         assert suggestion["topic"] == "Accounts › Login"
-        assert suggestion["spec"] == {"turns": _QUESTION["turns"]}
+        assert suggestion["spec"] == {
+            "messages": _QUESTION["messages"],
+            "expect": _QUESTION["expect"],
+        }
 
     def test_without_a_session_topic_the_generated_one_is_kept(self):
         assert suggestion_of(_CONVERSATION, "")["topic"] == "Generated › Topic"
@@ -115,7 +121,7 @@ class TestSuggestionOf:
 class TestGenerationConfig:
     def test_asks_for_new_tests_like_the_examples(self):
         ctx = SuggestionContext(
-            "set", "", "Billing", ["User: Hi", "Goal: Refund"], GenerationFacet.BOTH
+            "set", "", "Billing", ["User: Hi", "Goal: Refund"], Simulations.MIXED
         )
 
         config = generation_config(ctx, "  More edge cases ")
@@ -127,7 +133,7 @@ class TestGenerationConfig:
         assert "not paraphrases" in config.additional_context
 
     def test_no_feedback_still_gives_a_prompt(self):
-        ctx = SuggestionContext("set", "", "", ["User: Hi"], GenerationFacet.SCRIPTED)
+        ctx = SuggestionContext("set", "", "", ["User: Hi"], Simulations.NONE)
 
         config = generation_config(ctx, None)
 
@@ -137,7 +143,7 @@ class TestGenerationConfig:
 
 @pytest.fixture
 def mixed_session(test_db: Session, test_org_id, authenticated_user_id):
-    """A session with a question, a given-history test and a simulated test, plus a marker."""
+    """A session with a question, a test with history, a simulation, and a marker."""
     test_set = models.TestSet(
         name=f"Suggest {uuid.uuid4().hex[:8]}",
         organization_id=test_org_id,
@@ -160,10 +166,10 @@ def mixed_session(test_db: Session, test_org_id, authenticated_user_id):
         return row
 
     tests = [
-        _test(one_turn(), "Billing"),
+        _test(one_message(), "Billing"),
         _test(given_history(), "Billing › Refunds"),
         _test(
-            TestSpec(simulation=Simulation(max_turns=3), expect={"goal": "Cancel the plan"}),
+            TestSpec(simulation=Simulation(goal="Cancel the plan", max_messages=3)),
             "Accounts",
         ),
     ]
@@ -191,12 +197,12 @@ class TestPrepareSuggestionContext:
         )
 
         assert len(ctx.examples) == 3
-        assert any("Assistant (given):" in text for text in ctx.examples)
+        assert any("Assistant (history):" in text for text in ctx.examples)
         assert any("Goal: Cancel the plan" in text for text in ctx.examples)
-        assert ctx.facet == GenerationFacet.BOTH
+        assert ctx.simulations == Simulations.MIXED
         assert ctx.test_set_id == str(mixed_session.id)
 
-    def test_a_topic_takes_its_subtopics_and_sets_the_facet(
+    def test_a_topic_takes_its_subtopics_and_sets_the_simulations(
         self, test_db, test_org_id, authenticated_user_id, mixed_session
     ):
         ctx = prepare_suggestion_context(
@@ -205,7 +211,7 @@ class TestPrepareSuggestionContext:
 
         assert len(ctx.examples) == 2
         assert ctx.topic == "Billing"
-        assert ctx.facet == GenerationFacet.SCRIPTED
+        assert ctx.simulations == Simulations.NONE
 
     def test_no_tests_under_the_topic_is_no_context(
         self, test_db, test_org_id, authenticated_user_id, mixed_session
@@ -237,7 +243,7 @@ def _ctx(topic="Billing"):
         project_id="project-1",
         topic=topic,
         examples=["User: Hi"],
-        facet=GenerationFacet.BOTH,
+        simulations=Simulations.MIXED,
     )
 
 
@@ -283,10 +289,10 @@ class TestSuggestionPipeline:
 
         suggested = _of(events, "suggestion")
         assert [s["topic"] for s in suggested] == ["Billing", "Billing"]
-        assert suggested[1]["spec"]["simulation"]["max_turns"] == 4
+        assert suggested[1]["spec"]["simulation"]["max_messages"] == 4
         plays = sorted(_of(events, "play"), key=lambda e: e["index"])
         assert [p["index"] for p in plays] == [0, 1]
-        assert len(plays[1]["output"]["turns"]) == 2
+        assert len(plays[1]["output"]["messages"]) == 4
         assert plays[0]["metrics"] == judged
         assert plays[0]["error"] is None
         assert _of(events, "summary") == [{"type": "summary", "total": 2}]

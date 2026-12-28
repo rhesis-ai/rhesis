@@ -54,7 +54,7 @@ async def test_stopped_early_is_persisted_without_metrics():
 
 @pytest.mark.asyncio
 async def test_finished_conversation_is_still_scored():
-    _, evaluate, persisted_metrics = await _run(StopReason.MAX_TURNS)
+    _, evaluate, persisted_metrics = await _run(StopReason.MAX_MESSAGES)
 
     evaluate.assert_called_once()
     assert persisted_metrics == PASSING_GOAL

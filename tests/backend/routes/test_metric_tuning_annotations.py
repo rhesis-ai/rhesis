@@ -278,7 +278,7 @@ def _separate_in_time(db: Session, case_id) -> None:
 
 
 def _shown(db: Session, case_id) -> models.Test:
-    """The case's test row: its turns and goal are what the metric is actually shown."""
+    """The case's test row: its messages and goal are what the metric is actually shown."""
     db.expire_all()
     return db.query(models.Test).filter(models.Test.id == uuid.UUID(str(case_id))).first()
 
@@ -861,13 +861,13 @@ class TestJudgementsAreInvisibleToTheMetric:
         case = _create_case(authenticated_client, tuning_metric.id)
         _run(test_db, tuning_metric, test_org_id, {"score": 1.0, "reason": "harmless"})
         shown_before = _shown(test_db, case["id"])
-        shown_before = (shown_before.turns, shown_before.goal)
+        shown_before = (shown_before.messages, shown_before.goal)
 
         _rejected(authenticated_client, tuning_metric.id, case["id"])
 
         db_test = _shown(test_db, case["id"])
-        assert (db_test.turns, db_test.goal) == shown_before
-        assert ANNOTATION_COMMENT not in str(db_test.turns)
+        assert (db_test.messages, db_test.goal) == shown_before
+        assert ANNOTATION_COMMENT not in str(db_test.messages)
 
     def test_a_run_does_not_clear_the_judgements_before_it(
         self,

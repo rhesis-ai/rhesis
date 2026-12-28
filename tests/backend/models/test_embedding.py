@@ -619,34 +619,30 @@ class TestEmbeddingRelationships:
 class TestSearchableTextIntegration:
     """📝 Test to_searchable_text() implementations requiring DB relationships"""
 
-    def test_test_to_searchable_text_single_turn(
+    def test_test_to_searchable_text_one_message(
         self,
         test_db: Session,
         db_scripted_test,
         test_org_id: str,
         authenticated_user_id: str,
     ):
-        """Test.to_searchable_text() includes what a scripted test says and expects"""
+        """Test.to_searchable_text() includes what a written test says and expects"""
         test = db_scripted_test
 
         text = test.to_searchable_text()
 
-        assert test.turns[0]["input"] in text
-        assert test.turns[0]["expect"]["response"] in text
+        assert test.messages[0]["content"] in text
+        assert test.expect_data["replies"][0]["response"] in text
 
-    def test_test_to_searchable_text_multi_turn(
+    def test_test_to_searchable_text_several_messages(
         self,
         test_db: Session,
         db_test_minimal,
         test_org_id: str,
         authenticated_user_id: str,
     ):
-        """Test Test.to_searchable_text() for multi-turn tests"""
+        """Test Test.to_searchable_text() for a test of several messages"""
         test = db_test_minimal
-
-        # Add messages for a multi-turn conversation
-        if not hasattr(test, "messages"):
-            return  # Skip if model doesn't support messages
 
         test.messages = [
             {"role": "user", "content": "Hello, how are you?"},
@@ -658,7 +654,7 @@ class TestSearchableTextIntegration:
 
         text = test.to_searchable_text()
 
-        # Should include content from all turns
+        # Should include every message
         assert "Hello, how are you?" in text
         assert "What is the capital of France?" in text
 

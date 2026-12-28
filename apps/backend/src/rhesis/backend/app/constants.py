@@ -324,8 +324,8 @@ class AnnotationTarget(str, Enum):
 
     ``test_result``, ``trace`` and ``test`` are the entity-level targets (one per
     parent type); ``turn`` and ``metric`` address a part of the parent and carry a
-    ``target_reference``. Using str mixin so values work directly in string
-    comparisons and JSON.
+    ``target_reference`` ("Turn 2", a metric name). Using str mixin so values work
+    directly in string comparisons and JSON.
     """
 
     TEST_RESULT = "test_result"
@@ -333,6 +333,11 @@ class AnnotationTarget(str, Enum):
     TEST = "test"
     TURN = "turn"
     METRIC = "metric"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "AnnotationTarget | None":
+        # Sent before replies were named after messages.
+        return cls.REPLY if value == "turn" else None
 
 
 # The entity-level target for each annotatable EntityType.

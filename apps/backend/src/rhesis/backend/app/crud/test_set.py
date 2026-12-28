@@ -54,7 +54,7 @@ _TEST_SET_RELATED_FIELDS = (
 
 
 def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Set[uuid.UUID]:
-    """The sets among ``test_set_ids`` holding at least one test that simulates."""
+    """The sets among ``test_set_ids`` holding at least one test with a simulation."""
     association = models.test.test_test_set_association
     rows = db.execute(
         select(association.c.test_set_id)
@@ -69,15 +69,16 @@ def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> S
     return {row[0] for row in rows}
 
 
-def given_turn_counts(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Dict[uuid.UUID, int]:
-    """How many tests in each of ``test_set_ids`` have given turns; sets with none are left out."""
+def history_counts(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Dict[uuid.UUID, int]:
+    """How many tests in each of ``test_set_ids`` have written history (an assistant message);
+    sets with none are left out."""
     association = models.test.test_test_set_association
     rows = db.execute(
         select(association.c.test_set_id, func.count(models.Test.id))
         .join(models.Test, models.Test.id == association.c.test_id)
         .where(
             association.c.test_set_id.in_(test_set_ids),
-            models.Test.has_given_turns,
+            models.Test.has_history,
             models.Test.deleted_at.is_(None),
         )
         .group_by(association.c.test_set_id)
@@ -459,6 +460,7 @@ def get_test_set_tests(
             include(models.Test.owner),
             include(models.Test.topic),
             include(models.Test.requirement),
+            include(models.Test.attached_metrics, models.Metric.backend_type),
         )
         .with_default_derived_field_loads()
         .with_visibility_filter()
@@ -531,7 +533,7 @@ def add_tests_to_test_set(
 def get_test_contents(
     db: Session, test_set_id: uuid.UUID
 ) -> List[Tuple[uuid.UUID, Optional[Dict[str, Any]], Optional[str], Optional[str]]]:
-    """``(test id, metadata, origin, first turn's input)`` for each test in the set,
+    """``(test id, metadata, origin, first message)`` for each test in the set,
     without ORM objects."""
     association = models.test_test_set_association
     rows = db.execute(
@@ -539,7 +541,7 @@ def get_test_contents(
             models.Test.id,
             models.Test.test_metadata,
             models.Test.origin,
-            models.Test.turns[0]["input"].astext,
+            models.Test.messages[0]["content"].astext,
         )
         .join(association, association.c.test_id == models.Test.id)
         .where(association.c.test_set_id == test_set_id, models.Test.deleted_at.is_(None))

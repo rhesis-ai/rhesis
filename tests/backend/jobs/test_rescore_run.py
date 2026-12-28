@@ -36,7 +36,7 @@ from rhesis.backend.jobs.execution.rescore import (
 from rhesis.backend.jobs.execution.run import TestExecutionError
 from rhesis.backend.jobs.telemetry.evaluate import CONVERSATION_INPUT_KEY, CONVERSATION_OUTPUT_KEY
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
-from rhesis.sdk.spec import Expect, TestSpec, Turn
+from rhesis.sdk.spec import TestSpec
 from tests.backend.fixtures.database import AdminSessionLocal
 from tests.backend.fixtures.outputs import reply
 
@@ -44,8 +44,14 @@ pytestmark = pytest.mark.integration
 
 WORKER = "rhesis.backend.jobs.execution.rescore"
 NAME = "Accuracy"
-AS_RUN = TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))])
-EDITED = TestSpec(turns=[Turn(input="What is 3+3?", expect=Expect(response="6"))])
+AS_RUN = TestSpec(
+    messages=[{"role": "user", "content": "What is 2+2?"}],
+    expect={"replies": [{"response": "4"}]},
+)
+EDITED = TestSpec(
+    messages=[{"role": "user", "content": "What is 3+3?"}],
+    expect={"replies": [{"response": "6"}]},
+)
 
 
 @contextmanager
@@ -300,7 +306,7 @@ class TestRescoreOfATestRun:
         _, trace, expectations = evaluator.a_evaluate.call_args.args
         # N12: the stored spec, not the live test.
         assert trace.input == "What is 2+2?"
-        assert expectations.turn(0).response == "4"
+        assert expectations.reply(0).response == "4"
         (new,) = _results(ids.rescore)
         assert new.test_spec == AS_RUN.model_dump(mode="json", exclude_none=True)
 

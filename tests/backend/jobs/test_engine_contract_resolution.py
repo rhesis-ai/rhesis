@@ -22,7 +22,7 @@ from rhesis.backend.jobs.execution.engine.play import (
     judge,
     resolve_contract_lazy,
 )
-from rhesis.sdk.spec import Expect, Simulation, StopReason, TestSpec
+from rhesis.sdk.spec import Simulation, StopReason, TestSpec
 from tests.backend.fixtures.outputs import conversation, reply
 
 _RESOLVE_CONTRACT = "rhesis.backend.jobs.execution.conversation.resolve_contract"
@@ -180,7 +180,7 @@ class TestContractOncePerTest:
 
 
 def _simulated_test() -> SimpleNamespace:
-    spec = TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal="Test goal"))
+    spec = TestSpec(simulation=Simulation(goal="Test goal", max_messages=3))
     return SimpleNamespace(
         id=uuid4(), test_metadata=None, test_parameters=None, **spec_columns(spec)
     )
@@ -190,14 +190,14 @@ def _target() -> MagicMock:
     target = MagicMock(takes_history=True, conversation_id=None, trace_id=None)
     target.reported_version_info = None
     target.deferred_traces = []
-    target.turns = []
+    target.messages = []
     target.output_files = []
     return target
 
 
 class TestConverseContractThreading:
     """converse: the lazily resolved contract reaches Penelope, and an unusable one stops
-    the conversation before any turn is sent."""
+    the conversation before any message is sent."""
 
     @staticmethod
     def _agent():
@@ -258,7 +258,7 @@ class TestConverseContractThreading:
             result = (await converse(ctx, Play(str(test.id)), test)).conversation
 
         agent.a_execute_test.assert_not_called()
-        target.send_turn.assert_not_called()
+        target.send_written.assert_not_called()
         assert result.output.scoreable is False
         assert result.output.stop_reason == StopReason.ERROR
         assert "too ambiguous" in result.output.error.message

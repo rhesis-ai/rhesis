@@ -52,8 +52,8 @@ class TestBackendEndpointTargetResponseMetadata:
         with patch.object(target, "endpoint_service", mock_service):
             return target.send_message("Hello", conversation_id="conv-1")
 
-    def test_the_conversation_keeps_its_first_turns_trace(self, target):
-        """The turns share one trace; the first turn's id is where their spans are."""
+    def test_the_conversation_keeps_its_first_messages_trace(self, target):
+        """The messages share one trace; the first one's id is where their spans are."""
         self._invoke_with_response(target, {"output": "Hi.", "trace_id": "a" * 32})
         self._invoke_with_response(target, {"output": "Again.", "trace_id": "b" * 32})
 
@@ -68,7 +68,7 @@ class TestBackendEndpointTargetResponseMetadata:
             result = target.send_message("Look", files=files)
 
         assert result.success is True
-        sent = target.turns[0].files[0]
+        sent = target.messages[0].files[0]
         assert (sent.id, sent.filename) == (None, "a.png")
 
     def test_tool_calls_propagated(self, target):
@@ -276,7 +276,7 @@ class TestToolDocumentation:
 
 
 class TestMakeTargetFactory:
-    """make_target_factory loads the endpoint and keeps each turn's failure."""
+    """make_target_factory loads the endpoint and keeps each message's failure."""
 
     @staticmethod
     def _make(endpoint, project_id=None):

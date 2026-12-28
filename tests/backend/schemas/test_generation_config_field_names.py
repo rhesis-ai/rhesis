@@ -76,16 +76,19 @@ class TestGenerationConfig:
 @pytest.mark.parametrize(
     "old, message",
     [
-        ({"test_type": "Multi-Turn"}, "test_type was replaced by facet"),
-        ({"content": "conversations"}, "content was replaced by facet"),
+        ({"facet": "simulated"}, "facet was replaced by simulations"),
+        ({"content": "conversations"}, "content was replaced by simulations"),
     ],
 )
 def test_a_request_sending_a_replaced_field_is_refused(request_cls, fields, old, message):
-    """``facet`` replaced both; ignoring either would quietly generate scripted tests."""
+    """``simulations`` replaced both; ignoring either would quietly generate written tests."""
     from rhesis.backend.app.schemas import owasp, services
 
     cls = getattr(services, request_cls, None) or getattr(owasp, request_cls)
-    assert cls(**fields).facet == "scripted"  # Valid without it.
-    assert cls(**fields, facet="simulated").facet == "simulated"
+    assert cls(**fields).simulations == "none"  # Valid without it.
+    assert cls(**fields, simulations="all").simulations == "all"
+    # 0.24.0's name for the same choice.
+    assert cls(**fields, test_type="Multi-Turn").simulations == "all"
+    assert cls(**fields, test_type="single_turn").simulations == "none"
     with pytest.raises(ValidationError, match=message):
         cls(**fields, **old)

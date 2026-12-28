@@ -47,7 +47,7 @@ CASES = [
 
 def _test(simulate=False, **attrs) -> MagicMock:
     """A test as the workers read it: one sent turn unless it simulates."""
-    return MagicMock(simulate=simulate, turns=[{"input": "hi"}], **attrs)
+    return MagicMock(simulate=simulate, messages=[{"role": "user", "content": "hi"}], **attrs)
 
 
 def _resolve_by_purpose(_session, _user, purpose, override=None):

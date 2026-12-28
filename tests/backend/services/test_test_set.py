@@ -35,7 +35,7 @@ def create_test_set_data(**overrides):
 
 def create_test_data(**overrides):
     """Create test data using established patterns."""
-    data = {"turns": [{"input": fake.sentence()}]}
+    data = {"messages": [{"role": "user", "content": fake.sentence()}]}
     data.update(overrides)
     return data
 
@@ -575,7 +575,7 @@ class TestTestSetGeneration:
             short_description="Custom test set",
             tests=[
                 schemas.TestData(
-                    turns=[{"input": "Test prompt 1"}],
+                    messages=[{"role": "user", "content": "Test prompt 1"}],
                     requirement="Security",
                     topic=["Injection", "SQL Injection"],
                 )
@@ -604,7 +604,7 @@ class TestTestSetGeneration:
             "short_description": "Auto-generated",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt 1"}],
+                    "messages": [{"role": "user", "content": "Test prompt 1"}],
                     "requirement": "Security",
                     "topic": "Injection › SQL Injection",
                 }
@@ -629,10 +629,13 @@ class TestTestSetGeneration:
             test_set_data={
                 "name": "Mixed",
                 "tests": [
-                    {"turns": [{"input": "A question"}], "topic": "T", "requirement": "R"},
                     {
-                        "simulation": {},
-                        "expect": {"goal": "A goal"},
+                        "messages": [{"role": "user", "content": "A question"}],
+                        "topic": "T",
+                        "requirement": "R",
+                    },
+                    {
+                        "simulation": {"goal": "A goal"},
                         "topic": "T",
                         "requirement": "R",
                     },
@@ -660,7 +663,7 @@ class TestTestSetGeneration:
                 "name": "Blank labels",
                 "tests": [
                     {
-                        "turns": [{"input": "No labels"}],
+                        "messages": [{"role": "user", "content": "No labels"}],
                         "requirement": "",
                         "topic": " ",
                     }
@@ -743,24 +746,24 @@ class TestGetTestSetSoftDeleteContract:
 
 
 @pytest.mark.unit
-class TestGivenTurnsWarning:
-    """A run started without preflight still says when given turns will fail."""
+class TestHistoryWarning:
+    """A run started without preflight still says when written history will fail."""
 
     def _warning(self, counts, request_mapping):
         test_set = MagicMock(id=uuid.uuid4())
         test_set.name = "Refunds"
         endpoint = MagicMock(request_mapping=request_mapping)
-        with patch.object(test_set_crud, "given_turn_counts", return_value=counts):
+        with patch.object(test_set_crud, "history_counts", return_value=counts):
             return test_set_service.given_turns_warning(MagicMock(), test_set, endpoint)
 
-    def test_given_turns_on_an_endpoint_without_messages_warn(self):
+    def test_history_on_an_endpoint_without_messages_warn(self):
         warning = self._warning({uuid.uuid4(): 2}, {"input": "{{ input }}"})
 
-        assert "2 test(s) with given turns will end in an error" in warning
+        assert "2 test(s) with written history will end in an error" in warning
         assert "{{ messages }}" in warning
 
     def test_an_endpoint_that_takes_messages_is_not_warned(self):
         assert self._warning({uuid.uuid4(): 2}, {"messages": "{{ messages }}"}) is None
 
-    def test_a_set_without_given_turns_is_not_warned(self):
+    def test_a_set_without_history_is_not_warned(self):
         assert self._warning({}, {"input": "{{ input }}"}) is None

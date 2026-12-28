@@ -1,8 +1,8 @@
 """What an errored test's failure group says the error was."""
 
 from rhesis.backend.app.services.dev_run.failures import _output_error
-from rhesis.backend.app.services.test_output import endpoint_error, turn_of
-from rhesis.sdk.spec import StopReason, TestOutput, TurnSource
+from rhesis.backend.app.services.test_output import endpoint_error, exchange_of
+from rhesis.sdk.spec import MessageSource, StopReason, TestOutput
 from tests.backend.fixtures.outputs import conversation, failed, reply
 
 SDK_FAILURE = {
@@ -11,7 +11,7 @@ SDK_FAILURE = {
 }
 
 
-def test_a_scripted_turn_error_is_read_from_the_output():
+def test_a_written_message_error_is_read_from_the_output():
     error, message = _output_error(reply(SDK_FAILURE).dumped())
 
     assert error == "sdk_function_error"
@@ -20,12 +20,12 @@ def test_a_scripted_turn_error_is_read_from_the_output():
 
 def test_a_conversation_keeps_the_error_of_its_failed_turn():
     # The newcomer run showed "execution_error:" with nothing after it for these.
-    answered, _ = turn_of(0, TurnSource.SIMULATED, "Hi", {"output": "Hello"})
-    broken, _ = turn_of(1, TurnSource.SIMULATED, "And then?", SDK_FAILURE)
+    answered, _ = exchange_of(0, MessageSource.SIMULATED, "Hi", {"output": "Hello"})
+    broken, _ = exchange_of(1, MessageSource.SIMULATED, "And then?", SDK_FAILURE)
     output = TestOutput(
-        turns=[answered, broken],
+        messages=[*answered, *broken],
         stop_reason=StopReason.ERROR,
-        error=endpoint_error(broken, SDK_FAILURE),
+        error=endpoint_error(broken[1], SDK_FAILURE),
     )
 
     error, message = _output_error(output.dumped())

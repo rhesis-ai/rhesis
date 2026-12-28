@@ -66,7 +66,8 @@ def _seed_test_set_with_test(test_db: Session, organization_id, user_id):
     test_db.flush()
 
     test = Test(
-        turns=[{"input": "What is the capital of France?", "expect": {"response": "Paris"}}],
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        expect_data={"replies": [{"response": "Paris"}]},
         user_id=user_id,
         organization_id=organization_id,
         test_metadata={"source": "rbac_test"},
@@ -90,7 +91,7 @@ def _seed_test_set_with_test(test_db: Session, organization_id, user_id):
 
 def _seed_unlinked_test(test_db: Session, organization_id, user_id) -> Test:
     test = Test(
-        turns=[{"input": "Unlinked test for associate test"}],
+        messages=[{"role": "user", "content": "Unlinked test for associate test"}],
         user_id=user_id,
         organization_id=organization_id,
         test_metadata={"source": "rbac_test"},

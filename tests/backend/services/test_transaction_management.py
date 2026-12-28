@@ -45,7 +45,7 @@ class TestServiceTransactionManagement:
             "description": "Test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -89,7 +89,7 @@ class TestServiceTransactionManagement:
             "description": "Test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -113,17 +113,17 @@ class TestServiceTransactionManagement:
         # Create test data
         tests_data = [
             {
-                "turns": [{"input": "Test prompt content 1"}],
+                "messages": [{"role": "user", "content": "Test prompt content 1"}],
                 "requirement": "Test requirement 1",
                 "topic": "Test category 1 › Test topic 1",
             },
             {
-                "turns": [{"input": "Test prompt content 2"}],
+                "messages": [{"role": "user", "content": "Test prompt content 2"}],
                 "requirement": "Test requirement 2",
                 "topic": "Test category 2 › Test topic 2",
             },
             {
-                "turns": [{"input": "Test prompt content 3"}],
+                "messages": [{"role": "user", "content": "Test prompt content 3"}],
                 "requirement": "Test requirement 3",
                 "topic": "Test category 3 › Test topic 3",
             },
@@ -154,7 +154,7 @@ class TestServiceTransactionManagement:
         # Create test data with invalid data that will cause an exception
         tests_data = [
             {
-                "turns": [{"input": "Test prompt content"}],
+                "messages": [{"role": "user", "content": "Test prompt content"}],
                 "requirement": "Test requirement",
                 "topic": "Test category › Test topic",
             }
@@ -225,7 +225,7 @@ class TestServiceTransactionManagement:
                 "tags": ["test1"],
                 "notes": "First test for association",
             },
-            turns=[{"input": "Test prompt content"}],
+            messages=[{"role": "user", "content": "Test prompt content"}],
             topic_id=topic.id,
             requirement_id=requirement.id,
         )
@@ -238,7 +238,7 @@ class TestServiceTransactionManagement:
                 "tags": ["test2"],
                 "notes": "Second test for association",
             },
-            turns=[{"input": "Test prompt content"}],
+            messages=[{"role": "user", "content": "Test prompt content"}],
             topic_id=topic.id,
             requirement_id=requirement.id,
         )
@@ -383,7 +383,7 @@ class TestServiceTransactionManagement:
             "description": "First test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -400,7 +400,7 @@ class TestServiceTransactionManagement:
             "description": "Second test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -435,7 +435,7 @@ class TestServiceTransactionManagement:
             "description": "First test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -453,7 +453,7 @@ class TestServiceTransactionManagement:
             "description": "Second test set for transaction testing",
             "tests": [
                 {
-                    "turns": [{"input": "Test prompt content"}],
+                    "messages": [{"role": "user", "content": "Test prompt content"}],
                     "requirement": "Test requirement",
                     "topic": "Test category › Test topic",
                 }
@@ -490,17 +490,17 @@ class TestServiceTransactionManagement:
         test_set_data["name"] = f"Complex Atomic Test Set {uuid.uuid4()}"
         test_set_data["tests"] = [
             {
-                "turns": [{"input": "Test prompt content 1"}],
+                "messages": [{"role": "user", "content": "Test prompt content 1"}],
                 "requirement": "Test requirement 1",
                 "topic": "Test category 1 › Test topic 1",
             },
             {
-                "turns": [{"input": "Test prompt content 2"}],
+                "messages": [{"role": "user", "content": "Test prompt content 2"}],
                 "requirement": "Test requirement 2",
                 "topic": "Test category 2 › Test topic 2",
             },
             {
-                "turns": [{"input": "Test prompt content 3"}],
+                "messages": [{"role": "user", "content": "Test prompt content 3"}],
                 "requirement": "Test requirement 3",
                 "topic": "Test category 3 › Test topic 3",
             },

@@ -135,7 +135,7 @@ def test_wrapped_database_error_becomes_the_generic_message(error):
 
 def test_failed_bulk_create_keeps_its_cause():
     """The generation job relies on it to recognise a database error."""
-    tests = [{"turns": [{"input": "Hi"}], "topic": "Refunds"}]
+    tests = [{"messages": [{"role": "user", "content": "Hi"}], "topic": "Refunds"}]
     with (
         patch.object(test_service, "create_entity_with_status", side_effect=DB_ERRORS[0]),
         pytest.raises(Exception, match="Failed to create tests") as caught,

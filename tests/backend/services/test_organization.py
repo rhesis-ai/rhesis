@@ -569,7 +569,9 @@ class TestRollbackInitialData:
 
         # An example test, as onboarding seeds it: matched by its input on rollback.
         example = models.Test(
-            turns=[{"input": "Can you help me book a vacation to Hawaii next month?"}],
+            messages=[
+                {"role": "user", "content": "Can you help me book a vacation to Hawaii next month?"}
+            ],
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

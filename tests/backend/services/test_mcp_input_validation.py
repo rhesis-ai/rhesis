@@ -37,15 +37,15 @@ def test_steps_as_a_list_fit(schemas):
     )
 
 
-def test_a_test_as_turns_fits(schemas):
-    body = {"name": "Set", "tests": [{**_TEST, "turns": [{"input": "Hi?"}]}]}
+def test_a_test_as_messages_fits(schemas):
+    body = {"name": "Set", "tests": [{**_TEST, "messages": [{"role": "user", "content": "Hi?"}]}]}
     assert input_problem(body, schemas["create_test_set_bulk"]) is None
 
 
 def test_a_nested_problem_gives_its_path(schemas):
-    body = {"name": "Set", "tests": [{**_TEST, "turns": 5}]}
+    body = {"name": "Set", "tests": [{**_TEST, "messages": 5}]}
     problem = input_problem(body, schemas["create_test_set_bulk"])
-    assert problem.startswith("Input validation error: tests[0].turns: "), problem
+    assert problem.startswith("Input validation error: tests[0].messages: "), problem
     assert problem.endswith("got a number"), problem
 
 

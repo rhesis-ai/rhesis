@@ -142,7 +142,7 @@ class TestRepeats:
             ("t1", 2),
         ]
         assert [key for key, _, _ in rows] == sorted((t, r) for t in ("t0", "t1") for r in range(3))
-        assert {output["turns"][0]["reply"] for _, output, _ in rows} == {
+        assert {output["messages"][1]["content"] for _, output, _ in rows} == {
             f"reply {t}/{r}" for t in ("t0", "t1") for r in range(3)
         }
 

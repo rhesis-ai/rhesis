@@ -254,7 +254,7 @@ class TestResultsNameTheirTarget:
 
         return _with_metric_ids(results, list(configs))
 
-    def test_a_conversation_metric_without_one_gets_its_own(self):
+    def test_a_whole_test_metric_without_one_gets_its_own(self):
         from rhesis.backend.metrics.metric_config import MetricConfig
 
         config = MetricConfig(

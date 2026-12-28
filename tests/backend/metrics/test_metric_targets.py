@@ -306,12 +306,12 @@ class TestConnectorTargets:
 
     def test_an_inconclusive_result_says_so_when_stored(self):
         result = MetricResult(
-            score=None, details={"is_successful": None, "inconclusive": True, "label": "turns"}
+            score=None, details={"is_successful": None, "inconclusive": True, "label": "replies"}
         )
 
         stored = _targeted_result(result, "short_output", "short_output", "", 3)
 
-        assert stored["inconclusive"] is True and stored["label"] == "turns"
+        assert stored["inconclusive"] is True and stored["label"] == "replies"
 
     def test_the_sync_path_does_the_same(self):
         sender = _Sender()

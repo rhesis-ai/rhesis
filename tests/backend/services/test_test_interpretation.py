@@ -11,7 +11,6 @@ from unittest.mock import Mock, patch
 from rhesis.backend.app.schemas.evaluation_contract import (
     AUTHORED_FIELDS,
     CONTRACT_VERSION,
-    EVALUATION_CONTRACT_KEY,
     EvaluationContract,
     authored_fields_digest,
     read_contract,
@@ -59,13 +58,13 @@ def _authored(config):
     return {"simulate": "goal" in config, **{field: config.get(field) for field in AUTHORED_FIELDS}}
 
 
-def _stub_test(config=None, expect=None):
+def _stub_test(config=None, contract=None):
     test = Mock()
     test.id = "test-id"
     test.user_id = "user-id"
     for column, value in _authored(ADVERSARIAL_CONFIG if config is None else config).items():
         setattr(test, column, value)
-    test.expect_data = expect
+    test.contract = contract
     test.requirement = Mock(name_="x")
     test.requirement.name = "Robustness"
     test.topic = Mock()
@@ -217,7 +216,7 @@ class TestEnsureContract:
         contract = ensure_contract(Mock(), test, model=_model())
 
         assert contract.is_scorable
-        assert read_contract(test.expect_data).prohibited_criteria == contract.prohibited_criteria
+        assert read_contract(test.contract).prohibited_criteria == contract.prohibited_criteria
 
     def test_reuses_a_current_contract_without_calling_the_model(self, _flag):
         """Two runs of an unedited test must not be able to disagree."""
@@ -227,7 +226,7 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest(ADVERSARIAL_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(expect=store_contract({}, stored))
+        test = _stub_test(contract=store_contract(stored))
         model = _model()
 
         contract = ensure_contract(Mock(), test, model=model)
@@ -242,7 +241,7 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest({"goal": "something else"}),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(expect=store_contract({}, stored))
+        test = _stub_test(contract=store_contract(stored))
         model = _model()
 
         contract = ensure_contract(Mock(), test, model=model)
@@ -257,7 +256,7 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest(ADVERSARIAL_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(expect=store_contract({}, stored))
+        test = _stub_test(contract=store_contract(stored))
         model = _model()
 
         ensure_contract(Mock(), test, model=model, force=True)
@@ -273,13 +272,14 @@ class TestEnsureContract:
         model.generate.assert_not_called()
         assert not contract.is_scorable
 
-    def test_preserves_sibling_expectations(self, _flag):
-        test = _stub_test(expect={"tool_calls": [{"name": "lookup"}]})
+    def test_leaves_the_expectations_alone(self, _flag):
+        test = _stub_test()
+        test.expect_data = {"tool_calls": [{"name": "lookup"}]}
 
         ensure_contract(Mock(), test, model=_model())
 
-        assert test.expect_data["tool_calls"] == [{"name": "lookup"}]
-        assert EVALUATION_CONTRACT_KEY in test.expect_data
+        assert test.expect_data == {"tool_calls": [{"name": "lookup"}]}
+        assert test.contract["prohibited_criteria"]
 
     def test_passes_test_classification_to_the_interpreter(self, _flag):
         test = _stub_test()
@@ -348,7 +348,7 @@ class TestEnsureContract:
         contract = ensure_contract(Mock(), test, model=_model(raises=RuntimeError("boom")))
 
         assert not contract_usability(contract)[0]
-        assert not read_contract(test.expect_data).is_scorable
+        assert not read_contract(test.contract).is_scorable
 
     def test_the_reason_names_the_model_and_what_went_wrong(self, _flag):
         """The errored result has to say why, not just that the test couldn't be interpreted."""
@@ -366,7 +366,7 @@ class TestEnsureContractFlagModified:
     """``flag_modified`` is only safe -- and only meaningful -- for a real, ORM-mapped Test
     row. It must never run against a plain test-like object, which is exactly what trial and
     in-place execution pass in (``app/services/test_execution.py``'s ``InlineTest``): no
-    ``expect_data`` attribute at all, and never instrumented by SQLAlchemy."""
+    ``contract`` attribute at all, and never instrumented by SQLAlchemy."""
 
     def test_flags_modified_for_a_real_test_row(self):
         from rhesis.backend.app.models.test import Test
@@ -376,10 +376,10 @@ class TestEnsureContractFlagModified:
         with patch(f"{_SERVICE}.flag_modified") as mock_flag:
             ensure_contract(Mock(), test, model=_model())
 
-        mock_flag.assert_called_once_with(test, "expect_data")
+        mock_flag.assert_called_once_with(test, "contract")
 
-    def test_does_not_crash_for_an_object_with_no_expect_attribute(self):
-        """A stand-in for InlineTest: no expect_data attribute, not ORM-mapped."""
+    def test_does_not_crash_for_an_object_with_no_contract_attribute(self):
+        """A stand-in for InlineTest: no contract attribute, not ORM-mapped."""
 
         class BareTestLike:
             id = "ephemeral-id"
@@ -397,13 +397,12 @@ class TestEnsureContractFlagModified:
             contract = ensure_contract(Mock(), test, model=_model())
 
         assert contract.is_scorable
-        assert read_contract(test.expect_data).is_scorable
+        assert read_contract(test.contract).is_scorable
         mock_flag.assert_not_called()
 
     def test_a_bare_object_with_a_stale_contract_still_gets_read(self):
         """getattr must actually be used for the read too, not just the write."""
         existing = store_contract(
-            {},
             EvaluationContract(
                 prohibited_criteria=["Stale"],
                 confidence=0.9,
@@ -417,7 +416,7 @@ class TestEnsureContractFlagModified:
             user_id = "user-id"
             simulate = True
             goal = ADVERSARIAL_CONFIG["goal"]
-            expect_data = existing
+            contract = existing
             requirement = None
             topic = None
 

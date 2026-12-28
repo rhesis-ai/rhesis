@@ -270,7 +270,7 @@ class TestAutoFilterWhenBound:
         own_org_test = create_item(
             test_db,
             models.Test,
-            {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
+            {"messages": [{"role": "user", "content": "Hi"}], "requirement_id": requirement.id},
             organization_id=test_org_id,
         )
         # Deliberately stamped with a different org than its parent requirement, to
@@ -280,7 +280,7 @@ class TestAutoFilterWhenBound:
             create_item(
                 test_db,
                 models.Test,
-                {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
+                {"messages": [{"role": "user", "content": "Hi"}], "requirement_id": requirement.id},
                 organization_id=test_org2_id,
             )
 
@@ -308,14 +308,14 @@ class TestAutoFilterWhenBound:
         own_org_test = create_item(
             test_db,
             models.Test,
-            {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
+            {"messages": [{"role": "user", "content": "Hi"}], "requirement_id": requirement.id},
             organization_id=test_org_id,
         )
         with _rls_org(test_db, test_org2_id):
             create_item(
                 test_db,
                 models.Test,
-                {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
+                {"messages": [{"role": "user", "content": "Hi"}], "requirement_id": requirement.id},
                 organization_id=test_org2_id,
             )
         test_db.expire_all()

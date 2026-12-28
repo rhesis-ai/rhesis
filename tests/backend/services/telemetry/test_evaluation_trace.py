@@ -18,7 +18,7 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import (
 )
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE
-from rhesis.sdk.spec import OutputTurn, TurnSource
+from rhesis.sdk.spec import MessageRole, MessageSource, OutputMessage
 from rhesis.sdk.telemetry.reported_spans import reported_spans
 
 TRACE_ID = "a" * 32
@@ -320,11 +320,12 @@ def test_a_stored_span_keeps_its_duration_and_a_reported_one_has_none():
     assert [span.duration_ms for span in trace.spans()] == [1000.0, None]
 
 
-def _turns(*pairs, places=None):
-    """The output's turns: each ``(input, reply)`` at its 0-based place."""
+def _messages(*pairs, places=None):
+    """The output's messages: each ``(message, reply)`` at its 0-based place."""
     return [
-        OutputTurn(index=index, source=TurnSource.SCRIPT, input=said, reply=answered)
-        for index, (said, answered) in zip(places or range(len(pairs)), pairs, strict=True)
+        OutputMessage(role=role, place=place, source=MessageSource.SCRIPT, content=text)
+        for place, pair in zip(places or range(len(pairs)), pairs, strict=True)
+        for role, text in zip((MessageRole.USER, MessageRole.ASSISTANT), pair, strict=True)
     ]
 
 
@@ -334,16 +335,16 @@ def _stamped(span_id, offset, said, answered, stamp):
     return row
 
 
-def _read(rows, turns):
+def _read(rows, messages):
     db_patch, crud_patch = _stored(rows)
     with db_patch, crud_patch:
-        return with_turn_texts(load_evaluation_trace(TRACE_ID, ORG, PROJECT), turns)
+        return with_turn_texts(load_evaluation_trace(TRACE_ID, ORG, PROJECT), messages)
 
 
-def test_a_multi_turn_test_reads_its_stored_turns_in_full():
+def test_a_test_of_several_messages_reads_its_stored_texts_in_full():
     trace = _read(
         [_stamped("a" * 16, 0, "Hi", "Hel", 0), _stamped("b" * 16, 5, "Book a ro", "Booked", 1)],
-        _turns(("Hi", "Hello, how can I help?"), ("Book a room for two", "Booked")),
+        _messages(("Hi", "Hello, how can I help?"), ("Book a room for two", "Booked")),
     )
 
     assert [(m.role, m.content) for m in trace.messages().messages] == [
@@ -355,11 +356,11 @@ def test_a_multi_turn_test_reads_its_stored_turns_in_full():
     assert trace.root_spans[0].duration_ms == 1000.0
 
 
-def test_a_turns_texts_go_on_the_root_with_its_stamp_whatever_the_count():
-    # An output may list fewer turns than the trace has roots.
+def test_an_exchanges_texts_go_on_the_root_with_its_stamp_whatever_the_count():
+    # An output may list fewer exchanges than the trace has roots.
     trace = _read(
         [_stamped("a" * 16, 0, "Hi", "Hel", 0), _stamped("b" * 16, 5, "Bo", "Bk", 1)],
-        _turns(("Book a room", "Booked for two"), places=[1]),
+        _messages(("Book a room", "Booked for two"), places=[1]),
     )
 
     assert [(m.role, m.content) for m in trace.messages().messages] == [
@@ -370,8 +371,8 @@ def test_a_turns_texts_go_on_the_root_with_its_stamp_whatever_the_count():
     ]
 
 
-def test_one_turn_is_read_as_its_one_turn():
-    trace = _read([_stamped("a" * 16, 0, "Hi", "Hello", 0)], _turns(("Hi", "Hello")))
+def test_one_exchange_is_read_as_one():
+    trace = _read([_stamped("a" * 16, 0, "Hi", "Hello", 0)], _messages(("Hi", "Hello")))
 
     assert [(turn.input, turn.reply) for turn in trace.turns()] == [("Hi", "Hello")]
 
@@ -380,14 +381,14 @@ def test_a_failed_attempt_the_conversation_retried_is_left_out():
     failed = _stamped("a" * 16, 0, "Hi", "", 0)
     failed.status_code = "ERROR"
 
-    trace = _read([failed, _stamped("b" * 16, 2, "Hi", "Hello", 0)], _turns(("Hi", "Hello")))
+    trace = _read([failed, _stamped("b" * 16, 2, "Hi", "Hello", 0)], _messages(("Hi", "Hello")))
 
     assert [root.span_id for root in trace.root_spans] == ["b" * 16]
     assert trace.output == "Hello"
 
 
-def test_unstamped_turns_keep_the_stored_texts():
-    trace = _read([_turn("a" * 16, 0, "Hi", "Hel")], _turns(("Hi", "Hello")))
+def test_unstamped_roots_keep_the_stored_texts():
+    trace = _read([_turn("a" * 16, 0, "Hi", "Hel")], _messages(("Hi", "Hello")))
 
     assert trace.output == "Hel"
     assert len(trace.turns()) == 1

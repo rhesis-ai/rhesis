@@ -76,7 +76,9 @@ class TestBulkInsertsAreBatched:
         db_user,
     ):
         n = 50
-        tests = [{"turns": [{"input": f"batched-{uuid.uuid4()}"}]} for _ in range(n)]
+        tests = [
+            {"messages": [{"role": "user", "content": f"batched-{uuid.uuid4()}"}]} for _ in range(n)
+        ]
 
         def work():
             for data in tests:
@@ -108,7 +110,9 @@ class TestBulkInsertsAreBatched:
         staged = stage_item(
             db=test_db,
             model=models.Test,
-            item_data={"turns": [{"input": f"id-before-flush-{uuid.uuid4()}"}]},
+            item_data={
+                "messages": [{"role": "user", "content": f"id-before-flush-{uuid.uuid4()}"}]
+            },
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

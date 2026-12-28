@@ -130,7 +130,10 @@ def _ctx_for(endpoint, attrs=None, test_ids=("test-1",)):
         user_id="user-1",
         **options,
     )
-    ctx.test_data = {tid: MagicMock(simulate=False, turns=[{"input": "hi"}]) for tid in test_ids}
+    ctx.test_data = {
+        tid: MagicMock(simulate=False, messages=[{"role": "user", "content": "hi"}])
+        for tid in test_ids
+    }
     ctx.result_writer = SavedPlays()
     return ctx
 

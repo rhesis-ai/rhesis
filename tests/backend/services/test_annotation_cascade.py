@@ -32,7 +32,7 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 def _make_test(db: Session, organization_id, user_id) -> models.Test:
     db_test = models.Test(
-        turns=[{"input": "Does the annotation follow it?"}],
+        messages=[{"role": "user", "content": "Does the annotation follow it?"}],
         organization_id=organization_id,
         user_id=user_id,
     )

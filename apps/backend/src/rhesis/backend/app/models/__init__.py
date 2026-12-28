@@ -54,7 +54,7 @@ from .status import Status
 from .subscription import Subscription, SubscriptionPlan
 from .tag import Tag, TaggedItem
 from .task import Task
-from .test import Test, test_test_set_association
+from .test import Test, test_metric_association, test_test_set_association
 from .test_result import TestResult
 from .test_run import TestRun
 from .test_set import TestSet, test_set_metric_association
@@ -133,6 +133,7 @@ __all__ = [
     "requirement_source_association",
     "report_requirement_association",
     "report_test_run_association",
+    "test_metric_association",
     "test_test_set_association",
     "test_set_metric_association",
     "TestRunStatsView",

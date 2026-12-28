@@ -10,7 +10,7 @@ Functions tested:
 - find_unused_test_set_name: collision-free naming without a query per candidate
 - get_test_in_test_set: membership-scoped single-test lookup
 - get_tests_under_topic: topic subtree matching
-- create_explorer_test: the test insert, with and without an input turn
+- create_explorer_test: the test insert, with and without a message
 - update_explorer_test: selective field application, and the topic reload it depends on
 - reassign_tests_topic: per-test topic moves, including orphaning
 - remove_tests_from_test_set: batched association detach
@@ -72,7 +72,7 @@ def _create_test(
 ) -> models.Test:
     test = models.Test(
         topic_id=topic.id if topic else None,
-        turns=[{"input": input}] if input else [],
+        messages=[{"role": "user", "content": input}] if input else [],
         test_metadata=metadata,
         organization_id=organization_id,
         user_id=user_id,
@@ -174,7 +174,7 @@ class TestGetTestInTestSet:
 
         assert found is not None
         assert found.id == test.id
-        assert found.turns == [{"input": "How do I do the thing?"}]
+        assert found.messages == [{"role": "user", "content": "How do I do the thing?"}]
 
     def test_returns_none_for_a_test_in_a_different_set(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
@@ -199,10 +199,10 @@ class TestGetTestInTestSet:
 
         assert get_test_in_test_set(test_db, test_set.id, test.id, str(uuid.uuid4())) is None
 
-    def test_returns_a_test_without_turns(
+    def test_returns_a_test_without_messages(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """Topic markers carry no turns."""
+        """Topic markers carry no messages."""
         test_set = _create_test_set(
             test_db, f"Marker {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
@@ -217,7 +217,7 @@ class TestGetTestInTestSet:
         found = get_test_in_test_set(test_db, test_set.id, marker.id, test_org_id)
 
         assert found is not None
-        assert found.turns == []
+        assert found.messages == []
 
 
 @pytest.mark.unit
@@ -348,29 +348,33 @@ class TestCreateExplorerTest:
         topic = _create_topic(
             test_db, f"Insert {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
-        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "What is the capital of France?"}]
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "What is the capital of France?"},
+        ]
 
         db_test = create_explorer_test(
             test_db,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             topic_id=topic.id,
-            fields={"turns": turns, "language_code": "en"},
+            fields={"messages": messages, "language_code": "en"},
             metadata={"source": "garak"},
             explorer_row=True,
         )
 
         assert db_test.id is not None
-        assert db_test.turns == turns
+        assert db_test.messages == messages
         assert db_test.language_code == "en"
         assert db_test.topic_id == topic.id
         assert db_test.test_metadata == {"source": "garak"}
         assert db_test.explorer_row is True
 
-    def test_no_fields_means_no_turn(
+    def test_no_fields_means_no_message(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """This is how topic markers are stored -- a test with no turns."""
+        """This is how topic markers are stored -- a test with no messages."""
         topic = _create_topic(
             test_db, f"Marker {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
@@ -384,7 +388,7 @@ class TestCreateExplorerTest:
         )
 
         assert db_test.id is not None
-        assert db_test.turns == []
+        assert db_test.messages == []
         assert db_test.test_metadata == {"label": "topic_marker"}
         assert db_test.explorer_row is False
 
@@ -403,14 +407,19 @@ class TestMoveExplorerTest:
         db_test = _create_test(
             test_db, test_set, test_org_id, authenticated_user_id, topic=topic, input="Hi"
         )
-        db_test.turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Book"}]
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "Book"},
+        ]
+        db_test.messages = messages
         test_db.flush()
         new_topic = _create_topic(test_db, f"After {marker}", test_org_id, authenticated_user_id)
 
         moved = move_explorer_test(test_db, db_test, new_topic.id)
 
         assert moved.topic.name == f"After {marker}"
-        assert moved.turns == [{"input": "Hi", "reply": "Hello"}, {"input": "Book"}]
+        assert moved.messages == messages
 
 
 @pytest.mark.unit
@@ -629,7 +638,7 @@ def test_a_run_counts_tests_but_not_topic_markers_or_empty_tests(
     )
     _create_test(test_db, test_set, test_org_id, authenticated_user_id, metadata={"label": "pass"})
     _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="Hi")
-    # A simulated test without a goal still runs, and errors.
+    # A test whose simulation has no goal still runs, and errors.
     _create_test(test_db, test_set, test_org_id, authenticated_user_id).simulate = True
     empty = [
         _create_test(test_db, test_set, test_org_id, authenticated_user_id, metadata=metadata)

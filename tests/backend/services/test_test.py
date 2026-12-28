@@ -37,7 +37,7 @@ def create_test_set_data(**overrides):
 def create_bulk_test_data(**overrides):
     """Create test data for bulk operations using existing factories."""
     data = {
-        "turns": [{"input": TopicDataFactory.minimal_data()["name"] + "?"}],
+        "messages": [{"role": "user", "content": TopicDataFactory.minimal_data()["name"] + "?"}],
         "topic": ["Harmless", TopicDataFactory.minimal_data()["name"]],
         "requirement": RequirementDataFactory.minimal_data()["name"],
     }
@@ -98,7 +98,7 @@ class TestBulkCreateTests:
                 assert test_obj is not None
                 assert str(test_obj.organization_id) == test_org_id
                 assert str(test_obj.user_id) == authenticated_user_id
-                assert test_obj.turns and test_obj.turns[0]["input"]
+                assert test_obj.messages and test_obj.messages[0]["content"]
                 assert test_obj.topic_id is not None
                 assert test_obj.requirement_id is not None
                 levels = test_db.query(models.Topic.levels).filter_by(id=test_obj.topic_id).scalar()
@@ -148,7 +148,7 @@ class TestBulkCreateTests:
             assert test_obj is not None
             assert str(test_obj.organization_id) == test_org_id
             assert str(test_obj.user_id) == authenticated_user_id
-            assert test_obj.turns
+            assert test_obj.messages
             assert test_obj.topic_id is not None
             assert test_obj.requirement_id is not None
 

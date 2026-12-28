@@ -436,7 +436,7 @@ class TestRecalculateOverallStatusFoldsInTurns:
 
         assert (annotated_result.execution, annotated_result.verdict) == ("ok", "fail")
         # The verdict is the annotation; the stored output is left as it ran.
-        assert "success" not in annotated_result.test_output["turns"][0]
+        assert "success" not in annotated_result.test_output["messages"][1]
 
     def test_turn_override_agreeing_with_metrics_stays_passed(self, annotated_result):
         from rhesis.backend.app.services.annotation_override.test_result import apply_override

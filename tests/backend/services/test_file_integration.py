@@ -44,7 +44,7 @@ class TestFileExecutionIntegration:
 
     @pytest.mark.asyncio
     async def test_input_files_reach_endpoint(self):
-        """A file listed on the test's turn is sent with it, as a reference."""
+        """A file listed on the test's message is sent with it, as a reference."""
         file_id = uuid4()
         reference = FileReference(
             id=str(file_id),
@@ -57,7 +57,7 @@ class TestFileExecutionIntegration:
         test = models.Test(
             id=uuid4(),
             simulate=False,
-            turns=[{"input": "describe this image", "files": [str(file_id)]}],
+            messages=[{"role": "user", "content": "describe this image", "files": [str(file_id)]}],
         )
 
         output, input_data = await _run_live(
@@ -67,7 +67,7 @@ class TestFileExecutionIntegration:
         assert input_data["input"] == "describe this image"
         assert [f.filename for f in input_data["files"]] == ["input.png"]
         assert output.output.last_reply == "response with file processed"
-        assert [f.filename for f in output.output.turns[0].files] == ["input.png"]
+        assert [f.filename for f in output.output.messages[0].files] == ["input.png"]
 
     def test_output_files_stored_on_test_result(self):
         """Output files from endpoint response are stored as File records.
@@ -115,24 +115,26 @@ class TestFileExecutionIntegration:
             assert file_create.storage_path == "attachments/org/TestResult/rid/fid/original.png"
             assert file_create.content_hash == "deadbeef"
 
-    def test_output_files_are_kept_out_of_the_stored_turn(self):
-        """Returned files become File rows; the turn keeps only the reply."""
-        from rhesis.backend.app.services.test_output import turn_of
-        from rhesis.sdk.spec import TurnSource
+    def test_output_files_are_kept_out_of_the_stored_reply(self):
+        """Returned files become File rows; the stored message keeps only the reply's text."""
+        from rhesis.backend.app.services.test_output import exchange_of
+        from rhesis.sdk.spec import MessageSource
 
         returned = {"filename": "result.png", "data": base64.b64encode(b"data").decode("ascii")}
-        turn, files = turn_of(
-            0, TurnSource.SCRIPT, "draw", {"output": "text response", "output_files": [returned]}
+        (_, reply), files = exchange_of(
+            0, MessageSource.SCRIPT, "draw", {"output": "text response", "output_files": [returned]}
         )
 
         assert files == [returned]
-        assert turn.reply == "text response"
-        assert "output_files" not in turn.model_dump(exclude_none=True)
+        assert reply.content == "text response"
+        assert "output_files" not in reply.model_dump(exclude_none=True)
 
     @pytest.mark.asyncio
     async def test_no_files_backward_compatible(self):
         """Tests without files send only the input."""
-        test = models.Test(id=uuid4(), simulate=False, turns=[{"input": "hello"}])
+        test = models.Test(
+            id=uuid4(), simulate=False, messages=[{"role": "user", "content": "hello"}]
+        )
 
         _, input_data = await _run_live(test, [], {"output": "plain text response"})
 

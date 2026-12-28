@@ -21,7 +21,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app.services.organization import EXAMPLE_PROJECT_NAME, load_initial_data
-from tests.backend.alembic.old_test_shape import old_test_shape
+from tests.backend.alembic.old_test_shape import old_test_shape, tests_as_messages
 
 RHESIS_SKIP_MIGRATIONS = os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in (
     "1",
@@ -75,14 +75,17 @@ def _is_example(conn, table: str, row_id) -> bool:
 def test_backfill_marks_only_the_seeded_example(
     admin_test_db, migration_ops, test_org_id, authenticated_user_id
 ):
+    conn = admin_test_db.connection()
+    # Seeding writes messages, so seed at that shape, then step back to turns.
+    tests_as_messages.schema_upgrade(conn)
     load_initial_data(admin_test_db, test_org_id, authenticated_user_id)
     admin_test_db.flush()
-    conn = admin_test_db.connection()
-    # Seeding writes turns now; give each example test the prompt older releases wrote.
+    tests_as_messages.schema_downgrade(conn)
+    # Give each example test the prompt older releases wrote.
     for test_id, content in conn.execute(
         sa.text(
-            "SELECT id, turns->0->>'input' FROM test"
-            " WHERE organization_id = :org AND turns->0->>'input' IS NOT NULL"
+            "SELECT id, turns->0->>'content' FROM test"
+            " WHERE organization_id = :org AND turns->0->>'content' IS NOT NULL"
         ),
         {"org": test_org_id},
     ).all():

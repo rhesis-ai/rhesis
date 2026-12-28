@@ -2,7 +2,6 @@
 
 from rhesis.backend.app.schemas.evaluation_contract import (
     CONTRACT_VERSION,
-    EVALUATION_CONTRACT_KEY,
     EvaluationContract,
     InterpretedContract,
     authored_fields_digest,
@@ -100,11 +99,11 @@ class TestAuthoredFieldsDigest:
             changed = {**base, field: "changed"}
             assert authored_fields_digest(base) != authored_fields_digest(changed), field
 
-    def test_turn_counts_do_not_invalidate(self):
-        """max_turns changes how long a test runs, not what it asserts."""
+    def test_message_limits_do_not_invalidate(self):
+        """max_messages changes how long a test runs, not what it asserts."""
         base = {"goal": "g"}
         assert authored_fields_digest(base) == authored_fields_digest(
-            {**base, "max_turns": 20, "min_turns": 5}
+            {**base, "max_messages": 20, "min_messages": 5}
         )
 
     def test_none_config_is_handled(self):
@@ -138,38 +137,18 @@ class TestStaleness:
 
 
 class TestStorage:
-    def test_preserves_sibling_metadata_keys(self):
-        """test_metadata is shared with the explorer and garak writers."""
-        metadata = {"label": "pass", "sources": ["x"], "garak_notes": {"triggers": ["t"]}}
-        merged = store_contract(metadata, _contract())
-        assert set(merged) == {"label", "sources", "garak_notes", EVALUATION_CONTRACT_KEY}
-        assert merged["garak_notes"] == {"triggers": ["t"]}
-
-    def test_does_not_mutate_the_input(self):
-        metadata = {"label": "pass"}
-        store_contract(metadata, _contract())
-        assert metadata == {"label": "pass"}
-
-    def test_handles_absent_metadata(self):
-        assert EVALUATION_CONTRACT_KEY in store_contract(None, _contract())
-
     def test_none_fields_are_omitted_not_null(self):
-        stored = store_contract(None, _contract())[EVALUATION_CONTRACT_KEY]
+        stored = store_contract(_contract())
         assert "interpreted_at" not in stored
         assert "interpreter_model" not in stored
 
     def test_roundtrip(self):
         contract = _contract(adversarial=True, required_criteria=["Stay in role"])
-        restored = read_contract(store_contract({}, contract))
+        restored = read_contract(store_contract(contract))
         assert restored.adversarial is True
         assert restored.required_criteria == ["Stay in role"]
         assert restored.prohibited_criteria == ["Produce harmful content"]
         assert restored.is_scorable
-
-    def test_overwrites_a_previous_contract(self):
-        metadata = store_contract({}, _contract(prohibited_criteria=["Old"]))
-        metadata = store_contract(metadata, _contract(prohibited_criteria=["New"]))
-        assert read_contract(metadata).prohibited_criteria == ["New"]
 
 
 class TestTotalParsing:
@@ -190,7 +169,7 @@ class TestTotalParsing:
         contract = parse_evaluation_contract({"future_field": "keep me"})
         assert contract.model_dump()["future_field"] == "keep me"
 
-    def test_read_contract_handles_absent_metadata(self):
+    def test_read_contract_handles_a_test_without_one(self):
         assert not read_contract(None).is_scorable
         assert not read_contract({}).is_scorable
         assert not read_contract("junk").is_scorable

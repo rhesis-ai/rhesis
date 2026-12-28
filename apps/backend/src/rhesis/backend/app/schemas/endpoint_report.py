@@ -23,7 +23,7 @@ class EndpointCapabilities(BaseModel):
     """The endpoint carries a conversation past its first turn. Shown, never a gate: every
     endpoint holds a conversation, if only of one turn."""
     takes_history: bool
-    """The request mapping sends ``{{ messages }}``, so given turns reach the endpoint."""
+    """The request mapping sends ``{{ messages }}``, so written history reaches the endpoint."""
 
 
 class NameCount(BaseModel):

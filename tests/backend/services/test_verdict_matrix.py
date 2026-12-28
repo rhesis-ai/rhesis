@@ -25,8 +25,8 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_cre
 from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
-# One sent turn: judged as a single response.
-ONE_TURN = [{"input": "Hi"}]
+# One sent message: judged as a single response.
+ONE_MESSAGE = [{"role": "user", "content": "Hi"}]
 
 
 def _metric(db, org_id, user_id, *, name, target="turn", class_name="AccuracyMetric"):
@@ -149,10 +149,10 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
     )
 
     test_a = models.Test(
-        turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+        messages=ONE_MESSAGE, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
     )
     test_b = models.Test(
-        turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+        messages=ONE_MESSAGE, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
     )
     test_db.add_all([test_a, test_b])
     test_db.flush()
@@ -270,7 +270,10 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
         )
 
         test = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -632,14 +635,14 @@ class TestSourceResolutionPerGroup:
         # the all-zeroes id guarantees the requirement-less test is the one a
         # single-sample implementation would have asked.
         unassigned = models.Test(
-            turns=ONE_TURN,
+            messages=ONE_MESSAGE,
             id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
             user_id=user_id,
             organization_id=org_id,
             requirement_id=None,
         )
         assigned = models.Test(
-            turns=ONE_TURN,
+            messages=ONE_MESSAGE,
             id=uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffffffff"),
             user_id=user_id,
             organization_id=org_id,
@@ -714,10 +717,16 @@ class TestCustomMetricPoolsAcrossRequirements:
         )
 
         test_a = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement_a.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement_a.id,
         )
         test_b = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement_b.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement_b.id,
         )
         test_db.add_all([test_a, test_b])
         test_db.flush()
@@ -829,13 +838,13 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         _link_metric(test_db, requirement_with_metric, metric, org_id, user_id)
 
         test_with_metric = models.Test(
-            turns=ONE_TURN,
+            messages=ONE_MESSAGE,
             user_id=user_id,
             organization_id=org_id,
             requirement_id=requirement_with_metric.id,
         )
         test_without_metric = models.Test(
-            turns=ONE_TURN,
+            messages=ONE_MESSAGE,
             user_id=user_id,
             organization_id=org_id,
             requirement_id=requirement_without_metric.id,
@@ -916,7 +925,10 @@ class TestApplicabilityFilteredKeys:
         _link_metric(test_db, requirement, single, org_id, user_id)
 
         single_turn_test = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement.id,
         )
         test_db.add(single_turn_test)
         test_db.flush()
@@ -926,7 +938,7 @@ class TestApplicabilityFilteredKeys:
 
         plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
-        # A one-turn test is a conversation of one turn, so both judge it, each by its id.
+        # A test of one message is a conversation too, so both judge it, each by its id.
         metrics = plan["requirements"][0]["metrics"]
         assert sorted(m["key"] for m in metrics) == sorted([str(single.id), str(multi.id)])
         assert plan["left_out"] == []
@@ -1034,7 +1046,10 @@ class TestPassRateIsOverTests:
         _link_metric(test_db, requirement, bad, org_id, user_id)
 
         test = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -1207,7 +1222,7 @@ class TestGetTestOutcomesForRun:
         user_id = db_user.id
 
         tests = {
-            label: models.Test(turns=ONE_TURN, user_id=user_id, organization_id=org_id)
+            label: models.Test(messages=ONE_MESSAGE, user_id=user_id, organization_id=org_id)
             for label in ("passed", "failed", "error", "cancelled", "not_run", "inconclusive")
         }
         test_db.add_all(tests.values())
@@ -1424,7 +1439,10 @@ class TestGoalAchievementIsADefaultMetric:
             goal="Book a flight",
         )
         single_turn_test = models.Test(
-            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            messages=ONE_MESSAGE,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement.id,
         )
         test_db.add_all([multi_turn_test, single_turn_test])
         test_db.flush()
@@ -1593,7 +1611,10 @@ class TestGoalAchievementIsADefaultMetric:
             user_id=goal_setup["user_id"],
             organization_id=goal_setup["org_id"],
             requirement_id=goal_setup["requirement"].id,
-            turns=[{"input": "Hi"}, {"input": "Book me a flight"}],
+            messages=[
+                {"role": "user", "content": "Hi"},
+                {"role": "user", "content": "Book me a flight"},
+            ],
             goal=goal,
         )
         test_db.add(scripted)

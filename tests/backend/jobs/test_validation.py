@@ -38,16 +38,17 @@ def test_found_test_is_returned_scoped_to_its_organization(mocker):
 
 def _stored(**columns) -> SimpleNamespace:
     values = {
-        "turns": [],
+        "messages": [],
         "simulate": False,
         "goal": None,
         "restrictions": None,
         "expect_data": None,
         "metrics": [],
+        "contract": None,
         "instructions": None,
         "scenario": None,
-        "min_turns": None,
-        "max_turns": None,
+        "min_messages": None,
+        "max_messages": None,
     }
     return SimpleNamespace(id=uuid4(), test_metadata=None, **{**values, **columns})
 
@@ -56,19 +57,19 @@ def _stored(**columns) -> SimpleNamespace:
 @pytest.mark.parametrize(
     "test, rule",
     [
-        (_stored(), "at least one turn"),
+        (_stored(), "at least one message"),
         (_stored(simulate=True), "needs a goal"),
         (_stored(simulate=True, goal=""), "needs a goal"),
     ],
-    ids=["no_turns_no_simulation", "simulation_without_goal", "simulation_with_empty_goal"],
+    ids=["no_messages_no_simulation", "simulation_without_goal", "simulation_with_empty_goal"],
 )
 async def test_a_test_that_breaks_a_rule_is_not_run(test, rule):
     target = MagicMock()
-    target.send_turn = AsyncMock()
+    target.send_written = AsyncMock()
 
     conversation = await run_conversation(test, target, [], MagicMock(), AsyncMock())
 
     assert conversation.output.scoreable is False
     assert "breaks a rule" in conversation.output.error.message
     assert rule in conversation.output.error.message
-    target.send_turn.assert_not_awaited()
+    target.send_written.assert_not_awaited()

@@ -21,7 +21,7 @@ from rhesis.backend.app.services.test_generation_pipeline import (
     _stream_config,
     test_generation_pipeline_stream,
 )
-from rhesis.sdk.synthesizers import GenerationFacet
+from rhesis.sdk.synthesizers import Simulations
 from rhesis.sdk.synthesizers.streaming import IncrementalJsonArrayParser
 
 # ---------------------------------------------------------------------------
@@ -500,9 +500,9 @@ class TestPipelineStream:
         assert done_event["total"] == 2
 
         mock_gen.assert_called_once()
-        assert mock_gen.call_args.kwargs["facet"] == GenerationFacet.SCRIPTED
+        assert mock_gen.call_args.kwargs["simulations"] == Simulations.NONE
 
-    async def test_both_facets_with_sources_go_through_the_stream(self):
+    async def test_mixed_simulations_with_sources_go_through_the_stream(self):
         """Simulated tests and sources take the same path as scripted ones."""
         user = _make_user()
         mock_db = MagicMock()
@@ -519,8 +519,8 @@ class TestPipelineStream:
 
         sources = [{"id": str(uuid.uuid4())}]
         fake_tests = [
-            {"turns": [], "simulation": {}, "expect": {"goal": "test goal"}, "requirement": "B"},
-            {"turns": [{"input": "hi"}], "requirement": "B"},
+            {"messages": [], "simulation": {}, "expect": {"goal": "test goal"}, "requirement": "B"},
+            {"messages": [{"role": "user", "content": "hi"}], "requirement": "B"},
         ]
 
         async def _fake_stream(**kwargs):
@@ -547,7 +547,7 @@ class TestPipelineStream:
                     user=user,
                     prompt="test chatbot",
                     organization_id=org_id,
-                    facet=GenerationFacet.BOTH,
+                    simulations=Simulations.MIXED,
                     num_tests=2,
                     sources=sources,
                 )
@@ -556,7 +556,7 @@ class TestPipelineStream:
         test_events = [e for e in events if e["type"] == "test"]
         assert [e["test"] for e in test_events] == fake_tests
         mock_gen.assert_called_once()
-        assert mock_gen.call_args.kwargs["facet"] == GenerationFacet.BOTH
+        assert mock_gen.call_args.kwargs["simulations"] == Simulations.MIXED
         assert mock_gen.call_args.kwargs["sources"] == sources
 
     async def test_config_failure_aborts_pipeline(self):

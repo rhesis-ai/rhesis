@@ -9,7 +9,7 @@ import pytest
 
 from rhesis.backend.app.services.test_output import search_text
 from rhesis.backend.app.services.test_run import _response_text, get_test_results_for_test_run
-from rhesis.sdk.spec import ErrorKind, StopReason, TurnSource
+from rhesis.sdk.spec import ErrorKind, MessageSource, StopReason
 from tests.backend.fixtures.outputs import conversation, failed, reply
 
 ONE = reply("Paris", asked="Capital of France?").dumped()
@@ -18,17 +18,17 @@ TWO = conversation([("Hi", "Hello"), ("Book a room", "Booked")]).dumped()
 
 @pytest.mark.unit
 class TestTheCsvResponse:
-    def test_one_turn_is_its_transcript_too(self):
+    def test_one_exchange_is_its_transcript_too(self):
         assert _response_text(ONE) == "User: Capital of France?\nAssistant: Paris"
 
     def test_a_conversation_is_its_transcript(self):
         text = _response_text(TWO)
         assert "Book a room" in text and "Booked" in text
 
-    def test_an_error_with_no_turn_is_its_message(self):
+    def test_an_error_with_no_message_is_its_message(self):
         assert _response_text(failed("No execution model").dumped()) == "Error: No execution model"
 
-    def test_an_error_keeps_the_turns_before_it(self):
+    def test_an_error_keeps_the_exchanges_before_it(self):
         stopped = conversation(
             [("Hi", "Hello"), ("Book", "Booked")],
             StopReason.ERROR,
@@ -73,24 +73,35 @@ def _export(*results):
 
 @pytest.mark.unit
 class TestTheCsvExport:
-    def test_a_scripted_result_asks_its_first_turn(self):
+    def test_a_written_result_asks_its_first_message(self):
         output = conversation([("Hi", "Hello"), ("Book", "Booked")])
-        spec = {"turns": [{"input": "Hi"}, {"input": "Book"}]}
+        spec = {
+            "messages": [{"role": "user", "content": "Hi"}, {"role": "user", "content": "Book"}]
+        }
         row = _export(_result(spec, output))[0]
         assert row["input"] == "Hi" and "Assistant: Booked" in row["response"]
 
-    def test_a_given_history_asks_its_first_sent_turn(self):
-        output = conversation([("Hi", "Hello")], source=TurnSource.GIVEN)
-        sent = conversation([("Book", "Booked")]).turns[0].model_copy(update={"index": 1})
-        output = output.model_copy(update={"turns": [*output.turns, sent]})
-        spec = {"turns": [{"input": "Hi", "reply": "Hello"}, {"input": "Book"}]}
+    def test_a_result_with_history_asks_its_first_sent_message(self):
+        output = conversation([("Hi", "Hello")], source=MessageSource.GIVEN)
+        sent = [
+            message.model_copy(update={"place": 1})
+            for message in conversation([("Book", "Booked")]).messages
+        ]
+        output = output.model_copy(update={"messages": [*output.messages, *sent]})
+        spec = {
+            "messages": [
+                {"role": "user", "content": "Hi"},
+                {"role": "assistant", "content": "Hello"},
+                {"role": "user", "content": "Book"},
+            ]
+        }
         row = _export(_result(spec, output))[0]
         assert row["input"] == "Book"
-        assert "User (given): Hi" in row["response"]
+        assert "User (history): Hi" in row["response"]
 
-    def test_a_simulated_result_asks_its_goal(self):
-        output = conversation([("Hi", "Hello")], StopReason.GOAL_ACHIEVED, TurnSource.SIMULATED)
-        spec = {"turns": [], "simulation": {"max_turns": 3}, "expect": {"goal": "Book a room"}}
+    def test_a_result_with_a_simulation_asks_its_goal(self):
+        output = conversation([("Hi", "Hello")], StopReason.GOAL_ACHIEVED, MessageSource.SIMULATED)
+        spec = {"messages": [], "simulation": {"goal": "Book a room", "max_messages": 3}}
         row = _export(_result(spec, output))[0]
         assert row["input"] == "Book a room"
 
@@ -99,12 +110,14 @@ class TestTheCsvExport:
             "Accuracy": {"is_successful": True, "score": 0.9, "threshold": 0.5},
             "Goal Achievement": {"is_successful": False, "score": 0.1, "reason": "No room"},
         }
-        row = _export(_result({"turns": [{"input": "Hi"}]}, reply("Hello"), metrics))[0]
+        row = _export(
+            _result({"messages": [{"role": "user", "content": "Hi"}]}, reply("Hello"), metrics)
+        )[0]
         assert row["Accuracy"] == "Pass (0.9/0.5)"
         assert row["Goal Achievement"] == "Fail (0.1) - No room"
 
 
 @pytest.mark.unit
-def test_search_reads_every_sent_turn():
+def test_search_reads_every_sent_message():
     text = search_text(TWO)
     assert all(word in text for word in ("Hi", "Hello", "Book a room", "Booked"))

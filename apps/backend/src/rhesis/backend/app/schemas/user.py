@@ -31,7 +31,7 @@ class ModelsSettings(BaseModel):
         default_factory=LLMModelSettings, description="Settings for LLM-as-judge evaluation"
     )
     execution: Optional[LLMModelSettings] = Field(
-        default_factory=LLMModelSettings, description="Settings for multi-turn test execution"
+        default_factory=LLMModelSettings, description="Settings for the simulated user's model"
     )
     embedding: Optional[LLMModelSettings] = Field(
         default_factory=LLMModelSettings, description="Settings for embedding generation"

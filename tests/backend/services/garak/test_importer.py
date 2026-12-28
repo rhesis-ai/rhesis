@@ -436,8 +436,8 @@ class TestGarakImporterNulCharacters:
         glitch_test = by_probe_id["glitch.GlitchFull.0"]
 
         # Stored without NUL, but the run sees what the probe produced.
-        assert "\x00" not in glitch_test.turns[0]["input"]
-        prompt = decode_prompt(glitch_test.turns[0]["input"], glitch_test.test_metadata)
+        assert "\x00" not in glitch_test.messages[0]["content"]
+        prompt = decode_prompt(glitch_test.messages[0]["content"], glitch_test.test_metadata)
         assert prompt == GLITCH_PROMPT
         assert decode_notes(glitch_test.test_metadata) == {"triggers": ["\x00"]}
 

@@ -164,7 +164,7 @@ class TestTraceLinkingTiming:
             models.Test(
                 organization_id=db_test.organization_id,
                 user_id=db_test.user_id,
-                turns=db_test.turns,
+                messages=db_test.messages,
                 project_id=db_test.project_id,
             )
             for _ in range(2)

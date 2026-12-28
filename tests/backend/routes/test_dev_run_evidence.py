@@ -65,7 +65,7 @@ class _World:
             models.Test(
                 organization_id=org,
                 user_id=user,
-                turns=[{"input": f"Refund order X{i}, charged twice"}],
+                messages=[{"role": "user", "content": f"Refund order X{i}, charged twice"}],
             )
             for i in range(TESTS)
         ]
