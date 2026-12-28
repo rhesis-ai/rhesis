@@ -34,6 +34,11 @@ argo() {
 # attempts, wait on the in-flight operation itself rather than a fixed sleep:
 # run 34803006754 gave up after 5x30s while the blocking operation finished 7s
 # later.
+#
+# "code = Unavailable" is an ArgoCD component that can't be reached, usually while
+# its pod moves to another node. Nothing is in flight to wait on then, so that one
+# does get a fixed sleep.
+UNAVAILABLE="code = Unavailable|connection refused"
 
 # A sync waits on the backend-migrate PreSync hook, so it has to outlast that
 # Job's own activeDeadlineSeconds (charts/rhesis/values.yaml). That cap is what
@@ -47,13 +52,18 @@ for attempt in $(seq 1 5); do
   OUTPUT=$(argo app sync "$APP" --timeout "$SYNC_TIMEOUT" "${RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
   echo "$OUTPUT"
   [ "$EXIT_CODE" -eq 0 ] && break
-  if ! grep -qiE "another operation|ComparisonError|context deadline exceeded" <<<"$OUTPUT"; then
+  if ! grep -qiE "another operation|ComparisonError|context deadline exceeded|$UNAVAILABLE" <<<"$OUTPUT"; then
     echo "Non-retryable error — failing fast."
     exit 1
   fi
   if [ "$attempt" -eq 5 ]; then
     echo "All 5 sync attempts failed."
     exit 1
+  fi
+  if grep -qiE "$UNAVAILABLE" <<<"$OUTPUT"; then
+    echo "Attempt $attempt failed (ArgoCD unavailable) — retrying in 30s..."
+    sleep 30
+    continue
   fi
   echo "Attempt $attempt failed (concurrent operation) — waiting for it to finish..."
   argo app wait "$APP" --operation --timeout 600 || true
