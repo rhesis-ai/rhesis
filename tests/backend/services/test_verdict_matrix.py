@@ -454,6 +454,27 @@ class TestGetVerdictMatrix:
         index_b = plan["test_order"].index(str(setup["test_b"].id))
         assert row.verdicts[index_b] == cell
 
+    def test_a_row_flagged_as_errored_reads_as_an_error_without_one_in_the_json(
+        self, test_db: Session, verdict_matrix_setup
+    ):
+        """What the migration leaves for a judge that caught its own error."""
+        setup = verdict_matrix_setup
+        plan = build_metric_plan(
+            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+        )
+        test_run = setup["test_run"]
+        test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
+        test_db.query(models.MetricResult).filter_by(test_run_id=test_run.id).update(
+            {"errored": True, "is_successful": None, "automated_success": None}
+        )
+        test_db.commit()
+        test_db.refresh(test_run)
+
+        row = get_verdict_matrix(test_db, test_run).rows[0]
+
+        assert row.verdicts[plan["test_order"].index(str(setup["test_a"].id))] == "E"
+
     def test_columns_none_omits_test_ids(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(

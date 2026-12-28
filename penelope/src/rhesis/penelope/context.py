@@ -862,6 +862,7 @@ class TestState:
             "criteria_total",
             "criteria_failed",
             "is_successful",
+            "error",
             "reason",
             "name",
             "max_score",

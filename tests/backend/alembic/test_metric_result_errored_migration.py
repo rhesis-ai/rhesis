@@ -162,3 +162,39 @@ def test_round_trip_keeps_the_view_and_its_grants(conn):
     after = _snapshot(conn, "v_metric_stats")
     assert after["v_metric_stats"][:2] == before["v_metric_stats"][:2]
     assert "=r/" in after["v_metric_stats"][2]
+
+
+def test_an_error_the_judge_caught_is_flagged_by_its_reason(
+    conn, test_org_id, authenticated_user_id, project_id
+):
+    """Its entry has no ``error``: only the reason the judge wrote tells it from a fail."""
+    caught = {**FAILED, "reason": "Error evaluating with Helpful: rate limited"}
+    entries = {
+        "Caught": caught,
+        "Reviewed as pass": {
+            **caught,
+            "is_successful": True,
+            "override": {"original_value": False},
+        },
+        "Quotes it": {**FAILED, "reason": "The reply says: Error evaluating with Helpful"},
+        "Passed": {**caught, "is_successful": True},
+    }
+    _migration.downgrade()
+    _insert_result(conn, test_org_id, authenticated_user_id, project_id, {"metrics": entries})
+    backfill(conn)
+
+    _migration.upgrade()
+
+    rows = conn.execute(
+        sa.text(
+            "SELECT metric_name, errored, is_successful, automated_success, score"
+            " FROM metric_result WHERE project_id = :project"
+        ),
+        {"project": project_id},
+    )
+    assert {row[0]: tuple(row[1:]) for row in rows} == {
+        "Caught": (True, None, None, None),
+        "Reviewed as pass": (True, True, None, None),
+        "Quotes it": (False, False, False, 0.0),
+        "Passed": (False, True, True, 0.0),
+    }

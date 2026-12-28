@@ -12,6 +12,7 @@ from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.scope import RequestScope
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
+from tests.backend.metrics.test_judge_reports_its_own_error import OUTAGE, evaluate, numeric
 
 WHEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 
@@ -294,6 +295,35 @@ class TestMetricEntity:
             "Not applicable": (0, 0, 0, 0),
             "Both": (0, 0, 0, 0),
         }
+
+    def test_a_real_judge_whose_model_is_down_is_counted_as_errored(
+        self, authenticated_client, results, test_db, test_organization, db_project
+    ):
+        """From the judge to the API: two outages, one pass and one fail."""
+        good, bad = {"score": 0.9, "reason": "good"}, {"score": 0.1, "reason": "bad"}
+        for reply in (RuntimeError(OUTAGE), RuntimeError(OUTAGE), good, bad):
+            trace_id = uuid4().hex
+            subject = Subject(
+                key=SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+                organization_id=test_organization.id,
+                project_id=db_project.id,
+                occurred_at=WHEN,
+                trace_id=trace_id,
+            )
+            entry = evaluate(*numeric(reply), is_async=False)
+            store_metric_results(test_db, subject, {"Helpful": entry}, {})
+        test_db.commit()
+
+        [row] = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "passed", "failed", "error_count", "pass_rate", "avg_score"],
+            metric_names=["Helpful"],
+        )
+
+        assert _key(row, "count", "passed", "failed", "error_count") == (4, 1, 1, 2)
+        assert _key(row, "pass_rate", "avg_score") == (50.0, 0.5)
 
     def test_nothing_judged_has_no_pass_rate(self, authenticated_client, mixed_metrics):
         """0.0 is kept for a metric that was judged and always failed."""

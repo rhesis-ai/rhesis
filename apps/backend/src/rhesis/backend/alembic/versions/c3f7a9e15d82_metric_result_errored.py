@@ -5,8 +5,9 @@ pass or fail. ``metric_result.errored`` tells them apart, and ``v_metric_stats``
 new last column, so Insights can count errors.
 
 Stored results get the flag from the ``error`` in their JSONB entry. Older ones were stored as a
-fail with a score of 0.0; they lose both, as an errored result is stored today. A reviewer's
-verdict stays.
+fail with a score of 0.0; they lose both, as an errored result is stored today. So do results
+whose judge caught its model's error: their entry has no ``error``, only the judge's reason. A
+reviewer's verdict stays.
 
 Revision ID: c3f7a9e15d82
 Revises: b1f7a3c9e204
@@ -63,6 +64,13 @@ WHERE {_CANDIDATES}
   )
 """
 
+# How a built-in judge opened the reason of a result that reports its own failure.
+_CAUGHT_BY_JUDGE = f"""
+SELECT r.id FROM metric_result r
+WHERE {_CANDIDATES}
+  AND r.automated_success IS FALSE AND r.reason LIKE 'Error evaluating with %'
+"""
+
 _BATCH_SIZE = 1000
 
 _FLAG = sa.text("""
@@ -97,7 +105,7 @@ def upgrade() -> None:
         scope = {"org_id": org_id, "project_id": project_id}
         ids = [
             row[0]
-            for statement in (_TESTS, _TURNS, _CONVERSATIONS)
+            for statement in (_TESTS, _TURNS, _CONVERSATIONS, _CAUGHT_BY_JUDGE)
             for row in conn.execute(sa.text(statement), scope)
         ]
         if ids:

@@ -204,12 +204,10 @@ def _failure_from_result(metric: models.Metric, result: dict) -> Optional[str]:
     """The failure this result is reporting, if it is reporting one.
 
     Two shapes reach here and only one of them says ``error``. The error builder
-    sets it outright. The local strategy never does: it wraps whatever the SDK
-    handed back in ``MetricResultBuilder.success()``, and the SDK answers its own
-    failures with a result rather than an exception -- the score is a sentinel
-    (``"error"`` for a categorical metric, ``0.0`` for the rest) and the cause is
-    left in a reason it formats itself. ``success()`` carries neither the SDK's
-    ``details["error"]`` nor an ``error`` key, so the reason is all that survives.
+    sets it outright, also for an error the SDK reports in ``details["error"]``.
+    An SDK metric on an older SDK can still answer its own failure with a plain
+    result: the score is a sentinel (``"error"`` for a categorical metric, ``0.0``
+    for the rest) and the reason is all that names the cause.
 
     Reading that second shape as a verdict fails quietly, which is the danger. A
     categorical metric stores ``error`` as the verdict; a binary one stores
