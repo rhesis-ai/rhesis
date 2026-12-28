@@ -157,9 +157,9 @@ def assert_in_sync(world: World, snap: dict) -> None:
 
 
 def target_test(world: World, content: str) -> dict:
-    """The target's copy of the test whose first turn says `content`."""
+    """The target's copy of the test whose first message says `content`."""
     return next(
-        t for t in world.rows("tests") if (t.get("turns") or [{}])[0].get("input") == content
+        t for t in world.rows("tests") if (t.get("messages") or [{}])[0].get("content") == content
     )
 
 

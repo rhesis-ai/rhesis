@@ -37,20 +37,29 @@ def test_an_old_target_is_refused_before_anything_is_written(tmp_path):
     assert world.dst.writes == 0
 
 
+def _user(content: str) -> dict:
+    return {"role": "user", "content": content, "files": []}
+
+
+def _reply(response: str | None) -> dict:
+    return {"response": response, "tool_calls": None}
+
+
 def _add_rich_tests(world: World) -> dict:
-    """Tests the old shape can't hold: later turns, given replies, opening turns before a
-    simulation, test-level expectations and the test's own metrics."""
+    """Tests the old shape can't hold: several messages, history, messages before a
+    simulation, calls expected of the whole test and the test's own metrics."""
     pid, src = world.seed["project_id"], world.src
     scripted = src.insert(
         "tests", project_id=pid,
-        turns=[
-            {"input": "Hi", "files": [], "reply": "Hello, how can I help?", "expect": {}},
-            {"input": "Refund order 7", "files": ["f-1", "f-2"],
-             "expect": {"response": "Refund started"}},
-            {"input": "Thanks", "files": [], "expect": {"response": "You're welcome"}},
+        messages=[
+            _user("Hi"),
+            {"role": "assistant", "content": "Hello, how can I help?", "files": []},
+            {**_user("Refund order 7"), "files": ["f-1", "f-2"]},
+            _user("Thanks"),
         ],
         simulation=None,
-        expect={"tool_calls": [{"name": "refund"}], "contract": {"checks": ["polite"]}},
+        expect={"tool_calls": [{"name": "refund"}], "replies": [
+            _reply(None), _reply("Refund started"), _reply("You're welcome")]},
         metrics=[{"id": "8d6f3a52-1d36-4b44-9c55-3c9c3a1f0e11", "name": "Says sorry",
                   "class_name": "NumericJudge", "evaluation_prompt": "Apologises?",
                   "parameters": {"model_id": "source-model", "judge_input": "last_turn"}}],
@@ -58,9 +67,11 @@ def _add_rich_tests(world: World) -> dict:
     )  # fmt: skip
     simulated = src.insert(
         "tests", project_id=pid,
-        turns=[{"input": "I was charged twice", "files": [], "expect": {}}],
-        simulation={"scenario": "An angry customer", "max_turns": 6},
-        expect={"goal": "Get the double charge refunded", "restrictions": "No promises"},
+        messages=[_user("I was charged twice")],
+        simulation={"goal": "Get the double charge refunded", "restrictions": "No promises",
+                    "instructions": None, "scenario": "An angry customer", "min_messages": None,
+                    "max_messages": 6, "contract": {"required_criteria": ["Refunds it"]}},
+        expect={"tool_calls": None, "replies": []},
         metrics=[],
     )  # fmt: skip
     src.set_tests[world.seed["sets"][0]] += [scripted["id"], simulated["id"]]
@@ -71,7 +82,7 @@ def _copy_of(world: World, src_row: dict) -> dict:
     return next(
         t
         for t in world.rows("tests")
-        if world.dst.spec(t)["turns"] and world.dst.spec(t)["turns"][0] == src_row["turns"][0]
+        if world.dst.spec(t)["messages"][:1] == src_row["messages"][:1]
     )
 
 
@@ -82,8 +93,8 @@ def test_the_whole_test_shape_is_copied_between_new_versions(tmp_path):
     report = world.run(snap)
     for src_row in rich.values():
         copy = world.dst.spec(_copy_of(world, src_row))
-        want = {k: src_row[k] for k in ("turns", "simulation", "expect", "metrics")}
-        want["turns"] = [{**t, "files": []} for t in want["turns"]]
+        want = {k: src_row[k] for k in ("messages", "simulation", "expect", "metrics")}
+        want["messages"] = [{**x, "files": []} for x in want["messages"]]
         # Model ids are per instance, so the target's default model judges.
         want["metrics"] = [
             {**x, "parameters": {"judge_input": "last_turn"}} if x.get("parameters") else x
@@ -92,27 +103,54 @@ def test_the_whole_test_shape_is_copied_between_new_versions(tmp_path):
         assert copy == want
     copied = _copy_of(world, rich["scripted"])
     assert (copied["origin"], copied["language_code"]) == ("trace", "fr")
-    assert any("2 file(s) on test turns" in n for n in report.notes)
+    assert any("2 file(s) on test messages" in n for n in report.notes)
     assert world.run(snap, dry=True).pending_work() == 0
 
 
-def test_a_turn_changed_on_the_source_is_updated(tmp_path):
+def test_metrics_attached_to_a_test_are_copied_and_kept_in_step(tmp_path):
+    world = World(tmp_path, Shape.NEW, Shape.NEW)
+    rich = _add_rich_tests(world)
+    src = world.src.db["metrics"]
+    own = next(m["id"] for m in src.values() if m.get("project_id"))
+    builtin = next(
+        m["id"]
+        for m in src.values()
+        if not m.get("project_id") and m["class_name"].startswith("DeepEval")
+    )
+    world.src.db["tests"][rich["scripted"]["id"]]["attached_metric_ids"] = [own, builtin]
+    snap = world.snapshot()
+    world.run(snap)
+
+    copied = _copy_of(world, rich["scripted"])["attached_metric_ids"]
+    names = {world.dst.db["metrics"][mid]["name"] for mid in copied}
+    assert names == {src[own]["name"], src[builtin]["name"]}
+    assert not set(copied) & set(src), "the target's own ids"
+    assert world.run(snap, dry=True).pending_work() == 0
+
+    edited = next(t for t in snap["tests"] if t["id"] == rich["scripted"]["id"])
+    edited["attached_metric_ids"] = []
+    world.run(snap)
+    assert _copy_of(world, rich["scripted"])["attached_metric_ids"] == []
+
+
+def test_an_expected_reply_changed_on_the_source_is_updated(tmp_path):
     world = World(tmp_path, Shape.NEW, Shape.NEW)
     rich = _add_rich_tests(world)
     snap = world.snapshot()
     world.run(snap)
     edited = next(t for t in snap["tests"] if t["id"] == rich["scripted"]["id"])
-    edited["turns"][2]["expect"]["response"] = "Glad to help"
+    edited["expect"]["replies"][2]["response"] = "Glad to help"
     report = world.run(snap)
     assert report.rows["test"]["update"] == 1
     put = [b for method, path, b in world.dst.log if method == "PUT" and "/tests/" in path]
-    assert list(put[-1]) == ["turns"]
+    assert list(put[-1]) == ["expect"]
     copy = world.dst.spec(_copy_of(world, rich["scripted"]))
-    assert copy["expect"]["tool_calls"] == [{"name": "refund"}], "the rest of the shape is kept"
+    assert len(copy["messages"]) == 4, "the rest of the shape is kept"
+    assert copy["expect"]["replies"][2]["response"] == "Glad to help"
     assert world.run(snap, dry=True).pending_work() == 0
 
 
-def test_an_unclear_create_of_a_test_sent_as_turns_is_adopted(tmp_path):
+def test_an_unclear_create_of_a_test_sent_as_messages_is_adopted(tmp_path):
     world = World(tmp_path, Shape.NEW, Shape.NEW)
     world.dst.fail("POST", "^/tests/$", "commit_then_drop")
     snap = world.snapshot()
@@ -143,7 +181,7 @@ def test_a_category_becomes_the_first_topic_level_on_a_new_target(tmp_path):
     assert lost.pending_work() == 0, lost.render()
 
 
-def test_expected_calls_in_an_old_config_match_the_first_turn_on_a_new_target(tmp_path):
+def test_expected_calls_in_an_old_config_go_on_the_reply_on_a_new_target(tmp_path):
     world = World(tmp_path, Shape.OLD, Shape.NEW)
     calls = [{"name": "lookup", "arguments": None}]
     world.src.db["tests"][world.seed["tests"][3]]["test_configuration"] = {
@@ -152,7 +190,7 @@ def test_expected_calls_in_an_old_config_match_the_first_turn_on_a_new_target(tm
     snap = world.snapshot()
     world.run(snap)
     copied = target_test(world, "question 3")
-    assert world.dst.spec(copied)["turns"][0]["expect"]["tool_calls"] == [{"name": "lookup"}]
+    assert world.dst.spec(copied)["expect"]["replies"][0]["tool_calls"] == [{"name": "lookup"}]
     lost = world.run(snap, dry=True, state_path=tmp_path / "lost.json")
     assert lost.pending_work() == 0, lost.render()
 
@@ -164,11 +202,12 @@ def test_an_old_multi_turn_config_with_blank_fields_settles(tmp_path):
     snap = world.snapshot()
     world.run(snap)
     copied = next(t for t in world.rows("tests") if t["simulation"] is not None)
-    assert copied["simulation"] == {"max_turns": 10}
+    assert copied["simulation"]["goal"] == "Get a refund"
+    assert copied["simulation"]["max_messages"] == 10
     assert world.run(snap, dry=True).pending_work() == 0
 
 
-def test_an_old_prompt_next_to_a_goal_is_a_written_turn_then_the_simulation(tmp_path):
+def test_an_old_prompt_next_to_a_goal_is_a_message_then_the_simulation(tmp_path):
     world = World(tmp_path, Shape.OLD, Shape.NEW)
     world.src.db["tests"][world.seed["tests"][4]]["test_configuration"] = {
         "goal": "Get a refund",
@@ -177,13 +216,12 @@ def test_an_old_prompt_next_to_a_goal_is_a_written_turn_then_the_simulation(tmp_
     snap = world.snapshot()
     world.run(snap)
     copied = target_test(world, "question 4")
-    assert copied["turns"] == [
-        {"input": "question 4", "files": [], "expect": {"response": "expected: question 4"}}
-    ]
-    assert copied["simulation"] == {"max_turns": 10}
+    assert copied["messages"] == [_user("question 4")]
+    assert copied["simulation"]["goal"] == "Get a refund"
+    assert copied["simulation"]["max_messages"] == 10
     assert copied["expect"] == {
-        "goal": "Get a refund",
         "tool_calls": [{"name": "lookup"}, {"name": "refund"}],
+        "replies": [_reply("expected: question 4")],
     }
     lost = world.run(snap, dry=True, state_path=tmp_path / "lost.json")
     assert lost.pending_work() == 0, lost.render()

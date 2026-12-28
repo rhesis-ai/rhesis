@@ -13,9 +13,9 @@ ENDPOINT_SECRET_FIELDS = frozenset(
 
 
 def preflight(m: Migration) -> None:
-    if "turns" not in m.props("TestCreate"):
+    if "messages" not in m.props("TestCreate"):
         raise Abort(
-            "the target runs a Rhesis version from before tests had turns; upgrade it first"
+            "the target runs a Rhesis version from before tests were messages; upgrade it first"
         )
     proj = m.dst.get(f"/projects/{m.dst.project_id}")
     m.log(f"Target project: '{proj['name']}' on {m.dst.base}")

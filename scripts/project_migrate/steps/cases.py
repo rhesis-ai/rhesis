@@ -51,7 +51,7 @@ def source_fingerprint(m: Migration, src: dict) -> str:
 
 
 def spec_payload(src: dict) -> dict:
-    """The test's shape. Files aren't copied, so a turn's file ids would point at nothing."""
+    """The test's shape. Files aren't copied, so a message's file ids would point at nothing."""
     spec = spec_of(src, src.get("_prompt"))
     metrics = [_without_model(metric) for metric in src.get("metrics") or []]
     return {**spec, "metrics": metrics or None}
@@ -71,6 +71,14 @@ def _language(src: dict) -> str | None:
     return src.get("language_code") or (src.get("_prompt") or {}).get("language_code")
 
 
+def _attached(m: Migration, src: dict) -> list[str] | None:
+    """The project metrics attached to the test, as the target's ids."""
+    if src.get("attached_metric_ids") is None:
+        return None
+    metrics = {x["id"]: x for x in [*m.snap["metrics"], *m.snap.get("org_metrics", [])]}
+    return [m.metric_target(metrics[mid]) for mid in src["attached_metric_ids"]]
+
+
 def test_payload(m: Migration, src: dict) -> dict:
     payload = {
         "topic_id": m.mapped("topic", (topic_of(m, src) or {}).get("id")),
@@ -81,6 +89,7 @@ def test_payload(m: Migration, src: dict) -> dict:
         "origin": src.get("origin")
         or ("probe" if (src.get("test_metadata") or {}).get("source") == "garak" else None),
         "language_code": _language(src),
+        "attached_metric_ids": _attached(m, src),
         **spec_payload(src),
     }
     return {k: v for k, v in payload.items() if v is not None}
@@ -94,12 +103,12 @@ def tests(m: Migration) -> None:
         key = f"test:{src['id']}"
         entry = m.state.get(key) or {}
         payload = test_payload(m, src)
-        if not payload["turns"] and payload.get("simulation") is None:
+        if not payload["messages"] and payload.get("simulation") is None:
             # An older source's multi-turn test without a goal: nothing it could run.
             m.report.add("test", "skipped")
             m.tests_skipped.add(src["id"])
             continue
-        files += sum(len(t.get("files") or []) for t in src.get("turns") or [])
+        files += sum(len(t.get("files") or []) for t in src.get("messages") or [])
         target = targets.match(m, src, entry)
         if target:
             _update(m, src, target, payload)
@@ -112,7 +121,9 @@ def tests(m: Migration) -> None:
         if i % PROGRESS_EVERY == 0:
             m.log(f"  tests: {i}/{len(src_tests)}")
     if files:
-        m.report.notes.append(f"{files} file(s) on test turns were not copied; attach them by hand")
+        m.report.notes.append(
+            f"{files} file(s) on test messages were not copied; attach them by hand"
+        )
     if m.tests_skipped:
         m.report.notes.append(
             f"{len(m.tests_skipped)} test(s) with no prompt and no goal were not copied"

@@ -35,17 +35,19 @@ class Shape(str, Enum):
     """Which version of Rhesis the fake plays."""
 
     OLD = "old"  # tests are a prompt or a multi-turn config, with test and set types
-    NEW = "new"  # one test shape (turns, simulation, expect, metrics), no prompts or types
+    NEW = "new"  # one test shape (messages, simulation, expect, metrics), no prompts or types
 
 
-SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
+SPEC_FIELDS = ("messages", "simulation", "expect", "metrics")
 # What the new version refuses on a test write, naming the replacement.
 OLD_TEST_FIELDS = ("prompt", "prompt_id", "test_type", "test_type_id", "test_configuration",
                    "category")  # fmt: skip
 # Tables only the old version has routes for.
 OLD_TABLES = ("prompts", "categories")
-SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
-DEFAULT_MAX_TURNS = 10
+SIMULATION_FIELDS = ("goal", "restrictions", "instructions", "scenario", "min_messages",
+                     "max_messages")  # fmt: skip
+OLD_LIMITS = {"min_messages": "min_turns", "max_messages": "max_turns"}
+DEFAULT_MAX_MESSAGES = 10
 TOPIC_SEPARATOR = " › "
 # Times before this are in the past for the schedules API.
 FAKE_NOW = "2030-01-01T00:00:00+00:00"
@@ -108,7 +110,7 @@ NEW_SCHEMAS = {
         for f in SCHEMAS["TestCreate"]
         if f not in ("priority", "category_id", "status_id", *OLD_TEST_FIELDS)
     ]
-    + ["origin", "language_code", *SPEC_FIELDS],
+    + ["origin", "language_code", "attached_metric_ids", *SPEC_FIELDS],
 }
 
 
@@ -313,8 +315,8 @@ class FakeRhesis:
     def _create(self, table: str, body: dict):
         if not body.get("project_id") or body["project_id"] not in self.db["projects"]:
             return 400, {"detail": "invalid project_id"}
-        if table == "tests" and not (body.get("turns") or body.get("simulation")):
-            return 422, {"detail": "a test needs a turn or a simulation"}
+        if table == "tests" and not (body.get("messages") or body.get("simulation")):
+            return 422, {"detail": "a test needs a message or a simulation"}
         row = self.insert(table, **self._prepare(table, body))
         return 200, self._render(table, row)
 
@@ -343,39 +345,39 @@ class FakeRhesis:
             return body
         # An update keeps the parts of the shape it leaves out.
         spec = {**(self.spec(existing) if existing else {}), **sent}
-        turns = [_dumped_turn(t) for t in spec.get("turns") or []]
+        messages = [
+            {"role": m["role"], "content": m["content"], "files": m.get("files") or []}
+            for m in spec.get("messages") or []
+        ]
         simulation = spec.get("simulation")
         if simulation is not None:
-            simulation = {k: v for k, v in simulation.items() if v is not None}
-            simulation.setdefault("max_turns", DEFAULT_MAX_TURNS)
-        expect = {k: v for k, v in (spec.get("expect") or {}).items() if v is not None}
-        body.update(turns=turns, simulation=simulation, expect=expect,
-                    metrics=spec.get("metrics") or [])  # fmt: skip
+            # Like the API, every field is returned, unset ones as null.
+            simulation = {**dict.fromkeys((*SIMULATION_FIELDS, "contract")), **simulation}
+            simulation["max_messages"] = simulation["max_messages"] or DEFAULT_MAX_MESSAGES
+        body.update(messages=messages, simulation=simulation, metrics=spec.get("metrics") or [],
+                    expect=_dumped_expect(spec.get("expect")))  # fmt: skip
         return body
 
     def spec(self, row: dict) -> dict:
         """The test's shape: stored, or, for a row seeded the old way, read from its prompt and
         config as the upgrade migration does."""
-        if row.get("turns") is not None:
+        if row.get("messages") is not None:
             return {k: copy.deepcopy(row.get(k)) for k in SPEC_FIELDS}
         prompt = self.db["prompts"].get(row.get("prompt_id"))
         config = row.get("test_configuration") or {}
-        turns = []
+        messages, expect = [], {}
         if prompt:
-            expect = {"response": prompt.get("expected_response")}
-            if "goal" not in config and config.get("expected_tool_calls") is not None:
-                expect["tool_calls"] = [
-                    {k: v for k, v in call.items() if v is not None}
-                    for call in config["expected_tool_calls"]
-                ]
-            expect = {k: v for k, v in expect.items() if v is not None}
-            turns = [{"input": prompt["content"], "files": [], "expect": expect}]
-        if "goal" not in config:
-            return {"turns": turns, "simulation": None, "expect": {}, "metrics": []}
-        simulation = {k: config[k] for k in SIMULATION_FIELDS if config.get(k) is not None}
-        simulation.setdefault("max_turns", DEFAULT_MAX_TURNS)
-        expect = {k: config[k] for k in ("goal", "restrictions") if config.get(k)}
-        return {"turns": turns, "simulation": simulation, "expect": expect, "metrics": []}
+            messages = [{"role": "user", "content": prompt["content"], "files": []}]
+            expect = {"replies": [{"response": prompt.get("expected_response")}]}
+            if "goal" not in config:
+                expect["replies"][0]["tool_calls"] = config.get("expected_tool_calls")
+        simulation = None
+        if "goal" in config:
+            simulation = {k: config.get(OLD_LIMITS.get(k, k)) for k in SIMULATION_FIELDS}
+            simulation["contract"] = None
+            simulation["max_messages"] = simulation["max_messages"] or DEFAULT_MAX_MESSAGES
+        return {"messages": messages, "simulation": simulation,
+                "expect": _dumped_expect(expect), "metrics": []}  # fmt: skip
 
     def _ref(self, table: str, ref_id: str | None) -> dict | None:
         row = self.db[table].get(ref_id) if ref_id else None
@@ -687,12 +689,14 @@ def _topic_name(name) -> str:
     return TOPIC_SEPARATOR.join(part.strip() for part in levels if part.strip())
 
 
-def _dumped_turn(turn: dict) -> dict:
-    out = {"input": turn["input"], "files": turn.get("files") or []}
-    if turn.get("reply") is not None:
-        out["reply"] = turn["reply"]
-    out["expect"] = {k: v for k, v in (turn.get("expect") or {}).items() if v is not None}
-    return out
+def _dumped_expect(expect: dict | None) -> dict:
+    """Like the API: the whole test's calls and every reply, unset parts as null."""
+    expect = expect or {}
+    replies = [
+        {"response": r.get("response"), "tool_calls": r.get("tool_calls")}
+        for r in expect.get("replies") or []
+    ]
+    return {"tool_calls": expect.get("tool_calls"), "replies": replies}
 
 
 def _matches(row: dict, odata: str | None) -> bool:
