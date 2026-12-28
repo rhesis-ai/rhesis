@@ -16,9 +16,9 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BoltIcon from '@mui/icons-material/Bolt';
 import { ConfigChips, ChipConfig } from './shared/types';
 import {
-  GENERATION_FACET_LABELS,
-  type GenerationFacet,
-} from '@/constants/generation-facet';
+  GENERATION_SIMULATIONS_LABELS,
+  type GenerationSimulations,
+} from '@/constants/generation-simulations';
 import ActionBar from '@/components/common/ActionBar';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
@@ -29,7 +29,7 @@ const MAX_TESTS = 200;
 const DEFAULT_TESTS = 50;
 
 interface GenerationConfirmationProps {
-  facet: GenerationFacet;
+  simulations: GenerationSimulations;
   configChips: ConfigChips;
   testSetName: string;
   numTests: number;
@@ -46,7 +46,7 @@ interface GenerationConfirmationProps {
  * Final confirmation screen before generating tests
  */
 export default function GenerationConfirmation({
-  facet,
+  simulations,
   configChips,
   testSetName,
   numTests,
@@ -174,7 +174,10 @@ export default function GenerationConfirmation({
                 >
                   Generate
                 </Typography>
-                <Chip label={GENERATION_FACET_LABELS[facet]} color="primary" />
+                <Chip
+                  label={GENERATION_SIMULATIONS_LABELS[simulations]}
+                  color="primary"
+                />
               </Box>
 
               {/* Requirement Chips */}

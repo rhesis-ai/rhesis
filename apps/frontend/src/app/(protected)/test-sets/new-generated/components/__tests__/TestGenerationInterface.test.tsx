@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import TestGenerationInterface from '../TestGenerationInterface';
-import { GenerationFacet } from '@/constants/generation-facet';
+import { GenerationSimulations } from '@/constants/generation-simulations';
 import type { TestSample } from '../shared/types';
 
 const executeTest = jest.fn();
@@ -40,7 +40,7 @@ jest.mock('@/components/common/ConversationHistory', () => ({
 const sample: TestSample = {
   id: 's1',
   spec: {
-    turns: [{ input: 'Where is my order?', expect: {} }],
+    messages: [{ role: 'user', content: 'Where is my order?' }],
     simulation: null,
     expect: {},
   },
@@ -53,7 +53,7 @@ const sample: TestSample = {
 function renderInterface() {
   return render(
     <TestGenerationInterface
-      facet={GenerationFacet.SCRIPTED}
+      simulations={GenerationSimulations.NONE}
       configChips={{ requirement: [], topics: [] }}
       testSamples={[sample]}
       chatMessages={[]}
@@ -83,13 +83,13 @@ function renderInterface() {
 describe('TestGenerationInterface sample runs', () => {
   beforeEach(() => executeTest.mockReset());
 
-  it('shows a run that failed before any turn, and runs it again', async () => {
+  it('shows a run that failed before any message, and runs it again', async () => {
     executeTest
       .mockResolvedValueOnce({
         execution_time: 0,
         status: 'Error',
         test_output: {
-          turns: [],
+          messages: [],
           stop_reason: 'error',
           error: { kind: 'endpoint', message: 'Endpoint unreachable' },
         },
@@ -98,12 +98,18 @@ describe('TestGenerationInterface sample runs', () => {
         execution_time: 0,
         status: 'Pass',
         test_output: {
-          turns: [
+          messages: [
             {
-              index: 0,
+              role: 'user',
+              place: 0,
               source: 'script',
-              input: 'Where is my order?',
-              reply: 'It ships today',
+              content: 'Where is my order?',
+            },
+            {
+              role: 'assistant',
+              place: 0,
+              source: 'script',
+              content: 'It ships today',
             },
           ],
           stop_reason: 'script_done',

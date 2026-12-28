@@ -1,6 +1,6 @@
 /**
- * The shape of a test, mirroring `rhesis.sdk.spec` (`TestSpec`, `Turn`, `Expect`,
- * `Simulation`, `TestMetric`). The SDK's JSON Schema,
+ * The shape of a test, mirroring `rhesis.sdk.spec` (`TestSpec`, `Message`, `Expect`,
+ * `ReplyExpect`, `Simulation`, `TestMetric`). The SDK's JSON Schema,
  * `tests/fixtures/test_spec.schema.json`, is the source; `__tests__/test-spec.test.ts`
  * checks these types' keys against it and the rules below against its fixtures.
  */
@@ -8,64 +8,74 @@
 import type { ExpectedToolCall } from './expected-tool-calls';
 import type { MetricTarget, ScoreType, ThresholdOperator } from './metric';
 
-/** The most turns a test can write, and the most a simulation can run. */
-export const MAX_TURNS = 50;
-/** A simulation's turn limit when the test doesn't set one. */
-export const DEFAULT_MAX_TURNS = 10;
+/** The most user messages a test can write, and the most a simulation can send. */
+export const MAX_MESSAGES = 50;
+/** A simulation's message limit when the test doesn't set one. */
+export const DEFAULT_MAX_MESSAGES = 10;
 export const MAX_GOAL_LENGTH = 5000;
 export const MAX_SCENARIO_LENGTH = 5000;
 /** The longest `instructions` and `restrictions` can be. */
 export const MAX_GUIDANCE_LENGTH = 10000;
 
-/** Who produced a turn, stamped on its root span as `rhesis.turn.source`. */
-export const TURN_SOURCE = {
+export const MESSAGE_ROLE = {
+  USER: 'user',
+  ASSISTANT: 'assistant',
+} as const;
+export type MessageRole = (typeof MESSAGE_ROLE)[keyof typeof MESSAGE_ROLE];
+
+/** Who wrote an exchange's user message, stamped on its root span as `rhesis.turn.source`. */
+export const MESSAGE_SOURCE = {
   SCRIPT: 'script',
   GIVEN: 'given',
   SIMULATED: 'simulated',
 } as const;
-export type TurnSource = (typeof TURN_SOURCE)[keyof typeof TURN_SOURCE];
+export type MessageSource =
+  (typeof MESSAGE_SOURCE)[keyof typeof MESSAGE_SOURCE];
 
-/** Span attributes the executor stamps on each turn's root span. */
+/** Span attributes the executor stamps on each exchange's root span. Telemetry keeps "turn". */
 export const TURN_ATTRIBUTE = {
   INDEX: 'rhesis.turn.index',
   SOURCE: 'rhesis.turn.source',
 } as const;
 
-/** How a test runs, derived from its shape. Not stored. */
-export const FACET = {
-  SCRIPTED: 'scripted',
-  SIMULATED: 'simulated',
-} as const;
-export type Facet = (typeof FACET)[keyof typeof FACET];
+/**
+ * One written message. A user message is sent, unless an assistant message follows it:
+ * then both are history, handed to the endpoint and never sent.
+ */
+export interface Message {
+  role: MessageRole;
+  content: string;
+  /** File ids sent with a user message. */
+  files?: string[];
+}
 
-export interface Expect {
-  /** Turn only: the expected answer. */
+/** What one reply should be. */
+export interface ReplyExpect {
   response?: string | null;
-  /** On a turn, that turn's calls; on the test, the conversation's. [] expects none. */
+  /** The reply's calls, in order. [] expects none; absent says nothing. */
   tool_calls?: ExpectedToolCall[] | null;
-  /** Test only. */
-  goal?: string | null;
-  /** Test only. */
-  restrictions?: string | null;
-  /** Test only: the evaluation contract interpreted from the goal and restrictions. */
-  contract?: Record<string, unknown> | null;
+}
+
+/** Reference values: the whole test's tool calls, and each reply's by place. */
+export interface Expect {
+  tool_calls?: ExpectedToolCall[] | null;
+  /** Item i is the reply to user message i (history ones counted). */
+  replies?: ReplyExpect[];
 }
 
 export interface Simulation {
-  instructions?: string | null;
+  /** Required when there is a simulation. */
+  goal?: string | null;
+  restrictions?: string | null;
+  /** Shown as "Situation". */
   scenario?: string | null;
-  /** Turns before Penelope may stop early. Null: 80% of `max_turns`. */
-  min_turns?: number | null;
-  max_turns?: number;
-}
-
-export interface Turn {
-  input: string;
-  /** File ids sent with this turn. */
-  files?: string[];
-  /** Set, even to "", the turn is given history: written into the trace, never sent. */
-  reply?: string | null;
-  expect?: Expect;
+  /** How Penelope plays the user. */
+  instructions?: string | null;
+  /** The evaluation contract interpreted from the goal and restrictions. */
+  contract?: Record<string, unknown> | null;
+  /** Messages Penelope sends before she may stop early. Null: 80% of `max_messages`. */
+  min_messages?: number | null;
+  max_messages?: number;
 }
 
 export interface TestMetric {
@@ -96,11 +106,8 @@ export interface TestMetric {
 }
 
 export interface TestSpec {
-  turns: Turn[];
+  messages: Message[];
   simulation?: Simulation | null;
   expect: Expect;
   metrics: TestMetric[];
 }
-
-/** Expect fields that sit only on the test, never on a turn. */
-export const TEST_ONLY_EXPECT = ['goal', 'restrictions', 'contract'] as const;

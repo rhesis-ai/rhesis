@@ -97,7 +97,10 @@ const makeResult = (
       },
     },
     test_output: {
-      turns: [{ index: 0, source: 'script', input: 'hi', reply: 'ok' }],
+      messages: [
+        { role: 'user', place: 0, source: 'script', content: 'hi' },
+        { role: 'assistant', place: 0, content: 'ok' },
+      ],
       stop_reason: 'script_ended',
     },
     status: { id: u(10), name: 'Pass' },

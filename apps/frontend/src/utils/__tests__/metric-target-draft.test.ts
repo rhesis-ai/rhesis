@@ -671,7 +671,10 @@ describe('refinedParts', () => {
 });
 
 describe('targetNoteConfig', () => {
-  const draft = (note?: string) => ({ ...draftFromTarget(null, 'turn'), note });
+  const draft = (note?: string) => ({
+    ...draftFromTarget(null, 'turn'),
+    note,
+  });
 
   it('sends the note when there is one', () => {
     expect(targetNoteConfig(draft(' every refund '))).toEqual({

@@ -21,13 +21,13 @@ import {
 } from '@/components/common/FilterDrawer';
 import type { MetricOutcomeFilter } from './TestRunFilterBar';
 import { rem } from '@/styles/theme-constants';
-import type { Facet } from '@/utils/api-client/interfaces/test-spec';
 import {
-  FACET_OPTIONS,
-  sortedTurnCounts,
-  turnCountLabel,
+  SIMULATION_FILTER_OPTIONS,
+  SIMULATION_FILTER_TITLE,
+  messageCountLabel,
+  sortedMessageCounts,
+  type SimulationFilter,
 } from '@/constants/test-facets';
-import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export type TestRunDetailDrawerFilters = {
   overruleFilter: 'all' | 'overruled' | 'original' | 'conflicting';
@@ -35,10 +35,10 @@ export type TestRunDetailDrawerFilters = {
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
-  /** Scripted or simulated; '' for both. */
-  facet: Facet | '';
-  /** Written turns sent; empty for any. */
-  turnCounts: number[];
+  /** Has a simulation or not; '' for either. */
+  simulation: SimulationFilter | '';
+  /** Written user messages sent; empty for any. */
+  messageCounts: number[];
 };
 
 export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
@@ -48,8 +48,8 @@ export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
     taskFilter: 'all',
     metricFilters: {},
     selectedRequirements: [],
-    facet: '',
-    turnCounts: [],
+    simulation: '',
+    messageCounts: [],
   };
 
 export function extractDetailDrawerFilters(filter: {
@@ -58,8 +58,8 @@ export function extractDetailDrawerFilters(filter: {
   taskFilter: TestRunDetailDrawerFilters['taskFilter'];
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
-  facet: TestRunDetailDrawerFilters['facet'];
-  turnCounts: number[];
+  simulation: TestRunDetailDrawerFilters['simulation'];
+  messageCounts: number[];
 }): TestRunDetailDrawerFilters {
   return {
     overruleFilter: filter.overruleFilter,
@@ -67,8 +67,8 @@ export function extractDetailDrawerFilters(filter: {
     taskFilter: filter.taskFilter,
     metricFilters: filter.metricFilters,
     selectedRequirements: filter.selectedRequirements,
-    facet: filter.facet,
-    turnCounts: filter.turnCounts,
+    simulation: filter.simulation,
+    messageCounts: filter.messageCounts,
   };
 }
 
@@ -81,8 +81,8 @@ export function hasActiveTestRunDetailDrawerFilters(
     filters.taskFilter !== 'all' ||
     Object.keys(filters.metricFilters).length > 0 ||
     filters.selectedRequirements.length > 0 ||
-    filters.facet !== '' ||
-    filters.turnCounts.length > 0
+    filters.simulation !== '' ||
+    filters.messageCounts.length > 0
   );
 }
 
@@ -95,8 +95,8 @@ export function countActiveTestRunDetailDrawerFilters(
     (filters.taskFilter !== 'all' ? 1 : 0) +
     Object.keys(filters.metricFilters).length +
     filters.selectedRequirements.length +
-    (filters.facet !== '' ? 1 : 0) +
-    (filters.turnCounts.length > 0 ? 1 : 0)
+    (filters.simulation !== '' ? 1 : 0) +
+    (filters.messageCounts.length > 0 ? 1 : 0)
   );
 }
 
@@ -366,7 +366,7 @@ interface TestRunDetailFilterDrawerProps {
   availableRequirements: Array<{ id: string; name: string }>;
   availableMetrics: Array<{ name: string; description?: string }>;
   /** The distinct written-turn counts among the run's results. */
-  availableTurnCounts?: number[];
+  availableMessageCounts?: number[];
   onApply: (filters: TestRunDetailDrawerFilters) => void;
 }
 
@@ -376,7 +376,7 @@ export default function TestRunDetailFilterDrawer({
   filters,
   availableRequirements,
   availableMetrics,
-  availableTurnCounts = [],
+  availableMessageCounts = [],
   onApply,
 }: TestRunDetailFilterDrawerProps) {
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
@@ -408,19 +408,19 @@ export default function TestRunDetailFilterDrawer({
     }));
   };
 
-  const toggleTurnCount = (count: number) => {
+  const toggleMessageCount = (count: number) => {
     setDraft(prev => ({
       ...prev,
-      turnCounts: prev.turnCounts.includes(count)
-        ? prev.turnCounts.filter(value => value !== count)
-        : [...prev.turnCounts, count],
+      messageCounts: prev.messageCounts.includes(count)
+        ? prev.messageCounts.filter(value => value !== count)
+        : [...prev.messageCounts, count],
     }));
   };
 
   // A picked count stays offered, so it can't vanish out from under an active filter.
-  const turnCountOptions = sortedTurnCounts([
-    ...availableTurnCounts,
-    ...draft.turnCounts,
+  const messageCountOptions = sortedMessageCounts([
+    ...availableMessageCounts,
+    ...draft.messageCounts,
   ]);
 
   return (
@@ -449,17 +449,18 @@ export default function TestRunDetailFilterDrawer({
         </Box>
       </FilterSection>
 
-      <FilterSection title={SPEC_COPY.RUNS_AS}>
+      <FilterSection title={SIMULATION_FILTER_TITLE}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            {FACET_OPTIONS.map(option => (
+            {SIMULATION_FILTER_OPTIONS.map(option => (
               <FilterChip
                 key={option.value}
-                active={draft.facet === option.value}
+                active={draft.simulation === option.value}
                 onClick={() =>
                   setDraft(prev => ({
                     ...prev,
-                    facet: prev.facet === option.value ? '' : option.value,
+                    simulation:
+                      prev.simulation === option.value ? '' : option.value,
                   }))
                 }
               >
@@ -468,15 +469,15 @@ export default function TestRunDetailFilterDrawer({
             ))}
           </Box>
           {/* One count is no choice. */}
-          {turnCountOptions.length > 1 && (
+          {messageCountOptions.length > 1 && (
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              {turnCountOptions.map(count => (
+              {messageCountOptions.map(count => (
                 <FilterChip
                   key={count}
-                  active={draft.turnCounts.includes(count)}
-                  onClick={() => toggleTurnCount(count)}
+                  active={draft.messageCounts.includes(count)}
+                  onClick={() => toggleMessageCount(count)}
                 >
-                  {turnCountLabel(count)}
+                  {messageCountLabel(count)}
                 </FilterChip>
               ))}
             </Box>

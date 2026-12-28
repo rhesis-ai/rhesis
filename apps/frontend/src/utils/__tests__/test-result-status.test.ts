@@ -274,7 +274,7 @@ describe('testResultStatus', () => {
         test_metrics: { metrics, execution_time: 1 },
         ...(errorMessage && {
           test_output: {
-            turns: [],
+            messages: [],
             stop_reason: 'error',
             error: { kind: 'not_run', message: errorMessage },
           },

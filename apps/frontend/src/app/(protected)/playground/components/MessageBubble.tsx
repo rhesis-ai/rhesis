@@ -30,7 +30,7 @@ interface MessageBubbleProps {
   message: ChatMessage;
   /** Callback when the trace icon is clicked (for assistant messages with traces) */
   onViewTrace?: (traceId: string) => void;
-  /** Save the conversation up to this user message's turn as a test. */
+  /** Save the conversation up to this user message and its reply as a test. */
   onSaveAsTest?: (messageId: string) => void;
 }
 
@@ -212,9 +212,9 @@ export default function MessageBubble({
                   alignSelf: 'flex-end',
                 }}
               >
-                {/* Save the conversation up to this turn as a test */}
+                {/* Save the conversation up to this message as a test */}
                 {isUser && (
-                  <Tooltip title="Save as test, up to this turn">
+                  <Tooltip title="Save as test, up to this message">
                     <IconButton
                       size="small"
                       onClick={e => {

@@ -1,5 +1,5 @@
 import { BaseApiClient } from './base-client';
-import type { GenerationFacet } from '@/constants/generation-facet';
+import type { GenerationSimulations } from '@/constants/generation-simulations';
 
 /** Which OWASP Top 10 report to generate attacks from */
 export type OwaspFramework = 'llm' | 'agentic';
@@ -34,9 +34,9 @@ export interface OwaspGenerateRequest {
   name?: string;
   batch_size?: number;
   model_id?: string;
-  /** Scripted (default) attacks are written turns, usually one; simulated ones are a
-   * simulated attacker over several turns. */
-  facet?: GenerationFacet;
+  /** Which attacks get a simulation: none (default) writes messages, usually one; all has
+   * Penelope play the attacker over several messages. */
+  simulations?: GenerationSimulations;
 }
 
 /**

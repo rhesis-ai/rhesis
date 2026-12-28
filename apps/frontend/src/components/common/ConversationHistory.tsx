@@ -27,7 +27,7 @@ import type {
 import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
 import MarkdownContent from '@/components/common/MarkdownContent';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
-import { TURN_SOURCE } from '@/utils/api-client/interfaces/test-spec';
+import { MESSAGE_SOURCE } from '@/utils/api-client/interfaces/test-spec';
 import StatusChip from '@/components/common/StatusChip';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import { STATUS_LABEL, type TestResultStatus } from '@/constants/outcomes';
@@ -484,13 +484,13 @@ export default function ConversationHistory({
                         : 'text.secondary',
                   }}
                 >
-                  {SPEC_COPY.TURN(turn.turn - 1)}
+                  {SPEC_COPY.MESSAGE(turn.turn - 1)}
                 </Typography>
               </Tooltip>
 
-              {turn.source === TURN_SOURCE.GIVEN && (
+              {turn.source === MESSAGE_SOURCE.GIVEN && (
                 <Chip
-                  label={SPEC_COPY.GIVEN_HISTORY}
+                  label={SPEC_COPY.HISTORY}
                   size="small"
                   variant="outlined"
                 />
@@ -564,10 +564,10 @@ export default function ConversationHistory({
               )}
 
               {onCreateTestFromTurn && isSentTurn(turn) && (
-                <Tooltip title="Create a test from this turn">
+                <Tooltip title="Create a test from this message">
                   <IconButton
                     size="small"
-                    aria-label={`Create a test from turn ${turn.turn}`}
+                    aria-label={`Create a test from message ${turn.turn}`}
                     onClick={() => onCreateTestFromTurn(turn.turn)}
                     sx={{
                       padding: 0.5,

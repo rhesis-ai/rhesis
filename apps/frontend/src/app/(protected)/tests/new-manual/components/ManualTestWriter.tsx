@@ -53,7 +53,7 @@ import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Requirement } from '@/utils/api-client/interfaces/requirement';
-import { MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
+import { MAX_MESSAGES } from '@/utils/api-client/interfaces/test-spec';
 import type { Topic } from '@/utils/api-client/interfaces/topic';
 import { saveTestSpec } from '@/utils/api-client/test-spec-api';
 import {
@@ -68,7 +68,7 @@ import {
 const filter = createFilterOptions<string>();
 
 const WRITER_COPY = {
-  MORE_TURNS: 'More turns in the editor',
+  MORE_MESSAGES: 'More messages in the editor',
   TOPIC: 'Topic *',
   REQUIREMENT: 'Requirement *',
   LABEL_PLACEHOLDER: 'Select or type new...',
@@ -105,7 +105,7 @@ const WRITER_COPY = {
   DONE: 'Done',
 } as const;
 
-type RowText = Exclude<keyof ManualRow, 'id' | 'simulate' | 'maxTurns'>;
+type RowText = Exclude<keyof ManualRow, 'id' | 'simulate' | 'maxMessages'>;
 
 /** Everything the first paint needs, fetched together on the server. */
 export interface ManualTestWriterInitialData {
@@ -121,7 +121,13 @@ interface ManualTestWriterProps {
 const TEXT_COLUMNS: { field: RowText; label: string }[] = [
   { field: 'input', label: SPEC_COPY.USER_SAYS },
   { field: 'expected', label: SPEC_COPY.EXPECTED_RESPONSE },
+];
+
+// In the order the test page shows them; restrictions come last.
+const SIMULATION_FIELDS: { field: RowText; label: string }[] = [
   { field: 'goal', label: SPEC_COPY.GOAL },
+  { field: 'scenario', label: SPEC_COPY.SCENARIO },
+  { field: 'instructions', label: SPEC_COPY.INSTRUCTIONS },
   { field: 'restrictions', label: SPEC_COPY.RESTRICTIONS },
 ];
 
@@ -196,46 +202,36 @@ function SimulationCell({
       />
       {row.simulate && (
         <>
-          <TextField
-            size="small"
-            multiline
-            minRows={2}
-            value={row.instructions}
-            placeholder={SPEC_COPY.INSTRUCTIONS}
-            onChange={e => onChange({ instructions: e.target.value })}
-            slotProps={{
-              htmlInput: {
-                'aria-label': `${SPEC_COPY.INSTRUCTIONS}, ${rowLabel}`,
-              },
-            }}
-            disabled={disabled}
-          />
-          <TextField
-            size="small"
-            multiline
-            minRows={2}
-            value={row.scenario}
-            placeholder={SPEC_COPY.SCENARIO}
-            onChange={e => onChange({ scenario: e.target.value })}
-            slotProps={{
-              htmlInput: { 'aria-label': `${SPEC_COPY.SCENARIO}, ${rowLabel}` },
-            }}
-            disabled={disabled}
-          />
+          {SIMULATION_FIELDS.map(({ field, label }) => (
+            <TextField
+              key={field}
+              size="small"
+              multiline
+              minRows={2}
+              value={row[field]}
+              placeholder={label}
+              required={field === 'goal'}
+              onChange={e => onChange({ [field]: e.target.value })}
+              slotProps={{
+                htmlInput: { 'aria-label': `${label}, ${rowLabel}` },
+              }}
+              disabled={disabled}
+            />
+          ))}
           <TextField
             size="small"
             type="number"
-            label={SPEC_COPY.MAX_TURNS}
-            value={row.maxTurns}
+            label={SPEC_COPY.MAX_MESSAGES}
+            value={row.maxMessages}
             onChange={e =>
               onChange({
-                maxTurns: Math.min(
-                  MAX_TURNS,
+                maxMessages: Math.min(
+                  MAX_MESSAGES,
                   Math.max(1, Number(e.target.value) || 1)
                 ),
               })
             }
-            slotProps={{ htmlInput: { min: 1, max: MAX_TURNS } }}
+            slotProps={{ htmlInput: { min: 1, max: MAX_MESSAGES } }}
             disabled={disabled}
           />
         </>
@@ -245,8 +241,8 @@ function SimulationCell({
 }
 
 /**
- * Writes tests in bulk, one per row. A row is a first turn with its expected response, a goal
- * for a simulated user, or both, with the simulated user carrying on after the turn.
+ * Writes tests in bulk, one per row. A row is a first message with its expected response, a
+ * simulation with a goal for Penelope, or both, with Penelope carrying on after the message.
  */
 export default function ManualTestWriter({
   initialData,
@@ -328,7 +324,7 @@ export default function ManualTestWriter({
     setShowSaveDrawer(true);
   };
 
-  /** Uploads a row's files and puts them on its first turn. */
+  /** Uploads a row's files and puts them on its first message. */
   const attachFiles = async (
     factory: ApiClientFactory,
     row: ManualRow,
@@ -338,14 +334,14 @@ export default function ManualTestWriter({
       .getFilesClient()
       .uploadFiles(pendingFiles[row.id], testId, EntityType.TEST);
     const spec = rowSpec(row);
-    // Files on no turn are the simulated user's to attach.
-    if (!spec.turns.length) return;
-    spec.turns[0].files = uploaded.map(file => file.id);
+    // Files on no message are Penelope's to attach.
+    if (!spec.messages.length) return;
+    spec.messages[0].files = uploaded.map(file => file.id);
     await saveTestSpec(testId, spec);
   };
 
   /**
-   * Creates tests one by one, so each row's files can go on its first turn. A row that
+   * Creates tests one by one, so each row's files can go on its first message. A row that
    * fails doesn't stop the rest, so the tests already made still join the set.
    */
   const createWithFiles = async (factory: ApiClientFactory) => {
@@ -416,7 +412,7 @@ export default function ManualTestWriter({
     }
   };
 
-  /** Saves one row on its own and opens its test page, where turns are edited. */
+  /** Saves one row on its own and opens its test page, where messages are edited. */
   const saveAndOpen = async (row: ManualRow) => {
     setEditorRowId(null);
     setSaving(true);
@@ -614,11 +610,11 @@ export default function ManualTestWriter({
                         </Tooltip>
                       </TableCell>
                       <TableCell sx={{ px: 1, whiteSpace: 'nowrap' }}>
-                        <Tooltip title={WRITER_COPY.MORE_TURNS}>
+                        <Tooltip title={WRITER_COPY.MORE_MESSAGES}>
                           <span>
                             <IconButton
                               aria-label={WRITER_COPY.ROW(
-                                WRITER_COPY.MORE_TURNS,
+                                WRITER_COPY.MORE_MESSAGES,
                                 index
                               )}
                               onClick={() => handleOpenInEditor(row, index)}

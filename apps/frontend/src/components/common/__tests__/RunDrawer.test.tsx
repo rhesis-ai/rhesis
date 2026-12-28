@@ -70,8 +70,8 @@ jest.mock('@/utils/test-run-batch', () => ({
     mockExecuteBatchedTestRuns(...args),
 }));
 
-const mockTestFacets: { data: { facets: string[] } } = {
-  data: { facets: [] },
+const mockTestFacets: { data: { has_simulation: boolean[] } } = {
+  data: { has_simulation: [] },
 };
 jest.mock('@/hooks/useLookups', () => ({
   ...jest.requireActual('@/hooks/useLookups'),
@@ -951,20 +951,20 @@ describe('RunDrawer preflight', () => {
 describe('RunDrawer execution model', () => {
   beforeEach(() => mockExecutionUsage(usageItem(0, 100)));
   afterEach(() => {
-    mockTestFacets.data = { facets: [] };
+    mockTestFacets.data = { has_simulation: [] };
     jest.clearAllMocks();
   });
 
   const modelPickers = () => screen.getAllByTestId('model-selector-stub');
 
   it('asks for an execution model when the set simulates', () => {
-    mockTestFacets.data = { facets: ['simulated'] };
+    mockTestFacets.data = { has_simulation: [true] };
     renderExecuteDrawer();
     expect(modelPickers()).toHaveLength(2);
   });
 
   it('leaves the execution model out when every test is scripted', () => {
-    mockTestFacets.data = { facets: ['scripted'] };
+    mockTestFacets.data = { has_simulation: [false] };
     renderExecuteDrawer();
     expect(modelPickers()).toHaveLength(1);
   });

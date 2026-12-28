@@ -313,7 +313,7 @@ export default function PlaygroundChat({
     setTestDrawerOpen(true);
   }, [messages]);
 
-  // The turns up to this message's, with the reply that answered it.
+  // The messages up to this one, with the reply that answered it.
   const handleSaveUpToTurn = useCallback(
     (messageId: string) => {
       const index = messages.findIndex(m => m.id === messageId);

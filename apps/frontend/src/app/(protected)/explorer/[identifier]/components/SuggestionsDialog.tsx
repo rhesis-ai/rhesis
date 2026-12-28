@@ -41,7 +41,11 @@ import type {
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { lastReply, sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import {
+  lastReply,
+  sentMessageCount,
+  turnsOfResult,
+} from '@/utils/test-output';
 import ExplorerResultChip from './ExplorerResultChip';
 import { ReplyCell, TestCell } from './ExplorerCells';
 import { askText, fullSpec, replyText } from './explorer-tests';
@@ -183,7 +187,7 @@ function createBody(row: SuggestionRow): TestNodeCreate {
 function playText(row: SuggestionRow): string {
   return replyText({
     reply: lastReply(row.output) ?? null,
-    sent_turns: sentTurnCount(row.output),
+    sent_messages: sentMessageCount(row.output),
     error: row.error,
   });
 }
@@ -561,7 +565,7 @@ export default function SuggestionsDialog({
 
   const openedRow = suggestions.find(row => row._id === openedRowId);
   const openedTurns =
-    openedRow?.output && sentTurnCount(openedRow.output) > 1
+    openedRow?.output && sentMessageCount(openedRow.output) > 1
       ? turnsOfResult({
           test_output: openedRow.output,
           test_spec: openedRow.spec,

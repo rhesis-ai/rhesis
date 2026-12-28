@@ -45,7 +45,7 @@ const RESULT = {
   test_run_id: 'run-1',
   status: 'Pass',
   reply: 'Hi',
-  sent_turns: 1,
+  sent_messages: 1,
   error: null,
   metrics: {},
   annotated: false,

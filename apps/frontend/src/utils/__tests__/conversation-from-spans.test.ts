@@ -243,10 +243,12 @@ describe('turns as the test ran them', () => {
       stampedSpan('simulated'),
     ]);
     const joined = withExpectations(turns, {
-      turns: [
-        { input: 'hi', reply: 'hello', files: [], expect: {} },
-        { input: 'and?', files: [], expect: { response: 'more' } },
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'hello' },
+        { role: 'user', content: 'and?' },
       ],
+      expect: { replies: [{}, { response: 'more' }] },
     });
     expect(joined.map(t => [t.source, t.expected?.response ?? null])).toEqual([
       ['given', null],

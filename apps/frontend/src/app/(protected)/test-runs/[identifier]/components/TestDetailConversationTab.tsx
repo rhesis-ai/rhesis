@@ -175,7 +175,7 @@ export default function TestDetailConversationTab({
   // An Error stored before any turn ran may still have its turns in the trace.
   const conversationSummary = useMemo(
     () =>
-      test.test_output?.turns?.length
+      test.test_output?.messages?.length
         ? turnsOfResult(test, spanFiles)
         : mergeSpanFilesIntoConversation(
             reconstructConversationFromSpans(rootSpans),

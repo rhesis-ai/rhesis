@@ -1,6 +1,6 @@
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { sentTurnCount } from '@/utils/test-output';
+import { sentMessageCount } from '@/utils/test-output';
 
 export function formatDuration(ms: number): string {
   const mins = Math.floor(ms / 60000);
@@ -18,14 +18,14 @@ export function getRunExpectedTestCount(testRun: TestRunDetail): number | null {
   return null;
 }
 
-/** The turns sent to the endpoint; given history doesn't count. */
+/** The user messages sent to the endpoint; history doesn't count. */
 export function resolveTurnCount(result: TestResultDetail): number {
-  return sentTurnCount(result.test_output) || 1;
+  return sentMessageCount(result.test_output) || 1;
 }
 
 export function formatAvgTurnSubtitle(avg: number | null): string {
   if (avg === null) return '';
   const rounded = Math.round(avg);
-  const label = rounded === 1 ? 'turn' : 'turns';
+  const label = rounded === 1 ? 'message' : 'messages';
   return `Avg. ${rounded} ${label}`;
 }

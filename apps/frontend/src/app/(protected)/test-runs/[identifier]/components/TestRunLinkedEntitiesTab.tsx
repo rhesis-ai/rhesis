@@ -19,7 +19,7 @@ interface TestRunLinkedEntitiesTabProps {
     metrics: Array<{ name: string; description?: string }>;
   }>;
   availableMetrics: string[];
-  availableTurnCounts?: number[];
+  availableMessageCounts?: number[];
   isDownloading: boolean;
   onDownload: () => void;
   onCompare: () => void;
@@ -55,7 +55,7 @@ export default function TestRunLinkedEntitiesTab({
   onFilterChange,
   availableRequirements,
   availableMetrics,
-  availableTurnCounts,
+  availableMessageCounts,
   isDownloading,
   onDownload,
   onCompare,
@@ -103,7 +103,7 @@ export default function TestRunLinkedEntitiesTab({
         onFilterChange={onFilterChange}
         availableRequirements={availableRequirements}
         availableMetrics={availableMetrics.map(name => ({ name }))}
-        availableTurnCounts={availableTurnCounts}
+        availableMessageCounts={availableMessageCounts}
         onDownload={onDownload}
         onCompare={onCompare}
         canCompare={canCompare}

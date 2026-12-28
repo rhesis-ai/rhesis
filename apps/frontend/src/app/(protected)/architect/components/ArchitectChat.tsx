@@ -18,7 +18,10 @@ import {
   ChatAttachments,
 } from '@/hooks/useArchitectChat';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { normalizeGenerationFacet } from '@/constants/generation-facet';
+import {
+  GENERATION_SIMULATIONS_LABELS,
+  normalizeGenerationSimulations,
+} from '@/constants/generation-simulations';
 import ArchitectMessageBubble from './ArchitectMessageBubble';
 import PlanDisplay from './PlanDisplay';
 import ArchitectChatInput, {
@@ -46,7 +49,7 @@ interface PlanSpec {
   completed?: boolean;
   reuse_status?: string;
   num_tests?: number;
-  facet?: string;
+  simulations?: string;
   requirements?: string[];
   requirement?: string;
   metrics?: string[];
@@ -78,7 +81,7 @@ function planDataToMarkdown(data: Record<string, unknown>): string {
     for (const ts of testSets) {
       const box = ts.completed ? '[x]' : '[ ]';
       lines.push(
-        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} tests (${normalizeGenerationFacet(ts.facet)})`
+        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} tests (${GENERATION_SIMULATIONS_LABELS[normalizeGenerationSimulations(ts.simulations)].toLowerCase()})`
       );
       if (ts.requirements?.length)
         lines.push(`  Requirements: ${ts.requirements.join(', ')}`);

@@ -65,7 +65,7 @@ describe('getTestResultDisplayStatus', () => {
       execution: 'error',
       verdict: null,
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'error',
         error: { kind: 'not_run', message: 'The goal is unclear.' },
       },

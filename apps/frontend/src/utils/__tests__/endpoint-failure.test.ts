@@ -9,8 +9,8 @@ const OUTPUTS = outputs as unknown as Record<string, TestOutput>;
 const SAFEGUARDING_BODY = '{"detail":"Blocked by safeguarding policy"}';
 
 describe('endpointFailureOf', () => {
-  it("reads the failed turn's error, with the backend's message as summary", () => {
-    const failure = endpointFailureOf(OUTPUTS.failed_turn_output);
+  it("reads the failed reply's error, with the backend's message as summary", () => {
+    const failure = endpointFailureOf(OUTPUTS.failed_reply_output);
 
     expect(failure).toEqual({
       statusCode: 500,
@@ -22,9 +22,9 @@ describe('endpointFailureOf', () => {
     });
   });
 
-  it('reads a failure recorded with no turn', () => {
+  it('reads a failure recorded with no reply', () => {
     const failure = endpointFailureOf({
-      turns: [],
+      messages: [],
       stop_reason: 'error',
       error: {
         kind: 'endpoint',
@@ -43,7 +43,7 @@ describe('endpointFailureOf', () => {
 
   it("falls back to the error's own message without details", () => {
     const failure = endpointFailureOf({
-      turns: [],
+      messages: [],
       stop_reason: 'error',
       error: { kind: 'endpoint', message: 'The endpoint timed out' },
     });
@@ -56,7 +56,7 @@ describe('endpointFailureOf', () => {
 
   it('is null for errors that are not the endpoint, and for answers', () => {
     expect(endpointFailureOf(OUTPUTS.not_run_output)).toBeNull();
-    expect(endpointFailureOf(OUTPUTS.one_turn_output)).toBeNull();
+    expect(endpointFailureOf(OUTPUTS.one_message_output)).toBeNull();
     expect(endpointFailureOf(undefined)).toBeNull();
     expect(endpointFailureOf(null)).toBeNull();
   });

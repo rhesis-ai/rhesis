@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Skeleton, TextField } from '@mui/material';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import { useCan } from '@/components/common/Can';
-import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
+import TestConfigurationCard from '@/components/tests/spec-editor/TestConfigurationCard';
 import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Topic } from '@/utils/api-client/interfaces/explorer';
@@ -99,7 +99,7 @@ export default function ExplorerTestDrawer({
         </Box>
       )}
       {test && (
-        <TestSpecEditor
+        <TestConfigurationCard
           test={test}
           editable={canEdit}
           onUpdate={handleUpdate}

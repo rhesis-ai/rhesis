@@ -31,7 +31,7 @@ import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
 import type { Theme } from '@mui/material/styles';
 import { ConfigChips, TestSample, ChatMessage } from './shared/types';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
-import { sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import { sentMessageCount, turnsOfResult } from '@/utils/test-output';
 import ChipGroup from './shared/ChipGroup';
 import TestSampleCard from './shared/TestSampleCard';
 import ActionBar from '@/components/common/ActionBar';
@@ -42,15 +42,15 @@ import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useEndpoint, useProject } from '@/hooks/useEndpoints';
 import {
-  GENERATION_FACET_LABELS,
-  GenerationFacet,
-} from '@/constants/generation-facet';
+  GENERATION_SIMULATIONS_LABELS,
+  GenerationSimulations,
+} from '@/constants/generation-simulations';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { UUID } from 'crypto';
 
 /**
  * Runs a sample as the test it is, without judging it, and returns its conversation.
- * Throws when the run failed before any turn was sent.
+ * Throws when the run failed before any message was sent.
  */
 async function runSample(sample: TestSample, endpointId: string) {
   const result = await new ApiClientFactory().getTestsClient().executeTest({
@@ -60,7 +60,7 @@ async function runSample(sample: TestSample, endpointId: string) {
     topic: sample.topic,
     evaluate_metrics: false,
   });
-  if (result.status === 'Error' && sentTurnCount(result.test_output) === 0) {
+  if (result.status === 'Error' && sentMessageCount(result.test_output) === 0) {
     throw new Error(result.test_output?.error?.message || RUN_FAILED);
   }
   return turnsOfResult({
@@ -81,7 +81,7 @@ function clearedRun(sample: TestSample): TestSample {
 }
 
 interface TestGenerationInterfaceProps {
-  facet: GenerationFacet;
+  simulations: GenerationSimulations;
   configChips: ConfigChips;
   testSamples: TestSample[];
   chatMessages: ChatMessage[];
@@ -112,7 +112,7 @@ interface TestGenerationInterfaceProps {
  * 2-panel interface with configuration on left and preview on right
  */
 export default function TestGenerationInterface({
-  facet,
+  simulations,
   configChips,
   testSamples,
   chatMessages: _chatMessages,
@@ -703,7 +703,7 @@ export default function TestGenerationInterface({
                       Review Samples
                     </Typography>
                     <Chip
-                      label={GENERATION_FACET_LABELS[facet]}
+                      label={GENERATION_SIMULATIONS_LABELS[simulations]}
                       size="small"
                       color="primary"
                       sx={{ ml: 1 }}

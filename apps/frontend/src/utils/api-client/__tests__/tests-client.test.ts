@@ -145,7 +145,7 @@ describe('TestsClient', () => {
   describe('createTest', () => {
     it('sends POST request with test data', async () => {
       const newTest = {
-        turns: [{ input: 'Hello' }],
+        messages: [{ role: 'user' as const, content: 'Hello', files: [] }],
         language_code: 'en',
       };
       const createdTest = { id: 'new-test', ...newTest };
@@ -159,7 +159,9 @@ describe('TestsClient', () => {
         expect.stringContaining('/tests'),
         expect.objectContaining({
           method: 'POST',
-          body: expect.stringContaining('"turns":[{"input":"Hello"}]'),
+          body: expect.stringContaining(
+            '"messages":[{"role":"user","content":"Hello"'
+          ),
         })
       );
     });

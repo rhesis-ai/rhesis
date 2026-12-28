@@ -209,7 +209,7 @@ describe('NewMetricForm target', () => {
     });
   });
 
-  it('drops the name when switching back to a whole-test target', async () => {
+  it('drops the name when switching back to the whole conversation', async () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     const picker = screen.getByTestId('metric-target-builder');
 

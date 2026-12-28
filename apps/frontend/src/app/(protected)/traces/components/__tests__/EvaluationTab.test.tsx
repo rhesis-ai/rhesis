@@ -175,7 +175,7 @@ describe("EvaluationTab a test's own metric", () => {
       verdict: 'fail',
       test: { requirement: { name: 'Follows the refund policy' } },
       test_spec: {
-        turns: [],
+        messages: [],
         expect: {},
         metrics: [{ id: 'm-1', name: 'Offers a full refund' }],
       },
@@ -208,13 +208,13 @@ describe("EvaluationTab a test's own metric", () => {
 });
 
 describe("EvaluationTab a test's ask", () => {
-  it("names a scripted test's first turn as what the user says", async () => {
+  it("names a written test's first message as what the user says", async () => {
     mockTestResult.current = {
       id: 'r-3',
       execution: 'ok',
       verdict: 'fail',
       test_spec: {
-        turns: [{ input: 'Can I get a refund?' }],
+        messages: [{ role: 'user', content: 'Can I get a refund?' }],
         expect: {},
         metrics: [{ id: 'm-1', name: 'Offers a full refund' }],
       },

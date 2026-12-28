@@ -54,7 +54,7 @@ export function spanMetricNames(
   return names;
 }
 
-/** Mentionable targets on a test result: its metrics and its conversation turns. */
+/** Mentionable targets on a test result: its metrics and its replies. */
 export function useTestResultAnnotationTargets(
   test: TestResultDetail | null | undefined,
   conversationTest?: TestResultDetail | null

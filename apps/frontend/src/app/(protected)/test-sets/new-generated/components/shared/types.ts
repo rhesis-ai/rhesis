@@ -42,12 +42,12 @@ export interface SampleContext {
 }
 
 /**
- * A generated test with rating and feedback. Scripted or simulated, it is the
- * test as it is saved and run: its written turns, and a simulation if it has one.
+ * A generated test with rating and feedback, as it is saved and run: its written
+ * messages, and a simulation if it has one.
  */
 export interface TestSample {
   id: string;
-  spec: Pick<TestSpec, 'turns' | 'simulation' | 'expect'>;
+  spec: Pick<TestSpec, 'messages' | 'simulation' | 'expect'>;
   requirement: string;
   // Full topic path; its first level is the category.
   topic: string;

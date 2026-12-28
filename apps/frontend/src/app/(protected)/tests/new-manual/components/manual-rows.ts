@@ -1,11 +1,11 @@
 import {
-  DEFAULT_MAX_TURNS,
+  DEFAULT_MAX_MESSAGES,
   type TestSpec,
 } from '@/utils/api-client/interfaces/test-spec';
 import type { TestBulkCreate } from '@/utils/api-client/interfaces/tests';
-import { cleanSpec, specProblems } from '@/utils/test-spec';
+import { cleanSpec, specProblems, userMessage } from '@/utils/test-spec';
 
-/** One test as the manual writer's table holds it: an opening turn, a goal, or both. */
+/** One test as the manual writer's table holds it: a first message, a simulation, or both. */
 export interface ManualRow {
   id: string;
   input: string;
@@ -15,7 +15,7 @@ export interface ManualRow {
   simulate: boolean;
   instructions: string;
   scenario: string;
-  maxTurns: number;
+  maxMessages: number;
   topic: string;
   requirement: string;
 }
@@ -52,7 +52,7 @@ export function emptyRow(id: string): ManualRow {
     simulate: false,
     instructions: '',
     scenario: '',
-    maxTurns: DEFAULT_MAX_TURNS,
+    maxMessages: DEFAULT_MAX_MESSAGES,
     topic: '',
     requirement: '',
   };
@@ -62,20 +62,21 @@ export function rowIsEmpty(row: ManualRow): boolean {
   return TEXT_FIELDS.every(field => !row[field].trim());
 }
 
-/** The test a row writes: its text as the first turn, and a simulation when switched on. */
+/** The test a row writes: its text as the first message, and a simulation when switched on. */
 export function rowSpec(row: ManualRow): TestSpec {
+  const hasMessage = !!row.input.trim();
   return cleanSpec({
-    turns: row.input.trim()
-      ? [{ input: row.input, files: [], expect: { response: row.expected } }]
-      : [],
+    messages: hasMessage ? [userMessage(row.input)] : [],
     simulation: row.simulate
       ? {
+          goal: row.goal,
+          restrictions: row.restrictions,
           instructions: row.instructions,
           scenario: row.scenario,
-          max_turns: row.maxTurns,
+          max_messages: row.maxMessages,
         }
       : null,
-    expect: { goal: row.goal, restrictions: row.restrictions },
+    expect: hasMessage ? { replies: [{ response: row.expected }] } : {},
     metrics: [],
   });
 }

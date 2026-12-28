@@ -26,7 +26,7 @@ export function annotationsByMetric(
   return map;
 }
 
-/** The annotation on each turn, keyed by turn number parsed from "Turn N". */
+/** The annotation on each turn, keyed by its number parsed from "Turn N". */
 export function annotationsByTurn(
   summary: Summary
 ): Map<number, AnnotationSummaryEntry> {

@@ -66,17 +66,17 @@ const TARGET_FIELDS = [
   { value: 'requirement', label: 'Requirement' },
   { value: 'input', label: SPEC_COPY.USER_SAYS },
   { value: 'expected_response', label: 'Expected Response' },
-  { value: 'turns', label: 'Turns (JSON)' },
+  { value: 'messages', label: 'Messages (JSON)' },
   { value: 'simulation', label: 'Simulation (JSON)' },
   { value: 'expect', label: 'Expect (JSON)' },
   { value: 'expected_tool_calls', label: 'Expected Tool Calls (JSON)' },
-  { value: 'simulate', label: 'Simulate' },
+  { value: 'simulate', label: 'Has simulation' },
   { value: 'goal', label: 'Goal' },
-  { value: 'instructions', label: 'Instructions' },
+  { value: 'instructions', label: SPEC_COPY.INSTRUCTIONS },
   { value: 'restrictions', label: 'Restrictions' },
-  { value: 'scenario', label: 'Scenario' },
-  { value: 'min_turns', label: 'Min Turns' },
-  { value: 'max_turns', label: 'Max Turns' },
+  { value: 'scenario', label: SPEC_COPY.SCENARIO },
+  { value: 'min_messages', label: SPEC_COPY.MIN_MESSAGES },
+  { value: 'max_messages', label: SPEC_COPY.MAX_MESSAGES },
   { value: 'metrics', label: 'Metrics (JSON)' },
   { value: 'language_code', label: 'Language Code' },
   { value: 'metadata', label: 'Metadata' },
@@ -100,7 +100,7 @@ const PREVIEW_HEADERS: Record<string, string> = { [PARSED_INPUT_KEY]: 'Input' };
 
 const TITLE_ID = 'file-import-drawer-title';
 
-const TURNS_EXAMPLE = '[{"input": "Hi"}]';
+const MESSAGES_EXAMPLE = '[{"role": "user", "content": "Hi"}]';
 
 export default function FileImportDrawer({
   open,
@@ -481,21 +481,20 @@ export default function FileImportDrawer({
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
         <Typography variant="body2">
-          Each row is one test: written turns, a simulation, or both. Give every
-          row a topic; a requirement and a category are optional.
+          Each row is one test: written messages, a simulation, or both. Give
+          every row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
-          • <strong>Turns:</strong> a <strong>turns</strong> column holding the
-          turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>. Each turn is what
-          the user says. For a test of one turn, an <strong>input</strong>{' '}
-          column is the shorthand, optionally with expected_response and
-          language_code
-          <br />• <strong>Simulation:</strong> set <strong>simulate</strong> to
-          true, or fill instructions (how the simulated user should act),
-          scenario (the setting), min_turns or max_turns. With turns, the
-          simulated user carries on after them. A goal alone simulates too; next
-          to turns it&apos;s what the conversation should achieve, and nothing
-          simulates.
+          • <strong>Messages:</strong> a <strong>messages</strong> column
+          holding the messages as JSON, e.g. <code>{MESSAGES_EXAMPLE}</code>.
+          User messages are sent; an assistant message makes the user message
+          before it history. For a test of one message, an{' '}
+          <strong>input</strong> column is the shorthand, optionally with
+          expected_response and language_code
+          <br />• <strong>Simulation:</strong> fill a <strong>goal</strong>, and
+          optionally the situation (scenario), how Penelope plays the user
+          (instructions), restrictions, min_messages or max_messages. With
+          messages, Penelope carries on after them.
         </Typography>
       </Alert>
 

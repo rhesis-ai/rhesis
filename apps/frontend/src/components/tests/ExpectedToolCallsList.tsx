@@ -5,7 +5,7 @@ import type { ExpectedToolCall } from '@/utils/api-client/interfaces/expected-to
 
 interface ExpectedToolCallsListProps {
   calls: ExpectedToolCall[] | null;
-  /** Accessible name of the list, e.g. "Expected tool calls, turn 2". */
+  /** Accessible name of the list, e.g. "Tool calls in reply 2". */
   label: string;
   /** Shown when `calls` is null: the test sets no expectation. */
   noExpectation?: string;

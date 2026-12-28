@@ -60,7 +60,11 @@ import {
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import { resultGoal } from '@/utils/result-summary';
-import { isSentTurn, sentTurnCount, turnsOfResult } from '@/utils/test-output';
+import {
+  isSentTurn,
+  sentMessageCount,
+  turnsOfResult,
+} from '@/utils/test-output';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 interface TestDetailEvaluationTabProps {
@@ -260,7 +264,7 @@ function TurnJudgedAgainst({ basis }: { basis: TurnBasis }) {
         component="h4"
         fontWeight={600}
       >
-        {SPEC_COPY.TURN(turn - 1)}
+        {`Turn ${turn}`}
       </Typography>
       {expectedResponse && (
         <SectionField label={SPEC_COPY.EXPECTED_RESPONSE}>
@@ -378,7 +382,7 @@ function notScoredText(
   if (runError?.kind === ERROR_KIND.SIMULATION) {
     return {
       title: 'Not scored: the conversation was stopped before it finished',
-      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Conversation tab for the turns that did run.',
+      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Messages tab for the messages that did run.',
       detail: runError.message,
     };
   }
@@ -390,7 +394,7 @@ function notScoredText(
         endpointFailure.statusCode !== undefined
           ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
           : 'Not scored: target endpoint did not return a response',
-      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Conversation tab for what the endpoint returned.',
+      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Messages tab for what the endpoint returned.',
     };
   }
   // Not run, or the run or its judging failed.
@@ -432,7 +436,7 @@ export default function TestDetailEvaluationTab({
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
   // A unit stored without its trace sits in its turn's trace. With one sent turn that is
   // the result's own; with more, the result's trace may be another turn's, so none is guessed.
-  const sentTurns = sentTurnCount(test.test_output);
+  const sentTurns = sentMessageCount(test.test_output);
   const ownTrace = sentTurns <= 1 ? test.trace_id : undefined;
   const traceOf = (unit: UnitCheck) => unit.traceId ?? ownTrace ?? undefined;
   const canOpenUnit = (unit: UnitCheck) => !!traceOf(unit);

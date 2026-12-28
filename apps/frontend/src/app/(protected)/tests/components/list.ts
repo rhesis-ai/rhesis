@@ -3,7 +3,7 @@ import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
 import { PAGE_HEADERS } from '@/constants/page-headers';
-import { facetClause } from '@/constants/test-facets';
+import { simulationClause } from '@/constants/test-facets';
 
 /** `value` is a `PresenceFilterValue` ('all'/'with'/'without') at every call site. */
 function presenceClause(
@@ -22,7 +22,7 @@ export const TESTS_FILTERS = {
     columns: ['content', 'requirement/name', 'topic/name'],
     navs: [{ nav: '_tags_relationship', columns: ['tag/name'] }],
   },
-  facet: { kind: 'raw', toOData: facetClause },
+  simulation: { kind: 'raw', toOData: simulationClause },
   requirement: { kind: 'enum', column: 'requirement/name' },
   topic: { kind: 'enum', column: 'topic/name' },
   tagsPresence: {
