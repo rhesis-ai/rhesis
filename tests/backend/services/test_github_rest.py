@@ -11,25 +11,29 @@ from rhesis.backend.app.services.tool.rest.github import (
     _parse_github_url,
 )
 
+GITHUB = "rhesis.backend.app.services.tool.rest.github"
+REPO = "https://github.com/o/r"
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+
 
 @pytest.mark.unit
 class TestParseGithubUrl:
     """Test _parse_github_url for the supported URL shapes."""
 
     def test_repo_root_uses_default_branch(self):
-        api_url, branch = _parse_github_url("https://github.com/owner/repo")
+        [(api_url, branch)] = _parse_github_url("https://github.com/owner/repo")
         assert api_url == "https://api.github.com/repos/owner/repo/contents/"
         assert branch is None
 
     def test_blob_url_extracts_branch_and_path(self):
-        api_url, branch = _parse_github_url(
+        (api_url, branch), *_ = _parse_github_url(
             "https://github.com/owner/repo/blob/dev/src/app.py"
         )
         assert api_url == "https://api.github.com/repos/owner/repo/contents/src/app.py"
         assert branch == "dev"
 
     def test_tree_url_extracts_branch_and_dir(self):
-        api_url, branch = _parse_github_url(
+        (api_url, branch), *_ = _parse_github_url(
             "https://github.com/owner/repo/tree/feature/docs"
         )
         assert api_url == "https://api.github.com/repos/owner/repo/contents/docs"
@@ -174,3 +178,132 @@ class TestGithubFetch:
         with patch("httpx.AsyncClient.get", new_callable=AsyncMock, return_value=resp):
             with pytest.raises(ValueError, match="Invalid GitHub token"):
                 await client.fetch_all("https://github.com/o/r")
+
+
+class FakeGitHub:
+    """GitHub's contents API for one repository, answered over a mocked transport."""
+
+    def __init__(self):
+        self.branches = {"main": {}}  # {branch: {path: bytes, or None for a submodule}}
+        self.deleted = []  # paths that are still listed, but no longer there
+
+    def __call__(self, request):
+        path = request.url.path.removeprefix("/repos/o/r/contents").strip("/")
+        branch = request.url.params.get("ref", "main")
+        files = self.branches.get(branch, {})
+        if path in files and path not in self.deleted:
+            return self.file(request, path, files[path])
+        folder = f"{path}/" if path else ""
+        names = {f.removeprefix(folder).split("/")[0] for f in files if f.startswith(folder)}
+        if not names:
+            return httpx.Response(404, json={"message": "Not Found"})
+        listing = [
+            {
+                "type": "file" if folder + name in files else "dir",
+                "url": f"https://api.github.com/repos/o/r/contents/{folder}{name}?ref={branch}",
+            }
+            for name in sorted(names)
+        ]
+        return httpx.Response(200, json=listing)
+
+    def file(self, request, path, raw):
+        if raw is None:
+            return httpx.Response(200, json={"type": "submodule", "name": path})
+        if request.headers["Accept"] == "application/vnd.github.raw+json":
+            return httpx.Response(200, content=raw)
+        answer = {"type": "file", "name": path.split("/")[-1], "size": len(raw)}
+        if len(raw) > 1_000_000:
+            answer |= {"content": "", "encoding": "none"}
+        else:
+            answer |= {"content": base64.b64encode(raw).decode(), "encoding": "base64"}
+        return httpx.Response(200, json=answer)
+
+
+@pytest.fixture
+def github():
+    fake = FakeGitHub()
+    real_client = httpx.AsyncClient
+
+    def client(**kwargs):
+        return real_client(transport=httpx.MockTransport(fake), **kwargs)
+
+    with patch(f"{GITHUB}.httpx.AsyncClient", side_effect=client):
+        yield fake
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestGithubFileContents:
+    async def test_file_over_1_mb_keeps_its_text(self, github):
+        text = "One line of the export.\n" * 60_000
+        github.branches["dev"] = {"export.csv": text.encode()}
+
+        [source] = await GitHubRestClient(token="t").fetch_all(f"{REPO}/blob/dev/export.csv")
+
+        assert source.content == text
+
+    async def test_folder_brings_in_only_text(self, github):
+        github.branches["main"] = {
+            "docs/guide.md": "Größe".encode(),
+            "docs/notes.txt": "Größe".encode("utf-16"),
+            "docs/logo.png": PNG,
+            "docs/photo.png": PNG + bytes(1_000_000),
+            "docs/report.pdf": b"%PDF-1.4\n1 0 obj\n<< /Filter /ASCII85Decode >>",
+            "docs/huge.csv": b"a" * (5 * 1024 * 1024 + 1),
+            "docs/vendored": None,
+            "docs/api/calls.md": b"Calls",
+        }
+        client = GitHubRestClient(token="t")
+
+        flat = await client.fetch_all(f"{REPO}/tree/main/docs")
+        deep = await client.fetch_all(f"{REPO}/tree/main/docs", include_children=True)
+
+        assert [(s.title, s.content) for s in flat] == [
+            ("guide.md", "Größe"),
+            ("notes.txt", "Größe"),
+        ]
+        assert [s.title for s in deep] == ["calls.md", "guide.md", "notes.txt"]
+
+    @pytest.mark.parametrize("link", ["blob/main/docs/logo.png", "tree/main/docs", "tree/main"])
+    async def test_nothing_to_import_is_an_error(self, github, link):
+        github.branches["main"]["docs/logo.png"] = PNG
+
+        with pytest.raises(ValueError, match=f"Nothing to import at {REPO}/{link}"):
+            await GitHubRestClient(token="t").fetch_all(f"{REPO}/{link}")
+
+    async def test_file_deleted_during_the_import(self, github):
+        github.branches["main"] = {"docs/guide.md": b"Guide", "docs/old.md": b"Old"}
+        github.deleted = ["docs/old.md"]
+
+        with pytest.raises(ValueError, match="changed during the import"):
+            await GitHubRestClient(token="t").fetch_all(f"{REPO}/tree/main/docs")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestGithubBranchNames:
+    @pytest.mark.parametrize(
+        "link",
+        [
+            "blob/feature/new-docs/docs/guide.md",
+            "tree/feature/new-docs/docs",
+            "tree/feature/new-docs",
+            "blob/fix/%23123/docs/guide.md",
+        ],
+    )
+    async def test_branch_name_with_a_slash(self, github, link):
+        github.branches["feature/new-docs"] = {"docs/guide.md": b"New"}
+        github.branches["fix/#123"] = {"docs/guide.md": b"New"}
+
+        [source] = await GitHubRestClient(token="t").fetch_all(
+            f"{REPO}/{link}", include_children=True
+        )
+
+        assert source.content == "New"
+
+    async def test_wrong_link_is_named_in_the_error(self, github):
+        github.branches["feature/new-docs"] = {"docs/guide.md": b"New"}
+        link = f"{REPO}/blob/feature/new-docs/docs/gide.md"
+
+        with pytest.raises(ValueError, match=f"not found: {link}"):
+            await GitHubRestClient(token="t").fetch_all(link)

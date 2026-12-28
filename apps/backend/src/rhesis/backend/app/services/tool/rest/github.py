@@ -1,26 +1,31 @@
 """GitHub REST API source for deterministic file content extraction."""
 
 import base64
+import codecs
 import logging
 from typing import Any, Dict, List, Tuple
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
-from .schemas import FetchedSource
+from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 
 logger = logging.getLogger(__name__)
 
 _GITHUB_API = "https://api.github.com"
+_MAX_FILE_MB = 5  # the same limit as for uploaded files
 
 
-def _parse_github_url(url: str) -> Tuple[str, "str | None"]:
-    """Parse a full GitHub URL into (api_url, branch).
+def _parse_github_url(url: str) -> List[Tuple[str, str | None]]:
+    """Parse a full GitHub URL into the (api_url, branch) pairs it can stand for.
 
     Accepts:
       - https://github.com/owner/repo
       - https://github.com/owner/repo/blob/branch/path/to/file
       - https://github.com/owner/repo/tree/branch/path/to/dir
+
+    A URL doesn't show where a branch name that contains slashes ends, so there is
+    one pair for each place it could end, shortest name first.
 
     Returns branch=None for repo-root URLs so callers omit the ``ref``
     parameter and GitHub uses the repo's default branch.
@@ -41,16 +46,24 @@ def _parse_github_url(url: str) -> Tuple[str, "str | None"]:
         raise ValueError(f"Cannot parse owner/repo from URL: {url}")
 
     owner, repo = parts[0], parts[1]
+    contents_url = f"{_GITHUB_API}/repos/{owner}/{repo}/contents"
 
     if len(parts) >= 4 and parts[2] in ("blob", "tree"):
-        branch = parts[3]
-        path = "/".join(parts[4:])
-    else:
-        branch = None
-        path = "/".join(parts[2:])
+        return [
+            (f"{contents_url}/{'/'.join(parts[end:])}", unquote("/".join(parts[3:end])))
+            for end in range(4, len(parts) + 1)
+        ]
+    return [(f"{contents_url}/{'/'.join(parts[2:])}", None)]
 
-    api_url = f"{_GITHUB_API}/repos/{owner}/{repo}/contents/{path}"
-    return api_url, branch
+
+def _to_text(raw: bytes) -> str | None:
+    """Decode a file, or return None if it is binary."""
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    # A NUL byte marks a binary file, but some PDFs have none.
+    if b"\0" in raw or raw.startswith(b"%PDF-"):
+        return None
+    return raw.decode("utf-8", errors="replace")
 
 
 class GitHubRestClient:
@@ -106,25 +119,37 @@ class GitHubRestClient:
         """Fetch a file or directory from a GitHub URL.
 
         For files: returns a single FetchedSource.
-        For directories: returns one FetchedSource per file.
+        For directories: returns one FetchedSource per text file.
             When include_children=True, recurses into subdirectories.
         """
-        api_url, branch = _parse_github_url(url)
+        sources = None
         async with httpx.AsyncClient(headers=self._headers, timeout=30) as client:
-            return await self._fetch(client, api_url, branch, include_children)
+            for api_url, branch in _parse_github_url(url):
+                sources = await self._fetch(client, api_url, branch, include_children)
+                if sources is not None:
+                    break
+        if sources is None:
+            raise ValueError(f"GitHub resource not found: {url}. Check the URL and branch.")
+        if not sources:
+            raise ValueError(
+                f"Nothing to import at {url}. Only text files up to {_MAX_FILE_MB} MB are "
+                "imported, and subdirectories only if you include them."
+            )
+        return sources
 
     async def _fetch(
         self,
         client: httpx.AsyncClient,
         api_url: str,
-        branch: "str | None",
+        branch: str | None,
         recursive: bool,
-    ) -> List[FetchedSource]:
+    ) -> List[FetchedSource] | None:
+        """Return the text files at ``api_url``, or None if GitHub finds nothing there."""
         params = {"ref": branch} if branch else {}
         response = await client.get(api_url, params=params)
 
         if response.status_code == 404:
-            raise ValueError(f"GitHub resource not found: {api_url}. Check the URL and branch.")
+            return None
         if response.status_code == 401:
             raise ValueError(
                 "Invalid GitHub token. Please check your GITHUB_PERSONAL_ACCESS_TOKEN credentials."
@@ -136,33 +161,41 @@ class GitHubRestClient:
         if isinstance(data, list):
             sources: List[FetchedSource] = []
             for entry in data:
-                if entry["type"] == "file":
-                    sources.append(await self._fetch_file(client, entry["url"], branch))
-                elif entry["type"] == "dir" and recursive:
-                    sources.extend(await self._fetch(client, entry["url"], branch, recursive))
+                if entry["type"] == "file" or (entry["type"] == "dir" and recursive):
+                    found = await self._fetch(client, entry["url"], branch, recursive)
+                    if found is None:
+                        raise ValueError("The directory changed during the import. Try again.")
+                    sources.extend(found)
             return sources
 
-        return [self._to_source(data)]
+        content = None
+        # GitHub lists a submodule as a file too, so check the type again here.
+        if data["type"] == "file" and data.get("size", 0) <= _MAX_FILE_MB * 1024 * 1024:
+            if data.get("encoding") == "none":
+                # GitHub leaves the content of files over 1 MB out of its JSON answer.
+                response = await client.get(
+                    api_url, params=params, headers={"Accept": "application/vnd.github.raw+json"}
+                )
+                response.raise_for_status()
+                content = _to_text(response.content)
+            else:
+                content = self._decode(data)
+        if content is None:
+            logger.info("Skipping %s: not text, or over %d MB", data.get("html_url"), _MAX_FILE_MB)
+            return []
+        return [self._to_source(data, content)]
 
-    async def _fetch_file(
-        self, client: httpx.AsyncClient, api_url: str, branch: str = ""
-    ) -> FetchedSource:
-        params = {"ref": branch} if branch else {}
-        response = await client.get(api_url, params=params)
-        response.raise_for_status()
-        return self._to_source(response.json())
-
-    def _to_source(self, data: Dict[str, Any]) -> FetchedSource:
+    def _to_source(self, data: Dict[str, Any], content: str) -> FetchedSource:
         return FetchedSource(
             id=data.get("sha", data.get("path", "")),
             title=data.get("name", ""),
-            content=self._decode(data),
+            content=content,
             url=data.get("html_url"),
         )
 
     @staticmethod
-    def _decode(data: Dict[str, Any]) -> str:
+    def _decode(data: Dict[str, Any]) -> str | None:
         content = data.get("content", "")
         if data.get("encoding") == "base64":
-            return base64.b64decode(content).decode("utf-8", errors="replace")
+            return _to_text(base64.b64decode(content))
         return content
