@@ -180,7 +180,7 @@ fix them. For an idea, say whether it fits and what's still open. If we need to 
 
 ## Before you show the draft
 
-- Every claim is something you ran or read.
+- Every sentence that states a fact has its evidence in the report, and you ran or read it yourself.
 - Every suggestion was applied and tested.
 - The head commit is still the one you reviewed, and nothing you ask for is already done.
 - It reads well to someone who is new here and whose first language may not be English.

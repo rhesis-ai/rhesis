@@ -196,7 +196,10 @@ isn't ours.
 Check each finding again before it goes in the reply. For anything you suggest, apply it locally and
 run the tests, so that we never send a contributor a suggestion that doesn't work. For a larger fix that
 they'll write, a rough trial is enough, and only if you're unsure it works. If a suggestion gives
-something up, say so in the reply. Then sort:
+something up, say so in the reply.
+
+If a subagent did the review, its report is a claim too. Rerun what the reply depends on yourself. Then
+sort:
 
 - **Must fix**: wrong result, missing path, data or security risk, a slowdown or failure at a load we
   can expect, a broken repo rule that blocks the merge.
@@ -223,8 +226,12 @@ Report to the maintainer in this shape:
 **peqy:** each open point and your verdict
 **Their questions:** each one with our answer
 **Not checked:** what you couldn't verify
+**Evidence:** for each factual sentence in the draft, the command and result, or the file and line
 **Draft reply:** overview and inline comments, ready to post
 ```
+
+A sentence without evidence comes out of the draft, or becomes a question. Watch for "only", "never",
+"all" and "every": search for the exception before you write them.
 
 Security problems and internal details go only to the maintainer, never in the public reply.
 
