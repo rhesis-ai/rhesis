@@ -156,6 +156,8 @@ def whose_turn(pr):
     theirs.append(pr["createdAt"])
     for node in pr["comments"]["nodes"] + pr["reviews"]["nodes"]:
         stamp = node.get("createdAt") or node.get("submittedAt")
+        if not stamp:  # our own review that hasn't been submitted
+            continue
         if login(node) == author:
             theirs.append(stamp)
         elif node["authorAssociation"] in TEAM and login(node) != REVIEW_BOT:
@@ -233,7 +235,7 @@ def describe(pr, merged_by):
         "runs_to_approve": runs,
         "signed_off": signed,
         "bot": bot_state(pr),
-        "conflicts": pr["mergeable"] == "CONFLICTING",
+        "mergeable": pr["mergeable"],
         "issues": [i["number"] for i in pr["closingIssuesReferences"]["nodes"]],
         "flags": flags(pr, paths, merged),
         "paths": paths,
@@ -284,7 +286,8 @@ def show(rows, pairs, issues):
     print("| PR | Author (merged) | Size | Turn | Days | CI | Sign-off | peqy | Title |")
     print("|---|---|---|---|---|---|---|---|---|")
     for r in rows:
-        ci = r["ci"] + (", CONFLICTS" if r["conflicts"] else "")
+        merge = {"CONFLICTING": ", CONFLICTS", "UNKNOWN": ", conflicts unknown"}
+        ci = r["ci"] + merge.get(r["mergeable"], "")
         print(
             f"| #{r['number']}{' (draft)' if r['draft'] else ''} "
             f"| {r['author']} ({r['merged_before']}) | {r['size']} | {r['turn']} "

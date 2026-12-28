@@ -28,6 +28,7 @@ have limits too:
   a contributor needs no answer, and a push may not cover everything we asked for.
 - "Outside the team" comes from GitHub's membership, which hides private members.
 - `green` means green when it ran. `main` may have moved since.
+- `conflicts unknown` means GitHub is still working it out. Run the script again.
 
 Then read each PR's title, description and changed paths, plus the thread if there is one. That's
 enough to rank it. Save the diff for the review.

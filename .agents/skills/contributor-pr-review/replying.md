@@ -70,7 +70,7 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 
 > Thanks @name! Before we go further, let's pin down when this happens. I couldn't find a way to get
 > an empty file name here, since the upload form requires one. Did you run into it? If so, let's add
-> that case to the test. If not, I'd rather leave the code as it is, so that a real mistake still
+> that case to the test. If not, let's leave the code as it is, so that a real mistake still
 > fails loudly.
 
 **A large change we haven't agreed on**
@@ -181,6 +181,6 @@ fix them. For an idea, say whether it fits and what's still open. If we need to 
 ## Before you show the draft
 
 - Every sentence that states a fact has its evidence in the report, and you ran or read it yourself.
-- Every suggestion was applied and tested.
+- Every suggestion was tried, or is written as a question.
 - The head commit is still the one you reviewed, and nothing you ask for is already done.
 - It reads well to someone who is new here and whose first language may not be English.

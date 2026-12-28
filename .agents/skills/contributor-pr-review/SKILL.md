@@ -195,8 +195,8 @@ isn't ours.
 
 Check each finding again before it goes in the reply. For anything you suggest, apply it locally and
 run the tests, so that we never send a contributor a suggestion that doesn't work. For a larger fix that
-they'll write, a rough trial is enough, and only if you're unsure it works. If a suggestion gives
-something up, say so in the reply.
+they'll write, a rough trial is enough. If you couldn't try it, write it as a question. If a suggestion
+gives something up, say so in the reply.
 
 If a subagent did the review, its report is a claim too. Rerun what the reply depends on yourself. Then
 sort:
