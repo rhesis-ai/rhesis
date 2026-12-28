@@ -99,32 +99,34 @@ a verdict present, the asked kind of test), never text.
 
 | Id | Tier | What it checks |
 |---|---|---|
-| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page. Export writes records with topic and requirement; "More turns in the editor" saves the row and opens its test page |
-| T2 | core | Manual Test Writer: a conversation with goal, instructions, minimum and maximum turns |
-| T3 | core | Edit expected response and tool calls in the Conversation editor; nothing dropped. The Run Test drawer greys a given turn and disables Run on an endpoint without `{{ messages }}`, and allows it on one with |
-| T4 | core | Bulk-create questions and conversations through the API and the SDK |
-| T5 | core | CSV import of questions, goals, and both mixed. A downloaded set (a question, a script with given history and a goal, a simulation) imports back with the same turns, goal and kind. In the import drawer an unknown column is named in the preview and left out, a column set to (skip) isn't imported, and a row with an input and a goal stays scripted |
+| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page. Export writes records with topic and requirement; "More messages in the editor" saves the row and opens its test page |
+| T2 | core | Manual Test Writer: a simulation with a goal, instructions, minimum and maximum messages |
+| T3 | core | Edit expected response and tool calls on the Evaluation tab; nothing dropped. The Run Test drawer marks a history message and disables Run on an endpoint without `{{ messages }}`, and allows it on one with |
+| T4 | core | Bulk-create tests with and without a simulation through the API and the SDK |
+| T5 | core | CSV import of questions, goals, and both mixed. A downloaded set (a question, a test with history, a simulation) imports back with the same messages, goal and expected replies. In the import drawer an unknown column is named in the preview and left out, a column set to (skip) isn't imported, and a row with an input and a goal gets no simulation |
 | T6 | full | Generate questions and conversations from a prompt and from a source |
 | T7 | full | Generate an OWASP set; import a Garak probe |
-| T8 | core | Explorer edits, runs and exports whole tests: a question, given history and a simulation. Picking a topic in the tree and pressing Run runs it with its subtopics |
-| T8b | full | Explorer suggests questions and conversations like the session's and tries each; a scripted suggestion accepted with its Accept button is saved under the topic and runs |
-| T8c | full | Explorer runs a simulated test: the result has its turns and a Goal Achievement verdict |
-| T9 | full | Playground: chat three turns, save the conversation and one turn as tests; keeping turn 1 as given saves it with its reply |
-| T10 | core | A set holds questions and conversations; the tests list assigns both |
+| T8 | core | Explorer edits, runs and exports whole tests: a question, a test with history and a simulation. Picking a topic in the tree and pressing Run runs it with its subtopics |
+| T8b | full | Explorer suggests questions and conversations like the session's and tries each; a suggestion without a simulation accepted with its Accept button is saved under the topic and runs |
+| T8c | full | Explorer runs a simulation: the result has its messages and a Goal Achievement verdict |
+| T9 | full | Playground: send three messages, save the conversation and the first two messages as tests; keeping message 1 as history saves it with its reply |
+| T10 | core | A set holds tests with and without a simulation; the tests list assigns both |
 | T11 | core | Search tests by text (API and list) |
 | T12 | core | Delete a test that has results; the results stay |
+| T13 | core | Attach a project metric to one test on its page: it judges that test only, also when the run picks its own metrics |
+| T14 | core | A test of three messages with an expected response on the third: only that reply is compared |
 | R1 | core | Run questions on REST from the drawer with three rule metrics and a judge |
-| R2 | full | Run conversations with Penelope; each within its turn limit with a Goal Achievement verdict |
+| R2 | full | Run conversations with Penelope; each within its message limit with a Goal Achievement verdict |
 | R3 | core | Run on WebSocket and on the SDK connector (the echo connector app) |
 | R4 | core | Run a batch of two sets |
 | R5 | core | Run with two metrics picked in the drawer; only those run |
 | R6 | core | A set's own metric and its requirement's metric both run |
-| R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer; the ground-truth warning counts the sent turns of a scripted conversation |
+| R7 | core | Preflight warns about a metric that can't be judged on the endpoint, in the API and the drawer; the ground-truth warning counts the messages a test sends |
 | R8 | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire |
 | R9 | core | Cancel a run in flight |
 | R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
 | R11 | full | Run on a real agent over the SDK connector (the travel agent) |
-| A1 | core | Result view for a one-turn and a three-turn scripted test: both read as conversations, the first as Turn 1 |
+| A1 | core | Result view for a test of one message and one of three: each message with its reply |
 | A2 | core | Run grid status filter and pagination |
 | A3 | core | Compare a run with its "Run again" |
 | A4 | core | Override a verdict in the drawer and annotate from the grid |
@@ -136,12 +138,12 @@ a verdict present, the asked kind of test), never text.
 | X1 | core | Create a rule metric and a judge metric with targets and preview |
 | X2 | core | Attach metrics to a requirement and a set |
 | X3 | full | Improve a metric from annotated tuning cases |
-| X3b | full | Tune a conversation metric on a case of several turns and a goal |
+| X3b | full | Tune a conversation metric on a case of several messages and a goal |
 | X4 | full | Generate a metric from a prompt |
 | P1 | core | Stub and OTLP traces arrive and are scored by project trace metrics |
 | P2 | core | Trace list filters |
 | P3 | core | Re-score production traces: a new run, the old rows kept |
-| P4 | core | Trace view: results on the turn and the spans. On a given-history result, "Create a test from this turn" on the last turn drafts every turn with the first kept given; a given turn has no create button |
+| P4 | core | Trace view: results on the turn and the spans. On a result with history, "Create a test from this message" on the last message drafts every message with the first kept as history; a history message has no create button |
 | G1 | full | The Architect builds and runs a suite from a short PRD |
 | G2 | full | The Architect adds conversations to an existing set |
 | G3 | core | MCP: create sets, run, read results and insights |

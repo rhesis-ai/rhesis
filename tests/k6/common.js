@@ -58,9 +58,9 @@ const AUTH_ENDPOINTS = [
   { name: 'auth_test_sets', path: '/test_sets/?skip=0&limit=50' },
   { name: 'auth_annotations', path: '/annotations/?skip=0&limit=50' },
   { name: 'auth_projects', path: '/projects/?skip=0&limit=10' },
-  { name: 'auth_behaviors', path: '/behaviors/?skip=0&limit=20&sort_by=created_at&sort_order=desc' },
-  { name: 'auth_test_sets_stats', path: '/test_sets/stats' },
-  { name: 'auth_categories', path: '/categories/?skip=0&limit=10&sort_by=created_at&sort_order=desc' },
+  { name: 'auth_requirements', path: '/requirements/?skip=0&limit=20&sort_by=created_at&sort_order=desc' },
+  { name: 'auth_insights', path: '/insights/?entity=test&measures=count' },
+  { name: 'auth_topics', path: '/topics/?skip=0&limit=10&sort_by=created_at&sort_order=desc' },
   { name: 'auth_test_results', path: '/test_results/?skip=0&limit=50' },
 ];
 

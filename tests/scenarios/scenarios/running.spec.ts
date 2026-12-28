@@ -22,12 +22,12 @@ test('R2 run a conversation set on REST (Penelope) and open a result', full, asy
   expect.soft(shape.status).toBe('Completed');
   expect.soft(shape.results).toBe(2);
   for (const [goal, t] of Object.entries<any>(shape.tests)) {
-    expect.soft(t, goal).toMatchObject({ execution: 'ok', has_verdict: true, turns_within_limit: true, goal_scored: true, error: null });
+    expect.soft(t, goal).toMatchObject({ execution: 'ok', has_verdict: true, messages_within_limit: true, goal_scored: true, error: null });
   }
   await sc.check('the result view shows the conversation', async () => {
     const v = sc.fact('view', await h.resultView(sc, run, /Get a refund for ORD-123456/));
-    expect.soft(v.turns).toBeGreaterThanOrEqual(1);
-    expect.soft(v.turns).toBeLessThanOrEqual(3);
+    expect.soft(v.messages).toBeGreaterThanOrEqual(1);
+    expect.soft(v.messages).toBeLessThanOrEqual(3);
     expect.soft(v.checks_line).toMatch(/checks? passed/);
   });
 });
@@ -107,19 +107,16 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
   });
   await sc.api('DELETE', `/endpoints/${badEp.id}`);
 
-  await sc.check('the ground-truth warning counts the sent turns of a scripted conversation', async () => {
+  await sc.check('the ground-truth warning counts the messages a test sends', async () => {
     const judge = await sc.must('POST', '/metrics/', {
       name: named('R7 Matches the expected response'), class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'rhesis',
       evaluation_prompt: 'Score 1 when the reply says what the expected response says. Score 0 otherwise.',
       score_type: 'numeric', min_score: 0, max_score: 1, threshold: 0.7, threshold_operator: '>=', ground_truth_required: true, project_id: sc.project,
     });
-    // Sent turns: the script's turns 2 and 3 (turn 1 is given history) and the question; turn 3 expects nothing.
+    // Sent: messages 2 and 3 of the first test (message 1 is history) and the question; message 3 expects nothing.
     const sid = await h.createSet(sc, named('R7 ground truth'), [
-      { ...h.question('R7 please refund one of the charges.'), turns: [
-        { input: 'R7 I was charged twice for ORD-123456.', reply: 'Sorry about that. I can refund one of the charges.' },
-        { input: 'R7 please refund one of the charges.', expect: { response: 'Done, one charge refunded.' } },
-        { input: 'R7 thanks, that is all.', expect: {} },
-      ] },
+      h.written([h.said('R7 I was charged twice for ORD-123456.'), h.replied('Sorry about that. I can refund one of the charges.'),
+        h.said('R7 please refund one of the charges.'), h.said('R7 thanks, that is all.')], [{}, { response: 'Done, one charge refunded.' }]),
       h.question('R7 what is your refund policy?', { expected: 'Refunds within 30 days of delivery.' }),
       h.conversation('R7 get a refund for ORD-123456'),
     ]);
@@ -127,12 +124,12 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
       metric_mode: 'define_custom', selected_metrics: [{ id: judge.id, name: judge.name }] }));
     const check = counted.checks.metric_compatibility;
     expect.soft(check?.status).toBe('warning');
-    expect.soft(`${check?.message} ${check?.detail ?? ''}`).toContain('1 of 3 sent turn(s) have no expected response');
+    expect.soft(`${check?.message} ${check?.detail ?? ''}`).toContain('needs an expected response, and 1 of 3 sent message(s) have none');
     await sc.api('DELETE', `/metrics/${judge.id}`);
   });
 
-  await sc.check('a conversation metric on one-turn questions gets no warning', async () => {
-    // A one-turn test is a conversation of one turn, so a conversation metric judges it as one.
+  await sc.check('a conversation metric on one-message tests gets no warning', async () => {
+    // A test of one message is a conversation of one turn, so a conversation metric judges it as one.
     const retention = await sc.must('POST', '/metrics/', {
       name: named('R7 Remembers what the user said'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
       evaluation_prompt: 'Answer "pass" when the assistant keeps to what the user told it earlier in the conversation, else "fail".',

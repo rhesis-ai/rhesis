@@ -169,15 +169,14 @@ export async function runPageStatus(sc: Scenario, runId: string) {
   return body.match(/\b(Completed|Cancelled|Canceled|Failed|Partial|In Progress|Queued|Running)\b/)?.[1] ?? null;
 }
 
-/** The turns a result sent to the endpoint: every stored turn but given history. */
-export function sentTurns(out: any): any[] {
-  return (Array.isArray(out?.turns) ? out.turns : []).filter((t: any) => t.source !== 'given');
-}
+const outputMessages = (out: any, role: string): any[] =>
+  (Array.isArray(out?.messages) ? out.messages : []).filter((m: any) => m.role === role && m.source !== 'given');
 
-/** What the endpoint last said: the last sent turn's reply. */
-export function lastReply(out: any): string {
-  return sentTurns(out).filter((t: any) => t.reply).at(-1)?.reply ?? '';
-}
+/** The user messages a result sent to the endpoint: every one but the history. */
+export const sentMessages = (out: any): any[] => outputMessages(out, 'user');
+
+/** What the endpoint last said: its last reply. */
+export const lastReply = (out: any): string => outputMessages(out, 'assistant').filter(m => m.content).at(-1)?.content ?? '';
 
 /** Shape of a simulated (Penelope) run, keyed by each test's goal: the real model's text never
  *  enters the facts, only whether each conversation ran within its limits and got a verdict. */
@@ -188,12 +187,12 @@ export async function simulatedRunShape(sc: Scenario, runId: string) {
   for (const r of results) {
     const spec = r.test_spec ?? (await sc.api('GET', `/tests/${r.test_id}`)).body;
     const out = r.test_output ?? {};
-    const turns = Array.isArray(out.turns) ? sentTurns(out).length : null;
-    const max = spec?.simulation?.max_turns ?? null;
+    const sent = sentMessages(out).length;
+    const max = spec?.simulation?.max_messages ?? null;
     tests[testKey(spec)] = {
       execution: String(r.execution ?? 'none'),
       has_verdict: r.verdict != null,
-      turns_within_limit: turns !== null && (max === null || (turns >= 1 && turns <= max)),
+      messages_within_limit: sent >= 1 && (max === null || sent <= max),
       goal_scored: !!r.test_metrics?.metrics?.['Goal Achievement'],
       error: out.error ? clean(out.error.message ?? '').slice(0, 160) : null,
     };

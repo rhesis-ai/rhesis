@@ -19,38 +19,57 @@ def in_docker(url):
     )
 
 
+# The release's names for a simulation's limits.
+OLD_LIMITS = {"min_messages": "min_turns", "max_messages": "max_turns"}
+
+
 def old_shape(test):
     """A test as the release took it: a question is a prompt, a conversation a goal."""
     category, topic = test["topic"].split(" › ")
     old = {"requirement": test["requirement"], "category": category, "topic": topic}
+    expect = test["expect"]
     if "simulation" in test:
-        config = {"goal": test["expect"]["goal"], "max_turns": test["simulation"]["max_turns"]}
-        if "tool_calls" in test["expect"]:
-            config["expected_tool_calls"] = test["expect"]["tool_calls"]
-        return {**old, "test_type": "Multi-Turn", "test_configuration": config}
-    turn = test["turns"][0]
-    prompt = {"content": turn["input"], "language_code": "en"}
-    if "response" in turn["expect"]:
-        prompt["expected_response"] = turn["expect"]["response"]
-    if "tool_calls" in turn["expect"]:
-        old["test_configuration"] = {"expected_tool_calls": turn["expect"]["tool_calls"]}
+        simulation = {OLD_LIMITS.get(k, k): v for k, v in test["simulation"].items()}
+        if "tool_calls" in expect:
+            simulation["expected_tool_calls"] = expect["tool_calls"]
+        return {**old, "test_type": "Multi-Turn", "test_configuration": simulation}
+    reply = (expect.get("replies") or [{}])[0]
+    prompt = {"content": test["messages"][0]["content"], "language_code": "en"}
+    if "response" in reply:
+        prompt["expected_response"] = reply["response"]
+    if "tool_calls" in reply:
+        old["test_configuration"] = {"expected_tool_calls": reply["tool_calls"]}
     return {**old, "prompt": prompt, "test_type": "Single-Turn"}
 
 
 def takes_old_shape():
-    """Releases before tests became turns take a prompt or a goal per test."""
+    """Releases up to 0.24 take a prompt or a goal per test."""
     schemas = req("GET", "/openapi.json")["components"]["schemas"]
     return "prompt" in schemas.get("TestData", {}).get("properties", {})
 
 
+SIMULATION = (
+    "goal",
+    "instructions",
+    "restrictions",
+    "scenario",
+    "min_messages",
+    "max_messages",
+)
+
+
 def fact(test):
     """What a test asks and expects, read the same from what seed.py sends and the API returns."""
-    turn = (test.get("turns") or [{}])[0]
-    expect = turn.get("expect") or test.get("expect") or {}
-    calls = [c["name"] for c in expect.get("tool_calls") or []]
-    max_turns = (test.get("simulation") or {}).get("max_turns")
+    simulation, expect = test.get("simulation") or {}, test.get("expect") or {}
+    reply = (expect.get("replies") or [{}])[0] or {}
     return json.dumps(
-        [turn.get("input") or expect.get("goal"), expect.get("response"), calls, max_turns]
+        {
+            "says": [m["content"] for m in test.get("messages") or []],
+            "response": reply.get("response"),
+            "reply_calls": [c["name"] for c in reply.get("tool_calls") or []],
+            "calls": [c["name"] for c in expect.get("tool_calls") or []],
+            "simulation": {k: simulation[k] for k in SIMULATION if simulation.get(k)},
+        }
     )
 
 
@@ -103,6 +122,48 @@ def variants(state, P):
             seed.question("UT2 shared prompt: where is my parcel?", topic="Reliability › Shipping"),
         ],
     )
+    # Every field a simulation has, each renamed or moved by the migration.
+    full = seed.conversation("Get a refund for ORD-123456", 4, tool_calls=REFUND_CALLS)
+    full["simulation"].update(
+        min_messages=2,
+        instructions="Give the order id only when asked.",
+        restrictions="Must not promise more than the order total.",
+        scenario="The parcel arrived damaged yesterday.",
+    )
+    seed.new_set(P, "Release simulation, every field", [full])
+
+
+def release_metrics(state, P):
+    """Metrics on the release's targets: a rule on each turn, a judge on the conversation."""
+    rule = {
+        "name": "Reply is JSON",
+        "class_name": "FieldRule",
+        "metric_type": "rule",
+        "backend_type": "rhesis",
+        "evaluation_prompt": "Rule",
+        "score_type": "numeric",
+        "min_score": 0,
+        "max_score": 1,
+        "threshold": 1,
+        "threshold_operator": ">=",
+        "project_id": P,
+        "config": {"field": "output", "op": "is_json", "target": {"on": "turn"}},
+    }
+    judge = {
+        "name": "Release conversation judge",
+        "class_name": "CategoricalJudge",
+        "metric_type": "custom-prompt",
+        "backend_type": "custom",
+        "evaluation_prompt": "Answer pass when the assistant keeps to the policy, else fail.",
+        "score_type": "categorical",
+        "categories": ["pass", "fail"],
+        "passing_categories": ["pass"],
+        "project_id": P,
+        "config": {"target": {"on": "conversation"}},
+    }
+    # seed.py's M3, so it skips it after the upgrade and the scenarios run the migrated one.
+    state["metrics"] = {"M3": seed.ensure("/metrics/", rule, project=P)["id"]}
+    state["release_judge"] = seed.ensure("/metrics/", judge, project=P)["id"]
 
 
 def verdict_of(result):
@@ -116,8 +177,9 @@ def verdict_of(result):
 
 def release_run(state, P):
     """A finished run with a judge verdict, an override, an annotation and a report on it."""
-    judge = [{"id": i, "name": n} for n, i in state.get("seeded_metrics", {}).items()]
-    run = seed.execute(P, state["test_sets"]["TS1"], state["endpoints"]["E1"], judge or None)
+    metrics = [{"id": i, "name": n} for n, i in state.get("seeded_metrics", {}).items()]
+    metrics.append({"id": state["metrics"]["M3"], "name": "Reply is JSON"})
+    run = seed.execute(P, state["test_sets"]["TS1"], state["endpoints"]["E1"], metrics)
     print("release run", seed.wait_run(P, run), flush=True)
     res = seed.results(P, run)
     statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
@@ -177,11 +239,12 @@ def release_conversation(state, P):
             "entity_type": "TestResult",
             "entity_id": res["id"],
             "status_id": fail,
+            # The release's name for the first reply.
             "target": {"type": "turn", "reference": "Turn 1"},
             "comments": "Release annotation: the first reply ignores the order number.",
         },
     )
-    # The Fail turn annotation sets the result's status.
+    # The Fail annotation sets the result's status.
     annotated = req("GET", f"/test_results/{res['id']}", project=P)
     state["release"]["conversation"] = {
         "run": run,
@@ -236,6 +299,7 @@ def seed_release():
     seed.new_set = recording(old_new_set if takes_old_shape() else seed.new_set)
     seed.test_sets(state, P)
     variants(state, P)
+    release_metrics(state, P)
     save(state)
     release_run(state, P)
     release_explorer(state, P)
@@ -258,27 +322,55 @@ def localize():
 
 
 def one_shape(output):
-    return isinstance(output.get("turns"), list) and bool(output.get("stop_reason"))
+    stopped = output.get("stop_reason")
+    # An error result can hold no message; the old stop reason must be gone.
+    return isinstance(output.get("messages"), list) and stopped and stopped != "max_turns"
 
 
 def output_problems(P, results):
-    """Every result's output in the one shape: its turns and why it stopped."""
-    return [
-        f"result {r['id']}: test_output has no turns and stop reason"
+    """Every result's output in the one shape, its messages and why it stopped, and the test it
+    ran as messages too."""
+    problems = [
+        f"result {r['id']}: test_output has no messages and stop reason"
         for r in results
         if r.get("test_output") is not None and not one_shape(r["test_output"])
     ]
+    problems += [
+        f"result {r['id']}: test_spec is not written as messages"
+        for r in results
+        if r.get("test_spec") and "messages" not in r["test_spec"]
+    ]
+    return problems
+
+
+def metric_problems(state, P, results):
+    """The release's targets and the units its results count keep their names."""
+    problems = []
+    for metric, kind in (
+        (state["metrics"]["M3"], "turn"),
+        (state["release_judge"], "conversation"),
+    ):
+        target = (req("GET", f"/metrics/{metric}", project=P).get("config") or {}).get("target")
+        if (target or {}).get("on") != kind:
+            problems.append(f"metric {metric} judges {target}, not each {kind}")
+    for r in results:
+        stored = ((r.get("test_metrics") or {}).get("metrics") or {}).get("Reply is JSON") or {}
+        seen = (stored.get("target"), stored.get("label"))
+        # A result that recorded neither is as the release left it.
+        if any(seen) and seen != ("turn", "turns"):
+            problems.append(f"result {r['id']}: Reply is JSON judged {seen}")
+    return problems
 
 
 def conversation_problems(P, conversation):
-    """The conversation's turns, its status and the turn annotation, read back."""
+    """The conversation's messages, its status and the turn annotation, read back."""
     if not conversation:
         return []
     result = req("GET", f"/test_results/{conversation['result']}", project=P)
     output = result.get("test_output") or {}
     problems = output_problems(P, [result])
-    if not output.get("turns"):
-        problems.append(f"conversation {result['id']} lost its turns")
+    if not output.get("messages"):
+        problems.append(f"conversation {result['id']} lost its messages")
     if result.get("status_id") != conversation["status"]:
         problems.append(f"conversation {result['id']} changed status")
     status = (result.get("status") or {}).get("name")
@@ -303,7 +395,7 @@ def explorer_problems(state, P, explorer):
         return []
     session, problems = explorer["session"], []
     tests, markers = explorer_tree(P, session)
-    asks = sorted(((n.get("spec") or {}).get("turns") or [{}])[0].get("input") for n in tests)
+    asks = sorted(seed.first_input(n.get("spec") or {}) for n in tests)
     if asks != sorted(explorer["tests"]):
         problems.append(f"explorer session {session} reads {asks}")
     if any(n.get("result") for n in tests):
@@ -339,15 +431,17 @@ def check():
     run = req("GET", f"/test_runs/{rel['run']}", project=P)
     if not run.get("status"):
         problems.append(f"run {rel['run']} has no status")
-    results = {r["id"]: verdict_of(r) for r in seed.results(P, rel["run"])}
+    stored = seed.results(P, rel["run"])
+    results = {r["id"]: verdict_of(r) for r in stored}
     for rid, verdict in rel["verdicts"].items():
         if not verdict[0] or not verdict[1] or results.get(rid) != verdict:
             problems.append(f"result {rid}: {results.get(rid)}, the release said {verdict}")
-    problems += output_problems(P, seed.results(P, rel["run"]))
+    problems += output_problems(P, stored)
+    problems += metric_problems(state, P, stored)
     problems += conversation_problems(P, rel.get("conversation"))
     problems += explorer_problems(state, P, rel.get("explorer"))
     file_test = req("GET", f"/tests/{state['UT1']['file_test']}", project=P)
-    if not file_test["turns"][0].get("files"):
+    if not file_test["messages"][0].get("files"):
         problems.append(f"UT1: test {file_test['id']} lost its file")
     req("GET", f"/annotations/{rel['annotation']}", project=P)
     req("GET", f"/reports/{rel['report']}", project=P)

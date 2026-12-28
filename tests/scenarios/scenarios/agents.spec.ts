@@ -53,7 +53,7 @@ test('G3 MCP builds a set, runs it and reads results and insights', core, async 
   expect.soft(sc.fact('create.questions', { isError: created.isError, total_tests: created.data?.total_tests ?? null })).toEqual({ isError: false, total_tests: 2 });
   const mixed = await sc.step('create_test_set_bulk with a question and a conversation', () => sc.mcp('create_test_set_bulk', {
     name: named('G3 MCP mixed'),
-    tests: [h.question('G3 mixed question', { requirement: 'G3' }), h.conversation('G3 mixed goal', { maxTurns: 2, requirement: 'G3' })],
+    tests: [h.question('G3 mixed question', { requirement: 'G3' }), h.conversation('G3 mixed goal', { maxMessages: 2, requirement: 'G3' })],
   }));
   expect.soft(sc.fact('create.mixed', { isError: mixed.isError, total_tests: mixed.data?.total_tests ?? null })).toEqual({ isError: false, total_tests: 2 });
   const setId = created.data?.id;
@@ -103,9 +103,9 @@ test('G6 SDK script pulls a set, edits a test, pushes and exports CSV', core, as
   sc.fact('sdk', f);
   expect.soft(f['questions.edit_push']).toBe('ok');
   expect.soft(f['conversations.edit_push']).toBe('ok');
-  expect.soft(f['questions.after_edit']?.find((t: any) => /policy/.test(t.prompt))?.expected_response).toBe('Refunds within 30 days of delivery.');
-  expect.soft(f['questions.after_edit']?.find((t: any) => /refund my order/.test(t.prompt))?.expected_tool_calls).toEqual(['lookup_order', 'issue_refund']);
-  expect.soft(f['conversations.after_edit']?.[0]).toMatchObject({ facet: 'simulated', goal: 'G6 get a refund for ORD-123456', max_turns: 4 });
+  expect.soft(f['questions.after_edit']?.find((t: any) => /policy/.test(t.input))?.expected_response).toBe('Refunds within 30 days of delivery.');
+  expect.soft(f['questions.after_edit']?.find((t: any) => /refund my order/.test(t.input))?.expected_tool_calls).toEqual(['lookup_order', 'issue_refund']);
+  expect.soft(f['conversations.after_edit']?.[0]).toMatchObject({ has_simulation: true, goal: 'G6 get a refund for ORD-123456', max_messages: 4 });
   expect.soft(f['questions.csv_rows']).toBe(2);
   expect.soft(f['conversations.csv_rows']).toBe(1);
 });
@@ -126,7 +126,7 @@ test('G7 the project migration tool copies a project to another project', core, 
     h.question('G7 refund ORD-123456', { toolCalls: [{ name: 'lookup_order' }], requirement: 'G7 Refunds' }),
   ]);
   await sc.must('POST', `/test_sets/${questions}/metrics/${metric.id}`);
-  await h.createSet(sc, 'G7 conversations', [h.conversation('G7 get a refund', { instructions: 'Be polite.', maxTurns: 3, requirement: 'G7 Refunds' })]);
+  await h.createSet(sc, 'G7 conversations', [h.conversation('G7 get a refund', { instructions: 'Be polite.', maxMessages: 3, requirement: 'G7 Refunds' })]);
   const dst = await sc.must('POST', '/projects/', { name: named('G7 Target'), description: 'G7 target' }, { project: null });
   const snap = h.projectMigrate(sc, ['snapshot', '--src-url', BACKEND, '--src-project', src.projectId]);
   expect(snap.rc, snap.out.slice(-300)).toBe(0);
@@ -150,8 +150,8 @@ test('G7 the project migration tool copies a project to another project', core, 
   sc.fact('target.sets', copy);
   expect.soft(copy['G7 questions']?.metrics).toEqual(['G7 Reply is JSON']);
   expect.soft(copy['G7 questions']?.tests).toMatchObject([
-    { input: 'G7 refund ORD-123456', expected_tool_calls: ['lookup_order'], requirement: 'G7 Refunds' },
+    { input: 'G7 refund ORD-123456', reply_tool_calls: ['lookup_order'], requirement: 'G7 Refunds' },
     { input: 'G7 refund policy?', expected_response: '30 days', topic: 'Returns/Gifts' },
   ]);
-  expect.soft(copy['G7 conversations']?.tests).toMatchObject([{ goal: 'G7 get a refund', instructions: 'Be polite.', max_turns: 3 }]);
+  expect.soft(copy['G7 conversations']?.tests).toMatchObject([{ goal: 'G7 get a refund', instructions: 'Be polite.', max_messages: 3 }]);
 });

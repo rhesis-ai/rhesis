@@ -5,6 +5,7 @@ import fs from 'fs';
 import { Scenario, clean, seed } from '../fixture';
 import { createSet, metric, question } from './common';
 import { runDrawerSetup, runSetByApi } from './running';
+import { filterBy } from './ui';
 
 export const RULES = () => [metric('M3'), metric('M4')];
 
@@ -36,16 +37,16 @@ async function panel(page: Page, tab: string) {
   return drawer(page).getByRole('tabpanel', { name: tab });
 }
 
-/** What the result drawer shows for one result: tabs, turns, checks and the evaluation panel. */
+/** What the result drawer shows for one result: tabs, messages, checks and the evaluation panel. */
 export async function resultView(sc: Scenario, runId: string, text: RegExp) {
   await openResultRow(sc, runId, text);
   const page = sc.page;
   const tabs = (await drawer(page).getByRole('tab').allInnerTexts()).map(clean);
-  const conv = await panel(page, 'Conversation');
+  const conv = await panel(page, 'Messages');
   const convText = clean(await conv.innerText());
   const out = {
     tabs,
-    turns: await conv.getByRole('heading', { name: /^Turn \d+$/ }).count(),
+    messages: await conv.getByRole('heading', { name: /^Message \d+$/ }).count(),
     checks_line: convText.match(/\d+ of \d+ checks? passed/)?.[0] ?? null,
     listed_metrics: (await conv.getByRole('listitem').allInnerTexts()).map(clean).sort(),
     has_override: await conv.getByRole('button', { name: 'Override' }).isVisible().catch(() => false),
@@ -54,6 +55,22 @@ export async function resultView(sc: Scenario, runId: string, text: RegExp) {
   const evText = clean(await ev.innerText());
   await sc.checkpoint('result view');
   return { ...out, evaluation_headings: (await ev.getByRole('heading').allInnerTexts()).map(clean), scores_shown: (evText.match(/Score \d+\.\d+ · threshold \d+\.\d+/g) ?? []).length };
+}
+
+/** A5b: the run grid filtered by whether a test has a simulation: rows per choice. */
+export async function gridSimulationFilter(sc: Scenario, runId: string) {
+  const page = sc.page;
+  const out: Record<string, number> = {};
+  for (const chip of ['Has', 'Has not']) {
+    await page.goto(`/test-runs/${runId}?tab=linked_entities`);
+    const grid = page.getByRole('grid');
+    await expect(grid.getByRole('row').nth(1)).toBeVisible({ timeout: 60_000 });
+    await filterBy(page, 'Simulation', chip);
+    await page.waitForTimeout(1500);
+    out[chip] = await grid.getByRole('rowgroup').last().getByRole('row').count();
+  }
+  await sc.checkpoint('simulation filter');
+  return out;
 }
 
 /** A2: run grid status filter and pagination facts. */

@@ -5,15 +5,15 @@ import * as h from '../helpers';
 
 const UT8 = () => seed.UT8;
 
-test('A1 open a one-turn result, then a three-turn result, both as conversations', core, async ({ sc }) => {
-  const q = sc.fact('one_turn', await sc.step('One-turn result', () => h.resultView(sc, UT8().single_run, /Answer in JSON/)));
-  expect.soft(q.tabs).toEqual(expect.arrayContaining(['Conversation', 'Evaluation', 'Traces', 'Annotations']));
+test('A1 open the result of a one-message test, then of a three-message test', core, async ({ sc }) => {
+  const q = sc.fact('one_message', await sc.step('One-message result', () => h.resultView(sc, UT8().single_run, /Answer in JSON/)));
+  expect.soft(q.tabs).toEqual(expect.arrayContaining(['Messages', 'Evaluation', 'Traces', 'Annotations']));
   expect.soft(q.checks_line, 'the JSON answer passes every check').toBe('4 of 4 checks passed');
   expect.soft(q.has_override).toBe(true);
-  expect.soft(q.turns, 'a one-turn result reads as Turn 1').toBe(1);
-  const c = sc.fact('three_turns', await sc.step('Three-turn result', () => h.resultView(sc, UT8().multi_run, /I need help with an order/)));
+  expect.soft(q.messages, 'one message shown').toBe(1);
+  const c = sc.fact('three_messages', await sc.step('Three-message result', () => h.resultView(sc, UT8().multi_run, /I need help with an order/)));
   expect.soft(c.tabs).toEqual(q.tabs);
-  expect.soft(c.turns, 'all three scripted turns shown').toBe(3);
+  expect.soft(c.messages, 'all three messages shown').toBe(3);
 });
 
 test('A2 run page grid: filter by status and paginate', core, async ({ sc }) => {
@@ -65,18 +65,15 @@ test('A5 insights: filter sections and grouping by category and topic', core, as
   expect.soft(byTopic.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, topic: 'Reliability › Support' }]);
 });
 
-test('A5b runs and insights split by how the test runs', core, async ({ sc }) => {
+test('A5b runs and insights split by whether a test has a simulation', core, async ({ sc }) => {
   const runs = [UT8().single_run];
-  const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['facet', 'sent_turns'], filters: { test_run_ids: runs } }));
-  expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, facet: 'scripted', sent_turns: 1 }]);
-  const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, facet: ['simulated'] } }));
+  const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['has_simulation', 'sent_messages'], filters: { test_run_ids: runs } }));
+  expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, has_simulation: false, sent_messages: 1 }]);
+  const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, has_simulation: [true] } }));
   expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
-  expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Runs as']));
-  await sc.check('the run grid says how each test runs', async () => {
-    await sc.page.goto(`/test-runs/${UT8().single_run}?tab=linked_entities`);
-    await expect(sc.page.getByRole('columnheader', { name: 'Runs as' })).toBeVisible({ timeout: 60_000 });
-    await expect(sc.page.getByRole('gridcell', { name: 'Scripted, 1 turn' }).first()).toBeVisible();
-    await sc.checkpoint('runs as column');
+  expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Simulation']));
+  await sc.check('the run grid filters by simulation', async () => {
+    expect.soft(sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run))['Has not']).toBe(9);
   });
 });
 
