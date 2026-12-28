@@ -127,6 +127,9 @@ def _process_generations(
     token_source: str | None,
 ) -> tuple[int, int, int, str | None]:
     """Process generations to extract completion content and tokens."""
+    if not generations or not generations[0]:
+        return input_tokens, output_tokens, total_tokens, token_source
+
     gen = generations[0][0]
 
     # Extract completion content
@@ -370,7 +373,7 @@ def _set_token_attributes(
         # Log available keys for debugging
         if hasattr(response, "llm_output") and response.llm_output:
             logger.debug(f"   llm_output keys: {list(response.llm_output.keys())}")
-        if hasattr(response, "generations") and response.generations:
+        if hasattr(response, "generations") and response.generations and response.generations[0]:
             gen = response.generations[0][0]
             if hasattr(gen, "message"):
                 msg = gen.message
