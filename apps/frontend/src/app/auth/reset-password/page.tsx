@@ -110,9 +110,8 @@ export default function ResetPasswordPage() {
         body: JSON.stringify({ token, new_password: password }),
       });
 
-      const data = await response.json();
-
       if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
         if (response.status === 429) {
           throw new Error(
             'Too many attempts. Please wait a while before trying again.'

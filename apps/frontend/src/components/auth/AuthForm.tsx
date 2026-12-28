@@ -210,9 +210,9 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         credentials: 'include',
       });
 
-      const data = await response.json();
-
       if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+
         if (response.status === 429) {
           throw new Error(
             'Too many attempts. Please wait a while before trying again.'
@@ -246,21 +246,27 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         throw new Error(message || fallback);
       }
 
+      const data = await response.json();
+
       // Establish the NextAuth session via a single-use auth code. The
       // exchange (and the refresh token) stays server-side in authorize().
-      if (data.auth_code) {
-        const result = await signIn('credentials', {
-          code: data.auth_code,
-          redirect: false,
-        });
-
-        if (result?.error) {
-          throw new Error(result.error);
-        }
-
-        const searchParams = new URLSearchParams(window.location.search);
-        window.location.href = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
+      if (!data?.auth_code) {
+        throw new Error(
+          isRegistration ? 'Registration failed' : 'Authentication failed'
+        );
       }
+
+      const result = await signIn('credentials', {
+        code: data.auth_code,
+        redirect: false,
+      });
+
+      if (result?.error) {
+        throw new Error(result.error);
+      }
+
+      const searchParams = new URLSearchParams(window.location.search);
+      window.location.href = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Authentication failed'
@@ -297,7 +303,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       });
 
       if (!response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         throw new Error(data.detail || 'Failed to send magic link');
       }
 

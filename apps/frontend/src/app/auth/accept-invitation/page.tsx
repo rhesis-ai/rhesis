@@ -40,13 +40,14 @@ export default function AcceptInvitationPage() {
           body: JSON.stringify({ token }),
         });
 
-        const data = await response.json();
-
         if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
           throw new Error(data.detail || 'Could not accept the invitation');
         }
 
-        if (data.auth_code) {
+        const data = await response.json();
+
+        if (data?.auth_code) {
           const result = await signIn('credentials', {
             code: data.auth_code,
             redirect: false,

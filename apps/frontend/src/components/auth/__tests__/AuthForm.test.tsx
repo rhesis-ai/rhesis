@@ -328,3 +328,139 @@ describe('AuthForm — registration disabled', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('AuthForm — non-JSON error handling', () => {
+  it('shows a fallback error message when email sign-in returns a non-JSON error body', async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock) = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(makeProvidersResponse()),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: () =>
+          Promise.reject(new SyntaxError('Unexpected token < in JSON')),
+      } as unknown as Response);
+
+    render(<AuthForm />);
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await user.click(
+      screen.getByRole('button', { name: /continue with email/i })
+    );
+    await user.type(screen.getByLabelText(/^email/i), 'a@example.com');
+    await user.type(
+      screen.getByLabelText(/password/i, { selector: 'input' }),
+      'secret123'
+    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText('Authentication failed')
+    ).toBeInTheDocument();
+  });
+
+  it('shows a fallback error message when magic-link returns a non-JSON error body', async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock) = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(makeProvidersResponse()),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: () =>
+          Promise.reject(new SyntaxError('Unexpected token < in JSON')),
+      } as unknown as Response);
+
+    render(<AuthForm />);
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await user.click(
+      screen.getByRole('button', { name: /continue with email/i })
+    );
+    await user.click(screen.getByText(/email me a link/i));
+    await user.type(screen.getByLabelText(/^email/i), 'a@example.com');
+    await user.click(screen.getByRole('button', { name: /email me a link/i }));
+
+    expect(
+      await screen.findByText('Failed to send magic link')
+    ).toBeInTheDocument();
+  });
+
+  it('shows an error when a 200 email sign-in response has a non-JSON body', async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock) = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(makeProvidersResponse()),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.reject(new SyntaxError('Unexpected end of JSON input')),
+      } as unknown as Response);
+
+    render(<AuthForm />);
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await user.click(
+      screen.getByRole('button', { name: /continue with email/i })
+    );
+    await user.type(screen.getByLabelText(/^email/i), 'a@example.com');
+    await user.type(
+      screen.getByLabelText(/password/i, { selector: 'input' }),
+      'secret123'
+    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unexpected end of JSON input'
+    );
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('shows an error when a 200 email sign-in response is missing auth_code', async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock) = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(makeProvidersResponse()),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({}),
+      } as unknown as Response);
+
+    render(<AuthForm />);
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await user.click(
+      screen.getByRole('button', { name: /continue with email/i })
+    );
+    await user.type(screen.getByLabelText(/^email/i), 'a@example.com');
+    await user.type(
+      screen.getByLabelText(/password/i, { selector: 'input' }),
+      'secret123'
+    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText('Authentication failed')
+    ).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+});

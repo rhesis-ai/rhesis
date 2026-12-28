@@ -37,13 +37,14 @@ export default function VerifyEmailPage() {
           body: JSON.stringify({ token }),
         });
 
-        const data = await response.json();
-
         if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
           throw new Error(data.detail || 'Verification failed');
         }
 
-        if (data.auth_code) {
+        const data = await response.json();
+
+        if (data?.auth_code) {
           await signIn('credentials', {
             code: data.auth_code,
             redirect: false,
@@ -51,7 +52,7 @@ export default function VerifyEmailPage() {
         }
 
         setStatus('success');
-        setMessage(data.message || 'Email verified successfully!');
+        setMessage(data?.message || 'Email verified successfully!');
       } catch (err) {
         setStatus('error');
         setMessage(err instanceof Error ? err.message : 'Verification failed');
