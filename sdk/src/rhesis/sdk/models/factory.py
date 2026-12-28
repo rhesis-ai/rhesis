@@ -266,7 +266,7 @@ class LanguageModelConfig:
 
     Args:
         provider: The provider name (e.g., "rhesis", "anthropic", "gemini", "openai", "ollama")
-        model_name: Specific model name (E.g gpt-4o, gemini-2.0-flash, claude-4, etc)
+        model_name: Specific model name (E.g gpt-4o, gemini-2.0-flash, claude-haiku-5-5, etc)
         api_key: The API key to use for the model.
         extra_params: Extra parameters to pass to the model.
     """
@@ -547,7 +547,7 @@ def get_language_model(
     Examples:
         >>> llm = get_language_model()
         >>> llm = get_language_model("openai/gpt-4o")
-        >>> llm = get_language_model("anthropic", "claude-4")
+        >>> llm = get_language_model("anthropic", "claude-haiku-5-5")
     """
     return get_model(
         provider=provider,

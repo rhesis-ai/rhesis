@@ -16,13 +16,13 @@ class CohereLLM(LiteLLM):
         This class provides an interface to the Cohere family of large language models via LiteLLM.
 
         Args:
-            model_name (str): The name of the Cohere model to use (default: "command-r-plus").
+            model_name (str): The name of the Cohere model to use (default: "command-a-03-2025").
             api_key (str, optional): API key for Cohere. If not provided, will use COHERE_API_KEY
              from environment.
             **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
-            >>> llm = CohereLLM(model_name="command-r-plus")
+            >>> llm = CohereLLM(model_name="command-a-03-2025")
             >>> result = llm.generate("Tell me a joke.")
             >>> print(result)
 

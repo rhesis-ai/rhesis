@@ -272,7 +272,8 @@ class PenelopeAgent:
                 - Default model can be set via environment variables:
                   PENELOPE_DEFAULT_MODEL (default: "vertex_ai")
                   PENELOPE_DEFAULT_MODEL_NAME (default: "gemini-2.0-flash")
-                - Or programmatically: PenelopeConfig.set_default_model("anthropic", "claude-4")
+                - Or programmatically:
+                  PenelopeConfig.set_default_model("anthropic", "claude-haiku-5-5")
 
             Max Iterations Configuration:
                 - Default max iterations can be set via environment variable:

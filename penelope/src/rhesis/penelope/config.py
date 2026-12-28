@@ -39,13 +39,13 @@ class PenelopeConfig:
         # Via environment variable
         export PENELOPE_LOG_LEVEL=DEBUG
         export PENELOPE_DEFAULT_MODEL=anthropic
-        export PENELOPE_DEFAULT_MODEL_NAME=claude-4
+        export PENELOPE_DEFAULT_MODEL_NAME=claude-haiku-5-5
         export PENELOPE_DEFAULT_MAX_TURNS=30
 
         # Via code
         from rhesis.penelope import PenelopeConfig
         PenelopeConfig.set_log_level("DEBUG")
-        PenelopeConfig.set_default_model("anthropic", "claude-4")
+        PenelopeConfig.set_default_model("anthropic", "claude-haiku-5-5")
         PenelopeConfig.set_default_max_turns(30)
     """
 
@@ -116,7 +116,7 @@ class PenelopeConfig:
         3. Default: "gemini-2.0-flash"
 
         Returns:
-            Model name string (e.g., "gemini-2.0-flash", "claude-4")
+            Model name string (e.g., "gemini-2.0-flash", "claude-haiku-5-5")
         """
         if cls._default_model_name is not None:
             return cls._default_model_name
@@ -244,10 +244,10 @@ class PenelopeConfig:
 
         Args:
             model: Model provider (e.g., "vertex_ai", "anthropic", "openai")
-            model_name: Specific model name (e.g., "gemini-2.0-flash", "claude-4")
+            model_name: Specific model name (e.g., "gemini-2.0-flash", "claude-haiku-5-5")
 
         Example:
-            >>> PenelopeConfig.set_default_model("anthropic", "claude-4")
+            >>> PenelopeConfig.set_default_model("anthropic", "claude-haiku-5-5")
         """
         cls._default_model = model
         cls._default_model_name = model_name
