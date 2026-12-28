@@ -668,11 +668,33 @@ class TestLiteLLMProxyRefusal:
             llm.generate("hi", schema=Answer)
 
 
+# A LiteLLM proxy's HTTP 200 answer when Gemini returned a finishReason but no content,
+# as recorded in https://github.com/BerriAI/litellm/issues/40477.
+_RECORDED_EMPTY_CHOICES_RESPONSE = {
+    "id": "EcuhaqKDKbPSjMcP_f3XkAM",
+    "created": 1788988177,
+    "model": "gemini-2.5-flash-image",
+    "object": "chat.completion",
+    "choices": [],
+    "usage": {
+        "completion_tokens": 0,
+        "prompt_tokens": 19,
+        "total_tokens": 19,
+        "prompt_tokens_details": {"text_tokens": 19},
+    },
+    "vertex_ai_grounding_metadata": [],
+    "vertex_ai_url_context_metadata": [],
+    "vertex_ai_safety_results": [],
+    "vertex_ai_citation_metadata": [],
+    "service_tier": "default",
+}
+
+
 class TestLiteLLMProxyEmptyChoices:
     @pytest.mark.parametrize(
         "payload",
         [
-            {"id": "test-id", "choices": []},
+            _RECORDED_EMPTY_CHOICES_RESPONSE,
             {"id": "test-id", "choices": None},
             {"id": "test-id"},
         ],
