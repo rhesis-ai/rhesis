@@ -16,7 +16,8 @@ come back. We're polite, kind and professional, and we write like colleagues.
   Address them by `@handle`, and check it's the right person. Don't repeat the same phrases to
   someone with several open PRs.
 - **Write "we" and "let's".** "Let's cover the async path too", not "you forgot the async path" or
-  "how will you handle async?". "I" is fine for what you tried yourself.
+  "how will you handle async?". Write "we ran" and "we tried" too. "I" is only for what the person
+  posting did themselves, because an AI may have done the check.
 - **Say what we checked.** "Your new tests fail on `main` and pass here" is the most useful sentence
   in a review.
 - **Give each request its reason and its evidence**: the file and line, the input and the wrong
@@ -44,7 +45,7 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 **Approve**
 
 > Thanks @name, good catch! On `main`, sorting by name puts lowercase names last, and your new test
-> fails there. With the change it passes, and I also tried accents and empty names. We'll merge once
+> fails there. With the change it passes, and we also tried accents and empty names. We'll merge once
 > CI is green.
 
 **Ask for changes** (overview, with details inline)
@@ -54,7 +55,7 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 >
 > Two things before we merge:
 >
-> 1. **The async path.** `a_load` has the same check at `loader.py:80`, and I get the same
+> 1. **The async path.** `a_load` has the same check at `loader.py:80`, and we get the same
 >    `KeyError` there. Let's fix both in this PR.
 > 2. **Sign-off.** The DCO check needs a `Signed-off-by` line on each commit. `git rebase --signoff
 >    origin/main` and `git push --force-with-lease` adds it.
@@ -65,7 +66,7 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 
 **The problem isn't clear yet**
 
-> Thanks @name! Before we go further, let's pin down when this happens. I couldn't find a way to get
+> Thanks @name! Before we go further, let's pin down when this happens. We couldn't find a way to get
 > an empty file name here, since the upload form requires one. Did you run into it? If so, let's add
 > that case to the test. If not, let's leave the code as it is, so that a real mistake still
 > fails loudly.
@@ -92,19 +93,19 @@ If peqy, an old review of ours or our own docs told them otherwise, say that the
 
 **They asked us something** (answer first, then only what helps them take the next step)
 
-> Yes, let's keep the date filter there too, @name, and leave out only the project. One thing I noticed
-> while trying it: the export builds its own query in `export.py`, so it needs the same change. No rush!
+> Yes, let's keep the date filter there too, @name, and leave out only the project. While trying it we
+> noticed that the export builds its own query in `export.py`, so it needs the same change. No rush!
 
 **They disagree with us**
 
-> That's a fair point, @name. I tried your version with 5,000 rows and it's as fast as the one I
+> That's a fair point, @name. We tried your version with 5,000 rows and it's as fast as the one we
 > suggested, so let's keep yours.
 
 Or, if the evidence still points the other way:
 
-> Thanks for explaining, @name. I see why you'd keep the check here. The import calls the same function
-> without it, though, and still fails on an empty file, so I'd move it into the function. Does that
-> work for you?
+> Thanks for explaining, @name. It makes sense to want the check here. The import calls the same
+> function without it, though, and still fails on an empty file, so let's move it into the function.
+> Does that work for you?
 
 **Several PRs from one person**
 
@@ -119,7 +120,7 @@ Or, if the evidence still points the other way:
 
 **We finished it ourselves**
 
-> I made the last two changes so we can get this in: a rebase onto `main` and the missing blank line.
+> We made the last two changes to get this in: a rebase onto `main` and the missing blank line.
 > You're still the author of your commits. If you keep working on this branch, run `git fetch` and
 > reset to it first. Thank you for the fix!
 
@@ -127,7 +128,7 @@ Or, if the evidence still points the other way:
 
 > Thank you for this, @name, and for the clear write-up. We're going to leave it out, because the
 > existing date filter already covers this case, and a second one would make the page harder to use.
-> I'm sorry we didn't say so in the issue. If you'd like something else to work on,
+> Sorry that we didn't say so in the issue. If you'd like something else to work on,
 > #456 is close to what you did here.
 
 Give the real reason, credit what was good, and point to something else only if it fits.
@@ -143,7 +144,7 @@ Offer a follow-up only if it's real and useful. "Merged, thank you!" is fine too
 
 **Someone offers to work on it**
 
-> Thanks @name, we'd love your help with this! I've assigned it to you. `export.py` is a good place to
+> Thanks @name, we'd love your help with this! It's assigned to you now. `export.py` is a good place to
 > start, and the CSV export next to it already handles the same case. `CONTRIBUTING.md` has the setup
 > and the sign-off we need on commits. Ask here if you get stuck.
 
@@ -159,12 +160,12 @@ If someone else has it:
 
 **A bug report**
 
-> Thanks for the clear steps, @name! I get the same error on `main`. It happens when the file has no
+> Thanks for the clear steps, @name! We get the same error on `main`. It happens when the file has no
 > header row. Would you like to fix it? If not, no problem, we'll take it from here.
 
 If you can't reproduce it, say what you tried and ask for the one thing that would help most:
 
-> Thanks for reporting this, @name. I tried it on `main` with a file of 10 and of 5,000 rows, and both
+> Thanks for reporting this, @name. We tried it on `main` with a file of 10 and of 5,000 rows, and both
 > loaded. Could you share the first lines of a file that fails, without any private data?
 
 **A question or an idea**

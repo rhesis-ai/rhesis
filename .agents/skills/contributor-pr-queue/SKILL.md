@@ -85,9 +85,9 @@ within two days. Hold to that, even if all we can say is what happens next.
 | No reply from us for a day | Reply. If the review has to wait, thank them and say what happens next |
 | They've answered our review | Review again, starting with our earlier points |
 | They're quiet for about five days | Friendly nudge with exactly what's left |
-| Still quiet a week later | Offer to finish it or close it for now. They can reopen it whenever they like |
+| Still quiet two weeks after the nudge | Offer to finish it or close it for now. They can reopen it whenever they like |
 | Small leftovers, no answer | Finish it ourselves, as `contributor-pr-review` describes |
-| Blocked by us, such as a design decision | Say so, say what they can leave alone, and don't nudge |
+| Waiting on us, such as for a design decision | Say so, say what they can leave alone, and don't nudge or close it |
 | We asked for something our rules no longer want | Tell them, and take the extra work on ourselves |
 | peqy asks for something against our rules | Answer in its thread that no change is needed, and why |
 | peqy's review is missing or on an older commit | Find out why before you wait for it |
