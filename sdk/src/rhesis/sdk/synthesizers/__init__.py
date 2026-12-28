@@ -6,7 +6,7 @@ from rhesis.sdk.services.owasp_extractor import (
 )
 from rhesis.sdk.synthesizers.config_synthesizer import ConfigSynthesizer, GenerationConfig
 from rhesis.sdk.synthesizers.context_synthesizer import ContextSynthesizer
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 from rhesis.sdk.synthesizers.owasp_synthesizer import OWASPSynthesizer
 from rhesis.sdk.synthesizers.prompt_synthesizer import PromptSynthesizer
 from rhesis.sdk.synthesizers.synthesizer import Synthesizer
@@ -15,7 +15,7 @@ __all__ = [
     "PromptSynthesizer",
     "ConfigSynthesizer",
     "GenerationConfig",
-    "GenerationFacet",
+    "Simulations",
     "ContextSynthesizer",
     "Synthesizer",
     "OWASPSynthesizer",

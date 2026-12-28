@@ -670,3 +670,10 @@ def test_a_single_turn_result_names_its_target():
     result = evaluate_target(Longer(), trace, "turn")
 
     assert result.details[ResultKey.TARGET] == "turn"
+
+
+def _judge_with(target):
+    from unittest.mock import Mock, patch
+
+    with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
+        return NumericJudge(name="m", evaluation_prompt="Is it kind?", target=target)

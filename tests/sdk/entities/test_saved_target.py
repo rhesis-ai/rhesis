@@ -280,6 +280,7 @@ class TestMetricTarget:
             metric = NumericJudge.pull(name="Refund policy")
 
         assert metric.saved_target is None
+        # Saved before targets were named after messages: read in today's name.
         assert metric.target == {"on": "turn"}
 
     def test_an_own_target_on_update_detaches_it(self, api):

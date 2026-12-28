@@ -30,7 +30,7 @@ from rhesis.sdk.metrics.conversational import (
     ToolMessage,
     UserMessage,
 )
-from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, ReplyExpectations
 from rhesis.sdk.metrics.factory import MetricFactory
 from rhesis.sdk.metrics.metric import Metric
 
@@ -176,7 +176,7 @@ __all__ = [
     "MetricResult",
     "Expectations",
     "ExpectedToolCall",
-    "TurnExpectations",
+    "ReplyExpectations",
     "UnsupportedModelType",
     "Target",
     "TargetKind",

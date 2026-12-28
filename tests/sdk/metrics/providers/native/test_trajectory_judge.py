@@ -90,7 +90,7 @@ def test_each_turn_is_held_to_its_own_expected_calls():
         {"score": 1.0, "reason": "ok"},
         trace=conversation_trace(),
         expectations={
-            "turns": [
+            "replies": [
                 {"tool_calls": [{"name": "lookup_order"}]},
                 {"tool_calls": [{"name": "issue_refund"}]},
             ]

@@ -87,7 +87,7 @@ class Metric(metaclass=_MetricMeta):
         clarity.push()
 
     For a score instead of a category, give ``min_score``, ``max_score`` and ``threshold``.
-    To judge a whole conversation, add ``target="conversation"``.
+    To judge a whole test at once, add ``target="conversation"``.
 
     Ready-made metrics, such as ``GoalAchievementJudge``, are metrics too. Find the ones
     saved on the platform with ``Metrics``.

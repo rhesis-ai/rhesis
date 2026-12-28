@@ -51,8 +51,8 @@ def expected_responses(
     test's own response on the last turn."""
     if expectations is None:
         return [None] * len(turns)
-    if expectations.turns is not None:
-        return [expectations.turn(turn.place).response for turn in turns]
+    if expectations.replies is not None:
+        return [expectations.reply(turn.place).response for turn in turns]
     expected: List[Optional[str]] = [None] * len(turns)
     if turns and expectations.response is not None:
         expected[-1] = expectations.response

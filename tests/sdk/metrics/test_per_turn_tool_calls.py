@@ -6,14 +6,14 @@ from rhesis.sdk.entities.trace import (
     TURN_SOURCE_ATTRIBUTE,
     Trace,
 )
-from rhesis.sdk.metrics import Expectations, ToolCallTrajectory, TurnExpectations
+from rhesis.sdk.metrics import Expectations, ReplyExpectations, ToolCallTrajectory
 from rhesis.sdk.metrics.targets import (
     Target,
     TargetKind,
     matching_units,
     unit_expectations,
 )
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 
 LOOKUP = {"name": "lookup_order"}
 REFUND = {"name": "issue_refund"}
@@ -34,7 +34,9 @@ def conversation(*replies, stamps=None):
 
 
 def placed(*per_turn, **fields):
-    return Expectations(turns=[TurnExpectations(tool_calls=calls) for calls in per_turn], **fields)
+    return Expectations(
+        replies=[ReplyExpectations(tool_calls=calls) for calls in per_turn], **fields
+    )
 
 
 def held_to(trace, expectations, on=TargetKind.TURN):
@@ -102,7 +104,7 @@ class TestGivenTurns:
         assert (units[0].place, units[0].turns) == (1, 1)
 
     def test_the_given_marker_is_the_spec_value(self):
-        assert GIVEN_TURN == TurnSource.GIVEN
+        assert GIVEN_TURN == MessageSource.GIVEN
 
 
 class TestUnitExpectations:
@@ -116,13 +118,16 @@ class TestUnitExpectations:
             ["issue_refund"],
             [],
         ]
-        assert all(e.turns is None for e in found)
+        assert all(e.replies is None for e in found)
 
     def test_a_given_turn_keeps_its_place(self):
         # Turn 0 was given history with nothing to expect; turn 1's expectations stay its own.
         trace = conversation([], [REFUND], stamps=[0, 1])
         expectations = Expectations(
-            turns=[TurnExpectations(), TurnExpectations(response="Refunded.", tool_calls=[REFUND])]
+            replies=[
+                ReplyExpectations(),
+                ReplyExpectations(response="Refunded.", tool_calls=[REFUND]),
+            ]
         )
 
         first, second = held_to(trace, expectations)
@@ -203,7 +208,7 @@ def test_a_reference_metric_skips_a_turn_without_an_expected_reply():
             return MetricResult(score=1.0)
 
     trace = conversation([], [], stamps=[0, 1])
-    placed = Expectations(turns=[TurnExpectations(), TurnExpectations(response="Done.")])
+    placed = Expectations(replies=[ReplyExpectations(), ReplyExpectations(response="Done.")])
 
     result = evaluate_target(Reference(), trace, "turn", placed)
 
@@ -211,8 +216,19 @@ def test_a_reference_metric_skips_a_turn_without_an_expected_reply():
     assert result.details["is_successful"] is True
 
 
-def test_the_old_per_turn_field_is_refused():
+def test_the_old_turns_field_is_refused():
     import pytest
 
-    with pytest.raises(ValueError, match="turns"):
-        Expectations(tool_calls_per_turn=[[LOOKUP]])
+    with pytest.raises(ValueError, match="now replies"):
+        Expectations(turns=[ReplyExpectations(response="Done.")])
+
+
+def test_the_only_turn_is_held_to_the_whole_tests_calls():
+    """A test of one message with an expected response lists its calls on the test."""
+    trace = conversation([LOOKUP], stamps=[0])
+    expectations = Expectations(tool_calls=[LOOKUP], replies=[ReplyExpectations(response="Hi")])
+
+    [held] = held_to(trace, expectations)
+
+    assert held.response == "Hi"
+    assert [call.name for call in held.tool_calls] == ["lookup_order"]

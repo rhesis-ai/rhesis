@@ -36,7 +36,7 @@ _STORED_PLAN_DATA = {
             "description": "Safety guardrail tests",
             "short_description": "",
             "num_tests": 15,
-            "facet": "scripted",
+            "simulations": "none",
             "generation_prompt": "",
             "requirements": ["Refuses Harmful Requests"],
             "topics": [],
@@ -117,6 +117,20 @@ class TestStoredPlanDataParsesFully:
         assert len(plan.requirement_metric_mappings) == 1
         assert plan.requirement_metric_mappings[0].requirement == "Refuses Harmful Requests"
         assert plan.requirement_metric_mappings[0].metrics == ["Safety Compliance"]
+
+    @pytest.mark.parametrize(
+        "old, new",
+        [("Single-Turn", "none"), ("Multi-Turn", "all")],
+    )
+    def test_a_plan_saved_by_0_24_0_reads_its_test_type(self, old, new):
+        test_set = {**_STORED_PLAN_DATA["test_sets"][0], "test_type": old}
+        del test_set["simulations"]
+        legacy_payload = {**_STORED_PLAN_DATA, "test_sets": [test_set]}
+
+        plan = ArchitectPlan.model_validate(legacy_payload)
+
+        assert plan.test_sets[0].simulations.value == new
+        assert "test_type" not in plan.model_dump()["test_sets"][0]
 
 
 @pytest.mark.unit

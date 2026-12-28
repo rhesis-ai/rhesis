@@ -5,8 +5,7 @@ the agent gets an exact message instead of a raw 422 it has to decode.
 
 Deliberately narrow: only missing required fields are reported. Types and
 enum values are left alone because the API normalises a lot of what looks
-wrong here -- ``"multi_turn"`` and ``"multi-turn"`` both resolve to
-``Multi-Turn``, and numeric strings coerce to integers. Rejecting those
+wrong here, such as numeric strings, which coerce to integers. Rejecting those
 locally would invent failures the server would have accepted, which is the
 opposite of the point.
 
