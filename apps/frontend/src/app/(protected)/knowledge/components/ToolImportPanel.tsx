@@ -306,7 +306,10 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
             { severity: 'error', autoHideDuration: 6000 }
           );
         }
-        if (successCount > 0 && errorCount === 0) onSuccess?.();
+        if (successCount > 0 && errorCount === 0) {
+          savedAny.current = false;
+          onSuccess?.();
+        }
       },
       [tool, toolSourceTypeId, notifications, onSuccess]
     );
