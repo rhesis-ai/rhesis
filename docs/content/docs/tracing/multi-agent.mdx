@@ -53,10 +53,11 @@ An edge from one node to the next is not a handoff. Only an explicit transfer is
 
 ### More Frameworks
 
-LangGraph, Microsoft Agent Framework, Google ADK and Haystack all produce native `ai.agent.invoke` and `ai.agent.handoff` spans.
+LangGraph, Microsoft Agent Framework, Google ADK, Haystack and the OpenAI Agents SDK all produce native `ai.agent.invoke` and `ai.agent.handoff` spans.
 
 - For **MAF**, handoffs in a `HandoffBuilder` workflow are detected and synthesized automatically - see [Microsoft Agent Framework](/docs/tracing/agent-framework).
 - For **Google ADK**, both of its multi-agent mechanisms produce edges: a `transfer_to_agent` call becomes the handoff span directly, and an `AgentTool` delegation gets a synthesized one alongside its tool span - see [Google ADK](/docs/tracing/google-adk#multi-agent-handoffs).
+- For the **OpenAI Agents SDK**, a transfer to one of an agent's `handoffs` becomes the handoff span. An agent used through `as_tool()` is no handoff: its span sits inside that of the tool - see [OpenAI Agents SDK](/docs/tracing/auto-instrumentation#openai-agents-sdk).
 
 LangChain outside LangGraph is supported for general tracing (LLM calls, tools, retrieval), but there an agent span depends on the naming or metadata described above, and a handoff span on a `transfer_to_*` tool name. Support for additional frameworks will be added over time. Use [manual decoration](#manual-decoration) for any framework not yet covered.
 

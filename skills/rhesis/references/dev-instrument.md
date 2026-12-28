@@ -64,10 +64,10 @@ def refunds(ctx: ProbeContext) -> dict:
 `@endpoint` and `@observe` spans carry their code location (`code.file.path`,
 `code.line.number`, `code.function.name`), so a failure points at a file and function.
 
-- **LangGraph, LangChain, Pydantic AI, AutoGen, Google ADK, Haystack:**
+- **LangGraph, LangChain, Pydantic AI, AutoGen, Google ADK, Haystack, OpenAI Agents SDK:**
   `from rhesis.sdk.telemetry import auto_instrument` then `auto_instrument()` before the graph or
   agent is built. Tool, model and agent spans then come by themselves.
-- **OpenAI Agents SDK in Python, CrewAI, plain Python:** decorate the tool functions with
+- **CrewAI, plain Python:** decorate the tool functions with
   `@observe.tool()` and model calls with `@observe.llm(provider=..., model=...)`
   (`from rhesis.sdk import observe`). A rule can only target a tool whose calls are spans.
 - When you open a span by hand, set the three `code.*` attributes yourself.

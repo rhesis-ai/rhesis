@@ -42,6 +42,6 @@ Metrics that judge prompt or completion content have nothing to evaluate on thes
 
 ## Integration support
 
-`@observe` and `@endpoint`, the SDK's own agents, and the LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK and Haystack integrations honour this setting.
+`@observe` and `@endpoint`, the SDK's own agents, and the LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, OpenAI SDK and OpenAI Agents SDK integrations honour this setting.
 
 Some integrations may also record framework-specific attributes outside this opt-out. For example, Haystack's `haystack.pipeline.input_data` tag can still contain run payload data when content capture is disabled (up to 8,000 characters). See [Haystack](/docs/tracing/haystack) for details.

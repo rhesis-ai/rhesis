@@ -479,6 +479,7 @@ def test_skipped_inside_a_framework_model_span(spans, call):
         call(_client())
 
     assert spans.get_finished_spans() == ()
+    assert dict(framework_span.attributes) == {"gen_ai.operation.name": "chat"}
 
 
 @pytest.mark.parametrize(

@@ -3,12 +3,12 @@ import { Table } from '@/components/Table'
 
 # Configure Telemetry: Auto-Instrumentation
 
-Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chain or graph execution in supported frameworks without touching your application code — one call to `auto_instrument()`, no decorators or manual spans. If you're building on LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, or Haystack, this is the fastest path to a working trace.
+Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chain or graph execution in supported frameworks without touching your application code — one call to `auto_instrument()`, no decorators or manual spans. If you're building on LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, or the OpenAI Agents SDK, this is the fastest path to a working trace.
 
 ## Prerequisites
 
 - `RhesisClient` initialized: see [Configuring Telemetry](/guides/telemetry-configuration#prerequisites)
-- The pip extra for your framework installed
+- The pip extra for your framework installed, if it has one
 
 ## Supported Frameworks
 
@@ -21,6 +21,7 @@ Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chai
     ['Pydantic AI', '`pydantic_ai`', '`pydantic-ai`', 'OTel span translation'],
     ['Google ADK', '`google_adk` (alias `adk`)', '`google-adk`', 'OTel span translation'],
     ['Haystack', '`haystack`', '`haystack`', 'Haystack tracer'],
+    ['OpenAI Agents SDK', '`openai_agents`', 'n/a', 'Trace processor'],
   ]}
 />
 
@@ -61,7 +62,8 @@ auto_instrument("langchain", "langgraph")
 auto_instrument("agent_framework")   # alias: "maf"
 auto_instrument("pydantic_ai")
 auto_instrument("google_adk")        # alias: "adk"
-auto_instrument("haystack")`}
+auto_instrument("haystack")
+auto_instrument("openai_agents")`}
 </CodeBlock>
 
 <Callout type="info">
@@ -95,6 +97,7 @@ flowchart TB
         LC[LangChain] --> CB[Callback handler / tracer]
         LG[LangGraph] --> CB
         HS[Haystack] --> CB
+        OAA[OpenAI Agents SDK] --> CB
         CB --> Spans1["ai.agent.invoke / ai.llm.invoke<br/>ai.tool.invoke / ai.retrieval<br/>spans, properly nested"]
     end
 ```
@@ -112,7 +115,7 @@ flowchart TB
 
 </div>
 
-**Hook-based (LangChain/LangGraph/Haystack):** the SDK registers a global callback handler that intercepts `on_chat_model_start`, `on_tool_start`, `on_retriever_start`, `on_chain_start`, and equivalents, creating properly-nested Rhesis-convention spans directly. LangGraph reuses the LangChain callback rather than creating its own, so `auto_instrument("langgraph")` alone already covers chains, tools, and LLM calls invoked from graph nodes. For Haystack, the SDK installs its own Haystack tracer, which opens a Rhesis span for every pipeline run, component run, agent step and tool call. Set `HAYSTACK_CONTENT_TRACING_ENABLED=true` before importing Haystack, or those spans carry no prompts or completions.
+**Hook-based (LangChain/LangGraph/Haystack/OpenAI Agents SDK):** the SDK registers a global callback handler that intercepts `on_chat_model_start`, `on_tool_start`, `on_retriever_start`, `on_chain_start`, and equivalents, creating properly-nested Rhesis-convention spans directly. LangGraph reuses the LangChain callback rather than creating its own, so `auto_instrument("langgraph")` alone already covers chains, tools, and LLM calls invoked from graph nodes. For Haystack, the SDK installs its own Haystack tracer, which opens a Rhesis span for every pipeline run, component run, agent step and tool call. Set `HAYSTACK_CONTENT_TRACING_ENABLED=true` before importing Haystack, or those spans carry no prompts or completions. For the OpenAI Agents SDK, it registers a trace processor next to the one that sends traces to OpenAI.
 
 **Span-translating (MAF/Pydantic AI/Google ADK):** these frameworks already emit standard OpenTelemetry GenAI spans (`gen_ai.*`). The SDK wraps the OTLP exporter with a translating exporter that rewrites span names and attributes into the Rhesis `ai.*` schema at export time.
 

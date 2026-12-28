@@ -117,7 +117,7 @@ Nobody can review every case by hand. Once the first feedback is in, you can gro
 - **Test generation** from your requirements, a PRD, or an uploaded file
 - **Conversation simulation** with Penelope; **adversarial probing** with Polyphemus and [garak](https://github.com/leondz/garak)
 - **[Requirement coverage](https://docs.rhesis.ai/docs/requirements)**: see which requirements pass or fail, and in which conversations
-- **[Production tracing](https://docs.rhesis.ai/docs/tracing)**: OpenTelemetry traces with latency, tokens, and cost. Auto-instrumentation for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, and Haystack
+- **[Production tracing](https://docs.rhesis.ai/docs/tracing)**: OpenTelemetry traces with latency, tokens, and cost. Auto-instrumentation for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, and the OpenAI Agents SDK
 - **[Experiments](https://docs.rhesis.ai/docs/experiments)**: compare model, prompt, or retrieval changes on the same test set, by quality and cost
 
 Generated tests are only as good as the requirements behind them. Instead of retyping a spec into a

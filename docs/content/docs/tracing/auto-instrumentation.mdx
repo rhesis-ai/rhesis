@@ -2,7 +2,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Auto-Instrumentation
 
-Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, and OpenAI SDK applications. It traces LLM calls, tool invocations, retrieval, and chain executions without modifying your code.
+Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, OpenAI SDK, and OpenAI Agents SDK applications. It traces LLM calls, tool invocations, retrieval, and chain executions without modifying your code.
 
 <Mermaid chart={`flowchart LR
     AI["auto_instrument()"] --> LC["LangChain"]
@@ -12,6 +12,7 @@ Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydanti
     AI --> ADK["Google ADK"]
     AI --> HS["Haystack"]
     AI --> OAI["OpenAI SDK"]
+    AI --> OAA["OpenAI Agents SDK"]
 
     LC --> T["Automatic Traces"]
     LG --> T
@@ -19,7 +20,8 @@ Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydanti
     PAI --> T
     ADK --> T
     HS --> T
-    OAI --> T`} />
+    OAI --> T
+    OAA --> T`} />
 
 ## API at a glance
 
@@ -36,6 +38,7 @@ auto_instrument("pydantic_ai")                 # Pydantic AI
 auto_instrument("google_adk")                  # Google ADK (alias: "adk")
 auto_instrument("haystack")                    # Haystack
 auto_instrument("openai")                      # OpenAI SDK
+auto_instrument("openai_agents")               # OpenAI Agents SDK
 disable_auto_instrument()                      # turn everything off`}
 </CodeBlock>
 
@@ -209,9 +212,51 @@ response = openai_client.chat.completions.create(
 - The `stream()` helper of both, which calls `create()` itself. If you leave its `with` block before the stream has been read, the span closes only when the stream is garbage-collected.
 - Errors and exceptions
 
-Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI or Microsoft Agent Framework run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response` are not traced. In the Responses API, neither are calls with `background=True` that do not stream, nor responses fetched by ID with `retrieve()` or `stream(response_id=...)`. Wrap those with [`@observe.llm`](/docs/tracing/decorators).
+Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI, Microsoft Agent Framework or OpenAI Agents SDK run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response` are not traced. In the Responses API, neither are calls with `background=True` that do not stream, nor responses fetched by ID with `retrieve()` or `stream(response_id=...)`. Wrap those with [`@observe.llm`](/docs/tracing/decorators).
 
 Set `RHESIS_DISABLE_CONTENT_CAPTURE=true` to keep prompts and completions out of the spans.
+
+## OpenAI Agents SDK
+
+For agents built with the `openai-agents` package, version 0.20 or newer. There is no pip extra for it.
+
+<CodeBlock filename="app.py" language="python">
+{`from agents import Agent, Runner, function_tool
+from rhesis.sdk import RhesisClient
+from rhesis.sdk.telemetry import auto_instrument
+
+client = RhesisClient(api_key="your-api-key")
+auto_instrument("openai_agents")
+
+@function_tool
+def return_window() -> str:
+    """How long a customer has to return an order."""
+    return "30 days"
+
+orders = Agent(name="orders", model="gpt-6-luna", tools=[return_window])
+triage = Agent(
+    name="triage",
+    instructions="Hand questions about an order over to the orders agent.",
+    model="gpt-6-luna",
+    handoffs=[orders],
+)
+
+# One trace: both agents, the handoff, the tool and every model call
+result = Runner.run_sync(triage, "Can I still return my order?")`}
+</CodeBlock>
+
+### What Gets Traced
+
+- Every run, streamed or not, as one trace. Runs inside one `with trace("..."):` block of the Agents SDK share a trace.
+- Agents, handoffs, guardrails, function tools with their inputs and outputs, and your own `custom_span()` blocks
+- Model calls through the Responses API or chat completions, with the model, the prompts, the reply, and the token counts
+- Errors and exceptions
+
+The integration listens to the tracing that is built into the Agents SDK, so leave that on: `set_tracing_disabled(True)`, `OPENAI_AGENTS_DISABLE_TRACING` and `RunConfig(tracing_disabled=True)` turn these spans off too. Realtime sessions are not traced, because the Agents SDK reports nothing about them.
+
+Set `RHESIS_DISABLE_CONTENT_CAPTURE=true` to keep prompts, replies and tool data out of the spans. The Agents SDK's own `trace_include_sensitive_data=False` does that too, but then it no longer reports which model a Responses API call went to, nor does it for one that fails. With the `openai` integration on as well, the spans name the model either way.
+
+The Agents SDK also sends its traces to OpenAI. To stop that, call its `set_trace_processors([])` before `auto_instrument()`. Afterwards, the same call removes this integration as well.
 
 ## Trace Output
 
@@ -294,7 +339,8 @@ disable_auto_instrument()`}
 | Google ADK | Auto-instrument (OTel span translation) | `google_adk` (alias `adk`) | `google-adk` | Supported |
 | Haystack | Auto-instrument (registers a Haystack tracer) | `haystack` | `haystack` | Supported |
 | OpenAI SDK | Auto-instrument (patches `create` and `parse` of `chat.completions` and `responses`) | `openai` | n/a | Supported |
-| Other Python frameworks (CrewAI, OpenAI Agents SDK, LlamaIndex, …) | `@observe.*` decorators | n/a | n/a | Use [Decorators](/docs/tracing/decorators) |
+| OpenAI Agents SDK | Auto-instrument (registers a trace processor) | `openai_agents` | n/a | Supported |
+| Other Python frameworks (CrewAI, LlamaIndex, …) | `@observe.*` decorators | n/a | n/a | Use [Decorators](/docs/tracing/decorators) |
 
 Microsoft Agent Framework, Google ADK and Haystack each have their own dedicated guide — see [Microsoft Agent Framework](/docs/tracing/agent-framework), [Google ADK](/docs/tracing/google-adk) and [Haystack](/docs/tracing/haystack) for installation, handoff tracing, and content-capture options. For Pydantic AI, call `auto_instrument("pydantic_ai")` after creating `RhesisClient`.
 

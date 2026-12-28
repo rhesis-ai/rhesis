@@ -211,6 +211,10 @@ dev = [
     "langchain-anthropic>=1.7.0",
     "langchain-openai>=1.4.0",
     "mistralai>=1.2.0",
+    # Same reasoning for openai-agents: tests/sdk/telemetry/integrations/
+    # test_openai_agents_integration.py runs real agents over a fake HTTP transport.
+    # Newer versions need openai 3, which the override below holds back.
+    "openai-agents>=0.20.0,<0.21",
 ]
 
 [build-system]

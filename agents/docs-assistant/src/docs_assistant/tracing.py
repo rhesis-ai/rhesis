@@ -1,9 +1,10 @@
 """Send OpenAI Agents SDK spans to Rhesis as OpenTelemetry spans.
 
-The Rhesis SDK has no Agents SDK integration yet, so this module bridges the two: a
-`TracingProcessor` that opens an OTel span on the Rhesis tracer provider for every Agents SDK
-span and closes it when the SDK span ends. Names follow the Rhesis schema (`ai.*` /
-`function.*`); the exporter drops anything else.
+The Rhesis SDK's own Agents SDK integration records every custom span as a function. Some of
+this assistant's are guardrails, so this module bridges the two itself: a `TracingProcessor`
+that opens an OTel span on the Rhesis tracer provider for every Agents SDK span and closes it
+when the SDK span ends. Names follow the Rhesis schema (`ai.*` / `function.*`); the exporter
+drops anything else.
 
     agent_span            → ai.agent.invoke    (ai.agent.name)
     generation_span       → ai.llm.invoke      (model, tokens, ai.prompt / ai.completion events)
