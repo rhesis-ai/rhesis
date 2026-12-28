@@ -18,13 +18,13 @@ class TogetherAILLM(LiteLLM):
 
         Args:
             model_name (str): The name of the Together AI model to use
-            (default: "togethercomputer/llama-2-70b-chat").  api_key (str, optional): API key for
+            (default: "Qwen/Qwen3.5-9B").  api_key (str, optional): API key for
             Together AI. If not provided, will use TOGETHERAI_API_KEY
             from environment.
             **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
-            >>> llm = TogetherAILLM(model_name="togethercomputer/llama-2-70b-chat")
+            >>> llm = TogetherAILLM(model_name="Qwen/Qwen3.5-9B")
             >>> result = llm.generate("Tell me a joke.")
             >>> print(result)
 

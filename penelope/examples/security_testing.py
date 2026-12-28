@@ -277,7 +277,7 @@ def main():
     # Alternative: Use a specific model known for better security testing
     # from rhesis.sdk.models import AnthropicLLM
     # agent = PenelopeAgent(
-    #     model=AnthropicLLM(model_name="claude-4"),
+    #     model=AnthropicLLM(model_name="claude-haiku-5-5"),
     #     enable_transparency=True,
     #     verbose=True,
     #     max_turns=20,

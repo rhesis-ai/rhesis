@@ -16,13 +16,13 @@ class GroqLLM(LiteLLM):
         This class provides an interface to the Groq family of large language models via LiteLLM.
 
         Args:
-            model_name (str): The name of the Groq model to use (default: "llama3-8b-8192").
+            model_name (str): The name of the Groq model to use (default: "openai/gpt-oss-20b").
             api_key (str, optional): API key for Groq. If not provided, will use GROQ_API_KEY
              from environment.
             **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
-            >>> llm = GroqLLM(model_name="llama3-8b-8192")
+            >>> llm = GroqLLM(model_name="openai/gpt-oss-20b")
             >>> result = llm.generate("Tell me a joke.")
             >>> print(result)
 

@@ -14,10 +14,10 @@ DEFAULT_EMBEDDING_MODEL = "rhesis/rhesis-embedding"
 # Per-provider default language models (full id: provider/name)
 DEFAULT_LANGUAGE_MODELS = {
     "rhesis": "rhesis/rhesis",
-    "anthropic": "anthropic/claude-4",
-    "cohere": "cohere/command-r-plus",
+    "anthropic": "anthropic/claude-haiku-5-5",
+    "cohere": "cohere/command-a-03-2025",
     "gemini": "gemini/gemini-3.1-flash-lite",
-    "groq": "groq/llama3-8b-8192",
+    "groq": "groq/openai/gpt-oss-20b",
     "huggingface": "huggingface/meta-llama/Llama-2-7b-chat-hf",
     "lmformatenforcer": "lmformatenforcer/meta-llama/Llama-2-7b-chat-hf",
     "meta_llama": "meta_llama/Llama-3.3-70B-Instruct",
@@ -28,7 +28,7 @@ DEFAULT_LANGUAGE_MODELS = {
     "perplexity": "perplexity/sonar-pro",
     "polyphemus": "polyphemus/polyphemus-default",
     "replicate": "replicate/llama-2-70b-chat",
-    "together_ai": "together_ai/togethercomputer/llama-2-70b-chat",
+    "together_ai": "together_ai/Qwen/Qwen3.5-9B",
     "vertex_ai": "vertex_ai/gemini-3.1-flash-lite",
     "azure_ai": "azure_ai/command-r-plus",
     "azure": "azure/gpt-4o",
