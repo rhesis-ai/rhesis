@@ -93,6 +93,11 @@ These are starting points with made-up cases. Rewrite them for the PR in front o
 
 If peqy, an old review of ours or our own docs told them otherwise, say that the mix-up is ours.
 
+**They asked us something** (answer first, then only what helps them take the next step)
+
+> Yes, let's keep the date filter there too, @name, and leave out only the project. One thing I noticed
+> while trying it: the export builds its own query in `export.py`, so it needs the same change. No rush!
+
 **They disagree with us**
 
 > That's a fair point, @name. I tried your version with 5,000 rows and it's as fast as the one I

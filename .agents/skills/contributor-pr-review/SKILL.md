@@ -20,13 +20,13 @@ Write the reply with [replying.md](replying.md), and read it before drafting.
 ## 1. Get the whole picture
 
 ```bash
-gh pr view <n> -R rhesis-ai/rhesis --json title,body,author,commits,files,closingIssuesReferences,headRefOid,maintainerCanModify
+gh pr view <n> -R rhesis-ai/rhesis --json title,body,author,commits,files,closingIssuesReferences,headRefOid,mergeable,maintainerCanModify
 gh pr diff <n> -R rhesis-ai/rhesis
 gh run list -R rhesis-ai/rhesis --commit <head sha>   # action_required means it never ran
-gh api --paginate repos/rhesis-ai/rhesis/pulls/<n>/comments --jq '.[] | {user: .user.login, path, line, commit: .original_commit_id, body}'
-gh api --paginate repos/rhesis-ai/rhesis/pulls/<n>/reviews --jq '.[] | {user: .user.login, state, commit: .commit_id, body}'
-gh api --paginate repos/rhesis-ai/rhesis/issues/<n>/comments --jq '.[] | {user: .user.login, body}'
-gh pr list -R rhesis-ai/rhesis --author <login> --json number,title,files   # their other open PRs
+gh api --paginate repos/rhesis-ai/rhesis/pulls/<n>/comments --jq '.[] | {at: .created_at, user: .user.login, id, reply_to: .in_reply_to_id, path, line, commit: .original_commit_id, body}'
+gh api --paginate repos/rhesis-ai/rhesis/pulls/<n>/reviews --jq '.[] | {at: .submitted_at, user: .user.login, state, commit: .commit_id, body}'
+gh api --paginate repos/rhesis-ai/rhesis/issues/<n>/comments --jq '.[] | {at: .created_at, user: .user.login, body}'
+gh pr list -R rhesis-ai/rhesis --author <login> --json number,title   # their other open PRs
 ```
 
 A PR can look green when only DCO, peqy and the docs check ran. Tests on a fork wait for our approval.
@@ -35,8 +35,14 @@ Read the linked issue with its comments, including what we asked for there. Read
 every area the diff touches. Note the head commit: every finding is about that commit, so check it
 hasn't moved before you post.
 
-If we reviewed it before, list our earlier points first and mark each one done, answered or open.
-Check them in the code, not in the contributor's summary, because a push can be missing.
+**If we reviewed it before:**
+
+- List our earlier points and mark each one done, answered or open. Check them in the code, not in the
+  contributor's summary, because a push can be missing.
+- Look for questions they asked us, and answer those first.
+- Keep to what we already told them, such as "no need to rebase". If we have to change our mind, say so.
+- If there are no new commits, check their explanation, answer, and stop there. Otherwise review what's
+  new, and skip what the earlier review settled.
 
 ## 2. Is it safe to run?
 
@@ -48,7 +54,7 @@ stop and show it to the maintainer.
 
 ## 3. Is it a problem, and is this the right place to solve it?
 
-Answer these before reading the code in detail. Set up the worktree from section 4 now if you need it
+Answer these before you judge the code. Set up the worktree from section 4 now if you need it
 to reproduce the problem. If the problem isn't shown or the direction is wrong, stop here: run the new
 tests both ways, skip the rest, and reply about that alone.
 
@@ -69,7 +75,8 @@ tests both ways, skip the rest, and reply about that alone.
   feature gating, the SDK and backend agreeing on the same rule, and `main` still working with the
   last release's images (root `AGENTS.md`).
 - **What happens under load or in production?** Extra queries per call, locks, stale reads,
-  connection pools, retries and long-running migrations.
+  connection pools, retries and long-running migrations. If a call opens its own database session,
+  check whether its callers already hold one.
 - **What does merging switch on?** A line in a `values-*.yaml` file or a changed default takes effect
   at the next deploy. Large changes are safer merged switched off, then turned on separately.
 - **Do people see their own change?** If a read moves to a cache, a replica or a background job, check
@@ -79,32 +86,40 @@ tests both ways, skip the rest, and reply about that alone.
 
 ## 4. Correctness: prove it both ways
 
-Work in a worktree from `./rh worktree`, never in the maintainer's checkout:
+Work in a worktree from `./rh worktree`, or the one you were started in, never in the maintainer's
+checkout. Compare with the commit the PR branched from, so that newer changes on `main` don't get mixed in:
 
 ```bash
-git fetch https://github.com/rhesis-ai/rhesis.git +main:refs/review/<n>/main +pull/<n>/head:refs/review/<n>/head
-git switch --detach refs/review/<n>/head
-# the tests pass here, then fail with main's source and the PR's tests:
-git restore --source=refs/review/<n>/main -- <changed source files, not the tests>
+git fetch https://github.com/rhesis-ai/rhesis.git pull/<n>/head
+git switch --detach FETCH_HEAD
+git fetch https://github.com/rhesis-ai/rhesis.git main
+git rev-parse FETCH_HEAD          # main's commit, for step 4
+git merge-base HEAD FETCH_HEAD    # the base commit
+# the tests pass here, then fail with the old source and the PR's tests:
+git restore --source=<base commit> -- <changed source files, not the tests>
 # put it back
 git restore --source=HEAD -- <the same files>
 ```
 
-Files the PR adds don't exist on `main`, so move them aside instead of restoring them. Keep your own
-test scripts outside the repo, in a folder of their own. When you're done, remove the worktree and both
-refs (`git update-ref -d refs/review/<n>/head`, and the same for `main`).
+Files the PR adds don't exist there, so move them aside instead of restoring them. If your own test needs
+the repo's fixtures or config, put it next to the PR's tests and delete it afterwards. When you're done,
+remove the worktree.
 
 1. **The new tests pass with the change and fail without it.** Record which ones fail and how. A
-   test that passes both ways proves nothing.
+   test that passes both ways proves nothing, and neither does one that fails on an import because the
+   PR adds the name. Then write a small test that shows the wrong result.
 2. **It does what the issue asks**, checked against the issue's own cases.
 3. **You tried what the tests don't cover**: sync, async, batch and streaming paths, empty and
    repeated values, the real library's types instead of mocks, and old stored data. Check that each
    new guard is reached, because an earlier line may fail first.
-4. **It works with today's `main`.** If `main` has changed the same area since the PR branched, try the
+4. **It works with today's `main`.** `git merge-tree --write-tree --name-only HEAD <main commit>` lists
+   conflicts without changing files. If `main` has changed the same area since the PR branched, try the
    merge and rerun the affected tests. A green check may predate the last merge. For a migration,
    `alembic heads` must show one head.
 5. **The wider suites pass** for the area. The `backend-testing` skill and `sdk/AGENTS.md` have the
-   commands. If something fails, run it on `main` too before you blame the PR.
+   commands. In `apps/frontend`, run `npm ci --ignore-scripts`, then `npx jest <folder>`,
+   `npm run type-check`, and ESLint and Prettier on the changed files. If something
+   fails, run it on `main` too before you blame the PR.
 
 ## 5. Completeness: what did it not touch?
 
@@ -146,7 +161,8 @@ the change affects, with realistic data.
 If they're missing, ask, and offer help with the local setup. If the contributor can't run the app,
 take the pictures ourselves. Look at each picture yourself. Check it against
 `apps/frontend/AGENTS.md` (design tokens, permissions, existing components), keyboard use and
-contrast. A `.tsx` change with nothing to see needs no picture, but say why in the summary.
+contrast. A `.tsx` change with nothing to see needs no picture, and a backend change can still alter
+what a page shows. Say which it is in the summary.
 Questions about how a screen should look go to the frontend code owner in `.github/CODEOWNERS`.
 
 ## 8. Repo rules
@@ -178,10 +194,12 @@ isn't ours.
 ## 10. Recommend
 
 Check each finding again before it goes in the reply. For anything you suggest, apply it locally and
-run the tests, so that we never send a contributor a suggestion that doesn't work. Then sort:
+run the tests, so that we never send a contributor a suggestion that doesn't work. For a larger fix that
+they'll write, a rough trial is enough, and only if you're unsure it works. If a suggestion gives
+something up, say so in the reply. Then sort:
 
-- **Must fix**: wrong result, missing path, data or security risk, a broken repo rule that blocks
-  the merge.
+- **Must fix**: wrong result, missing path, data or security risk, a slowdown or failure at a load we
+  can expect, a broken repo rule that blocks the merge.
 - **Optional**: better, but fine to merge without.
 - **Follow-up**: real, but not this PR.
 
@@ -196,11 +214,14 @@ Report to the maintainer in this shape:
 
 ```markdown
 **Recommendation:** merge / merge after small fixes / changes needed / ask for the case / agree the direction first / decline
+**Your decision:** what only the maintainer can settle, with your suggestion
+**CI:** safe to approve or not, what has run, conflicts with `main`
 **Problem:** real or not, and how you know
 **Fix:** what you ran, with and without the change
 **Architecture · Completeness · Conciseness:** one line each, with what you searched
 **Pictures:** seen / missing / nothing visible changes
 **peqy:** each open point and your verdict
+**Their questions:** each one with our answer
 **Not checked:** what you couldn't verify
 **Draft reply:** overview and inline comments, ready to post
 ```
@@ -210,7 +231,8 @@ Security problems and internal details go only to the maintainer, never in the p
 ## 11. After the OK
 
 - **Post** one review with the overview as its body and inline comments on their lines
-  (`gh api repos/rhesis-ai/rhesis/pulls/<n>/reviews`), not separate comments. Use suggestion blocks
+  (`gh api repos/rhesis-ai/rhesis/pulls/<n>/reviews`), not separate comments. Use `APPROVE` when it's
+  ready, `REQUEST_CHANGES` for must-fix points, and `COMMENT` for the rest. Use suggestion blocks
   for small edits. GitHub takes inline comments only on lines in the diff, so put anything else in the
   overview. While the direction is still open, send the overview alone.
 - **Small leftovers** we can finish ourselves if `maintainerCanModify` is true: a rebase, a typo,
