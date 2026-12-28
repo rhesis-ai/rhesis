@@ -58,7 +58,7 @@ After the commit, the same task runs `process_stored_spans` (`services/telemetry
 
 4. **Input file linking**: Attaches pending file records (images, documents) to their corresponding trace spans.
 
-A reply is matched to the root span of its turn by the question and by how long the call took, since all turns of a conversation share one trace id. In a test run the SDK sends a turn's spans before it returns the reply, so they can be stored already when the reply comes. For a root span without a reply, ingest leaves a note in Redis. The SDK invoker sees it when it parks the reply, and writes the reply on the stored span itself (`link_pending_output`).
+A reply is matched to the root span of its turn by the question and by how long the call took, since all turns of a conversation share one trace id. If several replies fit, the one that the function returned goes first, then the oldest. In a test run the SDK sends a turn's spans before it returns the reply, so they can be stored already when the reply comes. For a root span without a reply, ingest leaves a note in Redis. The SDK invoker sees it when it parks the reply, and writes the reply on the stored span itself (`link_pending_output`).
 
 Each step commits on its own. A failed step is logged and rolled back, the later steps still run, and the ingest task is not retried, since the spans are already stored.
 

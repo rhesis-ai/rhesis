@@ -18,8 +18,8 @@ Three separate concerns are handled here, each with its own cache:
    the turn's root span.
 
    All turns of a conversation share one trace id, so a turn is parked
-   with its question.  It goes to the first root span that can be its
-   own (``ParkedTurn.fits``) and stays with it: asking again for that
+   with its question.  A root span gets a turn that can be its own
+   (``_match``), and that turn stays with it: asking again for that
    span gives the same turn.
 
 3. **Input file linking** (SDK turns with file attachments)
@@ -57,6 +57,7 @@ from dataclasses import asdict, dataclass, field
 from functools import partial
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 
+from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 from rhesis.telemetry.schemas import StatusCode
 from sqlalchemy.orm import Session
@@ -115,6 +116,13 @@ class ParkedTurn:
         # One second of slack, as the SDK's clock measured it.
         ran = (root.end_time - root.start_time).total_seconds()
         return (asked == self.question or is_cut) and ran <= self.seconds + 1
+
+    def is_returned_by(self, root: Any) -> bool:
+        """Whether the function returned this turn's reply, as ``root`` recorded it."""
+        returned = str(root.attributes.get(AIAttributes.FUNCTION_RESULT_PREVIEW, ""))
+        # Text is recorded as it is and the rest as JSON. Compare the start, as both are cut.
+        reply = json.dumps(self.output)[:500]
+        return bool(self.output) and (reply in returned or reply in json.dumps(returned))
 
 
 class PendingFiles(NamedTuple):
@@ -366,7 +374,7 @@ class ConversationLinkingCache(RedisBackedCache):
     ) -> List[Optional[ParkedTurn]]:
         """The turn that each root span belongs to, None where none is parked.
 
-        A turn stays with the first root span that fits it. So a retry, a resent batch, and
+        A turn stays with the root span that got it first. So a retry, a resent batch, and
         ingest and the invoker asking at the same moment all get the same answer. A root
         span without a turn leaves the note that ``park_turn`` looks for.
         """
@@ -908,15 +916,17 @@ def _question(text: Any) -> str:
 def _match(
     root: Any, turns: List[ParkedTurn], claim: Callable[[Any, ParkedTurn], str]
 ) -> Optional[ParkedTurn]:
-    """The turn that ``root`` has already, or else the oldest free one that fits it."""
+    """The turn that ``root`` has already, or else the free one that fits it best."""
     for turn in turns:
         if turn.root_span_id == root.span_id:
             return turn
-    for turn in turns:
-        if turn.root_span_id is None and turn.fits(root):
-            turn.root_span_id = claim(root, turn)
-            if turn.root_span_id == root.span_id:
-                return turn
+    free = [turn for turn in turns if turn.root_span_id is None and turn.fits(root)]
+    # The one whose reply the function returned goes first, then the oldest. An older turn's
+    # root span can get lost.
+    for turn in sorted(free, key=lambda turn: not turn.is_returned_by(root)):
+        turn.root_span_id = claim(root, turn)
+        if turn.root_span_id == root.span_id:
+            return turn
     return None
 
 

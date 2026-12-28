@@ -8,6 +8,7 @@ the invoker looks for the stored span on a connection of its own.
 
 import asyncio
 import copy
+import json
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.integration
 
 _INPUT_KEY = "rhesis.conversation.input"
 _OUTPUT_KEY = "rhesis.conversation.output"
+_RETURNED_KEY = "function.result_preview"
 
 
 class Conversation:
@@ -311,12 +313,12 @@ def _park(cache, *replies, **fields) -> str:
     return trace_id
 
 
-def _root(trace_id: str) -> SimpleNamespace:
+def _root(trace_id: str, **attributes) -> SimpleNamespace:
     now = datetime.now(timezone.utc)
     return SimpleNamespace(
         trace_id=trace_id,
         span_id=uuid.uuid4().hex[:16],
-        attributes={_INPUT_KEY: "yes"},
+        attributes={_INPUT_KEY: "yes", **attributes},
         start_time=now,
         end_time=now,
     )
@@ -344,6 +346,30 @@ def test_two_root_spans_never_share_a_turn(monkeypatch):
 
     assert [_reply(cache, _root(trace_id)) for _ in range(2)] == ["first", "second"]
     cache.close()
+
+
+@pytest.mark.parametrize(
+    "recorded", [str, lambda reply: json.dumps({"output": reply})], ids=["text", "dict"]
+)
+def test_a_lost_or_late_root_span_does_not_shift_the_next_replies(cache, recorded):
+    late, *others = "1", "10", 'Sure, "café":\n- one', "Long. " * 500
+    trace_id = _park(cache, late, *others)
+    roots = [
+        _root(trace_id, **{_RETURNED_KEY: recorded(reply)[:1000]}) for reply in (*others, late)
+    ]
+
+    assert [_reply(cache, root) for root in roots] == [*others, late]
+
+
+def test_turns_go_in_order_if_no_reply_is_in_the_result(cache):
+    # The response mapping changed the text, and an empty reply never counts as returned.
+    trace_id = _park(cache, "First!", "")
+    roots = [
+        _root(trace_id, **{_RETURNED_KEY: json.dumps({"output": text, "note": ""})})
+        for text in ("first", "second")
+    ]
+
+    assert [_reply(cache, root) for root in roots] == ["First!", ""]
 
 
 def test_a_turn_expires_even_if_its_conversation_goes_on(cache):
