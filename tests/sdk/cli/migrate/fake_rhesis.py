@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
-from project_migrate.api import ConnectFailed, Response, SendFailed
+from rhesis.sdk.cli.migrate.api import ConnectFailed, Response, SendFailed
 
 # schemas.RequirementMetricRef: what the backend's requirement list embeds per metric.
 REQUIREMENT_METRIC_REF_FIELDS = (

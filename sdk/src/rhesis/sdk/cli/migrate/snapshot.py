@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
-from project_migrate.api import Api, HttpError
+from rhesis.sdk.cli.migrate.api import Api, HttpError
 
 FORMAT_VERSION = 1
 

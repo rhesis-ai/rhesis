@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from project_migrate.api import HttpError
-from project_migrate.compare import changed_fields, clean, lookup_value
-from project_migrate.engine import Migration, index_by_name
+from rhesis.sdk.cli.migrate.api import HttpError
+from rhesis.sdk.cli.migrate.compare import changed_fields, clean, lookup_value
+from rhesis.sdk.cli.migrate.engine import Migration, index_by_name
 
 KIND_SCHEMA = "parameter schema"
 KIND_LINK = "requirement-source link"

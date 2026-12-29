@@ -1,13 +1,16 @@
 """End-to-end behaviour of the project migration tool against two fake Rhesis instances."""
 
 import json
+import sys
 
 import pytest
-from conftest import World
-from fake_rhesis import Crash, FakeRhesis
-from project_migrate.api import Abort, Api, HttpError
-from project_migrate.cli import build_parser, count_table, load_snapshot
-from project_migrate.state import State
+
+from rhesis.sdk.cli import build_parser, main
+from rhesis.sdk.cli.migrate.api import Abort, Api, HttpError
+from rhesis.sdk.cli.migrate.state import State
+from rhesis.sdk.cli.migrate_command import count_table, load_snapshot
+from tests.sdk.cli.migrate.conftest import World
+from tests.sdk.cli.migrate.fake_rhesis import Crash, FakeRhesis
 
 SOURCE_TESTS = 10  # 9 with a prompt, plus one multi-turn test without
 PROMPTED_TESTS = 9
@@ -237,7 +240,7 @@ def test_gives_up_after_repeated_failures():
     fake = FakeRhesis()
     for _ in range(10):
         fake.fail("GET", "^/projects/", "503")
-    from fake_rhesis import FakeClock
+    from tests.sdk.cli.migrate.fake_rhesis import FakeClock
 
     api = Api("https://x.test", "key", "p", transport=fake, clock=FakeClock(), log=lambda m: None)
     with pytest.raises(Abort, match="gave up"):
@@ -325,9 +328,36 @@ def test_key_removed_on_source_is_removed_on_target(world):
 def test_limit_must_be_positive():
     parser = build_parser()
     common = ["--snapshot", "s", "--dst-url", "u", "--dst-project", "p"]
-    assert parser.parse_args(["plan", *common, "--limit", "3"]).limit == 3
+    assert parser.parse_args(["migrate", "plan", *common, "--limit", "3"]).limit == 3
     with pytest.raises(SystemExit):
-        parser.parse_args(["plan", *common, "--limit", "0"])
+        parser.parse_args(["migrate", "plan", *common, "--limit", "0"])
+
+
+def test_the_command_reports_what_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("RHESIS_DST_API_KEY", raising=False)
+    snapshot = tmp_path / "snap.json"
+    target = ["--dst-url", "https://api.example.com", "--dst-project", "p"]
+    plan = ["migrate", "--work-dir", str(tmp_path / "work"), "plan", "--snapshot", str(snapshot)]
+    assert main([*plan, *target]) == 2
+    assert "can't read the snapshot" in capsys.readouterr().err
+    snapshot.write_text("{}")
+    assert main([*plan, *target]) == 2
+    assert "set RHESIS_DST_API_KEY" in capsys.readouterr().err
+
+
+def test_files_stay_out_of_the_working_folder(tmp_path, monkeypatch):
+    """Snapshots hold test data, so they don't land in a repository by default."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    args = build_parser().parse_args(
+        ["migrate", "snapshot", "--src-url", "u", "--src-project", "p"]
+    )
+    assert args.work_dir == str(tmp_path / "rhesis" / "migrate")
+
+
+def test_apply_without_file_locks_says_where_it_runs(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "fcntl", None)  # as on Windows
+    with pytest.raises(Abort, match="use WSL"):
+        State(tmp_path / "state.json", dry=False).lock()
 
 
 def test_500_on_read_is_retried(world):

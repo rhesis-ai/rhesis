@@ -7,9 +7,14 @@ environment's `(experiment, version)` pointer valid after the copy.
 
 from __future__ import annotations
 
-from project_migrate.api import Abort, AmbiguousWrite, HttpError
-from project_migrate.compare import changed_fields
-from project_migrate.engine import UNCLEAR_RETRIES, UNCLEAR_WAIT_SECONDS, Migration, index_by_name
+from rhesis.sdk.cli.migrate.api import Abort, AmbiguousWrite, HttpError
+from rhesis.sdk.cli.migrate.compare import changed_fields
+from rhesis.sdk.cli.migrate.engine import (
+    UNCLEAR_RETRIES,
+    UNCLEAR_WAIT_SECONDS,
+    Migration,
+    index_by_name,
+)
 
 KIND_EXPERIMENT = "experiment"
 KIND_VERSION = "experiment version"

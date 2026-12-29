@@ -10,14 +10,13 @@ does that at the start and end of every apply.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from project_migrate.api import Abort
+from rhesis.sdk.cli.migrate.api import Abort
 
 
 class State:
@@ -43,6 +42,10 @@ class State:
             self.data["entries"].setdefault(change["key"], {}).update(change["fields"])
 
     def lock(self) -> None:
+        try:
+            import fcntl
+        except ImportError:  # Windows
+            raise Abort("apply runs on macOS and Linux only; on Windows, use WSL") from None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self.path.with_suffix(".lock")
         # Left open on purpose: the lock is held until the process exits.

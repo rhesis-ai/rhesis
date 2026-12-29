@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from project_migrate.api import PAGE, Abort
-from project_migrate.compare import clean, lookup_value
-from project_migrate.engine import Migration, index_by_name
+from rhesis.sdk.cli.migrate.api import PAGE, Abort
+from rhesis.sdk.cli.migrate.compare import clean, lookup_value
+from rhesis.sdk.cli.migrate.engine import Migration, index_by_name
 
 # The API never returns these, so they can't be copied. They're re-entered by hand.
 ENDPOINT_SECRET_FIELDS = frozenset(
