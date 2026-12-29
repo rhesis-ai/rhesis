@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.tool import oauth
@@ -244,6 +245,17 @@ def test_access_is_renewed_before_it_expires(test_db, test_org_id, linear, make_
 
     _get_mcp_tool_config(test_db, str(tool.id), test_org_id)
     assert len(linear.token_forms) == 1
+
+
+def test_a_renewal_by_another_worker_is_not_repeated(test_db, linear, make_tool):
+    tool = make_tool(expires_in=60)
+    renewed = {**json.loads(tool.oauth), "expires_at": int(time.time()) + 86100}
+    # What the other worker wrote after this one had read the tool.
+    table = models.Tool.__table__
+    test_db.execute(update(table).where(table.c.id == tool.id).values(oauth=json.dumps(renewed)))
+    oauth.renew_if_needed(test_db, tool)
+    assert linear.token_forms == []
+    assert json.loads(tool.oauth) == renewed
 
 
 @pytest.mark.parametrize("expires_in", [3600, None])

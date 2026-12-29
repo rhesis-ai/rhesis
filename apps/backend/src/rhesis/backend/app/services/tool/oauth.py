@@ -17,7 +17,6 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 import httpx
-from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -233,12 +232,7 @@ def renew_if_needed(db: Session, tool: models.Tool) -> None:
     if not tool.oauth or not _needs_renewal(json.loads(tool.oauth)):
         return
     # One worker renews; the others wait here and find it done.
-    db.execute(
-        select(models.Tool)
-        .where(models.Tool.id == tool.id)
-        .with_for_update(of=models.Tool)
-        .execution_options(populate_existing=True)
-    )
+    tool_crud.lock_tool(db, tool)
     connection = json.loads(tool.oauth) if tool.oauth else {}
     if not _needs_renewal(connection):
         db.commit()
@@ -272,14 +266,11 @@ def renew_if_needed(db: Session, tool: models.Tool) -> None:
             else f"Could not reach {manifest.display_name} to renew access. Try again."
         ) from exc
 
-    # A Core update: renewing is not a change a person made, so it is not audited.
-    db.execute(
-        update(models.Tool.__table__)
-        .where(models.Tool.__table__.c.id == tool.id)
-        .values(
-            credentials=json.dumps(stored["credentials"]),
-            oauth=json.dumps(stored["oauth"]),
-        )
+    tool_crud.store_renewed_access(
+        db,
+        tool,
+        credentials=json.dumps(stored["credentials"]),
+        oauth=json.dumps(stored["oauth"]),
     )
     db.commit()
     db.refresh(tool)
