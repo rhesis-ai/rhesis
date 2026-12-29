@@ -13,6 +13,7 @@ import hashlib
 import json
 from typing import Any, Dict
 
+from rhesis.backend.app import models
 from rhesis.backend.app.constants import MetricConfigKey
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.multi_turn_test_config import (
@@ -80,6 +81,22 @@ def hash_test(test: SyncedTest) -> str:
     if requirement := (test.requirement or "").strip().lower():
         content["requirement"] = requirement
     return _digest(content)
+
+
+def hash_stored_test(test: models.Test, key: str) -> str:
+    """What a file that says the same as this row hashes to. Raises ValueError for a row no
+    file can describe."""
+    prompt = test.prompt
+    return hash_test(
+        SyncedTest(
+            key=key,
+            prompt=prompt
+            and {"content": prompt.content, "expected_response": prompt.expected_response},
+            test_configuration=test.test_configuration,
+            test_parameters=test.test_parameters,
+            requirement=test.requirement and test.requirement.name,
+        )
+    )
 
 
 def hash_metric(metric: MetricCreate) -> str:

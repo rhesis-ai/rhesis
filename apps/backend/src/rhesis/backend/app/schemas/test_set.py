@@ -303,6 +303,14 @@ class FileSource(BaseModel):
     on_default_branch: bool = False
 
 
+class PulledTestSet(BaseModel):
+    """A test set made on the platform that this file is a copy of. It keeps its rows, and so
+    its history."""
+
+    test_set_id: UUID4
+    tests: Dict[str, UUID4] = Field(description="The id of each test, by its key in the file.")
+
+
 class TestSetSync(TestSetBulkCreate):
     """A test set kept as a file, whole: a test it no longer lists leaves the test set."""
 
@@ -317,6 +325,7 @@ class TestSetSync(TestSetBulkCreate):
         default_factory=list,
         description="Saved metrics by name or id, and metrics defined in the file.",
     )
+    pulled_from: Optional[PulledTestSet] = None
 
     @field_validator("tests")
     @classmethod

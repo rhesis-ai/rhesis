@@ -154,6 +154,21 @@ def get_file_test_versions(
     )
 
 
+def get_tests_to_pull(db: Session, test_set_id: uuid.UUID) -> List[models.Test]:
+    """The test set's tests, without deleted ones, with what a file says of them."""
+    links = test_test_set_association
+    return (
+        QueryBuilder(db, models.Test)
+        .with_related(include(Test.prompt), include(Test.requirement))
+        .with_custom_filter(
+            lambda q: q.join(links, links.c.test_id == Test.id).filter(
+                links.c.test_set_id == test_set_id
+            )
+        )
+        .all()
+    )
+
+
 def update_test(
     db: Session,
     test_id: uuid.UUID,

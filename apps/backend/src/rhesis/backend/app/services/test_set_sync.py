@@ -4,9 +4,12 @@ Every edited version of a test, or of a metric the file defines, is its own row.
 links the versions of one branch: the default branch's, or the first synced branch's until the
 default branch has synced. Another branch's versions are saved for its runs and stay out of the
 lists (``utils/hidden_rows.py``).
+
+A test set made on the platform can become a file's (``_pull``). It keeps its rows, and shows
+what it did until the default branch has the file.
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -16,13 +19,16 @@ from rhesis.backend.app.constants import EntityType, TestSetType
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.crud.file import entity_ids_with_files
 from rhesis.backend.app.database import advisory_xact_lock
 from rhesis.backend.app.schemas.test_set import (
     FileSource,
+    PulledTestSet,
     SyncedMetricVersion,
+    SyncedTest,
     SyncedTestVersion,
 )
-from rhesis.backend.app.services.content_hash import hash_metric, hash_test
+from rhesis.backend.app.services.content_hash import hash_metric, hash_stored_test, hash_test
 from rhesis.backend.app.services.saved_target import SavedTargetNotFound, follow_saved_target
 from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
@@ -49,11 +55,15 @@ def sync_test_set(
     # Two syncs at once would both find a version missing. One lock for the project, since
     # its files share their metrics.
     advisory_xact_lock(db, f"test_set_sync:{project_id}")
+    if data.pulled_from:
+        _pull(db, data, data.pulled_from, project_id, organization_id)
     test_set, created, was_deleted = _test_set(db, data, project_id, organization_id, user_id)
     shown = created or was_deleted or _takes_over(test_set, data.source)
     metrics, new_metric_ids, warnings = _metrics(
         db, data, shown, project_id, organization_id, user_id
     )
+    if data.pulled_from:
+        _check_metrics_are_the_sets(db, test_set, metrics, organization_id)
     tests = _tests(db, data, test_set, shown, organization_id, user_id)
     if shown:
         _show(db, data, test_set, tests, metrics, organization_id, user_id)
@@ -132,7 +142,8 @@ def _show(
     """Make the test set what the file says."""
     test_set.name = data.name
     test_set.description = data.description
-    test_set.short_description = data.short_description
+    if data.short_description is not None:  # a YAML file has none
+        test_set.short_description = data.short_description
     test_set.test_set_type_id = set_type_id(
         db, TestSetType.get_value(data.test_set_type), organization_id, user_id
     )
@@ -152,6 +163,99 @@ def _show(
     attach_judges(db, test_set.id, metrics, organization_id, user_id)
     db.flush()
     update_test_set_attributes(db, str(test_set.id), organization_id, user_id)
+
+
+# --- Pulling one made on the platform ----------------------------------------------------
+
+
+def _pull(
+    db: Session,
+    data: schemas.TestSetSync,
+    pulled: PulledTestSet,
+    project_id: UUID,
+    organization_id: str,
+) -> None:
+    """Make a test set made on the platform, and its tests, the file's. Pulling the same file
+    again changes nothing, so a pull that was cut off can be repeated."""
+    source = _file_source(data.source)
+    test_set = test_set_crud.get_test_set(db, pulled.test_set_id, organization_id)
+    if test_set is None or test_set.metric_id or test_set.explorer_row:
+        raise ValueError("There is no such test set to pull")
+    if test_set.project_id != project_id:
+        raise ValueError(f"Test set {test_set.name!r} belongs to another project")
+    of_this_name = test_set_crud.get_file_test_set(db, project_id, source["repo"], data.key)
+    if of_this_name is not None and of_this_name.id != test_set.id:
+        raise ValueError(f"{data.key!r} is already another test set's file: use another name")
+    if test_set.key is not None and of_this_name is None:
+        raise ValueError(
+            f"Test set {test_set.name!r} is already kept as {test_set.file_source.get('path')} "
+            f"in {test_set.file_source.get('repo') or 'a repository without a remote'}"
+        )
+    _pull_tests(db, data, pulled, test_set)
+    if test_set.key is None:
+        test_set.key = data.key
+        # No branch's yet, so only the default branch takes over what it shows.
+        test_set.file_source = {**source, "branch": None, "on_default_branch": False}
+    db.flush()
+
+
+def _pull_tests(
+    db: Session, data: schemas.TestSetSync, pulled: PulledTestSet, test_set: models.TestSet
+) -> None:
+    rows = {row.id: row for row in test_crud.get_tests_to_pull(db, test_set.id)}
+    if len(data.tests) != len(rows) or {pulled.tests.get(t.key) for t in data.tests} != set(rows):
+        raise ValueError(
+            f"The tests of {test_set.name!r} are not the ones in the file: they changed on "
+            "Rhesis since. Pull it again"
+        )
+    pairs = [(test, rows[pulled.tests[test.key]]) for test in data.tests]
+    _refuse(
+        pairs,
+        lambda _, row: ((row.test_metadata or {}).get("source") or "").startswith("garak"),
+        "come from garak, whose detectors need more than a file holds",
+    )
+    with_files = entity_ids_with_files(db, EntityType.TEST.value, list(rows))
+    _refuse(pairs, lambda _, row: str(row.id) in with_files, "have attached files")
+    # Another file's test stays that file's; this one gets a version of its own.
+    pairs = [(t, row) for t, row in pairs if row.file_test_set_id in (None, test_set.id)]
+    _refuse(
+        pairs,
+        lambda test, row: row.key not in (None, test.key) or not _says_the_same(test, row),
+        "are not what the file says",
+    )
+    for test, row in pairs:
+        row.key, row.content_hash = test.key, hash_test(test)
+        row.file_test_set_id = test_set.id
+
+
+def _refuse(
+    pairs: List[Tuple[SyncedTest, models.Test]],
+    is_wrong: Callable[[SyncedTest, models.Test], bool],
+    why: str,
+) -> None:
+    if wrong := [test.key for test, row in pairs if is_wrong(test, row)]:
+        more = f" and {len(wrong) - 5} more" if len(wrong) > 5 else ""
+        raise ValueError(f"Can't pull this test set. Tests {', '.join(wrong[:5])}{more} {why}")
+
+
+def _says_the_same(test: SyncedTest, row: models.Test) -> bool:
+    try:
+        return hash_stored_test(row, test.key) == hash_test(test)
+    except ValueError:
+        return False
+
+
+def _check_metrics_are_the_sets(
+    db: Session, test_set: models.TestSet, metrics: List[models.Metric], organization_id: str
+) -> None:
+    """A file names its metrics, and another metric may have the same name."""
+    found = {metric.id for metric in metrics}
+    linked = metric_crud.get_test_set_metrics(db, test_set.id, organization_id)
+    if missed := [metric.name for metric in linked if metric.id not in found]:
+        raise ValueError(
+            f"Can't pull this test set. The file would not find its metrics {', '.join(missed)}: "
+            "another metric may have the same name. Rename one of them first"
+        )
 
 
 # --- Its tests ---------------------------------------------------------------------------
