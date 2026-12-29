@@ -144,7 +144,7 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
     ? deriveBrandSurfaces(brandColor)
     : undefined;
   const brandSecondary = brand.secondary
-    ? deriveBrandSecondary(brand.secondary)
+    ? deriveBrandSecondary(brand.secondary, mode)
     : undefined;
   // Accessibility mode: each helper is the identity when the mode is off, so
   // the default and branded themes are unchanged unless an org opts in.
@@ -175,7 +175,7 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
   // Brand colours for the `components` overrides further down, which set
   // colours directly rather than reading `palette.primary`/`palette.secondary`.
   const baseAccent = deriveBrandAccents(mode, brandColor);
-  const baseSecondaryAccent = deriveSecondaryAccents(brand.secondary);
+  const baseSecondaryAccent = deriveSecondaryAccents(mode, brand.secondary);
   const accent: BrandAccents = a11y
     ? (() => {
         const main = a11y.text(baseAccent.main);
@@ -195,6 +195,7 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
         return {
           ...baseSecondaryAccent,
           main,
+          onSurface: main,
           contrastText: textOnFill(main),
           hoverContrastText: textOnFill(baseSecondaryAccent.mainHover),
         };
@@ -630,13 +631,13 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
           {
             props: { variant: 'outlined', color: 'secondary' } as const,
             style: {
-              color: secondaryAccent.main,
-              borderColor: secondaryAccent.main,
+              color: secondaryAccent.onSurface,
+              borderColor: secondaryAccent.onSurface,
               backgroundColor: 'transparent',
               '&:hover': {
                 backgroundColor: secondaryAccent.main,
                 color: secondaryAccent.contrastText,
-                borderColor: secondaryAccent.main,
+                borderColor: secondaryAccent.onSurface,
               },
             },
           },

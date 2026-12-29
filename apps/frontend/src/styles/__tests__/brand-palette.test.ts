@@ -1,7 +1,9 @@
 import {
+  darken,
   decomposeColor,
   getContrastRatio,
   getLuminance,
+  lighten,
 } from '@mui/system/colorManipulator';
 import {
   contrastTextFor,
@@ -44,9 +46,11 @@ describe('deriveBrandPrimary', () => {
     expect(deriveBrandPrimary(BRAND, 'light').main).toBe(BRAND);
   });
 
-  it('lifts main and demotes the raw brand colour in dark mode', () => {
+  it('lifts main further than the dark shade in dark mode', () => {
     const dark = deriveBrandPrimary(BRAND, 'dark');
-    expect(dark.dark).toBe(BRAND);
+    expect(getLuminance(dark.dark)).toBeLessThan(getLuminance(dark.main));
+    // A colour that reads on dark paper as it is stays exact.
+    expect(deriveBrandPrimary('#C62828', 'dark').dark).toBe('#C62828');
     expect(dark.main).not.toBe(BRAND);
     // Lighter against a dark surface, matching how the Rhesis dark palette
     // promotes #33A6CB over #0080AF.
@@ -169,7 +173,7 @@ describe('deriveBrandAccents', () => {
 
 describe('deriveBrandSecondary', () => {
   it('builds a lighten/darken ramp around the configured colour', () => {
-    const s = deriveBrandSecondary(BRAND);
+    const s = deriveBrandSecondary(BRAND, 'light');
     expect(s.main).toBe(BRAND);
     expect(s.light).not.toBe(s.main);
     expect(s.dark).not.toBe(s.main);
@@ -179,8 +183,10 @@ describe('deriveBrandSecondary', () => {
   });
 
   it('picks readable label text for a pale secondary', () => {
-    expect(deriveBrandSecondary(PALE_BRAND).contrastText).toBe('#1A1A1A');
-    expect(deriveBrandSecondary(BRAND).contrastText).toBe('#FFFFFF');
+    expect(deriveBrandSecondary(PALE_BRAND, 'dark').contrastText).toBe(
+      '#1A1A1A'
+    );
+    expect(deriveBrandSecondary(BRAND, 'light').contrastText).toBe('#FFFFFF');
   });
 });
 
@@ -188,8 +194,9 @@ describe('deriveSecondaryAccents', () => {
   it('returns the Figma literals verbatim when nothing is configured', () => {
     // Including the orange→yellow hover and its dark label, so the default
     // secondary button is untouched.
-    expect(deriveSecondaryAccents()).toEqual({
+    expect(deriveSecondaryAccents('light')).toEqual({
       main: '#FD6E12',
+      onSurface: '#FD6E12',
       mainHover: '#FDD803',
       contrastText: '#FFFFFF',
       hoverContrastText: '#1A1A1A',
@@ -197,7 +204,7 @@ describe('deriveSecondaryAccents', () => {
   });
 
   it('brightens on hover, matching the Rhesis behaviour', () => {
-    const a = deriveSecondaryAccents(BRAND);
+    const a = deriveSecondaryAccents('light', BRAND);
     expect(getContrastRatio(a.mainHover, '#FFFFFF')).toBeLessThan(
       getContrastRatio(a.main, '#FFFFFF')
     );
@@ -205,8 +212,72 @@ describe('deriveSecondaryAccents', () => {
 
   it('recomputes the label colour for the lighter hover fill', () => {
     // A hover fill light enough to need dark text must not keep white text.
-    const a = deriveSecondaryAccents(PALE_BRAND);
+    const a = deriveSecondaryAccents('light', PALE_BRAND);
     expect(a.hoverContrastText).toBe('#1A1A1A');
+  });
+
+  it('keeps the exact fill and moves only the outlined colour', () => {
+    const a = deriveSecondaryAccents('light', PALE_BRAND);
+    expect(a.main).toBe(PALE_BRAND);
+    expect(getContrastRatio(a.onSurface, '#FFFFFF')).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('any brand colour', () => {
+  // Every combination of six levels per channel, so black, white, very dark and
+  // very pale colours of every hue are all in there.
+  const LEVELS = ['00', '33', '66', '99', 'CC', 'FF'];
+  const COLORS = LEVELS.flatMap(r =>
+    LEVELS.flatMap(g => LEVELS.map(b => `#${r}${g}${b}`))
+  );
+  const PAPER = { light: '#FFFFFF', dark: '#161B22' };
+
+  it.each(['light', 'dark'] as const)(
+    'gives shades that read on the page and under their label in %s mode',
+    mode => {
+      const failures = COLORS.flatMap(color => {
+        const { palette } = getDesignTokens(mode, {
+          primary: color,
+          secondary: color,
+        });
+        const { primary, secondary } = palette;
+        const outlined = deriveSecondaryAccents(mode, color).onSurface;
+        const pairs: Record<string, [string, string]> = {
+          'primary.main on page': [primary.main, PAPER[mode]],
+          'primary.light on page': [primary.light, PAPER[mode]],
+          'primary.dark on page': [primary.dark, PAPER[mode]],
+          'label on primary.main': [primary.contrastText, primary.main],
+          'label on primary.dark': [primary.contrastText, primary.dark],
+          'secondary.main on page': [secondary.main, PAPER[mode]],
+          'secondary.light on page': [secondary.light, PAPER[mode]],
+          'secondary.dark on page': [secondary.dark, PAPER[mode]],
+          'label on secondary.main': [secondary.contrastText, secondary.main],
+          'label on secondary.dark': [secondary.contrastText, secondary.dark],
+          'outlined secondary button': [outlined, PAPER[mode]],
+        };
+        return Object.entries(pairs)
+          .filter(([, [a, b]]) => getContrastRatio(a, b) < 3)
+          .map(([name]) => `${color}: ${name}`);
+      });
+      expect(failures).toEqual([]);
+    }
+  );
+
+  it('leaves shades that already read as they were', () => {
+    expect(deriveBrandPrimary(BRAND, 'light')).toEqual({
+      main: BRAND,
+      light: lighten(BRAND, 0.25),
+      dark: darken(BRAND, 0.26),
+      contrastText: '#FFFFFF',
+    });
+    expect(deriveBrandSecondary(BRAND, 'light')).toEqual(
+      deriveBrandPrimary(BRAND, 'light')
+    );
+  });
+
+  it('still darkens on hover when a pale colour had to be darkened', () => {
+    const { main, dark } = deriveBrandPrimary(PALE_BRAND, 'light');
+    expect(getLuminance(dark)).toBeLessThan(getLuminance(main));
   });
 });
 
@@ -272,9 +343,9 @@ describe('getDesignTokens brand integration', () => {
     expect(primaryOnly.secondary.main).toBe('#FD6E12');
 
     const secondaryOnly = getDesignTokens('light', {
-      secondary: PALE_BRAND,
+      secondary: BRAND,
     }).palette;
-    expect(secondaryOnly.secondary.main).toBe(PALE_BRAND);
+    expect(secondaryOnly.secondary.main).toBe(BRAND);
     expect(secondaryOnly.primary.main).toBe('#0077A3');
     expect(secondaryOnly.background.light1).toBe('#F2F9FD');
   });

@@ -86,12 +86,12 @@ so a multi-tenant deployment can set a house style here and let individual organ
 | `BRAND_PRODUCT_NAME` | Name in page titles (`Architect` becomes `Architect \| Acme`), the sign-in header and footer, and the sidebar before the organisation loads. Max 60 characters | `Rhesis AI` |
 
 Light and dark shades are derived from each colour, and button label text switches between white and
-near-black to stay readable — a pale brand colour does not need extra configuration. When the primary
-colour would be hard to see against the page, its lightness is adjusted only as far as needed to stay
-readable: a dark navy shows as a brighter blue in dark mode and on the dark sign-in page, and a pale yellow
-shows darker in light mode. A colour that already reads well is used exactly as configured. A malformed value is
-ignored with a warning in the frontend logs and the Rhesis default applies, so a typo cannot break a
-deployment.
+near-black to stay readable — a pale brand colour does not need extra configuration. When a colour or
+one of its shades would be hard to see against the page, its lightness is adjusted only as far as needed
+to stay readable: a dark navy shows as a brighter blue in dark mode and on the dark sign-in page, and a
+pale yellow shows darker in light mode. A colour that already reads well is used exactly as configured,
+and solid secondary buttons always are. A malformed value is ignored with a warning in the frontend logs
+and the Rhesis default applies, so a typo cannot break a deployment.
 
 One difference between the two colours: the built-in secondary uses a different hue for its hover
 (orange to yellow) and near-black for `secondary.dark`. A configured `BRAND_SECONDARY_COLOR` gets a plain
