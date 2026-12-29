@@ -37,7 +37,8 @@ resource "google_container_node_pool" "code_runner" {
   cluster  = google_container_cluster.cluster.name
   project  = var.project_id
 
-  # Per zone, like min_node_count. The autoscaler brings up the first node.
+  # location_policy ANY needs 0 here. The first node starts when a code runner pod needs one;
+  # from then on the pool keeps total_min_node_count.
   initial_node_count = 0
 
   # Totals across zones: min_node_count = 1 would mean one node in every zone.

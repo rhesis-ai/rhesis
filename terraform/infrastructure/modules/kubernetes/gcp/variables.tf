@@ -164,6 +164,14 @@ variable "code_runner_pool" {
     total_max_nodes = number
   })
   default = null
+  validation {
+    condition = var.code_runner_pool == null ? true : (
+      var.code_runner_pool.total_min_nodes >= 0 &&
+      var.code_runner_pool.total_max_nodes >= 1 &&
+      var.code_runner_pool.total_min_nodes <= var.code_runner_pool.total_max_nodes
+    )
+    error_message = "total_min_nodes must be 0 or more, and total_max_nodes at least 1 and no smaller than total_min_nodes."
+  }
 }
 
 variable "deletion_protection" {
