@@ -28,13 +28,13 @@ class State:
         self._lock = None
         self._journal = None
         if path.exists():
-            self.data = json.loads(path.read_text())
+            self.data = json.loads(path.read_text(encoding="utf-8"))
         self._replay_journal()
 
     def _replay_journal(self) -> None:
         if not self.journal_path.exists():
             return
-        for line in self.journal_path.read_text().splitlines():
+        for line in self.journal_path.read_text(encoding="utf-8").splitlines():
             try:
                 change = json.loads(line)
             except ValueError:
@@ -68,7 +68,7 @@ class State:
         self.data["entries"].setdefault(key, {}).update(fields)
         if self._journal is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._journal = open(self.journal_path, "a")
+            self._journal = open(self.journal_path, "a", encoding="utf-8")
         self._journal.write(json.dumps({"key": key, "fields": fields}, ensure_ascii=False) + "\n")
         self._journal.flush()
         os.fsync(self._journal.fileno())
@@ -79,7 +79,7 @@ class State:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False))
+        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.path)
         if self._journal is not None:
             self._journal.close()
