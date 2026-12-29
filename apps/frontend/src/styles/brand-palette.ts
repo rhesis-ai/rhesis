@@ -161,11 +161,8 @@ export function deriveBrandPrimary(
 
   return {
     main,
-    light: readableShade(
-      lighten(brandColor, mode === 'light' ? 0.25 : 0.45),
-      mode
-    ),
-    // From `main` on light, so a darkened pale colour still gets a darker hover.
+    // Shades start from `main`, so hovers still lighten or darken it once moved.
+    light: readableShade(lighten(main, mode === 'light' ? 0.25 : 0.45), mode),
     dark: readableShade(
       mode === 'light' ? darken(main, 0.26) : brandColor,
       mode
@@ -211,7 +208,7 @@ export function deriveBrandSecondary(
 
   return {
     main,
-    light: readableShade(lighten(secondaryColor, 0.25), mode),
+    light: readableShade(lighten(main, 0.25), mode),
     dark: readableShade(darken(main, 0.26), mode),
     contrastText: contrastTextFor(main),
   };

@@ -236,12 +236,17 @@ describe('any brand colour', () => {
     'gives shades that read on the page and under their label in %s mode',
     mode => {
       const failures = COLORS.flatMap(color => {
-        const { palette } = getDesignTokens(mode, {
+        const { palette, components } = getDesignTokens(mode, {
           primary: color,
           secondary: color,
         });
         const { primary, secondary } = palette;
-        const outlined = deriveSecondaryAccents(mode, color).onSurface;
+        const outlined = components.MuiButton.variants.find(
+          ({ props }) =>
+            'color' in props &&
+            props.variant === 'outlined' &&
+            props.color === 'secondary'
+        )?.style as { color: string; borderColor: string };
         const pairs: Record<string, [string, string]> = {
           'primary.main on page': [primary.main, PAPER[mode]],
           'primary.light on page': [primary.light, PAPER[mode]],
@@ -253,7 +258,8 @@ describe('any brand colour', () => {
           'secondary.dark on page': [secondary.dark, PAPER[mode]],
           'label on secondary.main': [secondary.contrastText, secondary.main],
           'label on secondary.dark': [secondary.contrastText, secondary.dark],
-          'outlined secondary button': [outlined, PAPER[mode]],
+          'outlined secondary label': [outlined.color, PAPER[mode]],
+          'outlined secondary border': [outlined.borderColor, PAPER[mode]],
         };
         return Object.entries(pairs)
           .filter(([, [a, b]]) => getContrastRatio(a, b) < 3)
@@ -278,6 +284,17 @@ describe('any brand colour', () => {
   it('still darkens on hover when a pale colour had to be darkened', () => {
     const { main, dark } = deriveBrandPrimary(PALE_BRAND, 'light');
     expect(getLuminance(dark)).toBeLessThan(getLuminance(main));
+  });
+
+  it('still lightens on hover when a dark colour had to be lifted', () => {
+    for (const shades of [
+      deriveBrandPrimary(NAVY, 'dark'),
+      deriveBrandSecondary(NAVY, 'dark'),
+    ]) {
+      expect(getLuminance(shades.light)).toBeGreaterThan(
+        getLuminance(shades.main)
+      );
+    }
   });
 });
 
