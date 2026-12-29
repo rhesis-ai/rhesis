@@ -156,7 +156,7 @@ done
 echo ""
 echo "=== Health Server Endpoint Verification ==="
 echo "Available endpoints:"
-for endpoint in "ping" "health/basic" "health" "debug" "debug/env" "debug/redis"; do
+for endpoint in "ping" "health/basic" "health" "debug" "debug/redis"; do
     if curl -f -s "http://localhost:8080/$endpoint" > /dev/null 2>&1; then
         echo "  ✅ /$endpoint - responding"
     else

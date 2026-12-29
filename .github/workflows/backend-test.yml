@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'apps/backend/**'
+      - 'apps/worker/**'
       - 'ee/backend/**'
       - 'sdk/**'
       - 'packages/rhesis/**'
@@ -16,6 +17,7 @@ on:
     branches: [main, 'experimental/**']
     paths:
       - 'apps/backend/**'
+      - 'apps/worker/**'
       - 'ee/backend/**'
       - 'sdk/**'
       - 'packages/rhesis/**'

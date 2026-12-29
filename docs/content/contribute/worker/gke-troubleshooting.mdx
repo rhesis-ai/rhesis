@@ -32,7 +32,6 @@ The worker includes several debugging endpoints:
 | `/health/basic` | Server health (no dependencies) | Readiness probe |
 | `/health` | **Lightweight** health (Celery + Redis, no worker ping) | Liveness probe |
 | `/debug` | Comprehensive system info | General debugging |
-| `/debug/env` | Environment variables (sanitized) | Config issues |
 | `/debug/redis` | Redis connectivity details | Connection problems |
 | `/debug/detailed` | **Slow** health check with worker ping | Deep troubleshooting |
 
@@ -131,8 +130,8 @@ kubectl exec -it <pod-name> -n <namespace> -- curl http://localhost:8080/debug |
 # Redis-specific debugging
 kubectl exec -it <pod-name> -n <namespace> -- curl http://localhost:8080/debug/redis | jq
 
-# Environment variables (sanitized)
-kubectl exec -it <pod-name> -n <namespace> -- curl http://localhost:8080/debug/env | jq
+# Names of the environment variables that are set, without their values
+kubectl exec <pod-name> -n <namespace> -- python -c 'import os; print(*sorted(os.environ), sep="\\n")'
 
 # Detailed health check with worker ping (may be slow)
 kubectl exec -it <pod-name> -n <namespace> -- curl -m 15 http://localhost:8080/debug/detailed | jq`}
@@ -189,7 +188,8 @@ usually point to Redis rather than worker startup.
 
 #### C. Environment Configuration
 <CodeBlock language="bash" isTerminal={true}>
-{`kubectl exec -it <pod-name> -n <namespace> -- curl http://localhost:8080/debug/env`}
+{`# Prints names only, no values
+kubectl exec <pod-name> -n <namespace> -- python -c 'import os; print(*sorted(os.environ), sep="\\n")'`}
 </CodeBlock>
 
 Check for:
