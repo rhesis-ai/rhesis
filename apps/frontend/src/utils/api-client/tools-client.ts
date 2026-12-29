@@ -2,6 +2,9 @@ import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
   Tool,
+  ToolConnectFinish,
+  ToolConnectRequest,
+  ToolConnectStart,
   ToolCreate,
   ToolUpdate,
   ToolsQueryParams,
@@ -48,6 +51,29 @@ export class ToolsClient extends BaseApiClient {
     } catch (error) {
       throw error;
     }
+  }
+
+  /** Starts connecting a new tool on the provider's approval page. */
+  async startConnect(tool: ToolConnectRequest): Promise<ToolConnectStart> {
+    return this.fetch<ToolConnectStart>(
+      `${API_ENDPOINTS.tools}/connect/start`,
+      { method: 'POST', body: JSON.stringify(tool) }
+    );
+  }
+
+  /** Same, for a tool that already exists. */
+  async startReconnect(id: string): Promise<ToolConnectStart> {
+    return this.fetch<ToolConnectStart>(
+      `${API_ENDPOINTS.tools}/${id}/reconnect`,
+      { method: 'POST' }
+    );
+  }
+
+  async finishConnect(answer: ToolConnectFinish): Promise<Tool> {
+    return this.fetch<Tool>(`${API_ENDPOINTS.tools}/connect/finish`, {
+      method: 'POST',
+      body: JSON.stringify(answer),
+    });
   }
 
   async updateTool(id: string, tool: ToolUpdate): Promise<Tool> {

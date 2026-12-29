@@ -3,7 +3,7 @@ import { prefetch } from '@/utils/server-prefetch';
 import { Capability } from '@/constants/capabilities';
 import type { Tool } from '@/utils/api-client/interfaces/tool';
 import type { TypeLookup } from '@/utils/api-client/interfaces/type-lookup';
-import ToolsPageClient from './components/ToolsPageClient';
+import ToolsPageClient from '../components/ToolsPageClient';
 
 /**
  * Server component: fetches the tool connections (and the provider type

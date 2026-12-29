@@ -10,14 +10,15 @@
 /** Where a field is persisted on the tool. */
 export type ToolFieldStore = 'credentials' | 'metadata';
 
-/**
- * How a connection obtains its credential.
- *
- * Only `api_token` exists today. The other two are named because the backend
- * contract already carries a `kind` discriminator, so a UI that branches on it
- * now needs no reshaping when they land.
- */
-export type ToolAuthKind = 'api_token' | 'oauth2' | 'redirect_token';
+/** How a connection obtains its credential. Mirrors the backend `AuthKind`. */
+export const ToolAuthKind = {
+  API_TOKEN: 'api_token',
+  OAUTH2: 'oauth2',
+  /** Not offered by any provider yet. */
+  REDIRECT_TOKEN: 'redirect_token',
+} as const;
+
+export type ToolAuthKind = (typeof ToolAuthKind)[keyof typeof ToolAuthKind];
 
 export interface ToolAuthMethod {
   kind: ToolAuthKind;

@@ -24,6 +24,7 @@ import SourceFilterDrawer, {
 interface SourcesGridProps {
   canCreate?: boolean;
   onCreateClick?: () => void;
+  onImportClick?: () => void;
   onBulkActionsChange?: (actions: BulkDeleteActionsState) => void;
   /** Server-fetched first page — when present, skips the initial client fetch. */
   initialData?: Source[];
@@ -57,6 +58,7 @@ const drawerAdapter: EntityGridDrawerAdapter<SourceFilters> = {
 export default function SourcesGrid({
   canCreate,
   onCreateClick,
+  onImportClick,
   onBulkActionsChange,
   initialData,
   initialTotalCount,
@@ -292,6 +294,17 @@ export default function SourcesGrid({
           description="Upload files or import from tool connections to use as context for test generation and evaluation."
           actionLabel={canCreate ? 'Upload source' : undefined}
           onAction={canCreate ? onCreateClick : undefined}
+          secondaryActions={
+            canCreate && onImportClick
+              ? [
+                  {
+                    id: 'import-from-tool',
+                    label: 'Import from tool',
+                    onAction: onImportClick,
+                  },
+                ]
+              : undefined
+          }
         />
       }
       initialData={initialData}

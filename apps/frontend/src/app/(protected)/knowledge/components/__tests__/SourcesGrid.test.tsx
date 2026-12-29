@@ -105,6 +105,23 @@ describe('SourcesGrid', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
+  it('offers both ways to add a source in the empty state', async () => {
+    mockGetSources.mockResolvedValue(makePaginatedResponse([]));
+    const onCreateClick = jest.fn();
+    const onImportClick = jest.fn();
+    render(
+      <SourcesGrid
+        canCreate
+        onCreateClick={onCreateClick}
+        onImportClick={onImportClick}
+      />
+    );
+    (await screen.findByRole('button', { name: 'Import from tool' })).click();
+    screen.getByRole('button', { name: 'Upload source' }).click();
+    expect(onImportClick).toHaveBeenCalledTimes(1);
+    expect(onCreateClick).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the grid, not the empty state, when sources exist', async () => {
     render(<SourcesGrid canCreate onCreateClick={jest.fn()} />);
     expect(await screen.findByTestId('row-s-0')).toBeInTheDocument();

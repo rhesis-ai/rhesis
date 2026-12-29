@@ -111,6 +111,12 @@ function getProviderLabel(provider: string): {
       placeholder: 'Paste Asana task or project URL...',
     };
   }
+  if (provider === 'linear') {
+    return {
+      checkbox: '',
+      placeholder: 'Paste Linear issue, project or document URL...',
+    };
+  }
   if (provider === 'trello') {
     return {
       checkbox: '',

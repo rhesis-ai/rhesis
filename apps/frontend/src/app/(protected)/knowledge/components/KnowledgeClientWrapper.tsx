@@ -97,6 +97,7 @@ export default function KnowledgeClientWrapper({
           <SourcesGrid
             canCreate={canCreateSource}
             onCreateClick={() => setUploadDrawerOpen(true)}
+            onImportClick={() => setToolImportDrawerOpen(true)}
             onBulkActionsChange={handleBulkActionsChange}
             initialData={initialData}
             initialTotalCount={initialTotalCount}

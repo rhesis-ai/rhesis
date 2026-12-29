@@ -25,14 +25,19 @@ jest.mock('../SourcesGrid', () => {
   return function MockSourcesGrid({
     canCreate,
     onCreateClick,
+    onImportClick,
   }: {
     canCreate?: boolean;
     onCreateClick?: () => void;
+    onImportClick?: () => void;
   }) {
     return (
-      <button onClick={onCreateClick} disabled={!canCreate}>
-        mock-upload-source
-      </button>
+      <>
+        <button onClick={onCreateClick} disabled={!canCreate}>
+          mock-upload-source
+        </button>
+        <button onClick={onImportClick}>mock-import</button>
+      </>
     );
   };
 });
@@ -44,8 +49,8 @@ jest.mock('../UploadSourceDrawer', () => {
 });
 
 jest.mock('../ToolImportDrawer', () => {
-  return function MockToolImportDrawer() {
-    return null;
+  return function MockToolImportDrawer({ open }: { open: boolean }) {
+    return open ? <div data-testid="tool-import-drawer" /> : null;
   };
 });
 
@@ -59,5 +64,11 @@ describe('KnowledgeClientWrapper', () => {
     render(<KnowledgeClientWrapper />);
     await userEvent.click(screen.getByText('mock-upload-source'));
     expect(screen.getByTestId('upload-source-drawer')).toBeInTheDocument();
+  });
+
+  it('opens the import drawer when the grid invokes onImportClick', async () => {
+    render(<KnowledgeClientWrapper />);
+    await userEvent.click(screen.getByText('mock-import'));
+    expect(screen.getByTestId('tool-import-drawer')).toBeInTheDocument();
   });
 });

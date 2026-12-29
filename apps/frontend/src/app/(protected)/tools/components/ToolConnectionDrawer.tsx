@@ -19,8 +19,12 @@ import {
   ToolUpdate,
   TypeLookup,
 } from '@/utils/api-client/interfaces/tool';
-import type { ToolProvider } from '@/utils/api-client/interfaces/tool-provider';
+import {
+  ToolAuthKind,
+  type ToolProvider,
+} from '@/utils/api-client/interfaces/tool-provider';
 import { useToolProviders } from '@/hooks/useToolProviders';
+import { navigateTo } from '@/utils/browser-navigation';
 import { getErrorMessage } from '@/utils/entity-error-handler';
 import type { UUID } from 'crypto';
 import {
@@ -115,6 +119,16 @@ export function ToolConnectionDrawer({
     return toolProviders.find(p => p.key === key) ?? null;
   }, [toolProviders, providerLookup]);
 
+  const canApprove = Boolean(
+    manifest?.auth_methods.some(
+      method => method.kind === ToolAuthKind.OAUTH2 && method.available
+    )
+  );
+  const isApproved = isEditMode && tool?.auth_kind === ToolAuthKind.OAUTH2;
+  // Pasting a token: the only way for most providers, the fallback for the rest.
+  const [pasteToken, setPasteToken] = useState(false);
+  const showFields = !canApprove || pasteToken;
+
   const toolId = tool?.id ?? null;
 
   // Reset when the drawer opens, or when it is reused for a different tool.
@@ -168,6 +182,11 @@ export function ToolConnectionDrawer({
         ? hydrateValues(manifest, tool)
         : emptyValues(manifest);
     setValues(seeded);
+    setPasteToken(isEditMode && !isApproved);
+    // Nothing else to type when the provider asks for approval.
+    if (!isEditMode && canApprove) {
+      setName(current => current || manifest.display_name);
+    }
     setBaseline({
       name: isEditMode && tool ? tool.name || '' : '',
       description: isEditMode && tool ? tool.description || '' : '',
@@ -259,6 +278,29 @@ export function ToolConnectionDrawer({
     }
   };
 
+  /** Leaves for the provider's approval page, which returns to /tools/connect. */
+  const handleApprove = async () => {
+    if (!providerLookup) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const client = new ApiClientFactory().getToolsClient();
+      const { authorize_url } =
+        isEditMode && tool
+          ? await client.startReconnect(tool.id)
+          : await client.startConnect({
+              name: name.trim(),
+              description: description || undefined,
+              tool_provider_type_id: providerLookup.id as UUID,
+            });
+      if (navigateTo(authorize_url)) return;
+      setError('The provider sent an address we cannot open.');
+    } catch (err) {
+      setError(getErrorMessage(err) || 'Failed to start the connection.');
+    }
+    setLoading(false);
+  };
+
   const handleSubmit = async () => {
     if (!manifest || !providerLookup) return;
     setLoading(true);
@@ -309,7 +351,7 @@ export function ToolConnectionDrawer({
   // Empty in edit mode until something actually changes, and an Alert with no
   // content still draws its box.
   const testPrompt =
-    connectionTested || testResult
+    connectionTested || testResult || !showFields
       ? null
       : isEditMode
         ? needsRetest
@@ -330,7 +372,7 @@ export function ToolConnectionDrawer({
   const saveDisabled =
     loading ||
     !name.trim() ||
-    missing.length > 0 ||
+    (showFields && missing.length > 0) ||
     (isEditMode
       ? (!detailsChanged && !needsRetest) || (needsRetest && !connectionTested)
       : !connectionTested);
@@ -340,6 +382,8 @@ export function ToolConnectionDrawer({
     : providerLookup
       ? `Connect ${manifest?.display_name ?? providerLookup.type_value}`
       : 'Add tool connection';
+
+  const providerName = manifest?.display_name ?? '';
 
   const sectionHeadingSx = {
     fontWeight: 600,
@@ -351,7 +395,8 @@ export function ToolConnectionDrawer({
       open={open}
       onClose={onClose}
       title={drawerTitle}
-      onSave={() => void handleSubmit()}
+      // Approving has its own button, next to what it does.
+      onSave={isEditMode || showFields ? () => void handleSubmit() : undefined}
       saveDisabled={saveDisabled}
       saveButtonText={isEditMode ? 'Update' : 'Connect'}
       loading={loading}
@@ -414,42 +459,82 @@ export function ToolConnectionDrawer({
 
             <Stack spacing={3}>
               <Typography sx={sectionHeadingSx}>Authentication</Typography>
-              <ProviderFields
-                manifest={manifest}
-                values={values}
-                onChange={setValue}
-                options={{ space_key: spaces }}
-                disabled={loading}
-              />
+              {showFields ? (
+                <ProviderFields
+                  manifest={manifest}
+                  values={values}
+                  onChange={setValue}
+                  options={{ space_key: spaces }}
+                  disabled={loading}
+                />
+              ) : (
+                <Typography color="text.secondary">
+                  {isApproved
+                    ? `Connected by approving Rhesis on ${providerName}.`
+                    : `You approve Rhesis on ${providerName}'s page, then come back here.`}
+                </Typography>
+              )}
 
-              <Box>
-                <Button
-                  variant="outlined"
-                  size="medium"
-                  onClick={() => void handleTestConnection()}
-                  disabled={testing || loading || missing.length > 0}
-                  sx={{ minWidth: 150 }}
-                >
-                  {testing ? 'Testing...' : 'Test Connection'}
-                </Button>
-                {testResult && (
-                  <Box sx={{ mt: 2 }}>
-                    <FilledStatusAlert
-                      severity={
-                        testResult.is_authenticated === 'Yes'
-                          ? 'success'
-                          : 'error'
-                      }
-                      title={
-                        testResult.is_authenticated === 'Yes'
-                          ? 'Connection Successful'
-                          : 'Connection Failed'
-                      }
-                      description={testResult.message}
-                    />
-                  </Box>
-                )}
-              </Box>
+              {canApprove && (
+                <Stack spacing={1} alignItems="flex-start">
+                  {(isEditMode || !showFields) && (
+                    <Button
+                      variant={isEditMode ? 'outlined' : 'contained'}
+                      onClick={() => void handleApprove()}
+                      disabled={testing || loading || !name.trim()}
+                    >
+                      {isApproved
+                        ? 'Reconnect'
+                        : `Connect with ${providerName}${isEditMode ? ' instead' : ''}`}
+                    </Button>
+                  )}
+                  {(!isEditMode || isApproved) && (
+                    <Button
+                      onClick={() => {
+                        setPasteToken(!pasteToken);
+                        setTestResult(null);
+                        setConnectionTested(false);
+                      }}
+                      disabled={testing || loading}
+                    >
+                      {pasteToken
+                        ? `Connect with ${providerName} instead`
+                        : 'Use an API key instead'}
+                    </Button>
+                  )}
+                </Stack>
+              )}
+
+              {(showFields || isEditMode) && (
+                <Box>
+                  <Button
+                    variant="outlined"
+                    size="medium"
+                    onClick={() => void handleTestConnection()}
+                    disabled={testing || loading || missing.length > 0}
+                    sx={{ minWidth: 150 }}
+                  >
+                    {testing ? 'Testing...' : 'Test Connection'}
+                  </Button>
+                  {testResult && (
+                    <Box sx={{ mt: 2 }}>
+                      <FilledStatusAlert
+                        severity={
+                          testResult.is_authenticated === 'Yes'
+                            ? 'success'
+                            : 'error'
+                        }
+                        title={
+                          testResult.is_authenticated === 'Yes'
+                            ? 'Connection Successful'
+                            : 'Connection Failed'
+                        }
+                        description={testResult.message}
+                      />
+                    </Box>
+                  )}
+                </Box>
+              )}
             </Stack>
 
             {testPrompt && <Alert severity="info">{testPrompt}</Alert>}
