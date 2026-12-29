@@ -1,4 +1,5 @@
 import { UUID } from 'crypto';
+import type { ToolAuthKind } from './tool-provider';
 
 export interface TypeLookup {
   id: UUID;
@@ -29,6 +30,7 @@ export interface Tool {
   name: string;
   description?: string;
   tool_metadata?: ToolMetadata;
+  auth_kind?: ToolAuthKind;
 
   // Relationships
   tool_provider_type?: TypeLookup;
@@ -43,6 +45,25 @@ export interface ToolCreate {
   tool_metadata?: ToolMetadata;
   organization_id?: UUID;
   user_id?: UUID;
+}
+
+/** A tool to create once the user has approved it at the provider. */
+export interface ToolConnectRequest {
+  name: string;
+  description?: string;
+  tool_provider_type_id: UUID;
+}
+
+/** The provider's approval page. */
+export interface ToolConnectStart {
+  authorize_url: string;
+}
+
+/** What the provider added to the address when it sent the browser back. */
+export interface ToolConnectFinish {
+  state: string;
+  code: string;
+  iss?: string;
 }
 
 export interface ToolUpdate {

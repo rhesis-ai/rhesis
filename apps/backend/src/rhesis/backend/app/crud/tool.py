@@ -3,6 +3,7 @@
 import uuid
 from typing import List, Optional
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -77,3 +78,16 @@ def delete_tool(
 ) -> Optional[models.Tool]:
     """Delete a tool (soft delete)"""
     return delete_item(db, models.Tool, tool_id, organization_id=organization_id, user_id=user_id)
+
+
+def lock_tool(db: Session, tool: models.Tool) -> None:
+    """Hold *tool*'s row until the next commit, and reload what others wrote to it"""
+    db.refresh(tool, with_for_update={"of": models.Tool})
+
+
+def store_renewed_access(db: Session, tool: models.Tool, *, credentials: str, oauth: str) -> None:
+    """Store renewed tokens. A Core update: nobody changed the tool, so nothing is audited"""
+    table = models.Tool.__table__
+    db.execute(
+        update(table).where(table.c.id == tool.id).values(credentials=credentials, oauth=oauth)
+    )

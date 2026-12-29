@@ -29,8 +29,8 @@ def came_through_bff(request: Request) -> bool:
     return request.headers.get(CLIENT_HEADER) == Channel.WEB.value
 
 
-def oauth_callback_base(request: Request) -> str:
-    """The frontend-origin base that OAuth and SSO redirect URIs hang off.
+def frontend_base(request: Request) -> str:
+    """The app's address, as the browser that sent *request* sees it.
 
     The handshake cookie is host-only on the browser's host, so on loopback the
     base follows the alias and port the browser used (``X-Forwarded-Host`` from
@@ -42,8 +42,13 @@ def oauth_callback_base(request: Request) -> str:
     if configured.hostname in LOOPBACK_HOSTS:
         forwarded = request.headers.get("x-forwarded-host", "")
         netloc = forwarded if urlparse(f"//{forwarded}").hostname in LOOPBACK_HOSTS else ""
-        return f"{configured.scheme}://{netloc or configured.netloc}{path}{BFF_PREFIX}"
-    return f"https://{configured.netloc}{path}{BFF_PREFIX}"
+        return f"{configured.scheme}://{netloc or configured.netloc}{path}"
+    return f"https://{configured.netloc}{path}"
+
+
+def oauth_callback_base(request: Request) -> str:
+    """The frontend-origin base that OAuth and SSO redirect URIs hang off."""
+    return f"{frontend_base(request)}{BFF_PREFIX}"
 
 
 def require_bff(request: Request) -> None:

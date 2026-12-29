@@ -7,6 +7,13 @@ import type { Tool, TypeLookup } from '@/utils/api-client/interfaces/tool';
 import type { ToolProvider } from '@/utils/api-client/interfaces/tool-provider';
 
 const mockTestToolConnection = jest.fn();
+const mockStartConnect = jest.fn();
+const mockStartReconnect = jest.fn();
+const mockNavigateTo = jest.fn();
+
+jest.mock('@/utils/browser-navigation', () => ({
+  navigateTo: (url: string) => mockNavigateTo(url),
+}));
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
@@ -18,6 +25,10 @@ jest.mock('next-auth/react', () => ({
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getServicesClient: () => ({ testToolConnection: mockTestToolConnection }),
+    getToolsClient: () => ({
+      startConnect: mockStartConnect,
+      startReconnect: mockStartReconnect,
+    }),
   })),
 }));
 
@@ -50,6 +61,22 @@ const NOTION: ToolProvider = {
     },
   ],
   actions: ['extract', 'test_connection'],
+};
+
+const LINEAR: ToolProvider = {
+  ...NOTION,
+  key: 'linear',
+  display_name: 'Linear',
+  auth_methods: [
+    {
+      kind: 'oauth2',
+      label: 'Connect with Linear',
+      help_url: '',
+      available: true,
+    },
+    ...NOTION.auth_methods,
+  ],
+  fields: [{ ...NOTION.fields[0], key: 'LINEAR_API_TOKEN', label: 'API key' }],
 };
 
 const GITLAB: ToolProvider = {
@@ -120,7 +147,7 @@ jest.mock('@/components/common/BaseDrawer', () => ({
     open: boolean;
     title: string;
     children: React.ReactNode;
-    onSave: () => void;
+    onSave?: () => void;
     saveDisabled?: boolean;
     saveButtonText?: string;
     error?: string;
@@ -130,9 +157,11 @@ jest.mock('@/components/common/BaseDrawer', () => ({
         <h2>{title}</h2>
         {error ? <div role="alert">{error}</div> : null}
         {children}
-        <button onClick={onSave} disabled={saveDisabled}>
-          {saveButtonText}
-        </button>
+        {onSave && (
+          <button onClick={onSave} disabled={saveDisabled}>
+            {saveButtonText}
+          </button>
+        )}
       </div>
     ) : null,
 }));
@@ -145,7 +174,7 @@ const gitlabLookup = lookup('pt-gitlab', 'gitlab');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockProviders = [NOTION, GITLAB];
+  mockProviders = [NOTION, GITLAB, LINEAR];
   mockTestToolConnection.mockResolvedValue({
     is_authenticated: 'Yes',
     message: 'Token is valid',
@@ -566,5 +595,103 @@ describe('editing a connection', () => {
       )
     );
     expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
+  });
+});
+
+describe('a provider that asks for approval', () => {
+  const linearLookup = lookup('pt-linear', 'linear');
+  const AUTHORIZE_URL = 'https://mcp.linear.app/authorize?state=s';
+  const linearTool = (auth_kind: Tool['auth_kind']) =>
+    ({
+      id: 'tool-1',
+      name: 'Our Linear',
+      tool_provider_type: linearLookup,
+      auth_kind,
+    }) as unknown as Tool;
+
+  const renderDrawer = (tool?: Tool) =>
+    render(
+      <ToolConnectionDrawer
+        open
+        provider={linearLookup}
+        providers={[linearLookup]}
+        tool={tool}
+        mode={tool ? 'edit' : 'create'}
+        onClose={jest.fn()}
+        onConnect={jest.fn()}
+        onUpdate={jest.fn()}
+      />
+    );
+
+  beforeEach(() => {
+    mockStartConnect.mockResolvedValue({ authorize_url: AUTHORIZE_URL });
+    mockStartReconnect.mockResolvedValue({ authorize_url: AUTHORIZE_URL });
+    mockNavigateTo.mockReturnValue(true);
+  });
+
+  it('connects in one click, without asking for a key', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+    // The footer's button is for a key; two ways to go on would be confusing.
+    expect(
+      screen.queryByRole('button', { name: 'Connect' })
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Connect with Linear' })
+    );
+    expect(mockStartConnect).toHaveBeenCalledWith({
+      name: 'Linear',
+      description: undefined,
+      tool_provider_type_id: 'pt-linear',
+    });
+    await waitFor(() =>
+      expect(mockNavigateTo).toHaveBeenCalledWith(AUTHORIZE_URL)
+    );
+  });
+
+  it('shows why it could not start', async () => {
+    const user = userEvent.setup();
+    mockStartConnect.mockRejectedValue(new Error('Could not reach Linear.'));
+    renderDrawer();
+    await user.click(
+      screen.getByRole('button', { name: 'Connect with Linear' })
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not reach Linear.'
+    );
+    expect(mockNavigateTo).not.toHaveBeenCalled();
+  });
+
+  it('still takes a key, which has to be tested first', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(
+      screen.getByRole('button', { name: 'Use an API key instead' })
+    );
+    await user.type(screen.getByLabelText(/^API key/), 'lin_api_x');
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled()
+    );
+  });
+
+  it('reconnects a tool that was approved', async () => {
+    const user = userEvent.setup();
+    renderDrawer(linearTool('oauth2'));
+    expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(mockStartReconnect).toHaveBeenCalledWith('tool-1');
+  });
+
+  it('offers approval to a tool connected with a key', async () => {
+    const user = userEvent.setup();
+    renderDrawer(linearTool('api_token'));
+    expect(screen.getByLabelText(/^API key/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Connect with Linear instead' })
+    );
+    expect(mockStartReconnect).toHaveBeenCalledWith('tool-1');
   });
 });

@@ -42,6 +42,8 @@ class MCPClient:
         self.server_name = server_name
         self.transport_type = transport_type
         self.transport_params = transport_params
+        #: Tools of the server that agents must not see or call.
+        self.excluded_tools = frozenset(transport_params.get("excludeTools", ()))
         self.session: Optional[ClientSession] = None
         self._transport_context = None
 
@@ -181,6 +183,8 @@ class MCPClient:
         """Call a tool provided by the MCP server."""
         if not self.session:
             raise RuntimeError("Not connected to MCP server. Call connect() first.")
+        if tool_name in self.excluded_tools:
+            raise ValueError(f"Tool '{tool_name}' is not available.")
         result = await self.session.call_tool(tool_name, arguments or {})
         return result
 
@@ -197,7 +201,7 @@ class MCPClient:
                 params=PaginatedRequestParams(cursor=result.nextCursor)
             )
             tools.extend(result.tools)
-        return [self._tool_dict(tool) for tool in tools]
+        return [self._tool_dict(tool) for tool in tools if tool.name not in self.excluded_tools]
 
     @staticmethod
     def _tool_dict(tool) -> Dict[str, Any]:

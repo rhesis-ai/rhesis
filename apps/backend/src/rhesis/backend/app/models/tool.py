@@ -26,6 +26,10 @@ class Tool(Base, ProjectMixin, OrganizationAndUserMixin):
     # Examples: {"NOTION_TOKEN": "ntn_abc..."} or
     credentials = Column(EncryptedString(), nullable=False)
 
+    # Set when the tool was connected with OAuth (encrypted JSON): what renews the
+    # access token in ``credentials``. See services/tool/oauth.py.
+    oauth = Column(EncryptedString(), nullable=True)
+
     tool_metadata = Column(JSONB, nullable=True, default=None)
 
     # Relationships
@@ -38,3 +42,8 @@ class Tool(Base, ProjectMixin, OrganizationAndUserMixin):
     organization = relationship(
         "Organization", foreign_keys="[Tool.organization_id]", back_populates="tools"
     )
+
+    @property
+    def auth_kind(self) -> str:
+        """How the tool is connected, as an ``AuthKind`` value."""
+        return "oauth2" if self.oauth else "api_token"

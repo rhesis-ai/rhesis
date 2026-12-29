@@ -69,6 +69,8 @@ class Tool(Base, ServerIdentity):
     tool_provider_type_id: UUID4
     tool_metadata: Optional[Dict[str, Any]] = None
 
+    auth_kind: str = "api_token"
+
     # Sensitive field excluded from response:
     # credentials - can be set via Create/Update but is never returned
 
@@ -85,7 +87,30 @@ class ToolDetail(ToolBase, ServerIdentity):
     created_at: Union[datetime, str]
     updated_at: Union[datetime, str]
     name: Optional[str] = None
+    auth_kind: str = "api_token"
 
     tool_provider_type: Optional[TypeLookupReference] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ToolConnectRequest(Base):
+    """A tool to create once the person has approved it at the provider"""
+
+    name: str
+    description: Optional[str] = None
+    tool_provider_type_id: UUID4
+
+
+class ToolConnectStart(Base):
+    """The provider's approval page, for the browser to open"""
+
+    authorize_url: str
+
+
+class ToolConnectFinish(Base):
+    """What the provider added to the address when it sent the browser back"""
+
+    state: str
+    code: str
+    iss: Optional[str] = None

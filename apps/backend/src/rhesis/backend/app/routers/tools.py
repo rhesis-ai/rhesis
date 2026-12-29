@@ -5,10 +5,12 @@ from typing import List, NamedTuple, Optional
 
 import anyio
 import httpx
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.auth.capabilities import Permission, capability
+from rhesis.backend.app.auth.url_utils import frontend_base
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import tool as tool_crud
 from rhesis.backend.app.crud import type_lookup as type_lookup_crud
@@ -20,7 +22,7 @@ from rhesis.backend.app.dependencies import (
     get_tenant_db_session,
     per_user_rate_limit,
 )
-from rhesis.backend.app.error_handlers import UpstreamHTTPException
+from rhesis.backend.app.error_handlers import PublicHTTPException, UpstreamHTTPException
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers.base import RhesisRouter
@@ -32,6 +34,7 @@ from rhesis.backend.app.schemas.services import (
     TestToolConnectionRequest,
     TestToolConnectionResponse,
 )
+from rhesis.backend.app.services.tool import oauth as tool_oauth
 from rhesis.backend.app.services.tool.actions import (
     ToolAction,
     Transport,
@@ -257,6 +260,90 @@ def read_tools(
     return tools
 
 
+async def _start_connect(
+    request: Request, db: Session, tenant_context: tuple[str, str], draft: dict
+) -> schemas.ToolConnectStart:
+    organization_id, user_id = tenant_context
+    try:
+        provider = await anyio.to_thread.run_sync(
+            functools.partial(
+                resolve_provider,
+                db,
+                organization_id,
+                tool_id=draft.get("tool_id"),
+                provider_type_id=draft.get("tool_provider_type_id"),
+                user_id=user_id,
+            )
+        )
+        authorize_url = await tool_oauth.start(
+            _manifest_or_400(provider),
+            redirect_uri=f"{frontend_base(request)}{tool_oauth.CALLBACK_PATH}",
+            organization_id=organization_id,
+            user_id=user_id,
+            draft=draft,
+        )
+    except ToolConfigurationError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except tool_oauth.ToolConnectError as e:
+        raise PublicHTTPException(status_code=502, detail=e.message) from e
+    return schemas.ToolConnectStart(authorize_url=authorize_url)
+
+
+@router.post(
+    "/connect/start",
+    response_model=schemas.ToolConnectStart,
+    dependencies=[per_user_rate_limit(PROBE_RATE_LIMIT)],
+    **capability(Permission.Tool.CREATE),
+)
+async def start_tool_connect(
+    request: Request,
+    tool: schemas.ToolConnectRequest,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Start connecting a tool on the provider's approval page.
+
+    The provider sends the browser back to the app, which calls ``/tools/connect/finish``.
+    """
+    return await _start_connect(request, db, tenant_context, tool.model_dump(mode="json"))
+
+
+@router.post(
+    "/{tool_id}/reconnect",
+    response_model=schemas.ToolConnectStart,
+    dependencies=[per_user_rate_limit(PROBE_RATE_LIMIT)],
+    **capability(Permission.Tool.UPDATE),
+)
+async def start_tool_reconnect(
+    request: Request,
+    tool_id: uuid.UUID,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Like ``/tools/connect/start``, for a tool that already exists."""
+    return await _start_connect(request, db, tenant_context, {"tool_id": str(tool_id)})
+
+
+# Only needs read access: the state was issued to this person after the check for
+# creating or updating the tool.
+@router.post("/connect/finish", response_model=schemas.Tool, **capability(Permission.Tool.READ))
+async def finish_tool_connect(
+    answer: schemas.ToolConnectFinish,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Trade the provider's approval for access and save the tool."""
+    organization_id, user_id = tenant_context
+    try:
+        pending = await tool_oauth.claim(
+            answer.state, organization_id=organization_id, user_id=user_id
+        )
+        stored = await tool_oauth.exchange(pending, answer.code, answer.iss)
+        return await anyio.to_thread.run_sync(tool_oauth.save, db, pending, stored)
+    except tool_oauth.ToolConnectError as e:
+        raise PublicHTTPException(status_code=400, detail=e.message) from e
+
+
 @router.get("/{tool_id}", response_model=schemas.ToolDetail)
 def read_tool(
     tool_id: uuid.UUID,
@@ -348,6 +435,8 @@ def update_tool(
 
     if tool.credentials is not None and provider_type:
         tool = _validate_and_merge_credentials_on_update(tool, existing_tool, provider_type)
+        # A pasted token replaces the OAuth connection.
+        existing_tool.oauth = None
 
     db_tool = tool_crud.update_tool(
         db=db, tool_id=tool_id, tool=tool, organization_id=organization_id, user_id=user_id
@@ -373,7 +462,7 @@ async def extract_tool_item(
     """
     Extract content from a tool item as markdown.
 
-    The transport (deterministic REST call vs. MCP agent) is chosen per provider for
+    The transport (REST call, one MCP call, or MCP agent) is chosen per provider for
     the extract action — invisible to the caller.
     Set include_children=True to recursively fetch child pages / subdirectory files
     (REST providers only).

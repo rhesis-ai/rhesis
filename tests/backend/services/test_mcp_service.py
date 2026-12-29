@@ -182,7 +182,7 @@ class TestGetMCPClientByToolId:
         org_id = str(uuid.uuid4())
         user_id = str(uuid.uuid4())
 
-        mock_tool = Mock()
+        mock_tool = Mock(oauth=None)
         mock_tool.tool_provider_type.type_value = "notion"
         mock_tool.credentials = '{"NOTION_TOKEN": "test_token"}'
         mock_tool.tool_metadata = None
@@ -227,7 +227,7 @@ class TestGetMCPClientByToolId:
         tool_id = str(uuid.uuid4())
         org_id = str(uuid.uuid4())
 
-        mock_tool = Mock()
+        mock_tool = Mock(oauth=None)
         mock_tool.tool_provider_type.type_value = "notion"
         mock_tool.credentials = "invalid json{"
 
@@ -245,7 +245,7 @@ class TestGetMCPClientByToolId:
         tool_id = str(uuid.uuid4())
         org_id = str(uuid.uuid4())
 
-        mock_tool = Mock()
+        mock_tool = Mock(oauth=None)
         mock_tool.tool_provider_type.type_value = "gitlab"
         mock_tool.credentials = '{"GITLAB_PERSONAL_ACCESS_TOKEN": "test_token"}'
         mock_tool.tool_metadata = {"project": {"namespace": "group/project"}}

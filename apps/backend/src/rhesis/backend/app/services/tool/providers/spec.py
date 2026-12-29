@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from enum import Enum
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple, Union
 
 
 class ToolAction(str, Enum):
@@ -55,10 +55,8 @@ class FieldStore(str, Enum):
 class AuthKind(str, Enum):
     """How a connection obtains its credential.
 
-    Only :attr:`API_TOKEN` exists today. ``oauth2`` and ``redirect_token`` are
-    named here because the serialized contract the frontend branches on must be
-    stable before they are implemented: adding a kind is then additive, and no
-    frontend code has to change shape when it lands.
+    ``redirect_token`` is not implemented yet. It is named here because the
+    serialized contract the frontend branches on must be stable first.
     """
 
     API_TOKEN = "api_token"
@@ -134,8 +132,27 @@ class ApiTokenAuth:
     help_url: str = ""
 
 
-#: Union of auth methods. One member today; see :class:`AuthKind`.
-AuthMethod = ApiTokenAuth
+@dataclass(frozen=True)
+class OAuth2Auth:
+    """Connect by approving Rhesis on the provider's own page.
+
+    For providers whose authorization server registers clients on its own, so no
+    client id has to be configured. See ``services/tool/oauth.py``.
+    """
+
+    issuer: str
+    #: What the token is for (RFC 8707): the provider's MCP server.
+    resource: str
+    scope: str
+    #: The credential field the access token is stored under.
+    credential_key: str
+    label: str
+    help_url: str = ""
+    kind: AuthKind = AuthKind.OAUTH2
+
+
+#: The first method is the one the UI leads with.
+AuthMethod = Union[ApiTokenAuth, OAuth2Auth]
 
 
 @dataclass(frozen=True)
@@ -164,6 +181,10 @@ class ProviderManifest:
                 return candidate
         return None
 
+    @property
+    def oauth(self) -> Optional[OAuth2Auth]:
+        return next((m for m in self.auth_methods if isinstance(m, OAuth2Auth)), None)
+
     def serialize(self) -> dict[str, Any]:
         """Shape returned by ``GET /tools/providers``.
 
@@ -180,8 +201,8 @@ class ProviderManifest:
                     "kind": method.kind.value,
                     "label": method.label,
                     "help_url": method.help_url,
-                    # Always true for api_token. OAuth methods resolve this per
-                    # deployment, from whether client credentials are configured.
+                    # For a provider that needs a registered client, this will
+                    # say whether the deployment has one.
                     "available": True,
                 }
                 for method in self.auth_methods

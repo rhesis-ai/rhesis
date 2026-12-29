@@ -24,6 +24,8 @@ const LONG_RUNNING_PATH_PREFIXES = [
   '/services/generate',
   // Connection checks can launch an MCP server and run an LLM agent.
   '/tools/test-connection',
+  // Several calls to the provider, each allowed as long as the default budget.
+  '/tools/connect/',
   '/import',
   // Listing the probes builds the whole garak corpus when the cache is cold, as
   // it is on a fresh pod. It is the first call the import drawer makes, and at
@@ -83,7 +85,7 @@ export function resolveTimeoutMs(pathname: string): number {
   const isLongRunning =
     LONG_RUNNING_PATH_PREFIXES.some(prefix => pathname.startsWith(prefix)) ||
     // Tool extraction can wait for MCP startup and model calls.
-    /^\/tools\/[^/]+\/extract$/.test(pathname) ||
+    /^\/tools\/[^/]+\/(?:extract|reconnect)$/.test(pathname) ||
     // Endpoint test calls make the same round-trip as /invoke, with the endpoint's timeout.
     /^\/endpoints\/(?:[^/]+\/)?test$/.test(pathname) ||
     // A requirement review is one generation call.
