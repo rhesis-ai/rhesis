@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-USER_AGENT = "rhesis-project-migrate/1.0"
+USER_AGENT = "rhesis-migrate/1.0"
 PAGE = 100  # list routes reject a larger limit
 MAX_ATTEMPTS = 6
 TIMEOUT_SECONDS = 60.0

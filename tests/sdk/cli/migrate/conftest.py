@@ -1,20 +1,15 @@
-"""Put `scripts` on sys.path so `project_migrate` imports the way `./rh project-migrate` runs it."""
+"""Two fake Rhesis instances to migrate between."""
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from fake_rhesis import FakeClock, FakeRhesis  # noqa: E402
-from project_migrate.api import Api  # noqa: E402
-from project_migrate.cli import run_migration  # noqa: E402
-from project_migrate.snapshot import take_snapshot  # noqa: E402
-from project_migrate.state import State  # noqa: E402
+from rhesis.sdk.cli.migrate.api import Api
+from rhesis.sdk.cli.migrate.snapshot import take_snapshot
+from rhesis.sdk.cli.migrate.state import State
+from rhesis.sdk.cli.migrate_command import run_migration
+from tests.sdk.cli.migrate.fake_rhesis import FakeClock, FakeRhesis
 
 
 def quiet(_msg: str) -> None:

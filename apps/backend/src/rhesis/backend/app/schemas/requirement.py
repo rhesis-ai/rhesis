@@ -68,7 +68,7 @@ class RequirementMetricRef(BaseModel):
     config: Optional[Dict[str, Any]] = None
     backend_type: Optional[RequirementLookupRef] = None
     metric_type: Optional[RequirementLookupRef] = None
-    # Read by scripts/project_migrate to tell project, org-level and built-in metrics apart.
+    # Read by `rhesis migrate` to tell project, org-level and built-in metrics apart.
     project_id: Optional[UUID4] = None
     class_name: Optional[str] = None
     # The stored target in words, as on a metric response; None without a stored target.

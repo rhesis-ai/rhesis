@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from project_migrate.api import PAGE, Abort
-from project_migrate.compare import clean
-from project_migrate.engine import Migration, index_by_name
+from rhesis.sdk.cli.migrate.api import PAGE, Abort
+from rhesis.sdk.cli.migrate.compare import clean
+from rhesis.sdk.cli.migrate.engine import Migration, index_by_name
 
 
 def test_sets(m: Migration) -> None:

@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from project_migrate.api import Abort, AmbiguousWrite, Api, HttpError, odata_str
-from project_migrate.compare import changed_fields
-from project_migrate.state import State
+from rhesis.sdk.cli.migrate.api import Abort, AmbiguousWrite, Api, HttpError, odata_str
+from rhesis.sdk.cli.migrate.compare import changed_fields
+from rhesis.sdk.cli.migrate.state import State
 
 ACTIONS = (
     "unchanged",

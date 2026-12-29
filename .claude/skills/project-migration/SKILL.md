@@ -1,9 +1,9 @@
 ---
 name: project-migration
-description: Copy a Rhesis project (endpoints, requirements, metrics, tests, test sets and their links) from one Rhesis instance to another with ./rh project-migrate. Use when asked to migrate, copy or move a project between instances, e.g. from cloud to a self-hosted deployment.
+description: Copy a Rhesis project (endpoints, requirements, metrics, tests, test sets and their links) from one Rhesis instance to another with rhesis migrate. Use when asked to migrate, copy or move a project between instances, e.g. from cloud to a self-hosted deployment.
 ---
 
-# Project migration (`./rh project-migrate`)
+# Project migration (`rhesis migrate`)
 
 The backend has no export or import feature, so the tool replays the REST API. It reads the
 source once into a snapshot. Then it plans against the target, applies, and verifies. Every
@@ -68,12 +68,12 @@ export RHESIS_DST_API_KEY=...   # key on the target instance
    example, a requirement that was deleted on the source but is still used by tests; it gets
    recreated).
    ```bash
-   ./rh project-migrate snapshot --src-url https://api.rhesis.ai --src-project <src-id>
+   rhesis migrate snapshot --src-url https://api.rhesis.ai --src-project <src-id>
    ```
 3. **Plan.** It's a dry run with zero writes. Show the table to the user and **get a yes before
    any write**, especially on a customer's instance.
    ```bash
-   ./rh project-migrate plan --snapshot <file> --dst-url <target-api-url> --dst-project <dst-id>
+   rhesis migrate plan --snapshot <file> --dst-url <target-api-url> --dst-project <dst-id>
    ```
 4. **Trial.** Run `apply ... --limit 5` and have the user check the result in the target UI.
    `--limit` must be 1 or more.
@@ -89,8 +89,10 @@ export RHESIS_DST_API_KEY=...   # key on the target instance
 
 ## Files
 
-Snapshots and state go to `playground/project-migrate/` by default. That folder is gitignored and
-shared with every worktree. Change it with `--work-dir`.
+Snapshots and state go to `~/.config/rhesis/migrate/` by default. Change it with `--work-dir`,
+which goes before the step: `rhesis migrate --work-dir <folder> plan ...`. A migration started
+with the old `./rh project-migrate` has its state in `playground/project-migrate/`: pass that
+folder to resume it.
 - `snapshots/<host>-<project>/<timestamp>.json`
 - `state/<host>-<project>.json`
 
@@ -142,10 +144,11 @@ quoted in public text.
 
 ## Code
 
-`scripts/project_migrate/` (standard library only; macOS and Linux, or WSL on Windows like the
-rest of `./rh`, because the state lock uses `fcntl`) and tests in `tests/project_migrate/`. The
-tests run against an in-memory fake Rhesis server, so no backend or Docker is needed:
+`sdk/src/rhesis/sdk/cli/migrate_command.py` and `sdk/src/rhesis/sdk/cli/migrate/`, with tests in
+`tests/sdk/cli/migrate/`. `apply` needs macOS, Linux or WSL, because the state lock uses `fcntl`.
+The command comes with `rhesis-sdk`; in this repo, run it from `sdk/` with `uv run rhesis migrate`.
+The tests run against an in-memory fake Rhesis server, so no backend or Docker is needed:
 
 ```bash
-uvx --with pytest pytest tests/project_migrate
+cd sdk && uv run pytest ../tests/sdk/cli/migrate
 ```

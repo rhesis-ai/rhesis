@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from project_migrate.api import HttpError, odata_str
-from project_migrate.compare import changed_fields, subset_equal, test_fingerprint
-from project_migrate.engine import Migration
+from rhesis.sdk.cli.migrate.api import HttpError, odata_str
+from rhesis.sdk.cli.migrate.compare import changed_fields, subset_equal, test_fingerprint
+from rhesis.sdk.cli.migrate.engine import Migration
 
 PROGRESS_EVERY = 25
 

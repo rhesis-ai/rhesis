@@ -14,6 +14,7 @@ from rhesis.sdk.cli import (
     evidence_commands,
     init_command,
     mcp_proxy,
+    migrate_command,
     serve_command,
     tool_command,
 )
@@ -35,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent_commands.register(sub)
     evidence_commands.register(sub)
     tool_command.register(sub)
+    migrate_command.register(sub)
     mcp_proxy.register(sub)
     return parser
 
