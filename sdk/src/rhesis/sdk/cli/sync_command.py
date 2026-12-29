@@ -44,12 +44,17 @@ def sync_files(api: Api, files: dict[str, Path]) -> dict[str, dict[str, Any]]:
             problems.append(f"{path}: {error.strerror}")
     if problems:
         raise CliError("\n".join(problems), "Fix the files. Nothing was saved on Rhesis.")
-    return {key: _sync(api, key, test_set) for key, test_set in test_sets.items()}
+    return {key: sync_test_set(api, key, test_set) for key, test_set in test_sets.items()}
 
 
-def _sync(api: Api, key: str, test_set: TestSet) -> dict[str, Any]:
+def sync_test_set(
+    api: Api, key: str, test_set: TestSet, pulled_from: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    body = test_set._sync_body()
+    if pulled_from:
+        body["pulled_from"] = pulled_from
     try:
-        saved = api.request("POST", "/test_sets/sync", test_set._sync_body())
+        saved = api.request("POST", "/test_sets/sync", body)
     except CliError as error:
         if error.status == HTTPStatus.METHOD_NOT_ALLOWED:
             raise CliError(TOO_OLD_FOR_FILES) from error
@@ -62,9 +67,15 @@ def _sync(api: Api, key: str, test_set: TestSet) -> dict[str, Any]:
 def synced_line(saved: dict[str, Any]) -> str:
     new = sum(test["created"] for test in saved["tests"])
     line = f"Synced {saved['key']}: {len(saved['tests'])} tests, {new} new or changed."
-    if not saved["shown"]:
-        line += f" On Rhesis the test set still shows {saved.get('shown_branch')}'s tests."
-    return line
+    return " ".join(filter(None, [line, not_shown_line(saved)]))
+
+
+def not_shown_line(saved: dict[str, Any]) -> str | None:
+    if saved["shown"]:
+        return None
+    if branch := saved.get("shown_branch"):
+        return f"On Rhesis the test set still shows {branch}'s tests."
+    return "On Rhesis the test set stays as it was until the default branch has the file."
 
 
 def run_versions(saved: dict[str, Any]) -> dict[str, Any]:

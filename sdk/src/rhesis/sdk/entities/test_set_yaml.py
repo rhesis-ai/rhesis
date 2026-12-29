@@ -383,9 +383,14 @@ def _test_entry(test: Test, taken: set) -> Dict[str, Any]:
     return _set_values(entry)
 
 
+def key_from(text: Any) -> str:
+    """A key from the first words of ``text``; empty when none has a letter a key can hold."""
+    return "-".join(re.findall(r"[a-z0-9]+", str(text).lower())[:6])[:60].strip("-")
+
+
 def _new_key(text: Any, taken: set) -> str:
     """A key from the test's first words, made unique among ``taken``, which it joins."""
-    base = "-".join(re.findall(r"[a-z0-9]+", str(text).lower())[:6])[:60].strip("-") or "test"
+    base = key_from(text) or "test"
     key, number = base, 1
     while key in taken:
         number += 1
