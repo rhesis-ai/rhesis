@@ -128,6 +128,11 @@ export interface ListDeleteSpec<TResp = unknown> {
    * once via `useCan(capability)`.
    */
   capabilityMode: 'row' | 'ambient';
+  /**
+   * With `'row'`, lets rows the caller can't delete be selected too, for a list
+   * whose selection does more than delete.
+   */
+  selectAnyRow?: boolean;
   labelSingular: string;
   labelPlural: string;
   // Method syntax on purpose: bivariant params keep a descriptor with a

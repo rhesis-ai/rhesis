@@ -51,6 +51,7 @@ jest.mock('@/components/common/NotificationContext', () => ({
 jest.mock('@/components/common/Can', () => ({
   useCan: () => true,
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  can: jest.requireActual('@/utils/affordances').can,
 }));
 
 let mockTargetsPending = false;
@@ -152,6 +153,7 @@ jest.mock('@/utils/entity-helpers', () => ({
 
 const mockMetric = {
   id: 'metric-1',
+  permitted_actions: ['metric:update', 'metric:delete'],
   name: 'Test Metric',
   description: 'Test description',
   tags: [],
@@ -427,6 +429,23 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
     expect(mockUpdateMetric.mock.calls[0][1]).toMatchObject({ model_id: null });
   });
+});
+
+it('shows a metric kept in a file without its edit buttons, but with tags', async () => {
+  mockGetMetric.mockResolvedValue({
+    ...mockMetric,
+    permitted_actions: [],
+    kept_in_file: { repo: 'github.com/acme/shop', path: 'plans.yaml' },
+  });
+  mockGetModels.mockResolvedValue({ data: [] });
+  await renderAndViewMetric();
+  expect(
+    screen.getByText(/managed in github.com\/acme\/shop/)
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /^edit$/i })
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Tags')).toBeEnabled();
 });
 
 describe('MetricDetailView — framework metrics', () => {

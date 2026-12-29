@@ -16,11 +16,13 @@ import { rem } from '@/styles/theme-constants';
 
 interface TestToTestSetProps {
   testId: string;
+  canDelete: boolean;
   parentButton?: React.ReactNode;
 }
 
 export default function TestToTestSet({
   testId,
+  canDelete,
   parentButton,
 }: TestToTestSetProps) {
   const router = useRouter();
@@ -89,14 +91,14 @@ export default function TestToTestSet({
     <>
       <FabGroup>
         {parentButton}
-        <Can capability={Capability.Test.DELETE}>
+        {canDelete && (
           <Fab
             icon={<DeleteOutlineIcon sx={{ fontSize: rem(28) }} />}
             tooltip="Delete test"
             onClick={() => setDeleteDialogOpen(true)}
             loading={isDeleting}
           />
-        </Can>
+        )}
         <Can capability={Capability.Test.CREATE}>
           <Fab
             icon={<FileCopyOutlinedIcon sx={{ fontSize: rem(28) }} />}

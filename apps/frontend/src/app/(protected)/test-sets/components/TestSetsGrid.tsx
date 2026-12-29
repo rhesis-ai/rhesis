@@ -25,7 +25,7 @@ import type { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { Tag } from '@/utils/api-client/interfaces/tag';
 import { NotificationSection } from '@/constants/notifications';
 import { formatDate } from '@/utils/date';
-import { useCan } from '@/components/common/Can';
+import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -145,7 +145,6 @@ export default function TestSetsGrid({
   initialTotalCount,
 }: TestSetsGridProps) {
   const { status } = useSession();
-  const canEditTestSet = useCan(Capability.TestSet.UPDATE);
   const [testRunDrawerOpen, setTestRunDrawerOpen] = useState(false);
   // Set while the batch drawer is open, so closing it doesn't depend on the filter.
   const [batchTag, setBatchTag] = useState<string | null>(null);
@@ -409,7 +408,7 @@ export default function TestSetsGrid({
       selectionLabel="Select test sets"
       getRowUrl={row => `/test-sets/${row.id}`}
       highlightSection={NotificationSection.TEST_SETS}
-      editAction={{ can: () => canEditTestSet }}
+      editAction={{ can: row => can(row, Capability.TestSet.UPDATE) }}
       onBulkActionsChange={onBulkActionsChange}
       buildBulkActions={buildBulkActions}
       pageSizeOptions={[10, 25, 50]}

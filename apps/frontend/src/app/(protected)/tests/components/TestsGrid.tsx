@@ -32,7 +32,7 @@ import TestFilterDrawer, {
   EMPTY_TEST_FILTERS,
   countActiveTestFilters,
 } from './TestFilterDrawer';
-import { useCan } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
   getTestContentValue,
@@ -118,7 +118,6 @@ export default function TestsTable({
   initialTotalCount,
 }: TestsTableProps) {
   const notifications = useNotifications();
-  const canEditTest = useCan(Capability.Test.UPDATE);
   const canExport = useCan(Capability.TestSet.EXPORT);
   const { status } = useSession();
 
@@ -509,7 +508,10 @@ export default function TestsTable({
       selectionLabel="Select tests"
       showExport={canExport}
       getRowUrl={row => `/tests/${row.id}`}
-      editAction={{ onClick: handleEditTest, can: () => canEditTest }}
+      editAction={{
+        onClick: handleEditTest,
+        can: row => can(row, Capability.Test.UPDATE),
+      }}
       onBulkActionsChange={onBulkActionsChange}
       buildBulkActions={buildBulkActions}
       persistState={!insightsFailedFilter}

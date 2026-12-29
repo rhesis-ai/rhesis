@@ -56,7 +56,8 @@ import {
 import { useMetricTargets } from '@/hooks/useLookups';
 import MetricTargetSection from '../components/MetricTargetSection';
 import { JudgeInputSection } from '../components/JudgeInputField';
-import { Can, useCan } from '@/components/common/Can';
+import KeptInFileNotice from '@/components/common/KeptInFileNotice';
+import { Can, can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
@@ -204,7 +205,7 @@ export function MetricDetailView({
   const { status } = useSession();
   const theme = useTheme();
   const router = useRouter();
-  const canEditMetric = useCan(Capability.Metric.UPDATE);
+  const canTag = useCan(Capability.Metric.UPDATE);
   const [metric, setMetric] = useState<MetricDetail | null>(
     initialMetric ?? null
   );
@@ -212,6 +213,7 @@ export function MetricDetailView({
   // A framework metric's definition is the framework's: shown, never edited.
   const isFramework = metric ? isFrameworkMetric(metric) : false;
   const isRule = metric ? isRuleMetric(metric) : false;
+  const canEditMetric = can(metric, Capability.Metric.UPDATE);
   const canEditDefinition = canEditMetric && !isFramework;
   const [missingError, setMissingError] = useState<unknown>(null);
   const notifications = useNotifications();
@@ -885,6 +887,7 @@ export function MetricDetailView({
     <Stack direction="column" spacing={3}>
       {/* Main content */}
       <Box sx={{ flex: 1 }}>
+        <KeptInFileNotice subject={metric} label="metric" />
         <Stack spacing={3}>
           {/* General Information Section */}
           <EditableSection
@@ -1593,7 +1596,7 @@ export function MetricDetailView({
           <EntityTagsCard
             entityType={EntityType.METRIC}
             entity={metric}
-            disabled={!canEditMetric}
+            disabled={!canTag}
             onChange={setEditedTagNames}
           />
         </Stack>

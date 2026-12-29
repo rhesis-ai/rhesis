@@ -34,7 +34,7 @@ import {
   type MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
 import type { UUID } from 'crypto';
-import { Can, useCan } from '@/components/common/Can';
+import { Can, can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
@@ -137,7 +137,6 @@ export default function MetricsDirectoryTab({
   const notifications = useNotifications();
   const { status } = useSession();
   const canCreate = useCan(Capability.Metric.CREATE);
-  const canDelete = useCan(Capability.Metric.DELETE);
   // As the route's loading view, and again when a client-side load lands with
   // nothing cached: cards drawn as placeholders, no empty states, unless an
   // earlier visit's metrics are cached.
@@ -535,7 +534,7 @@ export default function MetricsDirectoryTab({
                           : () => router.push(`/metrics/${metric.id}`)
                       }
                       onDelete={
-                        canDelete &&
+                        can(metric, Capability.Metric.DELETE) &&
                         !hasAssignedRequirements &&
                         metric.backend_type?.type_value?.toLowerCase() ===
                           'custom'

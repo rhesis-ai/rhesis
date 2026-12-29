@@ -7,7 +7,7 @@ import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import EditableSection from '@/components/common/EditableSection';
 import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
-import { useCan } from '@/components/common/Can';
+import { can } from '@/components/common/Can';
 import { useNotifications } from '@/components/common/NotificationContext';
 import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
 import { Capability } from '@/constants/capabilities';
@@ -244,7 +244,7 @@ export default function ExpectedToolCallsCard({
 }: ExpectedToolCallsCardProps) {
   const notifications = useNotifications();
   const queryClient = useQueryClient();
-  const canEdit = useCan(Capability.Test.UPDATE);
+  const canEdit = can(test, Capability.Test.UPDATE);
   const [showErrors, setShowErrors] = React.useState(false);
   const isMultiTurn = isMultiTurnTest(test.test_type?.type_value);
   const config = test.test_configuration;

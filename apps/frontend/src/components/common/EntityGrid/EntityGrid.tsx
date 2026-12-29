@@ -254,6 +254,11 @@ export default function EntityGrid<
     skippedReason: deleteSpec?.skippedReason,
   });
 
+  const limitsSelection =
+    checkboxSelectionMode &&
+    deleteSpec?.capabilityMode === 'row' &&
+    !deleteSpec.selectAnyRow;
+
   const rows: GridRowModel[] = useMemo(
     () => (mapRows ? mapRows(data) : (data as GridRowModel[])),
     [mapRows, data]
@@ -516,12 +521,10 @@ export default function EntityGrid<
               checkboxSelectionMode ? handleSelectionChange : undefined
             }
             isRowSelectable={
-              checkboxSelectionMode && deleteSpec?.capabilityMode === 'row'
-                ? params => canDeleteRow(params.row)
-                : undefined
+              limitsSelection ? params => canDeleteRow(params.row) : undefined
             }
             rowSelectionDisabledTooltip={
-              checkboxSelectionMode && deleteSpec?.capabilityMode === 'row'
+              limitsSelection
                 ? (deleteSpec.notSelectableReason ??
                   `Only the owner can delete this ${deleteSpec.labelSingular}`)
                 : undefined

@@ -75,6 +75,8 @@ const CLUSTER_VIEW_ENABLED = false;
 interface EmbeddingTestsPanelProps {
   testSetId: string;
   testSetType?: string;
+  /** Whether tests can be removed from the set. */
+  editable: boolean;
   initialTests?: TestDetail[];
   initialTotalCount?: number;
   onTotalCountChange?: (count: number) => void;
@@ -85,6 +87,7 @@ interface EmbeddingTestsPanelProps {
 export default function EmbeddingTestsPanel({
   testSetId,
   testSetType,
+  editable,
   initialTests,
   initialTotalCount,
   onTotalCountChange,
@@ -317,6 +320,7 @@ export default function EmbeddingTestsPanel({
           <TestSetTestsGrid
             testSetId={testSetId}
             testSetType={testSetType}
+            editable={editable}
             initialTests={initialTests}
             initialTotalCount={initialTotalCount}
             onTotalCountChange={onTotalCountChange}

@@ -12,3 +12,15 @@
 export interface WithPermittedActions {
   permitted_actions?: string[];
 }
+
+/** The repository file that decides what a test set, a test or a metric says. */
+export interface KeptInFile {
+  /** The normalised remote; null for a repository without one. */
+  repo: string | null;
+  path: string;
+}
+
+/** A resource a file can take over. `permitted_actions` already leaves out its edits. */
+export interface WithFileAffordances extends WithPermittedActions {
+  kept_in_file?: KeptInFile | null;
+}

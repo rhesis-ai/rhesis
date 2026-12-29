@@ -32,6 +32,7 @@ jest.mock('@/components/common/Can', () => ({
   useCan: () => true,
   useCanWithStatus: () => ({ allowed: true, loading: false }),
   Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  can: jest.requireActual('@/utils/affordances').can,
 }));
 
 jest.mock('@/utils/api-client/client-factory', () => ({
@@ -65,6 +66,7 @@ interface MockGridProps {
   onRowClick?: (p: { id: unknown; row: Record<string, unknown> }) => void;
   onRowSelectionModelChange?: (model: string[]) => void;
   checkboxSelection?: boolean;
+  isRowSelectable?: (params: { row: Record<string, unknown> }) => boolean;
 }
 
 jest.mock('@/components/common/BaseDataGrid', () => {
@@ -76,6 +78,7 @@ jest.mock('@/components/common/BaseDataGrid', () => {
     onRowClick,
     onRowSelectionModelChange,
     checkboxSelection,
+    isRowSelectable,
   }: MockGridProps) => {
     // Like the real DataGrid: loading shows an overlay, the toolbar stays mounted.
     const actionsCol = columns?.find(c => c.field === 'actions');
@@ -87,7 +90,11 @@ jest.mock('@/components/common/BaseDataGrid', () => {
           <button
             data-testid="select-all"
             onClick={() =>
-              onRowSelectionModelChange?.(rows.map(r => String(r.id)))
+              onRowSelectionModelChange?.(
+                rows
+                  .filter(row => isRowSelectable?.({ row }) ?? true)
+                  .map(r => String(r.id))
+              )
             }
           />
         )}
@@ -314,6 +321,53 @@ describe('EntityGrid', () => {
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     await waitFor(() => expect(mockBulkDelete).toHaveBeenCalledWith(['w-1']));
   });
+
+  it.each([
+    [undefined, ['w-1']],
+    [true, ['w-1', 'w-2']],
+  ])(
+    'offers delete per row, and with selectAnyRow=%s selects %j',
+    async (selectAnyRow, selected) => {
+      mockList.mockResolvedValue(
+        makeResponse([
+          { ...makeWidget('w-1'), permitted_actions: ['widget:delete'] },
+          { ...makeWidget('w-2'), permitted_actions: [] },
+        ])
+      );
+      mockBulkDelete.mockResolvedValue(undefined);
+      const byRow = {
+        ...widgetsList,
+        delete: {
+          bulk: (_factory: unknown, ids: string[]) => mockBulkDelete(ids),
+          capability: 'widget:delete',
+          labelSingular: 'widget',
+          labelPlural: 'widgets',
+          capabilityMode: 'row' as const,
+          selectAnyRow,
+        },
+      };
+      render(
+        <EntityGrid
+          descriptor={byRow}
+          {...baseProps}
+          renderSelectionExtras={({ selectedIds }) => (
+            <div data-testid="selected">{selectedIds.join(',')}</div>
+          )}
+        />
+      );
+      await screen.findByTestId('row-w-2');
+      expect(screen.getAllByRole('button', { name: /delete/i })).toHaveLength(
+        1
+      );
+
+      const user = userEvent.setup();
+      await user.click(screen.getByText('Select widgets'));
+      await user.click(screen.getByTestId('select-all'));
+      expect(screen.getByTestId('selected')).toHaveTextContent(
+        new RegExp(`^${selected.join(',')}$`)
+      );
+    }
+  );
 
   it('uses the single-delete endpoint when the descriptor has no bulk delete', async () => {
     mockDeleteOne.mockResolvedValue(undefined);

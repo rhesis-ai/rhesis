@@ -41,7 +41,7 @@ export function orderBackends(backends: string[]): string[] {
  * (subsequent pagination/filter fetches) so both request the same shape.
  */
 export const METRICS_SELECT =
-  'name,description,score_type,config,target_summary,target_summary_short,saved_target,metric_type,backend_type,requirements,tags,tuning_cases_count';
+  'name,description,score_type,config,target_summary,target_summary_short,saved_target,metric_type,backend_type,requirements,tags,tuning_cases_count,permitted_actions';
 
 const METRICS_FILTERS = {
   search: { kind: 'search', columns: ['name', 'description'] },

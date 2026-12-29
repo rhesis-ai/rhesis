@@ -9,7 +9,7 @@ import BaseFreesoloAutocomplete, {
 } from '@/components/common/BaseFreesoloAutocomplete';
 import ViewField from '@/components/common/ViewField';
 import EditableSection from '@/components/common/EditableSection';
-import { useCan } from '@/components/common/Can';
+import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { TestDetail } from '@/utils/api-client/interfaces/tests';
@@ -64,7 +64,7 @@ export default function TestMetadataCard({
 }: TestMetadataCardProps) {
   const router = useRouter();
   const notifications = useNotifications();
-  const canEditTest = useCan(Capability.Test.UPDATE);
+  const canEditTest = can(test, Capability.Test.UPDATE);
   const { status } = useSession();
 
   const apiFactory = React.useMemo(() => new ApiClientFactory(), []);

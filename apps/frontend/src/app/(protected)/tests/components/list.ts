@@ -67,7 +67,9 @@ export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
     bulk: (factory: ApiClientFactory, ids: string[]) =>
       factory.getTestsClient().bulkDeleteTests(ids),
     capability: Capability.Test.DELETE,
-    capabilityMode: 'ambient',
+    capabilityMode: 'row',
+    // Selected tests can also be assigned to a test set.
+    selectAnyRow: true,
     labelSingular: 'test',
     labelPlural: 'tests',
     confirmMessage: count =>

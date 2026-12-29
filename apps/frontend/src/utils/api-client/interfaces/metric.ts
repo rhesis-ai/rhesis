@@ -1,3 +1,4 @@
+import type { WithFileAffordances } from '@/types/affordances';
 import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-target';
 import { UUID } from 'crypto';
 import { TypeLookup } from './type-lookup';
@@ -418,7 +419,7 @@ export interface RequirementReference {
   // Add other essential requirement fields as needed
 }
 
-export interface MetricDetail extends Metric {
+export interface MetricDetail extends Metric, WithFileAffordances {
   requirements?: RequirementReference[];
   model?: Model;
   /** Set by the list endpoint only; null elsewhere. */

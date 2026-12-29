@@ -37,7 +37,7 @@ import {
   rowActionsHoverSx,
 } from '@/components/common/createRowActionsColumn';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { useCan } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
   AddIcon,
@@ -54,7 +54,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { toWholePercent, wilsonInterval } from '@/utils/wilson-interval';
 import type { UUID } from 'crypto';
 import type {
-  Metric,
+  MetricDetail,
   MetricUpdate,
   ScoreType,
 } from '@/utils/api-client/interfaces/metric';
@@ -584,7 +584,7 @@ export default function MetricTuningTab({
     useState<keyof typeof CASE_FILTERS>('all');
   // The whole metric, because the Improve dialog shows the current fields beside
   // the proposed ones and the grid needs the score type to render a verdict.
-  const [metric, setMetric] = useState<Metric | null>(
+  const [metric, setMetric] = useState<MetricDetail | null>(
     initialData?.metric ?? null
   );
   const [loading, setLoading] = useState(!initialData);
@@ -1095,7 +1095,7 @@ export default function MetricTuningTab({
         {/* The tooltip sits on a span because MUI drops pointer events on a
           disabled button, and the disabled state is the one whose reason a
           reader actually needs. */}
-        {canEdit && (
+        {canEdit && can(metric, Capability.Metric.UPDATE) && (
           <Tooltip title={improveHint}>
             <span>
               <Button

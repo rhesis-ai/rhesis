@@ -7,7 +7,7 @@ import {
   SectionEditButton,
   SectionSaveCancelActions,
 } from '@/components/common/SectionCardActions';
-import { useCan } from '@/components/common/Can';
+import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { TestDetail } from '@/utils/api-client/interfaces/tests';
@@ -28,7 +28,7 @@ export default function TestParametersBlock({
 }: TestParametersBlockProps) {
   const theme = useTheme();
   const notifications = useNotifications();
-  const canEdit = useCan(Capability.Test.UPDATE);
+  const canEdit = can(test, Capability.Test.UPDATE);
   const monacoTheme = theme.palette.mode === 'dark' ? 'vs-dark' : 'vs';
 
   const [optimistic, setOptimistic] = React.useState<
