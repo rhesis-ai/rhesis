@@ -108,8 +108,9 @@ def discard_work(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Delete what this checkout and branch's work created (tests, test sets, metrics,
-    requirements, targets, runs, tags) to the recycle bin. A metric or tag that something
-    outside the work uses is kept. The next call starts afresh."""
+    requirements, targets, runs, tags) to the recycle bin. What something outside the work
+    uses is kept, such as a test the default branch's test set shows. The next call starts
+    afresh."""
     with _call_group(request, db, current_user, project_id) as group:
         plan = service.plan_discard(db, group)
         principal = resolve_principal_from_request(current_user, request)

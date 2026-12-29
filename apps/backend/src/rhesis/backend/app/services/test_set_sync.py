@@ -6,7 +6,7 @@ default branch has synced. Another branch's versions are saved for its runs and 
 lists (``utils/hidden_rows.py``).
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -49,8 +49,8 @@ def sync_test_set(
     # Two syncs at once would both find a version missing. One lock for the project, since
     # its files share their metrics.
     advisory_xact_lock(db, f"test_set_sync:{project_id}")
-    test_set, created = _test_set(db, data, project_id, organization_id, user_id)
-    shown = created or _takes_over(test_set, data.source)
+    test_set, created, was_deleted = _test_set(db, data, project_id, organization_id, user_id)
+    shown = created or was_deleted or _takes_over(test_set, data.source)
     metrics, new_metric_ids, warnings = _metrics(
         db, data, shown, project_id, organization_id, user_id
     )
@@ -83,6 +83,7 @@ def _file_source(source: FileSource) -> Dict[str, Any]:
         "path": source.path,
         "branch": source.branch,
         "commit": source.commit,
+        "on_default_branch": source.on_default_branch,
     }
 
 
@@ -92,8 +93,8 @@ def _takes_over(test_set: models.TestSet, source: FileSource) -> bool:
 
 def _test_set(
     db: Session, data: schemas.TestSetSync, project_id: UUID, organization_id: str, user_id: str
-) -> Tuple[models.TestSet, bool]:
-    """The file's test set, back from the trash if it was there, and whether it is new."""
+) -> Tuple[models.TestSet, bool, bool]:
+    """The file's test set, whether it is new, and whether it was in the trash."""
     source = _file_source(data.source)
     test_set = test_set_crud.get_file_test_set(db, project_id, source["repo"], data.key)
     if test_set is None:
@@ -109,12 +110,14 @@ def _test_set(
                 file_source=source,
             ),
             True,
+            False,
         )
-    if test_set.deleted_at is not None:
+    was_deleted = test_set.deleted_at is not None
+    if was_deleted:
         revive_item(db, test_set, organization_id)
     if test_set.file_source.get("repo") != source["repo"]:  # it has a remote now
         test_set.file_source = {**test_set.file_source, "repo": source["repo"]}
-    return test_set, False
+    return test_set, False, was_deleted
 
 
 def _show(
@@ -180,6 +183,7 @@ def _tests(
         ids[test.key] = row.id
         if row.deleted_at is not None:
             revive_item(db, row, organization_id)
+        _repair_requirement(db, row, test.requirement, cache, organization_id, user_id)
         if shown:
             _set_topic(db, row, test.topic, cache, organization_id, user_id)
     new_ids = bulk_create_tests(
@@ -214,14 +218,46 @@ def _set_topic(
     user_id: str,
 ) -> None:
     """Give a stored version the file's topic, which is not part of the version."""
-    if row.topic is not None and row.topic.name == name:
+    if _live(row.topic) and row.topic.name == name:
         return
-    row.topic_id = create_entity_with_status(
+    row.topic_id = _named(db, models.Topic, EntityType.TOPIC, name, cache, organization_id, user_id)
+
+
+def _repair_requirement(
+    db: Session,
+    row: models.Test,
+    name: Optional[str],
+    cache: _BulkEntityCache,
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Replace a stored version's requirement if it was deleted: its metrics judge the test."""
+    if name and name.strip() and not _live(row.requirement):
+        row.requirement_id = _named(
+            db, models.Requirement, EntityType.REQUIREMENT, name, cache, organization_id, user_id
+        )
+
+
+def _live(row: Any) -> bool:
+    return row is not None and row.deleted_at is None
+
+
+def _named(
+    db: Session,
+    model: Any,
+    entity_type: EntityType,
+    name: str,
+    cache: _BulkEntityCache,
+    organization_id: str,
+    user_id: str,
+) -> UUID:
+    """The id of the topic or requirement with this name, made when there is none."""
+    return create_entity_with_status(
         db=db,
-        model=models.Topic,
+        model=model,
         name=name,
         defaults=load_defaults(),
-        entity_type=EntityType.TOPIC,
+        entity_type=entity_type,
         organization_id=organization_id,
         user_id=user_id,
         cache=cache,

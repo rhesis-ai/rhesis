@@ -74,22 +74,37 @@ def open_or_join(
     return group
 
 
+def _used_outside(db: Session, group: DevWork, by_type: dict[str, list]) -> dict[str, set]:
+    """What the group created that something outside it uses, by type."""
+    inside = {entity_id for ids in by_type.values() for entity_id in ids}
+    kept = {
+        EntityType.TEST_SET.value: dev_work_crud.test_sets_shown_elsewhere(
+            db, by_type[EntityType.TEST_SET.value], group.branch
+        )
+    }
+    inside -= kept[EntityType.TEST_SET.value]
+    # In this order: what one keeps is outside for the next, as a kept test needs its
+    # requirement, and that its metrics.
+    for entity_type, used_outside in (
+        (EntityType.TEST.value, dev_work_crud.file_tests_used_outside),
+        (EntityType.REQUIREMENT.value, dev_work_crud.requirements_used_outside),
+        (EntityType.METRIC.value, dev_work_crud.metrics_used_outside),
+        (EntityType.SAVED_TARGET.value, dev_work_crud.saved_targets_used_outside),
+        (EntityType.TAG.value, dev_work_crud.tags_used_outside),
+    ):
+        kept[entity_type] = used_outside(db, by_type[entity_type], inside)
+        inside -= kept[entity_type]
+    return kept
+
+
 def plan_discard(db: Session, group: DevWork) -> DiscardPlan:
-    """What a discard deletes: everything the group created, except a metric or tag that
-    something outside the group now uses. Items it only used are never in it."""
+    """What a discard deletes: everything the group created, except what something outside
+    the group now uses. Items it only used are never in it."""
     by_type: dict[str, list] = defaultdict(list)
     for entity_type, entity_id in dev_work_crud.created_items(db, group.id):
         by_type[entity_type].append(entity_id)
-    inside = [entity_id for ids in by_type.values() for entity_id in ids]
     plan = DiscardPlan()
-    in_use = {
-        EntityType.METRIC.value: dev_work_crud.metrics_used_outside(
-            db, by_type[EntityType.METRIC.value], inside
-        ),
-        EntityType.TAG.value: dev_work_crud.tags_used_outside(
-            db, by_type[EntityType.TAG.value], inside
-        ),
-    }
+    in_use = _used_outside(db, group, by_type)
     for entity_type, _ in DISCARD_ORDER:
         used = in_use.get(entity_type, set())
         ids = [i for i in by_type.get(entity_type, []) if i not in used]

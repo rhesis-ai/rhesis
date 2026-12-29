@@ -146,7 +146,7 @@ def get_file_test_versions(
     return (
         QueryBuilder(db, models.Test)
         .with_deleted()
-        .with_related(include(Test.topic))
+        .with_related(include(Test.topic), include(Test.requirement))
         .with_custom_filter(
             lambda q: q.filter(Test.file_test_set_id == test_set_id, Test.key.in_(keys))
         )
