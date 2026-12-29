@@ -125,9 +125,14 @@ For documents, provide a URL containing the document ID; search by title is not 
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
 
-1. In Linear, go to Settings → Account → Security & access.
-2. Under "Personal API keys", create an API key with an access level and copy it (shown only once, starts with `lin_api_`).
-3. In Rhesis, paste the token.
+1. In Rhesis, choose Linear and click **Connect with Linear**.
+2. On Linear's page, pick your workspace and approve Rhesis. You come back to Tools with the connection saved.
+
+Rhesis gets read-only access and renews it on its own. If Linear stops accepting it, for example because you removed Rhesis from your Linear apps, open the connection and click **Reconnect**.
+
+To use an API key, click **Use an API key instead** and paste a personal key from Linear under Settings → Account → Security & access.
+
+A self-hosted Rhesis needs outgoing HTTPS access to `mcp.linear.app`.
 </details>
 
 <details>
