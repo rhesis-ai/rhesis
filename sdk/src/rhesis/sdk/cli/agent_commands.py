@@ -80,9 +80,12 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 def _started_lines(result: dict[str, Any]) -> list[str]:
     test_set = result.get("test_set") or {}
+    held_out = f", {result['held_out']} held out" if result.get("held_out") else ""
     return [
         f"Started run {result.get('test_run_id')}.",
-        f"Test set: {test_set.get('name')} ({result.get('tests')} tests)" if test_set else None,
+        f"Test set: {test_set.get('name')} ({result.get('tests')} tests{held_out})"
+        if test_set
+        else None,
         f"Probes: {', '.join(result.get('probes') or []) or 'none'}; "
         f"runs {result.get('execution')}",
         result.get("note"),
@@ -112,6 +115,11 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
         f"Run {run.get('id')}: {run.get('status')}" + (f", {spent_text}" if spent_text else ""),
         summary.get("verdict", ""),
     ]
+    if held_out := summary.get("held_out"):
+        lines.append(
+            f"Held out: {held_out['passed']} of {held_out['of']} conversations passed "
+            f"({held_out['tests']} tests; which ones failed is not shown)"
+        )
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
     for group in summary.get("failures", []):
@@ -148,17 +156,24 @@ def _wait(api: Api, run_id: str) -> dict[str, Any]:
         time.sleep(POLL_SECONDS)
 
 
-def _compare(api: Api, run_id: str) -> tuple[list[str], str | None]:
+def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any]]:
     """The comparison with this branch's previous run, or why there is none yet, and its
-    verdict."""
+    result."""
     try:
         result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
     except CliError as error:
         if error.code == NO_BASELINE:
             lines = ["First run on this branch: it is the baseline. Change the code and run again."]
-            return lines, None
-        return [f"No comparison: {error.message}"], None
-    return comparison_lines(result), result.get("verdict")
+            return lines, {}
+        return [f"No comparison: {error.message}"], {}
+    return comparison_lines(result), result
+
+
+def _reached(fail_on: str, comparison: dict[str, Any]) -> bool:
+    """Whether the comparison is one ``--fail-on`` names. Held-out tests count once they are
+    worse: too few of them for a verdict is common, and no reason to fail."""
+    held_out = (comparison.get("held_out") or {}).get("verdict")
+    return comparison.get("verdict") in FAIL_ON[fail_on] or held_out == "worse"
 
 
 def _test_set_to_run(api: Api, args: argparse.Namespace) -> dict[str, Any]:
@@ -194,11 +209,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("\n".join(line for line in started if line), flush=True)
     summary = _wait(api, result["test_run_id"])
     lines: list[str] = []
-    verdict = None
+    comparison: dict[str, Any] = {}
     if (summary.get("run") or {}).get("status") == COMPLETED:
-        lines, verdict = _compare(api, result["test_run_id"])
+        lines, comparison = _compare(api, result["test_run_id"])
     output(args, summary, *_summary_lines(summary), *lines)
-    if args.fail_on and verdict in FAIL_ON[args.fail_on]:
+    if args.fail_on and _reached(args.fail_on, comparison):
         return VERDICT_REACHED
     return 0
 

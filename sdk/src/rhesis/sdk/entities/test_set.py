@@ -129,14 +129,18 @@ class TestSet(BaseEntity):
         "metadata",
         "id",
         "key",
+        "holdout",
     )
 
     id: Optional[str] = None
     # Names the test set for good when it is kept as a file: the file's name.
     key: Optional[str] = None
+    # For a test set with a key: the share of its tests, picked by their keys, whose results
+    # `rhesis run` shows only as a total.
+    holdout: Optional[float] = Field(default=None, gt=0, lt=1)
     _path: Optional[Path] = PrivateAttr(default=None)
     # What push() saved of a test set kept as a file, for execute() to run.
-    _versions: Optional[Dict[str, List[str]]] = PrivateAttr(default=None)
+    _versions: Optional[Dict[str, Any]] = PrivateAttr(default=None)
     tests: Optional[list[Test]] = None
     # The metrics that judge every test, for a new test set: names, or metrics. On a saved
     # one, use get_metrics(), add_metric() and remove_metric().
@@ -1013,6 +1017,8 @@ class TestSet(BaseEntity):
         """
         if self.key is not None:
             return self._push_file()
+        if self.holdout is not None:
+            raise ValueError("Only a test set with a key can have a holdout")
         if self.id is not None:
             return self._push_update()
         return self._push_create()
@@ -1121,6 +1127,8 @@ class TestSet(BaseEntity):
             "tests": [test["id"] for test in response["tests"]],
             "metrics": [metric["id"] for metric in response["metrics"]],
         }
+        if self.holdout:
+            self._versions["holdout"] = self.holdout
         return response
 
     @staticmethod
@@ -1156,7 +1164,9 @@ class TestSet(BaseEntity):
         ``restrictions``, ``instructions``, ``scenario``, ``min_messages`` and
         ``max_messages``. Either kind takes ``expect: {tool_calls: [...]}``, ``requirement``,
         ``topic`` and ``test_parameters``. A metric is a saved one's name, the settings of
-        ``Metric(...)``, or a rule's ``class_name`` and ``config``.
+        ``Metric(...)``, or a rule's ``class_name`` and ``config``. ``holdout: 0.25`` on the
+        test set holds out about a quarter of the tests: ``rhesis run`` gives their results
+        only as a total.
 
         Raises:
             FileNotFoundError: If the file does not exist.

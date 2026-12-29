@@ -73,6 +73,12 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
             f"  {effect['metric']}: {effect['failing_before']} to "
             f"{effect['failing_after']} failing effects"
         )
+    if held_out := result.get("held_out"):
+        lines.append(
+            f"  Held-out tests ({held_out['tests']}): {held_out['before']} to "
+            f"{held_out['after']} (noise +/- {held_out['noise']}, p {held_out['p']}): "
+            f"{held_out['verdict']}"
+        )
     flipped = result.get("flipped") or {}
     for test in flipped.get("to_fail", []):
         lines.append(f"  Now failing: {test['test']} ({test['before']} to {test['after']})")

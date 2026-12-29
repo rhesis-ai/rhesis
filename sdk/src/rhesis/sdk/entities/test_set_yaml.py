@@ -24,7 +24,13 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.test_set import TestSet
     from rhesis.sdk.metrics.metric import Metric
 
-_SET_FIELDS: Dict[str, Type] = {"name": str, "description": str, "metrics": list, "tests": list}
+_SET_FIELDS: Dict[str, Type] = {
+    "name": str,
+    "description": str,
+    "holdout": float,
+    "metrics": list,
+    "tests": list,
+}
 _SIMULATION_FIELDS: Dict[str, Type] = {
     "restrictions": str,
     "instructions": str,
@@ -53,6 +59,7 @@ _RULE_FIELDS: Dict[str, Type] = {
 _SHOWN_TYPES = {
     str: "text: put it in quotes",
     int: "a whole number",
+    float: "a share between 0 and 1, such as 0.25",
     list: "a list",
     dict: "a mapping of names to values",
 }
@@ -157,6 +164,9 @@ def read_test_set(path: Path) -> Dict[str, Any]:
     problems = _field_problems(data, _SET_FIELDS, required=("name", "tests"))
     if not problems and not data["tests"]:
         problems = ["tests is empty"]
+    holdout = data.get("holdout")
+    if not problems and holdout is not None and not 0 < holdout < 1:
+        problems = [f"holdout must be {_SHOWN_TYPES[float]}"]
     if problems:
         raise TestSetFileError([f"{path}: {problem}" for problem in problems])
     metrics = _each(data.get("metrics") or [], "metric", "name", _metric, problems)
@@ -175,6 +185,7 @@ def read_test_set(path: Path) -> Dict[str, Any]:
         "key": path.stem,
         "name": data["name"],
         "description": data.get("description"),
+        "holdout": holdout,
         "metrics": metrics or None,
         "tests": tests,
         "test_count": len(tests),
@@ -331,6 +342,7 @@ def write_test_set(test_set: "TestSet", path: Path) -> None:
     data = {
         "name": test_set.name,
         "description": test_set.description or None,
+        "holdout": test_set.holdout,
         "metrics": [_metric_entry(metric) for metric in test_set.metrics or []],
         "tests": [_test_entry(test, taken) for test in test_set.tests],
     }

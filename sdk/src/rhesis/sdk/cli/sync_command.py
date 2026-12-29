@@ -80,12 +80,12 @@ def not_shown_line(saved: dict[str, Any]) -> str | None:
 
 def run_versions(saved: dict[str, Any]) -> dict[str, Any]:
     """What a run needs to play exactly what a sync saved."""
-    return {
-        "test_set_id": saved["id"],
-        "versions": {
-            kind: [version["id"] for version in saved[kind]] for kind in ("tests", "metrics")
-        },
+    versions: dict[str, Any] = {
+        kind: [version["id"] for version in saved[kind]] for kind in ("tests", "metrics")
     }
+    if saved.get("holdout"):
+        versions["holdout"] = saved["holdout"]
+    return {"test_set_id": saved["id"], "versions": versions}
 
 
 def file_to_run(files: dict[str, Path], test_set: str | None) -> str | None:

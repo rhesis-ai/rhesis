@@ -45,6 +45,7 @@ def platform(api, api_key):
                     for t in body["tests"]
                 ],
                 "metrics": [{"name": m, "id": "m-1", "created": False} for m in body["metrics"]],
+                "holdout": body.get("holdout"),
                 "warnings": sync.warnings,
             }
         )
@@ -140,6 +141,12 @@ def test_run_plays_what_the_only_file_says(platform, add_file, capsys):
         "versions": {"tests": ["refunds-window"], "metrics": ["m-1"]},
     }
     assert "Synced refunds" in capsys.readouterr().out
+
+
+def test_run_sends_the_files_holdout(platform, add_file):
+    add_file("refunds.yaml", "holdout: 0.25\n" + TEST_SET.format(name="Refunds"))
+    assert main(["run", "--no-wait"]) == 0
+    assert platform.calls("POST", "/dev_work/runs")[0].json["versions"]["holdout"] == 0.25
 
 
 def test_run_with_several_files_needs_a_name(platform, add_file, capsys):

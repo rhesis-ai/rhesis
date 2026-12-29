@@ -136,6 +136,33 @@ def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):
     assert main(["run", "--fail-on", "not-better"]) == agent_commands.VERDICT_REACHED
 
 
+def test_a_worse_holdout_fails_the_run(api, api_key, monkeypatch, capsys):
+    """Better on the tests the agent could see, worse on the others."""
+    held_out = {"tests": 8, "before": 0.9, "after": 0.4, "noise": 0.3, "p": 0.01}
+
+    def compared(verdict):
+        return Reply(body={**COMPARED, "held_out": {**held_out, "verdict": verdict}})
+
+    _finished(api, monkeypatch, compare=compared("worse"))
+    assert main(["run", "--fail-on", "worse"]) == agent_commands.VERDICT_REACHED
+    assert (
+        "Held-out tests (8): 0.9 to 0.4 (noise +/- 0.3, p 0.01): worse" in capsys.readouterr().out
+    )
+    _finished(api, monkeypatch, compare=compared("too_few_tests"))
+    assert main(["run", "--fail-on", "not-better"]) == 0
+
+
+def test_the_holdout_is_one_total(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+    api.route("POST", "/dev_work/runs", Reply(body={**STARTED, "tests": 30, "held_out": 8}))
+    done = {**DONE, "held_out": {"tests": 8, "passed": 20, "of": 24}}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=done))
+    assert main(["run"]) == 0
+    out = capsys.readouterr().out
+    assert "Test set: Refunds (30 tests, 8 held out)" in out
+    assert "Held out: 20 of 24 conversations passed (8 tests; which ones failed" in out
+
+
 def test_run_no_wait_returns_at_once(api, api_key, capsys):
     api.route("POST", "/dev_work/runs", Reply(body={**STARTED, "url": "https://x/r-1"}))
 

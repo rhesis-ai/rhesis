@@ -336,6 +336,13 @@ class TestShorthands:
             SdkTest(**fields)
 
 
+@pytest.mark.parametrize("holdout", ["0", "1", "0.0", "1.5", "-0.25", "25%", "true"])
+def test_a_wrong_holdout(problems, holdout):
+    assert problems(f"holdout: {holdout}{FACTS}") == [
+        "holdout must be a share between 0 and 1, such as 0.25"
+    ]
+
+
 @pytest.fixture
 def api():
     """The platform's answer to a sync, and the call it got."""
@@ -374,6 +381,20 @@ class TestPush:
         test_set.execute(Mock(id="e"))
         assert api.call_args.kwargs["url_params"] == "1/execute/e"
         assert api.call_args.kwargs["data"]["versions"] == {"tests": tests, "metrics": ["metric-0"]}
+
+    def test_a_holdout_goes_with_the_sync_and_the_run(self, read, api, tmp_path):
+        test_set = read("holdout: 0.25" + FACTS)
+        test_set.push()
+        assert api.call_args.kwargs["data"]["holdout"] == 0.25
+        api.side_effect = None
+        test_set.execute(Mock(id="e"))
+        assert api.call_args.kwargs["data"]["versions"]["holdout"] == 0.25
+        test_set.to_yaml(tmp_path / "again.yaml")
+        assert SdkTestSet.from_yaml(tmp_path / "again.yaml").holdout == 0.25
+
+    def test_a_holdout_needs_a_key(self, api):
+        with pytest.raises(ValueError, match="with a key can have a holdout"):
+            SdkTestSet(name="S", holdout=0.25, tests=[SdkTest(input="x")]).push()
 
     def test_defines_its_metrics_without_saving_them_first(self, read, api, tmp_path):
         test_set = read(REFUNDS)
