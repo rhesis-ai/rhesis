@@ -69,10 +69,17 @@ module "gke_dev" {
   # one per zone. That satisfies the "don't let the autoscaler pack everything onto one VM"
   # concern this was previously raised to 2 for, while 2 would mean a 6-node floor. Keeping
   # a node in every zone is also what lets pods with zonal persistent disks reschedule.
-  machine_type           = "e2-standard-2"
-  min_node_count         = 1
-  max_node_count         = 6
-  deletion_protection    = var.gke_deletion_protection
+  machine_type          = "e2-standard-2"
+  min_node_count        = 1
+  max_node_count        = 6
+  deletion_protection   = var.gke_deletion_protection
+  enable_network_policy = true
+
+  # Scales to zero unless the code runner is pointed at it.
+  code_runner_pool = {
+    total_min_nodes = 0
+    total_max_nodes = 1
+  }
 
   # dev now uses a public endpoint locked to the WireGuard server's external IP (same pattern as stg).
   enable_private_endpoint = false

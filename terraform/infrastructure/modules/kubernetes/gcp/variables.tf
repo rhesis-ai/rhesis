@@ -150,6 +150,30 @@ variable "disk_type" {
   default     = "pd-standard"
 }
 
+variable "enable_network_policy" {
+  description = "Enforce Kubernetes NetworkPolicy objects with Calico. Changing this on an existing cluster recreates its nodes."
+  type        = bool
+  default     = false
+}
+
+variable "code_runner_pool" {
+  description = "Separate, tainted node pool for the code runner. Node counts are totals across all zones. null = no pool; the code runner then shares the primary pool."
+  type = object({
+    machine_type    = optional(string, "e2-standard-2")
+    total_min_nodes = number
+    total_max_nodes = number
+  })
+  default = null
+  validation {
+    condition = var.code_runner_pool == null ? true : (
+      var.code_runner_pool.total_min_nodes >= 0 &&
+      var.code_runner_pool.total_max_nodes >= 1 &&
+      var.code_runner_pool.total_min_nodes <= var.code_runner_pool.total_max_nodes
+    )
+    error_message = "total_min_nodes must be 0 or more, and total_max_nodes at least 1 and no smaller than total_min_nodes."
+  }
+}
+
 variable "deletion_protection" {
   description = "Enable deletion protection on the cluster"
   type        = bool

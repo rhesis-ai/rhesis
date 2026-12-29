@@ -60,5 +60,23 @@ resource "google_container_cluster" "cluster" {
     enable_components = var.logging_enable_components
   }
 
+  dynamic "network_policy" {
+    for_each = var.enable_network_policy ? [1] : []
+    content {
+      enabled  = true
+      provider = "CALICO"
+    }
+  }
+
+  # network_policy has no effect on the nodes without this add-on.
+  dynamic "addons_config" {
+    for_each = var.enable_network_policy ? [1] : []
+    content {
+      network_policy_config {
+        disabled = false
+      }
+    }
+  }
+
   deletion_protection = var.deletion_protection
 }

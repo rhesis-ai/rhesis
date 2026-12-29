@@ -69,6 +69,7 @@ module "gke_stg" {
   min_node_count         = 1
   max_node_count         = 3
   deletion_protection    = var.gke_deletion_protection
+  enable_network_policy  = true
 
   # stg/prd use public endpoint locked to WireGuard VPN CIDR (master_authorized_networks).
   # dev keeps private endpoint via Shared VPC cross-project NIC (already running, immutable field).

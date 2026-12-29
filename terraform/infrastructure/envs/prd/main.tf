@@ -163,6 +163,12 @@ module "gke_prd" {
   min_node_count         = 2
   max_node_count         = 5
   deletion_protection    = var.gke_deletion_protection
+  enable_network_policy  = true
+
+  code_runner_pool = {
+    total_min_nodes = 1
+    total_max_nodes = 3
+  }
 
   # prd uses a private endpoint via the WireGuard server's Shared VPC NIC in the prd nodes subnet.
   # The NIC IP (10.6.1.10) is the MASQUERADE'd source for kubectl → GKE master traffic.
