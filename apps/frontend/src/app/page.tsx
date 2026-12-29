@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginSection from '../components/auth/LoginSection';
 import AuthPageShell from '../components/auth/AuthPageShell';
 import { getBaseUrl } from '../utils/url-resolver';
+import { RETURN_TO_PARAM, safeReturnTo } from '@/utils/return-to';
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunchOutlined';
 import { useQuickStart } from '@/contexts/QuickStartContext';
 import {
@@ -28,8 +29,9 @@ export default function LandingPage() {
   const [autoLoggingIn, setAutoLoggingIn] = useState(false);
   const isQuickStartMode = useQuickStart();
   // Whether this visit follows a sign-out, which holds off Quick Start's
-  // automatic sign-in. Read once, on arrival: the effect below strips the URL
-  // flags before the session finishes loading.
+  // automatic sign-in. A `return_to` means the user opened a page while signed
+  // out instead. Read once, on arrival: the effect below strips the URL flags
+  // before the session finishes loading.
   const holdAutoLogin = useRef<boolean | null>(null);
   // React runs effects twice in development; a second local-login would
   // spend a second single-use auth code.
@@ -39,6 +41,9 @@ export default function LandingPage() {
     if (autoLoginStarted.current) return;
     autoLoginStarted.current = true;
     setAutoLoggingIn(true);
+    const returnTo = new URLSearchParams(window.location.search).get(
+      RETURN_TO_PARAM
+    );
 
     fetch(`${getBaseUrl()}/auth/local-login`, {
       method: 'POST',
@@ -51,7 +56,7 @@ export default function LandingPage() {
           await signIn('credentials', {
             code: data.auth_code,
             redirect: true,
-            callbackUrl: '/architect',
+            callbackUrl: safeReturnTo(returnTo),
           });
         } else {
           console.error('Local auto-login failed');
@@ -70,8 +75,9 @@ export default function LandingPage() {
     if (holdAutoLogin.current === null) {
       const urlParams = new URLSearchParams(window.location.search);
       holdAutoLogin.current =
-        urlParams.get('session_expired') === 'true' ||
-        urlParams.get('force_logout') === 'true';
+        !urlParams.has(RETURN_TO_PARAM) &&
+        (urlParams.get('session_expired') === 'true' ||
+          urlParams.get('force_logout') === 'true');
     }
     if (
       isQuickStartMode &&
