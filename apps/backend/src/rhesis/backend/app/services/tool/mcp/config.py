@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.crud import tool as tool_crud
 from rhesis.backend.app.crud import type_lookup as type_lookup_crud
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
+from rhesis.backend.app.services.tool.oauth import renew_if_needed
 from rhesis.backend.app.services.tool.providers import (
     FieldStore,
     ProviderFieldError,
@@ -77,6 +78,7 @@ def _get_mcp_tool_config(
         )
 
     provider = tool.tool_provider_type.type_value
+    renew_if_needed(db, tool)
 
     try:
         credentials_dict = json.loads(tool.credentials)

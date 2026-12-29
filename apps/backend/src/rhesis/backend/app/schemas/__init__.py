@@ -254,7 +254,16 @@ from .test_set import (
     TestSetUpdate,
 )
 from .token import TokenBase, TokenCreate, TokenUpdate
-from .tool import Tool, ToolBase, ToolCreate, ToolDetail, ToolUpdate
+from .tool import (
+    Tool,
+    ToolBase,
+    ToolConnectFinish,
+    ToolConnectRequest,
+    ToolConnectStart,
+    ToolCreate,
+    ToolDetail,
+    ToolUpdate,
+)
 from .topic import Topic, TopicBase, TopicCreate, TopicDetail, TopicUpdate
 from .type_lookup import TypeLookup, TypeLookupBase, TypeLookupCreate, TypeLookupUpdate
 from .user import User, UserBase, UserCreate, UserUpdate
@@ -431,6 +440,9 @@ __all__ = [
     "TokenUpdate",
     "Tool",
     "ToolBase",
+    "ToolConnectFinish",
+    "ToolConnectRequest",
+    "ToolConnectStart",
     "ToolCreate",
     "ToolDetail",
     "ToolUpdate",

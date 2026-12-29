@@ -1,0 +1,267 @@
+"""Connecting a tool on the provider's approval page, and renewing its access."""
+
+import json
+import time
+import uuid
+from functools import partial
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from rhesis.backend.app import models
+from rhesis.backend.app.services.tool import oauth
+from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
+from rhesis.backend.app.services.tool.mcp.config import _get_mcp_tool_config
+from tests.backend.fixtures.fake_redis import fake_redis_manager
+
+ISSUER = "https://mcp.linear.app"
+
+
+class FakeLinear:
+    """Linear's authorization server, as far as the flow touches it."""
+
+    def __init__(self):
+        self.issuer = ISSUER
+        self.token_status = 200
+        self.registrations: list[dict] = []
+        self.token_forms: list[dict] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/.well-known/oauth-authorization-server":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": self.issuer,
+                    "authorization_endpoint": f"{ISSUER}/authorize",
+                    "token_endpoint": f"{ISSUER}/token",
+                    "registration_endpoint": f"{ISSUER}/register",
+                },
+            )
+        if path == "/register":
+            self.registrations.append(json.loads(request.content))
+            return httpx.Response(201, json={"client_id": "client-1"})
+        assert path == "/token"
+        form = {key: value[0] for key, value in parse_qs(request.content.decode()).items()}
+        self.token_forms.append(form)
+        if self.token_status != 200:
+            return httpx.Response(self.token_status, json={"error": "invalid_grant"})
+        number = len(self.token_forms)
+        return httpx.Response(
+            200,
+            json={
+                "access_token": f"access-{number}",
+                "refresh_token": f"refresh-{number}",
+                "expires_in": 86100,
+            },
+        )
+
+
+@pytest.fixture
+def linear(monkeypatch):
+    fake = FakeLinear()
+    transport = httpx.MockTransport(fake.handle)
+
+    def post(url, *, timeout, **kwargs):
+        with httpx.Client(transport=transport) as http:
+            return http.post(url, **kwargs)
+
+    monkeypatch.setattr(oauth.httpx, "AsyncClient", partial(httpx.AsyncClient, transport=transport))
+    monkeypatch.setattr(oauth.httpx, "post", post)
+    return fake
+
+
+@pytest.fixture
+def redis():
+    with fake_redis_manager() as fake:
+        yield fake
+
+
+@pytest.fixture
+def linear_type(test_db, test_org_id, authenticated_user_id):
+    row = models.TypeLookup(
+        type_name="ToolProviderType",
+        type_value="linear",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(row)
+    test_db.commit()
+    return row
+
+
+@pytest.fixture
+def make_tool(test_db, test_org_id, authenticated_user_id, linear_type):
+    def make(expires_in: int | None):
+        connection = {
+            "client_id": "client-1",
+            "token_endpoint": f"{ISSUER}/token",
+            "refresh_token": "refresh-0",
+            "expires_at": int(time.time()) + expires_in if expires_in is not None else None,
+        }
+        tool = models.Tool(
+            name="Linear",
+            tool_provider_type_id=linear_type.id,
+            credentials=json.dumps({"LINEAR_API_TOKEN": "access-0"}),
+            oauth=json.dumps(connection),
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        test_db.add(tool)
+        test_db.commit()
+        return tool
+
+    return make
+
+
+def _start(client, linear_type) -> dict:
+    response = client.post(
+        "/tools/connect/start",
+        json={"name": "Our Linear", "tool_provider_type_id": str(linear_type.id)},
+    )
+    assert response.status_code == 200, response.text
+    return _query(response)
+
+
+def _query(response) -> dict:
+    query = parse_qs(urlsplit(response.json()["authorize_url"]).query)
+    return {key: value[0] for key, value in query.items()}
+
+
+def _finish(client, state: str, **extra):
+    return client.post("/tools/connect/finish", json={"state": state, "code": "code-1", **extra})
+
+
+# --- connecting -----------------------------------------------------------
+
+
+def test_connecting_creates_a_working_tool(
+    authenticated_client, test_db, test_org_id, linear, redis, linear_type
+):
+    query = _start(authenticated_client, linear_type)
+    assert query["scope"] == "read"
+    assert query["code_challenge_method"] == "S256"
+    assert query["resource"] == f"{ISSUER}/mcp/readonly"
+    assert query["redirect_uri"].endswith("/tools/connect")
+    assert linear.registrations[0]["redirect_uris"] == [query["redirect_uri"]]
+
+    response = _finish(authenticated_client, query["state"], iss=ISSUER)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["name"], body["auth_kind"]) == ("Our Linear", "oauth2")
+    assert "access-1" not in response.text and "refresh-1" not in response.text
+    assert linear.token_forms[0]["redirect_uri"] == query["redirect_uri"]
+    assert linear.token_forms[0]["code_verifier"]
+
+    client, _, _ = _get_mcp_tool_config(test_db, body["id"], test_org_id)
+    assert client.transport_params["headers"]["Authorization"] == "Bearer access-1"
+
+    detail = authenticated_client.get(f"/tools/{body['id']}").json()
+    assert detail["auth_kind"] == "oauth2"
+    assert not {"oauth", "credentials"} & set(detail)
+
+
+def test_an_approval_works_once(authenticated_client, linear, redis, linear_type):
+    state = _start(authenticated_client, linear_type)["state"]
+    assert _finish(authenticated_client, state).status_code == 200
+    assert _finish(authenticated_client, state).status_code == 400
+    assert len(linear.token_forms) == 1
+
+
+def test_an_approval_is_only_for_who_started_it(authenticated_client, linear, redis, linear_type):
+    state = _start(authenticated_client, linear_type)["state"]
+    (key,) = redis.data
+    pending = json.loads(redis.data[key])
+    redis.data[key] = json.dumps({**pending, "user_id": str(uuid.uuid4())})
+    assert _finish(authenticated_client, state).status_code == 400
+    assert linear.token_forms == []
+
+
+def test_an_answer_from_another_server_is_refused(authenticated_client, linear, redis, linear_type):
+    state = _start(authenticated_client, linear_type)["state"]
+    response = _finish(authenticated_client, state, iss="https://evil.example")
+    assert response.status_code == 400
+    assert linear.token_forms == []
+
+
+def test_a_refused_code_creates_nothing(authenticated_client, test_db, linear, redis, linear_type):
+    state = _start(authenticated_client, linear_type)["state"]
+    linear.token_status = 400
+    assert _finish(authenticated_client, state).status_code == 400
+    assert test_db.query(models.Tool).filter_by(name="Our Linear").count() == 0
+
+
+def test_start_fails_clearly_when_the_provider_is_wrong(
+    authenticated_client, linear, redis, linear_type
+):
+    linear.issuer = "https://evil.example"
+    response = authenticated_client.post(
+        "/tools/connect/start",
+        json={"name": "Our Linear", "tool_provider_type_id": str(linear_type.id)},
+    )
+    assert response.status_code == 502
+    assert "Could not reach Linear" in response.json()["detail"]
+
+
+def test_reconnecting_keeps_the_tool(authenticated_client, test_db, linear, redis, make_tool):
+    tool = make_tool(expires_in=-1)
+    response = authenticated_client.post(f"/tools/{tool.id}/reconnect")
+    assert response.status_code == 200, response.text
+    finished = _finish(authenticated_client, _query(response)["state"])
+    assert finished.json()["id"] == str(tool.id)
+    test_db.refresh(tool)
+    assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-1"}
+    assert json.loads(tool.oauth)["refresh_token"] == "refresh-1"
+
+
+def test_a_pasted_key_replaces_the_approval(authenticated_client, test_db, make_tool):
+    tool = make_tool(expires_in=3600)
+    response = authenticated_client.patch(
+        f"/tools/{tool.id}", json={"credentials": {"LINEAR_API_TOKEN": "lin_api_x"}}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["auth_kind"] == "api_token"
+    test_db.refresh(tool)
+    assert tool.oauth is None
+
+
+def test_renaming_keeps_the_approval(authenticated_client, make_tool):
+    tool = make_tool(expires_in=3600)
+    response = authenticated_client.patch(f"/tools/{tool.id}", json={"name": "Renamed"})
+    assert response.json()["auth_kind"] == "oauth2"
+
+
+# --- renewing -------------------------------------------------------------
+
+
+def test_access_is_renewed_before_it_expires(test_db, test_org_id, linear, make_tool):
+    tool = make_tool(expires_in=60)
+    client, _, _ = _get_mcp_tool_config(test_db, str(tool.id), test_org_id)
+    assert client.transport_params["headers"]["Authorization"] == "Bearer access-1"
+    assert linear.token_forms[0]["refresh_token"] == "refresh-0"
+    assert json.loads(tool.oauth)["refresh_token"] == "refresh-1"
+
+    _get_mcp_tool_config(test_db, str(tool.id), test_org_id)
+    assert len(linear.token_forms) == 1
+
+
+@pytest.mark.parametrize("expires_in", [3600, None])
+def test_access_that_lasts_is_left_alone(test_db, linear, make_tool, expires_in):
+    oauth.renew_if_needed(test_db, make_tool(expires_in=expires_in))
+    assert linear.token_forms == []
+
+
+def test_a_failed_renewal_is_ignored_while_access_lasts(test_db, linear, make_tool):
+    tool = make_tool(expires_in=60)
+    linear.token_status = 503
+    oauth.renew_if_needed(test_db, tool)
+    assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-0"}
+
+
+@pytest.mark.parametrize(("status", "message"), [(400, "reconnect it"), (503, "Try again")])
+def test_expired_access_that_cannot_be_renewed(test_db, linear, make_tool, status, message):
+    tool = make_tool(expires_in=-1)
+    linear.token_status = status
+    with pytest.raises(ToolConfigurationError, match=message):
+        oauth.renew_if_needed(test_db, tool)

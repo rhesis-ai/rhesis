@@ -8,6 +8,7 @@ import anyio
 from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
+from rhesis.backend.app.services.tool.mcp.linear import extract_linear
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
 from rhesis.sdk.agents.mcp import MCPAgent
@@ -247,6 +248,10 @@ def _parse_fetched_sources(answer: str) -> List[FetchedSource]:
     return sources
 
 
+#: Providers whose server returns a whole item in one known call.
+_DIRECT_EXTRACT = {"linear": extract_linear}
+
+
 async def mcp_extract(
     tool_id: str,
     identifier: str,
@@ -270,6 +275,9 @@ async def mcp_extract(
     client, provider, scope_context = await anyio.to_thread.run_sync(
         partial(_resolve_tool_client, organization_id, user_id, tool_id, project_id=project_id)
     )
+    if direct_extract := _DIRECT_EXTRACT.get(provider):
+        return await direct_extract(client, identifier)
+
     query = f"Extract the full content of: {identifier}"
     template = jinja_env.get_template("mcp_extract_prompt.jinja2")
 

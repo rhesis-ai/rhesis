@@ -2,6 +2,7 @@
 
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
+    OAuth2Auth,
     ProviderManifest,
     ToolAction,
     Transport,
@@ -12,6 +13,14 @@ MANIFEST = ProviderManifest(
     display_name="Linear",
     description="Import issues and project context from Linear into your knowledge base",
     auth_methods=(
+        OAuth2Auth(
+            label="Connect with Linear",
+            issuer="https://mcp.linear.app",
+            # The server in the SDK's linear.json.j2: tokens only work there.
+            resource="https://mcp.linear.app/mcp/readonly",
+            scope="read",
+            credential_key="LINEAR_API_TOKEN",
+        ),
         ApiTokenAuth(
             label="API key",
             help_url="https://linear.app/settings/account/security",
