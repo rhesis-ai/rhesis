@@ -59,6 +59,8 @@ class Trace(
     trace_id = Column(String(32), nullable=False, index=True)
     span_id = Column(String(16), nullable=False, index=True)
     parent_span_id = Column(String(16), nullable=True, index=True)
+    # The trace id a span arrived with, if ingest moved its turn onto the conversation's trace.
+    source_trace_id = Column(String(32), nullable=True)
 
     # Rhesis identifiers
     project_id = Column(
@@ -154,6 +156,11 @@ class Trace(
             "attributes",
             postgresql_using="gin",
             postgresql_ops={"attributes": "jsonb_path_ops"},
+        ),
+        Index(
+            "ix_trace_source_trace_id",
+            "source_trace_id",
+            postgresql_where=text("source_trace_id IS NOT NULL"),
         ),
         # A project's newest roots (the target preview's traces) without reading every span.
         Index(

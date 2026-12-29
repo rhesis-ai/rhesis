@@ -34,6 +34,7 @@ from rhesis.backend.app.services.telemetry.otlp.translate import translate_reque
 from rhesis.backend.jobs.telemetry import ingest as ingest_jobs
 from tests.backend.fixtures.database import TestingSessionLocal
 from tests.backend.fixtures.rls import scope_to_project
+from tests.backend.routes.fixtures.data_factories import TraceDataFactory
 from tests.backend.services.telemetry.otlp import fixtures as fx
 
 URL = "/telemetry/v1/traces"
@@ -291,6 +292,38 @@ class TestSplitDelivery:
         # Every moved span keeps the id it arrived under, even after two moves.
         sources = {r.attributes.get("rhesis.otlp.source_trace_id") for r in rows}
         assert sources == {None, turns[1].trace_id, turns[2].trace_id}
+
+    def test_every_turns_own_id_opens_the_conversation(
+        self, authenticated_client, test_db, db_project
+    ):
+        project_id = str(db_project.id)
+        conversation = f"conv-{uuid.uuid4()}"
+        turns = [
+            fx.research_run(project_id=project_id, conversation_id=conversation, question=q)
+            for q in ("first question", "second question", "third question", "fourth question")
+        ]
+        # The third turn moves twice, and the fourth moves before it is stored.
+        for index in (2, 1, 0, 3):
+            post(authenticated_client, fx.protobuf_body(turns[index].spans))
+        # A late span that nothing ties to the conversation stays under the turn's own id.
+        late = {
+            **TraceDataFactory.minimal_data(project_id=project_id),
+            "trace_id": turns[1].trace_id,
+            "parent_span_id": "a" * 16,
+        }
+        authenticated_client.post("/telemetry/traces", json={"spans": [late]}).raise_for_status()
+        # The reads name their project, so the session may be in another one.
+        scope_to_project(test_db, uuid.uuid4())
+
+        def read(turn, path=""):
+            url = f"/telemetry/traces/{turn.trace_id}{path}"
+            response = authenticated_client.get(url, params={"project_id": project_id})
+            return response.raise_for_status().json()
+
+        assert len(read(turns[0])["root_spans"]) == 4
+        for path in ("", "/compact", "/tool_calls"):
+            first, *others = [read(turn, path) for turn in turns]
+            assert others == [first] * 3
 
     def test_a_turn_that_moves_keeps_its_metric_results(
         self, authenticated_client, test_db, db_project

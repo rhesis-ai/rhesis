@@ -86,6 +86,7 @@ Context attributes added to spans during test execution:
     trace_id = Column(String(32), nullable=False, index=True)      # OTEL trace ID
     span_id = Column(String(16), nullable=False, index=True)       # OTEL span ID
     parent_span_id = Column(String(16), nullable=True, index=True)
+    source_trace_id = Column(String(32), nullable=True)            # the trace ID a moved turn arrived with
 
     project_id = Column(GUID(), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True)
     organization_id = Column(GUID(), nullable=False, index=True)    # not a FK
@@ -128,6 +129,7 @@ Context attributes added to spans during test execution:
 | `trace_id` | VARCHAR(32) | OpenTelemetry trace ID (groups spans) |
 | `span_id` | VARCHAR(16) | OpenTelemetry span ID (unique per span) |
 | `parent_span_id` | VARCHAR(16) | Parent span for hierarchy |
+| `source_trace_id` | VARCHAR(32) | The trace ID that a turn arrived with, if ingest moved it onto its conversation's trace |
 | `project_id` | UUID | Project isolation, FK with `ON DELETE CASCADE` |
 | `organization_id` | UUID | Multi-tenancy isolation (no FK) |
 | `environment` | VARCHAR(50) | e.g. `development`, `production` |
@@ -174,6 +176,7 @@ CREATE INDEX idx_trace_test_run ON trace(test_run_id, start_time DESC);
 CREATE INDEX idx_trace_test_result ON trace(test_result_id);
 CREATE INDEX idx_trace_test ON trace(test_id);
 CREATE INDEX idx_trace_conversation ON trace(conversation_id, start_time DESC);
+CREATE INDEX ix_trace_source_trace_id ON trace(source_trace_id) WHERE source_trace_id IS NOT NULL;
 
 -- JSONB attribute queries
 CREATE INDEX idx_trace_attributes ON trace USING GIN(attributes jsonb_path_ops);

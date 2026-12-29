@@ -62,7 +62,10 @@ def _resolve_trace_id(db: Session, trace_id: str) -> uuid.UUID:
     arrived yet rather than that the id is wrong, and the message says so --
     retrying is the right response, and a bare 404 reads as a bad id.
     """
-    root_id = get_first_root_id(db, trace_id)
+    # A turn moved onto its conversation's trace keeps its own root there.
+    root_id = get_first_root_id(db, trace_id) or get_first_root_id(
+        db, trace_id, by=models.Trace.source_trace_id
+    )
     if root_id is None:
         raise HTTPException(
             status_code=404,
