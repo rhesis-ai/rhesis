@@ -84,6 +84,24 @@ describe('ComparisonVerdict', () => {
     expect(screen.getByText(note)).toBeInTheDocument();
   });
 
+  it('gives the held-out tests a verdict of their own', () => {
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          held_out: metric({
+            tests: 7,
+            before: 0.9,
+            after: 0.4,
+            verdict: 'worse',
+          }),
+        })}
+      />
+    );
+    expect(
+      screen.getByText('Held-out tests (7): 90% → 40%, Worse')
+    ).toBeInTheDocument();
+  });
+
   it('says when there is no verdict', () => {
     render(<ComparisonVerdict comparison={null} />);
     expect(

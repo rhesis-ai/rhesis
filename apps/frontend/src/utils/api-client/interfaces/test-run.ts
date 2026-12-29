@@ -181,4 +181,6 @@ export interface RunComparison {
   metrics?: ComparedMetric[];
   runs_needed?: string;
   tests_matched?: number;
+  /** One verdict over the tests the file holds out, by how often they passed every check. */
+  held_out?: Omit<ComparedMetric, 'name'>;
 }
