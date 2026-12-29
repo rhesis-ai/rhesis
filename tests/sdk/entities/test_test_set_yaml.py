@@ -344,7 +344,8 @@ def api():
 
         def answer(data, **_):
             tests = [{"key": t["key"], "id": f"id-{t['key']}"} for t in data["tests"]]
-            return {"id": "1", "tests": tests, "warnings": answer.warnings}
+            metrics = [{"name": "m", "id": f"metric-{n}"} for n, _ in enumerate(data["metrics"])]
+            return {"id": "1", "tests": tests, "metrics": metrics, "warnings": answer.warnings}
 
         answer.warnings = []
         send.side_effect = answer
@@ -364,6 +365,15 @@ class TestPush:
         assert body["source"]["path"] == "refunds.yaml"
         assert body["tests"][0]["prompt"]["content"] == "How much does the Starter plan cost?"
         assert (test_set.id, test_set.tests[0].id) == ("1", "id-starter-price")
+
+    def test_execute_runs_the_versions_it_saved(self, read, api):
+        test_set = read(FACTS)
+        test_set.push()
+        tests = [test.id for test in test_set.tests]
+        api.side_effect = None
+        test_set.execute(Mock(id="e"))
+        assert api.call_args.kwargs["url_params"] == "1/execute/e"
+        assert api.call_args.kwargs["data"]["versions"] == {"tests": tests, "metrics": ["metric-0"]}
 
     def test_defines_its_metrics_without_saving_them_first(self, read, api, tmp_path):
         test_set = read(REFUNDS)

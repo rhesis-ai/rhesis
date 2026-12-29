@@ -132,6 +132,8 @@ class TestSet(BaseEntity):
     # Names the test set for good when it is kept as a file: the file's name.
     key: Optional[str] = None
     _path: Optional[Path] = PrivateAttr(default=None)
+    # What push() saved of a test set kept as a file, for execute() to run.
+    _versions: Optional[Dict[str, List[str]]] = PrivateAttr(default=None)
     tests: Optional[list[Test]] = None
     # The metrics that judge every test, for a new test set: names, or metrics. On a saved
     # one, use get_metrics(), add_metric() and remove_metric().
@@ -315,6 +317,8 @@ class TestSet(BaseEntity):
         if tests_tagged:
             body["tests_tagged"] = list(tests_tagged)
             body["tests_tagged_match"] = TagMatch(tests_tagged_match).value
+        if self._versions:
+            body["versions"] = self._versions
         return body
 
     # ------------------------------------------------------------------
@@ -412,6 +416,9 @@ class TestSet(BaseEntity):
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
     ) -> Optional[Dict[str, Any]]:
         """Execute the test set against the given endpoint.
+
+        After ``push()`` of a test set kept as a file, the versions it saved run, whatever
+        branch the test set shows on the platform.
 
         Args:
             endpoint: The endpoint to execute tests against.
@@ -1103,6 +1110,10 @@ class TestSet(BaseEntity):
         ids = {test["key"]: test["id"] for test in response["tests"]}
         for test in self.tests:
             test.id = ids[test.key]
+        self._versions = {
+            "tests": [test["id"] for test in response["tests"]],
+            "metrics": [metric["id"] for metric in response["metrics"]],
+        }
         return response
 
     @staticmethod
