@@ -12,10 +12,9 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.spec.models import Facet
 from rhesis.sdk.synthesizers.generation import (
     FlatTests,
-    GenerationFacet,
+    Simulations,
     build_spec,
     generated_test,
     topic_path,
@@ -55,9 +54,9 @@ class TestGenerationError(RebuiltFromInitArgs, ValueError):
 class TestSetSynthesizer(ABC):
     """Base class for all test set synthesizers.
 
-    ``facet`` says what to write: scripted tests (written turns, each with its expected
-    response), simulated tests (a goal the simulated user works toward), or both. One
-    template writes either; it reads ``facet`` from its context.
+    ``simulations`` says which tests have a simulation: none (written messages, each with
+    its expected response), all (a goal the simulated user works toward), or a mix. One
+    template writes either; it reads ``simulated`` from its context.
     """
 
     prompt_template_file: str
@@ -69,7 +68,7 @@ class TestSetSynthesizer(ABC):
         sources: Optional[List[SourceSpecification]] = None,
         chunking_strategy: Optional[ChunkingStrategy] = None,
         harmful: bool = False,
-        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
+        simulations: Union[Simulations, str] = Simulations.NONE,
     ):
         """
         Initialize the base synthesizer.
@@ -86,7 +85,7 @@ class TestSetSynthesizer(ABC):
             raise ValueError(f"batch_size must be >= {_MIN_BATCH_SIZE}, got {batch_size}")
         self.batch_size = batch_size
         self.harmful = harmful
-        self.facet = GenerationFacet(facet)
+        self.simulations = Simulations(simulations)
         self.prompt_template = load_prompt_template(self.prompt_template_file)
         self.sources = sources
         # Last error message seen from a failed batch (if any), surfaced in the
@@ -261,10 +260,10 @@ class TestSetSynthesizer(ABC):
         }
         return all_test_cases, test_set_metadata
 
-    def _render(self, facet: Facet, num_tests: int, template_context: Dict[str, Any]) -> str:
-        """The prompt that asks for ``num_tests`` tests of ``facet``."""
+    def _render(self, simulated: bool, num_tests: int, template_context: Dict[str, Any]) -> str:
+        """The prompt that asks for ``num_tests`` tests, with a simulation or without."""
         return self.prompt_template.render(
-            **{**template_context, "facet": facet.value, "num_tests": num_tests}
+            **{**template_context, "simulated": simulated, "num_tests": num_tests}
         )
 
     def _process_batch_response(
@@ -272,7 +271,7 @@ class TestSetSynthesizer(ABC):
         response: Any,
         expected_size: int,
         batch_index: int,
-        facet: Facet,
+        simulated: bool,
         template_context: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
         """Process a single response from model.generate or model.generate_batch."""
@@ -295,7 +294,7 @@ class TestSetSynthesizer(ABC):
             )
             return []
 
-        return self._generated_tests(response["tests"][:expected_size], facet, template_context)
+        return self._generated_tests(response["tests"][:expected_size], simulated, template_context)
 
     def _generate_without_sources(
         self,
@@ -304,7 +303,7 @@ class TestSetSynthesizer(ABC):
         offset: int = 0,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        """Generate ``num_tests`` tests, split across the facets ``facet`` asks for.
+        """Generate ``num_tests`` tests, with and without a simulation as ``simulations`` asks.
 
         Args:
             num_tests: Total number of test cases to generate. Defaults to 5.
@@ -324,17 +323,18 @@ class TestSetSynthesizer(ABC):
         generation_start = time.time()
 
         logger.info(
-            "[Synthesizer] Starting generation: num_tests=%d, facet=%s, batch_size=%d, model=%s",
+            "[Synthesizer] Starting generation: num_tests=%d, simulations=%s, batch_size=%d, "
+            "model=%s",
             num_tests,
-            self.facet.value,
+            self.simulations.value,
             self.batch_size,
             getattr(self.model, "model_name", type(self.model).__name__),
         )
 
-        for facet, count in self.facet.split(num_tests, offset):
+        for simulated, count in self.simulations.split(num_tests, offset):
             all_test_cases.extend(
-                self._generate_facet(
-                    facet, count, on_progress, len(all_test_cases), num_tests, template_context
+                self._generate_kind(
+                    simulated, count, on_progress, len(all_test_cases), num_tests, template_context
                 )
             )
 
@@ -355,19 +355,20 @@ class TestSetSynthesizer(ABC):
 
         return all_test_cases
 
-    def _generate_facet(
+    def _generate_kind(
         self,
-        facet: Facet,
+        simulated: bool,
         num_tests: int,
         on_progress: Optional[Callable[[int, int], None]],
         progress_offset: int,
         progress_total: int,
         template_context: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
-        """Tests of one facet: batches in parallel, then sequential retries for what's short."""
+        """Tests with a simulation, or without: batches in parallel, then sequential retries
+        for what's short."""
         tests: List[Dict[str, Any]] = []
         try:
-            tests.extend(self._generate_parallel_batches(num_tests, facet, **template_context))
+            tests.extend(self._generate_parallel_batches(num_tests, simulated, **template_context))
             if on_progress:
                 on_progress(progress_offset + len(tests), progress_total)
         except Exception:
@@ -381,7 +382,7 @@ class TestSetSynthesizer(ABC):
             tests.extend(
                 self._generate_with_retry(
                     remaining,
-                    facet,
+                    simulated,
                     on_progress=on_progress,
                     progress_offset=progress_offset + len(tests),
                     progress_total=progress_total,
@@ -393,7 +394,7 @@ class TestSetSynthesizer(ABC):
     def _generate_with_retry(
         self,
         num_tests: int,
-        facet: Facet,
+        simulated: bool,
         on_progress: Optional[Callable[[int, int], None]] = None,
         progress_offset: int = 0,
         progress_total: Optional[int] = None,
@@ -421,7 +422,7 @@ class TestSetSynthesizer(ABC):
             batch_request_size = min(remaining, current_batch_size)
 
             try:
-                tests = self._generate_batch(batch_request_size, facet, **template_context)
+                tests = self._generate_batch(batch_request_size, simulated, **template_context)
             except Exception as e:
                 self.last_error = str(e)
                 self.last_exception = e
@@ -463,7 +464,7 @@ class TestSetSynthesizer(ABC):
         return all_test_cases
 
     def _generate_parallel_batches(
-        self, num_tests: int, facet: Facet, **template_context: Any
+        self, num_tests: int, simulated: bool, **template_context: Any
     ) -> List[Dict[str, Any]]:
         """Generate tests across multiple batches using model.generate_batch."""
         num_full_batches = num_tests // self.batch_size
@@ -473,7 +474,7 @@ class TestSetSynthesizer(ABC):
         if remainder > 0:
             batch_sizes.append(remainder)
 
-        prompts = [self._render(facet, bs, template_context) for bs in batch_sizes]
+        prompts = [self._render(simulated, bs, template_context) for bs in batch_sizes]
 
         logger.info(
             "[Synthesizer] Parallel batch generation: %d batches (%d x %d + %d remainder)",
@@ -499,7 +500,7 @@ class TestSetSynthesizer(ABC):
         all_tests: List[Dict[str, Any]] = []
         for i, (response, expected_size) in enumerate(zip(responses, batch_sizes, strict=True)):
             tests = self._process_batch_response(
-                response, expected_size, i + 1, facet, template_context
+                response, expected_size, i + 1, simulated, template_context
             )
             all_tests.extend(tests)
 
@@ -519,7 +520,7 @@ class TestSetSynthesizer(ABC):
     def _generated_tests(
         self,
         flat_tests: List[Dict[str, Any]],
-        facet: Facet,
+        simulated: bool,
         template_context: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
         """Build each flat answer into a ``TestSpec``, dropping the ones a saved test can't be.
@@ -539,7 +540,7 @@ class TestSetSynthesizer(ABC):
                 dropped.append(str(flat.get("requirement")))
                 continue
             try:
-                spec = build_spec(flat, facet)
+                spec = build_spec(flat, simulated)
             except ValidationError as e:
                 unsavable.append(e.errors()[0]["msg"])
                 continue
@@ -577,17 +578,17 @@ class TestSetSynthesizer(ABC):
     def _generate_batch(
         self,
         num_tests: int,
-        facet: Facet,
+        simulated: bool,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
         """Generate a batch of test cases with improved error handling."""
-        prompt = self._render(facet, num_tests, kwargs)
+        prompt = self._render(simulated, num_tests, kwargs)
 
         logger.debug(
-            "[Synthesizer] _generate_batch: calling model.generate for %d %s "
+            "[Synthesizer] _generate_batch: calling model.generate for %d tests, simulated=%s "
             "(prompt length=%d chars)",
             num_tests,
-            facet.value,
+            simulated,
             len(prompt),
         )
 
@@ -601,7 +602,7 @@ class TestSetSynthesizer(ABC):
             time.time() - llm_start,
         )
 
-        return self._process_batch_response(response, num_tests, 0, facet, kwargs)
+        return self._process_batch_response(response, num_tests, 0, simulated, kwargs)
 
     def generate(
         self,
@@ -617,11 +618,11 @@ class TestSetSynthesizer(ABC):
                 each batch completes so callers can report live progress.
         """
         logger.info(
-            "[Synthesizer] generate() called: num_tests=%d, synthesizer=%s, facet=%s, "
+            "[Synthesizer] generate() called: num_tests=%d, synthesizer=%s, simulations=%s, "
             "has_sources=%s, model=%s",
             num_tests,
             self._get_synthesizer_name(),
-            self.facet.value,
+            self.simulations.value,
             self.sources is not None,
             getattr(self.model, "model_name", type(self.model).__name__),
         )
@@ -648,7 +649,7 @@ class TestSetSynthesizer(ABC):
             batch_size=self.batch_size,
             num_tests=len(tests),
             requested_tests=num_tests,
-            facet=self.facet.value,
+            simulations=self.simulations.value,
             **test_set_metadata,
         )
 
@@ -673,11 +674,11 @@ class TestSetSynthesizer(ABC):
         template_context = self._get_template_context(**kwargs)
         template_context.setdefault("harmful", self.harmful)
 
-        for facet, count in self.facet.split(num_tests):
-            prompt = self._render(facet, count, template_context)
+        for simulated, count in self.simulations.split(num_tests):
+            prompt = self._render(simulated, count, template_context)
             parser = IncrementalJsonArrayParser()
             token_stream = self.model.generate_stream(prompt=prompt, schema=FlatTests)
             async for chunk in token_stream:
                 for flat in parser.feed(chunk):
-                    for test in self._generated_tests([flat], facet, template_context):
+                    for test in self._generated_tests([flat], simulated, template_context):
                         yield test

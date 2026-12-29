@@ -12,19 +12,30 @@ export const metric = (key: string) => ({ id: seed.metrics[key] as string, name:
 
 // ------------------------------------------------------------------ test payloads (new shape)
 
-export function question(input: string, opts: { expected?: string; toolCalls?: { name: string }[]; topic?: string; requirement?: string } = {}) {
-  const expect: Record<string, any> = {};
-  if (opts.expected) expect.response = opts.expected;
-  if (opts.toolCalls) expect.tool_calls = opts.toolCalls;
-  return { turns: [{ input, expect }], topic: opts.topic ?? TOPIC, requirement: opts.requirement ?? 'Reliability', language_code: 'en' };
+type Labels = { topic?: string; requirement?: string };
+type ReplyExpect = { response?: string; tool_calls?: { name: string }[] };
+
+export const said = (content: string) => ({ role: 'user', content });
+/** A reply written into a test: it makes the user message before it history, which isn't sent. */
+export const replied = (content: string) => ({ role: 'assistant', content });
+
+/** A test of written messages. `replies[i]` is what the reply to user message i should be. */
+export function written(messages: { role: string; content: string }[], replies: ReplyExpect[] = [], opts: Labels = {}) {
+  return { messages, expect: replies.length ? { replies } : {}, topic: opts.topic ?? TOPIC, requirement: opts.requirement ?? 'Reliability', language_code: 'en' };
 }
 
-export function conversation(goal: string, opts: { maxTurns?: number; instructions?: string; topic?: string; requirement?: string; toolCalls?: { name: string }[] } = {}) {
-  const simulation: Record<string, any> = { max_turns: opts.maxTurns ?? 3 };
+export function question(input: string, opts: Labels & { expected?: string; toolCalls?: { name: string }[] } = {}) {
+  const reply: ReplyExpect = {};
+  if (opts.expected) reply.response = opts.expected;
+  if (opts.toolCalls) reply.tool_calls = opts.toolCalls;
+  return written([said(input)], Object.keys(reply).length ? [reply] : [], opts);
+}
+
+/** A simulation: Penelope plays the user toward the goal. */
+export function conversation(goal: string, opts: Labels & { maxMessages?: number; instructions?: string; toolCalls?: { name: string }[] } = {}) {
+  const simulation: Record<string, any> = { goal, max_messages: opts.maxMessages ?? 3 };
   if (opts.instructions) simulation.instructions = opts.instructions;
-  const exp: Record<string, any> = { goal };
-  if (opts.toolCalls) exp.tool_calls = opts.toolCalls;
-  return { simulation, expect: exp, topic: opts.topic ?? TOPIC, requirement: opts.requirement ?? 'Reliability' };
+  return { simulation, expect: opts.toolCalls ? { tool_calls: opts.toolCalls } : {}, topic: opts.topic ?? TOPIC, requirement: opts.requirement ?? 'Reliability' };
 }
 
 /** Create a set from test payloads. Returns its id. */
@@ -34,11 +45,17 @@ export async function createSet(sc: Scenario, name: string, tests: any[], projec
 
 // ------------------------------------------------------------------ readers
 
-/** Key a test (or a result's test_spec) by what a user wrote: its first turn, or its goal. */
+/** What a test (or a result's test_spec) opens with: its first written message. */
+export const firstMessage = (test: any): string | null => test?.messages?.[0]?.content ?? null;
+
+/** What a test says, in order: each written message with who writes it. */
+export const messagesOf = (test: any): [string, string][] => (test?.messages ?? []).map((m: any) => [m.role, clean(m.content)]);
+
+/** Key a test (or a result's test_spec) by what a user wrote: its first message, or its goal. */
 export function testKey(test: any): string {
-  const input = test?.turns?.[0]?.input;
+  const input = firstMessage(test);
   if (input && !test?.simulation) return clean(input).slice(0, 80);
-  const goal = test?.expect?.goal;
+  const goal = test?.simulation?.goal;
   if (goal) return `goal: ${clean(goal).slice(0, 74)}`;
   if (input) return clean(input).slice(0, 80);
   return 'untitled';
@@ -59,14 +76,14 @@ export function splitTopic(topic: any): { category: string | null; topic: string
 export async function readTest(sc: Scenario, id: string) {
   const t = (await sc.api('GET', `/tests/${id}`)).body ?? {};
   const files = rows((await sc.api('GET', `/tests/${id}/files`)).body);
-  const turns: any[] = t.turns ?? [];
-  const first = turns[0];
+  const users = (t.messages ?? []).filter((m: any) => m.role === 'user');
   const sim = t.simulation ?? null;
   const ex = t.expect ?? {};
+  const reply = ex.replies?.[0] ?? {};
   const out: Record<string, any> = {
-    facet: t.facet ?? (sim ? 'simulated' : 'scripted'),
-    input: first?.input ? clean(first.input) : null,
-    expected_response: first?.expect?.response ? clean(first.expect.response) : null,
+    has_simulation: t.has_simulation ?? !!sim,
+    input: users[0] ? clean(users[0].content) : null,
+    expected_response: reply.response ? clean(reply.response) : null,
     ...splitTopic(t.topic),
     requirement: t.requirement?.name ?? null,
     files: files.map((f: any) => f.filename ?? f.name).sort(),
@@ -75,25 +92,25 @@ export async function readTest(sc: Scenario, id: string) {
   const put = (k: string, v: any) => {
     if (v !== undefined && v !== null) out[k] = typeof v === 'string' ? clean(v) : v;
   };
-  put('goal', ex.goal);
+  put('goal', sim?.goal);
   put('instructions', sim?.instructions);
-  put('restrictions', ex.restrictions);
+  put('restrictions', sim?.restrictions);
   put('scenario', sim?.scenario);
-  put('min_turns', sim?.min_turns);
-  put('max_turns', sim?.max_turns);
-  const turnCalls = first?.expect?.tool_calls;
-  if (turns.length === 1 && turnCalls?.length) out.expected_tool_calls = turnCalls.map((c: any) => c.name ?? c);
-  if (ex.tool_calls?.length) out.tool_calls_anywhere = ex.tool_calls.map((c: any) => c.name ?? c);
-  if (turns.length > 1) out.turn_count = turns.length;
+  put('min_messages', sim?.min_messages);
+  put('max_messages', sim?.max_messages);
+  if (reply.tool_calls?.length) out.reply_tool_calls = reply.tool_calls.map((c: any) => c.name);
+  if (ex.tool_calls?.length) out.tool_calls = ex.tool_calls.map((c: any) => c.name);
+  if (t.attached_metrics?.length) out.attached_metrics = t.attached_metrics.map((m: any) => m.name).sort();
+  if (users.length > 1) out.message_count = users.length;
   return out;
 }
 
-/** Tests whose first turn contains the text. `prompt/content` is gone from the OData filter, so page. */
+/** Tests whose first message contains the text. `prompt/content` is gone from the OData filter, so page. */
 export async function findTestsByInput(sc: Scenario, text: string): Promise<any[]> {
   const out: any[] = [];
   for (let skip = 0; skip < 5000; skip += 100) {
     const page = rows((await sc.api('GET', `/tests/?limit=100&skip=${skip}&sort_by=created_at&sort_order=desc`)).body);
-    out.push(...page.filter((t: any) => String(t.turns?.[0]?.input ?? '').includes(text)));
+    out.push(...page.filter((t: any) => String(firstMessage(t) ?? '').includes(text)));
     if (page.length < 100) break;
   }
   return out;

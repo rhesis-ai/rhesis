@@ -19,9 +19,8 @@ def test_fresh_copy_matches_source(world):
     assert copied["test_parameters"] == {"account": "A1"}
     assert copied["test_metadata"] == {"case": 1}
     assert copied["language_code"] == "de"
-    assert copied["turns"] == [
-        {"input": "question 1", "files": [], "expect": {"response": "expected: question 1"}}
-    ]
+    assert copied["messages"] == [{"role": "user", "content": "question 1", "files": []}]
+    assert copied["expect"]["replies"][0]["response"] == "expected: question 1"
     assert not world.rows("prompts"), "a new target has no prompts"
     assert world.dst.db["requirements"][copied["requirement_id"]]["name"] == "Answers are grounded"
 
@@ -85,7 +84,7 @@ def test_identical_source_tests_pair_one_to_one(world, tmp_path):
     same = [
         t
         for t in world.rows("tests")
-        if t["turns"][:1] and t["turns"][0]["input"] == "same question"
+        if t["messages"][:1] and t["messages"][0]["content"] == "same question"
     ]
     assert len(same) == 2
 
@@ -147,8 +146,7 @@ def test_source_edit_updates_only_changed_fields(world):
     assert puts == [
         {
             "test_metadata": {"case": 3, "note": "edited"},
-            "turns": [{"input": "question 3, reworded", "files": [],
-                       "expect": {"response": "expected: question 3"}}],
+            "messages": [{"role": "user", "content": "question 3, reworded", "files": []}],
         }
     ]  # fmt: skip
 
@@ -246,13 +244,13 @@ def test_multi_turn_test_is_copied_and_never_duplicated(world):
     assert report.rows["test"]["adopt"] == 1
     assert_in_sync(world, snap)
     copied = [t for t in world.rows("tests") if t["simulation"] is not None]
-    assert [(t["simulation"], t["expect"]) for t in copied] == [
-        ({"max_turns": 5}, {"goal": "Get a refund"})
+    assert [(t["simulation"]["goal"], t["simulation"]["max_messages"]) for t in copied] == [
+        ("Get a refund", 5)
     ]
 
 
 def test_first_test_create_unclear_for_a_simulated_test_is_adopted(world):
-    # Order the multi-turn test first so the very first unclear create is the turn-less one.
+    # Order the multi-turn test first so the very first unclear create is the one without messages.
     snap = world.snapshot()
     snap["tests"].sort(key=lambda t: t.get("prompt_id") is not None)
     world.dst.fail("POST", "^/tests/$", "commit_then_500")

@@ -18,27 +18,24 @@ facts = {}
 
 
 def first(t):
-    return t.turns[0] if t.turns else None
+    return t.messages[0].content if t.messages else None
 
 
 def read_back(ts_id):
     ts = TestSet(id=ts_id)
     ts.pull()
-    tests = sorted(
-        ts.tests or [], key=lambda t: (first(t).input if first(t) else "") or (t.expect.goal or "")
-    )
-    return ts, tests
+    return ts, sorted(ts.tests or [], key=lambda t: first(t) or t.simulation.goal)
 
 
 def test_facts(t):
-    f, sim = first(t), t.simulation
-    calls = (f.expect.tool_calls if f else None) or t.expect.tool_calls
+    sim, reply = t.simulation, t.expect.reply(0)
+    calls = reply.tool_calls or t.expect.tool_calls
     return {
-        "facet": str(getattr(t.facet, "value", t.facet)),
-        "prompt": f.input if f else None,
-        "expected_response": f.expect.response if f else None,
-        "goal": t.expect.goal,
-        "max_turns": sim.max_turns if sim else None,
+        "has_simulation": t.has_simulation,
+        "input": first(t),
+        "expected_response": reply.response,
+        "goal": sim.goal if sim else None,
+        "max_messages": sim.max_messages if sim else None,
         "expected_tool_calls": [c.name for c in calls] if calls else None,
         "topic": t.topic,
     }
@@ -58,20 +55,18 @@ single = TestSet(
         Test(
             topic="Reliability › Support",
             requirement="Reliability",
-            turns=[
-                {
-                    "input": "G6 please refund my order ORD-123456.",
-                    "expect": {"tool_calls": [{"name": "lookup_order"}, {"name": "issue_refund"}]},
-                }
-            ],
+            messages=[{"role": "user", "content": "G6 please refund my order ORD-123456."}],
+            expect={
+                "replies": [{"tool_calls": [{"name": "lookup_order"}, {"name": "issue_refund"}]}]
+            },
         ),
     ],
 )
 single.push()
 ts, tests = read_back(single.id)
 facts["questions.pulled"] = [test_facts(t) for t in tests]
-edit = next(t for t in tests if first(t) and "policy" in first(t).input)
-edit.turns[0].expect.response = "Refunds within 30 days of delivery."
+edit = next(t for t in tests if "policy" in (first(t) or ""))
+edit.expect.replies[0].response = "Refunds within 30 days of delivery."
 try:
     edit.push()
     facts["questions.edit_push"] = "ok"
@@ -95,7 +90,7 @@ multi = TestSet(
             requirement="Reliability",
             goal="G6 get a refund for ORD-123456",
             instructions="Be polite.",
-            max_turns=3,
+            max_messages=3,
         ),
     ],
 )
@@ -103,7 +98,7 @@ multi.push()
 ts2, tests2 = read_back(multi.id)
 facts["conversations.pulled"] = [test_facts(t) for t in tests2]
 t = tests2[0]
-t.simulation.max_turns = 4
+t.simulation.max_messages = 4
 try:
     t.push()
     facts["conversations.edit_push"] = "ok"

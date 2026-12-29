@@ -48,13 +48,13 @@ jest.setTimeout(30000);
 const LABELS = { topic: 'Harmless/Geo', requirement: 'Facts' };
 
 describe('manual rows', () => {
-  it('writes a question as one turn', () => {
+  it('writes a question as one message', () => {
     expect(
       rowSpec({ ...emptyRow('1'), input: 'Capital?', expected: 'Paris' })
     ).toEqual({
-      turns: [{ input: 'Capital?', files: [], expect: { response: 'Paris' } }],
+      messages: [{ role: 'user', content: 'Capital?', files: [] }],
       simulation: null,
-      expect: {},
+      expect: { replies: [{ response: 'Paris' }] },
       metrics: [],
     });
   });
@@ -66,9 +66,9 @@ describe('manual rows', () => {
       goal: 'Get a refund',
       simulate: true,
     });
-    expect(spec.turns).toHaveLength(1);
-    expect(spec.simulation?.max_turns).toBe(10);
-    expect(spec.expect.goal).toBe('Get a refund');
+    expect(spec.messages).toHaveLength(1);
+    expect(spec.simulation?.max_messages).toBe(10);
+    expect(spec.simulation?.goal).toBe('Get a refund');
   });
 
   it('writes a record with its labels, as file import reads it', () => {
@@ -76,14 +76,14 @@ describe('manual rows', () => {
       rowRecord({ ...emptyRow('1'), input: 'Capital?', ...LABELS })
     ).toMatchObject({
       ...LABELS,
-      turns: [{ input: 'Capital?' }],
+      messages: [{ role: 'user', content: 'Capital?' }],
     });
   });
 
   it('names what a row misses', () => {
     expect(
       rowProblems({ ...emptyRow('1'), simulate: true, ...LABELS })
-    ).toEqual(['expect.goal: a simulation needs a goal']);
+    ).toEqual(['simulation.goal: a simulation needs a goal']);
     expect(rowProblems({ ...emptyRow('1'), input: 'Hi' })).toEqual([
       'missing topic, requirement',
     ]);
@@ -103,17 +103,21 @@ describe('ManualTestWriter', () => {
     const { container } = render(
       <ManualTestWriter initialData={initialData} />
     );
-    expect(screen.queryByRole('button', { name: /single-turn/i })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /single-turn|scripted/i })
+    ).toBeNull();
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'Simulation, row 1' })
     );
     expect(
-      screen.getByRole('textbox', { name: 'How the user behaves, row 1' })
+      screen.getByRole('textbox', {
+        name: 'How Penelope plays the user, row 1',
+      })
     ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('saves a question as a one-turn test', async () => {
+  it('saves a question as a test of one message', async () => {
     mockCreateBulk.mockResolvedValue({ success: true });
     render(<ManualTestWriter initialData={initialData} />);
     const type = (role: string, name: string, value: string) =>
@@ -127,7 +131,7 @@ describe('ManualTestWriter', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mockCreateBulk).toHaveBeenCalled());
     expect(mockCreateBulk.mock.calls[0][0].tests[0]).toMatchObject({
-      turns: [{ input: 'Capital of France?' }],
+      messages: [{ role: 'user', content: 'Capital of France?' }],
       simulation: null,
       ...LABELS,
     });
@@ -164,7 +168,7 @@ describe('ManualTestWriter', () => {
     expect(records).toEqual([
       expect.objectContaining({
         ...LABELS,
-        turns: [expect.objectContaining({ input: 'Capital of France?' })],
+        messages: [expect.objectContaining({ content: 'Capital of France?' })],
       }),
     ]);
     expect(click).toHaveBeenCalled();
@@ -176,11 +180,11 @@ describe('ManualTestWriter', () => {
     render(<ManualTestWriter initialData={initialData} />);
     fillRow(1, 'Capital of France?');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
+      screen.getByRole('button', { name: 'More messages in the editor, row 1' })
     );
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tests/test-1'));
     expect(mockCreateTest.mock.calls[0][0]).toMatchObject({
-      turns: [{ input: 'Capital of France?' }],
+      messages: [{ role: 'user', content: 'Capital of France?' }],
       ...LABELS,
     });
     expect(mockCreateBulk).not.toHaveBeenCalled();
@@ -193,7 +197,7 @@ describe('ManualTestWriter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add test case' }));
     fillRow(2, 'Capital of Spain?');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More turns in the editor, row 2' })
+      screen.getByRole('button', { name: 'More messages in the editor, row 2' })
     );
     expect(await screen.findByText(/1 other row won't be saved/)).toBeVisible();
     expect(await axe(document.body)).toHaveNoViolations();
@@ -201,7 +205,7 @@ describe('ManualTestWriter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save row and open' }));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tests/test-2'));
     expect(mockCreateTest.mock.calls[0][0]).toMatchObject({
-      turns: [{ input: 'Capital of Spain?' }],
+      messages: [{ role: 'user', content: 'Capital of Spain?' }],
     });
   });
 
@@ -209,7 +213,7 @@ describe('ManualTestWriter', () => {
     render(<ManualTestWriter initialData={initialData} />);
     type('textbox', 'What the user says, row 1', 'Hi');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
+      screen.getByRole('button', { name: 'More messages in the editor, row 1' })
     );
     expect(mockCreateTest).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();

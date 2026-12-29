@@ -39,11 +39,12 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         name,
         *,
         targets=(),
-        multi_turn=False,
+        simulated=False,
         reference=False,
         description="Its criteria",
         source=False,
-        turns=None,
+        messages=None,
+        expect=None,
         simulate=False,
     ):
         """A requirement with one test under it; ``name=None`` adds a test with no requirement."""
@@ -92,14 +93,15 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
             requirement_id=req.id if req else None,
             **(
                 {
-                    "turns": turns,
+                    "messages": messages,
+                    "expect_data": expect or {},
                     "simulate": simulate,
                     "goal": "Book a flight" if simulate else None,
                 }
-                if turns is not None
-                else {"simulate": True, "goal": "Book a flight", "turns": []}
-                if multi_turn
-                else {"turns": [{"input": "Hi"}]}
+                if messages is not None
+                else {"simulate": True, "goal": "Book a flight", "messages": []}
+                if simulated
+                else {"messages": [{"role": "user", "content": "Hi"}]}
             ),
         )
         test_db.add(test)
@@ -167,8 +169,8 @@ class TestRequirementMetricCoverage:
     def test_all_covered(self, coverage):
         requirement, check = coverage
         requirement("Single", targets=["turn"])
-        requirement("Multi", targets=["conversation"], multi_turn=True)
-        requirement("Each turn of a conversation", targets=["turn"], multi_turn=True)
+        requirement("Multi", targets=["conversation"], simulated=True)
+        requirement("Each reply of a conversation", targets=["turn"], simulated=True)
 
         assert check().status == PreflightCheckStatus.PASSED
 
@@ -185,8 +187,8 @@ class TestRequirementMetricCoverage:
         # The run doesn't skip these tests, it runs them unscored.
         assert "won't get a pass/fail verdict" in result.detail
 
-    def test_a_conversation_metric_covers_a_single_turn_test(self, coverage):
-        # A one-turn test is a conversation of one turn.
+    def test_a_whole_test_metric_covers_a_written_test(self, coverage):
+        # A test of one message is a conversation of one exchange.
         requirement, check = coverage
         requirement("Single with conversation metric", targets=["conversation"])
 
@@ -228,7 +230,7 @@ class TestRequirementMetricCoverage:
 
     def test_the_goal_default_covers_a_conversation_with_a_goal(self, coverage):
         requirement, check = coverage
-        requirement("Simulated", multi_turn=True)
+        requirement("Simulated", simulated=True)
         check.goal_default()
 
         assert check().status == PreflightCheckStatus.PASSED
@@ -247,22 +249,38 @@ class TestRequirementMetricCoverage:
 
 
 @pytest.mark.integration
-def test_ground_truth_is_counted_over_sent_turns(coverage, test_db):
-    """Every sent turn of a scripted test counts; an empty expected response counts as
-    missing. Given turns and simulations, which never have a reference, don't count."""
+def test_ground_truth_is_counted_over_sent_messages(coverage, test_db):
+    """Every sent message of a written test counts; an empty expected response counts as
+    missing. History and simulations, which never have a reference, don't count."""
     requirement, check = coverage
-    requirement("With", turns=[{"input": "Hi", "expect": {"response": "Hello"}}])
-    requirement("Without", turns=[{"input": "Hi"}])
-    requirement("Blank", turns=[{"input": "Hi", "expect": {"response": ""}}])
+    requirement(
+        "With",
+        messages=[{"role": "user", "content": "Hi"}],
+        expect={"replies": [{"response": "Hello"}]},
+    )
+    requirement("Without", messages=[{"role": "user", "content": "Hi"}])
+    requirement(
+        "Blank",
+        messages=[{"role": "user", "content": "Hi"}],
+        expect={"replies": [{"response": ""}]},
+    )
     requirement(
         "Scripted",
-        turns=[
-            {"input": "Hi", "expect": {"response": "Hello"}},
-            {"input": "And?"},
-            {"input": "Then?", "reply": None},
+        messages=[
+            {"role": "user", "content": "Hi"},
+            {"role": "user", "content": "And?"},
+            {"role": "user", "content": "Then?"},
+        ],
+        expect={"replies": [{"response": "Hello"}]},
+    )
+    requirement(
+        "Given",
+        messages=[
+            {"role": "user", "content": "Earlier"},
+            {"role": "assistant", "content": "Ok"},
+            {"role": "user", "content": "Now?"},
         ],
     )
-    requirement("Given", turns=[{"input": "Earlier", "reply": "Ok"}, {"input": "Now?"}])
-    requirement("Simulated", turns=[{"input": "Hi"}], simulate=True)
+    requirement("Simulated", messages=[{"role": "user", "content": "Hi"}], simulate=True)
 
     assert _ground_truth_counts(test_db, check.test_set_id) == (7, 5)

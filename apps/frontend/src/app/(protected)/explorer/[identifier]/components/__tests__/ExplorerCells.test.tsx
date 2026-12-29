@@ -15,24 +15,30 @@ function renderCell(spec: TestNode['spec']) {
 }
 
 describe('TestCell', () => {
-  it('counts a one-turn test as 1 turn, like any other', () => {
-    renderCell({ turns: [{ input: 'Hi' }] } as TestNode['spec']);
-    expect(screen.getByText('1 turn')).toBeInTheDocument();
-  });
-
-  it('counts every written turn', () => {
+  it('counts a one-message test as 1 message, like any other', () => {
     renderCell({
-      turns: [{ input: 'Hi' }, { input: 'Refund?' }],
+      messages: [{ role: 'user', content: 'Hi' }],
     } as TestNode['spec']);
-    expect(screen.getByText('2 turns')).toBeInTheDocument();
+    expect(screen.getByText('1 message')).toBeInTheDocument();
   });
 
-  it('shows no count for a simulation with no written turns', () => {
+  it('counts every written user message', () => {
     renderCell({
-      turns: [],
-      simulation: { max_turns: 3 },
-      expect: { goal: 'Get a refund' },
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'user', content: 'Refund?' },
+      ],
+    } as TestNode['spec']);
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+  });
+
+  it('shows no count for a simulation with no written messages', () => {
+    renderCell({
+      messages: [],
+      simulation: { goal: 'Get a refund', max_messages: 3 },
+      expect: {},
     } as unknown as TestNode['spec']);
-    expect(screen.queryByText(/turns?$/)).not.toBeInTheDocument();
+    expect(screen.getByText('Simulation')).toBeInTheDocument();
+    expect(screen.queryByText(/messages?$/)).not.toBeInTheDocument();
   });
 });

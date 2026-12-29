@@ -578,20 +578,20 @@ class TestUpdateTopicNode:
         # The test that was under Europe › Germany should now be under
         # Europe › Deutschland
         germany_test = next(
-            t for t in tests if t.spec["turns"][0]["input"] == "Question about Germany"
+            t for t in tests if t.spec["messages"][0]["content"] == "Question about Germany"
         )
         assert germany_test.topic == "Europe › Deutschland"
 
         # The test that was under Europe › Germany › Berlin should now be
         # under Europe › Deutschland › Berlin
         berlin_test = next(
-            t for t in tests if t.spec["turns"][0]["input"] == "Question about Berlin"
+            t for t in tests if t.spec["messages"][0]["content"] == "Question about Berlin"
         )
         assert berlin_test.topic == "Europe › Deutschland › Berlin"
 
         # The Europe test should remain unchanged
         europe_test = next(
-            t for t in tests if t.spec["turns"][0]["input"] == "Question about Europe"
+            t for t in tests if t.spec["messages"][0]["content"] == "Question about Europe"
         )
         assert europe_test.topic == "Europe"
 
@@ -682,4 +682,4 @@ class TestUpdateTopicNode:
 
 
 def _asks(node, text):
-    return node.spec["turns"][0]["input"] == text
+    return node.spec["messages"][0]["content"] == text

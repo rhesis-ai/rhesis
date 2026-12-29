@@ -8,9 +8,9 @@ Targets against `api.rhesis.ai` and `app.rhesis.ai`:
   rate limiter (100/hour, 1000/day per IP).
 - **Authenticated** (runs only if `API_KEY` is set): the highest-traffic
   read-only routes — `GET /test_runs/`, `/test_sets/`, `/annotations/`,
-  `/projects/`, `/behaviors/`, `/test_sets/stats`, `/categories/`,
+  `/projects/`, `/requirements/`, `/insights/`, `/topics/`,
   `/test_results/`. All GET-only; nothing that creates, mutates, or deletes
-  data. `/annotations/`, `/behaviors/`, and `/categories/` are project-scoped
+  data. `/annotations/`, `/requirements/`, and `/topics/` are project-scoped
   and need `PROJECT_ID` set alongside `API_KEY` (see below) — without it
   they 404/422.
 
@@ -57,7 +57,7 @@ brew install k6          # or see https://k6.io/docs/get-started/installation
 cd tests/k6
 
 export API_KEY="<paste the rh-... key here>"   # omit to test public routes only
-export PROJECT_ID="<your project id>"          # needed for annotations/behaviors/categories
+export PROJECT_ID="<your project id>"          # needed for annotations/requirements/topics
 
 k6 run load.js
 k6 run stress.js

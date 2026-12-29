@@ -3,14 +3,9 @@
 import React from 'react';
 import { Box, Chip, Tooltip, Typography } from '@mui/material';
 import type { TestNode } from '@/utils/api-client/interfaces/explorer';
-import { facetLabel } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
-import {
-  EXPLORER_COPY,
-  askText,
-  fullSpec,
-  hasGivenHistory,
-} from './explorer-tests';
+import { hasSimulation, userMessages } from '@/utils/test-spec';
+import { EXPLORER_COPY, askText, fullSpec, hasHistory } from './explorer-tests';
 
 // Labels keep their size; only the test's text gives way.
 const KEEP = { flexShrink: 0 } as const;
@@ -21,7 +16,7 @@ const ELLIPSIS = {
   whiteSpace: 'nowrap',
 } as const;
 
-/** A test's kind, turn count and given history, then what it asks. */
+/** Whether a test has a simulation, its message count and history, then what it asks. */
 export function TestCell({
   test,
   tooltip,
@@ -31,27 +26,30 @@ export function TestCell({
   tooltip?: React.ReactNode;
 }) {
   const spec = fullSpec(test);
+  const sent = userMessages(spec).length;
   const text = askText(test) || '-';
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <Chip
-        label={facetLabel(spec)}
-        size="small"
-        variant="outlined"
-        sx={KEEP}
-      />
-      {spec.turns.length > 0 && (
+      {hasSimulation(spec) && (
+        <Chip
+          label={SPEC_COPY.SIMULATION}
+          size="small"
+          variant="outlined"
+          sx={KEEP}
+        />
+      )}
+      {sent > 0 && (
         <Typography
           variant="caption"
           color="text.secondary"
           sx={{ ...KEEP, whiteSpace: 'nowrap' }}
         >
-          {SPEC_COPY.TURN_COUNT(spec.turns.length)}
+          {SPEC_COPY.MESSAGE_COUNT(sent)}
         </Typography>
       )}
-      {hasGivenHistory(test) && (
+      {hasHistory(test) && (
         <Chip
-          label={EXPLORER_COPY.GIVEN_HISTORY}
+          label={EXPLORER_COPY.HISTORY}
           size="small"
           variant="outlined"
           sx={KEEP}

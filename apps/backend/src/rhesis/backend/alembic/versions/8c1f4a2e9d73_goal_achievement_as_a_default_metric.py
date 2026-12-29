@@ -31,8 +31,8 @@ GOAL_ACHIEVEMENT_CLASS = "GoalAchievementJudge"
 GOAL_ACHIEVEMENT: Dict[str, Any] = {
     "name": "Goal Achievement",
     "description": (
-        "Judges whether the conversation reached the test's goal, within its restrictions. "
-        "Runs on every test with a goal, scripted or simulated, after the run."
+        "Judges whether the conversation reached the simulation's goal, within its restrictions. "
+        "Runs on every test with a simulation, after the run."
     ),
     "evaluation_prompt": (
         "Consider these aspects when evaluating goal achievement:\n\n"

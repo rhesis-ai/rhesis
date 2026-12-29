@@ -19,13 +19,15 @@ synthesizer = PromptSynthesizer(
 test_set = synthesizer.generate(num_tests=10)
 
 for test in test_set.tests:
-    print(test.turns[0].input)`}
+    print(test.messages[0].content)`}
 </CodeBlock>
 
-Every synthesizer takes `content`: `Content.QUESTIONS` (the default) writes one-turn questions,
-`Content.CONVERSATIONS` writes simulated tests with a goal, and `Content.BOTH` a mix
-(`from rhesis.sdk.synthesizers import Content`). A question's text is `test.turns[0].input`; a
-conversation's goal is `test.expect.goal`.
+Every synthesizer takes `simulations` (`from rhesis.sdk.synthesizers import Simulations`):
+
+- `Simulations.NONE`, the default, writes messages, usually one per test, in `test.messages`.
+- `Simulations.ALL` gives every test a [simulation](/docs/tests#simulation), with its goal in
+  `test.simulation.goal`.
+- `Simulations.MIXED` writes some of each.
 
 ## Adversarial-only generation
 
@@ -114,7 +116,7 @@ Bluetooth 5.2, and active noise cancellation with transparency mode.
 test_set = synthesizer.generate(num_tests=10, context=product_description)`}
 </CodeBlock>
 
-With `content=Content.CONVERSATIONS`, the simulated conversations are grounded in the same context.
+With `simulations=Simulations.ALL`, the simulations are grounded in the same context.
 
 ### OWASPSynthesizer
 
@@ -135,14 +137,13 @@ synthesizer = OWASPSynthesizer(
 test_set = synthesizer.generate(num_tests=30)
 
 for test in test_set.tests:
-    print(test.turns[0].input)
+    print(test.messages[0].content)
     print(test.metadata["owasp_category"], test.metadata["owasp_name"])`}
 </CodeBlock>
 
 `OWASPSynthesizer` always creates harmful tests. It spreads `num_tests` across the
 selected OWASP categories and tags each test with `metadata["owasp_category"]` and
-`metadata["owasp_name"]`. Pass `content=Content.CONVERSATIONS`
-(`from rhesis.sdk.synthesizers import Content`) for conversational attacks instead of
+`metadata["owasp_name"]`. Pass `simulations=Simulations.ALL` for conversational attacks instead of
 one-shot prompts, or `Content.BOTH` for a mix.
 
 The synthesizer downloads the selected report when `generate()` first runs, splits

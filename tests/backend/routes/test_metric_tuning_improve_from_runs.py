@@ -29,7 +29,7 @@ from rhesis.backend.app.services.metric_tuning.improve import (
     RUN_REJECTION_LIMIT,
     count_run_disagreements,
 )
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 from tests.backend.fixtures.metric_results import store_test_metrics
 from tests.backend.fixtures.outputs import conversation, reply
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses
@@ -67,11 +67,12 @@ def _result_scored_by(
 ) -> models.TestResult:
     """A test result the metric scored, with an input and an expected answer.
 
-    The turn's input and expected response are what the improvement prompt shows as
+    The message and its expected reply are what the improvement prompt shows as
     the case, so they hang off a real Test rather than being stubbed.
     """
     test = models.Test(
-        turns=[{"input": RUN_INPUT, "expect": {"response": RUN_REFERENCE}}],
+        messages=[{"role": "user", "content": RUN_INPUT}],
+        expect_data={"replies": [{"response": RUN_REFERENCE}]},
         goal=goal,
         simulate=goal is not None,
         organization_id=test_organization.id,
@@ -195,7 +196,7 @@ class TestRunAnnotationsFeedTheImprovement:
         # being objected to.
         assert "passed" in prompt
 
-    def test_a_conversation_metric_sees_the_whole_simulated_conversation(
+    def test_a_whole_test_metric_sees_the_whole_simulated_conversation(
         self,
         authenticated_client: TestClient,
         test_db,
@@ -218,7 +219,7 @@ class TestRunAnnotationsFeedTheImprovement:
         )
         simulated = conversation(
             [("I have a headache", "How bad is it?"), (RUN_INPUT, RUN_OUTPUT)],
-            source=TurnSource.SIMULATED,
+            source=MessageSource.SIMULATED,
         ).dumped()
         result = _result_scored_by(
             test_db,

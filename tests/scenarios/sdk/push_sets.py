@@ -17,15 +17,15 @@ questions = TestSet(
         Test(
             topic="Reliability › SDK",
             requirement="Reliability",
-            turns=[
-                {
-                    "input": "T4 sdk: what is your refund policy?",
-                    "expect": {
+            messages=[{"role": "user", "content": "T4 sdk: what is your refund policy?"}],
+            expect={
+                "replies": [
+                    {
                         "response": "Refunds within 30 days.",
                         "tool_calls": [{"name": "lookup_order"}],
-                    },
-                }
-            ],
+                    }
+                ]
+            },
         )
     ],
 )
@@ -39,7 +39,7 @@ conversations = TestSet(
             requirement="Reliability",
             goal="T4 sdk: get a refund for ORD-123456",
             instructions="Be brief.",
-            max_turns=3,
+            max_messages=3,
         )
     ],
 )

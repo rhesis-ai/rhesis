@@ -50,7 +50,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
     }),
   })),
 }));
-jest.mock('@/components/tests/spec-editor/TestSpecEditor', () => ({
+jest.mock('@/components/tests/spec-editor/TestConfigurationCard', () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -79,7 +79,7 @@ jest.mock('@/components/common/BaseDrawer', () => ({
     </div>
   ),
 }));
-// Shows each turn's number and source, which is what marks given history.
+// Shows each exchange's number and source, which is what marks history.
 jest.mock('@/components/common/ConversationHistory', () => ({
   __esModule: true,
   default: ({
@@ -94,10 +94,12 @@ jest.mock('@/components/common/ConversationHistory', () => ({
 }));
 
 const GIVEN_HISTORY: TestSpec = {
-  turns: [
-    { input: 'Change my address.', reply: 'Sure.' },
-    { input: '12 Rue de Rivoli.', reply: 'Done.' },
-    { input: 'Where will my parcel go?' },
+  messages: [
+    { role: 'user', content: 'Change my address.' },
+    { role: 'assistant', content: 'Sure.' },
+    { role: 'user', content: '12 Rue de Rivoli.' },
+    { role: 'assistant', content: 'Done.' },
+    { role: 'user', content: 'Where will my parcel go?' },
   ],
   expect: {},
   metrics: [],
@@ -138,29 +140,33 @@ async function runTrial(spec: TestSpec, output: TestOutput) {
 describe('TrialDrawer', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('shows a one-turn test as a conversation of one turn', async () => {
+  it('shows a test of one message', async () => {
     await runTrial(
-      { turns: [{ input: 'Capital of France?' }], expect: {}, metrics: [] },
-      OUTPUTS.one_turn_output
+      {
+        messages: [{ role: 'user', content: 'Capital of France?' }],
+        expect: {},
+        metrics: [],
+      },
+      OUTPUTS.one_message_output
     );
     expect(await screen.findByTestId('turns')).toHaveTextContent('1:script');
-    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 message completed/)).toBeInTheDocument();
   });
 
-  it('marks given history and counts only the sent turns', async () => {
+  it('marks history and counts only the sent messages', async () => {
     await runTrial(GIVEN_HISTORY, OUTPUTS.given_history_output);
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:given 2:given 3:script'
     );
-    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 message completed/)).toBeInTheDocument();
   });
 
-  it("shows a simulation's turns", async () => {
+  it("shows a simulation's messages", async () => {
     await runTrial(
       {
-        turns: [{ input: 'My order arrived broken.' }],
-        simulation: { max_turns: 5 },
-        expect: { goal: 'Get a refund' },
+        messages: [{ role: 'user', content: 'My order arrived broken.' }],
+        simulation: { goal: 'Get a refund', max_messages: 5 },
+        expect: {},
         metrics: [],
       },
       OUTPUTS.simulated_output
@@ -168,7 +174,7 @@ describe('TrialDrawer', () => {
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:script 2:simulated 3:simulated'
     );
-    expect(screen.getByText(/3 turns completed/)).toBeInTheDocument();
+    expect(screen.getByText(/3 messages completed/)).toBeInTheDocument();
   });
 
   it("won't run given history on an endpoint that can't take it, and says why", async () => {
@@ -180,9 +186,9 @@ describe('TrialDrawer', () => {
     );
   });
 
-  it('runs a test with no given turns on that endpoint', async () => {
+  it('runs a test without history on that endpoint', async () => {
     const run = await pickEndpoint(
-      { turns: [{ input: 'Hi' }], expect: {}, metrics: [] },
+      { messages: [{ role: 'user', content: 'Hi' }], expect: {}, metrics: [] },
       /Stateless bot/
     );
     expect(run).toBeEnabled();

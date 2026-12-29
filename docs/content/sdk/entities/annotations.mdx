@@ -84,7 +84,7 @@ test_result.annotate("fail", "The answer cites a policy that does not exist.")
 # On one metric within it, leaving the others on their automated verdicts
 test_result.annotate("pass", "Relevant after all.", metric="Answer Relevancy")
 
-# On one turn of a multi-turn conversation
+# On one turn
 test_result.annotate("fail", "Went off script here.", turn=2)
 
 # A note on the test itself, which runs and tuning don't read
@@ -95,14 +95,14 @@ test.annotate("fail", "Not a fair question.")`}
 
 Metric tuning judgements (accepting or rejecting how a metric scored a test) are made in the platform's tuning flow, which records the verdict each judgement was made against. The SDK refuses to create one, since without that record tuning would treat it as out of date straight away.
 
-A turn is given as its number, a turn's `index + 1` in `test_output.turns` (given history can't be annotated), and stored as the label the platform groups judgements by:
+A turn is given as its number, its message's `place + 1` in `test_output.messages` ([history](/docs/tests#history) can't be annotated), and stored as the label the platform groups judgements by:
 
 <CodeBlock filename="turn_targets.py" language="python">
 {`test_result.annotate("fail", "...", turn=2)          # stored as "Turn 2"
 test_result.annotate("fail", "...", turn="Turn 2")    # the same thing`}
 </CodeBlock>
 
-Both land on the same target. Passing a bare `"2"` would not: judgements are grouped by that reference, so it would sit beside the turn's other annotations instead of superseding them, which is why the number is normalised here rather than sent as given.
+Both land on the same target, so a new judgement takes the place of the turn's earlier ones.
 
 A trace is annotated the same way, from the `Trace` object. See [Traces](/sdk/entities/traces#annotating-a-trace).
 

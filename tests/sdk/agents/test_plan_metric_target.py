@@ -359,14 +359,14 @@ class TestPlannedSavedTarget:
 
 @pytest.mark.unit
 class TestMetricCoverage:
-    def _plan(self, *, facet: str = "scripted", target: str = "turn") -> ArchitectPlan:
+    def _plan(self, *, simulations: str = "none", target: str = "turn") -> ArchitectPlan:
         return ArchitectPlan(
             requirements=[RequirementSpec(name="Refuses Harmful Requests", description="d")],
             test_sets=[
                 TestSetSpec(
                     name="Guardrails",
                     description="d",
-                    facet=facet,
+                    simulations=simulations,
                     requirements=["Refuses Harmful Requests"],
                 )
             ],
@@ -379,17 +379,17 @@ class TestMetricCoverage:
             ],
         )
 
-    @pytest.mark.parametrize("facet", ["scripted", "simulated", "both"])
-    def test_a_turn_metric_judges_every_facet(self, facet):
-        assert self._plan(facet=facet).test_sets[0].facet == facet
+    @pytest.mark.parametrize("simulations", ["none", "all", "mixed"])
+    def test_a_turn_metric_judges_every_kind_of_set(self, simulations):
+        assert self._plan(simulations=simulations).test_sets[0].simulations == simulations
 
-    @pytest.mark.parametrize("facet", ["scripted", "simulated", "both"])
-    def test_a_conversation_metric_judges_every_facet(self, facet):
-        """A scripted test of one turn is a conversation of one turn."""
-        plan = self._plan(facet=facet, target="conversation")
+    @pytest.mark.parametrize("simulations", ["none", "all", "mixed"])
+    def test_a_whole_test_metric_judges_every_kind_of_set(self, simulations):
+        """A test of one message is a conversation of one message."""
+        plan = self._plan(simulations=simulations, target="conversation")
         assert plan.metrics[0].target.on is TargetKind.CONVERSATION
 
-    def test_a_per_span_metric_judges_scripted_tests(self):
+    def test_a_per_span_metric_judges_written_tests(self):
         assert self._plan(target="tool_call").metrics[0].target.on is TargetKind.TOOL_CALL
 
     def test_skips_coverage_when_test_set_has_no_requirements(self):
@@ -456,5 +456,5 @@ class TestMetricCoverage:
     def test_to_markdown_shows_the_target(self):
         assert (
             "judges: The conversation"
-            in self._plan(facet="simulated", target="conversation").to_markdown()
+            in self._plan(simulations="all", target="conversation").to_markdown()
         )

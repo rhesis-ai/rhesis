@@ -8,7 +8,7 @@ import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.engine.context import ExecutionContext
-from rhesis.sdk.spec import Expect, Simulation, TestSpec
+from rhesis.sdk.spec import Simulation, TestSpec
 from tests.backend.fixtures.engine import judge_output
 from tests.backend.fixtures.outputs import conversation
 
@@ -34,9 +34,7 @@ def _config(name: str, class_name: str) -> MagicMock:
 
 
 def _simulated_test() -> SimpleNamespace:
-    spec = TestSpec(
-        simulation=Simulation(instructions="Be polite"), expect=Expect(goal="Book a flight")
-    )
+    spec = TestSpec(simulation=Simulation(goal="Book a flight", instructions="Be polite"))
     return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
 
 

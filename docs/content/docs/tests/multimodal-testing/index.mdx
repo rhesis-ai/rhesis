@@ -10,7 +10,7 @@ Multi-modal testing lets you attach files to tests and have them sent to your en
 
 Files attached to a test are passed to your endpoint at execution time using the `files` variable in your [request mapping](/docs/endpoints/request-mapping#file-format-filters). Your endpoint receives the files and processes them however it needs to.
 
-Each file sits on the turn that sends it, picked under **Files sent with this turn** in the [test editor](/docs/tests/writing#turns). In a [simulated test](/docs/tests#scripted-and-simulated), files on no turn are the simulated user's to attach: it decides when to introduce them, based on the goal and scenario.
+Each file sits on the message that sends it, picked on the test's [Messages tab](/docs/tests/writing#messages). In a test with a [simulation](/docs/tests#simulation), files on no message are Penelope's to attach: she decides when to introduce them, based on the goal and the situation. Without a simulation, they go with the first message sent.
 
 ### Penelope framework targets
 
@@ -61,7 +61,7 @@ Files can also be attached to any existing test from the test detail view. Attac
 
 ## Viewing Files in Traces
 
-When a test with files is executed, the files appear inline within the conversation trace. You can inspect what was sent at each turn alongside the model's response.
+When a test with files is executed, the files appear inline within the conversation trace. You can inspect what was sent with each message alongside the model's response.
 
 <div style={{ display: "flex", justifyContent: "center" }}>
   <img src="/screenshots/rhesis-ai-multimodal-trace.png" alt="Files in conversation trace" className="screenshot" style={{ width: "60%" }} />

@@ -108,7 +108,10 @@ class TestCrudOrganizationFiltering:
 
         # Create a test in org1
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
+            id=uuid.uuid4(),
+            organization_id=org1_id,
+            user_id=user1_id,
+            messages=[{"role": "user", "content": "Hi"}],
         )
         test_db.add(test_obj)
         test_db.commit()
@@ -161,7 +164,10 @@ class TestCrudOrganizationFiltering:
 
         # Create a test first (required for test result)
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
+            id=uuid.uuid4(),
+            organization_id=org1_id,
+            user_id=user1_id,
+            messages=[{"role": "user", "content": "Hi"}],
         )
         test_db.add(test_obj)
         test_db.commit()
@@ -236,7 +242,10 @@ class TestCrudOrganizationFiltering:
 
         # Create a test first (required for test run)
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
+            id=uuid.uuid4(),
+            organization_id=org1_id,
+            user_id=user1_id,
+            messages=[{"role": "user", "content": "Hi"}],
         )
         test_db.add(test_obj)
         test_db.commit()

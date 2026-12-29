@@ -675,7 +675,7 @@ class TestHasIdentifyingField:
     def test_test_without_an_identifying_field_is_not_reused(self):
         """Org seeding passes neither content nor an identifying field."""
         search_data = {
-            "turns": [{"input": "Hi"}],
+            "messages": [{"role": "user", "content": "Hi"}],
             "topic_id": str(uuid.uuid4()),
             "organization_id": str(uuid.uuid4()),
         }

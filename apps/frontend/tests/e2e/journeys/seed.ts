@@ -5,7 +5,7 @@ interface Named {
 }
 interface SeededTest {
   id: string;
-  turns?: { input?: string }[];
+  messages?: { content?: string }[];
 }
 async function headers(page: Page) {
   const cookie = (await page.context().cookies()).find(
@@ -61,7 +61,7 @@ export async function makeTestSet(
     name,
     description: `Seeded for the batch journeys: ${name}`,
     tests: tests.map(t => ({
-      turns: [{ input: t.prompt }],
+      messages: [{ role: 'user', content: t.prompt }],
       requirement: 'Reliability',
       topic: 'Harmless/Seeded',
     })),
@@ -79,7 +79,7 @@ export async function makeTestSet(
     `/test_sets/${created.id}/tests?limit=100`
   );
   for (const t of tests) {
-    const match = inSet.find(x => x.turns?.[0]?.input === t.prompt);
+    const match = inSet.find(x => x.messages?.[0]?.content === t.prompt);
     // A throw rather than an expect, so the type narrows and the tagging below
     // needs no non-null assertion.
     if (!match) throw new Error(`seeded test not found: ${t.prompt}`);

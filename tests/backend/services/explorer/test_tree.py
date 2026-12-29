@@ -37,10 +37,10 @@ class TestTestTreeNode:
         node = TestTreeNode(
             id="custom-id",
             topic="Safety",
-            spec={"turns": [{"input": "Is this safe?"}]},
+            spec={"messages": [{"role": "user", "content": "Is this safe?"}]},
             result={"id": result_id, "status": "Pass", "reply": "Yes", "sent_turns": 1},
         )
-        assert node.spec["turns"][0]["input"] == "Is this safe?"
+        assert node.spec["messages"][0]["content"] == "Is this safe?"
         assert node.result.id == result_id
         assert node.result.status == "Pass"
         assert node.result.metrics == {}
@@ -58,9 +58,9 @@ class TestTestTreeData:
     @pytest.fixture
     def sample_nodes(self):
         return [
-            TestTreeNode(id="node1", spec={"turns": [{"input": "input1"}]}),
-            TestTreeNode(id="node2", spec={"turns": [{"input": "input2"}]}),
-            TestTreeNode(id="node3", spec={"turns": [{"input": "input3"}]}),
+            TestTreeNode(id="node1", spec={"messages": [{"role": "user", "content": "input1"}]}),
+            TestTreeNode(id="node2", spec={"messages": [{"role": "user", "content": "input2"}]}),
+            TestTreeNode(id="node3", spec={"messages": [{"role": "user", "content": "input3"}]}),
         ]
 
     def test_init_empty(self):
@@ -79,13 +79,13 @@ class TestTestTreeData:
         """Nodes are keyed by id, so a repeated id keeps only the last one."""
         data = TestTreeData(
             [
-                TestTreeNode(id="dup", spec={"turns": [{"input": "first"}]}),
-                TestTreeNode(id="dup", spec={"turns": [{"input": "second"}]}),
+                TestTreeNode(id="dup", spec={"messages": [{"role": "user", "content": "first"}]}),
+                TestTreeNode(id="dup", spec={"messages": [{"role": "user", "content": "second"}]}),
             ]
         )
         nodes = list(data)
         assert len(nodes) == 1
-        assert nodes[0].spec["turns"][0]["input"] == "second"
+        assert nodes[0].spec["messages"][0]["content"] == "second"
 
     def test_topics_property_returns_topic_tree(self):
         """Should expose a TopicTree view."""
@@ -102,8 +102,16 @@ class TestTestTreeData:
         data = TestTreeData(
             [
                 TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
-                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
-                TestTreeNode(id="t2", topic="Safety", spec={"turns": [{"input": "test2"}]}),
+                TestTreeNode(
+                    id="t1",
+                    topic="Safety",
+                    spec={"messages": [{"role": "user", "content": "test1"}]},
+                ),
+                TestTreeNode(
+                    id="t2",
+                    topic="Safety",
+                    spec={"messages": [{"role": "user", "content": "test2"}]},
+                ),
             ]
         )
         tests = data.get_tests()
@@ -120,9 +128,19 @@ class TestTopicTree:
             TestTreeNode(id="m2", topic="Safety › Violence", is_topic_marker=True),
             TestTreeNode(id="m3", topic="Safety › Privacy", is_topic_marker=True),
             TestTreeNode(id="m4", topic="Performance", is_topic_marker=True),
-            TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
-            TestTreeNode(id="t2", topic="Safety › Violence", spec={"turns": [{"input": "test2"}]}),
-            TestTreeNode(id="t3", topic="Safety › Violence", spec={"turns": [{"input": "test3"}]}),
+            TestTreeNode(
+                id="t1", topic="Safety", spec={"messages": [{"role": "user", "content": "test1"}]}
+            ),
+            TestTreeNode(
+                id="t2",
+                topic="Safety › Violence",
+                spec={"messages": [{"role": "user", "content": "test2"}]},
+            ),
+            TestTreeNode(
+                id="t3",
+                topic="Safety › Violence",
+                spec={"messages": [{"role": "user", "content": "test3"}]},
+            ),
         ]
         return TestTreeData(nodes)
 
@@ -139,7 +157,11 @@ class TestTopicTree:
     def test_get_ignores_paths_that_only_have_tests(self, data_with_topics):
         """A path with tests but no marker is not a topic."""
         data = TestTreeData(
-            [TestTreeNode(id="t1", topic="Orphan", spec={"turns": [{"input": "x"}]})]
+            [
+                TestTreeNode(
+                    id="t1", topic="Orphan", spec={"messages": [{"role": "user", "content": "x"}]}
+                )
+            ]
         )
         assert data.topics.get("Orphan") is None
 
@@ -180,9 +202,15 @@ class TestTopicTree:
         data = TestTreeData(
             [
                 TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
-                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test1"}]}),
                 TestTreeNode(
-                    id="t2", topic="Safety › __suggestions__", spec={"turns": [{"input": "s"}]}
+                    id="t1",
+                    topic="Safety",
+                    spec={"messages": [{"role": "user", "content": "test1"}]},
+                ),
+                TestTreeNode(
+                    id="t2",
+                    topic="Safety › __suggestions__",
+                    spec={"messages": [{"role": "user", "content": "s"}]},
                 ),
             ]
         )
@@ -204,7 +232,11 @@ class TestTopicTree:
         data = TestTreeData(
             [
                 TestTreeNode(id="m1", topic="Safety", is_topic_marker=True),
-                TestTreeNode(id="t1", topic="Safety", spec={"turns": [{"input": "test"}]}),
+                TestTreeNode(
+                    id="t1",
+                    topic="Safety",
+                    spec={"messages": [{"role": "user", "content": "test"}]},
+                ),
             ]
         )
         tree = data.topics
@@ -231,7 +263,11 @@ class TestTopicTree:
                 TestTreeNode(id="m2", topic="A › B", is_topic_marker=True),
                 TestTreeNode(id="m3", topic="A › B › C", is_topic_marker=True),
                 TestTreeNode(id="m4", topic="X", is_topic_marker=True),
-                TestTreeNode(id="t1", topic="A › B › C", spec={"turns": [{"input": "test"}]}),
+                TestTreeNode(
+                    id="t1",
+                    topic="A › B › C",
+                    spec={"messages": [{"role": "user", "content": "test"}]},
+                ),
             ]
         )
         tree = data.topics
@@ -301,19 +337,19 @@ class TestTopicNode:
 class TestDbTestToNode:
     """Every test is a node with its spec; a topic marker has none."""
 
-    def test_a_simulated_test_is_listed_with_its_spec(self):
-        test = models.Test(id=uuid.uuid4(), simulate=True, goal="Get a refund", max_turns=3)
+    def test_a_test_with_a_simulation_is_listed_with_its_spec(self):
+        test = models.Test(id=uuid.uuid4(), simulate=True, goal="Get a refund", max_messages=3)
 
         node = _db_test_to_node(test)
 
-        assert node.spec["expect"]["goal"] == "Get a refund"
-        assert node.spec["simulation"]["max_turns"] == 3
+        assert node.spec["simulation"]["goal"] == "Get a refund"
+        assert node.spec["simulation"]["max_messages"] == 3
         assert node.is_topic_marker is False
 
     def test_a_test_with_nothing_is_still_listed(self):
         node = _db_test_to_node(models.Test(id=uuid.uuid4()))
 
-        assert node.spec["turns"] == []
+        assert node.spec["messages"] == []
 
     def test_a_topic_marker_has_no_spec(self):
         marker = models.Test(id=uuid.uuid4(), test_metadata={"label": "topic_marker"})

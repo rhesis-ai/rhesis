@@ -4,7 +4,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 Conversation simulation is powered by Penelope, an autonomous testing agent that plays the user in a conversation with your LLM application. You define a goal; Penelope plans and carries on the conversation, adapting its strategy based on the target's responses.
 
-In the platform, a simulated test is a test with a simulation and a goal: Penelope carries on after the test's written turns, or opens the conversation when it has none. See [Tests](/docs/tests#scripted-and-simulated). The recorded verdict comes from the Goal Achievement metric after the run; Penelope's own goal check only decides when to stop.
+In the platform, Penelope runs every test that has a [simulation](/docs/tests#simulation). She carries on after the test's written messages, or opens the conversation when it has none. The recorded verdict comes from the Goal Achievement metric after the run; Penelope's own goal check only decides when to stop.
 
 Penelope handles testing that requires more than a one-shot prompt:
 
@@ -17,7 +17,7 @@ Think of Penelope as a QA engineer who executes test plans autonomously through 
 
 <YouTubeEmbed videoId="Noo8gYh04eA" title="Conversation simulation walkthrough" />
 
-Single-prompt tests miss the bugs that happen at turn 5: users rephrasing, topic handoffs. Penelope runs autonomous multi-turn conversations against your LLM and agentic applications to surface them.
+Tests of one message miss the bugs that happen five messages in, such as users rephrasing or topic handoffs. Penelope holds whole conversations with your LLM and agentic applications to surface them.
 
 ## Quick Example
 
@@ -40,6 +40,19 @@ print(f"Goal achieved: {result.goal_achieved}")
 print(f"Turns used: {result.turns_used}")`}
 
 </CodeBlock>
+
+## A test's settings and Penelope's parameters
+
+A test on the platform and Penelope's Python API name some settings differently. The rest of this
+section uses the names of `execute_test()`.
+
+| On a test | In `execute_test()` |
+| --- | --- |
+| **Goal** | `goal` |
+| **Restrictions** | `restrictions` |
+| **Situation** | `scenario` |
+| **How Penelope plays the user** | `instructions` |
+| **Minimum messages**, **Maximum messages** | `min_turns`, `max_turns` |
 
 ## The Four Parameters
 

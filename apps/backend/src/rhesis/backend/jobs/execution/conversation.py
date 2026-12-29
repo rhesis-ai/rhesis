@@ -1,4 +1,5 @@
-"""One test's run: its written turns, sent or given, then Penelope when it simulates.
+"""One test's run: its written messages, sent or handed over as history, then Penelope when
+it has a simulation.
 
 Penelope and the SDK are imported where they're used: Celery's main process imports this
 module at autodiscovery, and that import chain isn't fork-safe.
@@ -24,12 +25,12 @@ from rhesis.backend.app.utils.response_extractor import is_endpoint_failure
 from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 from rhesis.sdk.spec import (
     ErrorKind,
-    OutputTurn,
+    MessageSource,
+    OutputMessage,
     RunError,
     SimulationSummary,
     StopReason,
     TestOutput,
-    TurnSource,
 )
 
 if TYPE_CHECKING:
@@ -37,9 +38,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-GIVEN_TURNS_NEED_HISTORY = (
-    "The test was not run because it has given turns, and this endpoint keeps its own "
-    "session: its request mapping has no {{ messages }}, so the history can't reach it."
+HISTORY_NEEDS_MESSAGES = (
+    "The test was not run because it has assistant messages written as history, and this "
+    "endpoint keeps its own session: its request mapping has no {{ messages }}, so the "
+    "history can't reach it."
 )
 
 PENELOPE_STOPPED_EARLY = "Penelope could not finish the conversation."
@@ -74,7 +76,7 @@ def stored_resolution(test: Any) -> Optional[ContractResolution]:
     config = authored_fields(test)
     if config is None:
         return ContractResolution(None, True)
-    existing = read_contract(getattr(test, "expect_data", None))
+    existing = read_contract(getattr(test, "contract", None))
     return _resolution(test, existing) if existing.is_current_for(config) else None
 
 
@@ -86,7 +88,7 @@ def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> Con
     ``model`` is the run's evaluation model; without one the user's default is resolved.
 
     ``usable`` is False only when an interpretation came back too unsure to score: the test
-    then reports Error, never a verdict nobody should trust. A test that doesn't simulate has
+    then reports Error, never a verdict nobody should trust. A test without a simulation has
     nothing to interpret and is ``(None, True)``.
     """
     from rhesis.backend.app.services.test_interpretation import ensure_contract
@@ -126,9 +128,9 @@ def signal_conversation_done(
     organization_id: str,
 ) -> None:
     """Judge a finished conversation's trace metrics now, without the production debounce. A
-    lone reply is a conversation of one turn, and is signalled too, when the project judges
+    lone reply is a conversation of one message, and is signalled too, when the project judges
     conversations at all."""
-    if not (output.turns and trace_id and project_id):
+    if not (output.messages and trace_id and project_id):
         return
     try:
         from rhesis.backend.app.services.telemetry.evaluation_context import (
@@ -146,8 +148,8 @@ def signal_conversation_done(
 
 
 def penelope_agent(model: Any) -> Any:
-    """Penelope on the run's execution model, or None without one (simulated tests then
-    report Error, see ``run_conversation``)."""
+    """Penelope on the run's execution model, or None without one (tests with a simulation
+    then report Error, see ``run_conversation``)."""
     if not model:
         return None
     from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
@@ -180,13 +182,14 @@ def failed(error: str) -> Conversation:
 def _finished(
     target: "BackendEndpointTarget",
     stop_reason: StopReason,
-    turns: Optional[List[OutputTurn]] = None,
+    messages: Optional[List[OutputMessage]] = None,
     **fields: Any,
 ) -> Conversation:
-    """The turns ``target`` recorded (or ``turns``), with the trace and session they're on."""
+    """The messages ``target`` recorded (or ``messages``), with the trace and session they're
+    on."""
     target.pin_conversation()
     output = TestOutput(
-        turns=list(target.turns if turns is None else turns),
+        messages=list(target.messages if messages is None else messages),
         stop_reason=stop_reason,
         trace_id=target.trace_id,
         conversation_id=target.conversation_id,
@@ -203,43 +206,30 @@ async def run_conversation(
     penelope_agent: Any,
     resolve_contract: Callable[[], Awaitable[ContractResolution]],
 ) -> Conversation:
-    """Run a test against its endpoint: each written turn in order, then the simulation. The
-    target records every turn as it runs, on one trace and one session."""
+    """Run a test against its endpoint: each written user message in order (history handed
+    over, the rest sent), then the simulation. The target records every message as it runs,
+    on one trace and one session."""
     from rhesis.backend.app.services.test_spec import SpecError, spec_of
 
     try:
         spec = spec_of(test)
     except SpecError as e:
         return failed(f"The test was not run because it breaks a rule: {e}")
-    if spec.has_given_turns and not target.takes_history:
-        return failed(GIVEN_TURNS_NEED_HISTORY)
+    if spec.has_history and not target.takes_history:
+        return failed(HISTORY_NEEDS_MESSAGES)
 
     resolution = None
     if spec.simulation is not None:
         if penelope_agent is None:
             return failed(NO_EXECUTION_MODEL_ERROR)
         resolution = await resolve_contract()
-        # Checked before any turn is sent: nothing this run could produce would be judged.
+        # Checked before any message is sent: nothing this run could produce would be judged.
         if not resolution.usable:
             return failed(unusable_contract_error(resolution.reason))
 
-    by_id = {str(f.id): f for f in files}
-    on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
-    # Files attached to the test but listed on no turn: Penelope's, or the first sent turn's.
-    unlisted = [f for f in files if str(f.id) not in on_turns]
-    for turn in spec.turns:
-        message = decode_prompt(turn.input, test.test_metadata)
-        if turn.is_given:
-            target.write_given(message, turn.reply)
-            continue
-        turn_files = [by_id[str(file_id)] for file_id in turn.files if str(file_id) in by_id]
-        if spec.simulation is None and unlisted:
-            turn_files, unlisted = turn_files + unlisted, []
-        result = await target.send_turn(message, turn_files)
-        if is_endpoint_failure(result):
-            error = endpoint_error(target.turns[-1], result)
-            return _finished(target, StopReason.ERROR, error=error)
-
+    unlisted = await _send_written(spec, test, target, files)
+    if isinstance(unlisted, Conversation):
+        return unlisted
     if spec.simulation is None:
         return _finished(target, StopReason.SCRIPT_ENDED)
 
@@ -247,17 +237,41 @@ async def run_conversation(
     return replace(conversation, contract=resolution)
 
 
+async def _send_written(spec: Any, test: Any, target: "BackendEndpointTarget", files: List[Any]):
+    """Send the written user messages and hand over the history; the files no message lists
+    (for Penelope), or the finished conversation when a call failed."""
+    by_id = {str(f.id): f for f in files}
+    listed = {str(file_id) for message in spec.messages for file_id in message.files}
+    # Files attached to the test but listed on no message: Penelope's, or the first sent one's.
+    unlisted = [f for f in files if str(f.id) not in listed]
+    history = set(spec.history_places)
+    for place, message in enumerate(spec.user_messages):
+        text = decode_prompt(message.content, test.test_metadata)
+        if place in history:
+            target.write_history(text, spec.written_reply(place) or "")
+            continue
+        sent = [by_id[str(file_id)] for file_id in message.files if str(file_id) in by_id]
+        if spec.simulation is None and unlisted:
+            sent, unlisted = sent + unlisted, []
+        result = await target.send_written(text, sent)
+        if is_endpoint_failure(result):
+            error = endpoint_error(target.last_reply, result)
+            return _finished(target, StopReason.ERROR, error=error)
+    return unlisted
+
+
 def _simulation_error(
-    turns: List[OutputTurn], written: int, stop: StopReason, findings: List[str]
+    messages: List[OutputMessage], written: int, stop: StopReason, findings: List[str]
 ) -> Optional[RunError]:
-    """Why a simulation can't be judged, or None: Penelope's first turn failed, or she stopped
-    early. Later failed turns are hers to handle and the metrics' to judge."""
-    first = turns[written] if len(turns) > written else None
+    """Why a simulation can't be judged, or None: the reply to Penelope's first message
+    failed, or she stopped early. Later failed replies are hers to handle and the metrics' to
+    judge."""
+    first = next((m for m in messages if not m.is_user and m.place == written), None)
     if first is not None and first.error is not None:
         failure = first.error
         label = f"HTTP {failure.status_code}" if failure.status_code else "an error"
         message = f"Endpoint returned {label}: {failure.message}"
-        return RunError(kind=ErrorKind.ENDPOINT, message=message, turn_index=first.index)
+        return RunError(kind=ErrorKind.ENDPOINT, message=message, place=first.place)
     if stop == StopReason.ERROR:
         from rhesis.penelope.context import STOP_FINDING_PREFIXES
 
@@ -268,19 +282,31 @@ def _simulation_error(
     return None
 
 
-def _with_reasoning(turns: List[OutputTurn], summary: List[Any]) -> List[OutputTurn]:
-    """Penelope's turns with her reasoning, matched to her summary by message, in order."""
+def _with_reasoning(messages: List[OutputMessage], summary: List[Any]) -> List[OutputMessage]:
+    """Penelope's messages with her reasoning, matched to her summary by text, in order."""
     reasons = [(entry.penelope_message, entry.penelope_reasoning) for entry in summary]
     marked = []
-    for turn in turns:
-        if turn.source == TurnSource.SIMULATED:
-            at = next((i for i, (sent, _) in enumerate(reasons) if sent == turn.input), None)
+    for message in messages:
+        if message.is_user and message.source == MessageSource.SIMULATED:
+            at = next((i for i, (sent, _) in enumerate(reasons) if sent == message.content), None)
             if at is not None:
                 reasoning = reasons[at][1] or None
                 reasons = reasons[at + 1 :]
-                turn = turn.model_copy(update={"reasoning": reasoning})
-        marked.append(turn)
+                message = message.model_copy(update={"reasoning": reasoning})
+        marked.append(message)
     return marked
+
+
+def _history(messages: List[OutputMessage]) -> List[Any]:
+    """The written exchanges as Penelope's history: each user message with its reply."""
+    from rhesis.penelope import HistoryTurn
+
+    replies = {m.place: m.content or "" for m in messages if not m.is_user}
+    return [
+        HistoryTurn(message=m.content or "", reply=replies.get(m.place, ""))
+        for m in messages
+        if m.is_user
+    ]
 
 
 async def _simulate(
@@ -290,33 +316,32 @@ async def _simulate(
     penelope_agent: Any,
     contract: Optional[Dict[str, Any]],
 ) -> Conversation:
-    """Penelope continues from the written turns, in the same session and trace. Her goal
+    """Penelope continues from the written messages, in the same session and trace. Her goal
     verdict only decides when to stop; the run's own Goal Achievement metric scores it."""
-    from rhesis.penelope import HistoryTurn
-
     simulation = spec.simulation
-    written = list(target.turns)
+    written = list(target.messages)
     result = await penelope_agent.a_execute_test(
         target=target,
-        goal=spec.expect.goal,
+        goal=simulation.goal,
         instructions=simulation.instructions,
         scenario=simulation.scenario,
-        restrictions=spec.expect.restrictions,
-        max_turns=simulation.max_turns,
-        min_turns=simulation.min_turns,
+        restrictions=simulation.restrictions,
+        # Penelope counts the messages she sends as turns.
+        max_turns=simulation.max_messages,
+        min_turns=simulation.min_messages,
         files=files or None,
         contract=contract,
-        history=[HistoryTurn(message=t.input, reply=t.reply or "") for t in written],
+        history=_history(written),
         conversation_id=target.conversation_id,
     )
     findings = [str(f) for f in result.findings or []]
-    turns = _with_reasoning(target.turns, result.conversation_summary or [])
+    messages = _with_reasoning(target.messages, result.conversation_summary or [])
     stop = _stop_reason(result.status)
-    error = _simulation_error(turns, len(written), stop, findings)
+    error = _simulation_error(messages, len(spec.user_messages), stop, findings)
     return _finished(
         target,
         StopReason.ERROR if error else stop,
-        turns,
+        messages,
         error=error,
         simulation=SimulationSummary(findings=findings, model=result.model_info),
     )
@@ -329,7 +354,7 @@ def _stop_reason(status: Any) -> StopReason:
     stops = {
         ExecutionStatus.SUCCESS: StopReason.GOAL_ACHIEVED,
         ExecutionStatus.FAILURE: StopReason.GOAL_FAILED,
-        ExecutionStatus.MAX_TURNS: StopReason.MAX_TURNS,
+        ExecutionStatus.MAX_TURNS: StopReason.MAX_MESSAGES,
         ExecutionStatus.TIMEOUT: StopReason.TIMEOUT,
     }
     try:

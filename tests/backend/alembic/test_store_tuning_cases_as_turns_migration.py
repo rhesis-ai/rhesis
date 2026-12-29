@@ -1,13 +1,16 @@
 """19cc6211b55c moves each tuning case's payload into its turns."""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
 
 from rhesis.backend.app import models
+from tests.backend.alembic.old_test_shape import tests_as_messages
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in ("1", "true", "yes"),
@@ -35,18 +38,25 @@ def make_case(admin_test_db, test_org_id, authenticated_user_id):
     )
     db.add(metric)
     db.flush()
+    # Tests were stored as turns until d072a99a1844.
+    tests_as_messages.schema_downgrade(db.connection())
 
     def make(payload, metric_id=metric.id, turns=None):
-        row = models.Test(
-            test_parameters=payload,
-            turns=turns or [{"input": "stale", "reply": "stale"}],
-            metric_id=metric_id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-        db.add(row)
-        db.flush()
-        return row
+        test_id = db.execute(
+            sa.text(
+                "INSERT INTO test (test_parameters, turns, metric_id, organization_id, user_id)"
+                " VALUES (CAST(:payload AS jsonb), CAST(:turns AS jsonb), :metric, :org, :user)"
+                " RETURNING id"
+            ),
+            {
+                "payload": json.dumps(payload),
+                "turns": json.dumps(turns or [{"input": "stale", "reply": "stale"}]),
+                "metric": metric_id,
+                "org": test_org_id,
+                "user": authenticated_user_id,
+            },
+        ).scalar_one()
+        return SimpleNamespace(id=test_id)
 
     return db, make
 

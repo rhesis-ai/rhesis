@@ -13,8 +13,8 @@ A metric's **target** says what it judges in a test's trace: each turn, the whol
 
 | `on` | Label | Judges | The metric reads |
 | --- | --- | --- | --- |
-| `turn` | Each turn | Each turn: the test's one response, or every turn of a conversation on its own | the turn's input and output, and the turn's trace |
-| `conversation` | The conversation | The whole conversation, once | the conversation's trace |
+| `turn` | Each turn | Each reply the endpoint sent, on its own | the user's message as input, the reply as output, and the reply's trace |
+| `conversation` | The conversation | Every message of the test, once | the test's trace |
 | `run` | The whole run | The whole trace, once | the trace |
 | `tool_call` | Each tool call | Each tool call | the arguments as input, the result as output, and the call's trace |
 | `retrieval` | Each retrieval | Each retrieval | the query as input, the documents found as output, and the retrieval's trace |
@@ -24,15 +24,21 @@ A metric's **target** says what it judges in a test's trace: each turn, the whol
 | `effect` | Each change | Each change a [probe](/sdk/connector/probes) found in the agent's state: one key, its value before and after, and the difference when both are numbers | the change's `ai.effect.*` attributes, such as `attributes.ai.effect.delta` for a rule. `name` picks the probe |
 | `span` | Custom spans | Each span that meets its conditions | the span's input and output as its kind reads them, unless `read` names others, and the span's trace |
 
-Each thing a target picks is judged as a trace of its own: the span and everything under it. A metric that reads the trace gets that, not the whole test's trace. On an agent, it holds the agent's own model and tool calls; on a turn, that turn's spans.
+Each thing a target picks is judged as a trace of its own: the span and everything under it. A metric that reads the trace gets that, not the whole test's trace. On an agent, it holds the agent's own model and tool calls; on a reply, the spans that made it.
 
-Every unit is held to the test's goal, instructions and restrictions. The expected response and tool calls are looked up by place. A turn is held to what that written turn expects, found by the turn's place in the test (`rhesis.turn.index`, which a test run stamps on each turn), so a given turn earlier in the script doesn't shift them. A span is held to what the turn it sits in expects. The conversation and the whole run are held to the test's own expected tool calls; a scripted test without them is held to the calls of every turn it sends, joined in order, when each of those turns lists them. A scripted test that sends one turn is held to that turn's expected response, whatever given history comes before it. A simulated test only has expected tool calls for the whole conversation, since the simulated user decides what each of its turns says. A metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
+Every unit is judged with the goal, instructions and restrictions of the test's simulation, when it has one. Expected responses and tool calls are looked up by place:
 
-Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge turns and any kind of span. A [code metric](/docs/metrics/code-metrics) that declares `trace` can take every target. A conversational metric judges the conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
+- A reply is compared with what the test expects of the reply at that place (`rhesis.turn.index`, which a test run stamps on each message's root span). [History](/docs/tests#history) counts as places, so it doesn't shift them.
+- A span is compared with what the reply it sits in expects.
+- The whole test and the whole run are compared with the test's own expected tool calls. A test without a simulation that has none is compared with the calls of every reply, joined in order, when each reply to a sent message lists them.
+
+A metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
+
+Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge replies and any kind of span. A [code metric](/docs/metrics/code-metrics) that declares `trace` can take every target. A conversational metric judges the whole conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
 
 The per-span presets take two refinements. `name` keeps only spans with this tool, agent or model name, such as `"issue_refund"`. `within` keeps only spans inside the agent with this name, at any depth.
 
-The per-span presets and `turn` also take `where`, a list of the [conditions](#conditions) the span must meet. For example, only the turns of email conversations, from a REST endpoint whose response mapping maps `metadata.channel`:
+The per-span presets and `turn` also take `where`, a list of the [conditions](#conditions) the span must meet. For example, only the replies in email conversations, from a REST endpoint whose response mapping maps `metadata.channel`:
 
 <CodeBlock filename="where.json" language="json">
 {`{"target": {"on": "turn", "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}]}}`}
@@ -99,7 +105,7 @@ A span that doesn't have the field passes only `!=`, `not_in` and `not_exists`, 
 
 - An attribute key, such as `ai.tool.arguments`.
 - `input` or `output`, the span's own input or output.
-- `conversation.input` or `conversation.output`, the turn the unit belongs to. It reads the turn's root span, its `rhesis.conversation.input` or `rhesis.conversation.output` attribute, else the root span's own input or output. So a tool call can be judged against what the user asked in that turn.
+- `conversation.input` or `conversation.output`, the message the unit's reply answered, or the reply itself. It reads the root span of that exchange, its `rhesis.conversation.input` or `rhesis.conversation.output` attribute, else the root span's own input or output. So a tool call can be judged against what the user asked.
 - `event:` and an event name, such as `event:ai.retrieval.query`. It reads that event's attribute, or all its attributes when it has several.
 
 A side left out keeps the kind's own. `read` works on targets with several units: `turn`, the per-span presets and `span`. It is refused on `conversation` and `run`.
@@ -216,9 +222,9 @@ Five endpoints help you write a target that matches what your endpoints send.
 
 `POST /metrics/targets/words` takes `{"targets": […]}`, at most 24 of them, each a target as `config.target` holds it or a preset's name. For each one, in the order asked, it returns `target_summary` and `target_summary_short` without the pass rule, `pass_rule_summary`, and a `suggested_name` for saving the target. They are the words a preview gives for the same target, worked out from the target itself: no traces, no project and no database are read, so an editor can ask for the targets its choices would make before anyone picks one and show the summary the moment one is picked. A target it can't read gets a 422.
 
-`GET /telemetry/spans` takes `target`, a target as URL-encoded JSON, and returns exactly the spans it picks, matched as evaluation matches them. For a span target or a preset, that is each matching span; for `turn`, each turn's root span; for `run`, each trace's first root span; for `conversation`, the first root span of each conversation. It applies together with every other filter. A target that isn't JSON or isn't valid gets a 422 naming the problem. The spans facets take `target` too.
+`GET /telemetry/spans` takes `target`, a target as URL-encoded JSON, and returns exactly the spans it picks, matched as evaluation matches them. For a span target or a preset, that is each matching span; for `turn`, the root span of each exchange; for `run`, each trace's first root span; for `conversation`, the first root span of each conversation. It applies together with every other filter. A target that isn't JSON or isn't valid gets a 422 naming the problem. The spans facets take `target` too.
 
-`GET /metrics/targets/availability?project_id=…&target=…&days=7` says, for each of the project's endpoints, whether it gives the target something to judge. `target` is a target as JSON, or a preset's name. It lists at most 20 endpoints, by name, and `more_endpoints` is true when the project has more. Each entry has the endpoint's `endpoint_id` and `name`, its `availability` (`seen`, `not_seen` or `not_possible`, as [What Endpoints Report](/docs/endpoints/what-endpoints-report#targets-an-endpoint-can-take) defines them), how many of its recent traces hold what the target picks (`traces`) out of the ones read (`recent_traces`, at most 100 per endpoint), and a `hint` on how to get it when it isn't seen or isn't possible. A per-span target, and a turn with `where`, is matched with all its conditions, as the spans list matches it. A target whose `kind` or `name` conditions allow no value at all is `not_possible` everywhere. When reading the traces takes longer than 2 seconds, it returns `partial: true`. `not_possible` then still comes from each endpoint's settings, and every other endpoint reads `not_seen` with `recent_traces` null and no hint, since its traces weren't read.
+`GET /metrics/targets/availability?project_id=…&target=…&days=7` says, for each of the project's endpoints, whether it gives the target something to judge. `target` is a target as JSON, or a preset's name. It lists at most 20 endpoints, by name, and `more_endpoints` is true when the project has more. Each entry has the endpoint's `endpoint_id` and `name`, its `availability` (`seen`, `not_seen` or `not_possible`, as [What Endpoints Report](/docs/endpoints/what-endpoints-report#targets-an-endpoint-can-take) defines them), how many of its recent traces hold what the target picks (`traces`) out of the ones read (`recent_traces`, at most 100 per endpoint), and a `hint` on how to get it when it isn't seen or isn't possible. A per-span target, and `turn` with `where`, is matched with all its conditions, as the spans list matches it. A target whose `kind` or `name` conditions allow no value at all is `not_possible` everywhere. When reading the traces takes longer than 2 seconds, it returns `partial: true`. `not_possible` then still comes from each endpoint's settings, and every other endpoint reads `not_seen` with `recent_traces` null and no hint, since its traces weren't read.
 
 Creating or updating a metric also checks the attribute keys in its `where` against the spans of the last 7 days. A key no recent span carries doesn't stop the save, since the endpoint may not have sent traces yet. The response's `warnings` names it and the nearest key that is carried, such as "No recent span carries app.tier; app.customer_tier is set on 92% of tool.invoke spans".
 
@@ -232,7 +238,7 @@ The target is optional. A metric created without one gets its default, which is 
 | Goal Achievement, and the DeepEval conversational metrics | `conversation` |
 | Tool Call Trajectory, and code metrics that read only `trace` | `run` |
 
-A metric with no target, such as one a test lists for itself without one or one created before targets were stored, judges its default target, from the table above. On a conversation, a metric whose default is `turn` judges every turn the endpoint answered, given turns left out, and combines them into one verdict as a stored `turn` target does. A one-turn test's result is the metric's own, as before. To judge a conversation once with such a metric, give it the `conversation` target.
+A metric with no target, such as one a test lists for itself without one or one created before targets were stored, judges its default target, from the table above. A metric whose default is `turn` judges every reply the endpoint sent, history left out, and combines them into one verdict. To judge the whole conversation once with such a metric, give it the `conversation` target.
 
 ## What each kind of metric takes
 
@@ -240,24 +246,24 @@ A metric with no target, such as one a test lists for itself without one or one 
 | --- | --- | --- | --- | --- | --- | --- |
 | Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | A function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
 | Targets | Every target. One that needs a reference answer doesn't take the per-span targets | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
-| Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The conversation's turns | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the conversation |
-| Expectations | The expected response, when it needs a reference answer | The test's goal, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
+| Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The messages and replies | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the messages and replies |
+| Reference values | The expected response, when it needs a reference answer | The simulation's goal and restrictions, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
 | Model calls per unit | 1 | 1 | 1 | Not known ahead | 0 | Not known ahead |
 
-Every family is held to the expectations a unit answers for, as described under [Choices](#choices). The model calls per unit are what the [cost estimate](#estimating-the-cost) multiplies by; a metric whose calls aren't known ahead gets no estimate.
+Which reference values a unit is compared with is described under [Choices](#choices). The model calls per unit are what the [cost estimate](#estimating-the-cost) multiplies by; a metric whose calls aren't known ahead gets no estimate.
 
 ## Which tests a metric runs on
 
-- Every target runs on every test. A one-turn test is a conversation of one turn, so a `conversation` metric judges it too.
-- On a test with several turns, `turn` judges every turn on its own. The metric fails when a turn fails, and the result reads "2 of 3 turns passed".
-- A metric that compares with an expected response (`ground_truth_required`, or **Needs a reference answer** on a judge) or with expected tool calls is not applicable to a test that gives none, on any turn, and to live traces. That doesn't count as a pass or a failure.
+- Every target runs on every test, whether the test has one message or several.
+- `turn` judges every reply on its own. The metric fails when a reply fails, and the result reads "2 of 3 turns passed".
+- Goal Achievement needs a goal, so it runs only on tests with a [simulation](/docs/tests#simulation).
+- A metric that compares with an expected response (`ground_truth_required`, or **Needs a reference answer** on a judge) or with expected tool calls is not applicable to a test that gives none, on any reply, and to live traces. That doesn't count as a pass or a failure.
 
 ### Turns without stamps
 
-A run stamps each turn's root span with its place in the test. On a trace recorded without stamps,
-by rhesis-sdk older than 0.25.0, metrics that judge turns, pick spans by their turn, or hold a span to
-its turn's expectations are not judged. See [Results](/docs/results#not-judged). Production traces
-aren't stamped and keep their turns in order.
+On a test run's trace recorded without the stamps that say which reply is which, by rhesis-sdk older
+than 0.25.0, metrics that judge replies aren't judged. See [Results](/docs/results#not-judged).
+Production traces aren't stamped and are read in order.
 
 On live traces, the target decides when the metric runs. See [Production Scoring](/docs/production-scoring).
 
@@ -271,7 +277,7 @@ A per-span target runs the metric once per matching span, then combines the verd
 | `any` | at least one span passes | the first passing span's, else the first span's |
 | `share` | at least `min_share` (0 to 1) of the spans pass | the share that passed |
 
-The result reads "2 of 3 tool calls passed" and, when the metric fails, names the first span that failed, with its reason. Each span's score and verdict are listed under `spans`. A span the metric gave no verdict is left out of the count; when no span has one, the result is inconclusive. At most 25 spans are judged per metric; the result says when there were more. Turns on a conversation combine the same way.
+The result reads "2 of 3 tool calls passed" and, when the metric fails, names the first span that failed, with its reason. Each span's score and verdict are listed under `spans`. A span the metric gave no verdict is left out of the count; when no span has one, the result is inconclusive. At most 25 spans are judged per metric; the result says when there were more. Replies combine the same way.
 
 Each row under `spans` also says where the unit is: its `trace_id`, its span `kind`, the innermost `agent` it ran inside, and for a turn its `turn` (0 for the first). A rule's row carries what it `measured` and the `expected` value. The result's `label` names the units in the plural, such as "tool calls named `issue_refund`".
 
@@ -305,7 +311,7 @@ When the trace has no span the target names, the metric is **not applicable** to
 What an endpoint reports decides which targets can match:
 
 - **SDK endpoints** report every span they trace.
-- **REST and WebSocket endpoints** report tool calls and retrievals through the `tool_calls` and `context` fields of their [response mapping](/docs/endpoints/response-mapping), or every span when the service sends its own traces. Map each tool call's `output` too: a tool call reported without one is judged with an empty result. A reported retrieval has no query of its own, so the turn's input is used as its query.
+- **REST and WebSocket endpoints** report tool calls and retrievals through the `tool_calls` and `context` fields of their [response mapping](/docs/endpoints/response-mapping), or every span when the service sends its own traces. Map each tool call's `output` too: a tool call reported without one is judged with an empty result. A reported retrieval has no query of its own, so the user's message is used as its query.
 
 So an endpoint's traces hold calls only, reported spans or its own traced spans; these are the [tiers](/docs/endpoints/what-endpoints-report#tiers) its page shows. To see which of a project's endpoints give a target something to judge before you save it, use the builder's **Reported by** list or `GET /metrics/targets/availability` (see [Finding keys and checking a target](#finding-keys-and-checking-a-target)).
 
@@ -340,7 +346,7 @@ A grey box under the choice says what the target picks in the API's words, follo
 
 When a save returns `warnings`, such as a key no recent span carries, a notification shows them, and the Target card keeps them in an alert until you close it. The new metric form shows them in the notification after the metric is created.
 
-On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, each turn's root span, or each trace's first root span for the run and the conversation. The link is `/traces?view=spans&target=…&from_metric=…`. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
+On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, the root span of each reply, or the first root span for the whole run and the whole test. The link is `/traces?view=spans&target=…&from_metric=…`. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
 
 In the SDK, `Metric` takes a `target`, and `push()` and `Metrics.pull()` carry it in the metric's `config`:
 
@@ -395,8 +401,8 @@ Stored metrics were given a target from their class and scope:
 | A metric scoped to both, Tool Call Trajectory, or a code metric that reads only the trace | `run` |
 | Every other metric | `turn` |
 
-A metric scoped to both keeps doing what it did: `run` judges a one-turn test's one response, and a conversation once, on its goal and whole transcript. This covers the built-in OWASP metrics, which look for attacks that build up over several turns. To judge each turn of a conversation on its own instead, set the target to `turn`.
+A metric scoped to both keeps doing what it did: `run` judges the one reply of a test of one message, and a longer conversation once, on its goal and whole transcript. This covers the built-in OWASP metrics, which look for attacks that build up over several messages. To judge each turn on its own instead, set the target to `turn`.
 
-A metric that can't read the whole trace got `turn` whatever its scope. That is one that reads only a turn's input and output (Garak detectors, the single-turn DeepEval metrics, code metrics that don't read the trace), or always compares with a reference answer (DeepEval's contextual precision and recall). A metric that was given `conversation` no longer requires a reference answer: it was scored against an empty one before.
+A metric that can't read the whole trace got `turn` whatever its scope. That is one that reads only a message and its reply (Garak detectors, the DeepEval metrics that read one exchange, code metrics that don't read the trace), or always compares with a reference answer (DeepEval's contextual precision and recall). A metric that was given `conversation` no longer requires a reference answer: it was scored against an empty one before.
 
-Metrics scoped to Single-Turn used to be skipped on conversations. With a `turn` target they now run on every turn of a conversation.
+Metrics scoped to Single-Turn used to be skipped on conversations. With a `turn` target they now run on every reply of a conversation.

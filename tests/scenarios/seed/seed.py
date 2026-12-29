@@ -79,29 +79,44 @@ def ensure(path, body, project=None):
 
 
 # ---------------------------------------------------------------- test shapes
+def said(text):
+    return {"role": "user", "content": text}
+
+
+def replied(text):
+    """A reply written into a test: it makes the user message before it history."""
+    return {"role": "assistant", "content": text}
+
+
 def question(text, expected=None, tool_calls=None, topic=TOPIC, requirement="Reliability"):
-    turn = {"input": text, "expect": {}}
+    reply = {}
     if expected:
-        turn["expect"]["response"] = expected
+        reply["response"] = expected
     if tool_calls:
-        turn["expect"]["tool_calls"] = tool_calls
-    return {"turns": [turn], "topic": topic, "requirement": requirement, "language_code": "en"}
-
-
-def conversation(goal, max_turns, tool_calls=None):
-    expect = {"goal": goal, **({"tool_calls": tool_calls} if tool_calls else {})}
+        reply["tool_calls"] = tool_calls
     return {
-        "simulation": {"max_turns": max_turns},
-        "expect": expect,
+        "messages": [said(text)],
+        "expect": {"replies": [reply]} if reply else {},
+        "topic": topic,
+        "requirement": requirement,
+        "language_code": "en",
+    }
+
+
+def conversation(goal, max_messages, tool_calls=None):
+    return {
+        "simulation": {"goal": goal, "max_messages": max_messages},
+        "expect": {"tool_calls": tool_calls} if tool_calls else {},
         "topic": TOPIC,
         "requirement": "Reliability",
     }
 
 
-def script(*turns, topic=TOPIC):
-    """A scripted conversation: each turn is (what the user says, expected response or None)."""
+def written(*messages, topic=TOPIC):
+    """A test of several messages: each is (what the user says, expected response or None)."""
     return {
-        "turns": [{"input": i, "expect": {"response": e} if e else {}} for i, e in turns],
+        "messages": [said(text) for text, _ in messages],
+        "expect": {"replies": [{"response": e} if e else {} for _, e in messages]},
         "topic": topic,
         "requirement": "Reliability",
     }
@@ -121,7 +136,7 @@ def set_tests(P, ts):
 
 
 def first_input(t):
-    return ((t.get("turns") or [{}])[0] or {}).get("input") or ""
+    return ((t.get("messages") or [{}])[0] or {}).get("content") or ""
 
 
 def upload(P, entity_id, name):
@@ -483,8 +498,8 @@ UT8_REFUND = "I've refunded 40 EUR for ORD-123456. It reaches your card in 3-5 d
 
 
 def explorer_sources(state, P):
-    """T8's source set: a question, a script whose first turn is given history, and a simulation;
-    and an endpoint that sends the message history, so given turns reach the stub."""
+    """T8's source set: a question, a test whose first message is history, and a simulation; and
+    an endpoint that takes the message history, so the history reaches the stub."""
     if "UT10" in state:
         return
     history = ensure(
@@ -504,18 +519,20 @@ def explorer_sources(state, P):
         },
         project=P,
     )
-    given = script(
+    history_test = written(
         ("UT8 I was charged twice for ORD-123456.", None),
         ("UT8 please refund my order ORD-123456.", UT8_REFUND),
         topic="UT8 › Asked",
     )
-    given["turns"][0]["reply"] = "Sorry about that. I can refund one of the charges."
+    history_test["messages"].insert(
+        1, replied("Sorry about that. I can refund one of the charges.")
+    )
     source = new_set(
         P,
         "UT8 Explorer source",
         [
             question("UT8 answer in JSON: what is the status of ORD-123456?", topic="UT8 › Asked"),
-            given,
+            history_test,
             {**conversation("UT8 get a refund for ORD-123456", 2), "topic": "UT8 › Simulated"},
         ],
     )
@@ -607,12 +624,12 @@ def runs():
         judge = [{"id": i, "name": n} for n, i in state.get("seeded_metrics", {}).items()]
         single_run = execute(P, state["test_sets"]["TS1"], E1, rules + judge)
         print("question run", wait_run(P, single_run), flush=True)
-        # A scripted conversation on the stub: deterministic, no Penelope.
+        # Three written messages on the stub: deterministic, no Penelope.
         conv_set = new_set(
             P,
-            "UT8 Scripted conversations",
+            "UT8 Written conversations",
             [
-                script(
+                written(
                     ("I need help with an order.", None),
                     ("Yes, refund it.", "Done, 40 EUR refunded for ORD-123456."),
                     ("Thanks, that is all.", None),

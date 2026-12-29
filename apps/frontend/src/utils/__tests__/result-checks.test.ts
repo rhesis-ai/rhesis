@@ -205,7 +205,7 @@ describe('turn checks', () => {
   const perTurn = metric({
     is_successful: false,
     target: 'turn',
-    label: 'turns',
+    label: 'replies',
     passed: 1,
     matched: 3,
     spans: [
@@ -295,7 +295,7 @@ describe('turn checks', () => {
     const single = metric({
       is_successful: false,
       target: 'turn',
-      label: 'turns',
+      label: 'replies',
       passed: 0,
       matched: 1,
       spans: [{ span_id: 'a', turn: 1, is_successful: false }],

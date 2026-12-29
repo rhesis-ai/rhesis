@@ -37,6 +37,16 @@ class ExecutionMode(str, Enum):
         )
 
 
+class TestType(str, Enum):
+    """The two kinds of test rhesis-sdk 0.24.0 had. ``Test`` still reads them; a test now
+    simulates when it has a ``simulation``."""
+
+    __test__ = False  # Prevent pytest collection
+
+    SINGLE_TURN = "Single-Turn"
+    MULTI_TURN = "Multi-Turn"
+
+
 class TestOrigin(str, Enum):
     """Where a test came from; None for one written by hand or generated from a prompt."""
 

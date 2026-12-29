@@ -31,8 +31,8 @@ from rhesis.backend.jobs.execution.evaluation import (
 from rhesis.backend.jobs.execution.executors.results import not_judged_entries
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
-from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
-from rhesis.sdk.spec import Expect, Simulation, StopReason, TestOutput, TestSpec, Turn
+from rhesis.sdk.metrics import Expectations, MetricConfig, ReplyExpectations
+from rhesis.sdk.spec import Simulation, StopReason, TestOutput, TestSpec
 from tests.backend.fixtures.outputs import conversation, reply
 
 
@@ -42,14 +42,25 @@ def _test(spec: TestSpec, **extra) -> SimpleNamespace:
 
 
 def _conversation_test(goal=None) -> SimpleNamespace:
-    return _test(TestSpec(turns=[Turn(input="Hello"), Turn(input="Bye")], expect=Expect(goal=goal)))
+    """Two messages, and a simulation toward ``goal`` when there is one."""
+    return _test(
+        TestSpec(
+            messages=[{"role": "user", "content": "Hello"}, {"role": "user", "content": "Bye"}],
+            simulation=Simulation(goal=goal) if goal else None,
+        )
+    )
 
 
-def _one_turn_test() -> SimpleNamespace:
-    return _test(TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))]))
+def _one_message_test() -> SimpleNamespace:
+    return _test(
+        TestSpec(
+            messages=[{"role": "user", "content": "What is 2+2?"}],
+            expect={"replies": [{"response": "4"}]},
+        )
+    )
 
 
-_TWO_TURNS = conversation([("Hello", "Hi there"), ("How are you?", "I'm fine")])
+_TWO_MESSAGES = conversation([("Hello", "Hi there"), ("How are you?", "I'm fine")])
 
 
 def _evaluator(returns=None):
@@ -95,7 +106,7 @@ def _unstamped_conversation() -> Trace:
 class TestATestsTrace:
     def test_a_conversation_is_judged_on_its_trace_with_the_tests_goal(self):
         result, evaluator = _evaluate(
-            _conversation_test(goal="Greet"), _TWO_TURNS, evaluator=_evaluator({"m1": {"x": 1}})
+            _conversation_test(goal="Greet"), _TWO_MESSAGES, evaluator=_evaluator({"m1": {"x": 1}})
         )
 
         assert result == {"m1": {"x": 1}}
@@ -104,8 +115,8 @@ class TestATestsTrace:
         transcript = trace.messages().format_conversation()
         assert "User: How are you?" in transcript and "Assistant: I'm fine" in transcript
 
-    def test_a_conversation_built_from_its_turns_is_stamped_in_order(self):
-        _, evaluator = _evaluate(_conversation_test(), _TWO_TURNS)
+    def test_a_conversation_built_from_its_messages_is_stamped_in_order(self):
+        _, evaluator = _evaluate(_conversation_test(), _TWO_MESSAGES)
 
         trace, _ = _received(evaluator)
         assert [root.attributes[TURN_INDEX_ATTRIBUTE] for root in trace.root_spans] == [0, 1]
@@ -119,14 +130,14 @@ class TestATestsTrace:
         evaluator.a_evaluate.assert_not_called()
 
     def test_no_metrics_reads_nothing(self):
-        result, evaluator = _evaluate(_conversation_test(), _TWO_TURNS, metrics=())
+        result, evaluator = _evaluate(_conversation_test(), _TWO_MESSAGES, metrics=())
 
         assert result == {}
         evaluator.a_evaluate.assert_not_called()
 
-    def test_one_response_is_a_conversation_of_one_turn(self):
+    def test_one_response_is_a_conversation_of_one_message(self):
         _, evaluator = _evaluate(
-            _one_turn_test(),
+            _one_message_test(),
             reply(
                 {"output": "4", "context": ["math"], "tool_calls": [{"name": "c"}]},
                 asked="What is 2+2?",
@@ -136,10 +147,10 @@ class TestATestsTrace:
         trace, expectations = _received(evaluator)
         [turn] = trace.turns()
         assert (turn.input, turn.reply, turn.context) == ("What is 2+2?", "4", ["math"])
-        assert expectations.turn(0).response == "4"
-        assert [turn.response for turn in expectations.turns] == ["4"]
+        assert expectations.reply(0).response == "4"
+        assert [reply.response for reply in expectations.replies] == ["4"]
 
-    def test_each_turns_context_metadata_and_calls_stay_on_it(self):
+    def test_each_replys_context_metadata_and_calls_stay_on_it(self):
         output = conversation(
             [
                 {
@@ -166,12 +177,14 @@ def _simulated_test(config, contract):
     """A simulated test whose authored columns match ``config``, with ``contract`` stored."""
     spec = TestSpec(
         simulation=Simulation(
-            instructions=config.get("instructions"), scenario=config.get("scenario")
-        ),
-        expect=Expect(goal=config.get("goal"), restrictions=config.get("restrictions")),
+            goal=config.get("goal"),
+            restrictions=config.get("restrictions"),
+            instructions=config.get("instructions"),
+            scenario=config.get("scenario"),
+        )
     )
     test = _test(spec)
-    test.expect_data = store_contract(None, contract)
+    test.contract = store_contract(contract)
     return test
 
 
@@ -198,7 +211,7 @@ class TestTheContract:
         evaluator = _evaluator()
 
         with pytest.raises(NotJudged, match="out of date"):
-            _evaluate(test, _TWO_TURNS, evaluator=evaluator)
+            _evaluate(test, _TWO_MESSAGES, evaluator=evaluator)
 
         evaluator.a_evaluate.assert_not_called()
 
@@ -211,7 +224,7 @@ class TestTheContract:
                 _evaluator(),
                 [{"name": "m1"}],
                 test,
-                _TWO_TURNS,
+                _TWO_MESSAGES,
                 on_error=told.append,
                 organization_id="org-1",
                 project_id=None,
@@ -226,7 +239,7 @@ class TestTheContract:
     def test_the_goal_judge_reads_goal_instructions_restrictions_and_contract(self):
         test = _simulated_test(self.CONFIG, self._contract(self.CONFIG))
 
-        _, evaluator = _evaluate(test, _TWO_TURNS)
+        _, evaluator = _evaluate(test, _TWO_MESSAGES)
 
         trace, expectations = _received(evaluator)
         assert len(trace.turns()) == 2
@@ -240,7 +253,7 @@ class TestTheContract:
         test = _simulated_test(self.CONFIG, self._contract({"goal": "Another goal"}))
 
         _, evaluator = _evaluate(
-            test, _TWO_TURNS, resolved=SimpleNamespace(contract={"resolved": True})
+            test, _TWO_MESSAGES, resolved=SimpleNamespace(contract={"resolved": True})
         )
 
         assert _received(evaluator)[1].contract == {"resolved": True}
@@ -266,9 +279,10 @@ class TestNotJudgedWithoutTurnStamps:
     def test_a_turn_metric_is_not_judged_and_names_both_versions(self):
         result, evaluator = self._run(_unstamped_conversation(), Expectations())
 
-        turn = result[self.TURN.name]
-        assert turn["not_applicable"] is True and turn["is_successful"] is None
-        assert "0.23.1" in turn["reason"] and MIN_TURN_STAMP_SDK_VERSION in turn["reason"]
+        left_out = result[self.TURN.name]
+        assert left_out["not_applicable"] is True and left_out["is_successful"] is None
+        assert "0.23.1" in left_out["reason"]
+        assert MIN_TURN_STAMP_SDK_VERSION in left_out["reason"]
         assert result[self.WHOLE.name] == {"is_successful": True}
         judged = evaluator.a_evaluate.call_args.args[0]
         assert judged == [self.WHOLE]
@@ -280,9 +294,9 @@ class TestNotJudgedWithoutTurnStamps:
             (self.TURN.name, result[self.TURN.name]["reason"])
         ]
 
-    def test_a_span_metric_reading_a_turns_expectations_is_not_judged(self):
+    def test_a_span_metric_reading_a_replys_expectations_is_not_judged(self):
         retrieval = _config("Retrieval", {"on": "retrieval"})
-        placed = Expectations(turns=[TurnExpectations(response="Hi")])
+        placed = Expectations(replies=[ReplyExpectations(response="Hi")])
         evaluator = _evaluator()
 
         result = asyncio.run(
@@ -350,9 +364,9 @@ def test_production_scoring_judges_every_metric_with_no_test():
     assert spy.call_args.args[2] is None
 
 
-def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
-    """Scenario N5: a test's own metric on the retrieval of its second turn, found by the
-    turn's stamp, judged with the platform's evaluator."""
+def test_a_test_metric_on_the_second_messages_retrieval_judges_only_that_retrieval():
+    """Scenario N5: a test's own metric on the retrieval for its second message, found by
+    the place stamp, judged with the platform's evaluator."""
 
     output = conversation(
         [
@@ -371,11 +385,18 @@ def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
     rule = MetricConfig(
         class_name="FieldRule",
         backend="rhesis",
-        name="Turn 2 retrieves the price list",
+        name="Message 2 retrieves the price list",
         parameters={"field": "output", "op": "contains", "value": "prices"},
         target={"on": "retrieval", "where": [[TURN_INDEX_ATTRIBUTE, "==", 1]]},
     )
-    test = _test(TestSpec(turns=[Turn(input="What plans?"), Turn(input="Cheapest?")]))
+    test = _test(
+        TestSpec(
+            messages=[
+                {"role": "user", "content": "What plans?"},
+                {"role": "user", "content": "Cheapest?"},
+            ]
+        )
+    )
 
     result, _ = _evaluate(test, output, metrics=[rule], evaluator=MetricEvaluator())
 
@@ -395,7 +416,7 @@ def _short_reply_rule() -> MetricConfig:
     )
 
 
-def test_a_production_conversation_judges_each_turn_of_a_metric_with_no_target():
+def test_a_production_conversation_judges_each_reply_for_a_metric_with_no_target():
     trace = Trace.from_conversation(
         [
             {"role": "user", "content": "Hello"},
@@ -412,9 +433,15 @@ def test_a_production_conversation_judges_each_turn_of_a_metric_with_no_target()
     assert [row["turn"] for row in judged["spans"]] == [0, 1]
 
 
-def test_a_rescore_judges_each_turn_of_a_metric_with_no_target():
+def test_a_rescore_judges_each_reply_for_a_metric_with_no_target():
     test = _test(
-        TestSpec(turns=[Turn(input="Hello"), Turn(input="Tell me everything"), Turn(input="Bye")])
+        TestSpec(
+            messages=[
+                {"role": "user", "content": "Hello"},
+                {"role": "user", "content": "Tell me everything"},
+                {"role": "user", "content": "Bye"},
+            ]
+        )
     )
     output = conversation(
         [("Hello", "Hi"), ("Tell me everything", "That would take a while"), ("Bye", "Bye!")]

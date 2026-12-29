@@ -96,6 +96,7 @@ _KEPT_FOR_OWNER = {
     ("report_test_run", "user_id"),
     ("requirement_metric", "user_id"),
     ("requirement_source", "user_id"),
+    ("test_metric", "user_id"),
     ("test_set_metric", "user_id"),
 }
 # The user's own credentials and chats, deleted with them everywhere.

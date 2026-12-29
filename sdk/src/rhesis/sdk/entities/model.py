@@ -205,10 +205,10 @@ class Model(BaseEntity):
         )
 
     def set_default_execution(self) -> None:
-        """Set this model as the default for multi-turn test execution.
+        """Set this model as the default for playing the user in simulations.
 
         This updates the current user's settings to use this model
-        when running multi-turn tests with Penelope.
+        when running tests with a simulation.
 
         Raises:
             ValueError: If model ID is not set (model must be saved first)

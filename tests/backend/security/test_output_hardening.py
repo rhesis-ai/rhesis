@@ -45,11 +45,12 @@ def _rows(text: str) -> list[list[str]]:
 
 
 def _exported_set(db: Session, org_id, user_id, *inputs: str) -> str:
-    """A test set of one-turn tests expecting "-1", exported as CSV."""
+    """A test set of one-message tests expecting "-1", exported as CSV."""
     test_set = TestSet(name="Export", organization_id=org_id, user_id=user_id)
     tests = [
         Test(
-            turns=[{"input": text, "expect": {"response": "-1"}}],
+            messages=[{"role": "user", "content": text}],
+            expect_data={"replies": [{"response": "-1"}]},
             organization_id=org_id,
             user_id=user_id,
         )

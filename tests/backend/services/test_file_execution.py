@@ -1,7 +1,7 @@
 """
 Tests for file support in the execution pipeline.
 
-Tests that a turn's input files reach the endpoint in input_data,
+Tests that a message's files reach the endpoint in input_data,
 and that output files from endpoint responses are stored as File records.
 Also covers load_test_files.
 """
@@ -43,48 +43,48 @@ async def _no_contract():
     raise AssertionError("a test that doesn't simulate resolves no contract")
 
 
-class TestTurnFiles:
-    """A sent turn carries the files listed on it, and only those."""
+class TestMessageFiles:
+    """A sent message carries the files listed on it, and only those."""
 
     @pytest.mark.asyncio
-    async def test_send_turn_puts_files_in_input_data(self):
+    async def test_send_written_puts_files_in_input_data(self):
         target, service = _target()
         files = [_file_ref(uuid4())]
 
-        await target.send_turn("test prompt", files)
+        await target.send_written("test prompt", files)
 
         input_data = service.invoke_endpoint.call_args.kwargs["input_data"]
         assert input_data["input"] == "test prompt"
         assert input_data["files"] == files
 
     @pytest.mark.asyncio
-    async def test_send_turn_without_files_sends_only_the_input(self):
+    async def test_send_written_without_files_sends_only_the_input(self):
         target, service = _target()
 
-        await target.send_turn("test prompt")
+        await target.send_written("test prompt")
 
         assert service.invoke_endpoint.call_args.kwargs["input_data"] == {"input": "test prompt"}
 
     @pytest.mark.asyncio
-    async def test_each_turn_sends_its_own_files(self):
+    async def test_each_message_sends_its_own_files(self):
         first_id, second_id = uuid4(), uuid4()
         files = [_file_ref(first_id, "a.png"), _file_ref(second_id, "b.png")]
         test = models.Test(
             id=uuid4(),
             simulate=False,
-            turns=[
-                {"input": "first", "files": [str(first_id)]},
-                {"input": "second", "files": [str(second_id)]},
-                {"input": "third"},
+            messages=[
+                {"role": "user", "content": "first", "files": [str(first_id)]},
+                {"role": "user", "content": "second", "files": [str(second_id)]},
+                {"role": "user", "content": "third"},
             ],
         )
         target = MagicMock(conversation_id=None, trace_id=None, reported_version_info=None)
-        target.send_turn = AsyncMock(return_value={"output": "ok"})
+        target.send_written = AsyncMock(return_value={"output": "ok"})
 
         await run_conversation(test, target, files, None, _no_contract)
 
         sent = [
-            (c.args[0], [f.filename for f in c.args[1]]) for c in target.send_turn.call_args_list
+            (c.args[0], [f.filename for f in c.args[1]]) for c in target.send_written.call_args_list
         ]
         assert sent == [("first", ["a.png"]), ("second", ["b.png"]), ("third", [])]
 

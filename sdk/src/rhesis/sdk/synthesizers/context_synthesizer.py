@@ -4,7 +4,7 @@ from typing import Optional, Union
 
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.base import TestSetSynthesizer
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 
 class ContextSynthesizer(TestSetSynthesizer):
@@ -18,7 +18,7 @@ class ContextSynthesizer(TestSetSynthesizer):
         batch_size: int = 20,
         model: Optional[Union[str, BaseLLM]] = None,
         harmful: bool = False,
-        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
+        simulations: Union[Simulations, str] = Simulations.NONE,
     ):
         """
         Initialize the context synthesizer.
@@ -27,10 +27,12 @@ class ContextSynthesizer(TestSetSynthesizer):
             batch_size: Maximum number of tests to generate in a single LLM call
             model: The model to use for generation
             harmful: If True, generate adversarial/harmful test cases
-            facet: Scripted tests, simulated tests, or both
+            simulations: Which tests have a simulation: none, all, or mixed
         """
 
-        super().__init__(batch_size=batch_size, model=model, harmful=harmful, facet=facet)
+        super().__init__(
+            batch_size=batch_size, model=model, harmful=harmful, simulations=simulations
+        )
         self.prompt = prompt
 
     def _get_template_context(self, **generate_kwargs):

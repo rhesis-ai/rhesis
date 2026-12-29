@@ -92,7 +92,7 @@ class TestReportRoutes:
         targets = {entry["on"]: entry for entry in detail["report"]["targets"]}
         assert targets["turn"]["availability"] == "not_seen"
         assert targets["tool_call"]["availability"] == "not_seen"
-        # Every endpoint holds a conversation, if only of one turn.
+        # Every endpoint can run a whole test, if only of one message.
         assert targets["conversation"]["availability"] == "not_seen"
 
 
@@ -157,7 +157,7 @@ class TestMetricTargetsOnAnEndpoint:
         assert "map context in the response mapping" in unreported["retrieval"].lower()
         assert "tool_call" not in unreported
 
-    def test_create_refuses_a_turn_whose_criteria_read_what_cant_be_reported(
+    def test_create_refuses_a_reply_target_whose_criteria_read_what_cant_be_reported(
         self, authenticated_client, db_project
     ):
         """The skill and the Architect fell back to a turn judge of retrievals here."""

@@ -1,20 +1,21 @@
 """The shape of a test, shared by the SDK and the backend. See ``rhesis.sdk.spec.models``."""
 
+from rhesis.sdk.spec.legacy import upgrade_spec
 from rhesis.sdk.spec.models import (
     Expect,
-    ExpectField,
-    Facet,
+    Message,
+    MessageRole,
+    MessageSource,
+    ReplyExpect,
     Simulation,
     TestMetric,
     TestSpec,
-    Turn,
-    TurnSource,
     spec_problems,
 )
 from rhesis.sdk.spec.output import (
     EndpointFailure,
     ErrorKind,
-    OutputTurn,
+    OutputMessage,
     RunError,
     SentFile,
     SimulationSummary,
@@ -26,9 +27,11 @@ __all__ = [
     "EndpointFailure",
     "ErrorKind",
     "Expect",
-    "ExpectField",
-    "Facet",
-    "OutputTurn",
+    "Message",
+    "MessageRole",
+    "MessageSource",
+    "OutputMessage",
+    "ReplyExpect",
     "RunError",
     "SentFile",
     "Simulation",
@@ -37,7 +40,6 @@ __all__ = [
     "TestMetric",
     "TestOutput",
     "TestSpec",
-    "Turn",
-    "TurnSource",
     "spec_problems",
+    "upgrade_spec",
 ]

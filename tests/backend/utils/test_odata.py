@@ -158,7 +158,7 @@ def test_a_tag_filter_matches_only_rows_with_that_tag(
 def test_tests_filter_on_their_content(test_db, test_org_id, authenticated_user_id):
     """The tests grid searches ``content``: what a test says, or what it aims for."""
     scripted = models.Test(
-        turns=[{"input": "Where is my parcel?"}],
+        messages=[{"role": "user", "content": "Where is my parcel?"}],
         organization_id=test_org_id,
         user_id=authenticated_user_id,
     )
@@ -169,7 +169,9 @@ def test_tests_filter_on_their_content(test_db, test_org_id, authenticated_user_
         user_id=authenticated_user_id,
     )
     other = models.Test(
-        turns=[{"input": "Hello"}], organization_id=test_org_id, user_id=authenticated_user_id
+        messages=[{"role": "user", "content": "Hello"}],
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
     )
     test_db.add_all([scripted, simulated, other])
     test_db.flush()

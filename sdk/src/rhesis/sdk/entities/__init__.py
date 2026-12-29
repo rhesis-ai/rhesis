@@ -22,6 +22,7 @@ from rhesis.sdk.entities.metric_result import (
 )
 from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.project import Project, Projects
+from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.requirement import Requirement, Requirements
 from rhesis.sdk.entities.saved_target import SavedTarget, SavedTargets
 from rhesis.sdk.entities.status import Status, Statuses
@@ -69,6 +70,7 @@ __all__ = [
     "Model",
     "Models",
     "Project",
+    "Prompt",
     "Projects",
     "Status",
     "Statuses",

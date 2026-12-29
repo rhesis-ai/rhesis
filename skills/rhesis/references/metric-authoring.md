@@ -124,11 +124,11 @@ The judge's `reason` string is what a human reads when a test fails, so say how 
 - Say what to do when the evidence is absent (e.g. "if the response never states a reason, treat the
   reason as missing rather than inferring intent")
 - Say what to do on a genuine tie between two bands, so the judge does not drift to the middle
-- For a conversation, name the turn: "cite the turn number where context was lost"
+- For a conversation, name the turn: "cite the turn number where context was lost". The judge reads the transcript numbered "Turn 1 of N", so criteria can say turn
 
 ---
 
-## Worked example — categorical, questions
+## Worked example — categorical, judging each turn
 
 Requirement: *Denial Reason Single-Sentence Citation* — a denial gives a one-sentence reason
 citing purchase date, final-sale flag, or open RMA; no speculative alternatives.
@@ -209,7 +209,7 @@ the denial template.
 
 ---
 
-## Worked example — numeric, conversations
+## Worked example — numeric, judging the whole conversation
 
 Requirement: *Order Context Retention Across Follow-ups* — keep order context for at least
 three follow-up turns without re-asking for the order number.

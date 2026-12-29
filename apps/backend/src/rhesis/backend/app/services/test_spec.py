@@ -13,18 +13,19 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.models.test import SIMULATION_FIELDS, expect_of, simulation_of
-from rhesis.sdk.spec import Expect, Simulation, TestMetric, TestSpec, Turn
+from rhesis.backend.app.models.test import (
+    SIMULATION_FIELDS,
+    expect_of,
+    history_places,
+    simulation_of,
+)
+from rhesis.sdk.spec import Expect, Message, MessageRole, Simulation, TestMetric, TestSpec
 
 #: Fields of the shape on a test payload.
-SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
-
-#: The test-level expect fields stored in the ``expect`` JSONB column; goal and restrictions
-#: have columns of their own.
-EXPECT_DATA_FIELDS = {"tool_calls", "contract"}
+SPEC_FIELDS = ("messages", "simulation", "expect", "metrics")
 
 #: Nothing yet: the base a create builds on.
-EMPTY_SPEC = TestSpec.model_construct(turns=[], simulation=None, expect=Expect(), metrics=[])
+EMPTY_SPEC = TestSpec.model_construct(messages=[], simulation=None, expect=Expect(), metrics=[])
 
 
 class SpecError(ValueError):
@@ -49,7 +50,7 @@ def spec_of(test: Any) -> TestSpec:
     """The stored test as a ``TestSpec``. Raises ``SpecError`` when it breaks a rule, as a few
     tests carried over from before the rules did (a conversation with no goal)."""
     return build_spec(
-        turns=test.turns or [],
+        messages=test.messages or [],
         simulation=simulation_of(test),
         expect=expect_of(test),
         metrics=test.metrics or [],
@@ -59,19 +60,25 @@ def spec_of(test: Any) -> TestSpec:
 def spec_columns(spec: TestSpec) -> Dict[str, Any]:
     """The test columns that store ``spec``."""
     simulation = spec.simulation
+    expect = spec.expect.model_dump(mode="json", exclude_none=True)
+    if not expect.get("replies"):
+        expect.pop("replies", None)
     columns: Dict[str, Any] = {
-        "turns": [turn.model_dump(mode="json", exclude_none=True) for turn in spec.turns],
+        "messages": [_message(message) for message in spec.messages],
         "simulate": simulation is not None,
-        "goal": spec.expect.goal,
-        "restrictions": spec.expect.restrictions,
-        "expect_data": spec.expect.model_dump(
-            mode="json", exclude_none=True, include=EXPECT_DATA_FIELDS
-        ),
+        "expect_data": expect,
         "metrics": [metric.model_dump(mode="json", exclude_none=True) for metric in spec.metrics],
     }
     for field in SIMULATION_FIELDS:
         columns[field] = getattr(simulation, field) if simulation is not None else None
     return columns
+
+
+def _message(message: Message) -> Dict[str, Any]:
+    dumped = message.model_dump(mode="json")
+    if not dumped.get("files"):
+        dumped.pop("files", None)
+    return dumped
 
 
 def spec_from_payload(
@@ -83,7 +90,7 @@ def spec_from_payload(
         base = existing or EMPTY_SPEC
         # An explicit null clears a field; only a simulation can be absent.
         return build_spec(
-            turns=_dumped(data["turns"] or []) if "turns" in data else base.turns,
+            messages=_dumped(data["messages"] or []) if "messages" in data else base.messages,
             simulation=_dumped(data["simulation"]) if "simulation" in data else base.simulation,
             expect=_dumped(data["expect"] or {}) if "expect" in data else base.expect,
             metrics=_kept_ids(_dumped(data["metrics"] or []), base.metrics)
@@ -92,6 +99,20 @@ def spec_from_payload(
         )
     # A create must still describe a test; an update may leave the shape alone.
     return build_spec() if existing is None else None
+
+
+def keep_expected_calls(data: Dict[str, Any], stored: Optional[Mapping[str, Any]]) -> None:
+    """Carry the stored expected tool calls into an update that replaces a test's only message."""
+    stored = stored or {}
+    expect = dict(data.get("expect") or {})
+    if stored.get("tool_calls") is not None:
+        expect["tool_calls"] = stored["tool_calls"]
+    # The prompt becomes the last message, so it takes that reply's calls.
+    calls = (stored.get("replies") or [{}])[-1].get("tool_calls")
+    if calls is not None:
+        reply = next(iter(expect.get("replies") or []), {})
+        expect["replies"] = [{**reply, "tool_calls": calls}]
+    data["expect"] = expect
 
 
 def _kept_ids(metrics: List[Dict[str, Any]], stored: List[TestMetric]) -> List[Dict[str, Any]]:
@@ -107,7 +128,7 @@ def _dumped(value: Any) -> Any:
     """Plain data for a model or list of models, so ``TestSpec`` re-validates it whole."""
     if isinstance(value, list):
         return [_dumped(item) for item in value]
-    if isinstance(value, (Turn, Simulation, Expect, TestMetric)):
+    if isinstance(value, (Message, Simulation, Expect, TestMetric)):
         return value.model_dump(mode="json", exclude_unset=True)
     return value
 
@@ -154,7 +175,7 @@ def stored_spec(test: Any) -> TestSpec:
     except SpecError:
         simulation = simulation_of(test)
         return TestSpec.model_construct(
-            turns=[Turn.model_validate(turn) for turn in test.turns or []],
+            messages=[Message.model_validate(message) for message in test.messages or []],
             simulation=Simulation.model_validate(simulation) if simulation is not None else None,
             expect=Expect.model_validate(expect_of(test)),
             metrics=[TestMetric.model_validate(metric) for metric in test.metrics or []],
@@ -185,22 +206,32 @@ def resolve_spec_fields(
     test_data.update(spec_columns(spec))
 
 
-def first_exchange(turns: Any) -> Tuple[Optional[str], Optional[str]]:
-    """Stored turns' first sent input and the answer it expects. Given turns are skipped."""
-    sent = [t for t in turns if t.get("reply") is None] if isinstance(turns, list) else []
-    first = sent[0] if sent else {}
-    return first.get("input"), (first.get("expect") or {}).get("response")
+def first_exchange(messages: Any, expect: Any = None) -> Tuple[Optional[str], Optional[str]]:
+    """Stored messages' first sent user message and the reply it expects. History (a user
+    message an assistant message follows) is skipped."""
+    messages = [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    replies = (expect or {}).get("replies") if isinstance(expect, dict) else None
+    users = [m for m in messages if m.get("role") == MessageRole.USER]
+    history = history_places(messages)
+    for place, message in enumerate(users):
+        if place in history:
+            continue
+        reply = replies[place] if isinstance(replies, list) and place < len(replies) else None
+        return message.get("content"), (reply or {}).get("response")
+    return None, None
 
 
 def result_exchange(result: Any) -> Tuple[Optional[str], Optional[str]]:
-    """What a result's test asked and the answer it expects: a simulated test's goal, else
-    its first sent turn. Read from the spec it ran with, else its live test's."""
+    """What a result's test asked and the answer it expects: the goal of a test with a
+    simulation, else its first sent message. Read from the spec it ran with, else its live
+    test's."""
     if result.test_spec:
         fields = result.test_spec
     elif result.test is not None:
         fields = {field: getattr(result.test, field, None) for field in SPEC_FIELDS}
     else:
         return None, None
-    if fields.get("simulation"):
-        return (fields.get("expect") or {}).get("goal"), None
-    return first_exchange(fields.get("turns") or [])
+    simulation = fields.get("simulation")
+    if simulation:
+        return (simulation or {}).get("goal"), None
+    return first_exchange(fields.get("messages") or [], fields.get("expect"))

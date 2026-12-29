@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
-from tests.backend.alembic.old_test_shape import views_read_shape
+from tests.backend.alembic.old_test_shape import tests_as_messages, views_read_shape
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in ("1", "true", "yes"),
@@ -53,6 +53,7 @@ def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
         # The stats views read test_spec, which this downgrade drops.
+        tests_as_messages.schema_downgrade(connection)
         views_read_shape.downgrade()
         _migration.downgrade()
         yield connection

@@ -24,6 +24,11 @@ _spec = importlib.util.spec_from_file_location(
 )
 _migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_migration)
+_messages_spec = importlib.util.spec_from_file_location(
+    "mig_d072a99a1844", _VERSIONS / "d072a99a1844_tests_as_messages.py"
+)
+_messages = importlib.util.module_from_spec(_messages_spec)
+_messages_spec.loader.exec_module(_messages)
 
 
 def _snapshot(conn) -> dict:
@@ -51,8 +56,10 @@ def _shape_columns(conn) -> set:
 @pytest.mark.integration
 def test_downgrade_then_upgrade_restores_the_views(admin_test_db):
     conn = admin_test_db.connection()
-    head = _snapshot(conn)
     with Operations.context(MigrationContext.configure(conn)):
+        # The views as this migration left them, before d072a99a1844 renamed the columns.
+        _messages.schema_downgrade(conn)
+        head = _snapshot(conn)
         _migration.downgrade()
         before = _snapshot(conn)
         assert _shape_columns(conn) == set()

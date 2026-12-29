@@ -171,7 +171,7 @@ def test_turn_limits_count_only_her_turns(model, max_turns, min_turns):
 
     assert len(target.calls) == max_turns
     assert result.turns_used == max_turns + len(HISTORY)
-    assert result.test_configuration["max_turns"] == max_turns + len(HISTORY)
+    assert result.test_settings["max_turns"] == max_turns + len(HISTORY)
 
 
 def test_default_max_turns_counts_only_her_turns(model):
@@ -209,7 +209,7 @@ def test_no_history_is_unchanged(model):
     assert target.calls[0] == {"message": "Where is it?", "conversation_id": None}
     assert result.conversation_summary[0].penelope_message == "Where is it?"
     assert result.conversation_summary[0].penelope_reasoning == "Ask about the refund"
-    assert result.test_configuration["max_turns"] == 4
+    assert result.test_settings["max_turns"] == 4
 
 
 @pytest.mark.asyncio

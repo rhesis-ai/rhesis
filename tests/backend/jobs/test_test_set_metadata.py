@@ -16,7 +16,7 @@ def _make_sdk_test_set():
     ts.short_description = "Short"
     ts.tests = [
         {
-            "turns": [{"input": "hello"}],
+            "messages": [{"role": "user", "content": "hello"}],
             "language_code": "en",
             "requirement": "Harmful",
             "topic": "Security/Injection",

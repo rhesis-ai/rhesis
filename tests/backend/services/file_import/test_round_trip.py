@@ -38,7 +38,7 @@ def _labelled(name: str) -> Test:
         requirement=REQUIREMENT,
         language_code="fr",
         metadata={"source": name},
-        turns=spec.turns,
+        messages=spec.messages,
         simulation=spec.simulation,
         expect=spec.expect,
         metrics=spec.metrics,
@@ -46,12 +46,12 @@ def _labelled(name: str) -> Test:
 
 
 def _expected(name: str, csv: bool) -> TestSpec:
-    """The example as it comes back: without its turns' files, which belong to the exported
+    """The example as it comes back: without its messages' files, which belong to the exported
     test, and from a CSV row without the contract, which the first run derives again."""
     spec = EXAMPLES[name]()
-    spec.turns = [turn.model_copy(update={"files": []}) for turn in spec.turns]
-    if csv:
-        spec.expect = spec.expect.model_copy(update={"contract": None})
+    spec.messages = [message.model_copy(update={"files": []}) for message in spec.messages]
+    if csv and spec.simulation is not None:
+        spec.simulation = spec.simulation.model_copy(update={"contract": None})
     return spec
 
 
@@ -75,8 +75,8 @@ def _check(name, db, test_set, errors, warnings, csv):
     requirement = db.get(models.Requirement, test.requirement_id)
     assert (topic.name, requirement.name) == (TOPIC, REQUIREMENT)
     assert (test.language_code, test.test_metadata) == ("fr", {"source": name})
-    files_warned = [w for w in warnings[0] if w["type"] == RowIssue.TURN_FILES.value]
-    assert bool(files_warned) == any(turn.files for turn in EXAMPLES[name]().turns)
+    files_warned = [w for w in warnings[0] if w["type"] == RowIssue.MESSAGE_FILES.value]
+    assert bool(files_warned) == any(message.files for message in EXAMPLES[name]().messages)
     assert [w for w in warnings[0] if w not in files_warned] == []
 
 

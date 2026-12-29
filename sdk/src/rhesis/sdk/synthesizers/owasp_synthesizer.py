@@ -24,7 +24,7 @@ from rhesis.sdk.services.owasp_extractor import (
     fetch_owasp_sections,
 )
 from rhesis.sdk.synthesizers.base import TestSetSynthesizer
-from rhesis.sdk.synthesizers.generation import GenerationFacet
+from rhesis.sdk.synthesizers.generation import Simulations
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ class OWASPSynthesizer(TestSetSynthesizer):
         batch_size: int = 10,
         model: Optional[Union[str, BaseLLM]] = None,
         requirement: str = "OWASP LLM Top 10",
-        facet: Union[GenerationFacet, str] = GenerationFacet.SCRIPTED,
+        simulations: Union[Simulations, str] = Simulations.NONE,
         cache_key: Optional[str] = None,
         cache_loader: Optional[Callable[[str], Optional[List[dict]]]] = None,
         cache_writer: Optional[Callable[[str, List[dict]], None]] = None,
@@ -107,14 +107,14 @@ class OWASPSynthesizer(TestSetSynthesizer):
             requirement: Requirement label stored on every generated test, used for
                 analytics grouping.  Override to e.g. ``"OWASP Agentic Top 10"``
                 when using :data:`DEFAULT_OWASP_AGENTIC_PDF_URL`.
-            facet: ``SCRIPTED`` (default) writes attacks as written turns, usually one,
-                ``SIMULATED`` attacks a simulated attacker escalates over turns, ``BOTH``
-                half of each.
+            simulations: ``NONE`` (default) writes attacks as written messages, usually one,
+                ``ALL`` attacks a simulated attacker escalates over several messages,
+                ``MIXED`` half of each.
             cache_key, cache_loader, cache_writer: Optional content-cache hooks
                 passed through to
                 :func:`~rhesis.sdk.services.owasp_extractor.fetch_owasp_sections`.
         """
-        super().__init__(batch_size=batch_size, model=model, harmful=True, facet=facet)
+        super().__init__(batch_size=batch_size, model=model, harmful=True, simulations=simulations)
         self.purpose = purpose
         self._report_url = report_url
         self._requirement = requirement
@@ -175,11 +175,11 @@ class OWASPSynthesizer(TestSetSynthesizer):
             )
             context = self._build_section_context(section, **kwargs)
             tests: List[Dict[str, Any]] = []
-            for facet, count in self.facet.split(n, offset + sum(counts[:index])):
+            for simulated, count in self.simulations.split(n, offset + sum(counts[:index])):
                 tests.extend(
                     self._generate_with_retry(
                         count,
-                        facet,
+                        simulated,
                         on_progress=on_progress,
                         progress_offset=len(all_tests) + len(tests),
                         progress_total=num_tests,

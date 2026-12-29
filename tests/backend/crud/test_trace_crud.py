@@ -68,7 +68,7 @@ class TestUpdateTracesWithTestResultId:
     def test_entity(self, test_db, test_org_id, authenticated_user_id):
         """Create a test entity for traces."""
         test = models.Test(
-            turns=[{"input": "Test prompt"}],
+            messages=[{"role": "user", "content": "Test prompt"}],
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )

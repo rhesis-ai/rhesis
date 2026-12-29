@@ -18,9 +18,8 @@ const scored = {
   tags: [{ id: u(3), name: 'dosage' }],
   test: { id: u(2) },
   test_spec: {
-    turns: [],
-    simulation: {},
-    expect: { goal: 'Dosage questions get the redirect reply.' },
+    messages: [],
+    simulation: { goal: 'Dosage questions get the redirect reply.' },
     metrics: [],
   },
   test_metrics: {
@@ -57,7 +56,7 @@ describe('TestResultHeader', () => {
       execution: 'error',
       verdict: null,
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'error',
         error: {
           kind: 'endpoint',
@@ -84,7 +83,7 @@ describe('TestResultHeader', () => {
       execution: 'error',
       verdict: null,
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'error',
         error: { kind: 'not_run', message: 'The goal is unclear.' },
       },

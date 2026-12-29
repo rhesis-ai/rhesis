@@ -29,23 +29,27 @@ _NATIVE_BACKENDS = ("rhesis", "custom")
 def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) -> "Expectations":
     """``TestSpec.expectations`` read from the test's columns, tolerating rows that break a
     spec rule. ``contract`` is what the goal judge reads besides."""
-    from rhesis.sdk.metrics import Expectations, TurnExpectations
+    from rhesis.backend.app.models.test import history_places
+    from rhesis.sdk.metrics import Expectations, ReplyExpectations
 
-    turns = [
+    messages = [m for m in test.messages or [] if isinstance(m, dict)]
+    stored = (test.expect_data or {}).get("replies") or []
+    count = sum(1 for m in messages if m.get("role") == "user")
+    replies = []
+    for place in range(count):
+        expect = stored[place] if place < len(stored) and isinstance(stored[place], dict) else {}
         # An empty expected response is none, as is an empty goal.
-        TurnExpectations(
-            response=(turn.get("expect") or {}).get("response") or None,
-            tool_calls=(turn.get("expect") or {}).get("tool_calls"),
+        replies.append(
+            ReplyExpectations(
+                response=expect.get("response") or None, tool_calls=expect.get("tool_calls")
+            )
         )
-        for turn in test.turns or []
-    ]
+    simulates = getattr(test, "simulate", False)
     return Expectations.of_test(
-        turns,
-        scripted=not getattr(test, "simulate", False),
+        replies,
+        scripted=not simulates,
         tool_calls=(test.expect_data or {}).get("tool_calls"),
-        given={
-            place for place, turn in enumerate(test.turns or []) if turn.get("reply") is not None
-        },
+        given=history_places(messages),
         goal=test.goal or None,
         instructions=getattr(test, "instructions", None) or None,
         restrictions=test.restrictions or None,
@@ -185,6 +189,14 @@ def _is_code_metric(metric: Any) -> bool:
     return backend == "sdk" or (bool(class_name) and _builtin_class(metric) is None)
 
 
+def metric_needs(metric: Any) -> list[str]:
+    """What a test must give for the metric to judge it: the expectations it compares with
+    (``response``, ``tool_calls``) and what else it reads from the test (``goal``)."""
+    needs = list(required_expectations(metric))
+    needs += [n for n in getattr(metric_class(metric), "TEST_NEEDS", ()) if n not in needs]
+    return [str(getattr(n, "value", n)) for n in needs]
+
+
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
     required = required_expectations(metric)
@@ -195,8 +207,8 @@ def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
     if getattr(expectations, field, None) is not None:
         return True
     # One turn's counts: a unit without its own is the metric's to report.
-    turns = getattr(expectations, "turns", None) or ()
-    return any(getattr(turn, field, None) is not None for turn in turns)
+    replies = getattr(expectations, "replies", None) or ()
+    return any(getattr(reply, field, None) is not None for reply in replies)
 
 
 def lacks_what_it_needs(metric: Any, expectations: Optional[Expectations]) -> bool:
@@ -332,7 +344,7 @@ _TURN_INDEX = TestExecutionContext.SpanAttributes.TURN_INDEX
 
 def reads_turns(metric: Any, expectations: Optional[Expectations]) -> bool:
     """Whether the metric needs each turn's place: it judges turns, picks spans by their
-    turn, or holds a span to its turn's expectations."""
+    place, or holds a span to its reply's expectations."""
     target = metric_target(metric)
     if target in _WHOLE_TRACE_TARGETS:
         return False
@@ -342,7 +354,7 @@ def reads_turns(metric: Any, expectations: Optional[Expectations]) -> bool:
     where = stored.get("where") if isinstance(stored, dict) else None
     if any(_TURN_INDEX in str((c or {}).get("field", "")) for c in where or ()):
         return True
-    return getattr(expectations, "turns", None) is not None
+    return getattr(expectations, "replies", None) is not None
 
 
 def without_turn_stamps(

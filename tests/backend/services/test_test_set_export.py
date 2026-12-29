@@ -25,7 +25,7 @@ def _set_with(test_db, org_id, user_id, *tests):
 
 
 @pytest.mark.integration
-def test_scripted_and_simulated_tests_export_their_shape(
+def test_written_and_simulated_tests_export_their_shape(
     test_db, test_org_id, authenticated_user_id
 ):
     topic = models.Topic(
@@ -36,8 +36,9 @@ def test_scripted_and_simulated_tests_export_their_shape(
     )
     test_db.add(topic)
     test_db.flush()
-    scripted = models.Test(
-        turns=[{"input": "Refund window?", "expect": {"response": "30 days"}}],
+    written = models.Test(
+        messages=[{"role": "user", "content": "Refund window?"}],
+        expect_data={"replies": [{"response": "30 days"}]},
         topic_id=topic.id,
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -45,11 +46,11 @@ def test_scripted_and_simulated_tests_export_their_shape(
     simulated = models.Test(
         simulate=True,
         goal="Get a refund",
-        max_turns=4,
+        max_messages=4,
         organization_id=test_org_id,
         user_id=authenticated_user_id,
     )
-    test_set = _set_with(test_db, test_org_id, authenticated_user_id, scripted, simulated)
+    test_set = _set_with(test_db, test_org_id, authenticated_user_id, written, simulated)
 
     rows = list(csv.DictReader(io.StringIO(export_test_set_csv(test_db, test_set.id, test_org_id))))
 
@@ -58,7 +59,7 @@ def test_scripted_and_simulated_tests_export_their_shape(
     assert question["topic"] == "Billing › Refunds"
     assert (question["input"], question["expected_response"]) == ("Refund window?", "30 days")
     assert conversation["goal"] == "Get a refund"
-    assert (conversation["simulate"], conversation["max_turns"]) == ("true", "4")
+    assert (conversation["simulate"], conversation["max_messages"]) == ("true", "4")
 
 
 @pytest.mark.integration

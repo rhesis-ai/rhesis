@@ -56,7 +56,7 @@ export interface ExplorerResult {
   status: string;
   reply: string | null;
   /** How many turns were sent; more than one reads as a conversation. */
-  sent_turns: number;
+  sent_messages: number;
   error: string | null;
   /** Keyed by metric name, as a test result's `test_metrics.metrics`. */
   metrics: Record<string, MetricResult>;

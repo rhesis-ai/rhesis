@@ -128,7 +128,7 @@ class TestResult(BaseEntity):
 
         ``verdict`` is named rather than looked up: ``"pass"`` or ``"fail"``.
 
-        Target one metric by name or one turn by label to judge just that part and
+        Target one metric by name or one reply by its number to judge just that part and
         leave the rest on their automated verdicts; name neither to judge the
         result as a whole.
 

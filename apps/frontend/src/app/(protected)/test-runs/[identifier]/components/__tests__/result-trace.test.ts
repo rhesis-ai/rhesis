@@ -17,7 +17,7 @@ describe('traceOfResult', () => {
       trace_id: 't-2',
       project_id: 'p-run',
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'script_ended',
         trace_id: 't-2',
         trace_project_id: 'p-prod',
@@ -34,7 +34,7 @@ describe('traceOfResult', () => {
     const scored = result({
       project_id: 'p-run',
       test_output: {
-        turns: [],
+        messages: [],
         stop_reason: 'script_ended',
         trace_id: 't-3',
         trace_project_id: 'p-prod',

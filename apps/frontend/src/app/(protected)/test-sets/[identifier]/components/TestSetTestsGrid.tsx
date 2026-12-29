@@ -34,7 +34,7 @@ interface TestSetTestsGridProps {
 function toFilters(state: EntityGridFilterState<TestFilters>) {
   return {
     search: state.search,
-    facet: state.drawer.facet,
+    simulation: state.drawer.simulation,
     requirement: state.drawer.requirement,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,

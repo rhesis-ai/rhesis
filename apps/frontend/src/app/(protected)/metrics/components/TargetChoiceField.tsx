@@ -130,7 +130,7 @@ const DESCRIBE_SEGMENT: Segment<string> = {
 
 /**
  * "What should this metric judge?" as a segmented control: each turn, the
- * whole conversation or a step inside the agent, with "More targets" adding
+ * whole test or a step inside the agent, with "More targets" adding
  * the rest. A step asks its kind, then which one by name.
  */
 const TargetChoiceField = React.forwardRef<

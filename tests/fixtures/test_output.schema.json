@@ -88,23 +88,40 @@
       "title": "ErrorKind",
       "type": "string"
     },
-    "OutputTurn": {
+    "MessageRole": {
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "MessageRole",
+      "type": "string"
+    },
+    "MessageSource": {
+      "description": "Who wrote a user message, stamped on its exchange's root span as ``rhesis.turn.source``.",
+      "enum": [
+        "script",
+        "given",
+        "simulated"
+      ],
+      "title": "MessageSource",
+      "type": "string"
+    },
+    "OutputMessage": {
       "additionalProperties": false,
-      "description": "One turn as it ran.",
+      "description": "One message of the run. A user message and its reply share a ``place``.",
       "properties": {
-        "index": {
+        "role": {
+          "$ref": "#/$defs/MessageRole"
+        },
+        "place": {
           "minimum": 0,
-          "title": "Index",
+          "title": "Place",
           "type": "integer"
         },
         "source": {
-          "$ref": "#/$defs/TurnSource"
+          "$ref": "#/$defs/MessageSource"
         },
-        "input": {
-          "title": "Input",
-          "type": "string"
-        },
-        "reply": {
+        "content": {
           "anyOf": [
             {
               "type": "string"
@@ -114,7 +131,7 @@
             }
           ],
           "default": null,
-          "title": "Reply"
+          "title": "Content"
         },
         "files": {
           "items": {
@@ -215,11 +232,11 @@
         }
       },
       "required": [
-        "index",
-        "source",
-        "input"
+        "role",
+        "place",
+        "source"
       ],
-      "title": "OutputTurn",
+      "title": "OutputMessage",
       "type": "object"
     },
     "RunError": {
@@ -233,7 +250,7 @@
           "title": "Message",
           "type": "string"
         },
-        "turn_index": {
+        "place": {
           "anyOf": [
             {
               "type": "integer"
@@ -243,7 +260,7 @@
             }
           ],
           "default": null,
-          "title": "Turn Index"
+          "title": "Place"
         },
         "failure": {
           "anyOf": [
@@ -305,7 +322,7 @@
     },
     "SimulationSummary": {
       "additionalProperties": false,
-      "description": "What Penelope reports about the turns she wrote, besides the turns themselves.",
+      "description": "What Penelope reports about the messages she wrote, besides the messages themselves.",
       "properties": {
         "findings": {
           "items": {
@@ -337,32 +354,22 @@
         "script_ended",
         "goal_achieved",
         "goal_failed",
-        "max_turns",
+        "max_messages",
         "timeout",
         "error"
       ],
       "title": "StopReason",
-      "type": "string"
-    },
-    "TurnSource": {
-      "description": "Who produced a turn, stamped on its root span as ``rhesis.turn.source``.",
-      "enum": [
-        "script",
-        "given",
-        "simulated"
-      ],
-      "title": "TurnSource",
       "type": "string"
     }
   },
   "additionalProperties": false,
   "description": "What a result stores about its run. Stored with ``exclude_none``.",
   "properties": {
-    "turns": {
+    "messages": {
       "items": {
-        "$ref": "#/$defs/OutputTurn"
+        "$ref": "#/$defs/OutputMessage"
       },
-      "title": "Turns",
+      "title": "Messages",
       "type": "array"
     },
     "stop_reason": {

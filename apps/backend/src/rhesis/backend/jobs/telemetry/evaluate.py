@@ -477,7 +477,7 @@ def _schedule_debounced_conversation_eval(
     or run it now when the app marked this turn the last (``ended``).
 
     Skips scheduling when the conversation has already been marked
-    complete (e.g. by Penelope finishing a multi-turn test), since
+    complete (e.g. by Penelope finishing a simulation), since
     an immediate evaluation was already dispatched.
     """
     try:

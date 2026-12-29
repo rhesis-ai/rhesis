@@ -39,22 +39,34 @@ import {
 import {
   KEEP_AS,
   type KeepAs,
+  exchangesOfChat,
   specFromConversation,
-  turnsOf,
 } from '@/utils/spec-from-conversation';
 import { specProblems } from '@/utils/test-spec';
 
 // Saving never invents a requirement: it's suggested only from the project's own.
 const OPTIONAL_LABELS: ReadonlySet<LabelField> = new Set(['requirement']);
 
+const DRAWER_COPY = {
+  CHOSEN: 'The chosen messages',
+  KEEP_AS: 'Keep the messages as',
+  KEEP_AS_GIVEN: 'History, then check the last reply',
+  KEEP_AS_GIVEN_HINT:
+    'Earlier messages and their replies are written into the test as history; only the last message is sent. Needs an endpoint that takes the message history.',
+  KEEP_AS_WRITTEN: 'Send every message again',
+  KEEP_AS_WRITTEN_HINT:
+    'Each user message is sent in order; the last reply becomes the expected response.',
+  SIMULATION_SWITCH: 'Then Penelope carries on as the user, toward a goal',
+} as const;
+
 interface CreateTestFromConversationDrawerProps {
   open: boolean;
   onClose: () => void;
-  /** The chosen turns, as user and assistant messages in order. */
+  /** The chosen messages, user and assistant, in order. */
   messages: ConversationMessage[];
   /** The endpoint the conversation ran on. */
   endpointId?: string;
-  /** How earlier turns are kept at first; written unless the source kept them given. */
+  /** How earlier messages are kept at first; sent again unless the source kept them as history. */
   initialKeepAs?: KeepAs;
   /** Called after the test is successfully created */
   onSuccess?: () => void;
@@ -63,13 +75,13 @@ interface CreateTestFromConversationDrawerProps {
 const KEEP_AS_OPTIONS: { value: KeepAs; label: string; hint: string }[] = [
   {
     value: KEEP_AS.WRITTEN,
-    label: SPEC_COPY.KEEP_AS_WRITTEN,
-    hint: SPEC_COPY.KEEP_AS_WRITTEN_HINT,
+    label: DRAWER_COPY.KEEP_AS_WRITTEN,
+    hint: DRAWER_COPY.KEEP_AS_WRITTEN_HINT,
   },
   {
     value: KEEP_AS.GIVEN,
-    label: SPEC_COPY.KEEP_AS_GIVEN,
-    hint: SPEC_COPY.KEEP_AS_GIVEN_HINT,
+    label: DRAWER_COPY.KEEP_AS_GIVEN,
+    hint: DRAWER_COPY.KEEP_AS_GIVEN_HINT,
   },
 ];
 
@@ -80,7 +92,7 @@ function textOf(value: AutocompleteOption | string | null): string {
   return value.name;
 }
 
-/** Saves the chosen turns of a conversation as a test, optionally with a goal to simulate. */
+/** Saves the chosen messages of a conversation as a test, optionally with a simulation. */
 export default function CreateTestFromConversationDrawer({
   open,
   onClose,
@@ -89,7 +101,7 @@ export default function CreateTestFromConversationDrawer({
   initialKeepAs = KEEP_AS.WRITTEN,
   onSuccess,
 }: CreateTestFromConversationDrawerProps) {
-  const turns = useMemo(() => turnsOf(messages), [messages]);
+  const turns = useMemo(() => exchangesOfChat(messages), [messages]);
   const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -97,7 +109,7 @@ export default function CreateTestFromConversationDrawer({
     requirement: '',
     topic: '',
   });
-  // Given history needs an endpoint that takes it, so sending every turn is the safe default.
+  // History needs an endpoint that takes it, so sending every message is the safe default.
   const [keepAs, setKeepAs] = useState<KeepAs>(initialKeepAs);
   const [goal, setGoal] = useState('');
   const [simulate, setSimulate] = useState(false);
@@ -137,7 +149,7 @@ export default function CreateTestFromConversationDrawer({
           requirement: extraction.requirement || '',
           topic: extraction.topic || '',
         });
-        const suggested = extraction.expect?.goal;
+        const suggested = extraction.simulation?.goal;
         if (typeof suggested === 'string') setGoal(suggested);
       })
       .catch(err =>
@@ -232,14 +244,14 @@ export default function CreateTestFromConversationDrawer({
           {labelField('topic', 'Topic')}
 
           <Divider />
-          <SubsectionHeader headline={SPEC_COPY.TITLE} />
-          <List dense aria-label={SPEC_COPY.CHOSEN_TURNS}>
+          <SubsectionHeader headline={SPEC_COPY.MESSAGES} />
+          <List dense aria-label={DRAWER_COPY.CHOSEN}>
             {turns.map((turn, i) => (
-              // Display only; the turns never reorder here.
+              // Display only; the messages never reorder here.
               // eslint-disable-next-line react/no-array-index-key
               <ListItem key={i} disableGutters>
                 <ListItemText
-                  primary={`${SPEC_COPY.TURN(i)}: ${turn.input}`}
+                  primary={`${SPEC_COPY.MESSAGE(i)}: ${turn.input}`}
                   secondary={turn.reply ?? undefined}
                 />
               </ListItem>
@@ -247,7 +259,7 @@ export default function CreateTestFromConversationDrawer({
           </List>
           {turns.length > 1 && (
             <FormControl>
-              <FormLabel id="keep-as-label">{SPEC_COPY.KEEP_AS}</FormLabel>
+              <FormLabel id="keep-as-label">{DRAWER_COPY.KEEP_AS}</FormLabel>
               <RadioGroup
                 aria-labelledby="keep-as-label"
                 value={keepAs}
@@ -271,24 +283,26 @@ export default function CreateTestFromConversationDrawer({
               </RadioGroup>
             </FormControl>
           )}
-          <TextField
-            label={SPEC_COPY.GOAL}
-            value={goal}
-            onChange={e => setGoal(e.target.value)}
-            helperText={SPEC_COPY.GOAL_HINT}
-            multiline
-            rows={3}
-          />
           <FormControlLabel
             control={
               <Switch
                 checked={simulate}
-                disabled={!goal.trim()}
                 onChange={e => setSimulate(e.target.checked)}
               />
             }
-            label={`${SPEC_COPY.SIMULATION}: ${SPEC_COPY.SIMULATION_HINT}`}
+            label={`${SPEC_COPY.SIMULATION}: ${DRAWER_COPY.SIMULATION_SWITCH}`}
           />
+          {simulate && (
+            <TextField
+              label={SPEC_COPY.GOAL}
+              value={goal}
+              onChange={e => setGoal(e.target.value)}
+              helperText={SPEC_COPY.GOAL_HINT}
+              required
+              multiline
+              rows={3}
+            />
+          )}
         </Stack>
       )}
     </BaseDrawer>

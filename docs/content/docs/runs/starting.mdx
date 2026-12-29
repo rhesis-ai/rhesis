@@ -18,9 +18,9 @@ are chosen.
 
 When you execute a test set, Rhesis:
 
-1. Sends each test's turns to the endpoint, hands it any given history, and lets the simulated user
-   carry on where a test simulates
-2. Records the conversation as a trace, each turn stamped with its place in the test
+1. Sends each test's messages to the endpoint, hands it any [history](/docs/tests#history), and lets
+   Penelope carry on where a test has a simulation
+2. Records the conversation as a trace, each message stamped with its place in the test
 3. Judges the trace with every metric that reaches the test
 4. Records a result per test in the run
 
@@ -198,8 +198,8 @@ Choose how tests are processed:
 
 ### Execution Model
 
-Select the model that drives the [simulated user](/docs/tests/conversation-simulation) in simulated
-tests. The option is hidden when the one test set you run holds no simulated test.
+Select the model that drives [Penelope](/docs/tests/conversation-simulation) in tests with a
+simulation. The option is hidden when the one test set you run holds no such test.
 
 - **Default model**: Uses the default execution model configured in your [Model settings](/docs/models).
 - **Specific model**: Choose any model connected to your organization.
@@ -221,13 +221,13 @@ expandable to that set's checks.
 | --- | --- | --- |
 | Endpoint Connectivity | Fresh-output runs | The selected endpoint can be reached before live execution. For an SDK endpoint it confirms the connector is connected and the function is still registered, without calling it, so no trace is added. It warns when the output mapping finds nothing in the answer, since every test would then have an empty output |
 | Evaluation Model | All runs | An evaluation model is configured and usable. A selected model that doesn't exist fails, rather than the run falling back to the default |
-| Execution Model | Runs with a simulated test | An execution model for the simulated user is configured and usable. A selected model that doesn't exist fails |
-| Given Turns | Runs with given history | The endpoint takes the message history (a `{{ messages }}` request mapping); otherwise tests with given turns end in an error |
+| Execution Model | Runs with a simulation | An execution model for Penelope is configured and usable. A selected model that doesn't exist fails |
+| Written History | Runs with history | The endpoint takes the message history (a `{{ messages }}` request mapping); otherwise tests with history end in an error |
 | Test Set Has Tests | All runs | Each selected test set contains tests |
 | Requirement-Metric Coverage | All runs | Tests have requirement and metric coverage for scoring |
 | Metric Functionality | All runs | Selected metrics can run before the full execution starts |
-| Metric-Endpoint Compatibility | All runs | Metrics that require `context`, `tool_calls`, or expected responses have the data they need from the endpoint mapping and tests. Expected responses are counted per sent turn of each scripted test; given turns and simulated tests are left out |
-| Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes. A simulated test counts the written turns it sends before the simulation, plus its turn limit |
+| Metric-Endpoint Compatibility | All runs | Metrics that require `context`, `tool_calls`, or expected responses have the data they need from the endpoint mapping and tests. Expected responses are counted per message sent; history and tests with a simulation are left out |
+| Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes. A test with a simulation counts the written messages it sends, plus its message limit, and Penelope's own goal check on each of her messages |
 
 <Callout type="info">
   Endpoint connectivity is skipped for **Reuse Outputs** runs because the endpoint

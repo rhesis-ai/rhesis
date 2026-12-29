@@ -1,5 +1,7 @@
 """Tests for file_import.transforms module."""
 
+import pytest
+
 from rhesis.backend.app.services.file_import.transforms import (
     apply_mapping,
     normalize_row,
@@ -49,43 +51,53 @@ class TestNormalizeRow:
         result = normalize_row({"input": {"content": "Hi", "language_code": "fr"}})
         assert result == {"prompt": {"content": "Hi", "language_code": "fr"}}
 
-    def test_a_turns_cell_is_read_as_json(self):
+    def test_a_messages_cell_is_read_as_json(self):
+        result = normalize_row({"messages": '[{"role": "user", "content": "Hi"}]'})
+        assert result["messages"] == [{"role": "user", "content": "Hi"}]
+
+    @pytest.mark.parametrize("column", ["messages", "turns"])
+    def test_a_cell_that_is_a_count_reads_as_max_messages(self, column):
+        result = normalize_row({column: "2-5"})
+        assert result == {"min_messages": 2, "max_messages": 5}
+
+    def test_an_old_turns_cell_is_read_as_json(self):
         result = normalize_row({"turns": '[{"input": "Hi", "reply": "Hello"}]'})
         assert result["turns"] == [{"input": "Hi", "reply": "Hello"}]
 
-    def test_a_turns_cell_that_is_a_count_reads_as_max_turns(self):
-        result = normalize_row({"turns": "2-5"})
-        assert "turns" not in result
-        assert (result["min_turns"], result["max_turns"]) == (2, 5)
+    @pytest.mark.parametrize("column", ["messages", "turns"])
+    def test_a_cell_that_is_not_json_is_kept_for_the_validator(self, column):
+        assert normalize_row({column: "[not json"})[column] == "[not json"
+        assert normalize_row({column: "Hi there"})[column] == "Hi there"
 
-    def test_a_turns_cell_that_is_not_json_is_kept_for_the_validator(self):
-        assert normalize_row({"turns": "[not json"})["turns"] == "[not json"
-        assert normalize_row({"turns": "Hi there"})["turns"] == "Hi there"
-
-    def test_a_numeric_turns_cell_reads_as_max_turns(self):
+    @pytest.mark.parametrize("column", ["messages", "turns"])
+    def test_a_numeric_cell_reads_as_max_messages(self, column):
         # Excel cells and JSON values arrive as numbers.
-        result = normalize_row({"turns": 3})
-        assert "turns" not in result
-        assert result["max_turns"] == 3
+        assert normalize_row({column: 3}) == {"max_messages": 3}
 
-    def test_one_number_of_turns_is_the_maximum_alone(self):
-        assert normalize_row({"max_turns": "3 turns"}) == {"max_turns": 3}
-        assert normalize_row({"max_turns": 4.0}) == {"max_turns": 4}
-
-    def test_a_range_of_turns_sets_both_bounds(self):
-        assert normalize_row({"max_turns": "2-5"}) == {"min_turns": 2, "max_turns": 5}
-
-    def test_a_maximum_alone_sets_no_minimum(self):
-        assert normalize_row({"max_turns": "max 5"}) == {"max_turns": 5}
-
-    def test_a_minimum_column_wins_over_the_ranges(self):
-        assert normalize_row({"min_turns": "1", "max_turns": "2-8"}) == {
-            "min_turns": "1",
-            "max_turns": 8,
+    def test_old_limit_columns_read_as_message_limits(self):
+        assert normalize_row({"min_turns": 2, "max_turns": 5}) == {
+            "min_messages": 2,
+            "max_messages": 5,
         }
 
-    def test_turns_that_arent_a_count_are_left_for_the_validator(self):
-        assert normalize_row({"max_turns": "lots"}) == {"max_turns": "lots"}
+    def test_one_number_of_messages_is_the_maximum_alone(self):
+        assert normalize_row({"max_messages": "3 messages"}) == {"max_messages": 3}
+        assert normalize_row({"max_messages": 4.0}) == {"max_messages": 4}
+
+    def test_a_range_of_messages_sets_both_bounds(self):
+        assert normalize_row({"max_messages": "2-5"}) == {"min_messages": 2, "max_messages": 5}
+
+    def test_a_maximum_alone_sets_no_minimum(self):
+        assert normalize_row({"max_messages": "max 5"}) == {"max_messages": 5}
+
+    def test_a_minimum_column_wins_over_the_ranges(self):
+        assert normalize_row({"min_messages": "1", "max_messages": "2-8"}) == {
+            "min_messages": "1",
+            "max_messages": 8,
+        }
+
+    def test_a_limit_that_isnt_a_count_is_left_for_the_validator(self):
+        assert normalize_row({"max_messages": "lots"}) == {"max_messages": "lots"}
 
     def test_metadata_text_that_isnt_a_json_object_becomes_notes(self):
         assert normalize_row({"metadata": "From the pilot"})["metadata"] == {
@@ -109,6 +121,9 @@ class TestParseTurnConfig:
     def test_single_integer_with_turns_word(self):
         assert parse_turn_config("3 turns") == (3, 3)
         assert parse_turn_config("1 turn") == (1, 1)
+
+    def test_single_integer_with_messages_word(self):
+        assert parse_turn_config("3 messages") == (3, 3)
 
     # Range formats
     def test_hyphen_range(self):

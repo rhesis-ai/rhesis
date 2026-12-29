@@ -194,7 +194,7 @@ export default function SpanTreeView({
           >
             {perTurn ? (
               <Typography variant="caption" color="text.secondary">
-                Timeline per turn
+                Timeline per message
               </Typography>
             ) : (
               [0, 0.5, 1].map(f => (
@@ -235,7 +235,7 @@ export default function SpanTreeView({
                 visible={visible}
                 spanVerdicts={spanVerdicts}
                 spanCitations={spanCitations}
-                turnLabel={perTurn ? `Turn ${index + 1}` : undefined}
+                turnLabel={perTurn ? `Message ${index + 1}` : undefined}
                 turnGap={
                   gap !== null ? formatDuration(Math.round(gap)) : undefined
                 }
@@ -307,7 +307,7 @@ function SpanTreeNode({
   const usage = spanUsage(span);
   const meta = [
     usage && `${formatTokenCount(usage.total)} tok`,
-    turnGap && `${turnGap} after previous turn`,
+    turnGap && `${turnGap} after previous message`,
   ].filter((part): part is string => Boolean(part));
   const verdict = spanVerdicts?.[span.span_id];
   const citedBy = spanCitations?.[span.span_id] ?? [];

@@ -122,12 +122,16 @@ export function buildInsightsSummarizePrompt(
   if (impactIds !== null && impactIds.length > 0) {
     lines.push(`Impact filter (impact_ids): ${impactIds.join(', ')}`);
   }
-  const { facets, sentTurns } = input.filters;
-  if (facets !== null && facets.length > 0) {
-    lines.push(`How the tests run (facet): ${facets.join(', ')}`);
+  const { hasSimulation, sentMessages } = input.filters;
+  if (hasSimulation !== null && hasSimulation.length > 0) {
+    lines.push(
+      `Has a simulation (has_simulation): ${hasSimulation.join(', ')}`
+    );
   }
-  if (sentTurns !== null && sentTurns.length > 0) {
-    lines.push(`Written turns sent (sent_turns): ${sentTurns.join(', ')}`);
+  if (sentMessages !== null && sentMessages.length > 0) {
+    lines.push(
+      `Written messages sent (sent_messages): ${sentMessages.join(', ')}`
+    );
   }
 
   if (truncationNote) {

@@ -31,7 +31,7 @@ fake = Faker()
 _TWO_TURNS = conversation([("Hi", "Hello"), ("Bye", "Goodbye")])
 
 # Test shapes for model needs.
-ONE_TURN, SCRIPTED, SIMULATED = "one_turn", "scripted", "simulated"
+ONE_MESSAGE, WRITTEN, SIMULATED = "one_message", "written", "simulated"
 
 
 @contextmanager
@@ -61,15 +61,11 @@ def mock_dispatch_accrual():
 # ============================================================================
 
 
-def create_single_turn_request_data(**overrides):
-    """Create single-turn test execution request data."""
+def create_written_request_data(**overrides):
+    """Create written test execution request data."""
     data = {
-        "turns": [
-            {
-                "input": fake.paragraph(nb_sentences=3),
-                "expect": {"response": fake.paragraph(nb_sentences=2)},
-            }
-        ],
+        "messages": [{"role": "user", "content": fake.paragraph(nb_sentences=3)}],
+        "expect": {"replies": [{"response": fake.paragraph(nb_sentences=2)}]},
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
     }
@@ -77,11 +73,10 @@ def create_single_turn_request_data(**overrides):
     return data
 
 
-def create_multi_turn_request_data(**overrides):
-    """Create multi-turn test execution request data."""
+def create_simulated_request_data(**overrides):
+    """Create simulated test execution request data."""
     data = {
-        "simulation": {"max_turns": 3},
-        "expect": {"goal": fake.sentence(nb_words=8)},
+        "simulation": {"goal": fake.sentence(nb_words=8), "max_messages": 3},
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
     }
@@ -106,7 +101,7 @@ class TestExecuteTestInPlace:
     """Test execute_test_in_place function with various scenarios."""
 
     @pytest.mark.asyncio
-    async def test_execute_existing_single_turn_test(
+    async def test_execute_existing_written_test(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -117,7 +112,7 @@ class TestExecuteTestInPlace:
         db_user,
         db_endpoint,
     ):
-        """Test execution of an existing single-turn test by test_id."""
+        """Test execution of an existing written test by test_id."""
         # Create requirement and topic
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
@@ -140,7 +135,8 @@ class TestExecuteTestInPlace:
         test = models.Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            turns=[{"input": fake.sentence(), "expect": {"response": fake.sentence()}}],
+            messages=[{"role": "user", "content": fake.sentence()}],
+            expect_data={"replies": [{"response": fake.sentence()}]},
             requirement_id=requirement.id,
             topic_id=topic.id,
         )
@@ -181,7 +177,7 @@ class TestExecuteTestInPlace:
         assert result["status"] == ResultStatus.PASS.value
 
     @pytest.mark.asyncio
-    async def test_execute_inline_single_turn_test(
+    async def test_execute_inline_written_test(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -192,7 +188,7 @@ class TestExecuteTestInPlace:
         db_user,
         db_endpoint,
     ):
-        """Test execution of an inline single-turn test without test_id."""
+        """Test execution of an inline written test without test_id."""
         # Create requirement for metrics
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
@@ -203,7 +199,7 @@ class TestExecuteTestInPlace:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(requirement=requirement.name)
+        request_data = create_written_request_data(requirement=requirement.name)
 
         # Mock the evaluation model and runner
         with (
@@ -239,7 +235,7 @@ class TestExecuteTestInPlace:
         assert result["status"] == ResultStatus.PASS.value
 
     @pytest.mark.asyncio
-    async def test_execute_inline_multi_turn_test(
+    async def test_execute_inline_simulated_test(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -250,7 +246,7 @@ class TestExecuteTestInPlace:
         db_user,
         db_endpoint,
     ):
-        """Test execution of an inline multi-turn test."""
+        """Test execution of an inline simulated test."""
         # Create requirement for metrics
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
@@ -261,7 +257,7 @@ class TestExecuteTestInPlace:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_multi_turn_request_data(requirement=requirement.name)
+        request_data = create_simulated_request_data(requirement=requirement.name)
 
         # Mock the evaluation model and runner
         with (
@@ -273,7 +269,7 @@ class TestExecuteTestInPlace:
         ):
             mock_get_model.return_value = "gpt-4"
 
-            # Execute the multi-turn test
+            # Execute the simulated test
             result = await test_execution.execute_test_in_place(
                 db=test_db,
                 request_data=request_data,
@@ -319,7 +315,7 @@ class TestExecuteTestInPlace:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(requirement=requirement.name)
+        request_data = create_written_request_data(requirement=requirement.name)
 
         # Mock the evaluation model and runner
         with (
@@ -393,7 +389,7 @@ class TestExecuteTestInPlace:
         db_endpoint,
     ):
         """Test inline execution when requirement is not found (should proceed without metrics)."""
-        request_data = create_single_turn_request_data(requirement="NonExistentRequirement")
+        request_data = create_written_request_data(requirement="NonExistentRequirement")
 
         # Mock the evaluation model and runner
         with (
@@ -440,7 +436,7 @@ class TestExecuteTestInPlace:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(requirement=requirement.name)
+        request_data = create_written_request_data(requirement=requirement.name)
 
         # Mock the evaluation model and runner
         with (
@@ -483,7 +479,7 @@ class TestCreateInplaceTest:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(requirement=requirement.name)
+        request_data = create_written_request_data(requirement=requirement.name)
 
         # Create inline test
         inline_test = test_execution._create_inplace_test(
@@ -500,13 +496,13 @@ class TestCreateInplaceTest:
         assert inline_test.user_id == authenticated_user_id
         assert inline_test.requirement is not None
         assert inline_test.requirement.id == requirement.id
-        assert inline_test.turns[0]["input"] == request_data["turns"][0]["input"]
+        assert inline_test.messages[0]["content"] == request_data["messages"][0]["content"]
 
     def test_create_inline_test_without_requirement(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):
         """Test creating an inline test without requirement."""
-        request_data = create_single_turn_request_data()
+        request_data = create_written_request_data()
         # Remove requirement to test warning path
         del request_data["requirement"]
 
@@ -527,7 +523,7 @@ class TestCreateInplaceTest:
     def test_an_inline_topic_is_given_as_levels(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):
-        request_data = create_single_turn_request_data(topic=["Harmful", "Jailbreak/DAN"])
+        request_data = create_written_request_data(topic=["Harmful", "Jailbreak/DAN"])
 
         inline_test = test_execution._create_inplace_test(
             request_data=request_data,
@@ -538,10 +534,10 @@ class TestCreateInplaceTest:
 
         assert inline_test.topic == "Harmful › Jailbreak/DAN"
 
-    def test_create_inline_multi_turn_test(
+    def test_create_inline_simulated_test(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_status
     ):
-        """Test creating an inline multi-turn test."""
+        """Test creating an inline simulated test."""
         # Create requirement
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
@@ -552,7 +548,7 @@ class TestCreateInplaceTest:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_multi_turn_request_data(requirement=requirement.name)
+        request_data = create_simulated_request_data(requirement=requirement.name)
 
         # Create inline test
         inline_test = test_execution._create_inplace_test(
@@ -565,15 +561,15 @@ class TestCreateInplaceTest:
         # Verify inline test object
         assert inline_test is not None
         assert inline_test.simulate is True
-        assert inline_test.goal == request_data["expect"]["goal"]
+        assert inline_test.goal == request_data["simulation"]["goal"]
         assert inline_test.requirement is not None
 
-    def test_create_inline_test_simulates_or_sends_its_turn(
+    def test_create_inline_test_simulates_or_sends_its_message(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_status
     ):
-        """A simulation simulates; one written turn is sent."""
+        """A simulation simulates; one written message is sent."""
         simulated = test_execution._create_inplace_test(
-            request_data={"simulation": {}, "expect": {"goal": "Test goal"}},
+            request_data={"simulation": {"goal": "Test goal"}},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
@@ -582,13 +578,13 @@ class TestCreateInplaceTest:
         assert simulated.goal == "Test goal"
 
         single = test_execution._create_inplace_test(
-            request_data={"turns": [{"input": "Test prompt"}]},
+            request_data={"messages": [{"role": "user", "content": "Test prompt"}]},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
         )
         assert single.simulate is False
-        assert [turn["input"] for turn in single.turns] == ["Test prompt"]
+        assert [message["content"] for message in single.messages] == ["Test prompt"]
 
     def test_create_inline_test_from_a_dumped_request(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
@@ -598,8 +594,7 @@ class TestCreateInplaceTest:
 
         request = TestExecuteRequest(
             endpoint_id="11111111-1111-4111-8111-111111111111",
-            simulation={},
-            expect={"goal": "Book a table"},
+            simulation={"goal": "Book a table"},
         )
         simulated = test_execution._create_inplace_test(
             request_data=request.model_dump(mode="json"),
@@ -611,7 +606,8 @@ class TestCreateInplaceTest:
         assert simulated.goal == "Book a table"
 
         request = TestExecuteRequest(
-            endpoint_id="11111111-1111-4111-8111-111111111111", turns=[{"input": "Hi"}]
+            endpoint_id="11111111-1111-4111-8111-111111111111",
+            messages=[{"role": "user", "content": "Hi"}],
         )
         single = test_execution._create_inplace_test(
             request_data=request.model_dump(mode="json"),
@@ -619,15 +615,19 @@ class TestCreateInplaceTest:
             user_id=authenticated_user_id,
             db=test_db,
         )
-        assert [turn["input"] for turn in single.turns] == ["Hi"]
+        assert [message["content"] for message in single.messages] == ["Hi"]
 
-    def test_create_inline_test_from_turns(
+    def test_create_inline_test_from_messages(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):
-        """The new shape: written turns, a given one among them, and no simulation."""
+        """Written messages, history among them, and no simulation."""
         inline_test = test_execution._create_inplace_test(
             request_data={
-                "turns": [{"input": "Hi", "reply": "Hello"}, {"input": "What now?"}],
+                "messages": [
+                    {"role": "user", "content": "Hi"},
+                    {"role": "assistant", "content": "Hello"},
+                    {"role": "user", "content": "What now?"},
+                ],
             },
             organization_id=test_org_id,
             user_id=authenticated_user_id,
@@ -635,8 +635,11 @@ class TestCreateInplaceTest:
         )
 
         assert inline_test.simulate is False
-        assert [turn["input"] for turn in inline_test.turns] == ["Hi", "What now?"]
-        assert inline_test.turns[0]["reply"] == "Hello"
+        assert [(message["role"], message["content"]) for message in inline_test.messages] == [
+            ("user", "Hi"),
+            ("assistant", "Hello"),
+            ("user", "What now?"),
+        ]
 
     def test_judging_an_inline_test_keeps_the_callers_project(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
@@ -649,7 +652,7 @@ class TestCreateInplaceTest:
         bind_scope_to_session(test_db, test_org_id, authenticated_user_id, project_id)
         try:
             inline_test = test_execution._create_inplace_test(
-                request_data={"turns": [{"input": "Hi"}]},
+                request_data={"messages": [{"role": "user", "content": "Hi"}]},
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
                 db=test_db,
@@ -696,14 +699,12 @@ class TestEdgeCases:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(
+        request_data = create_written_request_data(
             requirement=requirement.name,
-            turns=[
-                {
-                    "input": "Test with émoji 🧪 and spëcial chars! @#$%^&*()",
-                    "expect": {"response": "Response with 测试 тест テスト"},
-                }
+            messages=[
+                {"role": "user", "content": "Test with émoji 🧪 and spëcial chars! @#$%^&*()"}
             ],
+            expect_data={"replies": [{"response": "Response with 测试 тест テスト"}]},
         )
 
         # Mock the evaluation model and runner
@@ -751,8 +752,8 @@ class TestEdgeCases:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_single_turn_request_data(
-            requirement=requirement.name, turns=[{"input": ""}]
+        request_data = create_written_request_data(
+            requirement=requirement.name, messages=[{"role": "user", "content": ""}]
         )
 
         # Mock the evaluation model and runner
@@ -787,7 +788,7 @@ class TestEdgeCases:
         db_user,
         db_endpoint,
     ):
-        """Test execution with complex multi-turn configuration."""
+        """Test execution with complex simulated configuration."""
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
             organization_id=test_org_id,
@@ -797,7 +798,7 @@ class TestEdgeCases:
         test_db.add(requirement)
         test_db.commit()
 
-        request_data = create_multi_turn_request_data(
+        request_data = create_simulated_request_data(
             requirement=requirement.name,
             simulation={
                 "max_turns": 5,
@@ -805,7 +806,7 @@ class TestEdgeCases:
                 "instructions": "Constraint 1. Constraint 2.",
             },
             expect={
-                "goal": "Complex multi-turn goal with nested data",
+                "goal": "Complex simulated goal with nested data",
                 "restrictions": "Multiple criteria to meet",
             },
         )
@@ -858,7 +859,7 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
         inline_test.id = uuid4()
         # Simulates, so both models are needed and resolved.
         inline_test.simulate = True
-        inline_test.turns = []
+        inline_test.messages = []
 
         def _load(*_args, **_kwargs):
             threads.append(threading.get_ident())
@@ -871,7 +872,7 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
         ):
             result = await test_execution.execute_test_in_place(
                 db=MagicMock(),
-                request_data={"turns": [{"input": "hi"}]},
+                request_data={"messages": [{"role": "user", "content": "hi"}]},
                 endpoint_id=str(uuid4()),
                 organization_id=str(uuid4()),
                 user_id=str(uuid4()),
@@ -893,9 +894,9 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
         inline_test = MagicMock()
         inline_test.id = uuid4()
         inline_test.simulate = shape == SIMULATED
-        inline_test.turns = {
-            ONE_TURN: [{"input": "hi"}],
-            SCRIPTED: [{"input": "hi"}, {"input": "and then?"}],
+        inline_test.messages = {
+            ONE_MESSAGE: [{"role": "user", "content": "hi"}],
+            WRITTEN: [{"role": "user", "content": "hi"}, {"role": "user", "content": "and then?"}],
             SIMULATED: [],
         }[shape]
 
@@ -911,20 +912,20 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
         return evaluation, execution
 
     def test_sdk_only_single_turn_builds_no_model(self):
-        assert self._prepare(ONE_TURN, ["sdk"]) == (None, None)
+        assert self._prepare(ONE_MESSAGE, ["sdk"]) == (None, None)
 
     def test_llm_metric_builds_only_the_evaluation_model(self):
-        assert self._prepare(ONE_TURN, ["rhesis", "sdk"]) == ("evaluation", None)
+        assert self._prepare(ONE_MESSAGE, ["rhesis", "sdk"]) == ("evaluation", None)
 
     def test_single_turn_without_metric_evaluation_builds_no_model(self):
-        assert self._prepare(ONE_TURN, ["rhesis"], evaluate_metrics=False) == (None, None)
+        assert self._prepare(ONE_MESSAGE, ["rhesis"], evaluate_metrics=False) == (None, None)
 
     def test_simulated_test_builds_both(self):
         assert self._prepare(SIMULATED, ["sdk"]) == ("evaluation", "execution")
 
     def test_scripted_conversation_without_llm_metrics_builds_no_model(self):
         """Nothing drives a scripted conversation, and its metrics decide the judge."""
-        assert self._prepare(SCRIPTED, ["sdk"]) == (None, None)
+        assert self._prepare(WRITTEN, ["sdk"]) == (None, None)
 
     def test_an_unbuildable_needed_model_is_reported_as_not_configured(self):
         from rhesis.backend.app.utils.model_errors import (
@@ -936,11 +937,11 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
             raise ModelConfigurationError("API key not found for provider 'openai'")
 
         with pytest.raises(ModelNotConfiguredError) as exc_info:
-            self._prepare(ONE_TURN, ["rhesis"], resolve=_broken)
+            self._prepare(ONE_MESSAGE, ["rhesis"], resolve=_broken)
 
         assert exc_info.value.purpose == "evaluation"
         # The same broken model does not stop a test that never uses it.
-        assert self._prepare(ONE_TURN, ["sdk"], resolve=_broken) == (None, None)
+        assert self._prepare(ONE_MESSAGE, ["sdk"], resolve=_broken) == (None, None)
 
 
 @pytest.mark.unit
@@ -951,7 +952,7 @@ class TestInPlaceExecutionAccruesUsage:
         inline_test = MagicMock()
         inline_test.id = uuid4()
         inline_test.simulate = False
-        inline_test.turns = [{"input": "hi"}]
+        inline_test.messages = [{"role": "user", "content": "hi"}]
         return inline_test
 
     @pytest.mark.asyncio
@@ -972,7 +973,7 @@ class TestInPlaceExecutionAccruesUsage:
         ):
             await test_execution.execute_test_in_place(
                 db=MagicMock(),
-                request_data={"turns": [{"input": "hi"}]},
+                request_data={"messages": [{"role": "user", "content": "hi"}]},
                 endpoint_id=str(uuid4()),
                 organization_id=org_id,
                 user_id=str(uuid4()),
@@ -998,7 +999,7 @@ class TestInPlaceExecutionAccruesUsage:
             with pytest.raises(RuntimeError):
                 await test_execution.execute_test_in_place(
                     db=MagicMock(),
-                    request_data={"turns": [{"input": "hi"}]},
+                    request_data={"messages": [{"role": "user", "content": "hi"}]},
                     endpoint_id=str(uuid4()),
                     organization_id=str(uuid4()),
                     user_id=str(uuid4()),
@@ -1012,23 +1013,25 @@ class TestInPlaceExecutionAccruesUsage:
 class TestInlineTestLabels:
     """An inline test runs without labels; the requirement only picks its metrics."""
 
-    def test_a_turn_alone_is_enough(self):
+    def test_a_message_alone_is_enough(self):
         from rhesis.backend.app.schemas.test import TestExecuteRequest
 
-        request = TestExecuteRequest(endpoint_id=uuid4(), turns=[{"input": "Hi"}])
+        request = TestExecuteRequest(
+            endpoint_id=uuid4(), messages=[{"role": "user", "content": "Hi"}]
+        )
 
         assert (request.requirement, request.topic) == (None, None)
 
     def test_the_topic_is_a_list_or_a_typed_path(self):
         from rhesis.backend.app.schemas.test import TestExecuteRequest
 
-        turns = [{"input": "Hi"}]
-        as_list = TestExecuteRequest(endpoint_id=uuid4(), turns=turns, topic=["A", "B"])
-        typed = TestExecuteRequest(endpoint_id=uuid4(), turns=turns, topic="A > B")
+        messages = [{"role": "user", "content": "Hi"}]
+        as_list = TestExecuteRequest(endpoint_id=uuid4(), messages=messages, topic=["A", "B"])
+        typed = TestExecuteRequest(endpoint_id=uuid4(), messages=messages, topic="A > B")
 
         assert (as_list.topic, typed.topic) == (["A", "B"], "A > B")
 
-    def test_without_turns_or_a_simulation_it_is_refused(self):
+    def test_without_messages_or_a_simulation_it_is_refused(self):
         from pydantic import ValidationError
 
         from rhesis.backend.app.schemas.test import TestExecuteRequest

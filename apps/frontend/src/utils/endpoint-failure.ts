@@ -8,6 +8,7 @@ import {
   type EndpointFailure,
   type TestOutput,
 } from '@/utils/api-client/interfaces/test-results';
+import { MESSAGE_ROLE } from '@/utils/api-client/interfaces/test-spec';
 
 export interface EndpointFailureSummary {
   /** HTTP status, when the failure carried one. Absent for SDK/connector and network errors. */
@@ -73,10 +74,12 @@ export function endpointFailureOf(
 ): EndpointFailureSummary | null {
   const error = output?.error;
   if (!error || error.kind !== ERROR_KIND.ENDPOINT) return null;
-  const index = error.turn_index;
+  const place = error.place;
   const failure =
-    (index !== null && index !== undefined
-      ? output.turns?.[index]?.error
+    (place !== null && place !== undefined
+      ? output.messages?.find(
+          m => m.role === MESSAGE_ROLE.ASSISTANT && m.place === place
+        )?.error
       : undefined) ?? error.failure;
   if (!failure) {
     return { message: error.message, summary: error.message };

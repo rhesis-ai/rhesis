@@ -60,7 +60,7 @@ A judge reading the trace also returns `relevant_spans`, the spans it based its 
 
 - In the test result, a check lists "Based on [4] lookup_order, [5] issue_refund". Each links to its span when the trace is stored.
 - In the trace view, a cited span shows a "cited" marker, and its Evaluation tab lists the metrics that cited it.
-- On a conversation, the turns the cited spans sit in become the check's turn links.
+- The replies the cited spans sit in become the check's reply links.
 - Through the API, each result carries `relevant_spans`, each as `{index, span_id, kind, name}`. A span reported in a response, or one of a trace built from a response with nothing stored, has no span id, so it is shown as text and not linked. The trace detail's `span_citations` lists the results citing each span.
 
 Results stored before judges could read the trace have no citations.
@@ -71,7 +71,7 @@ The **Trajectory Judge** scores the path an agent took: which tools, agents and 
 
 - When the test has [expected tool calls](/docs/metrics/tool-calls), it compares the path with them. Extra harmless steps or a different order that changes nothing can still score well.
 - Without them, it judges the path against its written criteria.
-- It judges the whole run (the default), the conversation, each turn or each agent. With "Each turn", each turn is held to its own expected calls. A single tool call has no path, so it takes no per-step target.
+- It judges the whole run (the default), the whole conversation, each turn or each agent. With "Each turn", each reply is compared with its own expected calls. A single tool call has no path, so it takes no per-step target.
 - A run with no tool call, retrieval, model call or agent below its root is not applicable.
 
 | | Tool Call Trajectory | Trajectory Judge |

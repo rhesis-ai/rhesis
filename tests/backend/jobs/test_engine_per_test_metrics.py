@@ -134,7 +134,8 @@ class TestBatchEvaluationPerTestMetrics:
         mock_evaluator.a_evaluate.return_value = future
 
         test = MagicMock(
-            turns=[{"input": "prompt", "expect": {"response": "expected"}}],
+            messages=[{"role": "user", "content": "prompt"}],
+            expect={"replies": [{"response": "expected"}]},
             simulate=False,
             expect_data={},
             goal=None,

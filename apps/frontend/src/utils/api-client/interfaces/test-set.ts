@@ -2,8 +2,8 @@ import { UUID } from 'crypto';
 import { Status } from './status';
 import { Tag } from './tag';
 import type { MetricTarget } from './metric';
-import type { Expect, Simulation, Turn } from './test-spec';
-import type { GenerationFacet } from '@/constants/generation-facet';
+import type { Expect, Message, Simulation } from './test-spec';
+import type { GenerationSimulations } from '@/constants/generation-simulations';
 
 export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
 
@@ -136,7 +136,7 @@ export interface GenerateTestsRequest {
   batch_size?: number;
   sources?: SourceData[];
   name?: string; // Only used for bulk generation
-  facet?: GenerationFacet; // Defaults to scripted on the backend
+  simulations?: GenerationSimulations; // Defaults to none on the backend
   model_id?: string; // Override user's default generation model for this request
   project_id?: string; // Required for bulk generation via POST /test_sets/generate
 }
@@ -158,11 +158,11 @@ interface GeneratedTestBase {
 }
 
 /**
- * A generated test in the test's own shape: written turns, each with its
- * expected response, and a goal and a simulation when it is simulated.
+ * A generated test in the test's own shape: its messages, what each reply
+ * should be, and a simulation with its goal when it has one.
  */
 export interface GeneratedTest extends GeneratedTestBase {
-  turns?: Turn[];
+  messages?: Message[];
   simulation?: Simulation | null;
   expect?: Expect;
   language_code?: string | null;
@@ -233,7 +233,7 @@ export interface TestPipelineRequest {
   prompt: string;
   project_id?: string;
   previous_messages?: IterationMessage[];
-  facet?: GenerationFacet;
+  simulations?: GenerationSimulations;
   num_tests?: number;
   sources?: SourceData[];
   model_id?: string;
@@ -284,6 +284,6 @@ export interface TestSetExecutionRequest {
 export interface TestSetExecutionResponse {
   test_run_id: string;
   test_run_name?: string;
-  /** Set when preflight would have warned, e.g. given turns on an endpoint without history. */
+  /** Set when preflight would have warned, e.g. history on an endpoint without history. */
   warning?: string;
 }

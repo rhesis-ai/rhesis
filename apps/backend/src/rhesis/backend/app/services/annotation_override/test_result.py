@@ -91,7 +91,9 @@ def _has_evaluable_content(db_test_result: models.TestResult) -> bool:
     from rhesis.backend.app.services.test_output import stored_output
 
     output = stored_output(db_test_result.test_output)
-    return output is not None and any(turn.reply is not None for turn in output.turns)
+    return output is not None and any(
+        not m.is_user and m.content is not None for m in output.messages
+    )
 
 
 def apply_override(

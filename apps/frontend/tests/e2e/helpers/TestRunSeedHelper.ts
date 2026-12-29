@@ -111,13 +111,18 @@ export async function seedCompletedTestRun(page: Page): Promise<string> {
         metrics: { 'Answer Fluency': metricResult(passed) },
       },
       test_output: {
-        turns: [
+        messages: [
           {
-            index: 0,
+            role: 'user',
+            place: 0,
             source: 'script',
-            input: 'Seeded question from the E2E helper.',
-            reply: 'Seeded response from the E2E helper.',
-            files: [],
+            content: 'Seeded question from the E2E helper.',
+          },
+          {
+            role: 'assistant',
+            place: 0,
+            source: 'script',
+            content: 'Seeded response from the E2E helper.',
           },
         ],
         stop_reason: 'script_ended',

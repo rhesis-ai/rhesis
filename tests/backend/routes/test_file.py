@@ -27,7 +27,7 @@ class TestFileRoutes:
         resp = authenticated_client.post("/requirements/", json=requirement_data)
         assert resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED)
 
-        test_data = {"turns": [{"input": "Test prompt for file testing"}]}
+        test_data = {"messages": [{"role": "user", "content": "Test prompt for file testing"}]}
         resp = authenticated_client.post("/tests/", json=test_data)
         assert resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED)
         return resp.json()["id"]
@@ -188,7 +188,9 @@ class TestFileNestedRoutes:
 
     def _create_test_with_file(self, authenticated_client: TestClient) -> tuple:
         """Create a test and upload a file to it. Returns (test_id, file_id)."""
-        test_data = {"turns": [{"input": "Test prompt for nested route testing"}]}
+        test_data = {
+            "messages": [{"role": "user", "content": "Test prompt for nested route testing"}]
+        }
         resp = authenticated_client.post("/tests/", json=test_data)
         assert resp.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED)
         test_id = resp.json()["id"]
@@ -220,7 +222,7 @@ class TestFileNestedRoutes:
     def test_list_files_empty(self, authenticated_client: TestClient):
         """GET /tests/{test_id}/files with no files returns empty list."""
         # Create a test with no files
-        test_data = {"turns": [{"input": "Test prompt with no files"}]}
+        test_data = {"messages": [{"role": "user", "content": "Test prompt with no files"}]}
         resp = authenticated_client.post("/tests/", json=test_data)
         assert resp.status_code in (
             status.HTTP_200_OK,

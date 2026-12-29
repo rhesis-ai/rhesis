@@ -79,13 +79,8 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      turns: [
-        {
-          input: 'Where is my order?',
-          expect: { tool_calls: [{ name: 'old' }] },
-        },
-      ],
-      expect: {},
+      messages: [{ role: 'user', content: 'Where is my order?' }],
+      expect: { replies: [{ tool_calls: [{ name: 'old' }] }] },
       metrics: [],
     });
 
@@ -108,15 +103,9 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        turns: [
-          {
-            input: 'Where is my order?',
-            files: [],
-            expect: { tool_calls: [LOOKUP, REFUND] },
-          },
-        ],
+        messages: [{ role: 'user', content: 'Where is my order?', files: [] }],
         simulation: null,
-        expect: {},
+        expect: { replies: [{ tool_calls: [LOOKUP, REFUND] }] },
         metrics: [],
       })
     );
@@ -135,13 +124,13 @@ describe('CopyToolCallsDialog', () => {
     mockGetTest
       .mockResolvedValueOnce({
         id: 'test-1',
-        turns: [{ input: 'First', expect: { tool_calls: null } }],
+        messages: [{ role: 'user', content: 'First' }],
         expect: {},
         metrics: [],
       })
       .mockResolvedValue({
         id: 'test-1',
-        turns: [{ input: 'Edited', expect: { tool_calls: null } }],
+        messages: [{ role: 'user', content: 'Edited' }],
         expect: {},
         metrics: [],
       });
@@ -164,11 +153,9 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        turns: [
-          { input: 'Edited', files: [], expect: { tool_calls: [LOOKUP] } },
-        ],
+        messages: [{ role: 'user', content: 'Edited', files: [] }],
         simulation: null,
-        expect: {},
+        expect: { replies: [{ tool_calls: [LOOKUP] }] },
         metrics: [],
       })
     );
@@ -182,7 +169,7 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      turns: [{ input: 'Where is my order?', expect: { tool_calls: null } }],
+      messages: [{ role: 'user', content: 'Where is my order?' }],
       expect: {},
       metrics: [],
     });
@@ -198,21 +185,15 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        turns: [
-          {
-            input: 'Where is my order?',
-            files: [],
-            expect: { tool_calls: [{ name: 'lookup_order' }] },
-          },
-        ],
+        messages: [{ role: 'user', content: 'Where is my order?', files: [] }],
         simulation: null,
-        expect: {},
+        expect: { replies: [{ tool_calls: [{ name: 'lookup_order' }] }] },
         metrics: [],
       })
     );
   });
 
-  it('replaces the calls turn by turn on a scripted conversation', async () => {
+  it('replaces the calls reply by reply on a test without a simulation', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP, REFUND],
       per_turn: [[LOOKUP], [], [REFUND]],
@@ -220,24 +201,25 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      turns: [
-        { input: 'Hi', reply: 'Hello' },
-        { input: 'My order?' },
-        { input: 'Refund it' },
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'My order?' },
+        { role: 'user', content: 'Refund it' },
       ],
-      expect: { goal: 'Get a refund', tool_calls: [{ name: 'old' }] },
+      expect: { tool_calls: [{ name: 'old' }] },
       metrics: [],
     });
 
     const dialog = await open();
     expect(
       await within(dialog).findByRole('list', {
-        name: 'From this trace, turn 3',
+        name: 'From this trace, reply 3',
       })
     ).toHaveTextContent('issue_refund');
     expect(
       within(dialog).getByRole('list', {
-        name: "The test's current calls, the whole conversation",
+        name: "The test's current calls, the whole test",
       })
     ).toHaveTextContent('old');
     expect(
@@ -250,19 +232,22 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        turns: [
-          { input: 'Hi', files: [], reply: 'Hello', expect: {} },
-          { input: 'My order?', files: [], expect: { tool_calls: [] } },
-          { input: 'Refund it', files: [], expect: { tool_calls: [REFUND] } },
+        messages: [
+          { role: 'user', content: 'Hi', files: [] },
+          { role: 'assistant', content: 'Hello' },
+          { role: 'user', content: 'My order?', files: [] },
+          { role: 'user', content: 'Refund it', files: [] },
         ],
         simulation: null,
-        expect: { goal: 'Get a refund' },
+        expect: {
+          replies: [{}, { tool_calls: [] }, { tool_calls: [REFUND] }],
+        },
         metrics: [],
       })
     );
   });
 
-  it('puts the whole run on the conversation of a simulated test', async () => {
+  it('puts the whole run on the whole test when it has a simulation', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP, REFUND],
       per_turn: [[LOOKUP], [REFUND]],
@@ -270,9 +255,9 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      turns: [],
-      simulation: { max_turns: 4 },
-      expect: { goal: 'Get a refund' },
+      messages: [],
+      simulation: { goal: 'Get a refund', max_messages: 4 },
+      expect: {},
       metrics: [],
     });
 
@@ -284,14 +269,16 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        turns: [],
+        messages: [],
         simulation: {
-          instructions: null,
+          goal: 'Get a refund',
+          restrictions: null,
           scenario: null,
-          min_turns: null,
-          max_turns: 4,
+          instructions: null,
+          min_messages: null,
+          max_messages: 4,
         },
-        expect: { goal: 'Get a refund', tool_calls: [LOOKUP, REFUND] },
+        expect: { tool_calls: [LOOKUP, REFUND] },
         metrics: [],
       })
     );

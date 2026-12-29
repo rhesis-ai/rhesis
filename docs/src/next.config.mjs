@@ -27,8 +27,8 @@ const MOVED = [
   ['/glossary/test-type', '/glossary/test'],
   ['/glossary/test-set-type', '/glossary/test-set'],
   ['/glossary/category', '/glossary/topic'],
-  ['/glossary/single-turn-test', '/glossary/scripted-test'],
-  ['/glossary/multi-turn-test', '/glossary/simulated-test'],
+  ['/glossary/single-turn-test', '/glossary/test'],
+  ['/glossary/multi-turn-test', '/glossary/simulation'],
 ]
 
 const withNextra = nextra({

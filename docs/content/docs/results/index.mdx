@@ -1,43 +1,42 @@
 ---
 title: Results
-description: Read a test's result in a run turn by turn, with given history marked, expected values next to the replies, and each metric's verdict, including turns that were not judged.
-keywords: [test result, LLM evaluation result, turn verdict, not judged, metric reason, conversation view]
+description: Read a test's result in a run message by message, with history marked, expected responses next to the replies, and each metric's verdict, including replies that were not judged.
+keywords: [test result, LLM evaluation result, reply verdict, not judged, metric reason, message history]
 ---
 
 # Results
 
-A result is one test in one run: the conversation the run had, recorded as a trace, and every metric's
-verdict on it. Open a run's **Tests** tab and select a test to open its result.
+A result is one test in one run. It holds the messages and replies, recorded as a trace, and every
+metric's verdict on them. Open a run's **Tests** tab and select a test to open its result.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-results-conversation.webp"
   darkSrc="/screenshots/rhesis-ai-test-results-conversation-dark.webp"
-  alt="Conversation tab of a test result showing each turn with the user's message, the reply, the expected response and the turn's verdict"
+  alt="Messages tab of a test result showing each message with its reply, the expected response and the reply's verdict"
 />
 
-The result's tabs are **Conversation**, **Evaluation**, **Traces**, **Annotations**, **History**
+The result's tabs are **Messages**, **Evaluation**, **Traces**, **Annotations**, **History**
 and **Tasks & Comments**. **Open test** opens the test as it is now.
 
-## Conversation
+## Messages
 
-The conversation shows each turn in order, headed **Turn N**, or **Exchange** for a one-turn test:
+The **Messages** tab shows each user message with its reply, in order, headed **Message 1**,
+**Message 2** and so on:
 
 - What the user said and the reply, with the reply's context, metadata and tool calls. A reply that
   is valid JSON is pretty-printed.
-- Turns written as given history carry a **Given history** chip and show the reply that was written.
-  They were handed to the endpoint, not sent.
-- A written turn's **Expected response**, under its reply.
-- A turn's verdict chip (**Passed**, **Failed**, **Error** or **Inconclusive**) comes only from the
-  metrics run on that turn, and **Findings** lists them. A reviewer's verdict on a turn wins.
-- For a simulated test, **Simulation setup** shows the scenario and instructions the simulated user
-  had.
+- A message written as history is marked **History, not sent** and shows the reply that was written.
+- The reply's **Expected response**, when the test gives one.
+- A verdict chip (**Passed**, **Failed**, **Error** or **Inconclusive**), which comes only from the
+  metrics run on that reply. **Findings** lists them. A reviewer's verdict on a reply wins.
+- For a test with a simulation, **Simulation setup** shows the scenario and instructions Penelope had.
 
-Click a reply to open its trace on that turn. Conversation metrics and the goal decide the result of
-the whole conversation and don't colour turns. In the summary at the end, each of them links the
-turns it cites with "See turn N".
+Click a reply to open its trace there. Metrics on the whole conversation, Goal Achievement among them, decide
+the result of the whole test and don't colour replies. In the summary at the end, each of them links
+the turns it cites with "See turn N".
 
 Each result is judged against a copy of the test taken when it ran, so editing the test later doesn't
-shift its turns or expectations.
+change what an earlier result was compared with.
 
 ## Evaluation
 
@@ -60,30 +59,29 @@ rule whose field wasn't recorded or an expected-response metric on a test withou
 
 ### Not judged
 
-A run stamps each turn of a conversation with its place in the test, and turn metrics use the stamp to
-find the turn and its expectations. An app connected through the SDK writes its own turns, and
-rhesis-sdk older than 0.25.0 didn't stamp them. The platform refuses those SDKs now, but traces they
-recorded remain. On such a trace, a metric that judges turns, picks spans by their turn, or holds a
-span to its turn's expectations is **not judged**: no verdict, and a reason that says why:
+A run stamps each message's trace with the message's place in the test (`rhesis.turn.index`), and
+metrics on each reply use the stamp to find what the reply should be. An app connected through the SDK
+writes its own traces, and rhesis-sdk older than 0.25.0 didn't stamp them. The platform refuses those
+SDKs now, but traces they recorded remain. On such a trace, a metric that judges replies, picks spans
+by their place, or compares a span with what its reply expects is **not judged**. It has no verdict,
+and a reason that says why:
 
-- "this trace has no turn stamps", naming the endpoint's SDK version and that turn metrics need 0.25.0
-  or later;
+- "this trace has no turn stamps", naming the endpoint's SDK version and the version it needs;
 - or, on a [re-score](/docs/runs/re-scoring), "this trace was recorded before turns were stamped",
   with the SDK version to update to before running the test again.
 
 A not-judged metric never counts as a failure; the test's verdict comes from its other metrics. The
 run's **Configuration** tab lists it under **Left out**. Metrics on the whole conversation still run.
-Update the SDK and [run the test again](/docs/runs/run-again) to judge its turns. A one-turn test is
-never left not judged, since its one turn can't be misplaced.
+Update the SDK and [run the test again](/docs/runs/run-again) to judge its replies. A test of one
+message is never left not judged, since its one reply can't be misplaced.
 
 ## Errors
 
 A result reads **Error** when the test could not be judged, and the drawer says why. The endpoint may
-have failed on a turn: the turns before it still show, the failed turn shows the call's error, and
-the drawer says which HTTP status came back. A simulated test with no goal ends with "a simulation
-needs a goal"; add a goal, or turn the simulation off. When the simulation stops before it finishes,
-the drawer shows the reason it gave. A failed turn of a simulation after the first is part of the
-conversation, and is judged with it.
+have failed on a message. The messages before it still show, the failed one shows the call's error, and
+the drawer says which HTTP status came back. When a simulation stops before it finishes, the drawer
+shows the reason it gave. If the endpoint fails on one of Penelope's messages after her first, the
+failure is part of the conversation and is judged with it.
 
 ## Reviewers' verdicts
 

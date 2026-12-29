@@ -42,8 +42,9 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
     experiments = _experiments(src, log)
     schedules = _schedules(src, test_sets)
     environments = _optional(lambda: src.get(f"{base}/parameters/environments"))
-    metrics += _referenced_project_metrics(src, requirements, test_sets, metrics)
-    org_metrics = _referenced_org_metrics(src, requirements, test_sets)
+    linked = _linked_metrics(requirements, test_sets) + _attached_metrics(src, tests, metrics)
+    metrics += _referenced_project_metrics(src, linked, metrics)
+    org_metrics = _referenced_org_metrics(src, linked)
     for t in tests:
         pid = t.get("prompt_id")
         if pid:
@@ -159,26 +160,29 @@ def _linked_metrics(requirements: list[dict], test_sets: list[dict]) -> list[dic
     return linked + [m for ts in test_sets for m in ts["_metrics"]]
 
 
-def _referenced_project_metrics(
-    src: Api, requirements: list[dict], test_sets: list[dict], metrics: list[dict]
-) -> list[dict]:
+def _attached_metrics(src: Api, tests: list[dict], metrics: list[dict]) -> list[dict]:
+    """Metrics attached to single tests, other than the project's own. A test lists only ids."""
+    known = {m["id"] for m in metrics}
+    ids = dict.fromkeys(mid for t in tests for mid in t.get("attached_metric_ids") or [])
+    return [src.get(f"/metrics/{mid}") for mid in ids if mid not in known]
+
+
+def _referenced_project_metrics(src: Api, linked: list[dict], metrics: list[dict]) -> list[dict]:
     """Custom metrics from another project that are linked here."""
     known = {m["id"] for m in metrics}
     out: list[dict] = []
-    for m in _linked_metrics(requirements, test_sets):
+    for m in linked:
         if m["id"] not in known and m.get("project_id"):
             out.append(src.get(f"/metrics/{m['id']}"))
             known.add(m["id"])
     return out
 
 
-def _referenced_org_metrics(
-    src: Api, requirements: list[dict], test_sets: list[dict]
-) -> list[dict]:
+def _referenced_org_metrics(src: Api, linked: list[dict]) -> list[dict]:
     """Linked metrics with no project: built-ins, or custom metrics made at org level. Kept in
     full, so the target can match a built-in or get a copy of a custom one."""
     out: dict[str, dict] = {}
-    for m in _linked_metrics(requirements, test_sets):
+    for m in linked:
         if not m.get("project_id") and m["id"] not in out:
             out[m["id"]] = src.get(f"/metrics/{m['id']}")
     return list(out.values())

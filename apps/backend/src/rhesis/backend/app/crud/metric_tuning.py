@@ -204,19 +204,19 @@ def create_tuning_case(
     organization_id: str,
     user_id: str,
     metric_id: uuid.UUID,
-    turns: List[Dict[str, Any]],
+    messages: List[Dict[str, Any]],
     goal: Optional[str],
     parameters: Optional[Dict[str, Any]],
     metadata: MetricTuningCaseMetadata,
 ) -> models.Test:
-    """Insert a tuning case: its turns, goal and parameters are what the metric is shown
+    """Insert a tuning case: its messages, goal and parameters are what the metric is shown
     (ADR-0003).
 
     Associating the test with its test set is the caller's job -- that goes
     through the shared ``create_test_set_associations`` service.
     """
     db_test = models.Test(
-        turns=turns,
+        messages=messages,
         goal=goal,
         test_parameters=parameters,
         test_metadata=metadata.model_dump(mode="json", exclude_none=True),
@@ -269,7 +269,7 @@ def update_tuning_case(
     db: Session,
     db_test: models.Test,
     *,
-    turns: Optional[List[Dict[str, Any]]] = None,
+    messages: Optional[List[Dict[str, Any]]] = None,
     goal: Optional[str] = None,
     parameters: Optional[Dict[str, Any]] = None,
     metadata: Optional[MetricTuningCaseMetadata] = None,
@@ -279,8 +279,8 @@ def update_tuning_case(
     Only non-None arguments are written, so a PUT that omits a field leaves it
     alone. An empty ``goal`` or ``parameters`` takes it back.
     """
-    if turns is not None:
-        db_test.turns = turns
+    if messages is not None:
+        db_test.messages = messages
     if goal is not None:
         db_test.goal = goal or None
     if parameters is not None:

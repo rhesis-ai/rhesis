@@ -10,8 +10,8 @@ from rhesis.backend.metrics.applicability import applicable, applies, metric_tar
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.backend.metrics.strategies.local import LocalStrategy
-from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
-from tests.backend.fixtures.outputs import conversation as sent_turns
+from rhesis.sdk.metrics import Expectations, MetricConfig, ReplyExpectations
+from tests.backend.fixtures.outputs import conversation as sent_exchanges
 
 CALLS = [{"name": "lookup_order"}]
 
@@ -27,8 +27,10 @@ def config(class_name="NumericJudge", target=None, **fields):
     )
 
 
-def conversation(turns=2):
-    return conversation_trace(sent_turns([(f"Question {i}", f"Answer {i}") for i in range(turns)]))
+def conversation(messages=2):
+    return conversation_trace(
+        sent_exchanges([(f"Question {i}", f"Answer {i}") for i in range(messages)])
+    )
 
 
 @pytest.mark.unit
@@ -61,7 +63,7 @@ class TestMetricTarget:
 @pytest.mark.unit
 class TestEveryTargetFitsEveryTest:
     """Whether a metric applies depends only on what the test expects, never on whether it
-    is a conversation: a one-turn test is a conversation of one turn."""
+    is a conversation: a test of one message is a conversation of one message."""
 
     def test_expectations_still_count(self):
         trajectory = config("ToolCallTrajectory")
@@ -85,9 +87,9 @@ class TestEveryTargetFitsEveryTest:
 
         assert metric_target(garak) == "turn"
 
-    def test_a_turns_own_expectation_counts(self):
+    def test_a_replys_own_expectation_counts(self):
         trajectory = config("ToolCallTrajectory")
-        placed = Expectations(turns=[TurnExpectations(), TurnExpectations(tool_calls=CALLS)])
+        placed = Expectations(replies=[ReplyExpectations(), ReplyExpectations(tool_calls=CALLS)])
 
         assert applies(trajectory, placed)
 
@@ -96,7 +98,7 @@ class TestEveryTargetFitsEveryTest:
 
         assert applicable([turn, whole], None) == [turn, whole]
 
-    def test_a_conversation_metric_judges_one_response(self):
+    def test_a_whole_test_metric_judges_one_response(self):
         response = ResponseTrace(input="Hi", output="Hello", tool_calls=CALLS)
         trajectory = config("ToolCallTrajectory", target="conversation", name="Trajectory")
 
@@ -104,11 +106,11 @@ class TestEveryTargetFitsEveryTest:
 
         assert results["Trajectory"]["is_successful"] is True
 
-    def test_a_one_turn_conversation_metric_runs(self):
+    def test_a_whole_test_metric_on_one_message_runs(self):
         trajectory = config("ToolCallTrajectory", target="conversation", name="Trajectory")
 
         results = MetricEvaluator().evaluate(
-            [trajectory], conversation(turns=1), Expectations(tool_calls=[])
+            [trajectory], conversation(messages=1), Expectations(tool_calls=[])
         )
 
         assert results["Trajectory"]["is_successful"] is True
@@ -135,13 +137,13 @@ class TestTheGoalJudgeNeedsAGoal:
 
 @pytest.mark.unit
 class TestAReferenceAnswerMetric:
-    """A metric needing a reference answer applies only where some turn gives one."""
+    """A metric needing a reference answer applies only where some reply expects one."""
 
     def test_is_not_applicable_without_an_expected_response(self):
         reference = config(requires_ground_truth=True)
 
         assert not applies(reference, Expectations(goal="Book"))
-        assert applies(reference, Expectations(turns=[TurnExpectations(response="Booked")]))
+        assert applies(reference, Expectations(replies=[ReplyExpectations(response="Booked")]))
 
     def test_its_row_flag_counts(self):
         row = {"class_name": "NumericJudge", "backend": "rhesis", "ground_truth_required": True}

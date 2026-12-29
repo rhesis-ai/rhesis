@@ -7,7 +7,7 @@ producing per-row errors and warnings plus an aggregate summary.
 from enum import Enum
 from typing import Any, Dict, List, Tuple
 
-from rhesis.backend.app.services.file_import.builder import read_row, turns_with_files
+from rhesis.backend.app.services.file_import.builder import messages_with_files, read_row
 from rhesis.sdk.entities.records import unread_keys
 
 
@@ -17,7 +17,7 @@ class RowIssue(str, Enum):
     MISSING_REQUIRED = "missing_required"
     INVALID_TEST = "invalid_test"
     UNREAD_COLUMN = "unread_column"
-    TURN_FILES = "turn_files"
+    MESSAGE_FILES = "message_files"
 
 
 def _issue(kind: RowIssue, field: str, message: str) -> Dict[str, str]:
@@ -100,12 +100,12 @@ def _validate_single_row(
         )
         for column in unread_keys(row)
     ]
-    for place in turns_with_files(test) if test is not None else []:
+    for place in messages_with_files(test) if test is not None else []:
         warnings.append(
             _issue(
-                RowIssue.TURN_FILES,
-                "turns",
-                f"Turn {place} had files; attach them on the test page after import",
+                RowIssue.MESSAGE_FILES,
+                "messages",
+                f"Message {place} had files; attach them on the test page after import",
             )
         )
     return errors, warnings

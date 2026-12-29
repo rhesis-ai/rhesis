@@ -28,7 +28,7 @@ Generate is disabled while the project has no recent traces; pick the target you
 
 ## What a condition can read
 
-A condition reads the judged span's own fields. A key set on another kind of span, such as a key on the turn's root span when the target judges tool calls, can't filter them, and the reason says where the key is set. A REST or WebSocket endpoint's reported tool calls and retrievals carry its [mapped `metadata`](/docs/endpoints/response-mapping) keys, so a tool-call target can filter by them.
+A condition reads the judged span's own fields. A key set on another kind of span, such as a key on a reply's root span when the target judges tool calls, can't filter them, and the reason says where the key is set. A REST or WebSocket endpoint's reported tool calls and retrievals carry its [mapped `metadata`](/docs/endpoints/response-mapping) keys, so a tool-call target can filter by them.
 
 Conditions take values the traces hold, with `==`, `!=`, `in` and `not_in`, number comparisons on number fields, and `exists`. Patterns (`matches`) and substrings (`contains`) are left to you in the builder.
 

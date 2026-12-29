@@ -160,7 +160,7 @@ class ModelsSettingsAccessor:
 
     @property
     def execution(self) -> "ModelSettingsAccessor":
-        """Access execution model settings (Penelope / multi-turn)."""
+        """Access execution model settings (Penelope, for simulations)."""
         return ModelSettingsAccessor(self._data.get("execution", {}))
 
     @property

@@ -77,6 +77,8 @@ def values_equal(want: Any, have: Any) -> bool:
     return want == have
 
 
+# A test's shape. The server fills in the parts a test doesn't set, as nulls and empty lists.
+SPEC_FIELDS = frozenset({"messages", "simulation", "expect"})
 # Fields the server writes its own keys into, so only the keys we send are compared.
 SERVER_EXTENDED_FIELDS = frozenset({"endpoint_metadata"})
 
@@ -84,15 +86,17 @@ SERVER_EXTENDED_FIELDS = frozenset({"endpoint_metadata"})
 def changed_fields(want: dict, have: dict) -> list[str]:
     """Top-level fields of `want` that differ on the target. Fields the target has but `want`
     lacks are ignored: the server adds many (ids, nested objects, counts)."""
-    return [
-        k
-        for k, v in want.items()
-        if not (
-            subset_equal(v, have.get(k))
-            if k in SERVER_EXTENDED_FIELDS
-            else values_equal(v, have.get(k))
-        )
-    ]
+
+    def same(k: str, v: Any) -> bool:
+        if k in SERVER_EXTENDED_FIELDS:
+            return subset_equal(v, have.get(k))
+        if k == "attached_metric_ids":
+            return set(v) == set(have.get(k) or [])
+        if k in SPEC_FIELDS:
+            return values_equal(_said(v), _said(have.get(k)))
+        return values_equal(v, have.get(k))
+
+    return [k for k, v in want.items() if not same(k, v)]
 
 
 def lookup_value(obj: Any) -> Any:
@@ -108,9 +112,14 @@ def name_of(obj: Any) -> str | None:
 
 # The text fields of an older source's multi-turn config, which the backend strips.
 CONFIG_TEXT_FIELDS = ("goal", "instructions", "restrictions", "scenario")
-SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
-# A simulation's turn limit when it leaves it out (rhesis.sdk.spec DEFAULT_MAX_TURNS).
-DEFAULT_MAX_TURNS = 10
+# An older config's simulation fields, and their names on the target.
+SIMULATION_FIELDS = {
+    **{name: name for name in CONFIG_TEXT_FIELDS},
+    "min_turns": "min_messages",
+    "max_turns": "max_messages",
+}
+# A simulation's message limit when it leaves it out (rhesis.sdk.spec DEFAULT_MAX_MESSAGES).
+DEFAULT_MAX_MESSAGES = 10
 
 
 def normalize_config(config: Any) -> dict:
@@ -125,7 +134,7 @@ def normalize_config(config: Any) -> dict:
             if not out[k]:
                 del out[k]
     if "goal" in out:
-        out.setdefault("max_turns", DEFAULT_MAX_TURNS)
+        out.setdefault("max_turns", DEFAULT_MAX_MESSAGES)
     return out
 
 
@@ -137,13 +146,19 @@ def _without_nulls(value: Any) -> Any:
     return value
 
 
-def _pruned(value: Any) -> Any:
-    """`value` without nulls, empty lists and empty dicts, at any depth."""
+def _said(value: Any) -> Any:
+    """What a part of a test's shape says: without nulls, empty objects, and empty `files` and
+    `replies`. An empty `tool_calls` stays, since it expects no calls, and so does an empty item
+    of a list, since replies go by place."""
     if isinstance(value, dict):
-        out = {k: _pruned(v) for k, v in value.items()}
-        return {k: v for k, v in out.items() if v not in (None, [], {})}
+        out = {k: _said(v) for k, v in value.items()}
+        return {
+            k: v
+            for k, v in out.items()
+            if v not in (None, {}) and not (v == [] and k != "tool_calls")
+        }
     if isinstance(value, list):
-        return [_pruned(v) for v in value]
+        return [_said(v) for v in value]
     return value
 
 
@@ -160,30 +175,33 @@ def _config_calls(config: dict) -> list | None:
 
 
 def spec_of(test: dict, prompt: dict | None) -> dict:
-    """A test's turns, simulation and expect as the target stores them. An older source's
-    test is read from its prompt and config, as the upgrade migration does: the prompt is its
-    one turn, and a config with a goal makes it simulate. Files are left out; they aren't
-    copied."""
-    if "turns" in test:
+    """A test's messages, simulation and expect as the target stores them. An older source's
+    test is read from its prompt and config: the prompt is its one message, and a config with a
+    goal gives it a simulation. Files are left out; they aren't copied."""
+    if "messages" in test:
         return {
-            "turns": [{**t, "files": []} for t in test["turns"] or []],
+            "messages": [{**m, "files": []} for m in test["messages"] or []],
             "simulation": test.get("simulation"),
             "expect": test.get("expect") or {},
         }
     config = normalize_config(test.get("test_configuration"))
     simulated = "goal" in config
-    turns = []
+    messages: list = []
+    expect: dict = {}
     if prompt and _text(prompt.get("content")):
-        expect = {"response": _text(prompt.get("expected_response"))}
+        messages = [{"role": "user", "content": prompt["content"], "files": []}]
+        reply = {"response": _text(prompt.get("expected_response"))}
         if not simulated:
-            expect["tool_calls"] = config.get("expected_tool_calls")
-        turns = [{"input": _text(prompt["content"]), "files": [], "expect": _pruned(expect)}]
+            reply["tool_calls"] = config.get("expected_tool_calls")
+        reply = _said(reply)
+        expect = {"replies": [reply]} if reply else {}
     if not simulated:
-        return {"turns": turns, "simulation": None, "expect": {}}
-    expect = {k: config.get(k) for k in ("goal", "restrictions")}
-    expect["tool_calls"] = _config_calls(config)
-    simulation = {k: config[k] for k in SIMULATION_FIELDS if k in config}
-    return {"turns": turns, "simulation": simulation, "expect": _pruned(expect)}
+        return {"messages": messages, "simulation": None, "expect": expect}
+    calls = _config_calls(config)
+    if calls is not None:
+        expect["tool_calls"] = calls
+    simulation = {new: config[old] for old, new in SIMULATION_FIELDS.items() if old in config}
+    return {"messages": messages, "simulation": simulation, "expect": expect}
 
 
 def test_fingerprint(test: dict, prompt: dict | None, topic: str | None = None) -> str:
@@ -191,7 +209,7 @@ def test_fingerprint(test: dict, prompt: dict | None, topic: str | None = None) 
     overrides the test's own topic name, for a category folded into the path."""
     blob = json.dumps(
         [
-            _pruned(spec_of(test, prompt)),
+            _said(spec_of(test, prompt)),
             name_of(test.get("requirement")),
             topic if topic is not None else name_of(test.get("topic")),
             test.get("test_parameters") or None,

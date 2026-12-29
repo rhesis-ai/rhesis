@@ -50,7 +50,7 @@ from rhesis.sdk.metrics.conditions import (
     span_status,
 )
 from rhesis.sdk.metrics.constants import THRESHOLD_OPERATOR_MAP
-from rhesis.sdk.metrics.expectations import Expectations, TurnExpectations
+from rhesis.sdk.metrics.expectations import Expectations, ReplyExpectations
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -83,7 +83,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
-    TURNS = "turns"
+    REPLIES = "replies"
 
 
 class ResultKey(StrEnum):
@@ -1370,6 +1370,12 @@ async def a_judge_units(
     return combine(target, judged, results, [verdict(r) for r in results], len(units))
 
 
+def _is_the_test(unit: Optional[Unit]) -> bool:
+    """Whether a turn is the only one sent: the test's own list of calls, which covers every
+    turn, then holds it."""
+    return unit is not None and unit.turns == 1
+
+
 def unit_expectations(
     target: Target, expectations: Optional[Expectations], unit: Optional[Unit] = None
 ) -> Optional[Expectations]:
@@ -1377,22 +1383,22 @@ def unit_expectations(
     turn's); unplaced ones are each turn's answer. See docs/metrics/targets "Choices"."""
     if expectations is None or target.on not in PER_UNIT:
         return expectations
-    if expectations.turns is not None:
-        own = expectations.turn(unit.place if unit is not None else None)
+    if expectations.replies is not None:
+        own = expectations.reply(unit.place if unit is not None else None)
+        if own.tool_calls is None and target.on is TargetKind.TURN and _is_the_test(unit):
+            own = own.model_copy(update={"tool_calls": expectations.tool_calls})
     elif target.on is TargetKind.TURN:
-        # The test's own list of calls covers every turn, so it holds a turn that is the test.
-        whole_test = unit is not None and unit.turns == 1
-        own = TurnExpectations(
+        own = ReplyExpectations(
             response=expectations.response,
-            tool_calls=expectations.tool_calls if whole_test else None,
+            tool_calls=expectations.tool_calls if _is_the_test(unit) else None,
         )
     else:
-        own = TurnExpectations()
+        own = ReplyExpectations()
     return expectations.model_copy(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
-            ExpectationName.TURNS: None,
+            ExpectationName.REPLIES: None,
         }
     )
 

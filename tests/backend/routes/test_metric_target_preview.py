@@ -308,7 +308,7 @@ class TestTargetPreview:
         assert [s["trace_id"] for s in body["samples"]] == [refunds, refunds]
         assert [s["status"] for s in body["samples"]] == [SpanStatus.OK, SpanStatus.ERROR]
 
-    def test_a_turn_reads_the_turn_input_and_output(self, authenticated_client, traces):
+    def test_a_reply_target_reads_the_message_and_its_reply(self, authenticated_client, traces):
         project_id, _ = traces
 
         body = _preview(authenticated_client, project_id, {"on": TargetKind.TURN}).json()
@@ -326,13 +326,13 @@ class TestTargetPreview:
         first = body["samples"][0]
         assert first["trace_id"] == refunds
         assert first["name"] == ROOT_SPAN
-        # What a metric judging the whole trace reads: no goal, and the conversation of one turn.
+        # What a metric judging the whole trace reads: no goal, and the conversation of one message.
         assert first["input"] == ""
         assert first["output"].startswith(
             "Turn 1 of 1:\n  User: Refund my order\n  Assistant: Done"
         )
 
-    def test_every_trace_is_a_conversation(self, authenticated_client, traces):
+    def test_every_trace_can_be_judged_as_a_whole(self, authenticated_client, traces):
         project_id, _ = traces
         now = datetime.now(timezone.utc) + timedelta(minutes=1)
         trace_id = uuid.uuid4().hex

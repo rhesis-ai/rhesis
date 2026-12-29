@@ -583,7 +583,7 @@ class TraceToolCalls(BaseModel):
         "recorded and reported in the response counts once",
     )
     per_turn: List[List[ExpectedToolCall]] = Field(
-        description="Each turn's calls, for each written turn's expected tool calls",
+        description="Each turn's calls, for each written message's expect.replies entry",
     )
     turns: int = Field(description="How many turns the trace has")
 

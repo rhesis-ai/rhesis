@@ -11,7 +11,7 @@ import {
   STOP_REASON,
   type TestOutput,
 } from '@/utils/api-client/interfaces/test-results';
-import { TURN_SOURCE } from '@/utils/api-client/interfaces/test-spec';
+import { MESSAGE_SOURCE } from '@/utils/api-client/interfaces/test-spec';
 
 const mockSuggestionPipeline = jest.fn();
 const mockCreateTest = jest.fn();
@@ -88,11 +88,13 @@ jest.mock('@/components/common/BaseDataGrid', () => {
   };
 });
 
-const QUESTION = { turns: [{ input: 'How do I get a refund?' }] };
+const QUESTION = {
+  messages: [{ role: 'user' as const, content: 'How do I get a refund?' }],
+};
 const SIMULATED = {
-  turns: [],
-  simulation: { max_turns: 4 },
-  expect: { goal: 'Cancel a booking' },
+  messages: [],
+  simulation: { goal: 'Cancel a booking', max_messages: 4 },
+  expect: {},
 };
 
 const EVENTS: SuggestionPipelineEvent[] = [
@@ -102,12 +104,18 @@ const EVENTS: SuggestionPipelineEvent[] = [
     type: 'play',
     index: 0,
     output: {
-      turns: [
+      messages: [
         {
-          index: 0,
-          source: TURN_SOURCE.SCRIPT,
-          input: 'How do I get a refund?',
-          reply: 'Open Billing.',
+          role: 'user',
+          place: 0,
+          source: MESSAGE_SOURCE.SCRIPT,
+          content: 'How do I get a refund?',
+        },
+        {
+          role: 'assistant',
+          place: 0,
+          source: MESSAGE_SOURCE.SCRIPT,
+          content: 'Open Billing.',
         },
       ],
       stop_reason: STOP_REASON.SCRIPT_ENDED,
@@ -177,7 +185,7 @@ describe('SuggestionsDialog', () => {
       await screen.findByText('How do I get a refund?')
     ).toBeInTheDocument();
     expect(screen.getByText('Cancel a booking')).toBeInTheDocument();
-    expect(screen.getByText('1 turn · Open Billing.')).toBeInTheDocument();
+    expect(screen.getByText('1 message · Open Billing.')).toBeInTheDocument();
     expect(screen.getByText('Endpoint timed out')).toBeInTheDocument();
     expect(mockSuggestionPipeline).toHaveBeenCalledWith(
       'set-1',
@@ -250,7 +258,7 @@ describe('SuggestionsDialog', () => {
       screen.queryByText('How do I get a refund?')
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByText('1 turn · Open Billing.')
+      screen.queryByText('1 message · Open Billing.')
     ).not.toBeInTheDocument();
   });
 

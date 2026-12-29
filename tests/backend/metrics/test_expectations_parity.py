@@ -7,27 +7,39 @@ import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.metrics.applicability import stated_expectations
-from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+from rhesis.sdk.spec import Expect, ReplyExpect, Simulation, TestSpec
 from rhesis.sdk.spec.examples import EXAMPLES
 
 CALL = {"name": "book_flight"}
 EXTRA = {
-    "scripted_calls_per_turn": lambda: TestSpec(
-        turns=[
-            Turn(input="Find flights", expect=Expect(tool_calls=[{"name": "search"}])),
-            Turn(input="Book it", expect=Expect(tool_calls=[CALL])),
-        ]
+    "calls_per_reply": lambda: TestSpec(
+        messages=[
+            {"role": "user", "content": "Find flights"},
+            {"role": "user", "content": "Book it"},
+        ],
+        expect={
+            "replies": [
+                ReplyExpect(tool_calls=[{"name": "search"}]),
+                ReplyExpect(tool_calls=[CALL]),
+            ]
+        },
     ),
     "opening_with_calls_then_simulation": lambda: TestSpec(
-        turns=[Turn(input="Find flights", expect=Expect(tool_calls=[CALL]))],
-        simulation=Simulation(instructions="Ask to book"),
-        expect=Expect(goal="Booked", contract={"required_criteria": ["Booked"]}),
+        messages=[{"role": "user", "content": "Find flights"}],
+        simulation=Simulation(
+            goal="Booked",
+            instructions="Ask to book",
+            contract={"required_criteria": ["Booked"]},
+        ),
+        expect=Expect(replies=[ReplyExpect(tool_calls=[CALL])]),
     ),
-    "given_then_calls": lambda: TestSpec(
-        turns=[
-            Turn(input="Hi", reply="Hello, how can I help?"),
-            Turn(input="Book it", expect=Expect(response="Booked", tool_calls=[CALL])),
-        ]
+    "history_then_calls": lambda: TestSpec(
+        messages=[
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello, how can I help?"},
+            {"role": "user", "content": "Book it"},
+        ],
+        expect={"replies": [{}, ReplyExpect(response="Booked", tool_calls=[CALL])]},
     ),
 }
 
@@ -38,4 +50,5 @@ def test_the_columns_read_as_the_spec(name):
     spec = (EXAMPLES.get(name) or EXTRA[name])()
     test = SimpleNamespace(**spec_columns(spec))
 
-    assert stated_expectations(test, spec.expect.contract) == spec.expectations()
+    contract = spec.simulation.contract if spec.simulation else None
+    assert stated_expectations(test, contract) == spec.expectations()

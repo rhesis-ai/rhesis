@@ -59,7 +59,7 @@ For each target, the report says whether the endpoint can give it something to j
 
 - A target is **seen** when recent traces hold spans of its kind. For a model call, agent or guardrail check, only spans the endpoint sent count.
 - It is **not seen** when the endpoint's settings allow it but no such span arrived in the last 7 days. The endpoint may not have made one yet.
-- It is **not possible** when the endpoint's settings rule it out. A tool call or retrieval isn't possible when its field isn't mapped and the endpoint's own spans can't arrive. A model call, agent or guardrail check needs the endpoint's own spans. The conversation needs an endpoint that holds one.
+- It is **not possible** when the endpoint's settings rule it out. A tool call or retrieval isn't possible when its field isn't mapped and the endpoint's own spans can't arrive. A model call, agent or guardrail check needs the endpoint's own spans. The whole test, over several messages, needs an endpoint that holds a conversation.
 
 Each turn and the whole run are always possible, and seen once the endpoint has any trace.
 
@@ -70,7 +70,7 @@ When you create or update a metric for one endpoint through the API, pass the en
 {"name": "Refund Policy", ..., "config": {"target": {"on": "tool_call", "name": "issue_refund"}}}`}
 </CodeBlock>
 
-`POST /metrics/generate` takes `endpoint_id` in its body, and then picks the target from what the endpoint reports. When the step the description is about isn't possible, it creates no metric and answers 422 with what to map. A metric on a turn, the conversation or the whole run whose criteria read tool calls or retrievals the endpoint can't report is refused the same way, since it would judge the reply instead. Each endpoint in `GET /endpoints/` lists those steps in `unreported_targets`, with what to map. A test run's checks, and the run drawer for every metric source, warn about a metric whose target the endpoint can't give or hasn't sent.
+`POST /metrics/generate` takes `endpoint_id` in its body, and then picks the target from what the endpoint reports. When the step the description is about isn't possible, it creates no metric and answers 422 with what to map. A metric on each turn, the whole conversation or the whole run whose criteria read tool calls or retrievals the endpoint can't report is refused the same way, since it would judge the reply instead. Each endpoint in `GET /endpoints/` lists those steps in `unreported_targets`, with what to map. A test run's checks, and the run drawer for every metric source, warn about a metric whose target the endpoint can't give or hasn't sent.
 
 <Callout type="info">
   The endpoint list shows the endpoint's settings only: whether tracing is on and which fields are mapped. What the endpoint has actually sent is on its page.
@@ -91,6 +91,6 @@ print(report.target("tool_call").availability)`}
 </CodeBlock>
 
 `endpoint.capabilities.takes_history` is true when the request mapping sends `{{ messages }}`, so tests
-with [given history](/docs/tests#given-history) can run on the endpoint.
+with [history](/docs/tests#history) can run on the endpoint.
 
 The API route is `GET /endpoints/\{id\}/report?days=7` (1 to 30 days), and `GET /endpoints/\{id\}?include_report=true` embeds the same report. Through MCP, `get_endpoint` includes it, and `get_endpoint_report` reads a longer window.

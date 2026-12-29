@@ -8,7 +8,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.services.metric_scope import MetricScope, MetricScopes, set_metric_rows
 
-ONE_TURN = [{"input": "Hi"}]
+ONE_MESSAGE = [{"role": "user", "content": "Hi"}]
 
 
 def _metric(db, org_id, user_id, name, **fields):
@@ -68,7 +68,7 @@ def scoped(test_db, test_organization, db_user, db_status):
     )
     own = _test_metric()
     test = models.Test(
-        turns=ONE_TURN,
+        messages=ONE_MESSAGE,
         requirement_id=requirement.id,
         metrics=[own],
         organization_id=org_id,
@@ -203,7 +203,7 @@ def test_a_project_default_runs_only_in_its_project(
         project_id=db_project.id,
     )
     project_test = models.Test(
-        turns=ONE_TURN,
+        messages=ONE_MESSAGE,
         project_id=db_project.id,
         organization_id=test_organization.id,
         user_id=db_user.id,
@@ -243,7 +243,7 @@ class TestRequirementMetricsLoadedAtOnce:
         tests = [
             scoped["test"],
             *(
-                models.Test(turns=ONE_TURN, requirement_id=r.id, organization_id=org_id)
+                models.Test(messages=ONE_MESSAGE, requirement_id=r.id, organization_id=org_id)
                 for r in (other, empty)
             ),
         ]

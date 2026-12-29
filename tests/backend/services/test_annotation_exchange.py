@@ -1,5 +1,5 @@
-"""The exchange an annotation judged: which turns a multi-turn annotation shows, and where a
-trace's reply comes from when the span carries no conversation output."""
+"""The exchange an annotation judged: which ones an annotation on a conversation shows, and
+where a trace's reply comes from when the span carries no conversation output."""
 
 import json
 from types import SimpleNamespace
@@ -11,11 +11,11 @@ from rhesis.backend.app.services.annotation_exchange import (
     _test_exchanges,
     annotated_turn,
 )
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 from tests.backend.fixtures.outputs import conversation, reply
 
-TWO_TURNS = conversation(
-    [("Hi", "Where to?"), ("Rome", "How many days?")], source=TurnSource.SIMULATED
+TWO_EXCHANGES = conversation(
+    [("Hi", "Where to?"), ("Rome", "How many days?")], source=MessageSource.SIMULATED
 ).dumped()
 
 
@@ -42,20 +42,20 @@ class TestAnnotatedTurn:
 
 
 class TestConversation:
-    def test_named_turn_comes_with_the_turns_before_it(self):
-        assert _conversation(TWO_TURNS, 2, whole=False) == [
+    def test_named_reply_comes_with_the_exchanges_before_it(self):
+        assert _conversation(TWO_EXCHANGES, 2, whole=False) == [
             ("Hi", "Where to?"),
             ("Rome", "How many days?"),
         ]
 
-    def test_unnamed_or_missing_turn_falls_back_to_turn_one(self):
-        assert _conversation(TWO_TURNS, None, whole=False) == [("Hi", "Where to?")]
-        assert _conversation(TWO_TURNS, 9, whole=False) == [("Hi", "Where to?")]
+    def test_unnamed_or_missing_reply_falls_back_to_the_first(self):
+        assert _conversation(TWO_EXCHANGES, None, whole=False) == [("Hi", "Where to?")]
+        assert _conversation(TWO_EXCHANGES, 9, whole=False) == [("Hi", "Where to?")]
 
-    def test_whole_takes_every_turn_whichever_is_named(self):
-        assert len(_conversation(TWO_TURNS, 1, whole=True)) == 2
+    def test_whole_takes_every_exchange_whichever_is_named(self):
+        assert len(_conversation(TWO_EXCHANGES, 1, whole=True)) == 2
 
-    def test_a_lone_reply_is_a_conversation_of_one_turn(self):
+    def test_a_lone_reply_is_a_conversation_of_one_exchange(self):
         assert _conversation(reply("Sure").dumped(), None, whole=False) == [("Hi", "Sure")]
         assert _conversation(reply("Sure").dumped(), None, whole=True) == [("Hi", "Sure")]
 
@@ -91,11 +91,15 @@ class TestSpanIo:
         assert _span_io(span) == (None, "Where to?")
 
 
-def test_a_test_shows_its_first_sent_turn_and_no_old_explorer_output(
+def test_a_test_shows_its_first_sent_message_and_no_old_explorer_output(
     test_db, test_org_id, authenticated_user_id
 ):
     test = models.Test(
-        turns=[{"input": "Hi", "reply": "Hello"}, {"input": "Refund?"}],
+        messages=[
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "Refund?"},
+        ],
         test_metadata={"output": "stale explorer output", "label": "fail"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,

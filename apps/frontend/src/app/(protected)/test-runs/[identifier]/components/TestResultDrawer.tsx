@@ -43,7 +43,7 @@ import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
 
 export const TEST_RESULT_DRAWER_TAB = {
-  conversation: 0,
+  messages: 0,
   evaluation: 1,
   traces: 2,
   annotations: 3,
@@ -51,13 +51,14 @@ export const TEST_RESULT_DRAWER_TAB = {
   tasks: 5,
   /** Aliases, so links shared before the Overview tab went still open a tab. */
   overview: 0,
+  conversation: 0,
   metrics: 1,
   reviews: 3,
 } as const;
 
 // In display order; ids and panels come from TEST_RESULT_DRAWER_TAB, so a reorder is one edit.
 const TAB_LABELS = [
-  ['conversation', 'Conversation'],
+  ['messages', 'Messages'],
   ['evaluation', 'Evaluation'],
   ['traces', 'Traces'],
   ['annotations', 'Annotations'],
@@ -195,7 +196,7 @@ export default function TestResultDrawer({
     setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
     setAnnotationInitialStatus(undefined);
     // Opens the annotation drawer as an overlay via TestDetailAnnotationsTab's own
-    // effect — the Conversation tab stays active so context isn't lost.
+    // effect. The Messages tab stays active so context isn't lost.
   };
 
   const handleAnnotateMetric = useCallback(

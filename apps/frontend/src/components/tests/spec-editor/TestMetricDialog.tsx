@@ -43,7 +43,7 @@ interface TestMetricDialogProps {
   open: boolean;
   /** The metric being edited, or null to add one. */
   metric: TestMetric | null;
-  /** Where a new metric points: the turn it was added from, or the conversation. */
+  /** Where a new metric points until the author picks a target. */
   defaultTarget: MetricTarget;
   /** The other metrics' names on this test, which this one can't take. */
   takenNames: string[];

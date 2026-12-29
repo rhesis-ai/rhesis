@@ -21,8 +21,8 @@ jest.mock('../InsightsFilterDrawer', () => ({
       requirementIds: string[] | null;
       impactIds: string[] | null;
       statusIds: string[] | null;
-      facets: string[] | null;
-      sentTurns: string[] | null;
+      hasSimulation: string[] | null;
+      sentMessages: string[] | null;
       timeRange: '1m' | '7d';
       testRunIds: string[];
       includeExperiments: boolean;
@@ -39,8 +39,8 @@ jest.mock('../InsightsFilterDrawer', () => ({
               requirementIds: null,
               impactIds: null,
               statusIds: null,
-              facets: null,
-              sentTurns: null,
+              hasSimulation: null,
+              sentMessages: null,
               timeRange: '1m',
               testRunIds: ['run-1'],
               includeExperiments: false,

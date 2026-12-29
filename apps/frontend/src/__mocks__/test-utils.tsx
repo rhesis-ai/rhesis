@@ -53,19 +53,6 @@ export const createMockProject = (overrides = {}) => ({
   ...overrides,
 });
 
-export const createMockTest = (overrides = {}) => ({
-  id: 'mock-test-id',
-  name: 'Mock Test',
-  description: 'A mock test for testing',
-  prompt: 'Mock prompt for testing',
-  expected_result: 'Expected mock result',
-  status: { id: 'status-1', name: 'Pending' },
-  created_at: '2024-01-01T00:00:00Z',
-  updated_at: '2024-01-01T00:00:00Z',
-  owner: { id: 'user-1', name: 'John Doe' },
-  ...overrides,
-});
-
 export const createMockEndpoint = (overrides = {}) => ({
   id: 'mock-endpoint-id',
   name: 'Mock Endpoint',

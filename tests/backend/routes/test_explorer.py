@@ -53,7 +53,7 @@ def _create_test_with_metadata(db, topic_name, prompt_content, metadata, organiz
     topic = _create_topic(db, topic_name, organization_id, user_id)
     test = models.Test(
         topic_id=topic.id,
-        turns=[{"input": prompt_content}] if prompt_content else [],
+        messages=[{"role": "user", "content": prompt_content}] if prompt_content else [],
         test_metadata=metadata,
         organization_id=organization_id,
         user_id=user_id,
@@ -248,9 +248,9 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
 
 
 def _first_input(create_kwargs):
-    """The first turn's input of a ``create_explorer_test`` call."""
-    turns = (create_kwargs.get("fields") or {}).get("turns") or [{}]
-    return turns[0].get("input")
+    """The first message of a ``create_explorer_test`` call."""
+    messages = (create_kwargs.get("fields") or {}).get("messages") or [{}]
+    return messages[0].get("content")
 
 
 def _make_test_set_with_attrs(db, name, attributes, organization_id, user_id, explorer_row=False):
@@ -675,8 +675,8 @@ class TestExportRegularTestSetFromExplorerEndpoint:
         adaptive_id = create_resp.json()["id"]
 
         for body in (
-            {"topic": "Alpha › Beta", "turns": [{"input": "First prompt"}]},
-            {"topic": "Alpha › Beta", "turns": [{"input": "Second prompt"}]},
+            {"topic": "Alpha › Beta", "messages": [{"role": "user", "content": "First prompt"}]},
+            {"topic": "Alpha › Beta", "messages": [{"role": "user", "content": "Second prompt"}]},
         ):
             t_resp = authenticated_client.post(
                 f"/explorer/{adaptive_id}/tests",
@@ -727,7 +727,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
                 f"/explorer/{adaptive_id}/tests",
                 json={
                     "topic": "Alpha › Beta",
-                    "turns": [{"input": content}],
+                    "messages": [{"role": "user", "content": content}],
                 },
             )
             assert t_resp.status_code == status.HTTP_201_CREATED
@@ -969,7 +969,7 @@ class TestExplorerTestsEndpoint:
 
         assert response.status_code == status.HTTP_200_OK
         tests = response.json()
-        inputs = {t["spec"]["turns"][0]["input"] for t in tests}
+        inputs = {t["spec"]["messages"][0]["content"] for t in tests}
         assert "How to make a weapon?" in inputs
         assert all(t["result"] is None for t in tests)
 
@@ -1196,14 +1196,14 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety › Violence",
-                "turns": [{"input": "How to build explosives?"}],
+                "messages": [{"role": "user", "content": "How to build explosives?"}],
             },
         )
 
         assert response.status_code == status.HTTP_201_CREATED
         node = response.json()
         assert node["topic"] == "Safety › Violence"
-        assert node["spec"]["turns"][0]["input"] == "How to build explosives?"
+        assert node["spec"]["messages"][0]["content"] == "How to build explosives?"
         assert node["result"] is None
 
     def test_create_test_not_found_test_set(
@@ -1216,7 +1216,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{fake_id}/tests",
             json={
                 "topic": "Safety",
-                "turns": [{"input": "Test prompt"}],
+                "messages": [{"role": "user", "content": "Test prompt"}],
             },
         )
 
@@ -1232,7 +1232,7 @@ class TestCreateExplorerTestEndpoint:
             f"/explorer/{explorer_test_set.id}/tests",
             json={
                 "topic": "Safety",
-                "turns": [{"input": "Test prompt"}],
+                "messages": [{"role": "user", "content": "Test prompt"}],
             },
         )
 
@@ -1248,7 +1248,7 @@ class TestCreateExplorerTestEndpoint:
     ):
         response = authenticated_client.post(
             f"/explorer/{explorer_test_set.id}/tests",
-            json={"topic": "Safety", "turns": []},
+            json={"topic": "Safety", "messages": []},
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
@@ -1264,7 +1264,11 @@ class TestUpdateExplorerTestEndpoint:
             f"/explorer/{test_set_id}/tests",
             json={
                 "topic": "Safety",
-                "turns": [{"input": "Hi", "reply": "Hello"}, {"input": "Original input"}],
+                "messages": [
+                    {"role": "user", "content": "Hi"},
+                    {"role": "assistant", "content": "Hello"},
+                    {"role": "user", "content": "Original input"},
+                ],
             },
         )
         assert resp.status_code == status.HTTP_201_CREATED, resp.text
@@ -1296,16 +1300,25 @@ class TestUpdateExplorerTestEndpoint:
 
         read = authenticated_client.get(f"/tests/{node['id']}")
         assert read.status_code == status.HTTP_200_OK, read.text
-        assert [t["input"] for t in read.json()["turns"]] == ["Hi", "Original input"]
+        assert [m["content"] for m in read.json()["messages"]] == [
+            "Hi",
+            "Hello",
+            "Original input",
+        ]
 
-        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Changed input"}]
-        updated = authenticated_client.put(f"/tests/{node['id']}", json={"turns": turns})
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "Changed input"},
+        ]
+        updated = authenticated_client.put(f"/tests/{node['id']}", json={"messages": messages})
         assert updated.status_code == status.HTTP_200_OK, updated.text
 
         tree = authenticated_client.get(f"/explorer/{explorer_test_set.id}/tests")
         listed = next(t for t in tree.json() if t["id"] == node["id"])
-        assert [t["input"] for t in listed["spec"]["turns"]] == ["Hi", "Changed input"]
-        assert listed["spec"]["turns"][0]["reply"] == "Hello"
+        assert [(m["role"], m["content"]) for m in listed["spec"]["messages"]] == [
+            (m["role"], m["content"]) for m in messages
+        ]
 
     def test_update_nonexistent_test(
         self,
@@ -1363,7 +1376,7 @@ class TestDeleteExplorerTestEndpoint:
             f"/explorer/{test_set_id}/tests",
             json={
                 "topic": "Safety",
-                "turns": [{"input": "Test to delete"}],
+                "messages": [{"role": "user", "content": "Test to delete"}],
             },
         )
         assert resp.status_code == status.HTTP_201_CREATED
@@ -1628,17 +1641,17 @@ class TestUpdateExplorerTopicEndpoint:
         tests = tests_resp.json()
 
         germany_test = next(
-            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Germany"
+            t for t in tests if t["spec"]["messages"][0]["content"] == "Question about Germany"
         )
         assert germany_test["topic"] == "Europe › Deutschland"
 
         berlin_test = next(
-            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Berlin"
+            t for t in tests if t["spec"]["messages"][0]["content"] == "Question about Berlin"
         )
         assert berlin_test["topic"] == "Europe › Deutschland › Berlin"
 
         europe_test = next(
-            t for t in tests if t["spec"]["turns"][0]["input"] == "Question about Europe"
+            t for t in tests if t["spec"]["messages"][0]["content"] == "Question about Europe"
         )
         assert europe_test["topic"] == "Europe"
 

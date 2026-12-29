@@ -24,15 +24,15 @@ export interface InsightsFilters {
    */
   impactIds: string[] | null;
   /**
-   * Same convention, over how the tests run (the `Facet` values, scripted or
-   * simulated), sent as the Insights `facet` filter.
+   * Same convention, over whether the tests have a simulation ("true" or
+   * "false"), sent as the Insights `has_simulation` filter.
    */
-  facets: string[] | null;
+  hasSimulation: string[] | null;
   /**
-   * Same convention, over the written turns a test sends, as strings of
-   * integers: the Insights `sent_turns` filter.
+   * Same convention, over the written user messages a test sends, as strings of
+   * integers: the Insights `sent_messages` filter.
    */
-  sentTurns: string[] | null;
+  sentMessages: string[] | null;
   /** Narrows which test runs are in scope; testRunIds further narrows within it. */
   timeRange: InsightsTimeRange;
   /**
@@ -63,8 +63,8 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
   requirementIds: null,
   statusIds: null,
   impactIds: null,
-  facets: null,
-  sentTurns: null,
+  hasSimulation: null,
+  sentMessages: null,
   runFilterMode: 'timeRange',
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
@@ -146,8 +146,8 @@ export function normalizeInsightsFilters(
     requirementIds: filters.requirementIds ?? null,
     statusIds: filters.statusIds ?? null,
     impactIds: filters.impactIds ?? null,
-    facets: filters.facets ?? null,
-    sentTurns: filters.sentTurns ?? null,
+    hasSimulation: filters.hasSimulation ?? null,
+    sentMessages: filters.sentMessages ?? null,
     timeRange,
     testRunIds,
     runFilterMode: testRunIds.length > 0 ? 'testRuns' : 'timeRange',

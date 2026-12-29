@@ -32,7 +32,7 @@ def _backfill_execution_default(db: Session, user: models.User) -> None:
     """Copy the generation default to execution when execution is unset.
 
     Older local setups only seeded generation and evaluation. Without an
-    execution default, multi-turn tests fail with "no model defined".
+    execution default, tests with a simulation fail with "no model defined".
     """
     gen_id = user.settings.models.generation.model_id
     exec_id = user.settings.models.execution.model_id

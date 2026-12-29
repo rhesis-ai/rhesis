@@ -50,7 +50,8 @@ def db_scripted_test(test_db: Session, test_organization, db_user) -> Test:
         Test: Real test record with one turn
     """
     test = Test(
-        turns=[{"input": fake.sentence(), "expect": {"response": fake.sentence()}}],
+        messages=[{"role": "user", "content": fake.sentence()}],
+        expect_data={"replies": [{"response": fake.sentence()}]},
         user_id=db_user.id,
         organization_id=test_organization.id,
         test_metadata={"source": "fixture"},

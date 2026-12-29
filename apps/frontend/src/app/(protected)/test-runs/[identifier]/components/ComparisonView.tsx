@@ -219,7 +219,7 @@ function RunConversationColumn({
           experimentName={run?.experiment_name}
         />
       </Box>
-      {result?.test_output?.turns?.length ? (
+      {result?.test_output?.messages?.length ? (
         <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
           <ConversationHistory
             conversationSummary={turnsOfResult(result)}

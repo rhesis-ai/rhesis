@@ -64,8 +64,8 @@ test('P3 re-score a production window keeps history', core, async ({ sc }) => {
     if (traces[0]) ids.push(traces[0].trace_id);
   }
   expect(sc.fact('traces', ids.length)).toBe(3);
-  const refused = await sc.api('POST', '/telemetry/rescore', { project_id: P(), trace_ids: ids, metric_ids: [seed.metrics.M3], dry_run: true });
-  expect.soft(sc.fact('refused.status', refused.status), 'a metric that is not a trace metric is refused').toBe(422);
+  const other = await sc.api('POST', '/telemetry/rescore', { project_id: P(), trace_ids: ids, metric_ids: [seed.metrics.M3], dry_run: true });
+  expect.soft(sc.fact('other_metric.status', other.status), 'any project metric can judge a window').toBe(200);
   const M4 = seed.metrics.M4;
   const before = h.prodResultRows(ids, M4);
   const dry = await sc.api('POST', '/telemetry/rescore', { project_id: P(), trace_ids: ids, metric_ids: [M4], dry_run: true });
@@ -92,22 +92,19 @@ test('P4 trace view: results on turns and spans', core, async ({ sc }) => {
   await sc.check('tool span evaluation', async () => {
     expect.soft(sc.fact('tool', await h.spanEvaluationFacts(sc, /issue_refund/)).evaluation_tab).toBe(true);
   });
-  await sc.check('a test drafted from the last turn of a given-history result keeps every turn', async () => {
-    const GIVEN = 'P4 I was charged twice for ORD-123456.';
+  await sc.check('a test drafted from the last message of a result with history keeps every message', async () => {
+    const HISTORY = 'P4 I was charged twice for ORD-123456.';
     const SENT = 'P4 please refund my order ORD-123456.';
-    const sid = await h.createSet(sc, named('P4 given history'), [{
-      ...h.question(SENT, { topic: 'Reliability › Refunds' }),
-      turns: [{ input: GIVEN, reply: 'Sorry about that. I can refund one of the charges.' }, { input: SENT, expect: {} }],
-    }]);
-    const runId = await h.runSetByApi(sc, sid, seed.UT10.history_endpoint, { metrics: [h.metric('M3')] });
-    expect.soft(sc.fact('given.run_status', await sc.waitForRun(runId))).toMatch(/complet/i);
-    const made = await h.createTestFromResultTurn(sc, runId, /P4 /, 2, 'Reliability › Refunds');
-    expect.soft(sc.fact('given.create_buttons', made.offered), 'no create button on the given turn').toEqual([2]);
-    expect.soft(sc.fact('given.drawer', made.drawer)).toMatchObject({ kept_as_given: true });
-    expect.soft(made.drawer.turns.length, 'the drawer holds both turns').toBe(2);
-    const turns: any[] = made.saved?.turns ?? [];
-    expect.soft(sc.fact('given.saved', turns.map(t => ({ input: clean(t.input), given: t.reply != null, expected: !!t.expect?.response })))).toEqual([
-      { input: GIVEN, given: true, expected: false }, { input: SENT, given: false, expected: true },
+    const sid = await h.createSet(sc, named('P4 history'), [
+      h.written([h.said(HISTORY), h.replied('Sorry about that. I can refund one of the charges.'), h.said(SENT)], [], { topic: 'Reliability › Refunds' }),
     ]);
+    const runId = await h.runSetByApi(sc, sid, seed.UT10.history_endpoint, { metrics: [h.metric('M3')] });
+    expect.soft(sc.fact('history.run_status', await sc.waitForRun(runId))).toMatch(/complet/i);
+    const made = await h.createTestFromResultMessage(sc, runId, /P4 /, 2, 'Reliability › Refunds');
+    expect.soft(sc.fact('history.create_buttons', made.offered), 'no create button on the history message').toEqual([2]);
+    expect.soft(sc.fact('history.drawer', made.drawer)).toMatchObject({ kept_as_history: true });
+    expect.soft(made.drawer.messages.length, 'the drawer holds the messages').toBeGreaterThanOrEqual(2);
+    expect.soft(sc.fact('history.saved', h.messagesOf(made.saved).map(([role]) => role))).toEqual(['user', 'assistant', 'user']);
+    expect.soft(sc.fact('history.expected', !!made.saved?.expect?.replies?.[1]?.response)).toBe(true);
   });
 });

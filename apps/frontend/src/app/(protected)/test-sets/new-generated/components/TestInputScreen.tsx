@@ -19,18 +19,18 @@ import ModelSelector from '@/components/common/ModelSelector';
 import ActionBar from '@/components/common/ActionBar';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import {
-  DEFAULT_GENERATION_FACET,
-  GENERATION_FACET_DESCRIPTIONS,
-  GENERATION_FACET_OPTIONS,
-  isGenerationFacet,
-  type GenerationFacet,
-} from '@/constants/generation-facet';
+  DEFAULT_GENERATION_SIMULATIONS,
+  GENERATION_SIMULATIONS_DESCRIPTIONS,
+  GENERATION_SIMULATIONS_OPTIONS,
+  isGenerationSimulations,
+  type GenerationSimulations,
+} from '@/constants/generation-simulations';
 import type { Model } from '@/utils/api-client/interfaces/model';
 import type { Source } from '@/utils/api-client/interfaces/source';
 
 interface TestInputScreenProps {
-  facet?: GenerationFacet;
-  onFacetChange?: (facet: GenerationFacet) => void;
+  simulations?: GenerationSimulations;
+  onSimulationsChange?: (simulations: GenerationSimulations) => void;
   onContinue: (description: string, sources: SourceData[]) => void;
   initialDescription?: string;
   selectedSourceIds: string[];
@@ -136,8 +136,8 @@ const SCAFFOLD_CATEGORIES = [
  * Collects user description and optional sources for test generation
  */
 export default function TestInputScreen({
-  facet = DEFAULT_GENERATION_FACET,
-  onFacetChange,
+  simulations = DEFAULT_GENERATION_SIMULATIONS,
+  onSimulationsChange,
   onContinue,
   initialDescription = '',
   selectedSourceIds,
@@ -206,10 +206,10 @@ export default function TestInputScreen({
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {/* Test Set Configuration */}
         <SectionCard title="Test Set configuration">
-          {onFacetChange && (
+          {onSimulationsChange && (
             <Box sx={{ mb: 3 }}>
               <Typography
-                id="generation-facet-label"
+                id="generation-simulations-label"
                 variant="subtitle2"
                 color="text.secondary"
                 gutterBottom
@@ -218,28 +218,28 @@ export default function TestInputScreen({
                 What to generate
               </Typography>
               <ToggleButtonGroup
-                value={facet}
+                value={simulations}
                 exclusive
                 onChange={(_, val: unknown) => {
-                  if (isGenerationFacet(val)) onFacetChange(val);
+                  if (isGenerationSimulations(val)) onSimulationsChange(val);
                 }}
                 size="small"
-                aria-labelledby="generation-facet-label"
-                aria-describedby="generation-facet-help"
+                aria-labelledby="generation-simulations-label"
+                aria-describedby="generation-simulations-help"
               >
-                {GENERATION_FACET_OPTIONS.map(option => (
+                {GENERATION_SIMULATIONS_OPTIONS.map(option => (
                   <ToggleButton key={option.value} value={option.value}>
                     {option.label}
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>
               <Typography
-                id="generation-facet-help"
+                id="generation-simulations-help"
                 variant="body2"
                 color="text.secondary"
                 sx={{ mt: 1 }}
               >
-                {GENERATION_FACET_DESCRIPTIONS[facet]}
+                {GENERATION_SIMULATIONS_DESCRIPTIONS[simulations]}
               </Typography>
             </Box>
           )}

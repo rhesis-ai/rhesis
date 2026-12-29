@@ -14,7 +14,7 @@ METADATA = {"source": "import", "case": 3}
 
 def _test(content: str) -> dict:
     return {
-        "turns": [{"input": content}],
+        "messages": [{"role": "user", "content": content}],
         "requirement": "Answers the question",
         "topic": "Functional › General",
         "test_parameters": PARAMETERS,
@@ -46,7 +46,7 @@ class TestTestsBulkKeepsFields:
         assert body["total_tests"] == 2
         assert len(body["test_ids"]) == 2
         contents = {
-            authenticated_client.get(f"/tests/{test_id}").json()["turns"][0]["input"]
+            authenticated_client.get(f"/tests/{test_id}").json()["messages"][0]["content"]
             for test_id in body["test_ids"]
         }
         assert contents == {"a", "b"}

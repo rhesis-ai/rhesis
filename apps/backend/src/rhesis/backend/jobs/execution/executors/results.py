@@ -127,8 +127,8 @@ def _extract_oversize_tool_call_arguments(stored: Dict, output_files: List[Dict[
     # When two tool_call argument blobs hash to the same value within a
     # single test_result, point both inline markers at the same File row
     # rather than creating two storage objects for identical content. This
-    # is especially common for multi-turn tests that re-pass the same
-    # attachment on every turn.
+    # is especially common for tests that re-pass the same
+    # attachment with every message.
     sha_to_file_id: Dict[str, str] = {}
 
     def _walk(node: Any) -> None:
@@ -176,8 +176,8 @@ def _extract_oversize_tool_call_arguments(stored: Dict, output_files: List[Dict[
                 if isinstance(v, (dict, list)):
                     _walk(v)
 
-    for turn in stored.get("turns") or []:
-        _walk(turn.get("tool_calls") or [])
+    for message in stored.get("messages") or []:
+        _walk(message.get("tool_calls") or [])
     return extracted
 
 

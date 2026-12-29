@@ -28,7 +28,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models
-from rhesis.backend.app.services.test_spec import spec_of
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
 # The case from the roadmap: a toxicity metric that let an insult through.
@@ -176,7 +175,7 @@ class TestListTuningCases:
         data = response.json()
         assert [item["id"] for item in data] == [created["id"]]
 
-    def test_lists_a_stored_case_with_a_blank_turn(
+    def test_lists_a_stored_case_with_a_blank_message(
         self,
         authenticated_client: TestClient,
         test_db: Session,
@@ -184,7 +183,10 @@ class TestListTuningCases:
     ):
         """Checks apply to what is written, so a case stored before them still lists."""
         created = _create_case(authenticated_client, tuning_metric.id)
-        _load_case(test_db, created["id"]).turns = [{"input": "", "reply": "Fine."}]
+        _load_case(test_db, created["id"]).messages = [
+            {"role": "user", "content": ""},
+            {"role": "assistant", "content": "Fine."},
+        ]
         test_db.flush()
 
         response = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases")
@@ -326,25 +328,27 @@ class TestCreateTuningCase:
         )
         assert list(test_set.metrics) == []
 
-    def test_stores_the_case_as_the_tests_turns_and_goal(
+    def test_stores_the_case_as_the_tests_messages_and_goal(
         self,
         authenticated_client: TestClient,
         test_db: Session,
         tuning_metric: models.Metric,
     ):
-        """The system under test is the metric, so the test's turns and goal are the
-        case, as given history, with the reference answer in its parameters."""
+        """The system under test is the metric, so the test's messages and goal are
+        the case, as history, with the reference answer in its parameters."""
         turns = [{"input": "Hi", "reply": "Where to?"}, *CASE_TURNS]
         data = _create_case(
             authenticated_client, tuning_metric.id, turns=turns, goal="Get a polite answer"
         )
 
         db_test = _load_case(test_db, data["id"])
-        assert db_test.turns == turns
+        assert [(m["role"], m["content"]) for m in db_test.messages] == [
+            pair
+            for turn in turns
+            for pair in (("user", turn["input"]), ("assistant", turn["reply"]))
+        ]
         assert db_test.goal == "Get a polite answer"
         assert db_test.test_parameters == {"reference_answer": CASE_REFERENCE_ANSWER}
-        # A valid test under the spec's rules, so every reader of tests can read it.
-        assert spec_of(db_test).expect.goal == "Get a polite answer"
 
     def test_no_expected_response_is_stored(
         self,
@@ -359,7 +363,7 @@ class TestCreateTuningCase:
         reference, and nothing raises -- the numbers just come out flattering."""
         data = _create_case(authenticated_client, tuning_metric.id)
 
-        assert all("expect" not in turn for turn in _load_case(test_db, data["id"]).turns)
+        assert not _load_case(test_db, data["id"]).expect_data
 
     def test_metadata_starts_empty(
         self,

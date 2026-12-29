@@ -16,7 +16,7 @@ from rhesis.backend.metrics.applicability import (
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
+from rhesis.sdk.metrics import Expectations, MetricConfig, ReplyExpectations
 
 EXPECTED = [{"name": "lookup_order"}, {"name": "issue_refund", "arguments": {"order": 42}}]
 
@@ -115,10 +115,10 @@ class TestEvaluation:
             [metric],
             Trace.from_conversation(messages),
             Expectations(
-                turns=[
-                    TurnExpectations(tool_calls=[{"name": "lookup_order"}]),
-                    TurnExpectations(tool_calls=[{"name": "issue_refund"}]),
-                    TurnExpectations(tool_calls=[]),
+                replies=[
+                    ReplyExpectations(tool_calls=[{"name": "lookup_order"}]),
+                    ReplyExpectations(tool_calls=[{"name": "issue_refund"}]),
+                    ReplyExpectations(tool_calls=[]),
                 ]
             ),
         )
@@ -199,7 +199,7 @@ class TestEvaluation:
 
     def test_a_conversation_carries_its_expected_calls(self):
         test = SimpleNamespace(
-            turns=[],
+            messages=[],
             expect_data={"tool_calls": EXPECTED},
             goal="Refund the order",
             restrictions=None,
@@ -210,18 +210,18 @@ class TestEvaluation:
 
     def test_a_conversation_carries_its_calls_per_turn(self):
         test = SimpleNamespace(
-            turns=[
-                {"input": "Where is my order?", "expect": {"tool_calls": EXPECTED[:1]}},
-                {"input": "Refund it"},
+            messages=[
+                {"role": "user", "content": "Where is my order?"},
+                {"role": "user", "content": "Refund it"},
             ],
-            expect_data=None,
+            expect_data={"replies": [{"tool_calls": EXPECTED[:1]}]},
             goal="Refund the order",
             restrictions=None,
         )
         expectations = stated_expectations(test)
 
-        assert [call.name for call in expectations.turn(0).tool_calls] == ["lookup_order"]
-        assert expectations.turn(1).tool_calls is None
+        assert [call.name for call in expectations.reply(0).tool_calls] == ["lookup_order"]
+        assert expectations.reply(1).tool_calls is None
         # Turn 2 says nothing, so the run has no list; turn 1's own still lets the metric apply.
         assert expectations.tool_calls is None
         assert applies(trajectory(), expectations)
@@ -256,8 +256,12 @@ class TestTheGridReadsExpectedResponses:
     def _test(self, db, org_id, user_id, expected_response):
         from rhesis.backend.app import models
 
-        turn = {"input": "What is 2+2?", "expect": {"response": expected_response}}
-        test = models.Test(turns=[turn], organization_id=org_id, user_id=user_id)
+        test = models.Test(
+            messages=[{"role": "user", "content": "What is 2+2?"}],
+            expect_data={"replies": [{"response": expected_response}]},
+            organization_id=org_id,
+            user_id=user_id,
+        )
         db.add(test)
         db.commit()
         return str(test.id)
@@ -282,24 +286,25 @@ class TestTheGridReadsExpectedResponses:
             for t in test_db.query(models.Test).filter(models.Test.id.in_([with_answer, empty]))
         }
 
-        assert expectations[with_answer].turn(0).response == "4"
-        assert expectations[empty].turn(0).response is None
+        assert expectations[with_answer].reply(0).response == "4"
+        assert expectations[empty].reply(0).response is None
         assert applicable([row], expectations[with_answer]) == [row]
         assert applicable([row], expectations[empty]) == []
 
 
 @pytest.mark.unit
 class TestStoringExpectedCalls:
-    def test_a_turn_keeps_its_expected_calls(self):
-        test = TestCreate(turns=[{"input": "Refund order 42", "expect": {"tool_calls": EXPECTED}}])
+    def test_a_reply_keeps_its_expected_calls(self):
+        test = TestCreate(
+            messages=[{"role": "user", "content": "Refund order 42"}],
+            expect={"replies": [{"tool_calls": EXPECTED}]},
+        )
 
-        calls = test.turns[0].expect.tool_calls
+        calls = test.expect.replies[0].tool_calls
         assert [call.model_dump(exclude_none=True) for call in calls] == EXPECTED
 
     def test_a_simulated_test_keeps_its_calls_for_the_whole_conversation(self):
-        test = TestCreate(
-            simulation={}, expect={"goal": "Refund the order", "tool_calls": EXPECTED}
-        )
+        test = TestCreate(simulation={"goal": "Refund the order"}, expect={"tool_calls": EXPECTED})
 
         calls = test.expect.tool_calls
         assert [call.model_dump(exclude_none=True) for call in calls] == EXPECTED
@@ -310,12 +315,16 @@ class TestStoringExpectedCalls:
     )
     def test_malformed_calls_are_refused(self, calls):
         with pytest.raises(ValidationError, match="tool_calls"):
-            TestCreate(turns=[{"input": "Hi", "expect": {"tool_calls": calls}}])
+            TestCreate(
+                messages=[{"role": "user", "content": "Hi"}],
+                expect={"replies": [{"tool_calls": calls}]},
+            )
 
     def test_bulk_tests_are_checked_too(self):
         with pytest.raises(ValidationError, match="tool_calls"):
             TestBulkCreate(
-                turns=[{"input": "Hi", "expect": {"tool_calls": [{"arguments": {}}]}}],
+                messages=[{"role": "user", "content": "Hi"}],
+                expect={"replies": [{"tool_calls": [{"arguments": {}}]}]},
                 requirement="r",
                 topic="t",
             )

@@ -30,18 +30,18 @@ requests, and can't resume after a failure.
 - **Sources,** with their extracted text, type and metadata (minus the source instance's
   file storage path and hash).
 - **Topics** used by the tests.
-- **Every test in the project,** including tests that belong to no set, multi-turn tests, and
-  older tests with no project that sit in one of its sets. Each test keeps its turns,
+- **Every test in the project,** including tests that belong to no set, tests with a simulation, and
+  older tests with no project that sit in one of its sets. Each test keeps its messages,
   simulation, expectations and test metrics, plus `test_parameters`, `test_metadata`, `origin`
-  and `language_code`. From an instance older than turns, a test's prompt becomes its one
-  turn, a configuration with a goal becomes its simulation, and its category becomes the first
+  and `language_code`. From an instance older than this format, a test's prompt becomes its one
+  message, a configuration with a goal becomes its simulation, and its category becomes the first
   level of its topic. A target that old is refused: upgrade it first.
 - **Schedules** of the copied test sets, created paused: endpoint secrets aren't copied, so
   resume them on the target once the endpoint works. Finished schedules and schedules that
   run only tagged tests are skipped with a note.
 - **Test sets.** A test that sits in several sets stays one test.
-- **Links.** Requirement→metric, requirement→source (with its note), test set→test and test
-  set→metric.
+- **Links.** Requirement→metric, requirement→source (with its note), test set→test, test
+  set→metric and test→metric.
 
 **Not copied:**
 - **Endpoint secrets** (`auth_token`, `client_secret`). The API never returns them, so they

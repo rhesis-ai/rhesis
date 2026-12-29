@@ -8,7 +8,7 @@ import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution import rescore
-from rhesis.sdk.spec import ErrorKind, Expect, RunError, TestSpec, Turn
+from rhesis.sdk.spec import ErrorKind, RunError, TestSpec
 from tests.backend.fixtures.engine import judge_output
 from tests.backend.fixtures.outputs import failed as failed_output
 from tests.backend.fixtures.outputs import reply
@@ -16,8 +16,11 @@ from tests.backend.fixtures.outputs import reply
 _JUDGE_TRACE = "rhesis.backend.jobs.execution.evaluation.a_evaluate_trace"
 
 
-def _one_turn_test():
-    spec = TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))])
+def _one_message_test():
+    spec = TestSpec(
+        messages=[{"role": "user", "content": "What is 2+2?"}],
+        expect={"replies": [{"response": "4"}]},
+    )
     return SimpleNamespace(id="t1", test_metadata=None, test_parameters=None, **spec_columns(spec))
 
 
@@ -56,8 +59,8 @@ def _rescored(test, output):
     [{"output": "4"}, {"output": "4", "context": ["arithmetic"]}],
     ids=["reply", "reply-with-context"],
 )
-def test_a_one_turn_result_is_judged_alike_live_and_rescored(output):
-    test = _one_turn_test()
+def test_a_one_message_result_is_judged_alike_live_and_rescored(output):
+    test = _one_message_test()
 
     live_metrics, live = asyncio.run(_live(test, reply(output, asked="What is 2+2?")))
     rescored_metrics, again = _rescored(test, reply(output, asked="What is 2+2?"))
@@ -77,7 +80,7 @@ def test_a_result_whose_judging_failed_is_judged_again():
         update={"error": RunError(kind=ErrorKind.JUDGING, message="Judging it again failed")}
     )
 
-    metrics, call = _rescored(_one_turn_test(), rescore._judged_again(failed))
+    metrics, call = _rescored(_one_message_test(), rescore._judged_again(failed))
 
     assert metrics == {"m": {"is_successful": True}}
     assert call is not None

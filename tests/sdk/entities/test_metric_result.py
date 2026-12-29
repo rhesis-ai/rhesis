@@ -122,7 +122,7 @@ class TestReading:
         inconclusive = StoredMetricResult(level="metric", metric_name="m")
         assert inconclusive.verdict == ResultVerdict.INCONCLUSIVE
 
-    def test_a_turn_unit_knows_its_turn(self):
+    def test_a_reply_unit_knows_its_place(self):
         turn = StoredMetricResult.model_validate(
             _row("unit", "Fluency", target="turn", unit_index=2, is_successful=True)
         )

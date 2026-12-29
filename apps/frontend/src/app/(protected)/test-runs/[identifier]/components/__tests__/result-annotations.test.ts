@@ -176,7 +176,7 @@ describe('resultHasAnyHumanAnnotation', () => {
   it('is true when only a turn is annotated', () => {
     const result = makeResult({
       annotation_summary: summaryOf(
-        makeAnnotation({ target_type: 'turn', reference: '1' })
+        makeAnnotation({ target_type: 'turn', reference: 'Turn 1' })
       ),
     });
 

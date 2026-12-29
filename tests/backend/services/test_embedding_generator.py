@@ -91,7 +91,8 @@ def test_entity(
     test_db.refresh(requirement)
 
     test = Test(
-        turns=[{"input": "What is the capital of France?", "expect": {"response": "Paris"}}],
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        expect_data={"replies": [{"response": "Paris"}]},
         topic_id=topic.id,
         requirement_id=requirement.id,
         organization_id=test_org_id,
@@ -340,7 +341,7 @@ class TestEmbeddingGenerator:
             model_id=str(embedding_model.id),
         )
 
-        test_entity.turns = [{"input": "What is the capital of Spain?"}]
+        test_entity.messages = [{"role": "user", "content": "What is the capital of Spain?"}]
         test_db.commit()
         test_db.refresh(test_entity)
 

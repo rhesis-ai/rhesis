@@ -254,7 +254,7 @@ class TestAnnotationWriteTools:
         """
         target_doc = self._cfg("create_annotation")["parameters"]["target"]["description"]
         assert "target_type" in target_doc
-        assert "metric" in target_doc and "turn" in target_doc
+        assert "metric" in target_doc and "Turn 2" in target_doc
 
     def test_create_says_whose_judgement_it_is(self):
         """An annotation is attributed to a person, not to the model."""
@@ -804,13 +804,14 @@ class TestTraceTools:
         assert "project_id" in by_name["get_trace"].inputSchema["required"]
 
     def test_get_trace_tool_calls_says_where_the_calls_go(self):
-        """Its only use is a test's expectation: one list on a simulated test, a
-        list per written turn on a scripted one."""
+        """Its only use is a test's expectation: one list on a test with a
+        simulation, a list per reply on a written one."""
         description = " ".join(self._cfg("get_trace_tool_calls")["description"].split())
         assert "update_test" in description
         assert "expected_tool_calls_per_turn" not in description
         assert "one list for the whole conversation" in description
-        assert "expect.tool_calls" in description
+        assert "send expect (its current values from get_test) with tool_calls" in description
+        assert "each entry of expect.replies" in description
         by_name, _ = self._built()
         assert "project_id" in by_name["get_trace_tool_calls"].inputSchema["required"]
 
@@ -1200,7 +1201,7 @@ class TestToolParameterDocumentation:
         assert not {"requirement", "category", "topic"} & set(item_required)
         assert "metrics" in bulk["properties"]
 
-    def test_generation_facet_exposes_its_allowed_values(self):
+    def test_simulations_exposes_its_allowed_values(self):
         """Bare `string` makes the model learn the values from prose."""
         by_name, _ = self._build_tools()
 
@@ -1210,10 +1211,10 @@ class TestToolParameterDocumentation:
         generate = by_name["generate_test_set"].inputSchema["properties"]
         assert "test_type" not in generate
         assert "content" not in generate
-        assert self._enum_values(generate["facet"]) == ["scripted", "simulated", "both"]
+        assert self._enum_values(generate["simulations"]) == ["none", "all", "mixed"]
         owasp = by_name["generate_owasp_test_set"].inputSchema["properties"]
         assert "content" not in owasp
-        assert self._enum_values(owasp["facet"]) == ["scripted", "simulated", "both"]
+        assert self._enum_values(owasp["simulations"]) == ["none", "all", "mixed"]
 
     def test_project_id_is_not_required_for_generation(self):
         """It resolves from the request scope, so the agent need not send it."""
@@ -1772,7 +1773,7 @@ class TestSavedTargetTools:
 class TestBulkWritersDescribeTheTestShapes:
     """The Architect often loads add_tests_bulk without create_test_set_bulk.
     With only a pointer to the other tool's description, it wrote conversation
-    tests as turns with made-up replies, which run only on endpoints with
+    tests as messages with made-up replies, which run only on endpoints with
     {{ messages }}."""
 
     @staticmethod
@@ -1785,13 +1786,14 @@ class TestBulkWritersDescribeTheTestShapes:
 
     def test_dialogue_tests_are_simulations_not_written_replies(self):
         doc = self._tests_doc("add_tests_bulk")
-        assert "a scripted test of one turn never satisfies such a request" in doc
+        assert "a written test of one message never satisfies such a request" in doc
         assert "question" not in doc.lower()
-        assert "Never write replies yourself" in doc
+        assert "Never write assistant messages yourself" in doc
 
     def test_update_test_says_the_same_about_replies(self):
-        turns = {tc["name"]: tc for tc in load_tool_configs()}["update_test"]["parameters"]["turns"]
-        assert "Never write replies yourself" in turns["description"]
+        update_test = {tc["name"]: tc for tc in load_tool_configs()}["update_test"]
+        doc = update_test["parameters"]["messages"]["description"]
+        assert "Never write assistant messages yourself" in doc
 
 
 class TestWorkTools:

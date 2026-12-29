@@ -165,7 +165,7 @@ def signal_conversation_complete(
 ) -> None:
     """Bypass debounce and evaluate conversation metrics immediately.
 
-    Called when Penelope finishes a multi-turn test execution. The
+    Called when Penelope finishes a simulation. The
     conversation is definitively over so there is no need to wait for
     the inactivity timeout.
 

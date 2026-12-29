@@ -1,16 +1,17 @@
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import {
-  DEFAULT_MAX_TURNS,
+  DEFAULT_MAX_MESSAGES,
+  type Message,
+  type ReplyExpect,
   type TestSpec,
-  type Turn,
 } from '@/utils/api-client/interfaces/test-spec';
-import { cleanSpec } from '@/utils/test-spec';
+import { assistantMessage, cleanSpec, userMessage } from '@/utils/test-spec';
 
-/** How the chosen turns are kept in the new test. */
+/** How the chosen messages are kept in the new test. */
 export const KEEP_AS = {
-  /** Every turn written and sent again; the last reply becomes the expected response. */
+  /** Every user message sent again; the last reply becomes the expected response. */
   WRITTEN: 'written',
-  /** Every turn but the last handed over as history; the last is sent and checked. */
+  /** Every exchange but the last written in as history; the last message is sent and checked. */
   GIVEN: 'given',
 } as const;
 export type KeepAs = (typeof KEEP_AS)[keyof typeof KEEP_AS];
@@ -18,26 +19,29 @@ export type KeepAs = (typeof KEEP_AS)[keyof typeof KEEP_AS];
 export const USER = 'user';
 export const ASSISTANT = 'assistant';
 
-export interface ConversationTurn {
+/** One user message with the assistant reply that follows it. */
+export interface ChatExchange {
   input: string;
   reply: string | null;
 }
 
-/** The conversation's turns: each user message with the assistant reply that follows it. */
-export function turnsOf(messages: ConversationMessage[]): ConversationTurn[] {
-  const turns: ConversationTurn[] = [];
+/** The conversation's exchanges: each user message with the assistant reply that follows it. */
+export function exchangesOfChat(
+  messages: ConversationMessage[]
+): ChatExchange[] {
+  const exchanges: ChatExchange[] = [];
   for (const message of messages) {
     if (message.role === USER) {
-      turns.push({ input: message.content, reply: null });
-    } else if (message.role === ASSISTANT && turns.length) {
-      const last = turns[turns.length - 1];
+      exchanges.push({ input: message.content, reply: null });
+    } else if (message.role === ASSISTANT && exchanges.length) {
+      const last = exchanges[exchanges.length - 1];
       last.reply =
         last.reply === null
           ? message.content
           : `${last.reply}\n${message.content}`;
     }
   }
-  return turns;
+  return exchanges;
 }
 
 export interface SpecChoices {
@@ -46,24 +50,29 @@ export interface SpecChoices {
   simulate: boolean;
 }
 
-/** The test the chosen turns make. */
+/** The test the chosen exchanges make. */
 export function specFromConversation(
-  turns: ConversationTurn[],
+  exchanges: ChatExchange[],
   { keepAs, goal, simulate }: SpecChoices
 ): TestSpec {
-  const last = turns.length - 1;
-  const written: Turn[] = turns.map((turn, i) => {
+  const last = exchanges.length - 1;
+  const messages: Message[] = [];
+  const replies: ReplyExpect[] = [];
+  exchanges.forEach((exchange, i) => {
+    messages.push(userMessage(exchange.input));
     if (keepAs === KEEP_AS.GIVEN && i < last) {
-      return { input: turn.input, reply: turn.reply ?? '', files: [] };
+      messages.push(assistantMessage(exchange.reply ?? ''));
+      replies.push({});
+      return;
     }
     // Only the last reply is a reference; earlier ones vary from run to run.
-    const response = i === last && !simulate ? turn.reply : null;
-    return { input: turn.input, files: [], expect: { response } };
+    const response = i === last && !simulate ? exchange.reply : null;
+    replies.push({ response });
   });
   return cleanSpec({
-    turns: written,
-    simulation: simulate ? { max_turns: DEFAULT_MAX_TURNS } : null,
-    expect: { goal },
+    messages,
+    simulation: simulate ? { goal, max_messages: DEFAULT_MAX_MESSAGES } : null,
+    expect: { replies },
     metrics: [],
   });
 }

@@ -10,10 +10,8 @@ import { requireSession } from '@/utils/require-session';
 import { linkedTestSetsList } from '@/components/tests/list';
 import { entityTasksList } from '@/components/tasks/list';
 import Link from 'next/link';
-import { format } from 'date-fns';
 
 import { PageLayout } from '@/components/layout/PageLayout';
-import DetailMetadataStrip from '@/components/common/DetailMetadataStrip';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
 
@@ -80,20 +78,6 @@ export default async function TestDetailPage({ params }: PageProps) {
     { label: title, href: `/tests/${identifier}` },
   ];
 
-  const metadataStrip = (
-    <DetailMetadataStrip
-      items={[
-        { label: 'created by:', value: test.user?.name || '—' },
-        {
-          label: 'created on:',
-          value: test.created_at
-            ? format(new Date(test.created_at), 'dd/MM/yyyy')
-            : '—',
-        },
-      ]}
-    />
-  );
-
   const pageActions = (
     <TestToTestSet
       testId={identifier}
@@ -115,12 +99,7 @@ export default async function TestDetailPage({ params }: PageProps) {
   );
 
   return (
-    <PageLayout
-      title={title}
-      breadcrumbs={breadcrumbs}
-      actions={pageActions}
-      metadata={metadataStrip}
-    >
+    <PageLayout title={title} breadcrumbs={breadcrumbs} actions={pageActions}>
       <DocumentTitle title={detailPageTitle(content ? title : null, 'Tests')} />
       <Box sx={{ flexGrow: 1 }}>
         <React.Suspense

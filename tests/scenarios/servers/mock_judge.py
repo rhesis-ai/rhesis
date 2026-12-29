@@ -72,10 +72,12 @@ def _no_empty(value):
     return value
 
 
-def _fix_turns(value):
+def _fix_limits(value):
     if isinstance(value, dict):
-        out = {k: _fix_turns(v) for k, v in value.items()}
+        out = {k: _fix_limits(v) for k, v in value.items()}
         for lo_k, hi_k in (
+            ("min_messages", "max_messages"),
+            # The last release's names, for --from upgrade.
             ("min_turns", "max_turns"),
             ("test_configuration_min_turns", "test_configuration_max_turns"),
         ):
@@ -89,7 +91,7 @@ def _fix_turns(value):
                     pass
         return out
     if isinstance(value, list):
-        return [_fix_turns(v) for v in value]
+        return [_fix_limits(v) for v in value]
     return value
 
 
@@ -125,7 +127,7 @@ def _content(text: str, fmt: Optional[dict]) -> str:
                 Faker.seed(seed)
             except Exception:
                 pass
-            answer = _in_range(_fix_turns(_no_empty(JSF(schema).generate())), text)
+            answer = _in_range(_fix_limits(_no_empty(JSF(schema).generate())), text)
             return json.dumps(answer, default=str)
     if fmt.get("type") == "json_object":
         return json.dumps({"response": text[:200]})

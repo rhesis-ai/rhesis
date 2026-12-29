@@ -17,7 +17,7 @@ from rhesis.backend.jobs.execution.conversation import (
     Conversation,
     signal_conversation_done,
 )
-from rhesis.sdk.spec import ErrorKind, Expect, RunError, Simulation, StopReason, TestSpec, Turn
+from rhesis.sdk.spec import ErrorKind, ReplyExpect, RunError, Simulation, StopReason, TestSpec
 from tests.backend.fixtures.outputs import conversation, failed, reply
 
 _INTERPRETATION_SERVICE = "rhesis.backend.app.services.test_interpretation"
@@ -33,12 +33,17 @@ def _test(spec: TestSpec, test_parameters=None) -> SimpleNamespace:
     )
 
 
-def _one_turn(text: str = "What is 2+2?") -> SimpleNamespace:
-    return _test(TestSpec(turns=[Turn(input=text, expect=Expect(response="4"))]))
+def _one_message(text: str = "What is 2+2?") -> SimpleNamespace:
+    return _test(
+        TestSpec(
+            messages=[{"role": "user", "content": text}],
+            expect={"replies": [ReplyExpect(response="4")]},
+        )
+    )
 
 
 def _simulated(goal: str = "Greet the user") -> SimpleNamespace:
-    return _test(TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal=goal)))
+    return _test(TestSpec(simulation=Simulation(goal=goal, max_messages=3)))
 
 
 def _endpoint(project_id=None) -> Endpoint:
@@ -84,17 +89,20 @@ def _penelope(status="success"):
 
 @pytest.mark.asyncio
 class TestConverse:
-    async def test_one_turn_keeps_the_endpoints_own_response(self):
+    async def test_one_message_keeps_the_endpoints_own_response(self):
         with _endpoint_answers({"output": "hello world"}) as service:
-            conversation = await _converse(_one_turn())
+            conversation = await _converse(_one_message())
 
-        assert len(conversation.output.turns) == 1
+        assert len(conversation.output.user_messages) == 1
         assert conversation.output.last_reply == "hello world"
         assert conversation.output.scoreable is True
         assert service.invoke_endpoint.await_args.kwargs["input_data"]["input"] == "What is 2+2?"
 
     async def test_the_tests_parameters_are_sent(self):
-        test = _test(TestSpec(turns=[Turn(input="hi")]), test_parameters={"tone": "formal"})
+        test = _test(
+            TestSpec(messages=[{"role": "user", "content": "hi"}]),
+            test_parameters={"tone": "formal"},
+        )
         with _endpoint_answers() as service:
             await _converse(test)
 
@@ -104,7 +112,7 @@ class TestConverse:
     async def test_deferred_traces_are_written(self):
         deferred = MagicMock(trace_id="a" * 32)
         with _endpoint_answers({"output": "ok", "_deferred_trace": deferred}) as service:
-            await _converse(_one_turn())
+            await _converse(_one_message())
 
         assert service.persist.call_args.args[1] == [deferred]
 
@@ -114,7 +122,7 @@ class TestConverse:
             error_type="http_error", output="busy", message="HTTP 503", status_code=503
         )
         with _endpoint_answers(unavailable, {"output": "ok"}) as service:
-            conversation = await _converse(_one_turn("hi"))
+            conversation = await _converse(_one_message("hi"))
 
         assert service.invoke_endpoint.await_count == 1
         # A transient failure comes back as the result: there are no recovery rounds here.
@@ -152,7 +160,7 @@ class TestConverse:
 
     async def test_a_test_that_does_not_simulate_builds_no_penelope(self):
         with _endpoint_answers(), patch("rhesis.penelope.PenelopeAgent") as agent_class:
-            await _converse(_one_turn(), model=MagicMock())
+            await _converse(_one_message(), model=MagicMock())
 
         agent_class.assert_not_called()
 
@@ -225,12 +233,12 @@ class TestJudge:
         judged = {"accuracy": {"score": 0.9, "is_successful": True}}
         output = reply({"output": "4", "context": "doc"})
         with _judging(judged) as evaluate:
-            metrics = await _judge(_one_turn(), Conversation(output=output))
+            metrics = await _judge(_one_message(), Conversation(output=output))
 
         _, configs, _, judged_output = evaluate.call_args.args
         assert configs == [{"name": "m1"}]
         assert judged_output == output
-        # No test run: an in-place run's turns aren't checked for stamps.
+        # No test run: an in-place run's exchanges aren't checked for stamps.
         assert evaluate.call_args.kwargs["in_run"] is False
         assert metrics == judged
 
@@ -246,13 +254,13 @@ class TestJudge:
     async def test_the_sets_metrics_judge_when_a_set_is_given(self):
         test_set = SimpleNamespace(id=uuid4())
         with _judging() as evaluate:
-            await _judge(_one_turn(), Conversation(output=reply("4")), test_set=test_set)
+            await _judge(_one_message(), Conversation(output=reply("4")), test_set=test_set)
 
         assert evaluate.scopes_class.call_args.kwargs["test_set"] is test_set
 
     async def test_no_metrics_is_no_verdict(self):
         with _judging(metrics=()) as evaluate:
-            metrics = await _judge(_one_turn(), Conversation(output=reply("4")))
+            metrics = await _judge(_one_message(), Conversation(output=reply("4")))
 
         evaluate.assert_not_called()
         assert metrics == {}
@@ -260,7 +268,7 @@ class TestJudge:
     async def test_a_judge_failure_is_no_verdict(self):
         with _judging() as evaluate:
             evaluate.side_effect = RuntimeError("judge down")
-            metrics = await _judge(_one_turn(), Conversation(output=reply("4")))
+            metrics = await _judge(_one_message(), Conversation(output=reply("4")))
 
         assert metrics == {}
 
@@ -280,7 +288,7 @@ class TestConversationDoneSignal:
 
         signal.assert_called_once_with("a" * 32, "proj", "org-1")
 
-    def test_a_lone_reply_signals_its_conversation_of_one_turn(self):
+    def test_a_lone_reply_signals_its_conversation_of_one_message(self):
         with patch(_SIGNAL) as signal:
             signal_conversation_done(MagicMock(), reply("4"), "a" * 32, "proj", "org-1")
 
@@ -360,7 +368,7 @@ class TestPlayInOwnSession:
             ) as play,
         ):
             result = await test_execution.play_in_own_session(
-                {"turns": [{"input": "Hi"}]},
+                {"messages": [{"role": "user", "content": "Hi"}]},
                 "endpoint-1",
                 "org-1",
                 "user-1",

@@ -6,7 +6,6 @@ import pytest
 from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
-from rhesis.sdk.spec.models import Facet
 from rhesis.sdk.synthesizers.prompt_synthesizer import PromptSynthesizer
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -99,7 +98,7 @@ def test_get_synthesizer_name():
 def test_generate_batch_returns_nested_structure():
     """Test that _generate_batch returns list of dicts with nested prompt structure.
 
-    The LLM is given a flat schema (turns with input and expected_response, etc.);
+    The LLM is given a flat schema (messages with input and expected_response, etc.);
     the synthesizer builds each answer into a TestSpec.
     """
     mock_model = Mock(spec=BaseLLM)
@@ -107,14 +106,14 @@ def test_generate_batch_returns_nested_structure():
     mock_model.generate.return_value = {
         "tests": [
             {
-                "turns": [{"input": "User query A", "expected_response": "Expected A"}],
+                "messages": [{"input": "User query A", "expected_response": "Expected A"}],
                 "language_code": "en",
                 "requirement": "requirement one",
                 "category": "category one",
                 "topic": "topic one",
             },
             {
-                "turns": [{"input": "User query B", "expected_response": "Expected B"}],
+                "messages": [{"input": "User query B", "expected_response": "Expected B"}],
                 "language_code": "pl",
                 "requirement": "requirement two",
                 "category": "category two",
@@ -124,13 +123,12 @@ def test_generate_batch_returns_nested_structure():
     }
 
     synthesizer = PromptSynthesizer(prompt="Generate tests", model=mock_model)
-    result = synthesizer._generate_batch(2, Facet.SCRIPTED, generation_prompt="Generate tests")
+    result = synthesizer._generate_batch(2, False, generation_prompt="Generate tests")
 
     assert len(result) == 2
-    # One written turn with its expected answer
-    assert result[0]["turns"] == [
-        {"input": "User query A", "files": [], "expect": {"response": "Expected A"}}
-    ]
+    # One written message with its expected answer
+    assert result[0]["messages"] == [{"role": "user", "content": "User query A", "files": []}]
+    assert result[0]["expect"] == {"replies": [{"response": "Expected A"}]}
     assert result[0]["language_code"] == "en"
     assert result[0]["requirement"] is None
     assert "category" not in result[0]
@@ -138,8 +136,8 @@ def test_generate_batch_returns_nested_structure():
     assert "simulation" not in result[0]
     assert result[0]["metadata"]["generated_by"] == "PromptSynthesizer"
 
-    assert result[1]["turns"][0]["input"] == "User query B"
-    assert result[1]["turns"][0]["expect"] == {"response": "Expected B"}
+    assert result[1]["messages"][0]["content"] == "User query B"
+    assert result[1]["expect"]["replies"] == [{"response": "Expected B"}]
     assert result[1]["language_code"] == "pl"
     assert result[1]["topic"] == "category two › topic two"
     assert result[1]["metadata"]["generated_by"] == "PromptSynthesizer"
@@ -153,7 +151,7 @@ def test_generate_without_sources_small_batch():
         {
             "tests": [
                 {
-                    "turns": [
+                    "messages": [
                         {"input": f"Test prompt {i + 1}", "expected_response": f"Response {i + 1}"}
                     ],
                     "language_code": "en",
@@ -173,8 +171,8 @@ def test_generate_without_sources_small_batch():
     assert mock_model.generate_batch.call_count == 1
 
     item0 = result[0]
-    assert item0["turns"][0]["input"] == "Test prompt 1"
-    assert item0["turns"][0]["expect"] == {"response": "Response 1"}
+    assert item0["messages"][0]["content"] == "Test prompt 1"
+    assert item0["expect"]["replies"] == [{"response": "Response 1"}]
     assert item0["language_code"] == "en"
     assert item0["topic"] == "test category 1 › test topic 1"
     assert item0["metadata"]["generated_by"] == "PromptSynthesizer"
@@ -186,7 +184,7 @@ def test_generate_without_sources_large_batch():
     batch_response = {
         "tests": [
             {
-                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "messages": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
                 "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
@@ -210,7 +208,7 @@ def test_generate_without_sources_large_batch_with_remainder():
     full_batch = {
         "tests": [
             {
-                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "messages": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
                 "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
@@ -222,7 +220,7 @@ def test_generate_without_sources_large_batch_with_remainder():
     remainder_batch = {
         "tests": [
             {
-                "turns": [{"input": f"Test r{i}", "expected_response": f"Response r{i}"}],
+                "messages": [{"input": f"Test r{i}", "expected_response": f"Response r{i}"}],
                 "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
@@ -250,7 +248,7 @@ def test_large_batch_partial_failure_falls_back():
     flat_tests_5 = {
         "tests": [
             {
-                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "messages": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
                 "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",
@@ -279,7 +277,7 @@ def test_large_batch_exception_falls_back():
     flat_tests_5 = {
         "tests": [
             {
-                "turns": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
+                "messages": [{"input": f"Test {i}", "expected_response": f"Response {i}"}],
                 "language_code": "en",
                 "requirement": "requirement",
                 "category": "category",

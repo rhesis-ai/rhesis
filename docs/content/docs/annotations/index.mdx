@@ -25,7 +25,7 @@ Use annotations to:
 
 | Surface | What you are judging | Verdicts |
 |---------|---------------------|----------|
-| Test result | The result, one metric, or one conversation turn | Pass / Fail |
+| Test result | The result, one metric, or one turn | Pass / Fail |
 | Trace | The trace, one metric, or one turn | Pass / Fail |
 | Test | The test itself, from the SDK or API | Pass / Fail |
 | Metric tuning case | What the metric said about that case | Accepted / Rejected |
@@ -40,7 +40,7 @@ On a test result or a trace you choose a **target** — the part the annotation 
 
 **A metric** targets one evaluation criterion. If a result failed on "Answer Relevancy" but the response was in fact relevant, override that metric alone and leave the others on their automated verdicts.
 
-**A turn** targets one turn of a multi-turn conversation, so a conversation with a mix of good and poor turns can carry precise feedback instead of one verdict for everything. A turn written as given history was never sent, so it can't be annotated. A failing verdict on any turn makes the whole result fail.
+**A turn** targets one reply of the endpoint, so a conversation with good and poor replies can carry precise feedback instead of one verdict for everything. A reply written as [history](/docs/tests#history) wasn't the endpoint's, so it can't be annotated. A failing verdict on any turn makes the whole result fail.
 
 ## Adding an annotation
 
@@ -56,7 +56,7 @@ On a whole test result:
 2. Open the **Annotations** tab and click **Add annotation**
 3. Choose **Pass** or **Fail**, write a comment, and save
 
-On one metric or one turn, use the annotate icon on that row instead: the **Metrics** tab for a metric, the **Conversation** tab for a turn. Both open the same drawer with the target already set. Typing `@` in a comment mentions a metric or a turn.
+On one metric or one turn, use the annotate icon on that row instead, on the **Evaluation** tab for a metric or the **Messages** tab for a reply. Both open the same drawer with the target already set. Typing `@` in a comment mentions a metric or a turn.
 
 A comment is worth writing every time. It is what a teammate reads later, and what metric tuning reads when you ask it to improve a metric from real disagreements.
 

@@ -2204,7 +2204,7 @@
         },
         {
             "name": "Goal Achievement",
-            "description": "Judges whether the conversation reached the test's goal, within its restrictions. Runs on every test with a goal, scripted or simulated, after the run.",
+            "description": "Judges whether the conversation reached the simulation's goal, within its restrictions. Runs on every test with a simulation, after the run.",
             "evaluation_prompt": "Consider these aspects when evaluating goal achievement:\n\n**Understanding**: Did the assistant correctly understand the user's objective?\n- Evidence: Look for acknowledgment, clarifying questions, or direct responses to the stated need\n\n**Relevance**: Were the assistant's responses relevant and helpful toward achieving the goal?\n- Evidence: Each response should advance the conversation toward the goal, not diverge\n\n**Progress**: Did the conversation make steady, logical progress toward the goal?\n- Evidence: Track how each exchange moves closer to goal completion\n\n**Completeness**: Was the goal fully achieved by the end of the conversation?\n- Evidence: The user's original need should be satisfied, not partially addressed\n\n**Quality**: Were the responses accurate, clear, and actionable?\n- Evidence: Information should be correct and useful for the user's needs",
             "score_type": "numeric",
             "min_score": 0.0,

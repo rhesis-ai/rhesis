@@ -94,8 +94,8 @@ class MetricStatsView(Base):
     impact_name = Column(String)
     requirement_parent_id = Column(GUID())
     requirement_parent_name = Column(String)
-    simulate = Column(Boolean)
-    sent_turns = Column(Integer)
+    has_simulation = Column(Boolean)
+    sent_messages = Column(Integer)
 
     # Suppress Base defaults that don't apply to views
     id = None
@@ -179,8 +179,8 @@ class TestStatsView(Base):
     impact_name = Column(String)
     requirement_parent_id = Column(GUID())
     requirement_parent_name = Column(String)
-    simulate = Column(Boolean)
-    sent_turns = Column(Integer)
+    has_simulation = Column(Boolean)
+    sent_messages = Column(Integer)
 
     # Suppress Base defaults that don't apply to views
     id = None
@@ -223,8 +223,8 @@ class TestResultStatsView(Base):
     impact_name = Column(String)
     requirement_parent_id = Column(GUID())
     requirement_parent_name = Column(String)
-    simulate = Column(Boolean)
-    sent_turns = Column(Integer)
+    has_simulation = Column(Boolean)
+    sent_messages = Column(Integer)
 
     # Suppress Base defaults that don't apply to views
     id = None

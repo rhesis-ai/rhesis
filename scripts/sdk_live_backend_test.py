@@ -103,7 +103,11 @@ def check_results(results: list[dict]) -> None:
     expected_outputs = {echo(prompt) for prompt in PROMPTS}
     for result in results:
         test_output = result.get("test_output") or {}
-        replies = [turn.get("reply") for turn in test_output.get("turns") or []]
+        replies = [
+            message.get("content")
+            for message in test_output.get("messages") or []
+            if message.get("role") == "assistant"
+        ]
         output = replies[-1] if replies else None
         if output not in expected_outputs:
             sys.exit(f"the endpoint answer did not come back: test_output={test_output}")

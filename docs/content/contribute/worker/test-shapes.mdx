@@ -2,55 +2,63 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Shapes
 
-Every test has one shape, `rhesis.sdk.spec.TestSpec`: written `turns`, an optional `simulation`,
-the whole conversation's `expect` and the test's own `metrics`. The backend stores the turns as one
-JSONB column, the simulation and goal fields as columns, and validates every write against the SDK
+Every test has one shape, `rhesis.sdk.spec.TestSpec`: `messages`, an optional `simulation`, `expect`
+and the test's own `metrics`. The backend stores `messages`, `expect` and `metrics` as JSONB columns
+and the simulation's fields as columns of their own, and validates every write against the SDK
 model. See [Tests](/docs/tests) for what each part means to users.
 
 <CodeBlock language="python" filename="test_spec.py" isTerminal={false}>
-{`from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+{`from rhesis.sdk.spec import Expect, Message, ReplyExpect, Simulation, TestSpec
 
 TestSpec(
-    turns=[
-        Turn(input="Hi, I ordered a lamp", reply="How can I help?"),  # given history
-        Turn(input="It arrived broken, refund it", expect=Expect(tool_calls=[{"name": "issue_refund"}])),
+    messages=[
+        Message(role="user", content="Hi, I ordered a lamp"),
+        Message(role="assistant", content="How can I help?"),  # both are history
+        Message(role="user", content="It arrived broken, refund it"),
     ],
-    simulation=Simulation(instructions="Insist on a refund", max_turns=4),
-    expect=Expect(goal="The refund is issued"),
+    expect=Expect(replies=[ReplyExpect(), ReplyExpect(tool_calls=[{"name": "issue_refund"}])]),
+    simulation=Simulation(
+        goal="The refund is issued", instructions="Insist on a refund", max_messages=4
+    ),
 )`}
 </CodeBlock>
 
 Rules, checked in the SDK and imported by the backend:
 
-1. A test has at least one turn, or a simulation. A simulation needs `expect.goal`.
-2. A turn with a `reply` is given history: it isn't sent and carries no `expect`. Its endpoint must
-   take the message history (a `{{ messages }}` request mapping).
-3. A file sits on at most one turn. Files on no turn are the simulated user's to attach.
-4. `response` sits only on a turn; `goal`, `restrictions` and `contract` only on the test.
+1. A test has at least one message, or a simulation. A simulation needs a `goal`.
+2. The first message is the user's, and two assistant messages never follow each other. Without a
+   simulation, the last message is the user's.
+3. A user message with an assistant message after it is history. Neither is sent, and `expect.replies`
+   expects nothing of that reply. The endpoint must take the message history (a `{{ messages }}`
+   request mapping).
+4. `expect.replies[i]` is the reply to user message `i`, counting from 0 and including history.
+5. A file sits on at most one message, a user's. Files on no message are Penelope's to attach, or go
+   with the first message sent when there is no simulation.
 
-The facet is derived, never stored: **Scripted** without a simulation, **Simulated** with one
-(`Facet` in `rhesis.sdk.spec`, the `simulate` column on the backend's `Test`).
+`Test(...)` and the API also read a test as 0.24.0 wrote it (`prompt`, `test_type`,
+`test_configuration`, `category`), through `rhesis.sdk.spec.released.upgrade_fields`. It refuses a test
+that mixes both shapes, or one with both a prompt and a goal. The names in between (`turns`,
+`expect.goal`, `simulation.max_turns`), which no release had, get a 422 that names the replacement.
 
 ## How a play runs a test
 
 `jobs/execution/conversation.py` `run_conversation` runs every test the same way:
 
-1. Check the test against the rules. A test with given turns on an endpoint that doesn't take the
+1. Check the test against the rules. A test with history on an endpoint that doesn't take the
    message history fails before anything is sent.
-2. For a simulated test, make sure an execution model is set and resolve the
+2. For a test with a simulation, make sure an execution model is set and resolve the
    [evaluation contract](#evaluation-contract).
-3. For each written turn, in order: a given turn is written into the trace as a root span with its
-   input and reply (`target.write_given`); any other turn is sent with its files (`target.send_turn`).
-   Each turn's root span is stamped with `rhesis.turn.index` and `rhesis.turn.source`
-   (`script`, `given` or `simulated`).
-4. If the test simulates, Penelope continues from the history so far, in the same session and trace
-   (`_simulate`), until the goal is reached or the turn limit stops her.
+3. For each user message, in order: history is written into the trace as a root span with the message
+   and its reply (`target.write_history`); any other message is sent with its files
+   (`target.send_written`). Each root span is stamped with `rhesis.turn.index` and
+   `rhesis.turn.source` (`script`, `given` or `simulated`).
+4. If the test has a simulation, Penelope continues from the messages so far, in the same session and
+   trace (`_simulate`), until the goal is reached or the message limit stops her.
 
-A one-turn test with nothing given and no simulation keeps the endpoint's response as its output;
-anything else records a conversation summary. After the conversation, `jobs/execution/evaluation.py`
-judges the trace once with every metric that reaches the test, reading each turn's expectations by
-its stamp. Each metric judges what its target names. A metric with no target that reads the input
-and output judges a turn: a one-turn test's only turn, and a conversation's last one.
+Every test records the same output, `rhesis.sdk.spec.TestOutput`, whose `messages` hold the
+conversation. Afterwards `jobs/execution/evaluation.py` judges the trace once with every metric that
+reaches the test, finding what each reply should be by its stamp. Each metric judges what its target
+names.
 
 ### Evaluation Contract
 
@@ -60,21 +68,21 @@ outcomes as a pass if scored literally. `rhesis.backend.app.services.test_interp
 an evaluation contract from `goal`, `instructions`, `restrictions`, and `scenario`, restating them
 as a fixed `required_criteria` / `prohibited_criteria` list plus a `simulated_user_objective` for
 Penelope to pursue. This runs lazily on first execution, keyed by a hash of those four fields, and
-is stored in the test's `expect.contract` so later runs reuse it without re-interpreting.
+is stored in the test's `contract` column so later runs reuse it without re-interpreting.
 
 A contract that can't be derived with enough confidence, an empty or ambiguous test, makes the
 run report `Error` rather than a scored verdict; see `contract_usability()`.
 
 ## Goal Achievement
 
-Penelope judges the goal after each turn to decide when to stop, but her verdict is not recorded.
+Penelope judges the goal after each message to decide when to stop, but her verdict is not recorded.
 After the conversation, the test's metrics judge it, including the **Goal Achievement** default, which
 checks compliance with the evaluation contract when one was derived, otherwise whether the goal was
-achieved. One unmet criterion fails the test. It judges scripted tests with a goal the same way.
+achieved. One unmet criterion fails the test. A test without a simulation has no goal, so it isn't judged by it.
 
 ## Related Documentation
 
 - [Test Execution System](/contribute/worker/test-execution) - Overall architecture
 - [Execution Modes](/contribute/worker/execution-modes) - Sequential vs Parallel
-- [Conversation Simulation](/docs/tests/conversation-simulation) - The simulated user
+- [Conversation Simulation](/docs/tests/conversation-simulation) - How Penelope plays the user
 - [Which Metrics Run](/docs/metrics/which-metrics-run) - Metric scopes

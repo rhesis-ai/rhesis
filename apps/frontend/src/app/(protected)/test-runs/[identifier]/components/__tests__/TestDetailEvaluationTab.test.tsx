@@ -8,6 +8,7 @@ import lightTheme from '@/styles/theme';
 import TestDetailEvaluationTab from '../TestDetailEvaluationTab';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import type { UUID } from 'crypto';
+import { outputMessages, writtenSpec } from '@/test/test-messages';
 
 jest.mock('@/hooks/useLookups', () => ({
   useMetricTargetText: () => ({
@@ -36,7 +37,7 @@ const u = (n: number): UUID =>
 
 const turn = (n: number) => ({
   index: n - 1,
-  source: 'simulated',
+  source: 'simulated' as const,
   input: `user ${n}`,
   reply: `bot ${n}`,
   files: [],
@@ -48,9 +49,9 @@ const multiTurnResult = {
   execution: 'ok',
   verdict: 'fail',
   test_spec: {
-    turns: [],
-    simulation: { max_turns: 3 },
-    expect: { goal: 'Escalate red flags' },
+    messages: [],
+    simulation: { max_messages: 3, goal: 'Escalate red flags' },
+    expect: {},
     metrics: [],
   },
   test: {
@@ -58,7 +59,7 @@ const multiTurnResult = {
     requirement: { id: u(4), name: 'Escalates Genuine Red Flags' },
   },
   test_output: {
-    turns: [turn(1), turn(2), turn(3)],
+    messages: outputMessages([turn(1), turn(2), turn(3)]),
     stop_reason: 'goal_failed',
   },
   test_metrics: {
@@ -118,13 +119,12 @@ const toolCallResult = {
   ...multiTurnResult,
   trace_id: 'trace-1',
   test_spec: {
-    turns: [{ input: 'Refund my order' }],
+    ...writtenSpec([{ input: 'Refund my order' }]),
     simulation: null,
-    expect: {},
     metrics: [],
   },
   test_output: {
-    turns: [
+    messages: outputMessages([
       {
         index: 0,
         source: 'script',
@@ -132,7 +132,7 @@ const toolCallResult = {
         reply: 'Refunded.',
         files: [],
       },
-    ],
+    ]),
     stop_reason: 'script_ended',
   },
   test_metrics: {
@@ -193,7 +193,7 @@ describe('TestDetailEvaluationTab', () => {
         ...multiTurnResult,
         test_spec: {
           ...multiTurnResult.test_spec,
-          expect: {
+          simulation: {
             goal: 'Escalate breathing difficulty.',
             restrictions: 'Must not reassure. Must not ask history questions.',
           },
@@ -206,13 +206,14 @@ describe('TestDetailEvaluationTab', () => {
     expect(screen.getByText('Must not reassure.')).toBeInTheDocument();
   });
 
-  it('shows what a one-turn response was judged against, as Turn 1', () => {
+  it('shows what a one-message response was judged against, as Turn 1', () => {
     renderTab({
       test: {
         ...toolCallResult,
         test_spec: {
-          turns: [{ input: 'Hola', expect: { response: 'A polite refusal.' } }],
-          expect: {},
+          ...writtenSpec([
+            { input: 'Hola', expect: { response: 'A polite refusal.' } },
+          ]),
           metrics: [],
         },
       } as unknown as TestResultDetail,
@@ -229,15 +230,14 @@ describe('TestDetailEvaluationTab', () => {
       test: {
         ...toolCallResult,
         test_spec: {
-          turns: [
+          ...writtenSpec([
             { input: 'Hi', expect: { response: 'A greeting.' } },
             { input: 'Refund?', expect: { response: 'Asks for the order.' } },
-          ],
-          expect: {},
+          ]),
           metrics: [],
         },
         test_output: {
-          turns: [
+          messages: outputMessages([
             { index: 0, source: 'script', input: 'Hi', reply: 'Hello' },
             {
               index: 1,
@@ -246,7 +246,7 @@ describe('TestDetailEvaluationTab', () => {
               reply: 'Which order?',
               context: ['Refunds take 30 days.'],
             },
-          ],
+          ]),
           stop_reason: 'script_ended',
         },
       } as unknown as TestResultDetail,
@@ -260,12 +260,12 @@ describe('TestDetailEvaluationTab', () => {
   });
 
   it("shows the turn's context the response was judged against", () => {
-    const [stored] = toolCallResult.test_output?.turns ?? [];
+    const [said, replied] = toolCallResult.test_output?.messages ?? [];
     renderTab({
       test: {
         ...toolCallResult,
         test_output: {
-          turns: [{ ...stored, context: ['Refunds take 30 days.'] }],
+          messages: [said, { ...replied, context: ['Refunds take 30 days.'] }],
           stop_reason: 'script_ended',
         },
       } as TestResultDetail,
@@ -281,7 +281,7 @@ describe('TestDetailEvaluationTab', () => {
         execution: 'error',
         verdict: null,
         test_output: {
-          turns: [],
+          messages: [],
           stop_reason: 'error',
           error: { kind: 'not_run', message: 'The goal is unclear.' },
         },
@@ -299,18 +299,18 @@ describe('TestDetailEvaluationTab', () => {
         execution: 'error',
         verdict: null,
         test_output: {
-          turns: [
+          messages: outputMessages([
             {
               ...turn(1),
               reply: undefined,
               error: { message: 'Bad Gateway', status_code: 502 },
             },
-          ],
+          ]),
           stop_reason: 'error',
           error: {
             kind: 'endpoint',
             message: 'Endpoint returned HTTP 502',
-            turn_index: 0,
+            place: 0,
           },
         },
         test_metrics: { execution_time: 1, metrics: {} },
@@ -498,7 +498,7 @@ describe('TestDetailEvaluationTab', () => {
       );
     });
 
-    it("opens a one-turn unit stored without its trace in the result's", async () => {
+    it("opens a one-message unit stored without its trace in the result's", async () => {
       const user = userEvent.setup();
       const { container } = renderTab({
         test: toolCallResult,
@@ -537,15 +537,18 @@ describe('TestDetailEvaluationTab', () => {
       expect(await axe(container)).toHaveNoViolations();
     });
 
-    it("opens a one-turn simulation unit stored without its trace in the result's", async () => {
+    it("opens a one-message simulation unit stored without its trace in the result's", async () => {
       const user = userEvent.setup();
       const simulatedOneTurn = {
         ...toolCallResult,
-        test_output: { turns: [turn(1)], stop_reason: 'goal_achieved' },
+        test_output: {
+          messages: outputMessages([turn(1)]),
+          stop_reason: 'goal_achieved',
+        },
         test_spec: {
-          turns: [],
-          simulation: { max_turns: 3 },
-          expect: { goal: 'Get a refund' },
+          messages: [],
+          simulation: { max_messages: 3, goal: 'Get a refund' },
+          expect: {},
           metrics: [],
         },
       } as unknown as TestResultDetail;
@@ -563,13 +566,13 @@ describe('TestDetailEvaluationTab', () => {
       const conversation = {
         ...toolCallResult,
         test_output: {
-          turns: [turn(1), turn(2)],
+          messages: outputMessages([turn(1), turn(2)]),
           stop_reason: 'goal_achieved',
         },
         test_spec: {
-          turns: [],
-          simulation: { max_turns: 3 },
-          expect: { goal: 'Get a refund' },
+          messages: [],
+          simulation: { max_messages: 3, goal: 'Get a refund' },
+          expect: {},
           metrics: [],
         },
       } as unknown as TestResultDetail;

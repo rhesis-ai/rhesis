@@ -20,7 +20,7 @@ export async function sandboxProject(sc: Scenario, label: string, endpointName: 
   return { projectId, endpointId: ep.id as string };
 }
 
-/** What exists in a project: requirements, metrics, sets (with scripted and simulated counts), runs. */
+/** What exists in a project: requirements, metrics, sets (with counts of simulations and of tests with history), runs. */
 export async function projectInventory(sc: Scenario, projectId: string) {
   const only = (xs: any[]) => xs.filter(x => !x.project_id || x.project_id === projectId);
   const reqs = rows((await sc.api('GET', '/requirements/?limit=100')).body).filter((r: any) => r.project_id === projectId);
@@ -32,8 +32,8 @@ export async function projectInventory(sc: Scenario, projectId: string) {
       name: clean(s.name),
       tests: tests.length,
       simulated: tests.filter((t: any) => !!t.simulation).length,
-      // Tests with a written reply on a turn: history the writer made up unless the user gave it.
-      given: tests.filter((t: any) => (t.turns ?? []).some((turn: any) => turn.reply != null)).length,
+      // Tests with a written reply: history the writer made up unless the user gave it.
+      given: tests.filter((t: any) => (t.messages ?? []).some((m: any) => m.role === 'assistant')).length,
     });
   }
   // The Architect can link existing org-wide metrics instead of creating project ones.

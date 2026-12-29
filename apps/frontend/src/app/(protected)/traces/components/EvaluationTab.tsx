@@ -43,11 +43,11 @@ import {
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
 import { firstRootOf } from '@/utils/conversation-from-spans';
-import { sentTurnCount } from '@/utils/test-output';
-import { FACET_LABELS } from '@/constants/test-facets';
+import { sentMessageCount } from '@/utils/test-output';
+import { userMessages } from '@/utils/test-spec';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { resultAsk, resultFacet, resultGoal } from '@/utils/result-summary';
+import { resultAsk, resultGoal } from '@/utils/result-summary';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
@@ -186,18 +186,19 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   return null;
 }
 
-/** "Simulated · 6 of 10 turns · Oct 20, 2:15 PM", from the test as it ran. */
+/** "6 of 10 messages · Oct 20, 2:15 PM", from the test as it ran. */
 function testMeta(test: TestResultDetail): string {
   const spec = specOfResult(test);
-  const parts = [FACET_LABELS[resultFacet(test)]];
-  const used = sentTurnCount(test.test_output);
-  const max = spec.simulation?.max_turns;
+  const parts: string[] = [];
+  const used = sentMessageCount(test.test_output);
+  const max = spec.simulation?.max_messages;
+  const written = userMessages(spec).length;
   if (used) {
     parts.push(
-      max ? SPEC_COPY.TURNS_OF(used, max) : SPEC_COPY.TURN_COUNT(used)
+      max ? SPEC_COPY.MESSAGES_OF(used, max) : SPEC_COPY.MESSAGE_COUNT(used)
     );
-  } else if (spec.turns.length) {
-    parts.push(SPEC_COPY.TURN_COUNT(spec.turns.length));
+  } else if (written) {
+    parts.push(SPEC_COPY.MESSAGE_COUNT(written));
   }
   if (test.created_at) parts.push(format(new Date(test.created_at), 'PPp'));
   return parts.join(' · ');
@@ -258,7 +259,7 @@ export default function EvaluationTab({
   const turnCount = useMemo(
     () =>
       testResult
-        ? sentTurnCount(testResult.test_output) || undefined
+        ? sentMessageCount(testResult.test_output) || undefined
         : undefined,
     [testResult]
   );

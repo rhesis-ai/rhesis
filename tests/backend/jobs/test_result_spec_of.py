@@ -11,14 +11,15 @@ from rhesis.backend.jobs.execution.executors.results import result_spec_of
 def _test(**columns):
     values = {
         "id": uuid4(),
-        "turns": [],
+        "messages": [],
         "simulate": False,
         "goal": None,
         "restrictions": None,
         "instructions": None,
         "scenario": None,
-        "min_turns": None,
-        "max_turns": None,
+        "min_messages": None,
+        "max_messages": None,
+        "contract": None,
         "expect_data": {},
         "metrics": [],
     }
@@ -27,24 +28,27 @@ def _test(**columns):
 
 @pytest.mark.unit
 class TestResultSpecOf:
-    def test_a_scripted_test_keeps_its_turns_and_expectations(self):
+    def test_a_test_keeps_its_messages_and_expectations(self):
         test = _test(
-            turns=[{"input": "Hi", "expect": {"response": "Hello"}}],
-            expect_data={"contract": {"criteria": ["polite"]}},
+            messages=[{"role": "user", "content": "Hi"}],
+            expect_data={"replies": [{"response": "Hello"}]},
         )
 
         spec = result_spec_of(test)
 
-        assert spec["turns"][0]["input"] == "Hi"
-        assert spec["turns"][0]["expect"] == {"response": "Hello"}
-        assert spec["expect"]["contract"] == {"criteria": ["polite"]}
+        assert [(m["role"], m["content"]) for m in spec["messages"]] == [("user", "Hi")]
+        assert spec["expect"]["replies"] == [{"response": "Hello"}]
         assert "simulation" not in spec
 
-    def test_a_simulated_test_keeps_its_goal_and_simulation(self):
-        spec = result_spec_of(_test(simulate=True, goal="Book a flight", max_turns=4))
+    def test_a_simulated_test_keeps_its_simulation(self):
+        contract = {"criteria": ["polite"]}
+        spec = result_spec_of(
+            _test(simulate=True, goal="Book a flight", max_messages=4, contract=contract)
+        )
 
-        assert spec["expect"]["goal"] == "Book a flight"
-        assert spec["simulation"]["max_turns"] == 4
+        assert spec["simulation"]["goal"] == "Book a flight"
+        assert spec["simulation"]["contract"] == contract
+        assert spec["simulation"]["max_messages"] == 4
 
     def test_a_simulation_without_a_goal_stores_none(self):
-        assert result_spec_of(_test(simulate=True, max_turns=4)) is None
+        assert result_spec_of(_test(simulate=True, max_messages=4)) is None

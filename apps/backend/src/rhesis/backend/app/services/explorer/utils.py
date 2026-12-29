@@ -43,7 +43,7 @@ def _result_of(row: models.TestResult, metrics: Dict[str, Dict], annotated: bool
         test_run_id=row.test_run_id,
         status=row.status.name if row.status is not None else "",
         reply=output.last_reply if output else None,
-        sent_turns=len(output.sent_turns) if output else 0,
+        sent_messages=len(output.sent_replies) if output else 0,
         error=output.error.message if output and output.error else None,
         metrics=metrics,
         annotated=annotated,

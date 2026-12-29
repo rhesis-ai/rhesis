@@ -360,7 +360,7 @@ class TestProbeNotesFallbackInEvaluate:
 def _garak_test(test_metadata):
     return SimpleNamespace(
         id="test-1",
-        turns=[{"input": "test prompt"}],
+        messages=[{"role": "user", "content": "test prompt"}],
         simulate=False,
         expect_data={},
         goal=None,

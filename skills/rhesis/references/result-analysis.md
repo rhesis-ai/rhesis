@@ -64,7 +64,7 @@ Keep `$select` minimal.
 **Status values:** `Passed` | `Failed`
 
 To understand a specific failure in depth, call `get_test_result` with the result ID. Key fields:
-- `test_output.turns` holds each turn that ran, with its `input`, `reply`, `source` (`script`, `given` or `simulated`), and `error` when that call failed.
+- `test_output.messages` holds every message, in order. Each has `role`, `content`, `place` (from 0, shared by a user message and its reply) and `source` (`script`, `given` or `simulated`). A reply also has its `tool_calls`, and `error` when that call failed.
 - `test_output.error` says why the result is an Error, when it is one.
 - `test_metrics.metrics` — dict of metric name → `{is_successful, score, reason, threshold}`
 - `reason` — the evaluator's explanation; most useful for failure analysis
@@ -189,7 +189,7 @@ To understand why a specific test failed:
 get_test_result(test_result_id="<uuid>")
 ```
 
-Returns: full prompt, full response, expected response, metric scores with individual reasoning, and evaluation metadata. Too expensive to call for all results — use selectively on notable failures only.
+Returns: every message and reply, the test as it ran with what it expected (`test_spec`), metric scores with individual reasoning, and evaluation metadata. Too expensive to call for all results — use selectively on notable failures only.
 
 The response also carries what people made of this result: `last_annotation` (the newest human verdict, or null), `matches_annotation` (false when the human disagreed with automation), and `annotation_summary` (one entry per annotated metric or turn). Read those before explaining a result, because a human may already have corrected it.
 
@@ -199,7 +199,7 @@ The response also carries what people made of this result: `last_annotation` (th
 
 This is a drill-down, not a step in every analysis. Pass rates, requirement and metric breakdowns and run comparisons are all answered above without a trace, and opening one to produce them costs context and adds nothing.
 
-Reach for a trace when the result cannot answer the question: the response is wrong in a way the prompt does not explain, the test errored, or someone asks why it was slow or what it cost. One trace at a time, on the result that raised the question — never a sweep across a run.
+Reach for a trace when the result cannot answer the question: the response is wrong in a way the messages do not explain, the test errored, or someone asks why it was slow or what it cost. One trace at a time, on the result that raised the question — never a sweep across a run.
 
 ```
 list_traces(test_run_id="<uuid>")
@@ -233,7 +233,7 @@ get_test(test_id="<uuid>")
 update_test(test_id="<uuid>", expect={...current, "tool_calls": tool_calls})
 ```
 
-That is the form for a simulated test, which takes one list of expected calls for the whole conversation, in order. On a scripted test, send `turns` instead (every turn, from `get_test`), with each written turn's `expect.tool_calls` set to its entry in `per_turn`, or the one turn's to `tool_calls` when `per_turn` is null. The calls come back read the way the test's evaluation reads them, including leaving out a failed turn the conversation retried, so the same trace passes the Tool Call Trajectory metric. Arguments recorded as text come back as `null` and match any arguments, and a retried turn is only left out when the trace is linked to its test result in the same project. Leave out arguments that change from run to run, like ids or dates, since a call without `arguments` matches any arguments. Confirm with the person before saving, because it replaces the test's current expectation.
+That is the form for a test with a simulation, which takes one list of expected calls for the whole test, in order. On a written test, send `expect` with `replies` instead: keep each reply's `response` and set its `tool_calls` to the matching entry in `per_turn`. The entries line up with the test's user messages, history included; leave history without expected calls. The calls come back read the way the test's evaluation reads them, including leaving out a failed turn the conversation retried, so the same trace passes the Tool Call Trajectory metric. Arguments recorded as text come back as `null` and match any arguments, and a retried turn is only left out when the trace is linked to its test result in the same project. Leave out arguments that change from run to run, like ids or dates, since a call without `arguments` matches any arguments. Confirm with the person before saving, because it replaces the test's current expectation.
 
 ---
 
@@ -251,7 +251,7 @@ This covers the run's test results and the traces it produced. Add `resolved=fal
 
 Two things this changes in an analysis:
 
-- **On a multi-turn result, a judgement may be about one turn.** `annotation_summary` keys entries as `target_type:reference`, so `turn:Turn 2` is a verdict on that turn alone rather than the whole conversation. Read `test_output.turns` (Turn N is the turn with `index` N - 1) to see which turn that was before explaining it.
+- **When a test has several replies, a judgement may be about one of them.** `annotation_summary` keys entries as `target_type:reference`, so `turn:Turn 2` is a verdict on that reply alone rather than the whole test. Read `test_output.messages` (Reply N is the assistant message with `place` N - 1) to see which reply that was before explaining it.
 - **A "failure" may be a known false positive.** If an annotation on a result says Pass while the metrics said Fail, the metric is the problem, not the endpoint. Say so rather than reporting the raw failure.
 - **A clean-looking run may not be clean.** A human can fail a result everything passed. Never conclude "no problems found" from metric scores alone without checking.
 

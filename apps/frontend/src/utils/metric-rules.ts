@@ -387,7 +387,7 @@ export function ruleDraftError(draft: RuleDraft): string | null {
 
 /**
  * The targets a rule can take. A field rule reads any unit; a response rule
- * compares each turn's output with the expected response; Tool Call Trajectory
+ * compares each reply with the expected response; Tool Call Trajectory
  * compares a whole list of calls.
  */
 export function ruleTargetChoices(

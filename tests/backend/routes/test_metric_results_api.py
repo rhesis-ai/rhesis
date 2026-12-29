@@ -351,7 +351,7 @@ class TestPostedResults:
         assert old_shape.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert stored_shape.status_code == status.HTTP_200_OK, stored_shape.text
 
-    def test_the_grid_keeps_only_each_turns_texts(self, authenticated_client, run_parts):
+    def test_the_grid_keeps_only_each_messages_text(self, authenticated_client, run_parts):
         output = conversation(
             [{"input": "Hi", "output": "Hello", "context": ["doc"], "tool_calls": [{"n": 1}]}]
         ).dumped()
@@ -364,9 +364,9 @@ class TestPostedResults:
             params={"$filter": f"id eq '{posted.json()['id']}'", "strip_conversation": True},
         ).json()
 
-        (turn,) = rows[0]["test_output"]["turns"]
-        assert (turn["input"], turn["reply"]) == ("Hi", "Hello")
-        assert "context" not in turn and "tool_calls" not in turn
+        messages = rows[0]["test_output"]["messages"]
+        assert [m["content"] for m in messages] == ["Hi", "Hello"]
+        assert all("context" not in m and "tool_calls" not in m for m in messages)
         assert rows[0]["test_output"]["stop_reason"] == "script_ended"
 
     def test_a_result_posted_without_metrics_writes_none(

@@ -34,8 +34,8 @@ interface TestResultsFiltersProps {
   projectEndpoints: Endpoint[];
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
-  /** Every count of written turns sent in the runs. */
-  turnOptions?: number[];
+  /** Every count of written messages sent in the runs. */
+  messageOptions?: number[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
   showExpandToggle?: boolean;
@@ -71,7 +71,7 @@ export default function TestResultsFilters({
   projectEndpoints,
   endpointsLoading,
   requirementOptions,
-  turnOptions = [],
+  messageOptions = [],
   searchQuery,
   onSearchChange,
   showExpandToggle = false,
@@ -104,8 +104,8 @@ export default function TestResultsFilters({
       requirementIds: filters.requirementIds,
       impactIds: filters.impactIds,
       statusIds: filters.statusIds,
-      facets: filters.facets,
-      sentTurns: filters.sentTurns,
+      hasSimulation: filters.hasSimulation,
+      sentMessages: filters.sentMessages,
       timeRange: filters.timeRange,
       testRunIds: filters.testRunIds,
       includeExperiments: filters.includeExperiments,
@@ -116,8 +116,8 @@ export default function TestResultsFilters({
       filters.requirementIds,
       filters.impactIds,
       filters.statusIds,
-      filters.facets,
-      filters.sentTurns,
+      filters.hasSimulation,
+      filters.sentMessages,
       filters.timeRange,
       filters.testRunIds,
       filters.includeExperiments,
@@ -135,8 +135,8 @@ export default function TestResultsFilters({
       requirementIds: next.requirementIds,
       impactIds: next.impactIds,
       statusIds: next.statusIds,
-      facets: next.facets,
-      sentTurns: next.sentTurns,
+      hasSimulation: next.hasSimulation,
+      sentMessages: next.sentMessages,
       timeRange: next.timeRange,
       testRunIds: next.testRunIds,
       includeExperiments: next.includeExperiments,
@@ -218,7 +218,7 @@ export default function TestResultsFilters({
           projectEndpoints={projectEndpoints}
           endpointsLoading={endpointsLoading}
           requirementOptions={requirementOptions}
-          turnOptions={turnOptions}
+          messageOptions={messageOptions}
           onApply={handleDrawerApply}
           scope={filterScope}
           spanSource={spanSource}

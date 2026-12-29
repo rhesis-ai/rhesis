@@ -28,7 +28,7 @@ import {
 } from '@/utils/api-client/interfaces/expected-tool-calls';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
-import { isGiven } from '@/utils/test-spec';
+import { historyPlaces, replyExpect, userMessages } from '@/utils/test-spec';
 
 export const COPY_TOOL_CALLS_LABEL = 'Use these as expected tool calls';
 const TITLE_ID = 'copy-tool-calls-title';
@@ -43,12 +43,12 @@ interface CopyToolCallsDialogProps {
 }
 
 /**
- * Where the trace's calls go. A test without a simulation takes them turn by turn, on its
- * written turns; a simulated test takes the whole run's calls on the conversation, since a
- * simulated turn carries no expectations of its own.
+ * Where the trace's calls go. A test without a simulation takes them reply by reply, by place;
+ * a test with a simulation takes the whole run's calls on the whole test, since a simulated
+ * reply carries no expectations of its own.
  */
-function byTurn(spec: TestSpec): boolean {
-  return !spec.simulation && spec.turns.length > 0;
+function byReply(spec: TestSpec): boolean {
+  return !spec.simulation && userMessages(spec).length > 0;
 }
 
 function proposed(
@@ -56,8 +56,8 @@ function proposed(
   spec: TestSpec,
   keepArguments: boolean
 ): Array<ExpectedToolCall[] | null> {
-  const lists = byTurn(spec)
-    ? spec.turns.map((_, i) => found.per_turn[i] ?? null)
+  const lists = byReply(spec)
+    ? userMessages(spec).map((_, place) => found.per_turn[place] ?? null)
     : [found.tool_calls];
   return keepArguments
     ? lists
@@ -65,46 +65,51 @@ function proposed(
 }
 
 function currentLists(spec: TestSpec): Array<ExpectedToolCall[] | null> {
-  return byTurn(spec)
-    ? spec.turns.map(turn => turn.expect?.tool_calls ?? null)
+  return byReply(spec)
+    ? userMessages(spec).map(
+        (_, place) => replyExpect(spec.expect, place).tool_calls ?? null
+      )
     : [spec.expect.tool_calls ?? null];
 }
 
-/** `spec` expecting `lists`: on its written turns, or on the conversation. */
+/** `spec` expecting `lists`: on its replies by place, or on the whole test. */
 function withCalls(
   spec: TestSpec,
   lists: Array<ExpectedToolCall[] | null>
 ): TestSpec {
-  if (!byTurn(spec)) {
+  if (!byReply(spec)) {
     return { ...spec, expect: { ...spec.expect, tool_calls: lists[0] } };
   }
+  const history = new Set(historyPlaces(spec));
   return {
     ...spec,
-    // The conversation then expects its turns' calls joined.
-    expect: { ...spec.expect, tool_calls: null },
-    turns: spec.turns.map((turn, i) =>
-      isGiven(turn)
-        ? turn
-        : { ...turn, expect: { ...turn.expect, tool_calls: lists[i] } }
-    ),
+    expect: {
+      // The whole test then expects its replies' calls joined.
+      tool_calls: null,
+      replies: userMessages(spec).map((_, place) =>
+        history.has(place)
+          ? {}
+          : { ...replyExpect(spec.expect, place), tool_calls: lists[place] }
+      ),
+    },
   };
 }
 
 interface SideProps {
   heading: string;
   lists: Array<ExpectedToolCall[] | null>;
-  perTurn: boolean;
+  perReply: boolean;
   noExpectation?: string;
-  /** A scripted test's own list for the whole conversation. */
-  wholeConversation?: ExpectedToolCall[] | null;
+  /** A test's own list for the whole test, when it also expects calls per reply. */
+  wholeTest?: ExpectedToolCall[] | null;
 }
 
 function Side({
   heading,
   lists,
-  perTurn,
+  perReply,
   noExpectation,
-  wholeConversation = null,
+  wholeTest = null,
 }: SideProps) {
   const headingId = React.useId();
   return (
@@ -117,37 +122,37 @@ function Side({
       >
         {heading}
       </Typography>
-      {wholeConversation && (
+      {wholeTest && (
         <Box sx={{ mb: 1.5 }}>
           <Typography variant="caption" color="text.secondary">
-            The whole conversation
+            The whole test
           </Typography>
           <ExpectedToolCallsList
-            calls={wholeConversation}
-            label={`${heading}, the whole conversation`}
+            calls={wholeTest}
+            label={`${heading}, the whole test`}
           />
         </Box>
       )}
       {lists.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          {wholeConversation
-            ? 'No calls are set turn by turn.'
+          {wholeTest
+            ? 'No calls are set reply by reply.'
             : (noExpectation ?? NO_EXPECTATION)}
         </Typography>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {lists.map((calls, index) => (
-            // Turns are positional and never reordered here.
+            // Replies are positional and never reordered here.
             // eslint-disable-next-line react/no-array-index-key
             <Box key={index}>
-              {perTurn && (
+              {perReply && (
                 <Typography variant="caption" color="text.secondary">
-                  Turn {index + 1}
+                  Reply {index + 1}
                 </Typography>
               )}
               <ExpectedToolCallsList
                 calls={calls}
-                label={perTurn ? `${heading}, turn ${index + 1}` : heading}
+                label={perReply ? `${heading}, reply ${index + 1}` : heading}
                 noExpectation={noExpectation}
               />
             </Box>
@@ -160,8 +165,8 @@ function Side({
 
 /**
  * Shows a trace's tool calls next to the test's current expectation, and on confirm makes
- * them the test's expected tool calls: turn by turn on a scripted test, dropping the
- * conversation's own list, or on the conversation of a simulated test.
+ * them the test's expected tool calls: reply by reply on a test without a simulation,
+ * dropping the whole test's own list, or on the whole test when it has a simulation.
  */
 export default function CopyToolCallsDialog({
   open,
@@ -181,9 +186,9 @@ export default function CopyToolCallsDialog({
   // The whole configuration is saved back, so wait for the fresh read of the test.
   const refreshing = toolCalls.isFetching || test.isFetching;
   const spec = test.data ? specOfTest(test.data) : null;
-  const perTurn = !!spec && byTurn(spec) && spec.turns.length > 1;
-  const wholeConversation =
-    spec && byTurn(spec) ? (spec.expect.tool_calls ?? null) : null;
+  const perReply = !!spec && byReply(spec) && userMessages(spec).length > 1;
+  const wholeTest =
+    spec && byReply(spec) ? (spec.expect.tool_calls ?? null) : null;
   const next =
     toolCalls.data && spec
       ? proposed(toolCalls.data, spec, keepArguments)
@@ -243,11 +248,10 @@ export default function CopyToolCallsDialog({
                 call no tools.
               </Alert>
             )}
-            {wholeConversation && (
+            {wholeTest && (
               <Alert severity="warning">
-                Saving also removes the test&apos;s list for the whole
-                conversation, so the conversation and the whole run expect the
-                turns&apos; calls in order.
+                Saving also removes the test&apos;s list for the whole test, so
+                the whole test expects the replies&apos; calls in order.
               </Alert>
             )}
             <FormControlLabel
@@ -271,12 +275,16 @@ export default function CopyToolCallsDialog({
                 flexDirection: { xs: 'column', md: 'row' },
               }}
             >
-              <Side heading="From this trace" lists={next} perTurn={perTurn} />
+              <Side
+                heading="From this trace"
+                lists={next}
+                perReply={perReply}
+              />
               <Side
                 heading="The test's current calls"
                 lists={spec ? currentLists(spec) : []}
-                perTurn={perTurn}
-                wholeConversation={wholeConversation}
+                perReply={perReply}
+                wholeTest={wholeTest}
               />
             </Box>
           </>

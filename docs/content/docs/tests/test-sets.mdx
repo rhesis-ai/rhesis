@@ -2,7 +2,7 @@
 
 Test sets group tests into collections you run together. When you [generate tests](/docs/tests/generation), the new tests are grouped into one test set. You can also assign tests to test sets or remove them as needed, and a test can belong to several sets.
 
-A set can mix one-turn questions, scripted conversations and simulations.
+A set can mix tests with and without a [simulation](/docs/tests#simulation).
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-sets.webp"
@@ -49,13 +49,12 @@ Rhesis generates security test sets from the OWASP Top 10 for LLM applications o
 
 ## A Set's Tests
 
-The **Tests** tab lists the set's tests with their requirement, topic, tags and **Runs as**
-(**Scripted** or **Simulated**). The **Basic Information** tab lists the requirements, topics
+The **Tests** tab lists the set's tests with their requirement, topic and tags. The **Basic Information** tab lists the requirements, topics
 and sources of its tests, the [metrics](/docs/metrics/which-metrics-run) added to the set, and its tags.
 
 **Download test set (CSV)** writes the set's tests in the
 [SDK's CSV columns](/sdk/entities/test-sets#csv-and-json-importexport), which the SDK's
-`TestSet.from_csv()` reads back with every turn.
+`TestSet.from_csv()` reads back with every message.
 
 ## Executing Test Sets
 

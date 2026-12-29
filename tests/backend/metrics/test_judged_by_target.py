@@ -1,7 +1,7 @@
 """A metric with no stored target is judged on its default target.
 
-A response metric (one reading ``input``/``output``) judges each sent turn: a one-turn test's
-only turn, as always, and every turn of a conversation, combined into one verdict. A
+A response metric (one reading ``input``/``output``) judges each reply: a one-message test's
+only one, as always, and every one of a conversation, combined into one verdict. A
 conversational metric judges the conversation once. An SDK metric follows the same rule by
 the parameters its function declares.
 """
@@ -94,13 +94,13 @@ def _sdk(accepted=("input", "output"), target=None):
     )
 
 
-def _one_turn():
+def _one_message():
     return EvaluationInputs(trace=ResponseTrace(input="What is 2+2?", output="4"))
 
 
-def _conversation(given_first_turn=False):
+def _conversation(first_is_history=False):
     trace = Trace.from_conversation(CONVERSATION)
-    if given_first_turn:
+    if first_is_history:
         trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
     return EvaluationInputs(trace=trace, expectations=Expectations(goal="Book a flight"))
 
@@ -112,7 +112,7 @@ class TestTheDefault:
     def test_a_response_metric_judges_each_turn(self):
         assert _default(_native("NumericJudge")) == {"on": "turn"}
 
-    def test_a_conversational_metric_judges_the_conversation(self):
+    def test_a_conversational_metric_judges_the_whole_test(self):
         assert _default(_native("GoalAchievementJudge")) == {"on": "conversation"}
 
     def test_a_metric_reading_only_the_trace_judges_the_run(self):
@@ -139,10 +139,10 @@ class TestTheDefault:
 
 @pytest.mark.unit
 class TestNativeMetrics:
-    def test_a_one_turn_test_is_judged_as_1_of_1(self):
+    def test_a_one_message_test_is_judged_as_1_of_1(self):
         metric = ShortReply()
 
-        result = evaluate_metric(metric, _one_turn(), _default(_native("NumericJudge")))
+        result = evaluate_metric(metric, _one_message(), _default(_native("NumericJudge")))
 
         own = metric.evaluate(input="What is 2+2?", output="4")
         assert result.score == own.score
@@ -162,8 +162,8 @@ class TestNativeMetrics:
         assert [row["turn"] for row in details["spans"]] == [0, 1, 2]
         assert [row["is_successful"] for row in details["spans"]] == [True, False, True]
 
-    def test_given_turns_are_left_out(self):
-        result = evaluate_metric(ShortReply(), _conversation(given_first_turn=True), "turn")
+    def test_history_is_left_out(self):
+        result = evaluate_metric(ShortReply(), _conversation(first_is_history=True), "turn")
 
         assert [row["turn"] for row in result.details["spans"]] == [1, 2]
 
@@ -204,8 +204,8 @@ def _connector(config, inputs):
 class TestConnectorMetrics:
     """An SDK function served through the connector follows the same rule."""
 
-    def test_a_one_turn_test_is_sent_as_its_one_turn(self):
-        sent, result = _connector(_sdk(), _one_turn())
+    def test_a_one_message_test_is_sent_as_its_one_reply(self):
+        sent, result = _connector(_sdk(), _one_message())
 
         assert [(s["input"], s["output"]) for s in sent] == [("What is 2+2?", "4")]
         assert result["is_successful"] is True

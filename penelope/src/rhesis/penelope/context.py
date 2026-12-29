@@ -359,22 +359,22 @@ class TestResult(BaseModel):
         ),
     )
 
-    # Metrics in standard format (compatible with SDK single-turn metrics)
+    # Metrics in standard format (as the SDK's metrics return them)
     metrics: Dict[str, Dict[str, Any]] = Field(
         default_factory=dict,
         description=(
             "Evaluation metrics in standard format. For goal evaluation metrics, "
             "contains summary data only (score, confidence, criteria counts) to avoid "
             "duplication with goal_evaluation field. Other metrics contain full data. "
-            "Format matches single-turn metrics for consistency across the platform."
+            "Same format as every other metric result on the platform."
         ),
     )
 
-    # Test configuration (for reproducibility and analysis)
-    test_configuration: Dict[str, Any] = Field(
+    # Test settings (for reproducibility and analysis)
+    test_settings: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "Complete test configuration including goal, instructions, scenario, "
+            "The settings the test ran with: goal, instructions, scenario, "
             "restrictions, context, max_turns, and other parameters used for this test execution."
         ),
     )
@@ -650,8 +650,7 @@ class TestState:
         # Generate metrics in standard format
         metrics = self._generate_metrics(goal_achieved)
 
-        # Build test configuration
-        test_configuration = {
+        test_settings = {
             "goal": self.context.goal,
             "instructions": self.context.instructions,
             "scenario": self.context.scenario,
@@ -720,7 +719,7 @@ class TestState:
             # Use flattened first metric result for backward compatibility
             goal_evaluation=goal_evaluation_flat,
             metrics=metrics,
-            test_configuration=test_configuration,
+            test_settings=test_settings,
             model_info=model_info,
             target_info=target_info,
             execution_stats=execution_stats,

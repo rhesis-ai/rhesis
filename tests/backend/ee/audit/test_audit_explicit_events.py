@@ -570,7 +570,7 @@ class TestExport:
         self, authenticated_client, test_db, test_org_id, authenticated_user_id
     ):
         test = models.Test(
-            turns=[{"input": "What is 2 + 2?"}],
+            messages=[{"role": "user", "content": "What is 2 + 2?"}],
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

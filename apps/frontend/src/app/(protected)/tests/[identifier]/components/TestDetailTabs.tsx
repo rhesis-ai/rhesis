@@ -14,13 +14,12 @@ import type { TestExecutionHistoryRow } from '@/components/tests/test-execution-
 import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrapper';
 import LinkedTestSetsSection from '@/components/tests/LinkedTestSetsSection';
 import TestExecutionHistorySection from '@/components/tests/TestExecutionHistorySection';
-import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
+import TestConfigurationCard from '@/components/tests/spec-editor/TestConfigurationCard';
+import { useTestExecutionHistory } from '@/components/tests/useTestExecutionHistory';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import TestMetadataCard from './TestMetadataCard';
-import TestParametersBlock from './TestParametersBlock';
 import TestFormElementsCard from './TestFormElementsCard';
-import TestInterpretationCard from './TestInterpretationCard';
 import { TAB_ICONS, TAB_KEYS, TAB_LABELS } from './tabs';
 
 interface TestDetailTabsProps {
@@ -52,6 +51,11 @@ export default function TestDetailTabs({
   const router = useRouter();
   const canEditTest = useCan(Capability.Test.UPDATE);
   const { activeTab, handleTabChange } = useDetailTabNav(TAB_KEYS);
+  const history = useTestExecutionHistory({
+    testId: test.id,
+    initialRows: initialExecutionHistory,
+  });
+  const lastRun = history.loading ? undefined : (history.rows[0] ?? null);
 
   const navTabs = TAB_KEYS.map((key, index) => {
     const Icon = TAB_ICONS[key];
@@ -78,14 +82,16 @@ export default function TestDetailTabs({
       />
 
       <DetailTabPanel value={activeTab} index={0} prefix="test-detail">
-        <TestMetadataCard test={test} onUpdate={handleTestUpdate} />
-        <TestSpecEditor
+        <TestMetadataCard
+          test={test}
+          lastRun={lastRun}
+          onUpdate={handleTestUpdate}
+        />
+        <TestConfigurationCard
           test={test}
           editable={canEditTest}
           onUpdate={handleTestUpdate}
         />
-        <TestParametersBlock test={test} onUpdate={handleTestUpdate} />
-        <TestInterpretationCard test={test} />
         <TestFormElementsCard test={test} onUpdate={handleTestUpdate} />
       </DetailTabPanel>
 

@@ -29,7 +29,7 @@ from rhesis.backend.jobs.execution.evaluation import conversation_trace
 from rhesis.backend.metrics.applicability import stated_expectations
 from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE
 from rhesis.sdk.metrics import ToolCallTrajectory
-from rhesis.sdk.spec import StopReason, TestOutput, TurnSource
+from rhesis.sdk.spec import MessageSource, StopReason, TestOutput
 from rhesis.sdk.telemetry.reported_spans import reported_spans
 from tests.backend.fixtures.outputs import conversation
 from tests.backend.fixtures.rls import as_project
@@ -149,11 +149,11 @@ def _conversation(db, org_id, project_id, *turns: Turn, result_id: Optional[UUID
 def _summary(answered: int) -> TestOutput:
     """A simulated conversation's output with ``answered`` turns."""
     turns = [(f"message {i + 1}", f"reply {i + 1}") for i in range(answered)]
-    return conversation(turns, StopReason.MAX_TURNS, source=TurnSource.SIMULATED)
+    return conversation(turns, StopReason.MAX_MESSAGES, source=MessageSource.SIMULATED)
 
 
 def _test_result(db, org_id, user_id, project, output: TestOutput) -> UUID:
-    """A conversation's test result holding its turns."""
+    """A conversation's test result holding its messages."""
     result = models.TestResult(
         organization_id=UUID(org_id),
         user_id=UUID(user_id),
@@ -250,7 +250,7 @@ class TestTraceToolCallsRoute:
         assert body["turns"] == 2
         assert body["per_turn"] == [[LOOKUP], [REFUND]]
 
-    def test_a_multi_turn_test_that_ended_after_one_turn_has_a_turn(
+    def test_a_simulated_test_that_ended_after_one_message_has_a_turn(
         self, authenticated_client, test_db, test_org_id, authenticated_user_id, db_project
     ):
         project = str(db_project.id)
@@ -315,8 +315,8 @@ def _strict(target):
 
 
 def _judged_conversation(db, trace_id, org_id, project, output: TestOutput):
-    """The trace a multi-turn test's evaluation judges: ``conversation_trace`` over the
-    stored spans and the result's turns."""
+    """The trace a conversation's evaluation judges: ``conversation_trace`` over the
+    stored spans and the result's messages."""
     stored = stored_evaluation_trace(db, trace_id, org_id, project)
     with patch.object(evaluation_trace, "load_evaluation_trace", lambda *args: stored):
         return conversation_trace(output.model_copy(update={"trace_id": trace_id}), org_id, project)
@@ -339,7 +339,10 @@ class TestCopiedCallsPassTheRule:
         assert calls == [LOOKUP, REFUND]
         if not keep_arguments:
             calls = [{"name": call["name"]} for call in calls]
-        test = _saved(turns=[{"input": "Refund ORD-1", "expect": {"tool_calls": calls}}])
+        test = _saved(
+            messages=[{"role": "user", "content": "Refund ORD-1"}],
+            expect={"replies": [{"tool_calls": calls}]},
+        )
 
         stored = stored_evaluation_trace(test_db, trace_id, test_org_id, project)
         judged = with_live_values(stored, "Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
@@ -373,11 +376,8 @@ class TestCopiedCallsPassTheRule:
         per_turn = _get(authenticated_client, trace_id, project).json()["per_turn"]
         assert per_turn == [[LOOKUP], [], [REFUND, LOOKUP]]
         test = _saved(
-            turns=[
-                {"input": f"Turn {i}", "expect": {"tool_calls": calls}}
-                for i, calls in enumerate(per_turn)
-            ],
-            expect={"goal": "Get a refund"},
+            messages=[{"role": "user", "content": f"Message {i}"} for i in range(len(per_turn))],
+            expect={"replies": [{"tool_calls": calls} for calls in per_turn]},
         )
 
         judged = _judged_conversation(test_db, trace_id, test_org_id, project, summary)

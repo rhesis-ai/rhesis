@@ -27,7 +27,7 @@ flowchart TB
   TestSet --> Test
   TestSet -->|"execute_test_set"| TestRun
   Endpoint --> TestRun
-  Metric -->|"evaluates via requirement link"| TestResult
+  Metric -->|"judges"| TestResult
   Test --> TestResult
   TestRun --> TestResult
   TestRun --> Trace
@@ -48,10 +48,10 @@ flowchart TB
 | Trace ↔ Annotation | Traces carry annotations too, at trace, metric or turn level. An annotation on a Trace records the **span's row id**, not the hex `trace_id` — `lookup_span` turns it back into a trace | `list_annotations`, `create_annotation`, `lookup_span` |
 | TestRun → Trace | One trace per test execution: what the application did to produce each result | `list_traces` with `test_run_id`, `get_trace` |
 | Trace → Span | A trace is a tree of spans — the LLM calls, retrievals and tool invocations inside one request | `get_trace`, `list_traces` with `root_spans_only=false` |
-| Source → TestSet | Sources ground generated questions and conversations | `list_sources`, `create_source` → `generate_test_set` |
+| Source → TestSet | Sources ground generated tests, with or without a simulation | `list_sources`, `create_source` → `generate_test_set` |
 | TestSet + Endpoint → TestRun | Execution is always a pair | `execute_test_set` |
 | TestRun → TestResult | Results scoped to a run | `list_test_results` with `$filter=test_run_id eq '…'` |
-| Metric → TestResult | Scores when metric is linked to the test's requirement | `get_test_result`, `get_insights` with `entity=metric` |
+| Metric → TestResult | A test is judged by its project's default metrics, its set's, its requirement's, the ones attached to it and its own, each once. Metrics picked for a run replace the first three | `get_test_result`, `get_insights` with `entity=metric` |
 
 **Resolution pattern:** `list_*` + `$filter` by name → use `id` in `get_*` / mutate / execute tools.
 
@@ -101,10 +101,10 @@ flowchart TB
 1. `get_test_set_last_run` with test set + endpoint IDs
 2. `get_insights` with `entity=test_result`, `group_by=[test_run]` and both `test_run_ids`
 
-### Fix a single test prompt
+### Fix a single test
 
 1. `list_test_set_tests` → pick test id
-2. `get_test` → `update_test` with revised prompt
+2. `get_test` → `update_test` with the whole corrected `messages` list, or `simulation`
 
 ### Fix a metric
 

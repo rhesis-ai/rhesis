@@ -24,10 +24,13 @@ def test_result_data():
             "description": "Test passed successfully",
         },
         "test_output": {
-            "turns": [{"index": 0, "source": "script", "input": "Hi", "reply": "Test output"}],
+            "messages": [
+                {"role": "user", "place": 0, "source": "script", "content": "Hi"},
+                {"role": "assistant", "place": 0, "source": "script", "content": "Test output"},
+            ],
             "stop_reason": "script_ended",
         },
-        "test_spec": {"turns": [{"input": "Hi"}]},
+        "test_spec": {"messages": [{"role": "user", "content": "Hi"}]},
         "execution": "ok",
         "verdict": "pass",
         "repeat_index": 1,
@@ -57,7 +60,7 @@ def test_test_result_creates_with_nested_status(test_result_with_status):
 def test_test_result_reads_its_output_spec_and_outcome(test_result_with_status):
     result = test_result_with_status
     assert result.test_output.last_reply == "Test output"
-    assert result.test_spec.turns[0].input == "Hi"
+    assert result.test_spec.messages[0].content == "Hi"
     assert (result.execution, result.verdict, result.repeat_index) == ("ok", "pass", 1)
 
 

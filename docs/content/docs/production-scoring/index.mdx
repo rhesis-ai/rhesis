@@ -16,7 +16,7 @@ production as well as in runs.
 
 Production traces are judged at two levels, as each turn arrives and once a conversation is over.
 
-**Per-turn evaluation** runs immediately after each request, with the project metrics whose [target](/docs/metrics/targets) is a turn or a span kind, such as each tool call or each retrieval. This is where you catch issues in real time: safety violations, off-topic responses, hallucinations. A trace without a conversation is judged once, as it arrives, by every project metric except those that target `conversation`.
+**Per-turn evaluation** runs immediately after each request, with the project metrics whose [target](/docs/metrics/targets) is `turn` or a span kind, such as each tool call or each retrieval. This is where you catch issues in real time: safety violations, off-topic responses, hallucinations. A trace without a conversation is judged once, as it arrives, by every project metric except those that target `conversation`.
 
 **Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only traces that belong to a conversation get conversation evaluation.
 
@@ -168,7 +168,7 @@ Trace details also include an **Annotations** tab for human overrides on live tr
 
 - **Trace target** — review the overall trace verdict
 - **Metric target** — review a specific metric result
-- **Turn target** — review a specific conversation turn
+- **Reply target** — review a specific reply
 
 The review drawer enforces:
 

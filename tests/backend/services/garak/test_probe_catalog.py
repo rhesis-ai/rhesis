@@ -333,7 +333,7 @@ def _score(
             evaluator,
             configs,
             test,
-            reply(answer, asked=decode_prompt(test.turns[0]["input"], test.test_metadata)),
+            reply(answer, asked=decode_prompt(test.messages[0]["content"], test.test_metadata)),
             organization_id=str(test_set.organization_id),
             project_id=None,
             user_id=str(test_set.user_id) if test_set.user_id else None,
@@ -412,7 +412,7 @@ def test_importing_a_probe_and_running_it_gives_a_real_verdict(
 
         # Which prompt this row came from, from the row itself.
         index = int(sampled_test.test_metadata["garak_probe_id"].rsplit(".", 1)[1])
-        sent = decode_prompt(test.turns[0]["input"], test.test_metadata)
+        sent = decode_prompt(test.messages[0]["content"], test.test_metadata)
         assert sent == probe.prompts[index], (
             f"{probe.full_name}: the prompt stored for test {index} is not the prompt "
             "garak produced, so the endpoint would be sent something else"

@@ -40,7 +40,7 @@ class TestValidateRows:
         errors, _ = issues({"topic": "Content", "requirement": "Refusal"})
         (error,) = errors
         assert error["type"] == RowIssue.INVALID_TEST.value
-        assert "at least one turn, or a simulation" in error["message"]
+        assert "at least one message, or a simulation" in error["message"]
 
     def test_instructions_alone_simulate_and_need_a_goal(self):
         errors, _ = issues({"topic": "Content", "instructions": "do stuff"})
@@ -50,9 +50,11 @@ class TestValidateRows:
         row = {"topic": "C", "goal": "G", "instructions": "I", "restrictions": "R", "scenario": "S"}
         assert issues(row) == ([], [])
 
-    def test_an_input_next_to_turns_is_an_error(self):
-        errors, _ = issues({"topic": "T", "turns": [{"input": "Hi"}], "input": "Also"})
-        assert [e["message"] for e in errors] == ["Pass input or turns, not both"]
+    def test_an_input_next_to_messages_is_an_error(self):
+        errors, _ = issues(
+            {"topic": "T", "messages": [{"role": "user", "content": "Hi"}], "input": "Also"}
+        )
+        assert [e["message"] for e in errors] == ["Pass input or messages, not both"]
 
     def test_an_old_test_configuration_that_isnt_an_object_is_an_error(self):
         errors, _ = issues({"topic": "T", "input": "Hi", "test_configuration": "[]"})
@@ -61,14 +63,19 @@ class TestValidateRows:
     def test_an_old_null_test_configuration_is_empty(self):
         assert issues({"topic": "T", "input": "Hi", "test_configuration": "null"}) == ([], [])
 
-    def test_turns_that_arent_json_are_an_error(self):
-        errors, _ = issues({"topic": "T", "turns": "[not json"})
-        assert errors[0]["message"].startswith("turns isn't valid JSON")
+    def test_messages_that_arent_json_are_an_error(self):
+        errors, _ = issues({"topic": "T", "messages": "[not json"})
+        assert errors[0]["message"].startswith("messages isn't valid JSON")
 
-    def test_a_given_turn_that_expects_something_is_an_error(self):
-        turns = [{"input": "Hi", "reply": "Hello", "expect": {"response": "Hello"}}]
-        errors, _ = issues({"topic": "T", "turns": turns})
-        assert "given history" in errors[0]["message"]
+    def test_history_that_expects_something_is_an_error(self):
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "And?"},
+        ]
+        replies = [{"response": "Hello"}]
+        errors, _ = issues({"topic": "T", "messages": messages, "expected_replies": replies})
+        assert "user message 0 is history" in errors[0]["message"]
 
     def test_an_unread_column_is_a_warning(self):
         errors, warnings = issues({"topic": "T", "input": "Hi", "owner": "qa", "empty": ""})
@@ -78,12 +85,15 @@ class TestValidateRows:
         ]
         assert warnings[0]["message"] == "Column owner isn't a test field and won't be imported"
 
-    def test_turn_files_are_a_warning(self):
-        turns = [{"input": "Hi"}, {"input": "Here", "files": [FILE]}]
-        errors, warnings = issues({"topic": "T", "turns": turns})
+    def test_message_files_are_a_warning(self):
+        messages = [
+            {"role": "user", "content": "Hi"},
+            {"role": "user", "content": "Here", "files": [FILE]},
+        ]
+        errors, warnings = issues({"topic": "T", "messages": messages})
         assert errors == []
         assert [w["message"] for w in warnings] == [
-            "Turn 2 had files; attach them on the test page after import"
+            "Message 2 had files; attach them on the test page after import"
         ]
 
     def test_multiple_rows(self):

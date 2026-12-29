@@ -140,12 +140,12 @@ class TestUpdateTestSetAttributesSoftDeleteHandling:
         assert result.requirement_id == robustness.id
 
 
-def _set_with_tests(db, org_id, user_id, name, tests_turns):
+def _set_with_tests(db, org_id, user_id, name, tests_messages):
     test_set = models.TestSet(name=name, organization_id=org_id, user_id=user_id)
     db.add(test_set)
     db.flush()
-    for turns in tests_turns:
-        test = models.Test(organization_id=org_id, user_id=user_id, turns=turns)
+    for messages in tests_messages:
+        test = models.Test(organization_id=org_id, user_id=user_id, messages=messages)
         db.add(test)
         db.flush()
         db.execute(
@@ -157,26 +157,30 @@ def _set_with_tests(db, org_id, user_id, name, tests_turns):
     return test_set
 
 
-_GIVEN = [{"input": "Hi", "reply": "Hello"}, {"input": "And?"}]
-_SENT = [{"input": "Hi"}]
+_HISTORY = [
+    {"role": "user", "content": "Hi"},
+    {"role": "assistant", "content": "Hello"},
+    {"role": "user", "content": "And?"},
+]
+_SENT = [{"role": "user", "content": "Hi"}]
 
 
 @pytest.mark.unit
-class TestGivenTurns:
-    """Tests with given turns, counted per set, and the preflight warning built on them."""
+class TestWrittenHistory:
+    """Tests with written history, counted per set, and the preflight warning built on them."""
 
     @pytest.fixture
     def sets(self, test_db: Session, test_org_id: str, authenticated_user_id: str):
-        given = _set_with_tests(
-            test_db, test_org_id, authenticated_user_id, "Given", [_GIVEN, _GIVEN, _SENT]
+        history = _set_with_tests(
+            test_db, test_org_id, authenticated_user_id, "History", [_HISTORY, _HISTORY, _SENT]
         )
         plain = _set_with_tests(test_db, test_org_id, authenticated_user_id, "Plain", [_SENT])
-        return {given.id: "Given", plain.id: "Plain"}, given.id, plain.id
+        return {history.id: "History", plain.id: "Plain"}, history.id, plain.id
 
-    def test_counts_only_sets_with_given_turns(self, test_db: Session, sets):
-        _, given_id, plain_id = sets
+    def test_counts_only_sets_with_history(self, test_db: Session, sets):
+        _, history_id, plain_id = sets
 
-        assert test_set_crud.given_turn_counts(test_db, [given_id, plain_id]) == {given_id: 2}
+        assert test_set_crud.history_counts(test_db, [history_id, plain_id]) == {history_id: 2}
 
     @staticmethod
     async def _check(db, names, request_mapping):
@@ -187,7 +191,7 @@ class TestGivenTurns:
         return await check_given_turns(PreflightDbGate(db), endpoint, names, publish=False)
 
     @pytest.mark.asyncio
-    async def test_skipped_without_given_turns(self, test_db: Session, sets):
+    async def test_skipped_without_history(self, test_db: Session, sets):
         from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
 
         names, _, plain_id = sets
@@ -213,5 +217,5 @@ class TestGivenTurns:
 
         assert result.status == PreflightCheckStatus.WARNING
         assert "2 test(s)" in result.message
-        assert "Given: 2" in result.message
+        assert "History: 2" in result.message
         assert "Plain" not in result.message

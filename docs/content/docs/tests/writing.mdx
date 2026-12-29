@@ -1,14 +1,14 @@
 ---
 title: Writing Tests
-description: Write tests by hand in the manual test writer, then shape each one turn by turn in the test editor, with given history, expectations, a simulation and metrics of its own.
-keywords: [manual test writer, test editor, given history, expected response, goal, simulation, test metrics]
+description: Write tests by hand in the manual test writer, then edit each one on its page, with its messages, simulation, metrics, expected responses and parameters.
+keywords: [manual test writer, test editor, message history, expected response, goal, simulation, test metrics]
 ---
 
 # Writing Tests
 
-Write tests by hand in two places: the **Manual Test Writer** adds many one-turn tests or
-simulations at once, and a test's own page edits one test in full, turn by turn. For what each part
-of a test means, see [Tests](/docs/tests).
+Write tests by hand in two places. The **Manual Test Writer** adds many tests at once, each with one
+message, a simulation or both. A test's own page edits one test in full. For what each part of a test
+means, see [Tests](/docs/tests).
 
 ## Manual Test Writer
 
@@ -18,91 +18,105 @@ On the [Tests page](https://app.rhesis.ai/tests), choose **Manual test**. Each r
 | --- | --- |
 | **What the user says** | The message sent to the endpoint |
 | **Expected response** | What a good reply says |
-| **Goal** and **Restrictions** | What the conversation should achieve, and what the endpoint must not do |
-| **Simulation** | Turn it on to let a simulated user carry on after the message, toward the goal. **How the user behaves**, **Scenario** and **Maximum turns** appear next to it |
+| **Simulation** | Turn it on to have Penelope carry on after the message. **Goal**, **Situation**, **How Penelope plays the user**, **Restrictions** and **Maximum messages** appear under it |
 | **Topic** and **Requirement** | The test's [labels](/docs/tests/organising). Both are required |
 | **Files** | Files sent with the message |
 
 Add rows with **Add test case**, then **Save**. Name a test set in the save drawer to put the new tests
-in one, or leave it empty to save them on their own. A simulated row is marked "a simulation needs a
-goal" until it has one.
+in one, or leave it empty to save them on their own. A row with a simulation needs a goal before it can
+be saved.
 
-The writer keeps one message per test. For several turns, given history or metrics, click **More
-turns in the editor** on a row. It saves that row as a test and opens the test's page, where the
-Conversation card edits all of it. Only that row is saved, so when other rows are filled in, the
-writer asks first.
+The writer keeps one message per test. For several messages, history or metrics, click **More messages
+in the editor** on a row. It saves that row as a test and opens the test's page. Only that row is
+saved, so when other rows are filled in, the writer asks first.
 
 **Export test cases** downloads the rows as a JSON file, each test with its topic and requirement, in
 the shape [Import from File](/docs/tests/import-from-file) reads.
 
-## The test editor
+## The test's page
 
-Open a test from the Tests page. Its **Overview** tab shows:
+Open a test from the Tests page. Its tabs are **Overview**, **Test Sets**, **Execution History** and
+**Tasks**. Overview shows:
 
-- **Test details**: the requirement, the topic, the language, and **Runs as**, which reads, for
-  example, "Scripted, 2 turns". Runs as follows from the turns and the simulation, so it can't be
-  edited here.
-- **Conversation**: the test itself, described below. Click **Edit** on the card to change it.
-- **Test parameters**: the [test parameters](/docs/endpoints/request-mapping#test-parameters) the
-  request template reads.
-- **How this test is interpreted**: for a test with a goal, the criteria a judge reads from the goal
-  and restrictions. **Interpret now** writes them before the first run; **Re-interpret** writes them
-  again after the goal changes.
+- **Test details**: the requirement, the topic, the language, who created it and its last run.
+- **Test configuration**: the test itself, in four tabs described below. One **Edit** and one **Save**
+  cover all four.
 - **Tags**.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-editor.webp"
   darkSrc="/screenshots/rhesis-ai-test-editor-dark.webp"
-  alt="Conversation card of a test: turn 1 marked as given history with the assistant's written reply, turn 2 with its expected response and a metric on that turn, and the goal under Whole conversation"
+  alt="Test configuration card of a test, with its Messages, Simulation, Evaluation and Parameters tabs"
 />
 
-### Turns
+### Messages
 
-Each turn has **What the user says**, then, folded, **Expected** (an **Expected response** and
-**Expected tool calls**) and **Metrics on this turn**. **Add a turn** adds the next one, and each turn
-can move up or down or be removed. **Files sent with this turn** picks which of the test's
-attachments go with it.
+The **Messages** tab lists the messages in order. **Add user message** adds the next one.
 
-Switch a turn to **Given history** to write it together with the reply under **Assistant replied**.
-It runs only on endpoints that take the message history; see [Given history](/docs/tests#given-history).
+**Add written reply** on a user message writes the reply it got, and marks the message **History, not
+sent**. It runs only on endpoints that take the message history; see [History](/docs/tests#history).
 
-To try a test on one endpoint, click **Run test** on its page. When the test has given turns and the
-endpoint's request mapping has no `{{ messages }}`, the drawer marks the given turns, says the test
-would end in an error, and keeps **Run Test** disabled. Add `{{ messages }}` to the endpoint's
+Upload files under **Attachments**, then pick which message sends each one. A file on no message is
+Penelope's to attach when she chooses; without a simulation, it goes with the first message sent.
+
+### Simulation
+
+A test without a simulation shows **No simulation** and **Set up simulation**. A simulation has:
+
+- **Goal**: what Penelope works toward. Required. The Goal Achievement metric judges whether the
+  conversation got there.
+- **Situation**: what happened before this conversation.
+- **How Penelope plays the user**: how the user behaves. Left empty, Penelope plans her own approach.
+- **Restrictions**: what your endpoint must not do. Penelope probes them, and they are judged.
+- **More options: message limits**: the **Minimum messages** and **Maximum messages** Penelope sends.
+  She stops at the maximum, 10 unless you change it and 50 at most. She may stop early only after the
+  minimum, which is 80% of the maximum unless you set it.
+
+**Remove simulation** takes it off the test. See
+[Conversation Simulation](/docs/tests/conversation-simulation) for how Penelope decides what to say.
+
+### Evaluation
+
+The **Evaluation** tab lists the metrics that judge the test, each with where it comes from: the
+project's defaults, its test set, its requirement, "added on this test" or "written for this test".
+Change a metric from the project, a test set or a requirement where it is set.
+
+- **Add metric** picks existing metrics for this test. They judge it next to the ones it gets from its
+  requirement and test sets.
+- **Write a metric for this test only**, in the same drawer, opens the metric editor. Pick **Judge** or
+  **Rule** and fill in the settings as on the [Metrics page](/docs/metrics). Its name must differ from
+  the test's other metrics and from the project's metrics.
+
+Reference values sit under what reads them.
+
+- The **Expected response** to each message sent, under the metric that compares with it. One the
+  metric needs and doesn't have is marked missing.
+- **Tool calls for the whole test**: the tools the endpoint should call anywhere in the test, in
+  order. A reply that expects calls of its own is listed as **Tool calls in reply 2**. See
+  [Checking Tool Calls](/docs/metrics/tool-calls).
+
+On a test with a simulation, **How the goal and restrictions are read** shows the criteria a judge
+reads from them. **Interpret now** writes them before the first run, and **Re-interpret** writes them
+again after the goal changes.
+
+### Parameters
+
+The **Parameters** tab holds a JSON object of values for this test. The endpoint's request mapping
+reads each one as `{{ test_parameters.<key> }}`; see
+[test parameters](/docs/endpoints/request-mapping#test-parameters).
+
+## Running one test
+
+Click **Run test** on the test's page to try it on one endpoint. When the test has history and the
+endpoint's request mapping has no `{{ messages }}`, the drawer says the test will end in an error and
+keeps **Run Test** disabled. Add `{{ messages }}` to the endpoint's
 [request mapping](/docs/endpoints/request-mapping#stateless-endpoints), or pick another endpoint.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-run-test-no-history.webp"
   darkSrc="/screenshots/rhesis-ai-run-test-no-history-dark.webp"
-  alt="Run Test drawer on an endpoint without message history: turn 1 marked as given history with a note that the test will end in an error, and Run Test disabled"
+  alt="Run Test drawer on an endpoint without message history: a note that the test will end in an error, and Run Test disabled"
 />
-
-### Whole conversation
-
-Below the turns, **Whole conversation** holds what is about all of it:
-
-- **Goal**: what the conversation should achieve. The Goal Achievement metric judges it.
-- **Restrictions**: what the endpoint must not do.
-- **Tool calls anywhere in the conversation**: calls expected somewhere in the conversation, in
-  any turn.
-- **Metrics on the whole conversation**.
-- **Simulation**: switch it on to have a simulated user carry on after the last turn, toward the goal.
-  It needs a goal first. Set **How the user behaves**, the **Scenario** it plays, and the **Turn
-  limits**: the simulation stops at the maximum, and may stop early only after the minimum. With no
-  written turns, the simulated user opens the conversation.
-
-See [Conversation Simulation](/docs/tests/conversation-simulation) for how the simulated user decides
-what to say.
-
-### Metrics on this test
-
-**Add a metric** on a turn or on the whole conversation opens the metric editor for a metric that
-belongs to this test only. Pick **How it judges**, **Judge** or **Rule**, and fill in the settings as on
-the [Metrics page](/docs/metrics). A metric added on a turn judges that turn. Its name must differ from
-the test's other metrics and from the project's metrics.
-
-A test's own metrics run whenever the test runs, next to the metrics it gets from its project,
-requirement and test set. See [Which Metrics Run](/docs/metrics/which-metrics-run).
 
 ## Execution History
 

@@ -115,7 +115,7 @@ class TestNumericJudge:
             numeric,
             {"score": 1.0, "reason": "Fine"},
             conversation=_CONVERSATION,
-            expectations=Expectations(turns=[{"response": "Ask about symptoms."}, {}]),
+            expectations=Expectations(replies=[{"response": "Ask about symptoms."}, {}]),
         )
 
         first, second = call.args[0].split("Turn 2 of 2:")

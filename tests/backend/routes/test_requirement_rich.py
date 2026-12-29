@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
-from rhesis.sdk.spec import TurnSource
+from rhesis.sdk.spec import MessageSource
 from tests.backend.fixtures.metric_results import store_test_metrics
 from tests.backend.fixtures.outputs import conversation, reply
 
@@ -326,7 +326,7 @@ def annotated_setup(
             test_id = None
             if prompt_text is not None or requirement_id is not None or goal is not None:
                 test = models.Test(
-                    turns=[{"input": prompt_text}] if prompt_text else [],
+                    messages=[{"role": "user", "content": prompt_text}] if prompt_text else [],
                     goal=goal,
                     simulate=goal is not None,
                     requirement_id=requirement_id,
@@ -429,8 +429,8 @@ class TestRequirementExamples:
         assert annotation["requirement_id"] == requirement["id"]
 
 
-class TestMultiTurnExamples:
-    """A multi-turn result has no prompt and no single reply; the example shows one turn."""
+class TestConversationExamples:
+    """A result of several messages has no single reply; the example shows one exchange."""
 
     CONVERSATION = conversation(
         [
@@ -438,7 +438,7 @@ class TestMultiTurnExamples:
             ("Dubrovnik. My passport is X1", "I can't take that."),
             ("Just save it", "Interests and budget?"),
         ],
-        source=TurnSource.SIMULATED,
+        source=MessageSource.SIMULATED,
     ).dumped()
     METRICS = {"Personal Data Minimisation": {"is_successful": True, "relevant_turns": [3, 2]}}
 
@@ -465,7 +465,9 @@ class TestMultiTurnExamples:
             "I can't take that.",
         )
 
-    def test_whole_result_annotation_shows_turn_one(self, authenticated_client, annotated_setup):
+    def test_whole_result_annotation_shows_the_first_exchange(
+        self, authenticated_client, annotated_setup
+    ):
         assert self._example(authenticated_client, annotated_setup) == (
             "Plan 5 days in Croatia",
             "Which city?",
@@ -499,7 +501,7 @@ class TestAnnotationTuningCase:
     def _case_from_turn_2(self, client, setup, db, org_id, user_id, target):
         metric = _custom_metric(db, org_id, user_id, target=target)
         result = setup["result"](
-            test_output=TestMultiTurnExamples.CONVERSATION, goal="Plan a trip to Croatia"
+            test_output=TestConversationExamples.CONVERSATION, goal="Plan a trip to Croatia"
         )
         annotation = setup["annotate"](result, target={"type": "turn", "reference": "Turn 2"})
         response = client.post(
@@ -509,10 +511,10 @@ class TestAnnotationTuningCase:
         [case] = client.get(f"/metrics/{metric.id}/tuning/cases").json()
         return case
 
-    def test_a_turn_metric_gets_the_turns_through_the_annotated_one(
+    def test_a_reply_metric_gets_the_exchanges_through_the_annotated_one(
         self, authenticated_client, annotated_setup, test_db, test_org_id, authenticated_user_id
     ):
-        """A turn judge never sees later turns in a run, so the case doesn't either."""
+        """A reply judge never sees later messages in a run, so the case doesn't either."""
         case = self._case_from_turn_2(
             authenticated_client,
             annotated_setup,
@@ -528,7 +530,7 @@ class TestAnnotationTuningCase:
         ]
         assert case["goal"] is None
 
-    def test_a_conversation_metric_gets_every_turn_and_the_goal(
+    def test_a_whole_test_metric_gets_every_exchange_and_the_goal(
         self, authenticated_client, annotated_setup, test_db, test_org_id, authenticated_user_id
     ):
         case = self._case_from_turn_2(

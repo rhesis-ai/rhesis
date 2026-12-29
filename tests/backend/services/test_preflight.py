@@ -416,7 +416,7 @@ class TestCheckEvaluationModel:
         result = await self._check(self._text_model(raises=ValueError("invalid JSON")))
 
         assert result.status == PreflightCheckStatus.FAILED
-        assert "can't interpret simulated tests" in result.message
+        assert "can't interpret simulations" in result.message
         assert "tiny-model" in result.detail and "expected format" in result.detail
         assert "invalid JSON" not in result.detail
 
@@ -444,7 +444,7 @@ class TestCheckEvaluationModel:
             result = await self._check(model)
 
         assert result.status == PreflightCheckStatus.FAILED
-        assert "can't interpret simulated tests" in result.message
+        assert "can't interpret simulations" in result.message
         assert "took longer than" in result.detail
         assert "10 seconds" not in result.detail
 
@@ -998,7 +998,7 @@ class TestCheckMetricCompatibility:
         result, _ = await self._check([self._response_metric()], ground_truth=(10, 3))
 
         assert result.status == PreflightCheckStatus.WARNING
-        assert "3 of 10 sent turn(s)" in result.message
+        assert "3 of 10 sent message(s)" in result.message
 
     @pytest.mark.asyncio
     async def test_no_ground_truth_metric_skips_the_query(self):
@@ -1022,7 +1022,7 @@ class TestCheckMetricCompatibility:
         assert "left out" not in (result.message or "") + (result.detail or "")
 
     @pytest.mark.asyncio
-    async def test_a_scripts_only_set_keeps_a_conversation_metric(self):
+    async def test_a_written_only_set_keeps_a_whole_test_metric(self):
         metric = self._response_metric(ground_truth_required=False)
         metric.name, metric.class_name = "Resolved", "NumericJudge"
         metric.target = {"on": "conversation"}

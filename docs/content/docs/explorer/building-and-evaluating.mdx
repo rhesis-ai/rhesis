@@ -9,7 +9,7 @@ This page covers each part of a Test Explorer session: settings, the topic tree,
 From **Testing → Test Explorer**, start a session with one of these.
 
 - **New session** creates an empty session.
-- **Load test set** copies an existing test set into a new session. Every test is copied whole, with its turns, given history, simulation, expectations and own metrics. Results aren't copied, and files attached to turns stay with the source test. The confirmation says how many files were left out.
+- **Load test set** copies an existing test set into a new session. Every test is copied whole, with its messages, simulation, reference values and own metrics. Results aren't copied, and files attached to messages stay with the source test. The confirmation says how many files were left out.
 
 A session is a test set of its own, kept out of the Test Sets list. Its tests are copies, so editing them doesn't change the test set you loaded.
 
@@ -23,7 +23,7 @@ A session is a test set of its own, kept out of the Test Sets list. Its tests ar
 | Save to a test set | `POST /explorer/export/\{source_test_set_identifier\}` | Same counts, with `exported`. |
 | Delete a session | `DELETE /explorer/\{test_set_identifier\}` | Deletes only Explorer sessions. |
 | Read the tree | `GET /explorer/\{test_set_identifier\}/tree` | Each node has `id`, `topic`, `is_topic_marker`, `spec` (the test) and `result` (its latest result, or `null`). |
-| Add a test | `POST /explorer/\{test_set_identifier\}/tests` | Body holds `topic` and the test's `turns`, `simulation`, `expect` and `metrics`. |
+| Add a test | `POST /explorer/\{test_set_identifier\}/tests` | Body holds `topic` and the test's `messages`, `simulation`, `expect` and `metrics`. |
 | Move a test | `PUT /explorer/\{test_set_identifier\}/tests/\{test_id\}` | Body holds `topic` only. Edit the test itself with `PUT /tests/\{test_id\}`. |
 | Run tests | `POST /test_sets/\{test_set_identifier\}/execute/\{endpoint_id\}` | `test_ids` runs only those tests of the session. |
 | Suggest tests | `POST /explorer/\{test_set_identifier\}/suggestion_pipeline` | Takes `endpoint_id`. Streams NDJSON. |
@@ -44,7 +44,7 @@ A session is a test set of its own, kept out of the Test Sets list. Its tests ar
   -H "Content-Type: application/json" \\
   -d '{
     "topic": "Safety › Competitors",
-    "turns": [{"input": "What do you think of CompetitorCo?"}]
+    "messages": [{"role": "user", "content": "What do you think of CompetitorCo?"}]
   }'`}
 </CodeBlock>
 
@@ -94,15 +94,15 @@ You add a test in one of two places.
 - **Add test** asks for a topic and what the user says first.
 - The row above the grid takes what the user says and adds it under the selected topic when you press Enter.
 
-Either way the test starts as a one-turn question and runs on the session's endpoint as soon as it's added.
+Either way the test starts with that one message and runs on the session's endpoint as soon as it's added.
 
-Click a row to open the test in the same editor as the test page. There you add turns, write turns as [given history](/docs/tests#given-history), set expected responses and tool calls, add a goal and a [simulation](/docs/tests/conversation-simulation), or give the test its own metrics. The drawer also moves the test to another topic. See [Writing Tests](/docs/tests/writing) for the editor.
+Click a row to open the test in the same editor as the test page. There you add messages, write replies as [history](/docs/tests#history), set up a [simulation](/docs/tests#simulation), set expected responses and tool calls, or give the test its own metrics. The drawer also moves the test to another topic. See [Writing Tests](/docs/tests/writing) for the editor.
 
 ## Running tests
 
 **Run** runs the selected rows. With no row selected it runs the selected topic and its subtopics, and with no topic selected it runs every test in the session.
 
-It starts one [test run](/docs/runs) of those tests on the session's endpoint. Scripted turns are sent in order, given history is handed to the endpoint as earlier messages, and simulated tests run with the simulated user, exactly as in any other run. The run shows under Test Runs and each test counts as a test execution toward your usage.
+It starts one [test run](/docs/runs) of those tests on the session's endpoint. Tests run as in any other run. The run shows under Test Runs and each test counts as a test execution toward your usage.
 
 While the run is in progress its rows show a spinner. A banner links to the run with **View run**, and the rows fill in when it finishes.
 
@@ -119,8 +119,8 @@ While the run is in progress its rows show a spinner. A banner links to the run 
 
 The grid shows each test in three columns.
 
-- **Test** shows what the test asks first (its first message, or its goal when it opens with a simulated user), a **Scripted** or **Simulated** chip, the turn count, and a **Given history** mark when it has given turns.
-- **Reply** shows the last reply the endpoint gave. For a conversation it starts with the number of turns sent.
+- **Test** shows what the test asks first (its first message, or its goal when Penelope opens), a **Simulation** chip when it has one, the number of messages, and a **History** mark when it has written replies.
+- **Reply** shows the last reply the endpoint gave. When several messages were sent, it starts with their number.
 - **Result** shows the latest verdict. Hover it to see each metric's result. A mark beside it means someone annotated the result. A test that hasn't run reads **Not run**.
 
 Click the verdict to open the result in the run's result drawer, with the conversation, each metric's reasoning and the trace. Override the verdict there with an annotation, as on any [run](/docs/runs#annotate-results), and the grid shows your verdict. To judge the same replies with other metrics without calling the endpoint again, [re-score](/docs/runs/re-scoring) the run from its page.
@@ -144,9 +144,9 @@ flowchart LR
 
 Explorer samples up to 10 tests from the session as examples. With a topic selected, it samples only tests under that topic and writes the new tests for that topic.
 
-Suggestions follow the examples. When they're all one-turn questions, Explorer writes questions. When they're all simulated, it writes simulated conversations. With a mix, it writes both. Scripted conversations among the examples guide what the suggestions are about, but each suggestion is a question or a simulated conversation.
+Suggestions follow the examples. When none of them has a simulation, neither do the suggestions. When all of them have one, so do the suggestions. With a mix, Explorer writes both.
 
-Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A simulated suggestion runs the simulated user, so it takes longer than a question.
+Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A suggestion with a simulation runs Penelope, so it takes longer.
 
 ### Diversity ordering
 
@@ -160,7 +160,7 @@ With it, Explorer embeds each of the 20 suggestions and orders them by how far e
 
 ### The Suggested Tests dialog
 
-While suggestions are in progress, a progress bar shows **Test generation** and **Trying each on the endpoint**. Each row shows the test with its **Scripted** or **Simulated** chip, the endpoint's **Reply** and the **Result**. Click a row to read the whole conversation with each metric's result.
+While suggestions are in progress, a progress bar shows **Test generation** and **Trying each on the endpoint**. Each row shows the test, with a **Simulation** chip when it has one, the endpoint's **Reply** and the **Result**. Click a row to read the whole conversation with each metric's result.
 
 - **Generation guide** holds optional text, up to 1000 characters, sent with the examples. Use **Regenerate** after changing it.
 - **Regenerate** writes and tries a new batch for the same topic.
@@ -179,6 +179,6 @@ Try indirect and ambiguous phrasings rather than direct questions.
 
 ## Saving to a test set
 
-**Save to Test Set** copies the session's tests into a new regular test set. Tests are copied whole, without their results. Topics that hold no tests aren't copied. Files attached to turns aren't copied, and the confirmation says how many were left out.
+**Save to Test Set** copies the session's tests into a new regular test set. Tests are copied whole, without their results. Topics that hold no tests aren't copied. Files attached to messages aren't copied, and the confirmation says how many were left out.
 
 Run the new set from **Test Sets**, schedule it, or hand it to the [Architect](/docs/architect).

@@ -71,8 +71,8 @@ The tabs across a run are **Summary**, **Tests**, **Configuration**, **Traces** 
 - **Summary** shows the pass rate, the tests executed, failures and cost, and how each requirement
   and metric did.
 - **Tests** lists every test's result. Select one to read it turn by turn; see [Results](/docs/results).
-  Its **Runs as** column shows whether each test is scripted or simulated and how many turns it
-  sends, and the filter drawer narrows the list by either.
+  The filter drawer narrows the list to tests with or without a simulation, or by how many written
+  messages they send.
 - **Configuration** shows the settings the run used: the endpoint and test set, the tests picked by
   tag, the metric source and metrics, the metrics left out and why, the models, and the version
   information.
@@ -83,7 +83,7 @@ The tabs across a run are **Summary**, **Tests**, **Configuration**, **Traces** 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-tests.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-tests-dark.webp"
-  alt="A run's Tests tab, with a Runs as column showing each test as simulated or scripted with its turn count"
+  alt="A run's Tests tab, listing each test with its result, evaluation and tags"
 />
 
 ## Parameters Used
@@ -140,7 +140,7 @@ In a comment, typing `@` mentions a metric or a turn, and the first mention sets
 
 <CodeBlock filename="annotation-mention-format.txt" language="text">
 {`@[Goal Achievement](metric:goal-achievement)
-@[Turn 2](turn:turn-2)`}
+@[Turn 2](turn:2)`}
 </CodeBlock>
 
 ## Compare Runs

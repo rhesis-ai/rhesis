@@ -14,7 +14,8 @@ def _make_tests(db, organization, user, status, count):
     tests = []
     for i in range(count):
         test = Test(
-            turns=[{"input": f"prompt {i}", "expect": {"response": f"expected {i}"}}],
+            messages=[{"role": "user", "content": f"prompt {i}"}],
+            expect_data={"replies": [{"response": f"expected {i}"}]},
             user_id=user.id,
             organization_id=organization.id,
         )
@@ -73,16 +74,18 @@ class TestPrefetchTests:
 
         assert set(test_data) == {str(kept.id)}
 
-    def test_a_test_without_turns_is_kept(self, test_db, test_organization, db_user, db_status):
+    def test_a_test_without_messages_is_kept(self, test_db, test_organization, db_user, db_status):
         # Its spec error is reported when it runs, as a failed result, not dropped here.
-        (with_turns,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
-        no_turns = Test(user_id=db_user.id, organization_id=test_organization.id)
-        test_db.add(no_turns)
+        (with_messages,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
+        no_messages = Test(user_id=db_user.id, organization_id=test_organization.id)
+        test_db.add(no_messages)
         test_db.flush()
 
-        test_data, _ = _prefetch_tests(test_db, [with_turns, no_turns], str(test_organization.id))
+        test_data, _ = _prefetch_tests(
+            test_db, [with_messages, no_messages], str(test_organization.id)
+        )
 
-        assert set(test_data) == {str(with_turns.id), str(no_turns.id)}
+        assert set(test_data) == {str(with_messages.id), str(no_messages.id)}
 
     def test_marks_only_the_tests_without_stored_input_files(
         self, test_db, test_organization, db_user, db_status
