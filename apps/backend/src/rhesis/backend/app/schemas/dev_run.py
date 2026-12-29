@@ -2,10 +2,10 @@
 
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rhesis.backend.app.constants import MAX_RUN_REPEATS
-from rhesis.backend.app.schemas.test_set import ExecutionMetric
+from rhesis.backend.app.schemas.test_set import ExecutionMetric, RunVersions
 
 
 class RunAgentRequest(BaseModel):
@@ -29,6 +29,17 @@ class RunAgentRequest(BaseModel):
         description="Probes to read before and after each test. Default: every probe the "
         "agent registered; [] for none.",
     )
+    versions: Optional[RunVersions] = Field(
+        None,
+        description="For a test set kept as a file: the versions its sync returned. Default: "
+        "the ones the test set shows.",
+    )
+
+    @model_validator(mode="after")
+    def versions_name_their_test_set(self) -> "RunAgentRequest":
+        if self.versions is not None and self.test_set_id is None:
+            raise ValueError("versions needs the test_set_id they belong to")
+        return self
 
 
 class RunTestSet(BaseModel):

@@ -24,8 +24,11 @@ from rhesis.backend.app.outcomes import (
 )
 from rhesis.backend.app.services.test_set import (
     TESTS_TAGGED_KEY,
+    VERSIONS_KEY,
     enforce_test_run_quota,
+    run_test_ids,
     run_tests_tagged,
+    run_versions,
 )
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
@@ -263,7 +266,14 @@ def rescore_test_run(
         raise ValueError(f"Test run {reference_test_run_id} has no test configuration")
     tests_tagged = run_tests_tagged(ref_run)
     if ref_config.test_set_id:
-        enforce_test_run_quota(db, org_id, uid, ref_config.test_set_id, tests_tagged)
+        enforce_test_run_quota(
+            db,
+            org_id,
+            uid,
+            ref_config.test_set_id,
+            tests_tagged,
+            test_ids=run_test_ids(ref_config.attributes),
+        )
 
     # 2. Build attributes for the new test configuration
     attributes = {
@@ -274,6 +284,8 @@ def rescore_test_run(
     # Re-score the same tests the reference run ran.
     if tests_tagged:
         attributes[TESTS_TAGGED_KEY] = tests_tagged
+    if versions := run_versions(ref_config.attributes):
+        attributes[VERSIONS_KEY] = versions
 
     if metrics:
         attributes["metrics"] = metrics
@@ -365,7 +377,9 @@ def _fallback_plan_from_results(
     test_config = test_run.test_configuration
     test_set_id = test_config.test_set_id if test_config else None
     ordered = (
-        test_run_crud.get_ordered_tests_for_test_set(db, test_set_id, organization_id)
+        test_run_crud.get_ordered_tests_for_test_set(
+            db, test_set_id, organization_id, test_ids=run_test_ids(test_config.attributes)
+        )
         if test_set_id
         else []
     )

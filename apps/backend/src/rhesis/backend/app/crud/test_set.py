@@ -316,13 +316,29 @@ def get_test_set_name(db: Session, test_set_id: uuid.UUID) -> Optional[str]:
     return row[0] if row else None
 
 
-def _active_set_tests(db: Session, test_set_id: uuid.UUID, columns):
+def _active_set_tests(
+    db: Session,
+    test_set_id: uuid.UUID,
+    columns,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
+):
     """A query over the set's tests that aren't deleted, selecting ``columns``.
 
+    With ``test_ids``, those versions of a file's tests, whether the set shows them or not.
     Joins the test table explicitly so stale association rows don't count deleted tests.
     """
     from rhesis.backend.app.models.test import test_test_set_association
 
+    if test_ids is not None:
+        return (
+            db.query(*columns)
+            .select_from(models.Test)
+            .filter(
+                models.Test.file_test_set_id == test_set_id,
+                models.Test.id.in_(test_ids),
+                models.Test.deleted_at.is_(None),
+            )
+        )
     return (
         db.query(*columns)
         .select_from(test_test_set_association)
@@ -351,13 +367,15 @@ def count_set_tests(
     without_output_in_run: uuid.UUID | None = None,
     *,
     match: "TagMatch | None" = None,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
 ) -> int:
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
+    ``test_ids`` counts among those versions of a file's tests instead.
     """
-    query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
+    query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)], test_ids)
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if without_output_in_run is not None:
@@ -376,12 +394,20 @@ def tagged_set_test_ids(
     tests_tagged: Sequence[str],
     *,
     match: "TagMatch | None" = None,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
 ) -> Set[uuid.UUID]:
     """Ids of the set's active tests carrying ``tests_tagged``, any or all per ``match``."""
-    query = _active_set_tests(db, test_set_id, [models.Test.id]).filter(
+    query = _active_set_tests(db, test_set_id, [models.Test.id], test_ids).filter(
         _tagged(tests_tagged, match)
     )
     return {row[0] for row in query}
+
+
+def get_test_versions(
+    db: Session, test_set_id: uuid.UUID, test_ids: Sequence[uuid.UUID | str]
+) -> List[models.Test]:
+    """These versions of a file's tests, whether the set shows them or not."""
+    return _active_set_tests(db, test_set_id, [models.Test], test_ids).all()
 
 
 def get_test_set_test_tags(db: Session, test_set_id: uuid.UUID) -> List[tuple[str, int]]:

@@ -765,15 +765,30 @@ def get_test_run_task_ids(
     }
 
 
+def get_run_configuration_attributes(
+    db: Session, test_run_id: uuid.UUID
+) -> Optional[Dict[str, Any]]:
+    """The attributes of the configuration a run was started from."""
+    row = (
+        db.query(models.TestConfiguration.attributes)
+        .join(models.TestRun, models.TestRun.test_configuration_id == models.TestConfiguration.id)
+        .filter(models.TestRun.id == test_run_id)
+        .first()
+    )
+    return row[0] if row else None
+
+
 def get_ordered_tests_for_test_set(
     db: Session,
     test_set_id: uuid.UUID,
     organization_id: str | None = None,
     tests_tagged: Sequence[str] = (),
+    test_ids: Optional[Sequence[str]] = None,
 ) -> List[Tuple[str, Optional[str], bool]]:
     """Return ``[(test_id, requirement_id, is_multi_turn)]`` for a test set, ordered by test id.
 
-    With ``tests_tagged``, only the tests carrying any of them, like the run itself.
+    With ``tests_tagged``, only the tests carrying any of them, like the run itself. With
+    ``test_ids``, those versions of a file's tests, whether the set shows them or not.
 
     Lean projection query (no ORM model hydration) used to snapshot the metric
     plan's ``test_order`` at dispatch time, as the fallback column list for a
@@ -786,13 +801,15 @@ def get_ordered_tests_for_test_set(
 
     query = (
         db.query(Test.id, Test.requirement_id, TypeLookup.type_value)
-        .join(test_test_set_association, test_test_set_association.c.test_id == Test.id)
         .outerjoin(TypeLookup, Test.test_type_id == TypeLookup.id)
-        .filter(
-            test_test_set_association.c.test_set_id == test_set_id,
-            Test.deleted_at.is_(None),
-        )
+        .filter(Test.deleted_at.is_(None))
     )
+    if test_ids is None:
+        query = query.join(
+            test_test_set_association, test_test_set_association.c.test_id == Test.id
+        ).filter(test_test_set_association.c.test_set_id == test_set_id)
+    else:
+        query = query.filter(Test.file_test_set_id == test_set_id, Test.id.in_(test_ids))
     if organization_id:
         query = query.filter(Test.organization_id == uuid.UUID(str(organization_id)))
     if tests_tagged:

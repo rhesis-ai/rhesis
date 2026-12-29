@@ -137,7 +137,8 @@ def get_test_metrics(
     Metric resolution follows a 3-level override precedence:
     1. Execution-time metrics from test_configuration.attributes["metrics"]
        (highest priority - completely overrides other levels)
-    2. Test set metrics - if test_set has associated metrics
+    2. Test set metrics - if test_set has associated metrics; a run given versions of a
+       test set kept as a file takes the metrics among those
     3. Requirement metrics - fallback to metrics defined on the test's requirement
 
     This hierarchy allows:
@@ -218,7 +219,15 @@ def get_test_metrics(
     # Queried by ID rather than via test_set.metrics -- callers don't guarantee
     # that many-to-many relationship is eager-loaded on the passed-in test_set.
     if test_set:
-        ts_metrics = db.query(Metric).filter(Metric.test_sets.any(id=test_set.id)).all()
+        from rhesis.backend.app.services.test_set import run_versions
+
+        versions = run_versions(getattr(test_configuration, "attributes", None))
+        belongs = (
+            Metric.test_sets.any(id=test_set.id)
+            if versions is None
+            else Metric.id.in_(versions["metrics"])
+        )
+        ts_metrics = db.query(Metric).filter(belongs).all()
         if ts_metrics:
             metrics = [metric for metric in ts_metrics if metric.class_name]
             if metrics:

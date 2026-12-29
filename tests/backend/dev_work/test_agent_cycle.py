@@ -337,6 +337,48 @@ class TestRunAgent:
         # The test set was made in this branch's work, so it stays a created item.
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "created")} <= roles
 
+    def test_runs_the_versions_it_is_given(
+        self,
+        authenticated_client,
+        work,
+        agent,
+        monkeypatch,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+    ):
+        """A branch's versions, though the test set shows the default branch's."""
+        body = {"key": "refunds", "name": unique("refunds"), "test_set_type": "Single-Turn"}
+
+        def sync(branch, *answers):
+            tests = [
+                {"key": f"t{n}", "prompt": {"content": "Q", "expected_response": answer}}
+                for n, answer in enumerate(answers)
+            ]
+            source = {"branch": branch, "on_default_branch": branch == "main"}
+            response = authenticated_client.post(
+                "/test_sets/sync",
+                json={**body, "tests": tests, "source": source},
+                headers=work["headers"],
+            )
+            assert response.status_code == status.HTTP_200_OK, response.text
+            return response.json()
+
+        with scoped(test_db, test_organization.id, authenticated_user_id, work["project"]["id"]):
+            sync("main", "21 days")
+            branch = sync("feature", "30 days", "yes")
+        _connected(monkeypatch)
+        captured = {}
+        _starts(monkeypatch, captured)
+        versions = {"tests": [t["id"] for t in branch["tests"]], "metrics": []}
+        response = _run(authenticated_client, work, test_set_id=branch["id"], versions=versions)
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["tests"] == 2
+        assert captured["versions"] == versions
+
+        response = _run(authenticated_client, work, versions=versions)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
     def test_a_run_without_work_context_says_how_to_give_it(
         self, authenticated_client, work, test_set
     ):

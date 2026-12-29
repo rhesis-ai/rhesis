@@ -673,7 +673,7 @@ def get_test_set_tests(
 def execute_test_set(
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
-    test_configuration_attributes: schemas.TestSetExecutionRequest = None,
+    test_configuration_attributes: schemas.ExecuteTestSetRequest = None,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -691,6 +691,8 @@ def execute_test_set(
                should be reused (re-scoring mode).
     - tests_tagged: Optional tag names; only the tests carrying them run.
     - tests_tagged_match: "any" (default) or "all" of those tags.
+    - versions: Optional versions of a file's tests and metrics to run, as its sync
+               returned them.
     """
     try:
         attributes = None
@@ -715,7 +717,10 @@ def execute_test_set(
         experiment_id = None
         experiment_version = None
         experiment_environment = None
+        versions = None
         if test_configuration_attributes:
+            if test_configuration_attributes.versions:
+                versions = test_configuration_attributes.versions.model_dump(mode="json")
             experiment_id = test_configuration_attributes.experiment_id
             experiment_version = test_configuration_attributes.version
             experiment_environment = test_configuration_attributes.environment
@@ -741,6 +746,7 @@ def execute_test_set(
             tests_tagged_match=test_configuration_attributes.tests_tagged_match
             if test_configuration_attributes
             else None,
+            versions=versions,
         )
         return result
 

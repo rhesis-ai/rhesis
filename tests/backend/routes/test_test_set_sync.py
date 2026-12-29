@@ -1,10 +1,11 @@
-"""POST /test_sets/sync: a test set kept as a file, saved whole."""
+"""POST /test_sets/sync: a test set kept as a file, saved whole, and runs of its versions."""
 
 import uuid
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from rhesis.backend.app import models
 from rhesis.backend.app.auth.capabilities import Permission
@@ -297,3 +298,186 @@ def test_it_needs_every_permission_it_uses(sync, monkeypatch, missing):
         lambda principal, permission, **_: permission != missing,
     )
     assert str(missing) in sync([a_test("a")], metrics=[METRIC], status=403)["detail"]
+
+
+# --- Runs ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def endpoint(test_db, project, test_org_id, authenticated_user_id):
+    made = models.Endpoint(
+        name="Shop",
+        connection_type="REST",
+        url="https://shop.example.com",
+        environment="development",
+        config_source="manual",
+        project_id=project.id,
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(made)
+    test_db.flush()
+    return made
+
+
+@pytest.fixture
+def start(authenticated_client, project, endpoint, test_db):
+    """Start a run through the route; only the worker's job and the model check are left out."""
+
+    def _start(result, *, versions=True, path=None, status=200, **body):
+        if versions:
+            body["versions"] = versions_of(result)
+        path = path or f"/test_sets/{result['id']}/execute/{endpoint.id}"
+        with (
+            patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="job")),
+            patch("rhesis.backend.jobs.execution.run.check_run_models"),
+        ):
+            response = authenticated_client.post(
+                path, json=body, headers={"X-Project-Id": str(project.id)}
+            )
+        assert response.status_code == status, response.text
+        if status != 200:
+            return response.json()
+        found = uuid.UUID(response.json()["test_configuration_id"])
+        return test_db.get(models.TestConfiguration, found)
+
+    return _start
+
+
+def versions_of(result):
+    return {part: [row["id"] for row in result[part]] for part in ("tests", "metrics")}
+
+
+def run_of(test_db, config):
+    return test_db.scalar(
+        select(models.TestRun).where(models.TestRun.test_configuration_id == config.id)
+    )
+
+
+def executed(test_db, config):
+    """The ids of the tests and metrics the worker takes for this configuration."""
+    from rhesis.backend.jobs.execution import orchestration
+    from rhesis.backend.jobs.execution.executors.data import get_test_metrics
+
+    # Loaded here, as the tests' guard refuses the lazy loads a worker may do.
+    with_tests = selectinload(models.TestConfiguration.test_set).selectinload(models.TestSet.tests)
+    test_db.expire_all()
+    config = test_db.scalar(
+        select(models.TestConfiguration)
+        .where(models.TestConfiguration.id == config.id)
+        .options(with_tests)
+    )
+    with patch.object(orchestration, "execute_tests_as_batch") as batch:
+        orchestration.execute_test_cases(test_db, config, MagicMock())
+    tests = batch.call_args.args[3]
+    metrics = get_test_metrics(
+        tests[0],
+        test_db,
+        str(config.organization_id),
+        test_set=config.test_set,
+        test_configuration=config,
+    )
+    return {str(t.id) for t in tests}, {str(m.id) for m in metrics}
+
+
+STRICT = {**METRIC, "evaluation_prompt": "Is the reply very polite?"}
+
+
+@pytest.fixture
+def two_branches(sync):
+    """One test and the metric edited on a branch, one test the same on both."""
+    main = sync([a_test("a"), a_test("same")], metrics=[METRIC])
+    branch = sync([a_test("a", "30 days"), a_test("same")], branch="feature", metrics=[STRICT])
+    return main, branch
+
+
+def test_two_branches_run_their_own_versions(two_branches, start, test_db):
+    main, branch = two_branches
+    configs = [start(main), start(branch)]
+    for config, result in zip(configs, two_branches, strict=True):
+        tests, metrics = (set(ids(result, part).values()) for part in ("tests", "metrics"))
+        assert executed(test_db, config) == (tests, metrics)
+        plan = run_of(test_db, config).attributes["metric_plan"]
+        assert set(plan["test_order"]) == tests
+        assert {m["id"] for group in plan["requirements"] for m in group["metrics"]} == metrics
+    assert ids(main)["same"] == ids(branch)["same"] and ids(main)["a"] != ids(branch)["a"]
+
+
+def test_a_run_without_versions_takes_what_the_set_shows(two_branches, start, test_db):
+    main, branch = two_branches
+    tests, metrics = executed(test_db, start(branch, versions=False))
+    assert tests == set(ids(main).values()) and metrics == set(ids(main, "metrics").values())
+
+
+def test_a_later_sync_does_not_change_a_started_run(sync, start, test_db):
+    first = sync([a_test("a")], metrics=[METRIC])
+    config = start(first)
+    sync([a_test("a", "14 days")], metrics=[STRICT])
+    assert executed(test_db, config)[0] == set(ids(first).values())
+
+
+def test_a_file_without_metrics_is_not_judged_by_the_sets(sync, start, test_db):
+    sync([a_test("a")], metrics=[METRIC])
+    config = start(sync([a_test("a", "30 days")], branch="feature"))
+    assert executed(test_db, config)[1] == set()
+    assert config.attributes["metrics_source"] == "requirement"
+
+
+def test_the_run_counts_its_own_tests(sync, start, test_db):
+    sync([a_test("a")])
+    config = start(sync([a_test("a"), a_test("b"), a_test("c")], branch="feature"))
+    assert run_of(test_db, config).attributes["total_tests"] == 3
+
+
+def test_a_rescore_keeps_the_versions(two_branches, start, test_db):
+    _, branch = two_branches
+    run = run_of(test_db, start(branch))
+    again = start(branch, versions=False, path=f"/test_runs/{run.id}/rescore")
+    assert again.attributes["versions"] == versions_of(branch)
+
+
+def test_reusing_outputs_keeps_the_versions(two_branches, start, test_db):
+    """And finds the branch's outputs, though the set shows another version."""
+    _, branch = two_branches
+    first = start(branch)
+    run = run_of(test_db, first)
+    for test_id in ids(branch).values():
+        test_db.add(
+            models.TestResult(
+                test_run_id=run.id,
+                test_configuration_id=first.id,
+                test_id=uuid.UUID(test_id),
+                test_output={"output": "30 days"},
+                organization_id=run.organization_id,
+                user_id=run.user_id,
+                project_id=run.project_id,
+            )
+        )
+    test_db.flush()
+    again = start(branch, versions=False, reference_test_run_id=str(run.id))
+    assert again.attributes["versions"] == versions_of(branch)
+
+
+def test_versions_of_another_set_are_refused(sync, start):
+    result = sync([a_test("a")])
+    other = sync([a_test("a")], key="other")
+    problem = start({**result, "tests": other["tests"]}, status=400)
+    assert "1 of the 1 test versions are not in 'Plans'" in problem["detail"]
+
+
+def test_an_unknown_metric_version_is_refused(sync, start):
+    result = sync([a_test("a")])
+    problem = start({**result, "metrics": [{"id": str(uuid.uuid4())}]}, status=400)
+    assert "No metric" in problem["detail"]
+
+
+def test_execution_options_cannot_smuggle_versions(two_branches, start):
+    _, branch = two_branches
+    options = {"execution_mode": "Parallel", "versions": versions_of(branch)}
+    assert "versions" not in start(branch, versions=False, execution_options=options).attributes
+
+
+def test_the_run_list_leaves_the_ids_out(two_branches, start, get):
+    start(two_branches[1])
+    runs = get("/test_runs/").json()
+    assert runs and all("versions" not in r["test_configuration"]["attributes"] for r in runs)

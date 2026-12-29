@@ -501,6 +501,29 @@ class TestSetExecutionRequest(BaseModel):
         return v
 
 
+class RunVersions(BaseModel):
+    """The versions of a file's tests and metrics to run, by the ids its sync returned."""
+
+    tests: List[UUID4] = Field(min_length=1, max_length=10_000)
+    metrics: List[UUID4] = Field(
+        default_factory=list,
+        description="Empty when the file has no metrics: the requirements' metrics judge then.",
+    )
+
+
+class ExecuteTestSetRequest(TestSetExecutionRequest):
+    """A run of one test set. A batch or a schedule runs what each test set shows, so only
+    this takes versions."""
+
+    versions: Optional[RunVersions] = Field(
+        default=None,
+        description=(
+            "Only for a test set kept as a file: run these versions, as POST /test_sets/sync "
+            "returned them, whatever the test set shows. Omit to run what it shows."
+        ),
+    )
+
+
 class TestRunRescoreRequest(BaseModel):
     """Request to re-score a test run with different metrics.
 

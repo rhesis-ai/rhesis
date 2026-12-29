@@ -26,7 +26,6 @@ from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunStarted, RunTestSet
@@ -42,8 +41,8 @@ from rhesis.backend.app.services.dev_work.repo import work_environment
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
     REPEATS_KEY,
+    count_test_set_tests,
     execute_test_set_on_endpoint,
-    filter_tests_by_tags,
 )
 from rhesis.backend.jobs.execution.batch.context import DEFAULT_BATCH_CONCURRENCY
 from rhesis.environments import is_local_environment
@@ -145,7 +144,8 @@ def _test_set_needed(db: Session, work: DevWork) -> DevWorkProblem:
     )
 
 
-def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tuple[TestSet, list]:
+def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tuple[TestSet, int]:
+    """The test set to run, and how many of its tests the run takes."""
     if request.test_set_id is None:
         test_set = branch_test_set(db, work)
         if test_set is None:
@@ -161,14 +161,13 @@ def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tupl
             "No test set with this id.",
             "Pass the id create_test_set_bulk returned, or find it with list_test_sets.",
         )
-    in_set = (
-        db.query(Test)
-        .join(test_test_set_association, test_test_set_association.c.test_id == Test.id)
-        .filter(test_test_set_association.c.test_set_id == test_set.id)
-        .all()
+    tests = count_test_set_tests(
+        db,
+        test_set.id,
+        request.tests_tagged,
+        test_ids=request.versions.tests if request.versions else None,
     )
-    tests = filter_tests_by_tags(db, test_set.id, in_set, request.tests_tagged)
-    if not tests:
+    if tests == 0:
         raise _problem(
             422,
             DevRunError.NO_TESTS,
@@ -289,6 +288,7 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         user_id=str(user.id),
         metrics=run_metric_entries(db, str(work.organization_id), request.metrics),
         tests_tagged=request.tests_tagged,
+        versions=request.versions.model_dump(mode="json") if request.versions else None,
     )
     run_id = str(started["test_run_id"])
     _record_items(db, work, run_id, endpoint, test_set)
@@ -298,9 +298,9 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         task_id=str(started["task_id"]),
         status="queued",
         test_set=RunTestSet(id=str(test_set.id), name=test_set.name),
-        tests=len(tests),
+        tests=tests,
         probes=probes,
         execution=execution,
-        note=too_few_tests_note(len(tests)),
+        note=too_few_tests_note(tests),
         url=test_run_url(run_id),
     ).model_dump()

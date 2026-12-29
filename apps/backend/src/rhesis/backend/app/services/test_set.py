@@ -746,6 +746,7 @@ def resolve_execution_targets(
     current_user: models.User,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
+    versions: Dict[str, List[str]] | None = None,
 ) -> tuple[models.TestSet, models.Endpoint]:
     """The test set and endpoint a run would use, checked the way a run checks them.
 
@@ -780,18 +781,32 @@ def resolve_execution_targets(
     logger.info(f"Successfully verified endpoint: {db_endpoint.name} (ID: {db_endpoint.id})")
 
     _validate_user_access(current_user, db_test_set, db_endpoint)
-    _validate_test_set_not_empty(db, db_test_set, tests_tagged, tests_tagged_match)
+    if versions is not None:
+        _validate_versions(db, db_test_set, versions, current_user)
+    _validate_test_set_not_empty(
+        db,
+        db_test_set,
+        tests_tagged,
+        tests_tagged_match,
+        versions["tests"] if versions is not None else None,
+    )
     return db_test_set, db_endpoint
 
 
 def resolve_metrics_source(
-    db: Session, test_set_id: uuid.UUID, metrics: List[Dict[str, Any]] | None
+    db: Session,
+    test_set_id: uuid.UUID,
+    metrics: List[Dict[str, Any]] | None,
+    versions: Dict[str, List[str]] | None = None,
 ) -> str:
     """Where a run's metrics come from: the request, the test set, or the requirements."""
     from rhesis.backend.app.schemas.test_set import MetricsSource
 
     if metrics:
         return MetricsSource.EXECUTION_TIME.value
+    if versions is not None:
+        source = MetricsSource.TEST_SET if versions["metrics"] else MetricsSource.REQUIREMENT
+        return source.value
     # Queried by ID rather than via test_set.metrics -- that many-to-many
     # relationship isn't guaranteed eager-loaded on the resolved test set.
     test_set_metrics_count = (
@@ -820,19 +835,33 @@ def create_test_set_configuration(
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
+    versions: Dict[str, List[str]] | None = None,
     check_quota: bool = True,
 ) -> tuple[models.TestSet, models.Endpoint, str]:
     """Check a run's targets and options and create its configuration, without starting it.
 
     ``check_quota`` is off when the caller already checked the quota for a whole group.
+    ``versions`` are the versions of a file's tests and metrics to run; left out, a run that
+    reuses another's outputs takes that run's.
     Returns the test set, the endpoint and the configuration id. Commits nothing.
     """
     logger.info(
         f"Configuring test set execution for identifier: {test_set_identifier} "
         f"and endpoint: {endpoint_id}, user: {current_user.id}"
     )
+    if versions is None and reference_test_run_id:
+        from rhesis.backend.app.crud.test_run import get_run_configuration_attributes
+
+        versions = run_versions(get_run_configuration_attributes(db, reference_test_run_id))
+    test_ids = versions["tests"] if versions is not None else None
     db_test_set, db_endpoint = resolve_execution_targets(
-        db, test_set_identifier, endpoint_id, current_user, tests_tagged, tests_tagged_match
+        db,
+        test_set_identifier,
+        endpoint_id,
+        current_user,
+        tests_tagged,
+        tests_tagged_match,
+        versions,
     )
     if check_quota:
         enforce_test_run_quota(
@@ -842,11 +871,16 @@ def create_test_set_configuration(
             db_test_set.id,
             tests_tagged,
             repeats=run_repeats(test_configuration_attributes),
+            test_ids=test_ids,
         )
-    # Only the checked ``tests_tagged`` argument sets the slice, never a key in execution_options.
+    # Only the checked arguments set the slice and the versions, never execution_options.
     test_configuration_attributes = {
-        k: v for k, v in (test_configuration_attributes or {}).items() if k != TESTS_TAGGED_KEY
+        k: v
+        for k, v in (test_configuration_attributes or {}).items()
+        if k not in (TESTS_TAGGED_KEY, VERSIONS_KEY)
     }
+    if versions is not None:
+        test_configuration_attributes[VERSIONS_KEY] = versions
     if tests_tagged:
         test_configuration_attributes[TESTS_TAGGED_KEY] = list(tests_tagged)
         if tests_tagged_match is not None:
@@ -855,11 +889,11 @@ def create_test_set_configuration(
     # Validate reference test run if provided (output reuse / re-scoring)
     if reference_test_run_id:
         _validate_reference_test_run(
-            db, reference_test_run_id, db_test_set, current_user, tests_tagged
+            db, reference_test_run_id, db_test_set, current_user, tests_tagged, test_ids
         )
         logger.info(f"Output reuse enabled: reference_test_run_id={reference_test_run_id}")
 
-    metrics_source = resolve_metrics_source(db, db_test_set.id, metrics)
+    metrics_source = resolve_metrics_source(db, db_test_set.id, metrics, versions)
 
     parameters_ref: Dict[str, Any] | None = None
     has_version = bool(experiment_version and str(experiment_version).strip())
@@ -907,6 +941,7 @@ def execute_test_set_on_endpoint(
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
+    versions: Dict[str, List[str]] | None = None,
 ) -> Dict[str, Any]:
     """
     Execute a test set against an endpoint by creating a test configuration
@@ -926,6 +961,7 @@ def execute_test_set_on_endpoint(
                  should be reused instead of calling the endpoint (re-scoring).
         tests_tagged: Run only the tests carrying these tags.
         tests_tagged_match: Whether a test needs any of them or all of them.
+        versions: The versions of a file's tests and metrics to run, whatever the set shows.
 
     Returns:
         Dict containing execution status and metadata
@@ -955,6 +991,7 @@ def execute_test_set_on_endpoint(
             experiment_environment=experiment_environment,
             tests_tagged=tests_tagged,
             tests_tagged_match=tests_tagged_match,
+            versions=versions,
         )
 
         # Submit for execution (creates test run with Queued status)
@@ -1003,6 +1040,39 @@ TESTS_TAGGED_KEY = "tests_tagged"
 TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
 
 
+#: Where the versions a run was given live in ``test_configuration.attributes``:
+#: ``{"tests": [id], "metrics": [id]}``. Absent, the run takes what the test set shows.
+VERSIONS_KEY = "versions"
+
+
+def run_versions(attributes: Dict[str, Any] | None) -> Dict[str, List[str]] | None:
+    """The versions of a file's tests and metrics a run was given, if it was given any."""
+    versions = attributes.get(VERSIONS_KEY) if isinstance(attributes, dict) else None
+    if not isinstance(versions, dict):
+        return None
+    return {"tests": versions.get("tests") or [], "metrics": versions.get("metrics") or []}
+
+
+def run_test_ids(attributes: Dict[str, Any] | None) -> List[str] | None:
+    """The test versions a run was given; None for the tests its test set shows."""
+    versions = run_versions(attributes)
+    return versions["tests"] if versions is not None else None
+
+
+def _validate_versions(
+    db: Session, test_set: models.TestSet, versions: Dict[str, List[str]], user: models.User
+) -> None:
+    """Refuse versions that aren't this test set's, or metrics that don't exist."""
+    wanted = set(versions["tests"])
+    missing = len(wanted) - count_test_set_tests(db, test_set.id, test_ids=list(wanted))
+    if missing:
+        raise UserFacingValueError(
+            f"{missing} of the {len(wanted)} test versions are not in {test_set.name!r}. "
+            "Sync its file again, then run the versions the sync returns."
+        )
+    resolve_judges(db, versions["metrics"], str(user.organization_id), str(user.id))
+
+
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:
     """The tags a run filters its tests by; empty means every test in the set."""
     tags = (attributes or {}).get(TESTS_TAGGED_KEY)
@@ -1046,9 +1116,14 @@ def count_test_set_tests(
     tests_tagged: Sequence[str] = (),
     *,
     match: "TagMatch | None" = None,
+    test_ids: Sequence[str] | None = None,
 ) -> int:
-    """Count active tests in a test set, or only those carrying ``tests_tagged``."""
-    return test_set_crud.count_set_tests(db, test_set_id, tests_tagged, match=match)
+    """Count active tests in a test set, or only those carrying ``tests_tagged``.
+
+    ``test_ids`` counts among those versions of a file's tests instead."""
+    return test_set_crud.count_set_tests(
+        db, test_set_id, tests_tagged, match=match, test_ids=test_ids
+    )
 
 
 def filter_tests_by_tags(
@@ -1058,11 +1133,14 @@ def filter_tests_by_tags(
     tests_tagged: Sequence[str],
     *,
     match: "TagMatch | None" = None,
+    test_ids: Sequence[str] | None = None,
 ) -> List[models.Test]:
     """Keep the set's tests carrying ``tests_tagged``; all of them when there are none."""
     if not tests_tagged:
         return tests
-    tagged = test_set_crud.tagged_set_test_ids(db, test_set_id, tests_tagged, match=match)
+    tagged = test_set_crud.tagged_set_test_ids(
+        db, test_set_id, tests_tagged, match=match, test_ids=test_ids
+    )
     return [t for t in tests if t.id in tagged]
 
 
@@ -1100,6 +1178,7 @@ def enforce_test_run_quota(
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
     repeats: int = 1,
+    test_ids: Sequence[str] | None = None,
 ) -> None:
     """Refuse a run whose tests don't fit in the org's remaining test executions.
 
@@ -1110,7 +1189,7 @@ def enforce_test_run_quota(
         db,
         organization_id,
         user_id,
-        count_test_set_tests(db, test_set_id, tests_tagged) * repeats,
+        count_test_set_tests(db, test_set_id, tests_tagged, test_ids=test_ids) * repeats,
     )
 
 
@@ -1137,9 +1216,10 @@ def _validate_test_set_not_empty(
     test_set: models.TestSet,
     tests_tagged: Sequence[str] = (),
     match: "TagMatch | None" = None,
+    test_ids: Sequence[str] | None = None,
 ) -> None:
     """Reject execution when a test set has no tests, or none carrying ``tests_tagged``."""
-    if count_test_set_tests(db, test_set.id, tests_tagged, match=match) > 0:
+    if count_test_set_tests(db, test_set.id, tests_tagged, match=match, test_ids=test_ids) > 0:
         return
     if tests_tagged:
         raise NothingToRun(no_tagged_tests_message(test_set.name, tests_tagged))
@@ -1181,6 +1261,7 @@ def _validate_reference_test_run(
     db_test_set: models.TestSet,
     current_user: models.User,
     tests_tagged: Sequence[str] = (),
+    test_ids: Sequence[str] | None = None,
 ) -> None:
     """Validate that the reference test run exists, belongs to the same
     organization, is associated with the same test set, and ran every test
@@ -1207,7 +1288,11 @@ def _validate_reference_test_run(
             raise ValueError("Reference test run belongs to a different test set")
 
     missing = test_set_crud.count_set_tests(
-        db, db_test_set.id, tests_tagged, without_output_in_run=db_ref_run.id
+        db,
+        db_test_set.id,
+        tests_tagged,
+        without_output_in_run=db_ref_run.id,
+        test_ids=test_ids,
     )
     if missing:
         ref_tags = run_tests_tagged(db_ref_run)

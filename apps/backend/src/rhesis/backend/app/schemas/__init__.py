@@ -239,6 +239,7 @@ from .test_run_verdicts import (
     VerdictRow,
 )
 from .test_set import (
+    ExecuteTestSetRequest,
     ExplorerTestSetCreate,
     TestData,
     TestPrompt,
