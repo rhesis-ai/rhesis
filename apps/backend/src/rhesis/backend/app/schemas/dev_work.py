@@ -4,8 +4,8 @@ from pydantic import BaseModel, Field
 
 
 class Discarded(BaseModel):
-    """What a discard deleted, and kept because something outside the work uses it, by
-    type. The next call on this branch starts afresh."""
+    """What a discard deleted (or would delete, in a preview), and kept because something
+    outside the work uses it, by type."""
 
     branch: str
     deleted: dict[str, int] = Field(default_factory=dict)

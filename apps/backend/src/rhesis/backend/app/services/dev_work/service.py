@@ -45,6 +45,9 @@ class DiscardPlan:
     #: How many of each type stay because something outside the work uses them.
     kept: dict[str, int] = field(default_factory=dict)
 
+    def counts(self) -> dict[str, int]:
+        return {entity_type: len(ids) for entity_type, ids in self.delete.items()}
+
 
 def open_or_join(
     db: Session,
@@ -125,4 +128,4 @@ def discard(
             bulk_delete_by_ids(db, model, plan.delete[entity_type], organization_id, user_id)
     group.status = DevWorkStatus.DISCARDED.value
     db.commit()
-    return {entity_type: len(ids) for entity_type, ids in plan.delete.items()}
+    return plan.counts()

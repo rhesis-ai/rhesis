@@ -429,6 +429,19 @@ class TestGrouping:
 
         return sync, discard, live
 
+    def test_a_preview_says_what_goes_and_changes_nothing(
+        self, authenticated_client, begun, file_work
+    ):
+        sync, discard, live = file_work
+        made = sync("feature", "21 days")
+        headers = work_headers(begun["name"], checkout_id=CHECKOUT, branch="feature")
+        preview = authenticated_client.post(f"{WORK}discard/preview", headers=headers)
+        assert preview.status_code == status.HTTP_200_OK, preview.text
+        assert live(made) == {"set", "t0", "requirement", "metric"}
+        discarded = discard("feature")
+        assert discarded["deleted"]["TestSet"] == 1
+        assert preview.json() == discarded
+
     def test_a_file_the_default_branch_took_over_is_kept(self, file_work):
         """The branch made everything; its merged versions are the default branch's now."""
         sync, discard, live = file_work
