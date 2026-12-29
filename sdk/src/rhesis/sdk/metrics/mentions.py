@@ -41,6 +41,7 @@ class Mention(StrEnum):
     """Everything the test expects of what is judged."""
     EXPECTED_RESPONSE = "expected.response"
     EXPECTED_TOOL_CALLS = "expected.tool_calls"
+    EXPECTED_RETRIEVALS = "expected.retrievals"
     EXPECTED_GOAL = "expected.goal"
     EXPECTED_RESTRICTIONS = "expected.restrictions"
     INPUT = "input"
@@ -57,6 +58,7 @@ class Mention(StrEnum):
 EXPECTED_PARTS = (
     Mention.EXPECTED_RESPONSE,
     Mention.EXPECTED_TOOL_CALLS,
+    Mention.EXPECTED_RETRIEVALS,
     Mention.EXPECTED_GOAL,
     Mention.EXPECTED_RESTRICTIONS,
 )
@@ -74,6 +76,7 @@ _WORDS = {
     Mention.EXPECTED: 'everything under "Expected" below',
     Mention.EXPECTED_RESPONSE: 'the "Expected response" below',
     Mention.EXPECTED_TOOL_CALLS: 'the "Expected tool calls" below',
+    Mention.EXPECTED_RETRIEVALS: 'the "Expected documents" below',
     Mention.EXPECTED_GOAL: 'the "Expected goal" below',
     Mention.EXPECTED_RESTRICTIONS: 'the "Restrictions" below',
     Mention.INPUT: "the user's message",
@@ -110,6 +113,8 @@ _MEANT = {
     "restrictions": Mention.EXPECTED_RESTRICTIONS,
     "expected_response": Mention.EXPECTED_RESPONSE,
     "expected_tool_calls": Mention.EXPECTED_TOOL_CALLS,
+    "expected.documents": Mention.EXPECTED_RETRIEVALS,
+    "expected.context": Mention.EXPECTED_RETRIEVALS,
 }
 
 
@@ -248,6 +253,19 @@ def _expected_response_text(trace: Trace, expectations: Expectations) -> Optiona
     return "\n".join([f"{_TITLES[Mention.EXPECTED_RESPONSE]}, by turn:", *lines])
 
 
+def _expected_documents_text(trace: Trace, expectations: Expectations) -> Optional[str]:
+    turns = judged_turns(trace)
+    lines = []
+    for number, turn in enumerate(turns, start=1):
+        for text in expectations.reply(turn.place).retrievals or ():
+            lines.append(f"  Turn {number}: {text}" if len(turns) > 1 else f"  {text}")
+    lines = lines or [f"  {text}" for text in expectations.retrievals or ()]
+    if not lines:
+        return None
+    title = "Expected documents (each should be among the documents the agent retrieved)"
+    return "\n".join([f"{title}:", *lines])
+
+
 def _expected_part(
     name: Mention, trace: Trace, expectations: Optional[Expectations]
 ) -> Optional[str]:
@@ -258,6 +276,8 @@ def _expected_part(
     if name is Mention.EXPECTED_TOOL_CALLS:
         groups = _expected_calls(expectations)
         return None if groups is None else _expected_calls_text(groups, trace)
+    if name is Mention.EXPECTED_RETRIEVALS:
+        return _expected_documents_text(trace, expectations)
     goal = name is Mention.EXPECTED_GOAL
     text = expectations.goal if goal else expectations.restrictions
     return f"{_TITLES[name]}: {text}" if text and text.strip() else None
@@ -319,6 +339,7 @@ def missing(
             parts = _expected_names(name, trace)
             if all(_expected_part(part, trace, expectations) is None for part in parts):
                 what = name.value.removeprefix("expected").strip(".").replace("_", " ")
+                what = "documents" if name is Mention.EXPECTED_RETRIEVALS else what
                 return (
                     f"The test doesn't say the expected {what}."
                     if what

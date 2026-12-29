@@ -311,3 +311,79 @@ def prompts_of(metric):
 def test_fill_leaves_other_text_alone():
     assert fill("Is {{ answer }} {ok}?") == "Is {{ answer }} {ok}?"
     assert fill(None) is None
+
+
+# --- expected documents
+
+
+def documents_trace():
+    return Trace.from_response("How long?", "5 days.", context=["Refunds take 5 days."])
+
+
+def test_expected_documents_are_given_when_named():
+    replies = [{"retrievals": ["Refunds take 5 days."]}]
+
+    [prompt] = prompts(
+        judge("Did it find {{ expected.retrievals }}?"),
+        documents_trace(),
+        Expectations(replies=replies),
+    )
+
+    assert 'Did it find the "Expected documents" below?' in prompt
+    assert "documents the agent retrieved):\n  Refunds take 5 days." in prompt
+
+
+def test_expected_documents_of_a_conversation_are_listed_by_turn():
+    replies = [{}, {"retrievals": ["Broken items can be refunded."]}]
+
+    [prompt] = prompts(
+        judge("Did it find {{ expected.retrievals }}?", target="conversation"),
+        expectations=Expectations(replies=replies),
+    )
+
+    assert "  Turn 2: Broken items can be refunded." in prompt
+
+
+def test_without_expected_documents_it_is_not_applicable():
+    outcome = result(judge("Did it find {{ expected.retrievals }}?"), documents_trace())
+
+    assert outcome.details["reason"] == "The test doesn't say the expected documents."
+
+
+# --- a turn the endpoint failed on
+
+
+def crashed():
+    trace = conversation()
+    root = trace.root_spans[1]
+    root.status_code, root.status_message = "ERROR", "The endpoint returned 500."
+    root.attributes.pop("rhesis.conversation.output")
+    root.children = []
+    return trace
+
+
+def test_a_turn_the_endpoint_failed_on_never_passes():
+    outcome = result(judge("Is it polite?"), crashed())
+
+    assert outcome.details["is_successful"] is False
+    assert "The endpoint failed on this turn, so it can't pass" in outcome.details["reason"]
+    assert "The endpoint returned 500." in outcome.details["reason"]
+
+
+def test_a_failed_turn_the_metric_does_not_apply_to_stays_not_applicable():
+    replies = [{"response": "First refund confirmed."}]
+
+    outcome = result(
+        judge("Is it {{ expected.response }}?"), crashed(), Expectations(replies=replies)
+    )
+
+    assert outcome.details["is_successful"] is True
+    assert outcome.details["spans"][1]["not_applicable"] is True
+
+
+def test_a_failed_step_can_still_be_judged():
+    trace = conversation()
+    step = trace.root_spans[0].children[0]
+    step.status_code = "ERROR"
+
+    assert result(judge("Right arguments?", target="tool_call"), trace).details["is_successful"]

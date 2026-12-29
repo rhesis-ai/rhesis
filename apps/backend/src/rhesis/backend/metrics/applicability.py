@@ -41,7 +41,9 @@ def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) ->
         # An empty expected response is none, as is an empty goal.
         replies.append(
             ReplyExpectations(
-                response=expect.get("response") or None, tool_calls=expect.get("tool_calls")
+                response=expect.get("response") or None,
+                tool_calls=expect.get("tool_calls"),
+                retrievals=expect.get("retrievals") or None,
             )
         )
     simulates = getattr(test, "simulate", False)

@@ -36,6 +36,7 @@ from rhesis.sdk.entities.trace import (
     Span,
     Trace,
     _documents,
+    _failed,
     is_given_turn,
     turn_stamp,
 )
@@ -83,6 +84,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
+    RETRIEVALS = "retrievals"
     REPLIES = "replies"
 
 
@@ -1352,6 +1354,29 @@ AJudgeUnit = Callable[[Unit], Awaitable[MetricResult]]
 Verdict = Callable[[MetricResult], Optional[bool]]
 
 
+def _combined(
+    target: Target,
+    judged: Sequence[Unit],
+    results: Sequence[MetricResult],
+    verdict: Verdict,
+    matched: int,
+) -> MetricResult:
+    """``combine`` on the verdict of each result. A turn the endpoint failed on never passes,
+    whatever a metric made of the missing reply."""
+    results, verdicts = list(results), [verdict(result) for result in results]
+    for index, unit in enumerate(judged):
+        crashed = target.on is TargetKind.TURN and _failed(unit.span) and not unit.output
+        if not crashed or verdicts[index] is not True:
+            continue
+        why = f": {unit.span.status_message}" if unit.span.status_message else "."
+        reason = f"The endpoint failed on this turn, so it can't pass{why}"
+        changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
+        details = {**results[index].details, **changed}
+        results[index] = results[index].model_copy(update={"details": details})
+        verdicts[index] = False
+    return combine(target, judged, results, verdicts, matched)
+
+
 def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict) -> MetricResult:
     """Judge each unit ``target`` matches in ``trace`` with ``judge``, and combine."""
     units = matching_units(trace, target)
@@ -1359,7 +1384,7 @@ def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict
         return not_applicable(target)
     judged = units[:MAX_JUDGED_SPANS]
     results = [judge(unit) for unit in judged]
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    return _combined(target, judged, results, verdict, len(units))
 
 
 async def a_judge_units(
@@ -1378,7 +1403,7 @@ async def a_judge_units(
             return await judge(unit)
 
     results = list(await asyncio.gather(*(bounded(unit) for unit in judged)))
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    return _combined(target, judged, results, verdict, len(units))
 
 
 def _is_the_test(unit: Optional[Unit]) -> bool:
@@ -1402,6 +1427,7 @@ def unit_expectations(
         own = ReplyExpectations(
             response=expectations.response,
             tool_calls=expectations.tool_calls if _is_the_test(unit) else None,
+            retrievals=expectations.retrievals,
         )
     else:
         own = ReplyExpectations()
@@ -1409,6 +1435,7 @@ def unit_expectations(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
+            ExpectationName.RETRIEVALS: own.retrievals,
             ExpectationName.REPLIES: None,
         }
     )

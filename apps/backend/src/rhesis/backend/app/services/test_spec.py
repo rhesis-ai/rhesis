@@ -102,16 +102,18 @@ def spec_from_payload(
 
 
 def keep_expected_calls(data: Dict[str, Any], stored: Optional[Mapping[str, Any]]) -> None:
-    """Carry the stored expected tool calls into an update that replaces a test's only message."""
+    """Carry the stored expected tool calls and documents into an update that replaces a test's
+    only message."""
     stored = stored or {}
     expect = dict(data.get("expect") or {})
     if stored.get("tool_calls") is not None:
         expect["tool_calls"] = stored["tool_calls"]
-    # The prompt becomes the last message, so it takes that reply's calls.
-    calls = (stored.get("replies") or [{}])[-1].get("tool_calls")
-    if calls is not None:
+    # The prompt becomes the last message, so it takes what that reply expects.
+    last = (stored.get("replies") or [{}])[-1]
+    kept = {key: last[key] for key in ("tool_calls", "retrievals") if last.get(key) is not None}
+    if kept:
         reply = next(iter(expect.get("replies") or []), {})
-        expect["replies"] = [{**reply, "tool_calls": calls}]
+        expect["replies"] = [{**reply, **kept}]
     data["expect"] = expect
 
 
