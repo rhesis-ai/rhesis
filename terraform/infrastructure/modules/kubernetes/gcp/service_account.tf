@@ -27,3 +27,20 @@ resource "google_project_iam_member" "cluster_artifact_registry" {
   role    = "roles/artifactregistry.reader"
   member  = "serviceAccount:${google_service_account.cluster.email}"
 }
+
+# The code runner's nodes only write logs and metrics; its image is public.
+resource "google_service_account" "code_runner_nodes" {
+  count = var.code_runner_pool == null ? 0 : 1
+
+  account_id   = "gke-code-runner-${var.environment}"
+  display_name = "GKE ${var.environment} code runner node service account"
+  project      = var.project_id
+}
+
+resource "google_project_iam_member" "code_runner_nodes" {
+  for_each = var.code_runner_pool == null ? toset([]) : toset(["roles/logging.logWriter", "roles/monitoring.metricWriter"])
+
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.code_runner_nodes[0].email}"
+}
