@@ -172,10 +172,10 @@ def test_old_versions_stay_out_of_lists_counts_and_filters(sync, get):
 def test_deleted_rows_come_back(sync, get, authenticated_client, project):
     first = sync([a_test("a")], metrics=[METRIC])
     headers = {"X-Project-Id": str(project.id)}
-    for path in (
+    for path in (  # the set first: until then its file keeps the rest read-only
+        f"/test_sets/{first['id']}",
         f"/tests/{ids(first)['a']}",
         f"/metrics/{ids(first, 'metrics')['Polite']}",
-        f"/test_sets/{first['id']}",
     ):
         assert authenticated_client.delete(path, headers=headers).status_code == 200
     again = sync([a_test("a")], metrics=[METRIC])

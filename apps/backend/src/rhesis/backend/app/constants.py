@@ -286,6 +286,12 @@ class DevWorkError(str, Enum):
     NO_WORK_CONTEXT = "no_work_context"
 
 
+class FileTestSetError(str, Enum):
+    """``detail.code`` of the errors about a test set kept in a file."""
+
+    KEPT_IN_FILE = "kept_in_file"
+
+
 # Error messages
 ERROR_INVALID_UUID = "Invalid UUID format in input parameters: {error}"
 ERROR_TEST_SET_NOT_FOUND = "Test set with ID {test_set_id} not found"

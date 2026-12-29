@@ -42,6 +42,7 @@ from rhesis.backend.app.schemas.embedding import (
 from rhesis.backend.app.services import test_set_sync
 from rhesis.backend.app.services.audit_events import record_audit_event
 from rhesis.backend.app.services.generation import requirement_descriptions_in_project
+from rhesis.backend.app.services.kept_in_file import attach_kept_in_file, refuse_test_set_edit
 from rhesis.backend.app.services.prompt import get_prompts_for_test_set, prompts_to_csv
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test import (
@@ -554,6 +555,7 @@ def update_test_set(
     """Update an existing test set by UUID, nano_id, or slug."""
     organization_id, user_id = tenant_context
     test_set_id = resolve_test_set_or_raise(test_set_identifier, db, organization_id).id
+    refuse_test_set_edit(db, test_set_id, organization_id)
     db_test_set = test_set_crud.update_test_set(
         db,
         test_set_id=test_set_id,
@@ -662,7 +664,7 @@ def get_test_set_tests(
     )
 
     response.headers["X-Total-Count"] = str(count)
-    return items  # FastAPI handles serialization based on response_model
+    return attach_kept_in_file(db, items, str(current_user.organization_id))
 
 
 @router.post(
@@ -804,6 +806,7 @@ def associate_tests_with_test_set(
     """
     Associate multiple existing tests with a test set in a single operation.
     """
+    refuse_test_set_edit(db, test_set_id, str(current_user.organization_id))
     result = create_test_set_associations(
         db=db,
         test_set_id=str(test_set_id),
@@ -844,6 +847,7 @@ def disassociate_tests_from_test_set(
     - Test associations will be removed in a single operation
     - If a test is not associated, it will be ignored
     """
+    refuse_test_set_edit(db, test_set_id, str(current_user.organization_id))
     # Use the service method to handle the disassociation
     result = remove_test_set_associations(
         db=db,
@@ -931,6 +935,7 @@ def add_metric_to_test_set(
     db_test_set = resolve_test_set_or_raise(
         test_set_identifier, db, str(current_user.organization_id)
     )
+    refuse_test_set_edit(db, db_test_set.id, str(current_user.organization_id))
 
     try:
         added = metric_crud.add_metric_to_test_set(
@@ -978,6 +983,7 @@ def remove_metric_from_test_set(
     db_test_set = resolve_test_set_or_raise(
         test_set_identifier, db, str(current_user.organization_id)
     )
+    refuse_test_set_edit(db, db_test_set.id, str(current_user.organization_id))
 
     try:
         removed = metric_crud.remove_metric_from_test_set(

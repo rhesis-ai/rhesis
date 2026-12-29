@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
 from pydantic import (
     UUID4,
@@ -14,8 +14,10 @@ from pydantic import (
     model_validator,
 )
 
+from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
@@ -86,7 +88,10 @@ class TestSet(TestSetBase, ServerIdentity):
 # The detailed model with expanded relations. status is kept despite the exclusions
 # below: it's referenced today only as an OData filter path ('status.name'), so its
 # consumption is unclear rather than confirmed-unused.
-class TestSetDetail(TestSet):
+class TestSetDetail(TestSet, WithFileAffordances):
+    __resource_type__: ClassVar[Optional[str]] = ResourceType.TEST_SET
+    __file_actions__: ClassVar[tuple[str, ...]] = (Permission.TestSet.UPDATE,)
+
     name: Optional[str] = None
     tags: Optional[List[TagRead]] = None
     attributes: Optional[Dict[str, Any]] = None

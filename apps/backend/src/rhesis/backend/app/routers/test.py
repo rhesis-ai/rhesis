@@ -28,6 +28,11 @@ from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.evaluation_contract import EvaluationContractStatus
 from rhesis.backend.app.services.insights import InsightsValidationError, ids_query
+from rhesis.backend.app.services.kept_in_file import (
+    attach_kept_in_file,
+    refuse_test_edit,
+    refuse_test_set_edit,
+)
 from rhesis.backend.app.services.test import (
     bulk_create_tests,
     extract_test_from_conversation,
@@ -121,6 +126,8 @@ def create_tests_bulk(
     try:
         if not test_data.tests:
             raise HTTPException(status_code=400, detail="No tests provided in request")
+        if test_data.test_set_id:
+            refuse_test_set_edit(db, test_data.test_set_id, str(current_user.organization_id))
 
         tests = bulk_create_tests(
             db=db,
@@ -184,6 +191,7 @@ def bulk_delete_tests(
     /{test_id}-shaped route would swallow it (treating "bulk" as an id).
     """
     organization_id, user_id = tenant_context
+    refuse_test_edit(db, request.test_ids, organization_id)
     return test_crud.bulk_delete_tests(
         db=db, test_ids=request.test_ids, organization_id=organization_id, user_id=user_id
     )
@@ -258,7 +266,7 @@ def read_tests(
         organization_id=organization_id,
         user_id=user_id,
     )
-    return tests
+    return attach_kept_in_file(db, tests, organization_id)
 
 
 @router.post(
@@ -391,6 +399,7 @@ def read_test(
     # identifier must not work here either.
     if db_test.metric_id is not None:
         raise HTTPException(status_code=404, detail="Test not found")
+    attach_kept_in_file(db, [db_test], organization_id)
     return db_test
 
 
@@ -468,6 +477,7 @@ def update_test(
     )
     if db_test is None:
         raise HTTPException(status_code=404, detail="Test not found")
+    refuse_test_edit(db, [test_id], organization_id)
 
     test_data = resolve_test_entity_names(
         db, test.model_dump(exclude_unset=True), organization_id, user_id, is_create=False
@@ -491,6 +501,7 @@ def delete_test(
     )
     if db_test is None:
         raise HTTPException(status_code=404, detail="Test not found")
+    refuse_test_edit(db, [test_id], organization_id)
 
     return test_crud.delete_test(
         db=db, test_id=test_id, organization_id=organization_id, user_id=user_id

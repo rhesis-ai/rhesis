@@ -115,7 +115,8 @@ class TestSet(
     assignee_id = Column(GUID(), ForeignKey("user.id"))
     priority = Column(Integer, default=0)
     # For a test set kept as a file: the file's name without its extension, and
-    # {"repo", "path", "branch", "commit"}, where repo is the normalised remote or null.
+    # {"repo", "path", "branch", "commit", "on_default_branch"}, where repo is the
+    # normalised remote or null.
     # Set only when the file is synced, not client-settable.
     key = Column(String(100), nullable=True)
     file_source = Column(JSONB, nullable=True)
@@ -176,6 +177,12 @@ class TestSet(
         session = Session.object_session(self)
         ids = self.attributes.get(attribute_key, []) if self.attributes else []
         return session.query(model_class).filter(model_class.id.in_(ids)).all()
+
+    @property
+    def kept_in_file(self):
+        """The file that decides what this test set says, once the default branch has it."""
+        source = self.file_source or {}
+        return source if source.get("on_default_branch") else None
 
     @hybrid_property
     def categories(self):

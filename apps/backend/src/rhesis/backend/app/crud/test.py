@@ -27,6 +27,7 @@ from rhesis.backend.app.utils.crud_utils import (
 from rhesis.backend.app.utils.hidden_rows import (
     exclude_metric_owned,
     is_current_test,
+    is_kept_in_file,
     only_listed_tests,
 )
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
@@ -152,6 +153,24 @@ def get_file_test_versions(
         )
         .all()
     )
+
+
+def get_files_of_tests(
+    db: Session,
+    organization_id: str,
+    *,
+    test_ids: Optional[Sequence[uuid.UUID]] = None,
+    prompt_id: Optional[uuid.UUID] = None,
+) -> Dict[uuid.UUID, Dict[str, Any]]:
+    """The ``file_source`` of each of these tests, or of the tests with this prompt, that is
+    kept in a file."""
+    wanted = Test.prompt_id == prompt_id if test_ids is None else Test.id.in_(test_ids)
+    rows = (
+        db.query(Test.id, models.TestSet.file_source)
+        .join(models.TestSet, models.TestSet.id == Test.file_test_set_id)
+        .filter(wanted, Test.organization_id == organization_id, is_kept_in_file())
+    )
+    return dict(rows.all())
 
 
 def get_tests_to_pull(db: Session, test_set_id: uuid.UUID) -> List[models.Test]:

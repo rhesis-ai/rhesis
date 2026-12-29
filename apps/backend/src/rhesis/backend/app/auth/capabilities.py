@@ -431,16 +431,19 @@ class ResourceType(_PermissionEnum):
     Used to tag a response schema's ``__resource_type__`` (and the
     ``permitted_actions_for`` resolver) instead of bare string literals. Each value
     matches the prefix of the corresponding :class:`Permission` sub-enum. Add a
-    member when a resource gains object-level (``:own`` or ``:assigned``) affordances.
+    member when a resource gains object-level affordances.
     """
 
     ANNOTATION = "annotation"
     COMMENT = "comment"
     EXPERIMENT = "experiment"
+    METRIC = "metric"
     REPORT = "report"
     TASK = "task"
+    TEST = "test"
     TEST_RESULT = "test_result"
     TEST_RUN = "test_run"
+    TEST_SET = "test_set"
 
 
 # ---------------------------------------------------------------------------

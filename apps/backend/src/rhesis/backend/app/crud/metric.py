@@ -23,7 +23,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_items_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import is_current_metric
+from rhesis.backend.app.utils.hidden_rows import is_current_metric, is_kept_in_file
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 logger = logging.getLogger(__name__)
@@ -119,6 +119,27 @@ def get_metric_versions(
         )
         .all()
     )
+
+
+def get_files_of_metrics(
+    db: Session, organization_id: str, metric_ids: Sequence[uuid.UUID]
+) -> Dict[uuid.UUID, Dict[str, Any]]:
+    """The ``file_source`` of each of these metrics that a file defines. Of two files with the
+    same metric, one is named."""
+    links = models.test_set_metric_association
+    rows = (
+        db.query(models.Metric.id, models.TestSet.file_source)
+        .join(links, links.c.metric_id == models.Metric.id)
+        .join(models.TestSet, models.TestSet.id == links.c.test_set_id)
+        .filter(
+            models.Metric.id.in_(metric_ids),
+            models.Metric.content_hash.is_not(None),
+            models.Metric.organization_id == organization_id,
+            is_kept_in_file(),
+        )
+        .order_by(models.TestSet.key.desc())
+    )
+    return dict(rows.all())
 
 
 def metric_list_filter(target: str | None = None) -> Callable[[Query], Query]:

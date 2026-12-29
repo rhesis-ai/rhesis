@@ -14,7 +14,7 @@ it lives here rather than in either one.
 
 from typing import Callable, Type
 
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Query
 
 from rhesis.backend.app import models
@@ -46,6 +46,14 @@ def is_current_metric() -> ColumnElement[bool]:
     links = models.test_set_metric_association.alias()
     linked = select(links.c.metric_id).where(links.c.metric_id == models.Metric.id).exists()
     return or_(models.Metric.content_hash.is_(None), linked)
+
+
+def is_kept_in_file() -> ColumnElement[bool]:
+    """A live test set whose file the default branch has: ``TestSet.kept_in_file`` in SQL."""
+    return and_(
+        models.TestSet.file_source["on_default_branch"].astext == "true",
+        models.TestSet.deleted_at.is_(None),
+    )
 
 
 def only_listed_tests(query: Query) -> Query:

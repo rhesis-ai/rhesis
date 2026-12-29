@@ -15,7 +15,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_item_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
+from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned, is_kept_in_file
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -127,6 +127,22 @@ def create_test_set(
 ) -> models.TestSet:
     """Create test_set."""
     return create_item(db, models.TestSet, test_set, organization_id, user_id)
+
+
+def get_test_set_file(
+    db: Session, organization_id: str, test_set_id: uuid.UUID
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """The name and ``file_source`` of a test set, if it is kept in a file."""
+    row = (
+        db.query(models.TestSet.name, models.TestSet.file_source)
+        .filter(
+            models.TestSet.id == test_set_id,
+            models.TestSet.organization_id == organization_id,
+            is_kept_in_file(),
+        )
+        .first()
+    )
+    return (row.name, row.file_source) if row else None
 
 
 def get_file_test_set(

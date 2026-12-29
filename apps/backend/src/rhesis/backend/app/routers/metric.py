@@ -42,6 +42,7 @@ from rhesis.backend.app.services.endpoint_report import (
     full_endpoint_report,
     metric_target_warnings,
 )
+from rhesis.backend.app.services.kept_in_file import attach_kept_in_file, refuse_metric_edit
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_target_choices import metrics_for_target
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
@@ -381,6 +382,7 @@ def improve_metric(
         raise HTTPException(status_code=404, detail="Metric not found")
     if _is_framework_metric(db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_READ_ONLY)
+    refuse_metric_edit(db, db_metric, organization_id)
 
     try:
         existing = {
@@ -840,6 +842,7 @@ def read_metrics(
         )
 
     attach_tuning_case_counts(db, results, organization_id)
+    attach_kept_in_file(db, results, organization_id)
 
     return results
 
@@ -856,7 +859,7 @@ def read_metrics_for_target(
     """Metrics to give a target of kind ``on``: those that can judge it first, then the
     rest, each by name."""
     organization_id, user_id = tenant_context
-    return metrics_for_target(
+    metrics = metrics_for_target(
         db,
         on,
         search=search,
@@ -864,6 +867,7 @@ def read_metrics_for_target(
         organization_id=organization_id,
         user_id=user_id,
     )
+    return attach_kept_in_file(db, metrics, organization_id)
 
 
 @router.get("/{metric_id}", response_model=schemas.MetricDetail)
@@ -887,6 +891,7 @@ def read_metric(
     db_metric = metric_crud.get_metric(db, metric_id, organization_id, user_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    attach_kept_in_file(db, [db_metric], organization_id)
     detail = schemas.MetricDetail.model_validate(db_metric)
     if target_warnings and _may_read_traces(request, current_user, db_metric.project_id, db):
         detail.target_warnings = target_key_warnings(
@@ -920,6 +925,7 @@ def update_metric(
     db_metric = metric_crud.get_metric(db, metric_id=metric_id, organization_id=organization_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    refuse_metric_edit(db, db_metric, organization_id)
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
     if db_metric.saved_target_id is not None:
@@ -995,6 +1001,7 @@ def delete_metric(
     db_metric = metric_crud.get_metric(db, metric_id=metric_id, organization_id=organization_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    refuse_metric_edit(db, db_metric, organization_id)
 
     return metric_crud.delete_metric(
         db=db, metric_id=metric_id, organization_id=organization_id, user_id=user_id
