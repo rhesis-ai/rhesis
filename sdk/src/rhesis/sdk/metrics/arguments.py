@@ -66,7 +66,14 @@ def _json(value: Any) -> str:
 def render_turns(
     turns: Sequence[TraceTurn], expected: Sequence[Optional[str]], details: bool = True
 ) -> str:
-    """The turns as a judge reads them, each "Turn i of N" with its input, reply and expected
+    """The turns as a judge reads them; see ``turn_blocks``."""
+    return "\n\n".join(turn_blocks(turns, expected, details))
+
+
+def turn_blocks(
+    turns: Sequence[TraceTurn], expected: Sequence[Optional[str]], details: bool = True
+) -> List[str]:
+    """Each turn as a judge reads it: "Turn i of N" with its input, reply and expected
     response, and with ``details`` its context, metadata and tool calls."""
     blocks = []
     for number, (turn, response) in enumerate(zip(turns, expected, strict=True), start=1):
@@ -84,7 +91,7 @@ def render_turns(
         if details and turn.tool_calls:
             lines.append(f"  Tool Calls: {_json(turn.tool_calls)}")
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+    return blocks
 
 
 def judged_input_output(

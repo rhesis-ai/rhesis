@@ -522,6 +522,10 @@ class Trace(BaseEntity):
     _span_index_base: int = PrivateAttr(default=1)
     # A unit of a target that judges one span or turn: its first root is the span judged.
     _is_unit: bool = PrivateAttr(default=False)
+    # The turns before the one a unit is, or sits in, for a judge to read what led to it.
+    _turns_before: List[TraceTurn] = PrivateAttr(default_factory=list)
+    # The turn a judged step sits in; None for a turn and for a whole trace.
+    _turn_around: Optional["Trace"] = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod

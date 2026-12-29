@@ -131,7 +131,10 @@ class Metric(metaclass=_MetricMeta):
         """
         Args:
             name: The metric's name.
-            evaluation_prompt: What to judge.
+            evaluation_prompt: What to judge. Write ``{{ expected.response }}`` to compare
+                with the test's expected response, ``{{ expected.tool_calls }}`` for its
+                expected tool calls, or ``{{ expected }}`` for everything it expects. A test
+                without it leaves the metric out. See ``rhesis.sdk.metrics.mentions``.
             categories: The answers it can give, at least two.
             passing_categories: The answers that pass.
             min_score: The lowest score it can give, 0 by default.

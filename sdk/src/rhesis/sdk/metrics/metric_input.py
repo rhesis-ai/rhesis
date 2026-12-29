@@ -23,6 +23,8 @@ OPTIONAL_TEXT = (
     "evaluation_examples",
     "explanation",
 )
+#: The texts a judge reads as its question, which can ask for ``{{ expected }}``.
+MENTIONING_TEXT = ("evaluation_prompt", "evaluation_steps", "reasoning", "evaluation_examples")
 
 _EXAMPLE = 'categories=["clear", "unclear"], passing_categories=["clear"]'
 
@@ -81,6 +83,7 @@ def _problems(settings: Dict[str, Any]) -> List[str]:
     return [
         *_text_problems(settings),
         *_answer_problems(settings),
+        *_mention_problems(settings),
         *_reading_problems(settings),
     ]
 
@@ -223,6 +226,18 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
         )
     elif isinstance(model, str) and not model.strip():
         yield "model can't be empty. Leave it out for the default model"
+
+
+def _mention_problems(settings: Dict[str, Any]) -> Iterator[str]:
+    from rhesis.sdk.metrics.mentions import mention_problems
+    from rhesis.sdk.metrics.saved_targets import split_metric_target
+
+    try:
+        target, _ = split_metric_target(settings.get("target"))
+    except ValueError:  # reported on its own
+        target = None
+    texts = [settings.get(key) for key in MENTIONING_TEXT]
+    yield from mention_problems(texts, target["on"] if target else None)
 
 
 def _reference_answer_problems(settings: Dict[str, Any]) -> Iterator[str]:

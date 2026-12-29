@@ -1071,6 +1071,7 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
     # Given turns are written history, not the endpoint's replies.
     places = [(turn, root) for turn, root in trace._turn_places() if not is_given_turn(root)]
     numbers = {id(span): number for number, span, _, _ in _numbered(trace)}
+    said = trace.turns()
     for turn, root in places:
         if not _meets(root, target.where):
             continue
@@ -1091,6 +1092,7 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
                 place=turn,
             )
         )
+        units[-1].trace._turns_before = [before for before in said if before.place < turn]
     return units
 
 
@@ -1106,6 +1108,9 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
     # its reported spans are left out.
     recorded = {span.kind for _, span, _, _ in found if not _reported(span)}
     units = []
+    said = trace.turns() if found else []
+    places = {id(root): place for place, root in trace._turn_places()}
+    turns: Dict[int, Trace] = {}
     for number, span, root, agents in found:
         if _reported(span) and span.kind in recorded:
             continue
@@ -1130,6 +1135,12 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
                 place=turn_stamp(root),
             )
         )
+        if id(root) not in turns:
+            turns[id(root)] = _subtree(trace, root, trace._span_index_base)
+        unit = units[-1].trace
+        unit._turn_around = turns[id(root)]
+        place = places.get(id(root), 0)
+        unit._turns_before = [before for before in said if before.place < place]
     return units
 
 
