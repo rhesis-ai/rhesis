@@ -1,17 +1,35 @@
 """`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the development
 cycle. `--json` prints the JSON answer. Each call says which checkout and branch it is from,
-so Rhesis groups the work, and `rhesis run` takes this branch's test set and function when
-none is named."""
+so Rhesis groups the work, and `rhesis run` takes the repository's test set file, else this
+branch's test set, and the function when none is named."""
 
 from __future__ import annotations
 
 import argparse
+import re
+import sys
 import time
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lines
+from rhesis.sdk.cli.common import (
+    Api,
+    CliError,
+    api_parent,
+    output,
+    print_lines,
+    problem_lines,
+)
 from rhesis.sdk.cli.evidence_commands import comparison_lines
+from rhesis.sdk.cli.sync_command import (
+    TEST_SETS_DIR,
+    file_to_run,
+    run_versions,
+    sync_files,
+    synced_line,
+    test_set_files,
+)
 from rhesis.sdk.entities.test_run import RunStatus
 
 POLL_SECONDS = 5
@@ -143,14 +161,24 @@ def _compare(api: Api, run_id: str) -> tuple[list[str], str | None]:
     return comparison_lines(result), result.get("verdict")
 
 
+def _test_set_to_run(api: Api, args: argparse.Namespace) -> dict[str, Any]:
+    """The test set part of a run. When it is a file, every file is synced first and the run
+    plays exactly what the sync saved."""
+    files = test_set_files(api)
+    key = file_to_run(files, args.test_set)
+    if key is None:
+        return {"test_set_id": args.test_set} if args.test_set else {}
+    synced = sync_files(api, files)
+    if not args.json:
+        print("\n".join(synced_line(saved) for saved in synced.values()), flush=True)
+    return run_versions(synced[key])
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     api = Api()
-    body: dict[str, Any] = {"repeats": args.repeats}
-    optional = {
-        "test_set_id": args.test_set,
-        "function": args.function,
-    }
-    body.update({k: v for k, v in optional.items() if v is not None})
+    body: dict[str, Any] = {"repeats": args.repeats, **_test_set_to_run(api, args)}
+    if args.function is not None:
+        body["function"] = args.function
     if args.tag:
         body["tests_tagged"] = args.tag
     if args.no_probes:
@@ -181,20 +209,69 @@ def cmd_summary(args: argparse.Namespace) -> None:
     output(args, summary, *_summary_lines(summary))
 
 
+def _counts(items: dict[str, int] | None) -> str:
+    """`{"TestSet": 2, "Metric": 1}` as "2 test sets, 1 metric"."""
+    parts = []
+    for kind, count in (items or {}).items():
+        name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", kind).lower()
+        parts.append(f"{count} {name}{'' if count == 1 else 's'}")
+    return ", ".join(parts)
+
+
+def _kept_line(result: dict[str, Any]) -> str | None:
+    kept = _counts(result.get("kept"))
+    return f"Kept, because something outside this branch's work uses it: {kept}." if kept else None
+
+
+def _at_a_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _confirm_discard(api: Api) -> bool:
+    """Show a person what would go, and ask."""
+    try:
+        plan = api.request("POST", "/dev_work/discard/preview")
+    except CliError as error:
+        # Rhesis 0.24 can discard but not list what would go.
+        if error.status != HTTPStatus.NOT_FOUND:
+            raise
+        print("This moves what this branch created on Rhesis to the recycle bin.")
+    else:
+        going = _counts(plan.get("deleted"))
+        if not going:
+            print_lines(f"Nothing to discard on {plan.get('branch')}.", _kept_line(plan))
+            return False
+        print_lines(
+            f"This moves what {plan.get('branch')} created on Rhesis to the recycle bin: {going}.",
+            _kept_line(plan),
+        )
+    print("Your files stay as they are.")
+    try:
+        answer = input("Discard it? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    print("Nothing was discarded.")
+    return False
+
+
 def cmd_discard(args: argparse.Namespace) -> None:
-    result = Api().request("POST", "/dev_work/discard")
-
-    def counts(key: str) -> str:
-        return ", ".join(f"{count} {kind}" for kind, count in (result.get(key) or {}).items())
-
-    kept = counts("kept")
+    api = Api()
+    # Agents and CI have no terminal to answer in.
+    asks = not args.json and _at_a_terminal()
+    if asks and not _confirm_discard(api):
+        return
+    result = api.request("POST", "/dev_work/discard")
+    branch, moved = result.get("branch"), _counts(result.get("deleted"))
     output(
         args,
         result,
-        f"Discarded what this checkout made on {result.get('branch')}: "
-        f"{counts('deleted') or 'nothing'}.",
-        f"Kept, because something outside this work uses it: {kept}." if kept else None,
-        "The recycle bin can bring it back.",
+        f"Moved what {branch} created on Rhesis to the recycle bin: {moved}."
+        if moved
+        else f"Nothing to discard on {branch}.",
+        _kept_line(result),
+        "Your files stay as they are." if moved else None,
     )
 
 
@@ -210,7 +287,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         parents=parents,
         help="run a test set on your local agent, wait, and compare with the last run",
     )
-    p.add_argument("--test-set", help="test set id (default: this branch's own)")
+    p.add_argument(
+        "--test-set",
+        help=f"a file in {TEST_SETS_DIR}/ by name, or a test set id "
+        "(default: the only file, else this branch's own test set)",
+    )
     p.add_argument("--function", help="the @endpoint function (default: the only one served)")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
@@ -233,6 +314,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(func=cmd_summary)
 
     p = sub.add_parser(
-        "discard", parents=parents, help="delete what you made for this checkout and branch"
+        "discard",
+        parents=parents,
+        help="move what this branch created on Rhesis to the recycle bin; your files stay",
     )
     p.set_defaults(func=cmd_discard)

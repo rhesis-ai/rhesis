@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from rhesis.sdk.metrics.metric import Metric
 
 
+TOO_OLD_FOR_FILES = "This Rhesis instance is too old for test sets kept as files: upgrade it."
+
+
 class CheckResult(BaseModel):
     """Result of a single preflight check."""
 
@@ -1078,9 +1081,8 @@ class TestSet(BaseEntity):
 
         return response
 
-    @handle_http_errors
-    def _push_file(self) -> Dict[str, Any]:
-        """Create or update the test set with this key, in one all-or-nothing call."""
+    def _sync_body(self) -> Dict[str, Any]:
+        """The whole test set with this key, as ``POST /test_sets/sync`` takes it."""
         if not self.tests:
             raise ValueError("A test set with a key needs at least one test")
         if unnamed := [n for n, test in enumerate(self.tests, start=1) if not test.key]:
@@ -1093,6 +1095,12 @@ class TestSet(BaseEntity):
         data["test_set_type"] = self.test_set_type or self._infer_test_set_type(self.tests)
         data["metrics"] = [self._metric_to_sync(metric) for metric in self.metrics or []]
         data["source"] = file_source(self._path)
+        return data
+
+    @handle_http_errors
+    def _push_file(self) -> Dict[str, Any]:
+        """Create or update the test set with this key, in one all-or-nothing call."""
+        data = self._sync_body()
         try:
             response = APIClient().send_request(
                 endpoint=self.endpoint, method=Methods.POST, url_params="sync", data=data
@@ -1101,8 +1109,7 @@ class TestSet(BaseEntity):
             if error.response.status_code != HTTPStatus.METHOD_NOT_ALLOWED:
                 raise
             raise RhesisAPIError(
-                "This Rhesis instance is too old for test sets kept as files: upgrade it.",
-                status_code=error.response.status_code,
+                TOO_OLD_FOR_FILES, status_code=error.response.status_code
             ) from error
         for warning in response.get("warnings") or []:
             warnings.warn(f"Test set {self.key!r} was saved, but: {warning}", stacklevel=4)

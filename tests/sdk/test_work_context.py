@@ -24,6 +24,23 @@ def repo(tmp_path):
     return folder, path
 
 
+@pytest.fixture
+def ci_clone(not_ci, repo, tmp_path, monkeypatch):
+    """A CI checkout: it has a remote, whose default branch is develop, and no origin/HEAD."""
+    folder, path = repo
+    git(folder, "branch", "develop")
+    git(tmp_path, "clone", "--bare", str(folder), "origin.git")
+    git(tmp_path / "origin.git", "symbolic-ref", "HEAD", "refs/heads/develop")
+    git(folder, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    monkeypatch.setenv("CI", "true")
+    return folder, path
+
+
+@pytest.fixture(autouse=True)
+def not_ci(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+
+
 def test_names_the_file_and_the_commit(repo):
     folder, path = repo
     git(folder, "remote", "add", "origin", "https://me:secret@github.com/acme/shop.git")
@@ -47,6 +64,23 @@ def test_the_remote_says_which_branch_is_the_default(repo):
     assert file_source(path)["on_default_branch"] is False
     git(folder, "switch", "-c", "develop")
     assert file_source(path)["on_default_branch"] is True
+
+
+def test_in_ci_the_remote_is_asked_for_its_default_branch(ci_clone):
+    folder, path = ci_clone
+    assert file_source(path)["on_default_branch"] is False
+    git(folder, "switch", "develop")
+    assert file_source(path)["on_default_branch"] is True
+
+
+def test_in_ci_a_detached_commit_may_be_the_default_branch(ci_clone):
+    folder, path = ci_clone
+    git(folder, "checkout", "--detach")
+    source = file_source(path)
+    assert (source["branch"], source["on_default_branch"]) == ("develop", True)
+    git(folder, "commit", "--allow-empty", "-m", "a pull request")
+    source = file_source(path)
+    assert source["branch"] != "develop" and source["on_default_branch"] is False
 
 
 def test_outside_a_checkout_only_the_name_is_known(tmp_path):

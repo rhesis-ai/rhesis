@@ -1,0 +1,109 @@
+"""`rhesis sync`: save the test sets kept in `.rhesis/test-sets/` on Rhesis. `rhesis run` does
+the same first, so a run plays what the files say."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+
+from rhesis.sdk.cli.common import Api, CliError, api_parent, output
+from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet
+from rhesis.sdk.entities.test_set_yaml import TestSetFileError
+from rhesis.sdk.repo_settings import SETTINGS_DIR
+
+TEST_SETS_DIR = f"{SETTINGS_DIR}/test-sets"
+
+
+def test_set_files(api: Api) -> dict[str, Path]:
+    """The repository's test set files by key, which is the file's name."""
+    folder = Path(api.settings.repo_root) / TEST_SETS_DIR
+    files: dict[str, Path] = {}
+    for path in sorted([*folder.glob("*.yaml"), *folder.glob("*.yml")]):
+        if path.stem in files:
+            raise CliError(
+                f"{files[path.stem].name} and {path.name} in {TEST_SETS_DIR}/ are the same "
+                "test set.",
+                "Keep one of them.",
+            )
+        files[path.stem] = path
+    return files
+
+
+def sync_files(api: Api, files: dict[str, Path]) -> dict[str, dict[str, Any]]:
+    """Rhesis's answer for each file. Every file is read before the first one is saved."""
+    test_sets, problems = {}, []
+    for key, path in files.items():
+        try:
+            test_sets[key] = TestSet.from_yaml(path)
+        except TestSetFileError as error:
+            problems += error.problems
+        except OSError as error:
+            problems.append(f"{path}: {error.strerror}")
+    if problems:
+        raise CliError("\n".join(problems), "Fix the files. Nothing was saved on Rhesis.")
+    return {key: _sync(api, key, test_set) for key, test_set in test_sets.items()}
+
+
+def _sync(api: Api, key: str, test_set: TestSet) -> dict[str, Any]:
+    try:
+        saved = api.request("POST", "/test_sets/sync", test_set._sync_body())
+    except CliError as error:
+        if error.status == HTTPStatus.METHOD_NOT_ALLOWED:
+            raise CliError(TOO_OLD_FOR_FILES) from error
+        raise CliError(f"{key}: {error.message}", error.fix, error.code, error.status) from error
+    for warning in saved.get("warnings") or []:
+        print(f"Warning: {key}: {warning}", file=sys.stderr)
+    return saved
+
+
+def synced_line(saved: dict[str, Any]) -> str:
+    new = sum(test["created"] for test in saved["tests"])
+    line = f"Synced {saved['key']}: {len(saved['tests'])} tests, {new} new or changed."
+    if not saved["shown"]:
+        line += f" On Rhesis the test set still shows {saved.get('shown_branch')}'s tests."
+    return line
+
+
+def run_versions(saved: dict[str, Any]) -> dict[str, Any]:
+    """What a run needs to play exactly what a sync saved."""
+    return {
+        "test_set_id": saved["id"],
+        "versions": {
+            kind: [version["id"] for version in saved[kind]] for kind in ("tests", "metrics")
+        },
+    }
+
+
+def file_to_run(files: dict[str, Path], test_set: str | None) -> str | None:
+    """The key of the file to run; None when the run is of a test set made on Rhesis."""
+    if test_set is not None:
+        return test_set if test_set in files else None
+    if len(files) > 1:
+        raise CliError(
+            f"{TEST_SETS_DIR}/ has {len(files)} test sets: {', '.join(files)}.",
+            "Run again with --test-set <name>.",
+        )
+    return next(iter(files), None)
+
+
+def cmd_sync(args: argparse.Namespace) -> None:
+    api = Api()
+    files = test_set_files(api)
+    if not files:
+        raise CliError(
+            f"No test sets in {TEST_SETS_DIR}/.", "Add one as a YAML file, such as refunds.yaml."
+        )
+    synced = list(sync_files(api, files).values())
+    output(args, synced, *(synced_line(saved) for saved in synced))
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "sync",
+        parents=[api_parent()],
+        help=f"save the test sets in {TEST_SETS_DIR}/ on Rhesis (`run` does it for you)",
+    )
+    p.set_defaults(func=cmd_sync)

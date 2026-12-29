@@ -33,12 +33,20 @@ def login_fix(api_url: str) -> str:
 
 
 class CliError(Exception):
-    def __init__(self, message: str, fix: str | None = None, code: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        fix: str | None = None,
+        code: str | None = None,
+        status: int | None = None,
+    ):
         super().__init__(message)
         self.message = message
         self.fix = fix
         # Rhesis's own error code (``detail.code``), for commands that act on one.
         self.code = code
+        #: The HTTP status, when it is all an answer said.
+        self.status = status
 
 
 def print_json(data: Any) -> None:
@@ -103,7 +111,7 @@ def error_from_response(response: requests.Response) -> CliError:
             "Fix those fields; `rhesis tool <name> --describe` shows what a tool takes.",
         )
     message = detail if isinstance(detail, str) else f"HTTP {response.status_code}"
-    return CliError(f"Rhesis answered: {message}")
+    return CliError(f"Rhesis answered: {message}", status=response.status_code)
 
 
 def _validation_errors(errors: list, limit: int = 3) -> str:

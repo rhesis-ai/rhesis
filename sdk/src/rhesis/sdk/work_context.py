@@ -6,6 +6,7 @@ Rhesis groups a coding agent's work by checkout and branch without anyone naming
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +36,23 @@ def current_branch(root: Path) -> str:
     )
 
 
-def _default_branch(root: Path) -> str | None:
-    """The remote's default branch as the clone knows it; a CI checkout may not."""
+def _branch_and_default(root: Path) -> tuple[str, str | None]:
+    """The branch checked out, and the remote's default one if known. A CI checkout often
+    knows neither, so there the remote is asked."""
+    branch = current_branch(root)
     head = _git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    return head.removeprefix("origin/") if head else None
+    if head:
+        return branch, head.removeprefix("origin/")
+    answer = _git(root, "ls-remote", "--symref", "origin", "HEAD") if os.environ.get("CI") else None
+    # "ref: refs/heads/main\tHEAD", then "<commit>\tHEAD"
+    words = (answer or "").split()
+    if len(words) != 5 or words[0] != "ref:":
+        return branch, None
+    default, commit = words[1].removeprefix("refs/heads/"), words[3]
+    detached = _git(root, "branch", "--show-current") is None
+    if detached and commit == _git(root, "rev-parse", "HEAD"):
+        branch = default
+    return branch, default
 
 
 def file_source(path: Path | None) -> dict[str, Any]:
@@ -48,8 +62,7 @@ def file_source(path: Path | None) -> dict[str, Any]:
     top = _git(folder, "rev-parse", "--show-toplevel")
     if top is None:
         return {"path": path.name} if path else {}
-    branch = current_branch(folder)
-    default = _default_branch(folder)
+    branch, default = _branch_and_default(folder)
     remote = _git(folder, "config", "--get", "remote.origin.url")
     source = {
         "remote_url": remote_without_credentials(remote) if remote else None,
