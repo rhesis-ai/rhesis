@@ -123,6 +123,14 @@ describe('accessibility mode', () => {
           ).toBeGreaterThanOrEqual(TEXT_CONTRAST);
         }
 
+        // The brand's `light` and `dark` are hover text and icon colours.
+        for (const { light, dark } of [palette.primary, palette.secondary]) {
+          expect(minRatio(light, surfaces)).toBeGreaterThanOrEqual(
+            TEXT_CONTRAST
+          );
+          expect(minRatio(dark, surfaces)).toBeGreaterThanOrEqual(UI_CONTRAST);
+        }
+
         expect(
           minRatio(palette.greyscale.label, surfaces)
         ).toBeGreaterThanOrEqual(TEXT_CONTRAST);

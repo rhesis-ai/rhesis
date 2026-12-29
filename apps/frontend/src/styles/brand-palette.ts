@@ -57,6 +57,9 @@ const MIN_ACCENT_CONTRAST: Record<'light' | 'dark', number> = {
 /** A solid fill carries its own label, so it only needs to read as a shape. */
 const MIN_FILL_CONTRAST = 3;
 
+/** `light` and `dark` shades: hover text, icons and outlines, and labelled fills. */
+const MIN_SHADE_CONTRAST = 3;
+
 function toHsl(color: string): [number, number, number] {
   const [r, g, b] = decomposeColor(color).values.map(v => v / 255);
   const max = Math.max(r, g, b);
@@ -104,6 +107,20 @@ export function ensureContrast(
   return at(far);
 }
 
+/** `color` as text or an outline on the mode's paper. */
+function readableAccent(color: string, mode: 'light' | 'dark'): string {
+  return ensureContrast(
+    color,
+    BACKGROUND_PAPER[mode],
+    MIN_ACCENT_CONTRAST[mode]
+  );
+}
+
+/** `color` as a `light` or `dark` shade on the mode's paper. */
+function readableShade(color: string, mode: 'light' | 'dark'): string {
+  return ensureContrast(color, BACKGROUND_PAPER[mode], MIN_SHADE_CONTRAST);
+}
+
 export interface BrandPrimary {
   main: string;
   light: string;
@@ -133,22 +150,23 @@ export function contrastTextFor(background: string): string {
  *
  * `main` is the brand colour moved only as far as it must be to read on the
  * mode's paper, so a dark navy is lifted on dark and a pale yellow darkened on
- * light, while a colour that already reads stays exact.
+ * light, while a colour that already reads stays exact. `light` and `dark` are
+ * checked the same way: components draw hover text and icons with them.
  */
 export function deriveBrandPrimary(
   brandColor: string,
   mode: 'light' | 'dark'
 ): BrandPrimary {
-  const main = ensureContrast(
-    brandColor,
-    BACKGROUND_PAPER[mode],
-    MIN_ACCENT_CONTRAST[mode]
-  );
+  const main = readableAccent(brandColor, mode);
 
   return {
     main,
-    light: lighten(brandColor, mode === 'light' ? 0.25 : 0.45),
-    dark: mode === 'light' ? darken(brandColor, 0.26) : brandColor,
+    // Shades start from `main`, so hovers still lighten or darken it once moved.
+    light: readableShade(lighten(main, mode === 'light' ? 0.25 : 0.45), mode),
+    dark: readableShade(
+      mode === 'light' ? darken(main, 0.26) : brandColor,
+      mode
+    ),
     contrastText: contrastTextFor(main),
   };
 }
@@ -179,20 +197,28 @@ export function deriveBrandSurfaces(brandColor: string): BrandSurfaces {
  * a plain lighten/darken ramp instead. The defaults are kept verbatim when
  * nothing is configured, so this only applies to deployments that opt in.
  *
- * `main` is the same in both modes, matching the current theme, where the
- * secondary orange does not shift for dark surfaces the way primary does.
+ * Every slot is moved only as far as it must be to read on the mode's paper.
+ * Contained buttons keep the exact colour, see `deriveSecondaryAccents`.
  */
-export function deriveBrandSecondary(secondaryColor: string): BrandPrimary {
+export function deriveBrandSecondary(
+  secondaryColor: string,
+  mode: 'light' | 'dark'
+): BrandPrimary {
+  const main = readableAccent(secondaryColor, mode);
+
   return {
-    main: secondaryColor,
-    light: lighten(secondaryColor, 0.25),
-    dark: darken(secondaryColor, 0.26),
-    contrastText: contrastTextFor(secondaryColor),
+    main,
+    light: readableShade(lighten(main, 0.25), mode),
+    dark: readableShade(darken(main, 0.26), mode),
+    contrastText: contrastTextFor(main),
   };
 }
 
 export interface SecondaryAccents {
+  /** Solid fill: the configured colour, exact in both modes. */
   main: string;
+  /** Text and outline of outlined buttons, readable on the mode's paper. */
+  onSurface: string;
   /** Hover fill. Brightens rather than darkens, keeping the spirit of the
    * Rhesis orange→yellow hover. */
   mainHover: string;
@@ -208,11 +234,13 @@ export interface SecondaryAccents {
  * literals, including the orange→yellow hover and its dark label.
  */
 export function deriveSecondaryAccents(
+  mode: 'light' | 'dark',
   secondaryColor?: string
 ): SecondaryAccents {
   if (!secondaryColor) {
     return {
       main: '#FD6E12',
+      onSurface: '#FD6E12',
       mainHover: '#FDD803',
       contrastText: '#FFFFFF',
       hoverContrastText: '#1A1A1A',
@@ -222,6 +250,7 @@ export function deriveSecondaryAccents(
   const mainHover = lighten(secondaryColor, 0.25);
   return {
     main: secondaryColor,
+    onSurface: readableAccent(secondaryColor, mode),
     mainHover,
     contrastText: contrastTextFor(secondaryColor),
     hoverContrastText: contrastTextFor(mainHover),
@@ -272,11 +301,7 @@ export function deriveBrandAccents(
 
   const surface = BACKGROUND_PAPER[mode];
   const main = ensureContrast(brandColor, surface, MIN_FILL_CONTRAST);
-  const onSurface = ensureContrast(
-    brandColor,
-    surface,
-    MIN_ACCENT_CONTRAST[mode]
-  );
+  const onSurface = readableAccent(brandColor, mode);
 
   return {
     main,

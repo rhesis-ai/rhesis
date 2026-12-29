@@ -160,6 +160,8 @@ export function accessibleColors(
         ...color,
         main,
         contrastText,
+        // Hover text and icons use `light` directly on the page.
+        ...(color.light && { light: text(color.light) }),
         // MUI uses `dark` as the contained-button hover fill under the same label.
         ...(color.dark && { dark: fillUnderText(color.dark, contrastText) }),
       };
