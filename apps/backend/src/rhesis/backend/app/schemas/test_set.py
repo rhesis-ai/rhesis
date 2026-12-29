@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import datetime
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing import Annotated, Any, ClassVar, Dict, List, Optional, Union
 
 from pydantic import (
     UUID4,
@@ -296,6 +296,17 @@ class SyncedTest(TestData):
         return name in self._own_limits
 
 
+Holdout = Annotated[
+    float,
+    Field(
+        gt=0,
+        lt=1,
+        description="The share of the tests, picked by their keys, whose results a coding agent "
+        "sees only as a total.",
+    ),
+]
+
+
 class FileSource(BaseModel):
     """Where a synced file is: its repository, its path there, and the checkout's branch."""
 
@@ -330,6 +341,7 @@ class TestSetSync(TestSetBulkCreate):
         default_factory=list,
         description="Saved metrics by name or id, and metrics defined in the file.",
     )
+    holdout: Optional[Holdout] = None
     pulled_from: Optional[PulledTestSet] = None
 
     @field_validator("tests")
@@ -366,6 +378,7 @@ class TestSetSyncResponse(BaseModel):
     shown_branch: Optional[str] = None
     tests: List[SyncedTestVersion]
     metrics: List[SyncedMetricVersion]
+    holdout: Optional[float] = None
     warnings: List[str] = Field(default_factory=list)
 
 
@@ -523,6 +536,7 @@ class RunVersions(BaseModel):
         default_factory=list,
         description="Empty when the file has no metrics: the requirements' metrics judge then.",
     )
+    holdout: Optional[Holdout] = None
 
 
 class ExecuteTestSetRequest(TestSetExecutionRequest):

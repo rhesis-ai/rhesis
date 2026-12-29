@@ -34,6 +34,7 @@ from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
+from rhesis.backend.app.services.dev_run.holdout import is_held_out, shown_holdout
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_run.summary import test_run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem, work_ended
@@ -204,14 +205,33 @@ def execution_text(probes: list[Dict[str, Any]]) -> tuple[bool, str]:
     return False, f"parallel, up to {DEFAULT_BATCH_CONCURRENCY} conversations at a time"
 
 
-def too_few_tests_note(tests: int) -> Optional[str]:
-    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
-    if tests >= noise.MIN_TESTS:
-        return None
-    return (
-        f"With {tests} tests, comparing this run with another can never show a change. "
-        f"Add tests until there are at least {noise.MIN_TESTS} before the baseline run."
+def _count_held_out(db: Session, test_set: TestSet, request: RunAgentRequest) -> int:
+    versions = request.versions
+    share = versions.holdout if versions else shown_holdout(test_set)
+    if not share:
+        return 0
+    keys = test_set_crud.get_set_test_keys(
+        db, test_set.id, request.tests_tagged, versions.tests if versions else None
     )
+    return sum(is_held_out(key, share) for key in keys)
+
+
+def too_few_tests_note(tests: int, held_out: int = 0) -> Optional[str]:
+    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
+    seen = tests - held_out
+    if seen < noise.MIN_TESTS:
+        besides = f" besides the {held_out} held out" if held_out else ""
+        return (
+            f"With {seen} tests{besides}, comparing this run with another can never show a "
+            f"change. Add tests until there are at least {noise.MIN_TESTS} before the baseline "
+            "run."
+        )
+    if 0 < held_out < noise.MIN_TESTS:
+        return (
+            f"Only {held_out} of the {tests} tests are held out, too few for a verdict on them: "
+            f"it takes {noise.MIN_TESTS}. Add tests or raise the holdout."
+        )
+    return None
 
 
 def _require_served(
@@ -288,9 +308,12 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         user_id=str(user.id),
         metrics=run_metric_entries(db, str(work.organization_id), request.metrics),
         tests_tagged=request.tests_tagged,
-        versions=request.versions.model_dump(mode="json") if request.versions else None,
+        versions=request.versions.model_dump(mode="json", exclude_none=True)
+        if request.versions
+        else None,
     )
     run_id = str(started["test_run_id"])
+    held_out = _count_held_out(db, test_set, request)
     _record_items(db, work, run_id, endpoint, test_set)
     db.commit()
     return RunStarted(
@@ -299,8 +322,9 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         status="queued",
         test_set=RunTestSet(id=str(test_set.id), name=test_set.name),
         tests=tests,
+        held_out=held_out,
         probes=probes,
         execution=execution,
-        note=too_few_tests_note(tests),
+        note=too_few_tests_note(tests, held_out),
         url=test_run_url(run_id),
     ).model_dump()

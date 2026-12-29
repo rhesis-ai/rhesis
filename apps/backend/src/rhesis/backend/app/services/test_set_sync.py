@@ -39,6 +39,7 @@ from rhesis.backend.app.services.test import (
     load_defaults,
 )
 from rhesis.backend.app.services.test_set import (
+    HOLDOUT_KEY,
     create_test_set_row,
     set_type_id,
     update_test_set_attributes,
@@ -80,6 +81,7 @@ def sync_test_set(
             SyncedMetricVersion(name=m.name, id=m.id, created=m.id in new_metric_ids)
             for m in metrics
         ],
+        holdout=data.holdout,
         warnings=warnings,
     )
 
@@ -87,13 +89,15 @@ def sync_test_set(
 # --- The test set ------------------------------------------------------------------------
 
 
-def _file_source(source: FileSource) -> Dict[str, Any]:
+def _file_source(data: schemas.TestSetSync) -> Dict[str, Any]:
+    source = data.source
     return {
         "repo": normalise_remote(source.remote_url),
         "path": source.path,
         "branch": source.branch,
         "commit": source.commit,
         "on_default_branch": source.on_default_branch,
+        HOLDOUT_KEY: data.holdout,
     }
 
 
@@ -105,7 +109,7 @@ def _test_set(
     db: Session, data: schemas.TestSetSync, project_id: UUID, organization_id: str, user_id: str
 ) -> Tuple[models.TestSet, bool, bool]:
     """The file's test set, whether it is new, and whether it was in the trash."""
-    source = _file_source(data.source)
+    source = _file_source(data)
     test_set = test_set_crud.get_file_test_set(db, project_id, source["repo"], data.key)
     if test_set is None:
         type_value = TestSetType.get_value(data.test_set_type)
@@ -147,7 +151,7 @@ def _show(
     test_set.test_set_type_id = set_type_id(
         db, TestSetType.get_value(data.test_set_type), organization_id, user_id
     )
-    test_set.file_source = _file_source(data.source)
+    test_set.file_source = _file_source(data)
 
     wanted = {test.id for test in tests}
     linked = test_set_crud.get_linked_test_ids(db, test_set.id)
@@ -177,7 +181,7 @@ def _pull(
 ) -> None:
     """Make a test set made on the platform, and its tests, the file's. Pulling the same file
     again changes nothing, so a pull that was cut off can be repeated."""
-    source = _file_source(data.source)
+    source = _file_source(data)
     test_set = test_set_crud.get_test_set(db, pulled.test_set_id, organization_id)
     if test_set is None or test_set.metric_id or test_set.explorer_row:
         raise ValueError("There is no such test set to pull")

@@ -722,7 +722,9 @@ def execute_test_set(
         versions = None
         if test_configuration_attributes:
             if test_configuration_attributes.versions:
-                versions = test_configuration_attributes.versions.model_dump(mode="json")
+                versions = test_configuration_attributes.versions.model_dump(
+                    mode="json", exclude_none=True
+                )
             experiment_id = test_configuration_attributes.experiment_id
             experiment_version = test_configuration_attributes.version
             experiment_environment = test_configuration_attributes.environment

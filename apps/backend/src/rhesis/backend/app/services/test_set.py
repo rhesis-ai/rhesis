@@ -746,7 +746,7 @@ def resolve_execution_targets(
     current_user: models.User,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
-    versions: Dict[str, List[str]] | None = None,
+    versions: Dict[str, Any] | None = None,
 ) -> tuple[models.TestSet, models.Endpoint]:
     """The test set and endpoint a run would use, checked the way a run checks them.
 
@@ -797,7 +797,7 @@ def resolve_metrics_source(
     db: Session,
     test_set_id: uuid.UUID,
     metrics: List[Dict[str, Any]] | None,
-    versions: Dict[str, List[str]] | None = None,
+    versions: Dict[str, Any] | None = None,
 ) -> str:
     """Where a run's metrics come from: the request, the test set, or the requirements."""
     from rhesis.backend.app.schemas.test_set import MetricsSource
@@ -835,7 +835,7 @@ def create_test_set_configuration(
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
-    versions: Dict[str, List[str]] | None = None,
+    versions: Dict[str, Any] | None = None,
     check_quota: bool = True,
 ) -> tuple[models.TestSet, models.Endpoint, str]:
     """Check a run's targets and options and create its configuration, without starting it.
@@ -941,7 +941,7 @@ def execute_test_set_on_endpoint(
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
-    versions: Dict[str, List[str]] | None = None,
+    versions: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """
     Execute a test set against an endpoint by creating a test configuration
@@ -1041,16 +1041,22 @@ TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
 
 
 #: Where the versions a run was given live in ``test_configuration.attributes``:
-#: ``{"tests": [id], "metrics": [id]}``. Absent, the run takes what the test set shows.
+#: ``{"tests": [id], "metrics": [id], "holdout": share}``. Absent, the run takes what the test
+#: set shows.
 VERSIONS_KEY = "versions"
+#: The share of a file's tests that are held out, in those versions and in ``file_source``.
+HOLDOUT_KEY = "holdout"
 
 
-def run_versions(attributes: Dict[str, Any] | None) -> Dict[str, List[str]] | None:
+def run_versions(attributes: Dict[str, Any] | None) -> Dict[str, Any] | None:
     """The versions of a file's tests and metrics a run was given, if it was given any."""
     versions = attributes.get(VERSIONS_KEY) if isinstance(attributes, dict) else None
     if not isinstance(versions, dict):
         return None
-    return {"tests": versions.get("tests") or [], "metrics": versions.get("metrics") or []}
+    found = {"tests": versions.get("tests") or [], "metrics": versions.get("metrics") or []}
+    if versions.get(HOLDOUT_KEY):
+        found[HOLDOUT_KEY] = versions[HOLDOUT_KEY]
+    return found
 
 
 def run_test_ids(attributes: Dict[str, Any] | None) -> List[str] | None:
@@ -1060,7 +1066,7 @@ def run_test_ids(attributes: Dict[str, Any] | None) -> List[str] | None:
 
 
 def _validate_versions(
-    db: Session, test_set: models.TestSet, versions: Dict[str, List[str]], user: models.User
+    db: Session, test_set: models.TestSet, versions: Dict[str, Any], user: models.User
 ) -> None:
     """Refuse versions that aren't this test set's, or metrics that don't exist."""
     wanted = set(versions["tests"])

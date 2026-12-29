@@ -481,3 +481,19 @@ def test_the_run_list_leaves_the_ids_out(two_branches, start, get):
     start(two_branches[1])
     runs = get("/test_runs/").json()
     assert runs and all("versions" not in r["test_configuration"]["attributes"] for r in runs)
+
+
+def test_the_holdout_is_the_shown_branchs(sync, test_db):
+    main = sync([a_test("a")], holdout=0.25)
+    branch = sync([a_test("a")], branch="feature", holdout=0.5)
+    assert (main["holdout"], branch["holdout"]) == (0.25, 0.5)
+    stored = test_db.get(models.TestSet, uuid.UUID(main["id"]))
+    assert stored.file_source["holdout"] == 0.25
+    assert sync([a_test("a")])["holdout"] is None
+    test_db.refresh(stored)
+    assert stored.file_source["holdout"] is None
+
+
+@pytest.mark.parametrize("holdout", [0, 1, -0.1, 25])
+def test_a_holdout_is_a_share(sync, holdout):
+    sync([a_test("a")], holdout=holdout, status=422)

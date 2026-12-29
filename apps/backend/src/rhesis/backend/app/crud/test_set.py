@@ -404,6 +404,19 @@ def count_set_tests(
     return query.scalar() or 0
 
 
+def get_set_test_keys(
+    db: Session,
+    test_set_id: uuid.UUID,
+    tests_tagged: Sequence[str] = (),
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
+) -> List[str]:
+    """The keys of the set's active tests kept in a file, counted like ``count_set_tests``."""
+    query = _active_set_tests(db, test_set_id, [models.Test.key], test_ids)
+    if tests_tagged:
+        query = query.filter(_tagged(tests_tagged))
+    return [key for (key,) in query.filter(models.Test.key.isnot(None))]
+
+
 def tagged_set_test_ids(
     db: Session,
     test_set_id: uuid.UUID,

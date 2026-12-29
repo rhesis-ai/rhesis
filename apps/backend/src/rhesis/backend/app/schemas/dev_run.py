@@ -53,6 +53,7 @@ class RunStarted(BaseModel):
     status: str
     test_set: Optional[RunTestSet] = None
     tests: int
+    held_out: int = 0
     probes: List[str] = Field(default_factory=list)
     execution: str
     note: Optional[str] = None

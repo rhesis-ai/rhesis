@@ -31,6 +31,7 @@ from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.baseline import choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
+from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.jobs.enums import RunStatus
@@ -63,6 +64,9 @@ class Side:
     cost: Dict[str, List[float]] = field(default_factory=lambda: defaultdict(list))
     failing_sample: Dict[str, Tuple[str, Optional[str]]] = field(default_factory=dict)
     all_tests: Set[str] = field(default_factory=set)
+    # Tests held out: only their verdicts are read, into ``held_out``, shaped like ``tests``.
+    hidden: Set[str] = field(default_factory=set)
+    held_out: Dict[str, List[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
 
 
 def _key(metric_id: Any, name: str) -> str:
@@ -89,6 +93,8 @@ def _read_metrics(db: Session, side: Side) -> None:
     ).all()
     for metric_id, name, level, target, ok, not_applicable, trace_id, span_id, test_id in rows:
         key, test = _key(metric_id, name), str(test_id)
+        if test in side.hidden:
+            continue
         side.names.setdefault(key, name)
         failed = ok is False and not not_applicable
         if failed and trace_id and test not in side.failing_sample:
@@ -115,12 +121,15 @@ def _read_results(db: Session, side: Side) -> Dict[str, str]:
     test_of = {}
     for result_id, test_id, verdict, execution, metrics in rows:
         test = str(test_id)
-        test_of[str(result_id)] = test
-        side.all_tests.add(test)
+        hidden = test in side.hidden
         if execution == Execution.OK.value and verdict in (Verdict.PASS.value, Verdict.FAIL.value):
-            counts = side.tests[test]
+            counts = (side.held_out if hidden else side.tests)[test]
             counts[0] += 1 if verdict == Verdict.PASS.value else 0
             counts[1] += 1
+        if hidden:
+            continue
+        test_of[str(result_id)] = test
+        side.all_tests.add(test)
         milliseconds = (metrics or {}).get("execution_time")
         if isinstance(milliseconds, (int, float)):
             side.seconds[test].append(milliseconds / 1000)
@@ -148,8 +157,9 @@ def _read_costs(db: Session, side: Side, test_of: Dict[str, str]) -> None:
             side.cost[test].append(float(cost))
 
 
-def read_side(db: Session, run: TestRun) -> Side:
-    side = Side(run=run, repeats=int((run.attributes or {}).get("repeats") or 1))
+def read_side(db: Session, run: TestRun, hidden: Set[str]) -> Side:
+    repeats = int((run.attributes or {}).get("repeats") or 1)
+    side = Side(run=run, repeats=repeats, hidden=hidden)
     _read_metrics(db, side)
     test_of = _read_results(db, side)
     _read_costs(db, side, test_of)
@@ -202,15 +212,31 @@ def _seed(before: Side, after: Side, key: str) -> str:
     return f"{before.run.id}:{after.run.id}:{key}"
 
 
-def measure_metric(key: str, before: Side, after: Side) -> Measured:
-    tests = sorted(set(before.rates.get(key, {})) & set(after.rates.get(key, {})))
-    rates_before = [_rate(before.rates[key][t]) for t in tests]
-    rates_after = [_rate(after.rates[key][t]) for t in tests]
+def _measured(
+    key: str, name: str, before: Dict[str, List[int]], after: Dict[str, List[int]], seed: str
+) -> Measured:
+    tests = sorted(set(before) & set(after))
+    rates_before = [_rate(before[t]) for t in tests]
+    rates_after = [_rate(after[t]) for t in tests]
     diffs = [a - b for a, b in zip(rates_after, rates_before, strict=True)]
-    flip = noise.sign_flip(diffs, _seed(before, after, key))
+    flip = noise.sign_flip(diffs, seed)
     verdict = noise.metric_verdict(len(tests), _mean(diffs), flip.p)
-    name = after.names.get(key) or before.names.get(key) or key
     return Measured(key, name, rates_before, rates_after, flip, verdict, tests)
+
+
+def measure_metric(key: str, before: Side, after: Side) -> Measured:
+    name = after.names.get(key) or before.names.get(key) or key
+    rates = before.rates.get(key, {}), after.rates.get(key, {})
+    return _measured(key, name, *rates, _seed(before, after, key))
+
+
+def _held_out(before: Side, after: Side) -> Optional[Dict[str, Any]]:
+    """The held-out tests as one verdict, on the share of repeats that passed every check."""
+    seed = _seed(before, after, "held_out")
+    measured = _measured("held_out", "", before.held_out, after.held_out, seed)
+    if not measured.k:
+        return None
+    return {name: value for name, value in measured.view().items() if name != "name"}
 
 
 def _paired_means(
@@ -454,6 +480,7 @@ def comparison_result(
             len(matched), before, after, len(measured), all(m.flip.exact for m in measured)
         ),
         "runs_needed": _runs_needed(verdict, settle),
+        "held_out": _held_out(before, after),
         "tests_matched": len(matched),
         "tests_only_in_one": len(set(before.all_tests) ^ set(after.all_tests)),
         "metrics": [m.view() for m in measured[:MAX_METRICS]],
@@ -468,12 +495,17 @@ def comparison_result(
     return verdict, prune(result, empty=True)
 
 
+def _read_sides(db: Session, baseline: TestRun, run: TestRun) -> Tuple[Side, Side]:
+    """A test held out in one of the runs is held out of the comparison."""
+    hidden = held_out_tests(db, [baseline, run])
+    return read_side(db, baseline, hidden), read_side(db, run, hidden)
+
+
 def compare(db: Session, run: TestRun, baseline_choice: str) -> Dict[str, Any]:
     _require_finished(run)
     baseline, kind = choose_baseline(db, run, baseline_choice)
     _require_finished(baseline)
-    before, after = read_side(db, baseline), read_side(db, run)
-    verdict, result = comparison_result(db, before, after, kind)
+    verdict, result = comparison_result(db, *_read_sides(db, baseline, run), kind)
     return _store(db, run, baseline, kind.value, verdict, result)
 
 
@@ -486,7 +518,7 @@ def read_comparison(db: Session, run: TestRun, baseline_id: str) -> Dict[str, An
     _require_finished(run)
     baseline, kind = choose_baseline(db, run, baseline_id)
     _require_finished(baseline)
-    _, result = comparison_result(db, read_side(db, baseline), read_side(db, run), kind)
+    _, result = comparison_result(db, *_read_sides(db, baseline, run), kind)
     return result
 
 

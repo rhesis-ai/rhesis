@@ -26,6 +26,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
 from rhesis.backend.app.outcomes import Execution
+from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.telemetry.attributes import AIAttributes, CodeAttributes, code_location
@@ -333,8 +334,14 @@ def _add_span_facts(db: Session, failures: Sequence[Failure]) -> None:
         failure.where = _located(facts, failure.trace_id, failure.span_id)
 
 
-def run_failures(db: Session, test_run_id: Any) -> List[Failure]:
-    failures = _metric_failures(db, test_run_id) + _error_failures(db, test_run_id)
+def run_failures(db: Session, test_run: Any) -> List[Failure]:
+    """The run's failures, without those of held-out tests."""
+    held_out = held_out_tests(db, [test_run])
+    failures = [
+        failure
+        for failure in _metric_failures(db, test_run.id) + _error_failures(db, test_run.id)
+        if failure.test_id not in held_out
+    ]
     _first_trace_of_results(db, failures)
     _add_span_facts(db, failures)
     return failures
@@ -423,8 +430,8 @@ def group_view(
     return prune(view)
 
 
-def failure_groups(db: Session, test_run_id: Any) -> List[Group]:
-    return group_failures(run_failures(db, test_run_id))
+def failure_groups(db: Session, test_run: Any) -> List[Group]:
+    return group_failures(run_failures(db, test_run))
 
 
 def labels_for(db: Session, groups: Sequence[Group], samples: int) -> Dict[str, str]:
@@ -435,7 +442,7 @@ def run_failure_groups(
     db: Session, test_run: Any, key: Optional[str] = None, skip: int = 0, limit: int = PAGE_SIZE
 ) -> Any:
     """A page of groups with 3 samples each, or with ``key`` one group with 10 and reasons."""
-    groups = failure_groups(db, test_run.id)
+    groups = failure_groups(db, test_run)
     if key is None:
         page = groups[skip : skip + limit]
         labels = labels_for(db, page, LIST_SAMPLES)

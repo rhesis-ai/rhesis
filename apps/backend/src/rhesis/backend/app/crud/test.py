@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Query, Session
@@ -460,6 +460,15 @@ def get_test_facets(
 def get_test_requirement_id(db: Session, test_id: uuid.UUID) -> Optional[uuid.UUID]:
     row = db.query(Test.requirement_id).filter(Test.id == test_id).first()
     return row[0] if row else None
+
+
+def get_test_keys(db: Session, test_run_id: uuid.UUID) -> List[Tuple[uuid.UUID, str]]:
+    """The id and key of each test with results in the run that is kept in a file, deleted
+    ones too: their results stay."""
+    in_run = select(models.TestResult.test_id).where(models.TestResult.test_run_id == test_run_id)
+    # select(), since db.query() leaves deleted rows out.
+    rows = db.execute(select(Test.id, Test.key).where(Test.id.in_(in_run), Test.key.isnot(None)))
+    return [(test_id, key) for test_id, key in rows]
 
 
 def get_tests_with_prompts(db: Session, test_ids: List[uuid.UUID]) -> Dict[uuid.UUID, Test]:

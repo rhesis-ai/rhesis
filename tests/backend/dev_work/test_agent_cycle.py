@@ -374,6 +374,13 @@ class TestRunAgent:
         response = _run(authenticated_client, work, test_set_id=branch["id"], versions=versions)
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["tests"] == 2
+        assert response.json()["held_out"] == 0
+        assert captured["versions"] == versions
+
+        versions["holdout"] = 0.999
+        response = _run(authenticated_client, work, test_set_id=branch["id"], versions=versions)
+        assert response.json()["held_out"] == 2
+        assert "besides the 2 held out" in response.json()["note"]
         assert captured["versions"] == versions
 
         response = _run(authenticated_client, work, versions=versions)
