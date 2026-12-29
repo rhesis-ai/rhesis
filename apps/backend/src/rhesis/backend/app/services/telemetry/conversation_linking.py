@@ -19,8 +19,8 @@ Three separate concerns are handled here, each with its own cache:
 
    All turns of a conversation share one trace id, so a turn is parked
    with its question.  A root span gets a turn that can be its own
-   (``_match``), and that turn stays with it: asking again for that
-   span gives the same turn.
+   (``_match``) and keeps it, unless the one that its function
+   returned comes later.
 
 3. **Input file linking** (SDK turns with file attachments)
    When a test includes file attachments, the files are available at
@@ -43,9 +43,9 @@ output/files and injecting them when the spans arrive.
 
 An output can also come after its spans, since a test run flushes them
 before the SDK returns the reply.  So ingest looks for a parked turn before
-it stores a root span and again after the commit, and leaves a note if there
-is none.  An invoker that finds the note when it parks the turn looks for the
-stored root span (``link_pending_output``).
+it stores a root span and again after the commit, and leaves a note if the
+span's own may still come.  An invoker that finds the note when it parks the
+turn looks for the stored root span (``link_pending_output``).
 """
 
 import json
@@ -119,10 +119,7 @@ class ParkedTurn:
 
     def is_returned_by(self, root: Any) -> bool:
         """Whether the function returned this turn's reply, as ``root`` recorded it."""
-        returned = str(root.attributes.get(AIAttributes.FUNCTION_RESULT_PREVIEW, ""))
-        # Text is recorded as it is and the rest as JSON. Compare the start, as both are cut.
-        reply = json.dumps(self.output)[:500]
-        return bool(self.output) and (reply in returned or reply in json.dumps(returned))
+        return _is_in(self.output, _returned(root))
 
 
 class PendingFiles(NamedTuple):
@@ -148,6 +145,7 @@ _PREFIX_REVERSE = "convlink:v2:reverse:"
 _PREFIX_TURNS = "convlink:v2:turns:"  # per trace, a sorted set of its turns by time
 _PREFIX_ROOTS = "convlink:v2:roots:"  # per trace, a hash of turn id to root span id
 _PREFIX_WAITING = "convlink:v2:waiting:"  # per trace, a note that a root span came without a turn
+_PREFIX_RETURNED = "convlink:v2:returned:"  # per trace, a result whose root span has another reply
 _PREFIX_FILES = "convlink:v2:files:"
 
 
@@ -361,7 +359,9 @@ class ConversationLinkingCache(RedisBackedCache):
                 pipe.zremrangebyscore(turns_key, "-inf", time.time() - _CACHE_TTL)
                 pipe.expire(turns_key, _CACHE_TTL)
                 pipe.exists(_key(_PREFIX_WAITING, *key))
-                return bool(pipe.execute()[-1])
+                pipe.get(_key(_PREFIX_RETURNED, *key))
+                waiting, returned = pipe.execute()[-2:]
+                return bool(waiting) or _is_in(turn.output, returned or "")
             except Exception as exc:
                 logger.warning(f"Redis write failed for park_turn, falling back to memory: {exc}")
 
@@ -375,8 +375,10 @@ class ConversationLinkingCache(RedisBackedCache):
         """The turn that each root span belongs to, None where none is parked.
 
         A turn stays with the root span that got it first. So a retry, a resent batch, and
-        ingest and the invoker asking at the same moment all get the same answer. A root
-        span without a turn leaves the note that ``park_turn`` looks for.
+        ingest and the invoker asking at the same moment all get the same answer. Only a
+        root span whose function returned another reply swaps its turn, once the one with
+        that reply is parked. A root span that still waits for its turn leaves the note
+        that ``park_turn`` looks for.
         """
         keys = [(organization_id, project_id, root.trace_id) for root in roots]
         if self._using_redis:
@@ -386,8 +388,14 @@ class ConversationLinkingCache(RedisBackedCache):
                     _match(root, turns[key], partial(self._claim, key))
                     for key, root in zip(keys, roots, strict=True)
                 ]
-                waiting = [key for key, turn in zip(keys, found, strict=True) if not turn]
-                self._pipeline_set({_key(_PREFIX_WAITING, *key): "1" for key in waiting})
+                notes = {}
+                for key, root, turn in zip(keys, roots, found, strict=True):
+                    returned = _returned(root)
+                    if turn and returned and not turn.is_returned_by(root):
+                        notes[_key(_PREFIX_RETURNED, *key)] = returned
+                    elif not turn and _OUTPUT_KEY not in root.attributes:
+                        notes[_key(_PREFIX_WAITING, *key)] = "1"
+                self._pipeline_set(notes)
                 return found
             except Exception as exc:
                 logger.warning(f"Redis read failed for turns_of, falling back to memory: {exc}")
@@ -398,7 +406,7 @@ class ConversationLinkingCache(RedisBackedCache):
                 _match(
                     root,
                     [turn for turn_key, turn in fresh if turn_key == key],
-                    lambda root, _turn: root.span_id,
+                    lambda root, *_: root.span_id,
                 )
                 for key, root in zip(keys, roots, strict=True)
             ]
@@ -423,14 +431,19 @@ class ConversationLinkingCache(RedisBackedCache):
                 turn.root_span_id = root_ids.get(turn.id, turn.root_span_id)
         return loaded
 
-    def _claim(self, key: ScopedKey, root: Any, turn: ParkedTurn) -> str:
-        """Give a free turn to ``root``, and return the root span that has it now."""
+    def _claim(self, key: ScopedKey, root: Any, turn: ParkedTurn, had: List[ParkedTurn]) -> str:
+        """Give a free turn to ``root``, and return the root span that has it now.
+
+        If ``root`` gets it, the ones that it ``had`` are free again."""
         roots_key = _key(_PREFIX_ROOTS, *key)
         pipe = self._redis.pipeline()
         pipe.hsetnx(roots_key, turn.id, root.span_id)
         pipe.expire(roots_key, _CACHE_TTL)
         pipe.hget(roots_key, turn.id)
-        return pipe.execute()[-1]
+        root_span_id = pipe.execute()[-1]
+        if had and root_span_id == root.span_id:
+            self._redis.hdel(roots_key, *[turn.id for turn in had])
+        return root_span_id
 
     def _pop_plain_redis(
         self,
@@ -745,7 +758,7 @@ def link_pending_output(
 def _parked_outputs(
     spans: List[Any], organization_id: Any, project_id: Any
 ) -> List[Tuple[Any, str]]:
-    """The turns' root spans that still lack an output, each with the one parked for it."""
+    """The turns' root spans that still lack their output, each with the one parked for it."""
     scope = _scope(organization_id, project_id)
     roots = [
         span
@@ -753,7 +766,7 @@ def _parked_outputs(
         if not span.parent_span_id
         and span.status_code != StatusCode.ERROR  # a failed turn has no reply
         and _INPUT_KEY in span.attributes
-        and _OUTPUT_KEY not in span.attributes
+        and _lacks_its_output(span)
     ]
     if scope is None or not roots:
         return []
@@ -761,7 +774,9 @@ def _parked_outputs(
     roots.sort(key=lambda root: root.end_time.timestamp())
     turns = _get_cache().turns_of(*scope, roots)
     return [
-        (root, turn.output) for root, turn in zip(roots, turns, strict=True) if turn and turn.output
+        (root, turn.output)
+        for root, turn in zip(roots, turns, strict=True)
+        if turn and turn.output and turn.output != root.attributes.get(_OUTPUT_KEY)
     ]
 
 
@@ -913,19 +928,41 @@ def _question(text: Any) -> str:
     return clean_strings_recursive(str(text))[: ConversationContext.MAX_IO_LENGTH]
 
 
+def _returned(root: Any) -> str:
+    """What the function returned, as its root span recorded it."""
+    return str(root.attributes.get(AIAttributes.FUNCTION_RESULT_PREVIEW, ""))
+
+
+def _is_in(reply: str, returned: str) -> bool:
+    """Whether what a root span recorded has this reply."""
+    # Text is recorded as it is and the rest as JSON. Compare the start, as both are cut.
+    start = json.dumps(reply)[:500]
+    return bool(reply) and (start in returned or start in json.dumps(returned))
+
+
+def _lacks_its_output(root: Any) -> bool:
+    """Whether ``root`` has no output yet, or one that its function didn't return."""
+    output, returned = root.attributes.get(_OUTPUT_KEY), _returned(root)
+    return output is None or bool(returned and not _is_in(output, returned))
+
+
 def _match(
-    root: Any, turns: List[ParkedTurn], claim: Callable[[Any, ParkedTurn], str]
+    root: Any, turns: List[ParkedTurn], claim: Callable[[Any, ParkedTurn, List[ParkedTurn]], str]
 ) -> Optional[ParkedTurn]:
-    """The turn that ``root`` has already, or else the free one that fits it best."""
-    for turn in turns:
-        if turn.root_span_id == root.span_id:
-            return turn
+    """The turn that fits ``root`` best, among the free ones and the one that it has."""
+    has = [turn for turn in turns if turn.root_span_id == root.span_id]
+    if _OUTPUT_KEY in root.attributes and not has:
+        return None  # the output didn't come from here
     free = [turn for turn in turns if turn.root_span_id is None and turn.fits(root)]
-    # The one whose reply the function returned goes first, then the oldest. An older turn's
-    # root span can get lost.
-    for turn in sorted(free, key=lambda turn: not turn.is_returned_by(root)):
-        turn.root_span_id = claim(root, turn)
+    # The one whose reply the function returned goes first, then the one it has, then the oldest.
+    # An older turn's root span can get lost, and a turn can come after its root span.
+    for turn in sorted(has + free, key=lambda turn: not turn.is_returned_by(root)):
+        if turn in has:
+            return turn
+        turn.root_span_id = claim(root, turn, has)
         if turn.root_span_id == root.span_id:
+            for other in has:
+                other.root_span_id = None
             return turn
     return None
 

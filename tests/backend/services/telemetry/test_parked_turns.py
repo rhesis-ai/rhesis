@@ -46,9 +46,12 @@ class Conversation:
         self.trace_id = uuid.uuid4().hex
         self._now = datetime.now(timezone.utc)
 
-    def span(self, question=None, *, parent=None, status=StatusCode.OK, seconds=0.0) -> OTELSpan:
+    def span(
+        self, question=None, *, parent=None, status=StatusCode.OK, seconds=0.0, returned=None
+    ) -> OTELSpan:
         """The root span of the next turn, or a child of ``parent``."""
         self._now += timedelta(seconds=1)
+        attributes = {_INPUT_KEY: question, _RETURNED_KEY: returned}
         return OTELSpan(
             trace_id=self.trace_id,
             span_id=uuid.uuid4().hex[:16],
@@ -60,7 +63,7 @@ class Conversation:
             start_time=self._now - timedelta(seconds=seconds),
             end_time=self._now,
             status_code=status,
-            attributes={} if question is None else {_INPUT_KEY: question},
+            attributes={key: value for key, value in attributes.items() if value is not None},
         )
 
     def ingest(self, *spans: OTELSpan) -> None:
@@ -196,7 +199,8 @@ def test_a_reply_that_comes_before_its_span_takes_no_connection(conversation, mo
     monkeypatch.setattr(conversation_linking, "get_db_with_tenant_variables", connect)
     for question, reply in [("Hi", "Hello!"), ("Any news?", ""), ("And now?", "Yes.")]:
         conversation.ask(question, reply)
-        conversation.ingest(conversation.span(question))
+        # The response mapping can change what the function returned.
+        conversation.ingest(conversation.span(question, returned=f"{reply} Bye."))
     connect.assert_not_called()
 
     conversation.ask("Bye", "See you!", flushed=[conversation.span("Bye")])
@@ -219,8 +223,11 @@ def test_a_reply_finds_its_span_even_if_ingest_does_not_look_again(conversation,
     assert conversation.replies() == [("Hi", "Hello!")]
 
 
-def test_a_reply_parked_while_its_span_is_being_stored(conversation, monkeypatch):
+@pytest.mark.parametrize("earlier", [[], ["Hi!"]], ids=["", "after a lost root span"])
+def test_a_reply_parked_while_its_span_is_being_stored(conversation, monkeypatch, earlier):
     # After ingest looked for a reply, and before the invoker can see the span.
+    for reply in earlier:
+        conversation.ask("Hi", reply)
     store_spans = ingest.store_spans
 
     def reply_then_store(*args):
@@ -228,7 +235,7 @@ def test_a_reply_parked_while_its_span_is_being_stored(conversation, monkeypatch
         return store_spans(*args)
 
     monkeypatch.setattr(ingest, "store_spans", reply_then_store)
-    conversation.ingest(conversation.span("Hi"))
+    conversation.ingest(conversation.span("Hi", returned="Hello!"))
 
     assert conversation.replies() == [("Hi", "Hello!")]
 
@@ -244,6 +251,17 @@ def test_a_span_that_comes_again_does_not_get_the_next_reply(conversation):
     conversation.ingest(second)
 
     assert conversation.replies() == turns
+
+
+def test_a_lost_or_late_root_span_does_not_shift_replies_that_follow_their_spans(conversation):
+    late, *roots = [conversation.span("yes", returned=reply) for reply in "1234"]
+    conversation.ask("yes", "1")
+    for root, reply in zip(roots, "234", strict=True):
+        conversation.ask("yes", reply, flushed=[root])
+    assert conversation.replies() == [("yes", reply) for reply in "234"]
+
+    conversation.ingest(late)
+    assert conversation.replies() == [("yes", reply) for reply in "1234"]
 
 
 def test_a_failed_attempt_to_store_a_span_keeps_its_reply(conversation, monkeypatch):
@@ -318,6 +336,8 @@ def _root(trace_id: str, **attributes) -> SimpleNamespace:
     return SimpleNamespace(
         trace_id=trace_id,
         span_id=uuid.uuid4().hex[:16],
+        parent_span_id=None,
+        status_code=StatusCode.OK,
         attributes={_INPUT_KEY: "yes", **attributes},
         start_time=now,
         end_time=now,
@@ -370,6 +390,69 @@ def test_turns_go_in_order_if_no_reply_is_in_the_result(cache):
     ]
 
     assert [_reply(cache, root) for root in roots] == ["First!", ""]
+
+
+def test_a_root_span_swaps_its_turn_for_the_one_that_its_function_returned(cache, monkeypatch):
+    monkeypatch.setattr(conversation_linking, "_cache", cache)
+    trace_id = _park(cache, "of a lost span")
+    root = _root(trace_id, **{_RETURNED_KEY: "its own"})
+
+    def inject():
+        written = conversation_linking.inject_pending_output([root], "org", "project")
+        return written, root.attributes[_OUTPUT_KEY]
+
+    assert [inject(), inject()] == [(1, "of a lost span"), (0, "of a lost span")]
+    cache.park_turn("org", "project", trace_id, ParkedTurn("yes", "its own", seconds=1))
+    assert [inject(), inject()] == [(1, "its own"), (0, "its own")]
+    assert _reply(cache, _root(trace_id)) == "of a lost span"
+
+
+def test_a_root_span_keeps_its_turn_if_another_one_gets_the_better_turn(monkeypatch):
+    cache = _cache()
+    trace_id = _park(cache, "of a lost span")
+    first, second = (_root(trace_id, **{_RETURNED_KEY: "OK"}) for _ in range(2))
+    assert _reply(cache, first) == "of a lost span"
+    cache.park_turn("org", "project", trace_id, ParkedTurn("yes", "OK", seconds=1))
+    # Both callers read the parked turns before either of them has the new one.
+    turns = cache._load_turns({("org", "project", trace_id)})
+    with monkeypatch.context() as patched:
+        patched.setattr(cache, "_load_turns", lambda keys: copy.deepcopy(turns))
+        assert [_reply(cache, root) for root in (second, first)] == ["OK", "of a lost span"]
+
+    assert _reply(cache, _root(trace_id)) is None
+    cache.close()
+
+
+def test_a_root_span_keeps_an_output_that_was_not_parked(cache, monkeypatch):
+    monkeypatch.setattr(conversation_linking, "_cache", cache)
+    trace_id = _park(cache, "parked")
+    root = _root(trace_id, **{_OUTPUT_KEY: "its own", _RETURNED_KEY: "something else"})
+
+    assert conversation_linking.inject_pending_output([root], "org", "project") == 0
+    assert _reply(cache, _root(trace_id)) == "parked"
+
+
+@pytest.mark.parametrize(
+    "parked, attributes, may_be_stored",
+    [
+        ([], {}, True),
+        (["lost"], {_RETURNED_KEY: "next"}, True),
+        (["next"], {_RETURNED_KEY: "next"}, False),
+        (["Changed by the response mapping"], {_RETURNED_KEY: "changed"}, False),
+        ([], {_OUTPUT_KEY: "not parked", _RETURNED_KEY: "something else"}, False),
+    ],
+    ids=["no reply", "a lost turn's reply", "its own", "its own, changed", "not parked"],
+)
+def test_a_root_span_leaves_a_note_if_the_next_reply_may_be_its_own(
+    parked, attributes, may_be_stored
+):
+    cache = _cache()
+    trace_id = _park(cache, *parked)
+    cache.turns_of("org", "project", [_root(trace_id, **attributes)])
+
+    turn = ParkedTurn("yes", "next", seconds=1)
+    assert cache.park_turn("org", "project", trace_id, turn) is may_be_stored
+    cache.close()
 
 
 def test_a_turn_expires_even_if_its_conversation_goes_on(cache):
