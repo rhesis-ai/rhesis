@@ -30,7 +30,7 @@ def _seeded_ids(monkeypatch):
 def _failing_check():
     project = Project(id=uuid.uuid4(), name="support-agent")
     problems = check_module._connection_problems(
-        project, "local", False, [], {"arriving": False, "last_seen_s": None, "source": None}
+        project, "local", False, [], {"arriving": False, "last_seen_s": None, "source": None}, True
     )
     return {
         "state": "not_connected",

@@ -536,7 +536,9 @@ class TestCheckAgent:
             "dirty": ["app/tools.py", "prompts/support.md"],
             "on_main": False,
         }
-        assert {p["code"] for p in body["problems"]} == {CheckProblem.NO_TRACES.value}
+        # No test ran yet, so having no traces is no problem.
+        assert body["problems"] == []
+        assert body["traces"]["arriving"] is False
         assert body["probes"] == [{"name": "refunds", "partitioned": False}]
 
     def test_an_old_sdk_is_named(self, authenticated_client, work, monkeypatch):
@@ -555,6 +557,56 @@ class TestCheckAgent:
         ]
         assert check_module._state(True, rows).value == "partly_connected"
 
+    def test_no_traces_is_a_problem_once_tests_ran(self):
+        def problems(arriving, tests_ran):
+            traces = {"arriving": arriving, "last_seen_s": None, "source": None}
+            project = models.Project(name="shop")
+            found = check_module._connection_problems(project, "local", True, [], traces, tests_ran)
+            return [p["code"] for p in found]
+
+        assert problems(arriving=False, tests_ran=True) == [CheckProblem.NO_TRACES.value]
+        assert problems(arriving=False, tests_ran=False) == []
+        assert problems(arriving=True, tests_ran=True) == []
+
+    @pytest.mark.parametrize(
+        ("minutes_ago", "execution", "expected"),
+        [(1, "ok", True), (1, "error", False), (30, "ok", False)],
+    )
+    def test_only_a_recent_answer_counts_as_a_test_that_ran(
+        self,
+        test_db,
+        agent,
+        test_organization,
+        authenticated_user_id,
+        minutes_ago,
+        execution,
+        expected,
+    ):
+        owner = {
+            "organization_id": test_organization.id,
+            "user_id": authenticated_user_id,
+            "project_id": agent.project_id,
+        }
+        scope = (test_organization.id, authenticated_user_id, str(agent.project_id))
+        with scoped(test_db, *scope):
+            configuration = models.TestConfiguration(endpoint_id=agent.id, **owner)
+            test_db.add(configuration)
+            test_db.flush()
+            test_db.add(
+                models.TestResult(
+                    test_configuration_id=configuration.id,
+                    execution=execution,
+                    verdict="pass" if execution == "ok" else None,
+                    created_at=datetime.now(timezone.utc) - timedelta(minutes=minutes_ago),
+                    **owner,
+                )
+            )
+            test_db.flush()
+
+            ran = check_module.tests_ran_recently(test_db, agent.project_id, agent.environment)
+            assert ran is expected
+            assert not check_module.tests_ran_recently(test_db, agent.project_id, "local-other")
+
     def test_otlp_spans_without_a_bridge_point_at_the_bridge(self):
         problems = check_module._connection_problems(
             models.Project(name="ts-agent"),
@@ -562,6 +614,7 @@ class TestCheckAgent:
             False,
             [],
             {"arriving": True, "last_seen_s": 5, "source": "otlp"},
+            True,
         )
         assert [p["code"] for p in problems] == [CheckProblem.TRACES_WITHOUT_FUNCTION.value]
         assert "rhesis_bridge.py" in problems[0]["fix"]

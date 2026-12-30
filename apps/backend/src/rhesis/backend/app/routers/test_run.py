@@ -418,14 +418,14 @@ def read_test_run_summary(
 def read_test_run_failure_groups(
     test_run_id: UUID,
     key: Optional[str] = Query(None, max_length=16, description="One group, with 10 samples"),
-    skip: int = Query(0, ge=0),
+    skip: int = Query(0, ge=0, description="Groups to skip; with key, samples to skip"),
     limit: int = Query(FAILURE_PAGE_SIZE, ge=1, le=50),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
     """A run's failures grouped by cause, most failing first, with sample trace and span ids.
-    With ``key``, that one group with up to 10 samples and each sample's reason."""
+    With ``key``, that one group with up to 10 samples after ``skip`` and each one's reason."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
     return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
 

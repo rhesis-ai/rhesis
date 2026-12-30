@@ -3776,7 +3776,8 @@ tools:
       7c1e2a90 is gone". Each group has count, tests, what (a rule's measured
       and expected value, an effect's change, or the judge's reason), where
       (file:line function) and 3 samples with trace_id and span_id. With
-      key: that one group with 10 samples and each sample's reason. Tests
+      key: that one group with 10 samples and each sample's reason; when count
+      is higher, skip=10 gives the next 10. Tests
       that errored form groups of kind execution_error.
     parameters:
       test_run_id:

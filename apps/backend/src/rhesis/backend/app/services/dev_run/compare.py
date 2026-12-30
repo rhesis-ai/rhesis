@@ -369,14 +369,20 @@ def _effects(before: Side, after: Side) -> List[Dict[str, Any]]:
     ]
 
 
+#: A surface's parts, and where its content keeps each.
+_SURFACE_PARTS = {"prompt": "prompts", "tools": "tools", "model": "models"}
+
+
 def _surface(db: Session, before: TestRun, after: TestRun) -> Optional[Dict[str, str]]:
+    """What changed in the agent, leaving out a part neither run's traces recorded."""
     old = db.get(AgentSurface, before.surface_id) if before.surface_id else None
     new = db.get(AgentSurface, after.surface_id) if after.surface_id else None
     if old is None or new is None:
         return None
     return {
         part: "same" if getattr(old, f"{part}_hash") == getattr(new, f"{part}_hash") else "changed"
-        for part in ("prompt", "tools", "model")
+        for part, content in _SURFACE_PARTS.items()
+        if old.content.get(content) or new.content.get(content)
     }
 
 

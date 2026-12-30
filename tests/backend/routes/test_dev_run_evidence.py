@@ -257,6 +257,13 @@ class TestFailureGroups:
         assert len(group["samples"]) == 10
         assert all("reason" in sample for sample in group["samples"])
 
+        rest = authenticated_client.get(
+            f"/test_runs/{run.id}/failure_groups", params={"key": key, "skip": 10}
+        ).json()
+        assert rest["count"] == 12
+        seen = {s["trace_id"] for s in group["samples"] + rest["samples"]}
+        assert len(rest["samples"]) == 2 and len(seen) == 12
+
     def test_an_unknown_key_says_how_to_list(self, authenticated_client, world):
         run = world.run(BROKEN)
         response = authenticated_client.get(

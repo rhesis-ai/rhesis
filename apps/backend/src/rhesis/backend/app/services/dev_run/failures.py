@@ -379,13 +379,13 @@ def test_labels(db: Session, test_ids: Iterable[str]) -> Dict[str, str]:
     return labels
 
 
-def _samples(group: Group, limit: int) -> List[Failure]:
-    """Up to ``limit`` failures, one per test first, then the rest in order."""
+def _samples(group: Group, limit: int, skip: int = 0) -> List[Failure]:
+    """Up to ``limit`` failures after ``skip``, one per test first, then the rest in order."""
     first, rest, seen = [], [], set()
     for failure in group.failures:
         (rest if failure.test_id in seen else first).append(failure)
         seen.add(failure.test_id)
-    return (first + rest)[:limit]
+    return (first + rest)[skip : skip + limit]
 
 
 def _sample(
@@ -408,6 +408,7 @@ def group_view(
     samples: int,
     with_reason: bool = False,
     what_chars: int = WHAT_CHARS,
+    skip: int = 0,
 ) -> Dict[str, Any]:
     """A group as the tools show it; samples name their test when ``labels`` are given."""
     first = group.failures[0]
@@ -423,7 +424,7 @@ def group_view(
         "what": _what(first, what_chars),
         "where": wheres.most_common(1)[0][0] if wheres else None,
     }
-    picked = _samples(group, samples)
+    picked = _samples(group, samples, skip)
     shaped = [_sample(f, labels, with_reason) for f in picked]
     if samples == 1:
         view["sample"] = shaped[0] if shaped else None
@@ -436,14 +437,15 @@ def failure_groups(db: Session, test_run: Any) -> List[Group]:
     return group_failures(run_failures(db, test_run))
 
 
-def labels_for(db: Session, groups: Sequence[Group], samples: int) -> Dict[str, str]:
-    return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples)))
+def labels_for(db: Session, groups: Sequence[Group], samples: int, skip: int = 0) -> Dict[str, str]:
+    return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples, skip)))
 
 
 def run_failure_groups(
     db: Session, test_run: Any, key: Optional[str] = None, skip: int = 0, limit: int = PAGE_SIZE
 ) -> Any:
-    """A page of groups with 3 samples each, or with ``key`` one group with 10 and reasons."""
+    """A page of groups with 3 samples each, or with ``key`` one group with 10 and reasons.
+    ``skip`` counts groups, or with ``key`` that group's samples."""
     groups = failure_groups(db, test_run)
     if key is None:
         page = groups[skip : skip + limit]
@@ -458,5 +460,5 @@ def run_failure_groups(
             "Call list_failure_groups without key to see this run's groups; a cause that is "
             "gone has no group.",
         )
-    labels = labels_for(db, [group], ONE_GROUP_SAMPLES)
-    return group_view(group, labels, samples=ONE_GROUP_SAMPLES, with_reason=True)
+    labels = labels_for(db, [group], ONE_GROUP_SAMPLES, skip)
+    return group_view(group, labels, samples=ONE_GROUP_SAMPLES, with_reason=True, skip=skip)
