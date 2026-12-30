@@ -9,7 +9,7 @@ import {
   writeInsightsEndpointId,
 } from '@/utils/insights-endpoint';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
-import { TestRun } from '@/utils/api-client/interfaces/test-run';
+import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import { escapeODataValue } from '@/utils/odata-filter';
 import {
   DEFAULT_INSIGHTS_GROUP_BY,
@@ -249,9 +249,6 @@ export function buildRunTagFilter(tags: string[]): string {
   return `_tags_relationship/any(x: ${clauses.join(' or ')})`;
 }
 
-/** The run fields Insights reads: ids for queries, name and date for the run picker. */
-const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
-
 function buildInsightsRunsFilter(
   endpointId: string,
   timeRange: InsightsTimeRange | undefined,
@@ -269,45 +266,73 @@ function buildInsightsRunsFilter(
     .join(' and ');
 }
 
-export async function fetchTestRunsForEndpoint(
-  endpointId: string,
-  timeRange?: InsightsTimeRange,
-  factory: ApiClientFactory = new ApiClientFactory(),
-  includeExperiments = false,
-  runTags: string[] = []
-): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
-  const client = factory.getTestRunsClient();
-  const filter = buildInsightsRunsFilter(
-    endpointId,
-    timeRange,
-    includeExperiments,
-    runTags
+/** Which runs the filter drawer offers. */
+export type InsightsRunPickerScope = Pick<
+  InsightsFilters,
+  'endpointId' | 'timeRange' | 'includeExperiments' | 'runTags'
+>;
+
+/** What the run picker shows: when it ran, its name and its test set. */
+const RUN_PICKER_FIELDS = ['id', 'name', 'created_at', 'test_configuration'];
+const RUN_PICKER_LIMIT = 20;
+/** Few enough ids to fit in a URL. */
+const RUN_LOOKUP_BATCH = 50;
+
+function getPickerRuns(
+  scope: InsightsRunPickerScope,
+  clause: string,
+  limit: number
+) {
+  const inScope = buildInsightsRunsFilter(
+    scope.endpointId,
+    resolveInsightsTimeRange(scope.timeRange),
+    scope.includeExperiments,
+    scope.runTags
   );
-  const runs: Pick<TestRun, 'id' | 'name' | 'created_at'>[] = [];
-  let skip = 0;
-  const limit = 100;
+  return new ApiClientFactory().getTestRunsClient().getTestRuns({
+    filter: clause ? `${inScope} and (${clause})` : inScope,
+    skip: 0,
+    limit,
+    sort_by: 'created_at',
+    sort_order: 'desc',
+    select: RUN_PICKER_FIELDS,
+  });
+}
 
-  while (true) {
-    const response = await client.getTestRuns({
-      filter,
-      skip,
-      limit,
-      sort_by: 'created_at',
-      sort_order: 'desc',
-      select: INSIGHTS_RUN_FIELDS,
-    });
+/** The newest runs in scope whose name or test set matches, and how many match in all. */
+export async function searchInsightsRuns(
+  scope: InsightsRunPickerScope,
+  search: string
+): Promise<{ runs: TestRunDetail[]; total: number }> {
+  const term = escapeODataValue(search);
+  const clause = search
+    ? ['name', 'test_configuration/test_set/name']
+        .map(column => `contains(tolower(${column}),tolower('${term}'))`)
+        .join(' or ')
+    : '';
+  const page = await getPickerRuns(scope, clause, RUN_PICKER_LIMIT);
+  return { runs: page.data, total: page.pagination.totalCount };
+}
 
-    runs.push(...response.data);
-    // Prefer page-size termination over totalCount — some responses omit
-    // x-total-count and totalCount defaults to 0, which would stop after
-    // the first page and silently drop later runs.
-    if (response.data.length < limit) {
-      break;
-    }
-    skip += limit;
+/** The runs with these ids that are in scope. */
+export async function fetchInsightsRunsByIds(
+  scope: InsightsRunPickerScope,
+  ids: string[]
+): Promise<TestRunDetail[]> {
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += RUN_LOOKUP_BATCH) {
+    batches.push(ids.slice(i, i + RUN_LOOKUP_BATCH));
   }
-
-  return runs;
+  const pages = await Promise.all(
+    batches.map(batch =>
+      getPickerRuns(
+        scope,
+        batch.map(id => `id eq '${id}'`).join(' or '),
+        batch.length
+      )
+    )
+  );
+  return pages.flatMap(page => page.data);
 }
 
 /** The ids among `endpointIds` with at least one test run in `timeRange`. */

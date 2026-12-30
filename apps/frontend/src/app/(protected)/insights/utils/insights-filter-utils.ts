@@ -1,37 +1,10 @@
-import { TestRun } from '@/utils/api-client/interfaces/test-run';
+import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import { DEFAULT_INSIGHTS_TIME_RANGE, InsightsFilters } from '../types';
 
 export interface InsightsRequirementOption {
   id: string;
   name: string;
   count: number;
-}
-
-/**
- * Test runs: an optional narrowing *within* the time range (see
- * `InsightsTimeRangeFilterSection`) -- empty selection always falls back to
- * "every run in the window", both when unset and when explicitly unchecked
- * down to zero. There's no distinct "explicitly zero runs" state here.
- */
-export function checkedIdsFromFilter(
-  allIds: string[],
-  selectedIds: string[]
-): string[] {
-  if (selectedIds.length === 0) {
-    return allIds;
-  }
-  const allowed = new Set(selectedIds);
-  return allIds.filter(id => allowed.has(id));
-}
-
-export function idsFromCheckedSelection(
-  allIds: string[],
-  checkedIds: string[]
-): string[] {
-  if (checkedIds.length === 0 || checkedIds.length === allIds.length) {
-    return [];
-  }
-  return checkedIds;
 }
 
 /**
@@ -81,12 +54,13 @@ export interface InsightsTestRunOption {
 }
 
 export function formatInsightsTestRunLabel(
-  run: Pick<TestRun, 'id' | 'name' | 'created_at'>
+  run: Pick<TestRunDetail, 'name' | 'created_at' | 'test_configuration'>
 ): string {
-  const name = run.name?.trim() || 'Untitled run';
-  if (!run.created_at) {
-    return name;
-  }
+  const parts = [
+    run.name?.trim() || 'Untitled run',
+    run.test_configuration?.test_set?.name,
+  ];
+  if (!run.created_at) return parts.filter(Boolean).join(' · ');
   const date = new Date(run.created_at).toLocaleString('en-GB', {
     year: 'numeric',
     month: 'short',
@@ -94,5 +68,5 @@ export function formatInsightsTestRunLabel(
     hour: '2-digit',
     minute: '2-digit',
   });
-  return `${name} · ${date}`;
+  return [...parts, date].filter(Boolean).join(' · ');
 }

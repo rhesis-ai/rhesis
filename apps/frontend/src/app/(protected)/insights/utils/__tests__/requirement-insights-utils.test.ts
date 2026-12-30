@@ -1,5 +1,4 @@
 import { TestRunsClient } from '@/utils/api-client/test-runs-client';
-import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import type { InsightsRow } from '@/utils/api-client/interfaces/insights';
 import {
@@ -7,7 +6,8 @@ import {
   insightsRunQuery,
   type InsightsRunFilters,
   buildRequirementColumns,
-  fetchTestRunsForEndpoint,
+  fetchInsightsRunsByIds,
+  searchInsightsRuns,
   type RequirementInsightColumn,
   resolveEndpointId,
   rowToPassFailStats,
@@ -403,30 +403,60 @@ describe('requirement-insights-utils', () => {
     });
   });
 
-  describe('fetchTestRunsForEndpoint', () => {
-    const fakeFactory = () => {
-      const getTestRuns = jest.fn().mockResolvedValue({ data: [] });
-      const factory = {
-        getTestRunsClient: () => ({ getTestRuns }),
-      } as unknown as ApiClientFactory;
-      return { factory, getTestRuns };
+  describe('run picker', () => {
+    const scope = {
+      endpointId: 'ep-1',
+      timeRange: 'always' as const,
+      includeExperiments: true,
+      runTags: [],
     };
+    let getTestRuns: jest.SpyInstance;
 
-    it('leaves out the tag clause without a run tag', async () => {
-      const { factory, getTestRuns } = fakeFactory();
-      await fetchTestRunsForEndpoint('ep-1', undefined, factory);
-      expect(getTestRuns.mock.calls[0][0].filter).not.toContain('_tags');
+    beforeEach(() => {
+      getTestRuns = jest
+        .spyOn(TestRunsClient.prototype, 'getTestRuns')
+        .mockResolvedValue({
+          data: [{ id: 'run-1' }],
+          pagination: { totalCount: 5000 },
+        } as unknown as Awaited<ReturnType<TestRunsClient['getTestRuns']>>);
+    });
+    afterEach(() => getTestRuns.mockRestore());
+
+    it('loads one page, however many runs there are', async () => {
+      const found = await searchInsightsRuns(scope, '');
+      expect(found).toEqual({ runs: [{ id: 'run-1' }], total: 5000 });
+      expect(getTestRuns).toHaveBeenCalledTimes(1);
+      expect(getTestRuns.mock.calls[0][0]).toMatchObject({
+        filter: "test_configuration/endpoint_id eq 'ep-1'",
+        limit: 20,
+        sort_order: 'desc',
+      });
+    });
+
+    it('searches run and test set names within the scope', async () => {
+      await searchInsightsRuns({ ...scope, includeExperiments: false }, "It's");
+      expect(getTestRuns.mock.calls[0][0].filter).toBe(
+        "test_configuration/endpoint_id eq 'ep-1' and experiment_id eq null" +
+          " and (contains(tolower(name),tolower('It''s'))" +
+          " or contains(tolower(test_configuration/test_set/name),tolower('It''s')))"
+      );
     });
 
     it('narrows to runs carrying any of the tags, ignoring case', async () => {
-      const { factory, getTestRuns } = fakeFactory();
-      await fetchTestRunsForEndpoint('ep-1', undefined, factory, false, [
-        " Release 2.3's ",
-        'nightly',
-      ]);
+      const runTags = [" Release 2.3's ", 'nightly'];
+      await searchInsightsRuns({ ...scope, runTags }, '');
       expect(getTestRuns.mock.calls[0][0].filter).toContain(
         "_tags_relationship/any(x: tolower(x/tag/name) eq tolower('Release 2.3''s') or tolower(x/tag/name) eq tolower('nightly'))"
       );
+    });
+
+    it('looks up many picked runs in batches a URL can hold', async () => {
+      const ids = Array.from({ length: 120 }, (_, i) => `id-${i}`);
+      await fetchInsightsRunsByIds(scope, ids);
+      expect(getTestRuns.mock.calls.map(([params]) => params.limit)).toEqual([
+        50, 50, 20,
+      ]);
+      expect(getTestRuns.mock.calls[2][0].filter).toContain("id eq 'id-119'");
     });
   });
 
