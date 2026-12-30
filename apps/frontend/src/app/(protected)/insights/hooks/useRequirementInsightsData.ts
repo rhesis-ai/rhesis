@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useQueryClient } from '@tanstack/react-query';
 import { PassFailStats } from '@/utils/api-client/interfaces/test-results';
 import { InsightsFilters, resolveInsightsTimeRange } from '../types';
 import {
@@ -11,7 +10,6 @@ import {
   RequirementOption,
   fetchRequirementInsights,
 } from '../utils/requirement-insights-utils';
-import { fetchInsightsQueryTestRunIds } from '@/hooks/useInsightsFailedTestIds';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 
 export interface RequirementInsightsData {
@@ -69,7 +67,6 @@ export function useRequirementInsightsData(
   const [error, setError] = useState<string | null>(null);
   const [noRuns, setNoRuns] = useState(seeded ? seed.data.noRuns : false);
   const { status } = useSession();
-  const queryClient = useQueryClient();
   const requestIdRef = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Skips the fetch while the filters still match what the server fetched.
@@ -112,18 +109,7 @@ export function useRequirementInsightsData(
     debounceRef.current = setTimeout(() => {
       void (async () => {
         try {
-          const testRunIds = await fetchInsightsQueryTestRunIds(queryClient, {
-            endpointId: filters.endpointId,
-            runFilterMode: filters.runFilterMode,
-            timeRange: resolveInsightsTimeRange(filters.timeRange),
-            testRunIds: filters.testRunIds,
-            includeExperiments: filters.includeExperiments,
-            runTags: filters.runTags,
-          });
-
-          if (!isCurrentRequest(requestId)) return;
-
-          const result = await fetchRequirementInsights(filters, testRunIds);
+          const result = await fetchRequirementInsights(filters);
 
           if (!isCurrentRequest(requestId)) return;
 
@@ -158,7 +144,6 @@ export function useRequirementInsightsData(
   }, [
     enabled,
     status,
-    queryClient,
     filters.endpointId,
     filters.groupBy,
     filters.runFilterMode,

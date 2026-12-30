@@ -7,32 +7,6 @@ import {
 /** Hard cap for Architect handoff — agent tool cost scales with run count. */
 export const MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS = 50;
 
-export interface CapArchitectInsightsTestRunIdsResult {
-  ids: string[];
-  truncated: boolean;
-  totalMatched: number;
-}
-
-/**
- * Cap run IDs for the Architect handoff.
- *
- * - Time-range mode: IDs are already recency-ordered (newest first) — take first 50.
- * - Explicit selection: preserve user-provided order — take first 50.
- */
-export function capArchitectInsightsTestRunIds(
-  testRunIds: string[]
-): CapArchitectInsightsTestRunIdsResult {
-  const totalMatched = testRunIds.length;
-  if (totalMatched <= MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS) {
-    return { ids: testRunIds, truncated: false, totalMatched };
-  }
-  return {
-    ids: testRunIds.slice(0, MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS),
-    truncated: true,
-    totalMatched,
-  };
-}
-
 export function formatInsightsPeriodLabel(
   filters: Pick<InsightsFilters, 'runFilterMode' | 'timeRange' | 'testRunIds'>
 ): string {
@@ -61,7 +35,6 @@ export interface BuildInsightsSummarizePromptInput {
   /** Requirement names currently visible (multi-select ∩ search). */
   visibleRequirementNames: string[];
   testRunIds: string[];
-  truncated: boolean;
   totalMatched: number;
   timeRange?: InsightsTimeRange;
 }
@@ -95,11 +68,12 @@ export function buildInsightsSummarizePrompt(
   const groupBy = input.filters.groupBy ?? 'requirement';
   const { scopeLabel, dimension, noun } = SUMMARIZE_GROUPING[groupBy];
 
-  const truncationNote = input.truncated
-    ? input.filters.runFilterMode === 'testRuns'
-      ? `Note: ${input.totalMatched} runs matched; using the first ${MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS} in selection order.`
-      : `Note: ${input.totalMatched} runs matched; using the ${MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS} most recent.`
-    : null;
+  const truncationNote =
+    input.totalMatched > input.testRunIds.length
+      ? input.filters.runFilterMode === 'testRuns'
+        ? `Note: ${input.totalMatched} runs matched; using the first ${MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS} in selection order.`
+        : `Note: ${input.totalMatched} runs matched; using the ${MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS} most recent.`
+      : null;
 
   const lines = [
     'Summarize insights for the Insights page view I was looking at.',

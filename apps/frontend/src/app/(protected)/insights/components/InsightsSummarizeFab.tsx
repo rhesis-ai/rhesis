@@ -8,11 +8,11 @@ import { Capability } from '@/constants/capabilities';
 import { EngineeringIcon } from '@/components/icons';
 import { createAndOpenArchitectSession } from '@/utils/architect-handoff';
 import { InsightsFilters } from '../types';
-import { resolveInsightsQueryTestRunIds } from '../utils/requirement-insights-utils';
+import { fetchNewestInsightsRunIds } from '../utils/requirement-insights-utils';
 import {
   buildInsightsSummarizePrompt,
   buildInsightsSummarizeSessionTitle,
-  capArchitectInsightsTestRunIds,
+  MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS,
 } from '../utils/insights-summarize-prompt';
 
 interface InsightsSummarizeFabProps {
@@ -41,9 +41,10 @@ export default function InsightsSummarizeFab({
     if (isDisabled) return;
     setCreating(true);
     try {
-      const resolvedIds = await resolveInsightsQueryTestRunIds(filters);
-      const { ids, truncated, totalMatched } =
-        capArchitectInsightsTestRunIds(resolvedIds);
+      const { ids, total } = await fetchNewestInsightsRunIds(
+        filters,
+        MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS
+      );
       const title = buildInsightsSummarizeSessionTitle({
         endpointName,
         filters,
@@ -53,8 +54,7 @@ export default function InsightsSummarizeFab({
         filters,
         visibleRequirementNames,
         testRunIds: ids,
-        truncated,
-        totalMatched,
+        totalMatched: total,
       });
       await createAndOpenArchitectSession({
         title,

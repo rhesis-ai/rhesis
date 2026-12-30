@@ -26,7 +26,7 @@ import TestSetSelectionDrawer from './TestSetSelectionDrawer';
 import { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { TestSetsClient } from '@/utils/api-client/test-sets-client';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { testsList, testsListByIds } from './list';
+import { testsList, testsListFromInsights } from './list';
 import TestFilterDrawer, {
   type TestFilters,
   EMPTY_TEST_FILTERS,
@@ -44,7 +44,7 @@ import {
   formatInsightsFailedTestsBanner,
   type InsightsFailedTestsFilter,
 } from '@/app/(protected)/insights/utils/insights-failed-tests';
-import { useInsightsFailedTestIds } from '@/hooks/useInsightsFailedTestIds';
+import { useInsightsTestCount } from '@/hooks/useInsightsTestCount';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { BulkDeleteActionsState } from '@/hooks/useBulkDelete';
 
@@ -128,42 +128,30 @@ export default function TestsTable({
 
   // ── Insights deep link: list only the failed tests ──
   const {
-    data: insightsFailedTestIds,
-    isLoading: insightsFilterLoading,
-    isError: insightsFilterIsError,
-    isSuccess: insightsFilterSuccess,
-  } = useInsightsFailedTestIds(
-    insightsFailedFilter,
-    !!insightsFailedFilter && isAuthenticated(status)
-  );
+    data: insightsTestCount,
+    isLoading: insightsCountLoading,
+    isError: insightsCountIsError,
+  } = useInsightsTestCount(insightsFailedFilter);
 
-  const insightsFilterError = insightsFilterIsError
-    ? 'Failed to load test cases from Insights.'
-    : null;
-
-  // Ready once IDs resolve (success or error with empty fallback for the grid).
-  const insightsFilterReady =
-    !insightsFailedFilter || insightsFilterSuccess || insightsFilterIsError;
-
-  // Not from the filter itself: a new object, as each page change makes, is a new list.
-  const fromInsights = !!insightsFailedFilter;
+  // By value: the page builds a new filter object whenever its address changes.
+  const insightsFilterKey = JSON.stringify(insightsFailedFilter);
   const descriptor = useMemo(() => {
-    if (!fromInsights) return testsList;
-    return testsListByIds(
-      insightsFilterIsError ? [] : (insightsFailedTestIds ?? [])
-    );
-  }, [fromInsights, insightsFailedTestIds, insightsFilterIsError]);
+    const filter: InsightsFailedTestsFilter | null =
+      JSON.parse(insightsFilterKey);
+    return filter ? testsListFromInsights(filter) : testsList;
+  }, [insightsFilterKey]);
 
   const insightsBanner = insightsFailedFilter ? (
     <Alert severity="info" sx={{ mb: 2 }}>
-      {insightsFilterLoading
+      {insightsCountLoading
         ? 'Loading test cases from Insights…'
-        : insightsFilterError ||
-          formatInsightsFailedTestsBanner(
-            insightsFailedFilter,
-            insightsFailedTestIds?.length ?? 0,
-            insightsEndpointName
-          )}
+        : insightsCountIsError
+          ? 'Failed to load test cases from Insights.'
+          : formatInsightsFailedTestsBanner(
+              insightsFailedFilter,
+              insightsTestCount ?? 0,
+              insightsEndpointName
+            )}
     </Alert>
   ) : undefined;
 
@@ -489,20 +477,31 @@ export default function TestsTable({
       columns={columns}
       toFilters={toFilters}
       emptyState={
-        <EntityEmptyState
-          card
-          icon={ScienceIcon}
-          title="No test yet"
-          description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across single-turn and multi-turn interactions."
-          actionLabel={canCreate ? 'Create test' : undefined}
-          onAction={canCreate ? onNewTest : undefined}
-          actionDisabled={disableAddButton}
-          enrichment={getEntityEmptyStateEnrichment('tests')}
-        />
+        insightsFailedFilter ? (
+          <EntityEmptyState
+            card
+            icon={ScienceIcon}
+            title="No matching tests"
+            description={formatInsightsFailedTestsBanner(
+              insightsFailedFilter,
+              0
+            )}
+          />
+        ) : (
+          <EntityEmptyState
+            card
+            icon={ScienceIcon}
+            title="No test yet"
+            description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across single-turn and multi-turn interactions."
+            actionLabel={canCreate ? 'Create test' : undefined}
+            onAction={canCreate ? onNewTest : undefined}
+            actionDisabled={disableAddButton}
+            enrichment={getEntityEmptyStateEnrichment('tests')}
+          />
+        )
       }
       initialData={initialData}
       initialTotalCount={initialTotalCount}
-      enabled={insightsFilterReady}
       banner={insightsBanner}
       searchPlaceholder="Search tests…"
       pills={{ tabs: TEST_TYPE_PILL_TABS, inDrawer: true }}

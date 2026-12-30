@@ -1,8 +1,6 @@
 import {
-  MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS,
   buildInsightsSummarizePrompt,
   buildInsightsSummarizeSessionTitle,
-  capArchitectInsightsTestRunIds,
   formatInsightsPeriodLabel,
 } from '../insights-summarize-prompt';
 import { DEFAULT_INSIGHTS_FILTERS, InsightsFilters } from '../../types';
@@ -10,27 +8,6 @@ import { DEFAULT_INSIGHTS_FILTERS, InsightsFilters } from '../../types';
 function filters(overrides: Partial<InsightsFilters> = {}): InsightsFilters {
   return { ...DEFAULT_INSIGHTS_FILTERS, ...overrides };
 }
-
-describe('capArchitectInsightsTestRunIds', () => {
-  it('returns all ids when under the cap', () => {
-    const ids = ['a', 'b', 'c'];
-    expect(capArchitectInsightsTestRunIds(ids)).toEqual({
-      ids,
-      truncated: false,
-      totalMatched: 3,
-    });
-  });
-
-  it('takes the first 50 preserving order when over the cap', () => {
-    const ids = Array.from({ length: 60 }, (_, i) => `run-${i}`);
-    const result = capArchitectInsightsTestRunIds(ids);
-    expect(result.truncated).toBe(true);
-    expect(result.totalMatched).toBe(60);
-    expect(result.ids).toHaveLength(MAX_ARCHITECT_INSIGHTS_TEST_RUN_IDS);
-    expect(result.ids[0]).toBe('run-0');
-    expect(result.ids[49]).toBe('run-49');
-  });
-});
 
 describe('formatInsightsPeriodLabel', () => {
   it('uses time-range labels', () => {
@@ -67,7 +44,6 @@ describe('buildInsightsSummarizePrompt', () => {
       filters: filters({ timeRange: '7d' }),
       visibleRequirementNames: ['Safety', 'Tone'],
       testRunIds: ['run-1', 'run-2'],
-      truncated: false,
       totalMatched: 2,
     });
 
@@ -86,7 +62,6 @@ describe('buildInsightsSummarizePrompt', () => {
       filters: filters({ groupBy: 'impact', impactIds: ['i-1', 'i-2'] }),
       visibleRequirementNames: ['Safety', 'No impact'],
       testRunIds: ['run-1'],
-      truncated: false,
       totalMatched: 1,
     });
 
@@ -102,7 +77,6 @@ describe('buildInsightsSummarizePrompt', () => {
       filters: filters({ groupBy: 'parent' }),
       visibleRequirementNames: ['Refunds'],
       testRunIds: ['run-1'],
-      truncated: false,
       totalMatched: 1,
     });
 
@@ -116,7 +90,6 @@ describe('buildInsightsSummarizePrompt', () => {
       filters: filters({ runFilterMode: 'timeRange', timeRange: '3m' }),
       visibleRequirementNames: [],
       testRunIds: ['a'],
-      truncated: true,
       totalMatched: 80,
     });
     expect(prompt).toContain('80 runs matched');
@@ -132,7 +105,6 @@ describe('buildInsightsSummarizePrompt', () => {
       }),
       visibleRequirementNames: [],
       testRunIds: ['id-0'],
-      truncated: true,
       totalMatched: 60,
     });
     expect(prompt).toContain('first 50 in selection order');

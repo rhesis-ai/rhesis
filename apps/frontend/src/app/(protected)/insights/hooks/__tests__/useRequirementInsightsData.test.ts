@@ -13,16 +13,18 @@ jest.mock('next-auth/react', () => ({
 
 jest.mock('../../utils/requirement-insights-utils', () => ({
   ...jest.requireActual('../../utils/requirement-insights-utils'),
-  resolveInsightsQueryTestRunIds: jest.fn(),
   buildRequirementColumns: jest.fn(() => []),
 }));
 
-function mockInsightsQueryResponse(summaryRow: {
-  passed: number;
-  failed: number;
-  pass_rate: number;
-}) {
+function insightsResponse(runCount = 2) {
+  const summaryRow = { passed: 10, failed: 10, pass_rate: 50 };
   return {
+    runs: {
+      entity: 'test_run',
+      dimensions: [],
+      measures: ['count'],
+      rows: [{ count: runCount }],
+    },
     summary: {
       entity: 'test_result',
       dimensions: [],
@@ -56,23 +58,12 @@ function mockInsightsQueryResponse(summaryRow: {
   };
 }
 
+const mockGetInsightsQuery = jest.fn();
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
-    getInsightsClient: () => ({
-      getInsightsQuery: jest.fn().mockResolvedValue(
-        mockInsightsQueryResponse({
-          passed: 10,
-          failed: 10,
-          pass_rate: 50,
-        })
-      ),
-    }),
+    getInsightsClient: () => ({ getInsightsQuery: mockGetInsightsQuery }),
   })),
 }));
-
-import { resolveInsightsQueryTestRunIds } from '../../utils/requirement-insights-utils';
-
-const mockResolveTestRunIds = resolveInsightsQueryTestRunIds as jest.Mock;
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -90,7 +81,8 @@ function createWrapper() {
 describe('useRequirementInsightsData', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    mockResolveTestRunIds.mockReset();
+    mockGetInsightsQuery.mockReset();
+    mockGetInsightsQuery.mockResolvedValue(insightsResponse());
   });
 
   afterEach(() => {
@@ -98,8 +90,6 @@ describe('useRequirementInsightsData', () => {
   });
 
   it('resolves summary from the query response', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1', 'run-2']);
-
     const filters = {
       ...DEFAULT_INSIGHTS_FILTERS,
       endpointId: 'ep-1',
@@ -119,8 +109,19 @@ describe('useRequirementInsightsData', () => {
     expect(result.current.summary?.passed).toBe(10);
   });
 
+  it('says there are no runs when none count', async () => {
+    mockGetInsightsQuery.mockResolvedValue(insightsResponse(0));
+    const filters = { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1' };
+
+    const { result } = renderHook(() => useRequirementInsightsData(filters), {
+      wrapper: createWrapper(),
+    });
+    jest.advanceTimersByTime(300);
+
+    await waitFor(() => expect(result.current.noRuns).toBe(true));
+  });
+
   it("drops the previous endpoint's numbers when the next one fails", async () => {
-    mockResolveTestRunIds.mockResolvedValueOnce(['run-1']);
     const filters = { ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'ep-1' };
 
     const { result, rerender } = renderHook(
@@ -131,23 +132,17 @@ describe('useRequirementInsightsData', () => {
     jest.advanceTimersByTime(300);
     await waitFor(() => expect(result.current.summary?.failed).toBe(10));
 
-    mockResolveTestRunIds.mockRejectedValueOnce(
-      new Error('Too many test runs')
-    );
+    mockGetInsightsQuery.mockRejectedValueOnce(new Error('Insights is down'));
     rerender({ endpointId: 'ep-2' });
     jest.advanceTimersByTime(300);
 
-    await waitFor(() =>
-      expect(result.current.error).toBe('Too many test runs')
-    );
+    await waitFor(() => expect(result.current.error).toBe('Insights is down'));
     expect(result.current.summary).toBeNull();
     expect(result.current.columns).toEqual([]);
     expect(result.current.requirementOptions).toEqual([]);
   });
 
   it('does not fetch when enabled is false, even with a valid endpointId', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1']);
-
     const { result } = renderHook(
       () =>
         useRequirementInsightsData(
@@ -164,12 +159,10 @@ describe('useRequirementInsightsData', () => {
 
     expect(result.current.loading).toBe(false);
     expect(result.current.summary).toBeNull();
-    expect(mockResolveTestRunIds).not.toHaveBeenCalled();
+    expect(mockGetInsightsQuery).not.toHaveBeenCalled();
   });
 
   it('starts fetching once enabled flips from false to true', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1']);
-
     const filters = {
       ...DEFAULT_INSIGHTS_FILTERS,
       endpointId: 'ep-1',
@@ -181,7 +174,7 @@ describe('useRequirementInsightsData', () => {
     );
 
     jest.advanceTimersByTime(300);
-    expect(mockResolveTestRunIds).not.toHaveBeenCalled();
+    expect(mockGetInsightsQuery).not.toHaveBeenCalled();
 
     rerender({ enabled: true });
     jest.advanceTimersByTime(300);
@@ -189,19 +182,10 @@ describe('useRequirementInsightsData', () => {
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
-    expect(mockResolveTestRunIds).toHaveBeenCalledWith({
-      endpointId: 'ep-1',
-      runFilterMode: 'timeRange',
-      timeRange: 'always',
-      testRunIds: [],
-      includeExperiments: false,
-      runTags: [],
-    });
+    expect(mockGetInsightsQuery).toHaveBeenCalledTimes(1);
   });
 
   it('shows zero data when requirementIds is explicitly filtered to nothing', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1']);
-
     const filters = {
       ...DEFAULT_INSIGHTS_FILTERS,
       endpointId: 'ep-1',
@@ -231,8 +215,6 @@ describe('useRequirementInsightsData', () => {
   });
 
   it('shows zero data when statusIds is explicitly filtered to nothing', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1']);
-
     const filters = {
       ...DEFAULT_INSIGHTS_FILTERS,
       endpointId: 'ep-1',
@@ -259,8 +241,6 @@ describe('useRequirementInsightsData', () => {
   });
 
   it('renders a server seed without fetching until the filters change', async () => {
-    mockResolveTestRunIds.mockResolvedValue(['run-1']);
-
     const filters = {
       ...DEFAULT_INSIGHTS_FILTERS,
       endpointId: 'ep-1',
@@ -283,13 +263,13 @@ describe('useRequirementInsightsData', () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.summary?.failed).toBe(1);
     jest.advanceTimersByTime(300);
-    expect(mockResolveTestRunIds).not.toHaveBeenCalled();
+    expect(mockGetInsightsQuery).not.toHaveBeenCalled();
 
     rerender({ filters: { ...filters, timeRange: '7d' as const } });
     jest.advanceTimersByTime(300);
 
     await waitFor(() => {
-      expect(mockResolveTestRunIds).toHaveBeenCalledTimes(1);
+      expect(mockGetInsightsQuery).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -316,6 +296,6 @@ describe('useRequirementInsightsData', () => {
 
     expect(result.current.loading).toBe(false);
     jest.advanceTimersByTime(300);
-    expect(mockResolveTestRunIds).not.toHaveBeenCalled();
+    expect(mockGetInsightsQuery).not.toHaveBeenCalled();
   });
 });

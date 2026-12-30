@@ -1,3 +1,4 @@
+import type { InsightsTestsQuery } from './interfaces/insights';
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
@@ -72,22 +73,25 @@ export class TestsClient extends BaseApiClient {
     return result;
   }
 
-  /** With `ids`, only those tests. They go in the body, as a URL can't hold hundreds. */
+  /** With `insights`, only the tests behind that Insights number. */
   async getTests(
-    params?: PaginationParams & { filter?: string; ids?: string[] }
+    params?: PaginationParams & {
+      filter?: string;
+      insights?: InsightsTestsQuery;
+    }
   ): Promise<PaginatedResponse<TestDetail>> {
-    const { filter, ids, ...paginationParams } = params || {};
+    const { filter, insights, ...paginationParams } = params || {};
     const finalParams = { ...DEFAULT_PAGINATION, ...paginationParams };
 
     const response = await this.fetchPaginated<TestDetail>(
-      ids ? `${API_ENDPOINTS.tests}/by-ids` : API_ENDPOINTS.tests,
+      insights ? `${API_ENDPOINTS.tests}/by-insights` : API_ENDPOINTS.tests,
       {
         ...finalParams,
         ...(filter && { $filter: filter }),
       },
       {
         cache: 'no-store',
-        ...(ids && { method: 'POST', body: JSON.stringify({ ids }) }),
+        ...(insights && { method: 'POST', body: JSON.stringify({ insights }) }),
       }
     );
 

@@ -1,15 +1,13 @@
-import type { InsightsIdsParams } from '@/utils/api-client/interfaces/insights';
-import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import type { InsightsTestsQuery } from '@/utils/api-client/interfaces/insights';
 import {
-  InsightsFilters,
   InsightsRunFilterMode,
   InsightsTimeRange,
   cleanRunTags,
   resolveInsightsTimeRange,
 } from '../types';
 import {
-  MAX_INSIGHTS_URL_TEST_RUN_IDS,
-  resolveInsightsQueryTestRunIds,
+  insightsRunQuery,
+  type InsightsRunFilters,
 } from './requirement-insights-utils';
 
 export const INSIGHTS_FAILED_TESTS_QUERY = 'failedFromInsights';
@@ -64,18 +62,8 @@ export function insightsScopeGroupName(
   );
 }
 
-export type InsightsRunContextFilters = Pick<
-  InsightsFilters,
-  | 'endpointId'
-  | 'runFilterMode'
-  | 'timeRange'
-  | 'testRunIds'
-  | 'includeExperiments'
-  | 'runTags'
->;
-
 export function buildInsightsFailedTestsUrl(
-  filters: InsightsRunContextFilters,
+  filters: InsightsRunFilters,
   scope?: InsightsFailedTestsScope
 ): string {
   const params = new URLSearchParams({
@@ -235,57 +223,28 @@ export function parseInsightsFailedTestsSearchParams(
   };
 }
 
-/**
- * Resolve test case IDs that failed for the selected Insights scope,
- * optionally scoped to a requirement, metric, or topic row.
- *
- * Delegates to GET /insights/ids, which resolves matching test_ids
- * server-side (a Postgres query over the stats view) instead of
- * paginating full TestResultDetail rows and filtering them here.
- */
-export async function fetchFailedTestIdsForInsights(
-  filters: InsightsRunContextFilters & InsightsFailedTestsScope
-): Promise<string[]> {
-  if (!filters.endpointId) {
-    return [];
-  }
-
-  // Empty `testRunIds` is meaningful: time-range mode and testRuns/"all runs"
-  // both store `[]` and need resolution via `resolveInsightsQueryTestRunIds`.
-  // Do not treat `[]` as missing (`??` would skip resolution).
-  const testRunIds =
-    filters.testRunIds.length > 0
-      ? filters.testRunIds
-      : await resolveInsightsQueryTestRunIds(filters);
-  if (testRunIds.length === 0) {
-    return [];
-  }
-
-  const client = new ApiClientFactory().getInsightsClient();
-  const params: Omit<InsightsIdsParams, 'test_run_ids'> = {
+/** The query for the tests a drill-down opens. */
+export function insightsTestsQuery(
+  filters: InsightsRunFilters & InsightsFailedTestsScope
+): InsightsTestsQuery {
+  const { filters: runFilters, runs } = insightsRunQuery(filters);
+  return {
     entity: filters.metricName ? 'metric' : 'test_result',
-    outcome: filters.outcome === 'all' ? 'all' : 'fail',
-    ...(filters.requirementId
-      ? { requirement_ids: [filters.requirementId] }
-      : {}),
-    ...(filters.impactId ? { impact_ids: [filters.impactId] } : {}),
-    ...(filters.requirementParentId
-      ? { requirement_parent_ids: [filters.requirementParentId] }
-      : {}),
-    ...(filters.metricName ? { metric_names: [filters.metricName] } : {}),
-    ...(filters.topicId ? { topic_ids: [filters.topicId] } : {}),
+    outcome: filters.outcome === INSIGHTS_OUTCOME_ALL ? 'all' : 'fail',
+    filters: {
+      ...runFilters,
+      ...(filters.requirementId
+        ? { requirement_ids: [filters.requirementId] }
+        : {}),
+      ...(filters.impactId ? { impact_ids: [filters.impactId] } : {}),
+      ...(filters.requirementParentId
+        ? { requirement_parent_ids: [filters.requirementParentId] }
+        : {}),
+      ...(filters.metricName ? { metric_names: [filters.metricName] } : {}),
+      ...(filters.topicId ? { topic_ids: [filters.topicId] } : {}),
+    },
+    runs,
   };
-
-  const batches: string[][] = [];
-  for (let i = 0; i < testRunIds.length; i += MAX_INSIGHTS_URL_TEST_RUN_IDS) {
-    batches.push(testRunIds.slice(i, i + MAX_INSIGHTS_URL_TEST_RUN_IDS));
-  }
-  const results = await Promise.all(
-    batches.map(ids => client.getInsightsIds({ ...params, test_run_ids: ids }))
-  );
-
-  // The same test can match in several batches.
-  return [...new Set(results.flatMap(result => result.ids ?? []))];
 }
 
 export function formatInsightsSummaryDetail(
@@ -386,17 +345,4 @@ export function formatInsightsFailedTestsBanner(
   return showAll
     ? `Showing ${count} ${noun} for ${endpoint} for ${period}.`
     : `Showing ${count} failed ${noun} for ${endpoint} for ${period}.`;
-}
-
-export function insightsFailedFilterToRunContext(
-  filter: InsightsFailedTestsFilter
-): InsightsRunContextFilters {
-  return {
-    endpointId: filter.endpointId,
-    runFilterMode: filter.runFilterMode,
-    timeRange: filter.timeRange,
-    testRunIds: filter.testRunIds,
-    includeExperiments: filter.includeExperiments,
-    runTags: filter.runTags,
-  };
 }

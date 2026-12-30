@@ -1,3 +1,7 @@
+import {
+  insightsTestsQuery,
+  type InsightsFailedTestsFilter,
+} from '@/app/(protected)/insights/utils/insights-failed-tests';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 import { Capability } from '@/constants/capabilities';
@@ -45,9 +49,8 @@ export const TESTS_FILTERS = {
 } as const;
 
 /**
- * SSR-prefetched except for the "insights failed tests" deep link: that path's
- * list of IDs resolves asynchronously on the client, after first render,
- * so `tests/page.tsx` skips the prefetch when its search params are present.
+ * SSR-prefetched, except when the page is opened from Insights: that shows
+ * `testsListFromInsights`, so `tests/page.tsx` skips the prefetch.
  */
 export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
   title: PAGE_HEADERS.tests.title,
@@ -74,11 +77,17 @@ export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
   },
 });
 
-/** The same list, of only the tests with these ids. */
-export function testsListByIds(ids: string[]): typeof testsList {
+/** The same list, of only the tests behind an Insights number. */
+export function testsListFromInsights(
+  filter: InsightsFailedTestsFilter
+): typeof testsList {
   return {
     ...testsList,
     list: (factory, { $filter, ...rest }) =>
-      factory.getTestsClient().getTests({ ...rest, filter: $filter, ids }),
+      factory.getTestsClient().getTests({
+        ...rest,
+        filter: $filter,
+        insights: insightsTestsQuery(filter),
+      }),
   };
 }
