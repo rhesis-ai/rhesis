@@ -100,6 +100,20 @@ def run_agent(
             raise handle_execution_error(error, operation="run the agent") from error
 
 
+@router.post("/discard/preview", response_model=Discarded, **capability(Permission.DevWork.UPDATE))
+def preview_discard(
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    project_id: Optional[str] = Depends(get_project_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """What discarding this branch's work would delete and keep. Deletes nothing. A POST,
+    since only a write joins the branch's work."""
+    with _call_group(request, db, current_user, project_id) as group:
+        plan = service.plan_discard(db, group)
+        return Discarded(branch=group.branch, deleted=plan.counts(), kept=plan.kept)
+
+
 @router.post("/discard", response_model=Discarded, **capability(Permission.DevWork.UPDATE))
 def discard_work(
     request: Request,
@@ -108,8 +122,9 @@ def discard_work(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Delete what this checkout and branch's work created (tests, test sets, metrics,
-    requirements, targets, runs, tags) to the recycle bin. A metric or tag that something
-    outside the work uses is kept. The next call starts afresh."""
+    requirements, targets, runs, tags) to the recycle bin. What something outside the work
+    uses is kept, such as a test the default branch's test set shows. The next call starts
+    afresh."""
     with _call_group(request, db, current_user, project_id) as group:
         plan = service.plan_discard(db, group)
         principal = resolve_principal_from_request(current_user, request)

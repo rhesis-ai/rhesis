@@ -26,7 +26,6 @@ from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunStarted, RunTestSet
@@ -35,6 +34,7 @@ from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.check import function_name_of
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
+from rhesis.backend.app.services.dev_run.holdout import is_held_out, shown_holdout
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_run.summary import test_run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem, work_ended
@@ -42,8 +42,8 @@ from rhesis.backend.app.services.dev_work.repo import work_environment
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
     REPEATS_KEY,
+    count_test_set_tests,
     execute_test_set_on_endpoint,
-    filter_tests_by_tags,
 )
 from rhesis.backend.jobs.execution.batch.context import DEFAULT_BATCH_CONCURRENCY
 from rhesis.environments import is_local_environment
@@ -141,11 +141,12 @@ def _test_set_needed(db: Session, work: DevWork) -> DevWorkProblem:
         DevRunError.TEST_SET_NEEDED,
         "This branch has no test set of its own yet."
         + (f" The project's newest: {listed}." if listed else ""),
-        "Create one with create_test_set_bulk, or run again with --test-set <id>.",
+        "Write one in .rhesis/test-sets/<name>.yaml, or run again with --test-set <id>.",
     )
 
 
-def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tuple[TestSet, list]:
+def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tuple[TestSet, int]:
+    """The test set to run, and how many of its tests the run takes."""
     if request.test_set_id is None:
         test_set = branch_test_set(db, work)
         if test_set is None:
@@ -159,22 +160,23 @@ def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tupl
             404,
             DevRunError.TEST_SET_NOT_FOUND,
             "No test set with this id.",
-            "Pass the id create_test_set_bulk returned, or find it with list_test_sets.",
+            "Find its id with list_test_sets.",
         )
-    in_set = (
-        db.query(Test)
-        .join(test_test_set_association, test_test_set_association.c.test_id == Test.id)
-        .filter(test_test_set_association.c.test_set_id == test_set.id)
-        .all()
+    tests = count_test_set_tests(
+        db,
+        test_set.id,
+        request.tests_tagged,
+        test_ids=request.versions.tests if request.versions else None,
     )
-    tests = filter_tests_by_tags(db, test_set.id, in_set, request.tests_tagged)
-    if not tests:
+    if tests == 0:
         raise _problem(
             422,
             DevRunError.NO_TESTS,
             f"Test set {test_set.name!r} has no tests to run"
             + (f" tagged {', '.join(request.tests_tagged)}." if request.tests_tagged else "."),
-            "Add tests with add_tests_bulk, or drop tests_tagged.",
+            "Its tests are kept in a file, which holds no tags: run it without tags."
+            if test_set.key
+            else "Add tests with add_tests_bulk, or drop tests_tagged.",
         )
     return test_set, tests
 
@@ -205,14 +207,33 @@ def execution_text(probes: list[Dict[str, Any]]) -> tuple[bool, str]:
     return False, f"parallel, up to {DEFAULT_BATCH_CONCURRENCY} conversations at a time"
 
 
-def too_few_tests_note(tests: int) -> Optional[str]:
-    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
-    if tests >= noise.MIN_TESTS:
-        return None
-    return (
-        f"With {tests} tests, comparing this run with another can never show a change. "
-        f"Add tests until there are at least {noise.MIN_TESTS} before the baseline run."
+def _count_held_out(db: Session, test_set: TestSet, request: RunAgentRequest) -> int:
+    versions = request.versions
+    share = versions.holdout if versions else shown_holdout(test_set)
+    if not share:
+        return 0
+    keys = test_set_crud.get_set_test_keys(
+        db, test_set.id, request.tests_tagged, versions.tests if versions else None
     )
+    return sum(is_held_out(key, share) for key in keys)
+
+
+def too_few_tests_note(tests: int, held_out: int = 0) -> Optional[str]:
+    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
+    seen = tests - held_out
+    if seen < noise.MIN_TESTS:
+        besides = f" besides the {held_out} held out" if held_out else ""
+        return (
+            f"With {seen} tests{besides}, comparing this run with another can never show a "
+            f"change. Add tests until there are at least {noise.MIN_TESTS} before the baseline "
+            "run."
+        )
+    if 0 < held_out < noise.MIN_TESTS:
+        return (
+            f"Only {held_out} of the {tests} tests are held out, too few for a verdict on them: "
+            f"it takes {noise.MIN_TESTS}. Add tests or raise the holdout."
+        )
+    return None
 
 
 def _require_served(
@@ -289,8 +310,12 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         user_id=str(user.id),
         metrics=run_metric_entries(db, str(work.organization_id), request.metrics),
         tests_tagged=request.tests_tagged,
+        versions=request.versions.model_dump(mode="json", exclude_none=True)
+        if request.versions
+        else None,
     )
     run_id = str(started["test_run_id"])
+    held_out = _count_held_out(db, test_set, request)
     _record_items(db, work, run_id, endpoint, test_set)
     db.commit()
     return RunStarted(
@@ -298,9 +323,10 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         task_id=str(started["task_id"]),
         status="queued",
         test_set=RunTestSet(id=str(test_set.id), name=test_set.name),
-        tests=len(tests),
+        tests=tests,
+        held_out=held_out,
         probes=probes,
         execution=execution,
-        note=too_few_tests_note(len(tests)),
+        note=too_few_tests_note(tests, held_out),
         url=test_run_url(run_id),
     ).model_dump()

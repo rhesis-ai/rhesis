@@ -113,6 +113,13 @@ class TestConfigurationReference(Base, ServerIdentity):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_serializer("attributes")
+    def _without_versions(self, attributes: Optional[dict]) -> Optional[dict]:
+        # An id per test, repeated for every run of a list.
+        if attributes and "versions" in attributes:
+            return {key: value for key, value in attributes.items() if key != "versions"}
+        return attributes
+
 
 class TestRunDetail(TestRun):
     id: UUID4

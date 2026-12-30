@@ -2,12 +2,13 @@
 
 ``previous`` (and ``auto``) takes the newest earlier local run of the same test set on another
 code version and the same git branch: this checkout's own work first, then another checkout of
-the branch. A run on another branch is never the baseline: its code differs for other reasons.
+the branch. A branch without one is compared with the default branch's newest, which it started
+from. A run on any other branch is never the baseline: its code differs for other reasons.
 """
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 from uuid import UUID
 
 from sqlalchemy import or_
@@ -24,6 +25,7 @@ from rhesis.backend.jobs.enums import RunStatus
 
 _SDK_CONNECTION = "sdk_connection"
 _FUNCTION_NAME = "function_name"
+_USUAL_DEFAULT_BRANCHES = ("main", "master")
 
 
 def _function_of(endpoint: Optional[Endpoint]) -> Optional[str]:
@@ -83,11 +85,27 @@ def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
     group = db.get(DevWork, run.dev_work_id)
     if group is None:
         return None
+    query = query.join(DevWork, TestRun.dev_work_id == DevWork.id)
     return (
-        query.join(DevWork, TestRun.dev_work_id == DevWork.id)
-        .filter(DevWork.branch == group.branch)
-        .first()
+        query.filter(DevWork.branch == group.branch).first()
+        or query.filter(DevWork.branch.in_(_default_branches(run))).first()
     )
+
+
+def _default_branches(run: TestRun) -> Sequence[str]:
+    """The default branch when a sync from it said so, else what it is usually named."""
+    test_set = run.test_configuration.test_set
+    source = (test_set.file_source if test_set is not None else None) or {}
+    if source.get("on_default_branch"):
+        return [source["branch"]]
+    return _USUAL_DEFAULT_BRANCHES
+
+
+def baseline_branch(db: Session, run: TestRun, baseline: TestRun) -> Optional[str]:
+    """The baseline's branch when it isn't the run's own."""
+    groups = [db.get(DevWork, r.dev_work_id) if r.dev_work_id else None for r in (run, baseline)]
+    own, other = (group.branch if group else None for group in groups)
+    return other if other != own else None
 
 
 def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
@@ -120,7 +138,8 @@ def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, 
         raise DevWorkProblem(
             404,
             DevRunError.NO_BASELINE,
-            "No earlier completed run of this test set on this branch and other code.",
+            "No earlier completed run of this test set on other code, on this branch or the "
+            "default one.",
             "This run is the baseline: change the code and run again.",
         )
     return found, BaselineKind.PREVIOUS

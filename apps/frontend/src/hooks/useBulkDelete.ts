@@ -1,3 +1,4 @@
+import { getApiErrorMessage } from '@/utils/error-utils';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, QueryKey } from '@tanstack/react-query';
 import { GridRowSelectionModel } from '@mui/x-data-grid';
@@ -149,11 +150,14 @@ export function useBulkDelete<TResp = void>({
         queryClient.invalidateQueries({ queryKey });
       }
       onSuccess?.();
-    } catch {
-      notifications.show(`Failed to delete ${itemLabelPlural}`, {
-        severity: 'error',
-        autoHideDuration: 6000,
-      });
+    } catch (error) {
+      const failed = `Failed to delete ${itemLabelPlural}`;
+      // A conflict says what stands in the way, such as a file that owns a test.
+      const isConflict = (error as { status?: number })?.status === 409;
+      notifications.show(
+        isConflict ? getApiErrorMessage(error, failed) : failed,
+        { severity: 'error', autoHideDuration: 6000 }
+      );
     } finally {
       setIsDeleting(false);
       setDeleteModalOpen(false);

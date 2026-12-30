@@ -60,6 +60,10 @@ class ToolCallTrajectory(TraceRule):
         self.arguments = ArgumentMatch(arguments)
         super().__init__(self._rule_config(name or "Tool Call Trajectory", description, target, id))
 
+    @property
+    def settings(self) -> Dict[str, Any]:
+        return {"match": self.match.value, "arguments": self.arguments.value}
+
     @classmethod
     def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
         unknown = set(config) - {"match", "arguments"}

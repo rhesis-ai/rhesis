@@ -56,12 +56,12 @@ Never count items from `list_test_results` for totals — the list may be pagina
 ```
 list_test_results
   $filter=test_run_id eq '<uuid>'
-  $select=id,status,prompt,requirement,metric_scores
+  $select=id,test,execution,verdict
 ```
 
-Keep `$select` minimal. Add `response` only if you need the full endpoint response — it is a large field that causes truncation.
+Keep `$select` minimal. Name `test_output` (the reply) or `test_metrics` (scores and reasons) only when you need them — they are large fields that cause truncation.
 
-**Status values:** `Passed` | `Failed`
+**Outcome:** `execution` is `ok` or `error`; `verdict` is `pass`, `fail` or `inconclusive`, and empty when the test errored
 
 To understand a specific failure in depth, call `get_test_result` with the result ID. Key fields:
 - `test_output.output` — the endpoint's actual response

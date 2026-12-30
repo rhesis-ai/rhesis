@@ -35,6 +35,7 @@ from rhesis.backend.app.dependencies import get_tenant_context
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.file import FileEntityType
+from rhesis.backend.app.services.kept_in_file import refuse_test_edit
 from rhesis.backend.app.services.storage_service import NotSupportedError, StorageService
 from rhesis.backend.app.utils.content_disposition import attachment_disposition
 
@@ -159,18 +160,19 @@ async def upload_files(
             detail=f"Maximum {MAX_FILES_PER_REQUEST} files per request.",
         )
 
-    existing_total, max_position = await _run_in_session(
-        organization_id,
-        str(user_id),
-        lambda db: (
+    def _existing(db: Session) -> tuple[int, int]:
+        if entity_type is FileEntityType.TEST:
+            refuse_test_edit(db, [entity_id], organization_id)
+        return (
             file_crud.get_entity_files_total_size(
                 db, entity_id, entity_type.value, organization_id
             ),
             file_crud.get_entity_files_max_position(
                 db, entity_id, entity_type.value, organization_id
             ),
-        ),
-    )
+        )
+
+    existing_total, max_position = await _run_in_session(organization_id, str(user_id), _existing)
     next_position = max_position + 1
 
     created_files: List[schemas.FileResponse] = []
@@ -576,6 +578,9 @@ async def delete_file(
     organization_id, user_id = tenant_context
 
     def _delete(db: Session) -> Optional[schemas.FileResponse]:
+        stored = file_crud.get_file(db, file_id, organization_id)
+        if stored and stored.entity_type == FileEntityType.TEST.value:
+            refuse_test_edit(db, [stored.entity_id], organization_id)
         row = file_crud.delete_file(db, file_id, organization_id, user_id)
         if not row:
             return None

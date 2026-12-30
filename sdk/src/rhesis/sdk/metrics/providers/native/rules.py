@@ -139,9 +139,25 @@ class TraceRule(BaseMetric):
             id=id,
         )
 
+    def __init__(self, config: MetricConfig):
+        self.config = config
+        super().__init__(config)
+
     def set_model(self, model: Any) -> Any:
         """No model is used, so none is built."""
         return None
+
+    @property
+    def settings(self) -> Dict[str, Any]:
+        """The rule's settings as the platform stores them in the metric's ``config``."""
+        raise NotImplementedError
+
+    def _push_body(self, config: MetricConfig, updating: bool) -> Dict[str, Any]:
+        settings = self.validate_config(self.settings)
+        if config.target is not None:
+            check_target(self, config.target)
+        sent = metric_push_body(config, updating)
+        return {**sent, "config": {**settings, **sent.get("config", {})}}
 
 
 class FieldRule(TraceRule):
@@ -189,12 +205,10 @@ class FieldRule(TraceRule):
         self.negate = negate
         self.span_kind = _span_kind(span_kind)
         self.span_name = span_name
-        self.config = self._rule_config(name or self.statement, description, target, id)
-        super().__init__(self.config)
+        super().__init__(self._rule_config(name or self.statement, description, target, id))
 
     @property
     def settings(self) -> Dict[str, Any]:
-        """The rule's settings as the platform stores them in the metric's ``config``."""
         return _rule_settings(
             self.field, self.op, self.value, self.negate, self.span_kind, self.span_name
         )
@@ -206,17 +220,10 @@ class FieldRule(TraceRule):
         that means the same in Postgres, without nested repeats. A ValueError names what is
         wrong; when the API refuses it, a ``RhesisAPIError`` gives the API's message.
         ``overwrite=True`` replaces the stored rule with this name, if there is one."""
-        settings = self.validate_config(self.settings)
+        save_metric(self, self._push_body, overwrite)
 
-        def body(config: MetricConfig, updating: bool) -> Dict[str, Any]:
-            if config.target is not None:
-                check_target(self, config.target)
-            sent = metric_push_body(config, updating)
-            sent["evaluation_prompt"] = self.statement
-            sent["config"] = {**settings, **sent.get("config", {})}
-            return sent
-
-        save_metric(self, body, overwrite)
+    def _push_body(self, config: MetricConfig, updating: bool) -> Dict[str, Any]:
+        return {**super()._push_body(config, updating), "evaluation_prompt": self.statement}
 
     @classmethod
     def pull(cls, name: Optional[str] = None, nano_id: Optional[str] = None) -> "FieldRule":
@@ -402,6 +409,15 @@ class ResponseRule(TraceRule):
             else f"Response {match.replace('_', ' ')}"
         )
         super().__init__(self._rule_config(name or default_name, description, target, id))
+
+    @property
+    def settings(self) -> Dict[str, Any]:
+        settings = {
+            "match": self.match,
+            "similarity": self.similarity,
+            "min_similarity": self.min_similarity,
+        }
+        return {name: value for name, value in settings.items() if value is not None}
 
     @classmethod
     def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:

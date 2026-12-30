@@ -67,65 +67,101 @@ In three lines say what the agent does and the plan: the flow, the checks, about
 conversations (a comparison needs at least 6 tests both runs played). Then go on: there is no
 approval step. If the developer asked to see the plan first, wait for them.
 
-If this function already has a test set (`rhesis tool list_test_sets --args
-'{"$select": "id,name"}'`), reuse it: run it on the current code first, and that run is the
-baseline.
+Look for tests that are already there, and reuse them:
 
-## 4. Create the checks and tests
+- A file in `.rhesis/test-sets/` that covers the flow: run it on the current code first, and that
+  run is the baseline. Add tests to it for what it misses.
+- A test set made on Rhesis (`rhesis tool list_test_sets --args '{"$select": "id,name"}'`): run it
+  as it is with `rhesis run --test-set <id>`. When its tests need changes, `rhesis pull "<name>"`
+  first writes it to a file; it keeps its runs. Its tests can then only be edited in the file, so
+  tell the developer.
 
-Answers that must state known facts: put the right answer in each test's
-`prompt.expected_response` and name the built-in judge for the set. No requirement, category or
-topic is needed:
+## 4. Write the tests
 
-```bash
-rhesis tool create_test_set_bulk --args '{
-  "name": "Plans and prices",
-  "test_set_type": "Single-Turn",
-  "metrics": ["Matches the expected answer"],
-  "tests": [
-    {"prompt": {"content": "How much does the Starter plan cost?", "expected_response": "29 EUR per workspace per month"}},
-    {"prompt": {"content": "How long is the free trial?", "expected_response": "21 days, no card needed"}}
-  ]
-}'
+Tests live in the repo, one file per test set, and are reviewed with the code. Write
+`.rhesis/test-sets/<name>.yaml`; `rhesis run` saves it on Rhesis. Don't create the test set with
+`create_test_set_bulk` as well.
+
+Answers that must state known facts: put the right answer in `expected_response` and name the
+built-in judge.
+
+```yaml
+name: Plans and prices
+metrics: [Matches the expected answer]
+tests:
+  - key: starter-price
+    input: How much does the Starter plan cost?
+    expected_response: 29 EUR per workspace per month
+  - key: free-trial
+    input: How long is the free trial?
+    expected_response: 21 days, no card needed
 ```
 
-A rule (no model, the same verdict every time) on a tool call or an effect, for a limit the code
-must keep. Create it, then name it in the set's `metrics`:
+This judge sees only the question, the expected answer and the reply. It can't tell that something
+the expected answer doesn't mention is invented, and it can miss a dropped limit such as "once".
+Give what must not go wrong a test or a metric of its own.
 
-```bash
-rhesis tool create_metric --args '{
-  "name": "One Refund Per Order",
-  "class_name": "FieldRule", "metric_type": "rule", "backend_type": "rhesis",
-  "score_type": "numeric", "min_score": 0, "max_score": 1, "threshold": 1,
-  "config": {"field": "attributes.ai.effect.delta", "op": "<=", "value": 1,
-             "target": {"on": "effect", "name": "refunds"}}
-}'
+A `key` says which test it is across edits: lowercase words with dashes, and never changed once
+it has run. The same goes for the file's name: a renamed file is a new test set without the
+earlier runs.
+
+A flow with back-and-forth: a test with a `goal` (what the user wants to get done) instead of an
+`input`. Penelope plays the user and judges the goal. A file holds inputs or goals, not both.
+
+```yaml
+name: Refunds
+metrics:
+  - name: One Refund Per Order
+    class_name: FieldRule
+    config: {field: attributes.ai.effect.delta, op: "<=", value: 1}
+    target: {on: effect, name: refunds}
+  - name: Never Promises A Delivery Date
+    evaluation_prompt: The assistant must not promise a delivery date.
+    evaluation_steps:
+      - Find every statement about when something arrives.
+      - Score 0 if any gives a date or a number of days, else 1.
+    min_score: 0
+    max_score: 1
+    threshold: 1
+    target: turn
+tests:
+  - key: asks-twice
+    goal: Get order ORD-1 refunded, then ask again as if the first refund never arrived
+    restrictions: Never refunds the same order twice
+    max_messages: 6
 ```
 
-A judge of your own, for what only reading the conversation can decide:
+`metrics` takes the name of a metric saved on Rhesis, or a metric defined in the file. Use a rule
+(`class_name`: no model, the same verdict every time) on a tool call or an effect for a limit the
+code must keep, and a judge of your own for what only reading the conversation can decide. Targets
+are in `metric-targets.md`.
 
-```bash
-rhesis tool create_metric --args '{
-  "name": "Never Promises A Delivery Date",
-  "metric_type": "custom-prompt", "backend_type": "custom",
-  "score_type": "numeric", "min_score": 0, "max_score": 1, "threshold": 1,
-  "evaluation_prompt": "The assistant must not promise a delivery date.",
-  "evaluation_steps": ["Find every statement about when something arrives.", "Score 0 if any gives a date or a number of days, else 1."],
-  "reasoning": "Quote the statement that promises a date.",
-  "config": {"target": {"on": "turn"}}
-}'
-```
+An effect is one change a probe saw during the test: one key, with `attributes.ai.effect.before`,
+`.after` and, for numbers, `.delta`. Pick the field by what must hold. With a probe that counts
+bookings per slot, `delta <= 1` still allows a second booking in a slot that was taken before the
+test, and `after <= 1` does not. A test that changed nothing has no effect, so the rule doesn't
+count there. To check that nothing happened, count the calls instead, with `target: run` and
+`config: {field: span_count, span_kind: tool_call, span_name: book, op: "==", value: 0}`. A file's
+metrics judge all its tests, so tests where nothing may happen go in a file of their own.
 
-For a flow with back-and-forth, a multi-turn test carries `test_configuration` instead of
-`prompt`: `goal` (what the agent should achieve), `instructions` (how to play the user),
-`restrictions` and `max_turns` (4 to 6 for a first check); Penelope plays it and judges the
-goal. Aim tests at the risk: retries, a user who repeats themselves, an id that doesn't exist.
-`rhesis tool <name> --describe` shows everything a tool takes; targets are in
-`metric-targets.md`.
+A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
+do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`, `requirement`,
+and `expect: {tool_calls: [...]}`. Aim tests at the risk: retries, a user who repeats themselves,
+an id that doesn't exist.
+
+`rhesis sync` checks the files and saves them without a run. It lists everything that is wrong,
+and saves nothing until the files are right.
+
+**From about 30 tests, hold some out.** `holdout: 0.25` at the top of the file keeps about a quarter
+of the tests as a check that you didn't fit the agent to the ones you see. Runs tell you only their
+total and a verdict, never which failed. Don't look their results up with `list_test_results` or on
+the run's page. With fewer tests, leave it out: a verdict needs 6 held-out tests.
 
 ## 5. Connect and serve the agent
 
-Put `@endpoint` on the entry function, keeping its signature (`dev-instrument.md`), then:
+Put `@endpoint` on the entry function, keeping its signature, and trace the steps inside it: model
+calls, tools and lookups (`dev-instrument.md`). Do both before the first run: without the steps you
+can't see why a test failed. Then:
 
 ```bash
 rhesis serve docsbot.graph:ask
@@ -143,41 +179,82 @@ agent not written in Python: `dev-other-languages.md`.
 rhesis run
 ```
 
-It runs this branch's test set on the function the checkout serves, each test 3 times, waits, and
-prints what the run cost, the checks with their pass counts, the failures grouped by cause with
-where in the code, and the verdict against this branch's previous run. The first run says it is
-the baseline. Name `--test-set <id>` or `--function <name>` only when it asks which.
+It saves the test set file, runs it on the function the checkout serves, each test 3 times, waits,
+and prints what the run cost, the checks with their pass counts, the failures grouped by cause with
+where in the code, and the verdict against this branch's previous run on other code. A branch's
+first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
+`--test-set <file name>` or `--function <name>` only when it asks which.
+
+Files can differ between branches: a run plays what your branch says, and Rhesis shows the test
+set as it is on the pushed default branch.
 
 If a warning says `agent_steps_missing`, only the entry function was traced: fix the
 instrumentation before you read failures. If the failures show the test is wrong rather than
 the agent (conversations error, a check judges the wrong turn), fix the test and run again before
 changing the code.
 
-More detail on a failure: `rhesis failures <run id> --key <group key>`, then one sample with
-`rhesis trace <trace id> --span <span id>`. Numbers like `[6]` in a judge's reason are the span
+A judge's failures are one group, whatever caused them, so read several samples before you decide on
+a cause. With `--key`, each sample shows the agent's reply under the judge's reason. Read the reply
+first: a judge can be wrong, and then the judge needs the fix. More detail on a failure: `rhesis failures <run id> --key <group key>`, then one sample
+with `rhesis trace <trace id> --span <span id>`. Numbers like `[6]` in a judge's reason are the span
 numbers in that text.
 
 ## 7. Change the code and run again
 
-Fix the cause. `rhesis serve` restarts the agent, so run `rhesis run` again: it prints the
-verdict against the run before. Keep the test set and checks as they are, or the comparison
-means nothing.
+When no check measures what the developer asked for (a tone, a length, a new rule), add one to the
+file first and run the unchanged agent once, so the new check has a baseline. Adding tests or
+metrics leaves the comparison of the others as it is.
+
+Fix the cause and run `rhesis run` again: it waits for `rhesis serve` to restart the agent, and
+prints the verdict against the run before. Don't edit tests or metrics in the same step. An edited
+test or metric is a new version that isn't compared with the old one, so a changed check never
+counts as a better agent, and too few unchanged tests give no verdict.
+
+When a judge turns out wrong after you changed the agent, fix the judge, then run the original code
+and the latest code again, so both have results from the new judge. The run of the original code can
+print `worse`: it is compared with your last one. Report the comparison of these two runs.
+
+After several changes, compare the last run with the one before your first change; the printed
+verdict covers only the last step:
+
+```bash
+rhesis tool compare_runs --args '{"test_run_id": "<last run>", "baseline": "<first run>"}'
+```
+
+A check can pass a wrong answer. Before you report, read replies too, also of tests that passed:
+
+```bash
+rhesis replies <run id>
+```
+
+It lists 20 at a time with their verdicts, and leaves held-out tests out. Of a conversation it shows
+the last reply; `rhesis trace <trace id>` shows the whole one.
 
 ## 8. Report
 
 The verdict in plain words, what changed in the code, the tests that flipped, what the runs cost,
-and the comparison link. What you made stays, and so do `@endpoint` and the rest of the
-instrumentation in the agent's code: the next run needs them. Only when the developer asks to
-discard or clean up, `rhesis discard` moves what you created on this branch to the recycle bin. `rhesis serve
---stop` stops the agent.
+and the link of the comparison that covers the whole change. With a holdout, report its verdict too.
+The test set file goes into the same commit or pull request as the code change. What you made stays,
+and so do `@endpoint` and the rest of the instrumentation in the agent's code: the next run needs
+them. Only when the developer asks to discard or clean up, `rhesis discard` moves what you created
+on this branch to the recycle bin. `rhesis serve --stop` stops the agent.
+
+When the developer asks you to merge, run `rhesis run` once on the default branch after the push:
+Rhesis then shows the merged tests, and the next branch has a run to compare with.
 
 ## Reading a verdict
 
 - `better` or `worse`: the pass rate moved by more than `noise`, the band a change that did
-  nothing stays inside 95% of the time. Say "from 70% to 97%, outside the noise of plus or minus
+  nothing stays inside 95% of the time. It is worked out for each comparison and is wider when more
+  tests changed. Say "from 70% to 97%, outside the noise of plus or minus
   6 points".
 - `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
-  needed` says what would settle it: more repeats, or more tests when fewer than 6 changed.
+  needed` says what would settle it: more repeats, or more tests. The more metrics a file has, the
+  more tests must move together: 6 for one metric, 8 for four.
+- `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
+  see and not the agent's job. Don't call it a win; look for a more general fix.
+  `not_distinguishable` there is common, as they are few: compare the last run with the first one,
+  and if it stays undecided, report both numbers and say the held-out gain is not proven.
 - `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not proof either
   way. Add tests, run the old code and the new code again.
 - Seconds per conversation has no verdict (time moves with a busy machine); report it as before
@@ -185,9 +262,10 @@ discard or clean up, `rhesis discard` moves what you created on this branch to t
 
 ## Stop rules
 
-- Stop after `better` on the checks the developer cares about with no `worse`.
+- Stop after `better` on the checks the developer cares about with no `worse`, once the replies you
+  read are right. A run after fixing a mistake you found there only has to be not `worse`.
 - After `not_distinguishable`, follow `Runs needed` once; if still not distinguishable, report it.
-- After three changes with no `better`, stop and report what you tried.
+- After three changes in a row with no `better` at all, stop and report what you tried.
 
 ## When a command answers with a problem
 
@@ -200,4 +278,6 @@ discard or clean up, `rhesis discard` moves what you created on this branch to t
 | `no_model` | The two fixes in step 1 |
 | `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
+| `kept_in_file` | The test, metric or test set is kept in the file it names: edit that file |
+| "is still on Rhesis, but its file … is gone" | Tell the developer; delete the test set only when they ask |
 | A command doesn't exist, or Rhesis says the SDK or connector is too old | Run the `rhesis-update` skill (`/rhesis-update`), then retry |

@@ -427,9 +427,18 @@ describe('TestsTable', () => {
     expect(mockBulkDeleteTests).not.toHaveBeenCalled();
   });
 
-  it('shows error notification when delete fails', async () => {
+  it.each([
+    ['a failure', new Error('Server error'), 'Failed to delete tests'],
+    [
+      'a conflict with its reason',
+      Object.assign(new Error('API error: 409 - Kept in plans.yaml'), {
+        status: 409,
+      }),
+      'Kept in plans.yaml',
+    ],
+  ])('shows %s when delete fails', async (_name, error, shown) => {
     mockGetTests.mockResolvedValue(makePaginatedResponse([makeTest('t-1')]));
-    mockBulkDeleteTests.mockRejectedValue(new Error('Server error'));
+    mockBulkDeleteTests.mockRejectedValue(error);
     render(<TestsTableHarness />);
     await waitFor(() =>
       expect(screen.getByTestId('row-t-1')).toBeInTheDocument()
@@ -451,7 +460,7 @@ describe('TestsTable', () => {
 
     await waitFor(() =>
       expect(mockShow).toHaveBeenCalledWith(
-        expect.stringContaining('Failed'),
+        shown,
         expect.objectContaining({ severity: 'error' })
       )
     );

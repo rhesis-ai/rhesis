@@ -26,8 +26,6 @@ import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import SelectMetricsDialog from '@/components/common/SelectMetricsDialog';
-import { useCan } from '@/components/common/Can';
-import { Capability } from '@/constants/capabilities';
 import type { UUID } from 'crypto';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { testSetKeys } from '@/constants/query-keys';
@@ -40,6 +38,8 @@ import { SectionCard } from '@/components/common/SectionCard';
 
 interface TestSetMetricsProps {
   testSetId: string;
+  /** Whether the caller may change which metrics the set has. */
+  editable: boolean;
 }
 
 const getBackendIcon = (backendType?: string) => {
@@ -68,7 +68,10 @@ const getScoreTypeIcon = (scoreType?: string) => {
   }
 };
 
-export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
+export default function TestSetMetrics({
+  testSetId,
+  editable,
+}: TestSetMetricsProps) {
   const { status } = useSession();
   const [isRemoving, setIsRemoving] = useState<string | null>(null);
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false);
@@ -77,7 +80,6 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
     id: string;
     name: string;
   } | null>(null);
-  const canEditTestSet = useCan(Capability.TestSet.UPDATE);
 
   const notifications = useNotifications();
   const queryClient = useQueryClient();
@@ -147,7 +149,7 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
 
   const excludeMetricIds = metrics.map(m => m.id as UUID);
 
-  const addMetricButton = canEditTestSet ? (
+  const addMetricButton = editable ? (
     // The section-card outlined button, like "Add Metric" on a project's traces.
     <Button
       size="small"
@@ -160,7 +162,7 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
     </Button>
   ) : null;
 
-  const metricsDialog = canEditTestSet ? (
+  const metricsDialog = editable ? (
     <SelectMetricsDialog
       open={metricsDialogOpen}
       onClose={() => setMetricsDialogOpen(false)}
@@ -265,7 +267,7 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
             }}
           >
             {/* Remove button */}
-            {canEditTestSet && (
+            {editable && (
               <Tooltip title="Remove metric from test set">
                 <IconButton
                   size="small"

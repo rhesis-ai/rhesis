@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS, Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
 from rhesis.backend.app.schemas.references import (
     CategoryReference,
     PromptReference,
@@ -104,7 +106,13 @@ class Test(TestBase, ServerIdentity):
 
 
 # The detailed model with expanded relations. parent/source/organization/project: unused, excluded.
-class TestDetail(Test):
+class TestDetail(Test, WithFileAffordances):
+    __resource_type__: ClassVar[Optional[str]] = ResourceType.TEST
+    __file_actions__: ClassVar[tuple[str, ...]] = (
+        Permission.Test.UPDATE,
+        Permission.Test.DELETE,
+    )
+
     # Include the full related objects instead of just IDs
     counts: Optional[Dict[str, Any]] = None
     prompt: Optional[PromptReference] = None

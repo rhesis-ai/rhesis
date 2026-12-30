@@ -115,6 +115,17 @@ test_set = TestSets.pull(name="Safety Evaluation")
 test_set.to_csv("exported_tests.csv")`}
 </CodeBlock>
 
+### YAML Files
+
+`from_yaml()` reads a [test set file](/docs/test-sets/test-set-files) and `to_yaml()` writes one. Pushing a test set read from a file updates the one with that file name instead of creating another:
+
+<CodeBlock filename="yaml_test_set.py" language="python">
+{`from rhesis.sdk.entities.test_set import TestSet
+
+test_set = TestSet.from_yaml(".rhesis/test-sets/plans.yaml")
+test_set.push()`}
+</CodeBlock>
+
 ### Annotations
 
 `test_set.get_annotations()` returns every human verdict left on the results and traces its runs produced. See [Annotations](/sdk/entities/annotations).

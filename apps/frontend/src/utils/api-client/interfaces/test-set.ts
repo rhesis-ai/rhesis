@@ -1,6 +1,7 @@
 import { UUID } from 'crypto';
 import { Status } from './status';
 import { Tag } from './tag';
+import type { WithFileAffordances } from '@/types/affordances';
 import type { MetricTarget } from './metric';
 
 // User interface for the nested user data
@@ -37,7 +38,7 @@ export interface TestSetMetric {
 /** Which metrics `getTestSetMetrics` lists: the set's own, or its tests' requirements'. */
 export type TestSetMetricSource = 'test_set' | 'requirements';
 
-export interface TestSet {
+export interface TestSet extends WithFileAffordances {
   id: UUID;
   name: string;
   description?: string;

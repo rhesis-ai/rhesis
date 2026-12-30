@@ -14,6 +14,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_items_detail,
     update_item,
 )
+from rhesis.backend.app.utils.hidden_rows import is_current_test
 from rhesis.backend.app.utils.query_utils import include
 
 _REPORT_RELATED_FIELDS = [
@@ -273,7 +274,7 @@ def count_tests_by_requirement(
         return {}
     rows = (
         db.query(models.Test.requirement_id, func.count(models.Test.id))
-        .filter(models.Test.requirement_id.in_(ids))
+        .filter(models.Test.requirement_id.in_(ids), is_current_test())
         .group_by(models.Test.requirement_id)
         .all()
     )

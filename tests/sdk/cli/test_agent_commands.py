@@ -113,7 +113,32 @@ def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
 
     assert main(["run"]) == 0
 
-    assert "First run on this branch: it is the baseline." in capsys.readouterr().out
+    assert "this one is the baseline" in capsys.readouterr().out
+
+
+def test_a_run_that_fails_fails_the_command(api, api_key, monkeypatch, capsys):
+    """Every conversation errored, so there is nothing to compare."""
+    _finished(api, monkeypatch)
+    failed = {**DONE, "run": {**DONE["run"], "status": "failed"}}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=failed))
+    for args in (["run"], ["run", "--fail-on", "worse"]):
+        assert main(args) == agent_commands.RUN_FAILED
+    assert "No comparison: the run did not complete." in capsys.readouterr().out
+
+
+def test_fail_on_needs_a_comparison(api, api_key, monkeypatch):
+    broken = Reply(500, {"detail": "Internal error"})
+    _finished(api, monkeypatch, compare=broken)
+    assert main(["run", "--fail-on", "worse"]) == agent_commands.RUN_FAILED
+    _finished(api, monkeypatch, compare=broken)
+    assert main(["run"]) == 0
+
+
+def test_the_verdict_names_the_baselines_branch(api, api_key, monkeypatch, capsys):
+    baseline = {**COMPARED["baseline"], "branch": "main"}
+    _finished(api, monkeypatch, compare=Reply(body={**COMPARED, "baseline": baseline}))
+    assert main(["run"]) == 0
+    assert "against previous run r-0 on main (2 tests matched)" in capsys.readouterr().out
 
 
 def test_run_passes_what_is_named(api, api_key, monkeypatch):
@@ -134,6 +159,33 @@ def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):
     assert main(["run", "--fail-on", "worse"]) == 0
     _finished(api, monkeypatch, compare=Reply(body={**COMPARED, "verdict": "not_distinguishable"}))
     assert main(["run", "--fail-on", "not-better"]) == agent_commands.VERDICT_REACHED
+
+
+def test_a_worse_holdout_fails_the_run(api, api_key, monkeypatch, capsys):
+    """Better on the tests the agent could see, worse on the others."""
+    held_out = {"tests": 8, "before": 0.9, "after": 0.4, "noise": 0.3, "p": 0.01}
+
+    def compared(verdict):
+        return Reply(body={**COMPARED, "held_out": {**held_out, "verdict": verdict}})
+
+    _finished(api, monkeypatch, compare=compared("worse"))
+    assert main(["run", "--fail-on", "worse"]) == agent_commands.VERDICT_REACHED
+    assert (
+        "Held-out tests (8): 0.9 to 0.4 (noise +/- 0.3, p 0.01): worse" in capsys.readouterr().out
+    )
+    _finished(api, monkeypatch, compare=compared("too_few_tests"))
+    assert main(["run", "--fail-on", "not-better"]) == 0
+
+
+def test_the_holdout_is_one_total(api, api_key, capsys, monkeypatch):
+    _finished(api, monkeypatch)
+    api.route("POST", "/dev_work/runs", Reply(body={**STARTED, "tests": 30, "held_out": 8}))
+    done = {**DONE, "held_out": {"tests": 8, "passed": 20, "of": 24}}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=done))
+    assert main(["run"]) == 0
+    out = capsys.readouterr().out
+    assert "Test set: Refunds (30 tests, 8 held out)" in out
+    assert "Held out: 20 of 24 conversations passed (8 tests; which ones failed" in out
 
 
 def test_run_no_wait_returns_at_once(api, api_key, capsys):
@@ -158,6 +210,15 @@ def test_summary_splits_the_cost_into_the_agent_and_rhesis(api, api_key, capsys)
     api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "run": run}))
     assert main(["summary", "r-1"]) == 0
     assert "completed, 0.0196 USD (agent 0.0098, Rhesis 0.0098)" in capsys.readouterr().out
+
+
+def test_an_unknown_agent_cost_is_not_shown_as_free(api, api_key, capsys):
+    run = {**DONE["run"], "agent_cost_usd": 0.0}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "run": run}))
+    assert main(["summary", "r-1"]) == 0
+    assert "0.02 USD for Rhesis (the agent's own cost is not in its traces)" in (
+        capsys.readouterr().out
+    )
 
 
 def test_summary_plain(api, api_key, capsys):

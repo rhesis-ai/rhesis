@@ -177,6 +177,7 @@ def _settings_attributes(
     from rhesis.backend.app.services.test_set import (
         TESTS_TAGGED_KEY,
         TESTS_TAGGED_MATCH_KEY,
+        VERSIONS_KEY,
         count_test_set_tests,
         no_tagged_tests_message,
         resolve_metrics_source,
@@ -188,7 +189,7 @@ def _settings_attributes(
         k: v
         # The schema fills the mode in, so there is no default to repeat here.
         for k, v in (settings.execution_options or {}).items()
-        if k != TESTS_TAGGED_KEY
+        if k not in (TESTS_TAGGED_KEY, VERSIONS_KEY)
     }
     if settings.tests_tagged:
         if (

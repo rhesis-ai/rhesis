@@ -13,7 +13,7 @@ import TestSetDetailsCard from './TestSetDetailsCard';
 import TestSetMetrics from './TestSetMetrics';
 import EntityTagsCard from '@/components/common/EntityTagsCard';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
-import { useCan } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import TestSetLinkedTestsSection from './TestSetLinkedTestsSection';
 import TestSetRunsGrid from './TestSetRunsGrid';
@@ -41,7 +41,8 @@ export default function TestSetDetailTabs({
 }: TestSetDetailTabsProps) {
   const router = useRouter();
   const { activeTab, handleTabChange } = useDetailTabNav(TAB_KEYS);
-  const canEditTestSet = useCan(Capability.TestSet.UPDATE);
+  const canTag = useCan(Capability.TestSet.UPDATE);
+  const canEditTestSet = can(testSet, Capability.TestSet.UPDATE);
 
   const navTabs = TAB_KEYS.map((key, index) => {
     const Icon = TAB_ICONS[key];
@@ -69,11 +70,14 @@ export default function TestSetDetailTabs({
 
       <DetailTabPanel value={activeTab} index={0} prefix="test-set-detail">
         <TestSetDetailsCard testSet={testSet} onUpdate={handleUpdate} />
-        <TestSetMetrics testSetId={testSet.id as string} />
+        <TestSetMetrics
+          testSetId={testSet.id as string}
+          editable={canEditTestSet}
+        />
         <EntityTagsCard
           entityType={EntityType.TEST_SET}
           entity={testSet}
-          disabled={!canEditTestSet}
+          disabled={!canTag}
         />
       </DetailTabPanel>
 
@@ -84,6 +88,7 @@ export default function TestSetDetailTabs({
           testCount={testCount}
           initialTests={initialTests}
           isGenerating={isGenerating}
+          editable={canEditTestSet}
         />
       </DetailTabPanel>
 

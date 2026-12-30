@@ -1,6 +1,5 @@
 import json
 import logging
-from types import SimpleNamespace
 from typing import Any, List, Optional, Tuple, Union
 from uuid import UUID
 
@@ -43,13 +42,13 @@ from rhesis.backend.app.services.endpoint_report import (
     full_endpoint_report,
     metric_target_warnings,
 )
+from rhesis.backend.app.services.kept_in_file import attach_kept_in_file, refuse_metric_edit
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_target_choices import metrics_for_target
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.saved_target import (
     SavedTargetNotFound,
-    check_same_project,
-    linked_config,
+    follow_saved_target,
     refuse_diverging_target,
     resolve_saved_target,
 )
@@ -112,45 +111,11 @@ def _follow_saved_target(
     """Point ``metric`` at the saved target it names by id or name, its config.target the
     saved definition plus its own pass rule. 422 for a name or id the project doesn't hold, or
     a target the metric's class can't take."""
-    if metric.saved_target_id is None and not metric.saved_target_name:
-        return
+    project_id = stored.project_id if stored else project_id_from_scope(db)
     try:
-        # Locked, so an edit to it can't pass this metric by.
-        saved = resolve_saved_target(
-            db, organization_id, metric.saved_target_id, metric.saved_target_name, lock=True
-        )
-    except SavedTargetNotFound as e:
+        follow_saved_target(db, organization_id, metric, project_id, stored)
+    except (SavedTargetNotFound, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    config = metric.config if metric.config is not None else (stored.config if stored else None)
-    try:
-        check_same_project(stored.project_id if stored else project_id_from_scope(db), saved)
-        metric.config = linked_config(_class_of(metric, stored), saved.target, config)
-    except (ValueError, TypeError) as e:
-        raise HTTPException(
-            status_code=422, detail=f"The saved target “{saved.name}” doesn't fit: {e}"
-        ) from e
-    metric.saved_target_id = saved.id
-    metric.saved_target_name = None
-
-
-# What a target is checked against on a metric (linked_config reads them).
-_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
-
-
-def _class_of(
-    metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
-    stored: Optional[models.Metric],
-) -> Any:
-    """The fields a target is checked against: the update's, else the stored metric's."""
-    if stored is None:
-        return metric
-    sent = metric.model_dump(exclude_unset=True)
-    return SimpleNamespace(
-        **{
-            field: sent[field] if field in sent else getattr(stored, field, None)
-            for field in _CLASS_FIELDS
-        }
-    )
 
 
 def _lock_saved_target(db: Session, organization_id: str, saved_target_id: Any) -> None:
@@ -417,6 +382,7 @@ def improve_metric(
         raise HTTPException(status_code=404, detail="Metric not found")
     if _is_framework_metric(db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_READ_ONLY)
+    refuse_metric_edit(db, db_metric, organization_id)
 
     try:
         existing = {
@@ -823,7 +789,7 @@ def _target_json(raw: str) -> Any:
 
 
 @router.get("/", response_model=list[schemas.MetricDetail])
-@with_count_header(model=models.Metric)
+@with_count_header(model=models.Metric, extra_filter=metric_crud.metric_list_filter())
 def read_metrics(
     response: Response,
     skip: int = 0,
@@ -871,11 +837,12 @@ def read_metrics(
                 filter,
                 organization_id,
                 user_id,
-                extra_filter=metric_crud.metric_target_filter(target),
+                extra_filter=metric_crud.metric_list_filter(target),
             )
         )
 
     attach_tuning_case_counts(db, results, organization_id)
+    attach_kept_in_file(db, results, organization_id)
 
     return results
 
@@ -892,7 +859,7 @@ def read_metrics_for_target(
     """Metrics to give a target of kind ``on``: those that can judge it first, then the
     rest, each by name."""
     organization_id, user_id = tenant_context
-    return metrics_for_target(
+    metrics = metrics_for_target(
         db,
         on,
         search=search,
@@ -900,6 +867,7 @@ def read_metrics_for_target(
         organization_id=organization_id,
         user_id=user_id,
     )
+    return attach_kept_in_file(db, metrics, organization_id)
 
 
 @router.get("/{metric_id}", response_model=schemas.MetricDetail)
@@ -923,6 +891,7 @@ def read_metric(
     db_metric = metric_crud.get_metric(db, metric_id, organization_id, user_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    attach_kept_in_file(db, [db_metric], organization_id)
     detail = schemas.MetricDetail.model_validate(db_metric)
     if target_warnings and _may_read_traces(request, current_user, db_metric.project_id, db):
         detail.target_warnings = target_key_warnings(
@@ -956,6 +925,7 @@ def update_metric(
     db_metric = metric_crud.get_metric(db, metric_id=metric_id, organization_id=organization_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    refuse_metric_edit(db, db_metric, organization_id)
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
     if db_metric.saved_target_id is not None:
@@ -1031,6 +1001,7 @@ def delete_metric(
     db_metric = metric_crud.get_metric(db, metric_id=metric_id, organization_id=organization_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
+    refuse_metric_edit(db, db_metric, organization_id)
 
     return metric_crud.delete_metric(
         db=db, metric_id=metric_id, organization_id=organization_id, user_id=user_id

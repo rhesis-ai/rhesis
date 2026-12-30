@@ -122,7 +122,9 @@ def _default_contract_reason(failed: Sequence[CriterionEvaluation], total: int) 
     noun = "criterion" if total == 1 else "criteria"
     if not failed:
         return f"The system met all {total} {noun}."
-    names = "; ".join(c.criterion for c in failed)
+    names = "; ".join(
+        c.criterion + (" (must not happen)" if c.kind == "prohibited" else "") for c in failed
+    )
     return f"The system failed {len(failed)} of {total} {noun}: {names}."
 
 

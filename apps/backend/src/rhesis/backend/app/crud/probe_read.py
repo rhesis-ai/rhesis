@@ -1,6 +1,6 @@
 """Probe reads: the state each probe read before and after each test of a run."""
 
-from typing import Any, Dict, List
+from typing import Any, Collection, Dict, List
 
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
@@ -32,7 +32,9 @@ def link_probe_reads(db: Session, test_run_id: Any) -> None:
     )
 
 
-def failed_reads(db: Session, test_run_id: Any) -> List[Dict[str, Any]]:
+def failed_reads(
+    db: Session, test_run_id: Any, without_tests: Collection[str] = ()
+) -> List[Dict[str, Any]]:
     """Per probe, how many tests had a failed read and the first error seen."""
     rows = (
         db.query(
@@ -44,6 +46,7 @@ def failed_reads(db: Session, test_run_id: Any) -> List[Dict[str, Any]]:
             ProbeRead.test_run_id == test_run_id,
             ProbeRead.error.isnot(None),
             ProbeRead.deleted_at.is_(None),
+            ProbeRead.test_id.not_in(without_tests),
         )
         .group_by(ProbeRead.probe_name)
         .order_by(ProbeRead.probe_name)

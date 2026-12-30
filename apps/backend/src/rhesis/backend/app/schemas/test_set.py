@@ -1,11 +1,24 @@
+from collections import Counter
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    UUID4,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
+from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
+from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.user import UserReference
@@ -75,7 +88,10 @@ class TestSet(TestSetBase, ServerIdentity):
 # The detailed model with expanded relations. status is kept despite the exclusions
 # below: it's referenced today only as an OData filter path ('status.name'), so its
 # consumption is unclear rather than confirmed-unused.
-class TestSetDetail(TestSet):
+class TestSetDetail(TestSet, WithFileAffordances):
+    __resource_type__: ClassVar[Optional[str]] = ResourceType.TEST_SET
+    __file_actions__: ClassVar[tuple[str, ...]] = (Permission.TestSet.UPDATE,)
+
     name: Optional[str] = None
     tags: Optional[List[TagRead]] = None
     attributes: Optional[Dict[str, Any]] = None
@@ -258,6 +274,120 @@ class TestSetBulkCreate(BaseModel):
         )
 
 
+FileKey = Annotated[str, Field(max_length=100, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")]
+
+
+class SyncedTest(TestData):
+    """A test kept in a file. Its key names it for good; its content decides its version."""
+
+    key: FileKey
+
+    # The turn limits the file gives, before the platform's default fills one in.
+    _own_limits: frozenset = PrivateAttr(default=frozenset())
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def note_the_limits(cls, data: Any, handler: ModelWrapValidatorHandler) -> "SyncedTest":
+        test = handler(data)
+        if test.prompt is None and not test.test_configuration:
+            raise ValueError("give it a prompt, or a test_configuration with a goal")
+        sent = (data.get("test_configuration") if isinstance(data, dict) else None) or {}
+        test._own_limits = frozenset(n for n in sent if sent[n] is not None and "turns" in n)
+        return test
+
+    def sets_limit(self, name: str) -> bool:
+        return name in self._own_limits
+
+
+Holdout = Annotated[
+    float,
+    Field(
+        gt=0,
+        lt=1,
+        description="The share of the tests, picked by their keys, whose results a coding agent "
+        "sees only as a total.",
+    ),
+]
+
+
+class FileSource(BaseModel):
+    """Where a synced file is: its repository, its path there, and the checkout's branch."""
+
+    remote_url: Optional[str] = Field(
+        default=None, max_length=2048, description="The repository's remote, if it has one"
+    )
+    path: Optional[str] = Field(default=None, max_length=1024)
+    branch: Optional[str] = Field(default=None, max_length=200)
+    commit: Optional[str] = Field(default=None, max_length=64)
+    on_default_branch: bool = False
+
+
+class PulledTestSet(BaseModel):
+    """A test set made on the platform that this file is a copy of. It keeps its rows, and so
+    its history."""
+
+    test_set_id: UUID4
+    tests: Dict[str, UUID4] = Field(description="The id of each test, by its key in the file.")
+
+
+class TestSetSync(TestSetBulkCreate):
+    """A test set kept as a file, whole: a test it no longer lists leaves the test set."""
+
+    key: FileKey = Field(description="The file's name without its extension")
+    source: FileSource = Field(default_factory=FileSource)
+    tests: List[SyncedTest] = Field(min_length=1)
+    metrics: List[Union[str, MetricCreate]] = Field(
+        default_factory=list,
+        description="Saved metrics by name or id, and metrics defined in the file.",
+    )
+    holdout: Optional[Holdout] = None
+    pulled_from: Optional[PulledTestSet] = None
+
+    @field_validator("tests")
+    @classmethod
+    def keys_are_unique(cls, tests: List[SyncedTest]) -> List[SyncedTest]:
+        counts = Counter(test.key for test in tests)
+        if repeated := sorted(key for key, count in counts.items() if count > 1):
+            raise ValueError(f"two tests have the key {', '.join(repeated)}")
+        return tests
+
+
+class SyncedTestVersion(BaseModel):
+    key: str
+    id: UUID4
+    created: bool
+
+
+class SyncedMetricVersion(BaseModel):
+    name: str
+    id: UUID4
+    created: bool
+
+
+class OtherFile(BaseModel):
+    name: str
+    path: str
+
+
+class TestSetSyncResponse(BaseModel):
+    """The rows that hold this version of the file. A run takes them by id: the test set
+    itself may show another branch's."""
+
+    id: UUID4
+    key: str
+    name: str
+    created: bool
+    # Whether the test set shows what the file says, and whose branch's it shows.
+    shown: bool
+    shown_branch: Optional[str] = None
+    tests: List[SyncedTestVersion]
+    metrics: List[SyncedMetricVersion]
+    holdout: Optional[float] = None
+    # The repository's other test sets kept in files, for a sync from the default branch.
+    other_files: List[OtherFile] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+
+
 class TestSetBulkResponse(BaseModel):
     id: UUID4
     name: str
@@ -402,6 +532,30 @@ class TestSetExecutionRequest(BaseModel):
             allowed = ", ".join(f'"{mode.value}"' for mode in ExecutionMode)
             raise ValueError(f"execution_mode must be one of {allowed}") from None
         return v
+
+
+class RunVersions(BaseModel):
+    """The versions of a file's tests and metrics to run, by the ids its sync returned."""
+
+    tests: List[UUID4] = Field(min_length=1, max_length=10_000)
+    metrics: List[UUID4] = Field(
+        default_factory=list,
+        description="Empty when the file has no metrics: the requirements' metrics judge then.",
+    )
+    holdout: Optional[Holdout] = None
+
+
+class ExecuteTestSetRequest(TestSetExecutionRequest):
+    """A run of one test set. A batch or a schedule runs what each test set shows, so only
+    this takes versions."""
+
+    versions: Optional[RunVersions] = Field(
+        default=None,
+        description=(
+            "Only for a test set kept as a file: run these versions, as POST /test_sets/sync "
+            "returned them, whatever the test set shows. Omit to run what it shows."
+        ),
+    )
 
 
 class TestRunRescoreRequest(BaseModel):

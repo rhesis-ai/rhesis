@@ -3,6 +3,7 @@ import { Box, Button, CircularProgress } from '@mui/material';
 import { createServerApiFactory } from '@/utils/api-client/server-factory';
 import { entityErrorView } from '@/utils/entity-error-view';
 import { prefetch, prefetchList } from '@/utils/server-prefetch';
+import { can } from '@/utils/affordances';
 import { Capability } from '@/constants/capabilities';
 import { fetchTestExecutionHistory } from '@/components/tests/test-execution-history';
 import { firstPageParams } from '@/utils/list';
@@ -14,6 +15,7 @@ import { format } from 'date-fns';
 
 import { PageLayout } from '@/components/layout/PageLayout';
 import DetailMetadataStrip from '@/components/common/DetailMetadataStrip';
+import KeptInFileNotice from '@/components/common/KeptInFileNotice';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
 
@@ -111,6 +113,7 @@ export default async function TestDetailPage({ params }: PageProps) {
   const pageActions = (
     <TestToTestSet
       testId={identifier}
+      canDelete={can(test, Capability.Test.DELETE)}
       parentButton={
         test.parent_id ? (
           <Button
@@ -136,6 +139,7 @@ export default async function TestDetailPage({ params }: PageProps) {
       metadata={metadataStrip}
     >
       <DocumentTitle title={detailPageTitle(content ? title : null, 'Tests')} />
+      <KeptInFileNotice subject={test} label="test" />
       <Box sx={{ flexGrow: 1 }}>
         <React.Suspense
           fallback={

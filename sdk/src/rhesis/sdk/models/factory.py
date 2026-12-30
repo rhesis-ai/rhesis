@@ -60,6 +60,8 @@ def _classify_model(provider: str, model_name: str) -> ModelType:
     try:
         import litellm
 
+        # It prints help on stdout for a provider it doesn't know, such as ours.
+        litellm.suppress_debug_info = True
         full_name = f"{provider}/{model_name}"
         info = litellm.get_model_info(full_name)
         mode = info.get("mode", "")

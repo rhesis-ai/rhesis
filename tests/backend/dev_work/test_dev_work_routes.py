@@ -1,6 +1,8 @@
 """Work grouped by checkout and branch: the project from the repo, one group per checkout and
 branch, and discard."""
 
+import uuid
+
 import pytest
 from fastapi import status
 
@@ -363,6 +365,159 @@ class TestGrouping:
             assert test_db.get(models.Metric, shared_metric.id).deleted_at is None
             assert test_db.get(models.Tag, shared_tag.id).deleted_at is None
             assert test_db.get(models.Metric, own_metric.id).deleted_at is not None
+
+    @pytest.fixture
+    def file_work(
+        self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
+    ):
+        """Sync a file from a branch of this checkout, and discard a branch's work."""
+        ids = (test_organization.id, authenticated_user_id)
+        project_id = begun["project"]["id"]
+        metric = {
+            "name": unique("polite"),
+            "evaluation_prompt": "Is it polite?",
+            "score_type": "numeric",
+            "min_score": 0,
+            "max_score": 1,
+            "threshold": 1,
+        }
+        key, requirement = "plans", unique("knows plans")
+
+        def headers(branch):
+            return work_headers(begun["name"], checkout_id=CHECKOUT, branch=branch)
+
+        def sync(branch, *answers):
+            tests = [
+                {
+                    "key": f"t{n}",
+                    "prompt": {"content": "Q", "expected_response": answer},
+                    "requirement": requirement,
+                }
+                for n, answer in enumerate(answers)
+            ]
+            body = {
+                "key": key,
+                "name": "Plans",
+                "test_set_type": "Single-Turn",
+                "tests": tests,
+                "metrics": [metric],
+                "source": {"branch": branch, "on_default_branch": branch == "main"},
+            }
+            with scoped(test_db, *ids, project_id):
+                response = authenticated_client.post(
+                    "/test_sets/sync", json=body, headers=headers(branch)
+                )
+            assert response.status_code == status.HTTP_200_OK, response.text
+            return response.json()
+
+        def discard(branch):
+            response = authenticated_client.post(f"{WORK}discard", headers=headers(branch))
+            assert response.status_code == status.HTTP_200_OK, response.text
+            return response.json()
+
+        def live(result):
+            """Of a sync's set, tests, metric and requirement, the ones not deleted."""
+            with scoped(test_db, *ids, project_id):
+                test_db.expire_all()
+                rows = {"set": test_db.get(models.TestSet, uuid.UUID(result["id"]))}
+                for test in result["tests"]:
+                    row = test_db.get(models.Test, uuid.UUID(test["id"]))
+                    rows[test["key"]] = row
+                    rows["requirement"] = test_db.get(models.Requirement, row.requirement_id)
+                rows["metric"] = test_db.get(models.Metric, uuid.UUID(result["metrics"][0]["id"]))
+                return {name for name, row in rows.items() if row.deleted_at is None}
+
+        return sync, discard, live
+
+    def test_a_preview_says_what_goes_and_changes_nothing(
+        self, authenticated_client, begun, file_work
+    ):
+        sync, discard, live = file_work
+        made = sync("feature", "21 days")
+        headers = work_headers(begun["name"], checkout_id=CHECKOUT, branch="feature")
+        preview = authenticated_client.post(f"{WORK}discard/preview", headers=headers)
+        assert preview.status_code == status.HTTP_200_OK, preview.text
+        assert live(made) == {"set", "t0", "requirement", "metric"}
+        discarded = discard("feature")
+        assert discarded["deleted"]["TestSet"] == 1
+        assert preview.json() == discarded
+
+    def test_a_file_the_default_branch_took_over_is_kept(self, file_work):
+        """The branch made everything; its merged versions are the default branch's now."""
+        sync, discard, live = file_work
+        sync("feature", "21 days", "draft")
+        merged = sync("main", "21 days", "yes")
+        draft = sync("feature", "21 days", "another draft")
+        answer = discard("feature")
+        assert answer["kept"] == {"TestSet": 1, "Test": 1, "Requirement": 1, "Metric": 1}
+        assert answer["deleted"]["Test"] == 2
+        assert live(merged) == {"set", "t0", "t1", "requirement", "metric"}
+        assert live(draft) == {"set", "t0", "requirement", "metric"}
+
+    def test_a_file_only_this_branch_synced_goes(self, file_work):
+        sync, discard, live = file_work
+        result = sync("feature", "21 days")
+        assert "Test" not in discard("feature")["kept"]
+        assert live(result) == set()
+
+    def test_the_default_branchs_file_is_kept_on_its_own_branch(self, file_work):
+        sync, discard, live = file_work
+        result = sync("main", "21 days")
+        discard("main")
+        assert live(result) == {"set", "t0", "requirement", "metric"}
+
+    def test_syncing_after_a_discard_brings_it_all_back(self, file_work):
+        sync, discard, live = file_work
+        first = sync("feature", "21 days")
+        discard("feature")
+        again = sync("feature", "21 days")
+        assert again["tests"][0]["id"] == first["tests"][0]["id"]
+        assert live(again) == {"set", "t0", "requirement", "metric"}
+
+    def test_another_branch_brings_a_discarded_file_back_as_its_own(self, file_work):
+        sync, discard, _ = file_work
+        sync("feature", "21 days")
+        discard("feature")
+        again = sync("other", "30 days")
+        assert again["shown"] and again["shown_branch"] == "other"
+
+    def test_a_requirement_another_test_uses_is_kept(
+        self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
+    ):
+        project_id = begun["project"]["id"]
+        ids = (test_organization.id, authenticated_user_id)
+        here = self._group(test_db, test_organization, authenticated_user_id, begun)
+        [made] = self._made(test_db, ids, project_id, here, models.Requirement(name=unique("r")))
+        with scoped(test_db, *ids, project_id):
+            test_db.add(models.Test(requirement_id=made.id))
+            test_db.flush()
+        response = authenticated_client.post(
+            f"{WORK}discard", headers=work_headers(begun["name"], checkout_id=CHECKOUT)
+        )
+        assert response.json()["kept"] == {"Requirement": 1}
+
+    def test_a_target_a_kept_metric_follows_is_kept(
+        self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
+    ):
+        project_id = begun["project"]["id"]
+        ids = (test_organization.id, authenticated_user_id)
+        here = self._group(test_db, test_organization, authenticated_user_id, begun)
+        target = models.SavedTarget(name=unique("t"), target={"on": "turn"})
+        self._made(test_db, ids, project_id, here, target)
+        with scoped(test_db, *ids, project_id):
+            test_db.add(
+                models.Metric(
+                    name=unique("m"),
+                    evaluation_prompt="p",
+                    score_type="binary",
+                    saved_target_id=target.id,
+                )
+            )
+            test_db.flush()
+        response = authenticated_client.post(
+            f"{WORK}discard", headers=work_headers(begun["name"], checkout_id=CHECKOUT)
+        )
+        assert response.json()["kept"] == {"SavedTarget": 1}
 
     def test_a_type_the_caller_cannot_delete_refuses_the_whole_discard(
         self,

@@ -8,6 +8,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import BaselineKind
 from rhesis.backend.app.services.dev_run import compare as compare_module
+from rhesis.backend.app.services.dev_run.failures import reply_of
 
 pytestmark = pytest.mark.unit
 
@@ -69,3 +70,43 @@ def test_every_moved_test_agreeing_is_already_a_verdict(compare):
 
     assert result["verdict"] == "better"
     assert "runs_needed" not in result
+
+
+def test_a_metric_better_only_on_its_own_says_so(monkeypatch, compare):
+    """Six tests settle one metric. With four, two more are needed, not "no metric moved"."""
+    one_metric = _side
+
+    def four_metrics(passed):
+        side = one_metric(passed)
+        for other in ("n", "o", "p"):
+            side.names[other] = other
+            for i in range(len(passed)):
+                side.rates[other][f"test-{i}"] = [3, 3]
+        return side
+
+    monkeypatch.setitem(globals(), "_side", four_metrics)
+
+    six, eight = compare([0] * 6, [3] * 6), compare([0] * 8, [3] * 8)
+
+    assert (six["verdict"], six["metrics"][0]["verdict"]) == ("not_distinguishable", "better")
+    assert six["runs_needed"] == (
+        f"{METRIC} is better on its own, but with 4 metrics one can move by chance. "
+        "Add tests: at least 8 have to move the same way on it."
+    )
+    assert eight["verdict"] == "better" and "runs_needed" not in eight
+
+
+@pytest.mark.parametrize(
+    "output, reply",
+    [
+        ({"output": "Hi."}, "Hi."),
+        (
+            {"conversation_summary": [{"target_response": "Hi."}, {"target_response": "Bye."}]},
+            "Bye.",
+        ),
+        ({"error": True}, None),
+        (None, None),
+    ],
+)
+def test_the_reply_in_a_stored_output(output, reply):
+    assert reply_of(output) == reply

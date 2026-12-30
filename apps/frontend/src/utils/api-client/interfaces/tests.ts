@@ -1,6 +1,7 @@
 import { UUID } from 'crypto';
 import { Prompt } from './prompt';
 import { Tag } from './tag';
+import type { WithFileAffordances } from '@/types/affordances';
 import { TestTypeValue } from '@/constants/test-types';
 
 // Priority level enum
@@ -78,7 +79,7 @@ export interface Test extends TestBase {
   updated_at: string;
 }
 
-export interface TestDetail extends Test {
+export interface TestDetail extends Test, WithFileAffordances {
   prompt?: Prompt;
   test_type?: TypeLookup;
   user?: UserReference;

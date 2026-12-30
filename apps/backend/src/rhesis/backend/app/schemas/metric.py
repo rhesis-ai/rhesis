@@ -12,8 +12,10 @@ from pydantic import (
     model_validator,
 )
 
+from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.constants import JudgeClass, MetricConfigKey
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
+from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
 from rhesis.backend.app.schemas.metric_types import (
     ScoreType,
     ThresholdOperator,
@@ -783,7 +785,13 @@ class ModelReference(Base, ServerIdentity):
     model_config = ConfigDict(from_attributes=True)
 
 
-class MetricDetail(Metric):
+class MetricDetail(Metric, WithFileAffordances):
+    __resource_type__: ClassVar[Optional[str]] = ResourceType.METRIC
+    __file_actions__: ClassVar[tuple[str, ...]] = (
+        Permission.Metric.UPDATE,
+        Permission.Metric.DELETE,
+    )
+
     name: Optional[str] = None
     model: Optional[ModelReference] = None
     requirements: Optional[List[RequirementReference]] = []

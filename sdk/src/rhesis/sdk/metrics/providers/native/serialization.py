@@ -148,6 +148,18 @@ def save_metric(
     note_saved(metric, {"model_id": model_id})
 
 
+def definition_body(metric: Any) -> Dict[str, Any]:
+    """The body that would create ``metric``, for the test set whose file defines it."""
+    take_edits(metric)
+    config = metric.to_config() if hasattr(metric, "to_config") else metric.config
+    body = {
+        **metric._push_body(config, updating=False),
+        "explanation": metric.explanation,
+        "model_id": saved_model_id(metric),
+    }
+    return {name: value for name, value in body.items() if value is not None}
+
+
 def _named(name: Optional[str]) -> List[Dict[str, Any]]:
     """The stored metrics with this name, in any case, as ``Metrics.pull`` finds them."""
     if not name:
@@ -232,6 +244,9 @@ class BackendSyncMixin:
 
     config: MetricConfig  # Expected to be set by the class using this mixin
 
+    def _push_body(self, config: MetricConfig, updating: bool) -> Dict[str, Any]:
+        return metric_push_body(config, updating)
+
     @handle_http_errors
     def push(self, overwrite: bool = False) -> None:
         """
@@ -244,7 +259,7 @@ class BackendSyncMixin:
             ValueError: If another metric has this name and ``overwrite`` is False.
             RhesisAPIError: If the API refuses it, with the API's message.
         """
-        save_metric(self, metric_push_body, overwrite)
+        save_metric(self, self._push_body, overwrite)
 
     @classmethod
     def pull(cls: type[T], name: Optional[str] = None, nano_id: Optional[str] = None) -> T:

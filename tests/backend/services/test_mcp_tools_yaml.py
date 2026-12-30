@@ -4,10 +4,11 @@ import importlib.util
 import json
 import re
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, get_args
 
 import pytest
 import yaml
+from fastapi.routing import APIRoute
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _MCP_TOOLS_YAML = _REPO_ROOT / "apps/backend/src/rhesis/backend/app/mcp_server/mcp_tools.yaml"
@@ -1864,3 +1865,31 @@ class TestRunReadingTools:
         schema = tools["compare_runs"].inputSchema
         assert "baseline" in schema["properties"] and "metric_ids" not in schema["properties"]
         assert "baseline" not in schema.get("required", [])
+
+
+def _fields_of(annotation) -> set:
+    """The field names of a list route's response model."""
+    (model,) = get_args(annotation)
+    return set(model.model_fields) | set(model.model_computed_fields)
+
+
+def test_default_fields_exist_in_the_response():
+    """$select only narrows a response: a field it names that isn't there is dropped silently."""
+    from rhesis.backend.app.main import app
+
+    routes = {
+        (method, route.path): route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+    missing = {}
+    for tool in load_tool_configs():
+        selected = (tool.get("default_query") or {}).get("$select")
+        route = routes.get((tool["method"], tool["path"]))
+        if not selected or route is None or not get_args(route.response_model):
+            continue
+        unknown = set(selected.split(",")) - _fields_of(route.response_model)
+        if unknown:
+            missing[tool["name"]] = sorted(unknown)
+    assert missing == {}

@@ -16,8 +16,6 @@ import EmbeddingTestsPanel from './EmbeddingTestsPanel';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { TestDetail } from '@/utils/api-client/interfaces/tests';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { useCan } from '@/components/common/Can';
-import { Capability } from '@/constants/capabilities';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
 import type { Theme } from '@mui/material/styles';
 import { rem } from '@/styles/theme-constants';
@@ -37,6 +35,8 @@ interface TestSetLinkedTestsSectionProps {
   testCount: number;
   initialTests?: TestDetail[];
   isGenerating?: boolean;
+  /** Whether the caller may change which tests the set has. */
+  editable: boolean;
 }
 
 export default function TestSetLinkedTestsSection({
@@ -45,9 +45,9 @@ export default function TestSetLinkedTestsSection({
   testCount: initialTestCount,
   initialTests,
   isGenerating: initialIsGenerating = false,
+  editable,
 }: TestSetLinkedTestsSectionProps) {
   const { show: showNotification } = useNotifications();
-  const canEditTestSet = useCan(Capability.TestSet.UPDATE);
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [totalCount, setTotalCount] = useState(initialTestCount);
@@ -156,7 +156,7 @@ export default function TestSetLinkedTestsSection({
 
   const isEmpty = totalCount === 0;
 
-  const assignButton = canEditTestSet ? (
+  const assignButton = editable ? (
     <Button
       variant="outlined"
       startIcon={<AddIcon />}
@@ -216,11 +216,11 @@ export default function TestSetLinkedTestsSection({
               No tests yet
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {canEditTestSet
+              {editable
                 ? 'Assign tests to this test set to group related cases together.'
                 : 'This test set has no tests yet.'}
             </Typography>
-            {canEditTestSet && (
+            {editable && (
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
@@ -257,6 +257,7 @@ export default function TestSetLinkedTestsSection({
           <EmbeddingTestsPanel
             testSetId={testSetId}
             testSetType={testSetType}
+            editable={editable}
             initialTests={initialTests}
             initialTotalCount={initialTestCount}
             onTotalCountChange={setTotalCount}
@@ -265,7 +266,7 @@ export default function TestSetLinkedTestsSection({
         </>
       )}
 
-      {canEditTestSet && (
+      {editable && (
         <AssignTestsDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}

@@ -89,6 +89,15 @@ def metric_verdict(k: int, delta: float, p: float) -> ComparisonVerdict:
     return ComparisonVerdict.NOT_DISTINGUISHABLE
 
 
+def tests_for(metrics: int) -> int:
+    """The fewest tests that, all moving the same way, give one of ``metrics`` metrics a
+    verdict after Holm's correction."""
+    n = MIN_TESTS
+    while metrics * 2 / 2**n > ALPHA:
+        n += 1
+    return n
+
+
 @dataclass(frozen=True)
 class MetricOutcome:
     key: str

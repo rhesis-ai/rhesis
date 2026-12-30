@@ -34,7 +34,8 @@ def _side(passing_share, tests, metrics, repeats=3):
         side.tests[test] = [repeats if (t / tests) < passing_share else 0, repeats]
         side.seconds[test] = [20.0 + t] * repeats
         side.cost[test] = [0.014] * repeats
-        side.failing_sample[test] = (uuid.uuid4().hex, uuid.uuid4().hex[:16])
+        side.checks[test]["result"] = {"metric-0": True}
+        side.failing_samples[test]["metric-0"] = (uuid.uuid4().hex, uuid.uuid4().hex[:16])
     return side
 
 

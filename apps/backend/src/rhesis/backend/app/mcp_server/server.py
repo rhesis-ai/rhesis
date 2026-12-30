@@ -97,6 +97,12 @@ def format_error(response: httpx.Response) -> str:
     return json.dumps(error, default=str)
 
 
+def _result(text: str, is_error: bool = False) -> mcp_types.CallToolResult:
+    """A tool's answer; ``is_error`` tells the client, and `rhesis tool`'s exit code, it failed."""
+    content = [mcp_types.TextContent(type="text", text=text)]
+    return mcp_types.CallToolResult(content=content, isError=is_error)
+
+
 def format_unavailable(name: str) -> str:
     """Same answer for an unknown tool and one hidden from this caller."""
     return json.dumps(
@@ -190,12 +196,12 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
 
     # Arguments are checked here, not by the library, so a refusal names the field.
     @server.call_tool(validate_input=False)
-    async def handle_call_tool(name: str, arguments: dict) -> list[mcp_types.TextContent]:
+    async def handle_call_tool(name: str, arguments: dict) -> mcp_types.CallToolResult:
         request = _current_request()
         op = operation_map.get(name)
         # A client holding an older list gets a clear answer rather than a raw 403 or 404.
         if request is None or op is None or name not in await visible_for(request):
-            return [mcp_types.TextContent(type="text", text=format_unavailable(name))]
+            return _result(format_unavailable(name), is_error=True)
         problem = input_problem(arguments or {}, input_schemas.get(name) or {})
         if problem:
             # Raised so the library marks the result as an error, as its own check did.
@@ -223,7 +229,7 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         query = take_query(arguments, op)
         unknown = unknown_arguments(arguments, op)
         if unknown:
-            return [mcp_types.TextContent(type="text", text=format_unknown(name, unknown, op))]
+            return _result(format_unknown(name, unknown, op), is_error=True)
 
         # Apply default_query and page_size peek-ahead. Both are declared in
         # mcp_tools.yaml and enforced here regardless of what the agent passed.
@@ -244,17 +250,16 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
             )
 
         if response.status_code >= 400:
-            text = format_error(response)
-        else:
-            text = format_success(
+            return _result(format_error(response), is_error=True)
+        return _result(
+            format_success(
                 response,
                 page_size=page_size,
                 current_skip=current_skip,
                 body=body,
                 op=op,
             )
-
-        return [mcp_types.TextContent(type="text", text=text)]
+        )
 
     logger.info("MCP server initialized with %d tools", len(tools))
     return server

@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Iterable, Optional
+from typing import Any, Collection, Iterable, Optional
 
-from sqlalchemy import select, union, update
+from sqlalchemy import or_, select, union, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import DevWorkStatus, EntityType, WorkItemRole
 from rhesis.backend.app.models.dev_work import ACTIVE_GROUP_INDEX, DevWork, DevWorkItem
-from rhesis.backend.app.models.metric import requirement_metric_association
+from rhesis.backend.app.models.metric import Metric, requirement_metric_association
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.tag import TaggedItem
+from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
@@ -151,8 +152,80 @@ def record_items(
     connection.execute(statement)
 
 
+def test_sets_shown_elsewhere(
+    db: Session, test_set_ids: list[uuid.UUID], branch: str
+) -> set[uuid.UUID]:
+    """Of *test_set_ids*, those kept as a file that show the default branch's versions, or
+    those of another branch than *branch*."""
+    if not test_set_ids:
+        return set()
+    source = TestSet.file_source
+    return set(
+        db.scalars(
+            select(TestSet.id).where(
+                TestSet.id.in_(test_set_ids),
+                TestSet.key.is_not(None),
+                TestSet.deleted_at.is_(None),
+                or_(
+                    source["on_default_branch"].astext == "true",
+                    source["branch"].astext.is_distinct_from(branch),
+                ),
+            )
+        )
+    )
+
+
+def file_tests_used_outside(
+    db: Session, test_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *test_ids*, the versions of a file's tests that its live test set shows, when that
+    isn't in *inside*. Any other test goes, also from a test set someone else made."""
+    if not test_ids:
+        return set()
+    links = test_test_set_association.c
+    return set(
+        db.scalars(
+            select(Test.id)
+            .join(test_test_set_association, links.test_id == Test.id)
+            .join(TestSet, TestSet.id == links.test_set_id)
+            .where(
+                Test.id.in_(test_ids),
+                Test.file_test_set_id == TestSet.id,
+                TestSet.id.not_in(inside),
+                TestSet.deleted_at.is_(None),
+            )
+        )
+    )
+
+
+def _used_outside(
+    db: Session, column: Any, ids: list[uuid.UUID], user: Any, inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *ids*, those a live row holds in *column* whose *user* isn't in *inside*."""
+    if not ids:
+        return set()
+    is_live = column.class_.deleted_at.is_(None)
+    return set(
+        db.scalars(select(column).where(column.in_(ids), user.not_in(inside), is_live).distinct())
+    )
+
+
+def requirements_used_outside(
+    db: Session, requirement_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *requirement_ids*, those of a live test not in *inside*."""
+    return _used_outside(db, Test.requirement_id, requirement_ids, Test.id, inside)
+
+
+def saved_targets_used_outside(
+    db: Session, saved_target_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *saved_target_ids*, those a live metric not in *inside* follows."""
+    return _used_outside(db, Metric.saved_target_id, saved_target_ids, Metric.id, inside)
+
+
 def metrics_used_outside(
-    db: Session, metric_ids: list[uuid.UUID], inside: list[uuid.UUID]
+    db: Session, metric_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of *metric_ids*, those a live test set or requirement not in *inside* uses."""
     if not metric_ids:
@@ -184,19 +257,7 @@ def metrics_used_outside(
 
 
 def tags_used_outside(
-    db: Session, tag_ids: list[uuid.UUID], inside: list[uuid.UUID]
+    db: Session, tag_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of *tag_ids*, those on a live item not in *inside*."""
-    if not tag_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(TaggedItem.tag_id)
-            .where(
-                TaggedItem.tag_id.in_(tag_ids),
-                TaggedItem.entity_id.not_in(inside),
-                TaggedItem.deleted_at.is_(None),
-            )
-            .distinct()
-        )
-    )
+    return _used_outside(db, TaggedItem.tag_id, tag_ids, TaggedItem.entity_id, inside)

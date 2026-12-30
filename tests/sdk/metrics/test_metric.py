@@ -251,6 +251,14 @@ class TestWrongInput:
         with pytest.raises(TypeError, match="Did you mean 'passing_categories'"):
             Metric(**CLARITY, passing_category=["clear"])
 
+    @pytest.mark.parametrize(
+        "platform_name, hint",
+        [("ground_truth_required", "requires_ground_truth"), ("config", "judge_input as settings")],
+    )
+    def test_a_platform_name_says_what_to_write(self, platform_name, hint):
+        with pytest.raises(TypeError, match=hint):
+            Metric(name="Clear", evaluation_prompt="Is it clear?", **{platform_name: True})
+
     def test_settings_go_by_name(self):
         with pytest.raises(TypeError, match="by name"):
             Metric("Clarity", "Is it clear?")

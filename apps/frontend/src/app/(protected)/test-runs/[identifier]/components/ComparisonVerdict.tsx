@@ -75,6 +75,7 @@ export default function ComparisonVerdict({
 
   const view = VERDICT_VIEW[comparison.verdict];
   const main = comparison.metrics?.[0];
+  const heldOut = comparison.held_out;
   return (
     <Paper
       component="section"
@@ -102,6 +103,12 @@ export default function ComparisonVerdict({
               {noiseSentence(main)}
             </Typography>
           </>
+        )}
+        {heldOut && (
+          <Typography variant="body2">
+            Held-out tests ({heldOut.tests}): {percent(heldOut.before)} →{' '}
+            {percent(heldOut.after)}, {VERDICT_VIEW[heldOut.verdict].label}
+          </Typography>
         )}
         {comparison.runs_needed && (
           <Typography variant="body2" color="text.secondary">

@@ -11,7 +11,7 @@ from typing import Any
 
 from rhesis.environments import checkout_environment
 from rhesis.sdk.repo_settings import RepoSettings, run_git
-from rhesis.sdk.work_context import current_branch
+from rhesis.sdk.work_context import work_branch
 
 
 def work_context(settings: RepoSettings) -> dict[str, Any] | None:
@@ -23,7 +23,7 @@ def work_context(settings: RepoSettings) -> dict[str, Any] | None:
         return None
     checkout = settings.checkout_id
     return {
-        "branch": current_branch(root),
+        "branch": work_branch(root),
         "environment": checkout_environment(checkout) if checkout else None,
     }
 

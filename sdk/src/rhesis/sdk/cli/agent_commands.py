@@ -1,20 +1,42 @@
 """`rhesis check`, `rhesis run`, `rhesis summary` and `rhesis discard`: the development
 cycle. `--json` prints the JSON answer. Each call says which checkout and branch it is from,
-so Rhesis groups the work, and `rhesis run` takes this branch's test set and function when
-none is named."""
+so Rhesis groups the work, and `rhesis run` takes the repository's test set file, else this
+branch's test set, and the function when none is named."""
 
 from __future__ import annotations
 
 import argparse
+import re
+import sys
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output, problem_lines
+from rhesis.sdk.cli.common import (
+    Api,
+    CliError,
+    api_parent,
+    output,
+    print_lines,
+    problem_lines,
+)
 from rhesis.sdk.cli.evidence_commands import comparison_lines
+from rhesis.sdk.cli.serve_command import wait_for_restart, wait_until_connected
+from rhesis.sdk.cli.sync_command import (
+    TEST_SETS_DIR,
+    file_to_run,
+    left_over_lines,
+    run_versions,
+    sync_files,
+    synced_line,
+    test_set_files,
+)
 from rhesis.sdk.entities.test_run import RunStatus
 
 POLL_SECONDS = 5
+#: Exit code when the run didn't complete, or --fail-on has no comparison to judge.
+RUN_FAILED = 1
 #: Exit code when the verdict named by --fail-on was reached, for CI.
 VERDICT_REACHED = 2
 FAIL_ON = {
@@ -26,13 +48,35 @@ RUNNING = frozenset(s.value.lower() for s in (RunStatus.QUEUED, RunStatus.PROGRE
 COMPLETED = RunStatus.COMPLETED.value.lower()
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
 NO_BASELINE = "no_baseline"
+TEST_SET_NOT_FOUND = "test_set_not_found"
+
+
+def _agent_down(error: CliError) -> dict[str, Any]:
+    return {"code": "agent_down", "message": error.message, "fix": error.fix}
+
+
+def _other_problems(result: dict[str, Any]) -> list[Any]:
+    """Without the server's advice to start an agent that `rhesis serve` already runs."""
+    return [p for p in result.get("problems") or [] if p.get("code") != "no_connection"]
+
+
+def _traces_line(traces: dict[str, Any]) -> str:
+    if traces.get("arriving"):
+        return "Traces: arriving"
+    if traces.get("last_seen_s") is None:
+        return "Traces: none yet, they come with the first run"
+    return "Traces: none recently"
 
 
 def cmd_check(args: argparse.Namespace) -> None:
     api = Api()
     # The route checks this checkout's environment.
     query = {"function": args.function} if args.function else {}
+    root = Path(api.settings.repo_root)
+    down = wait_until_connected(api, root, args.function, lambda line: print(line, file=sys.stderr))
     result = api.request("GET", f"/connector/check?{urlencode(query)}")
+    if down is not None:
+        result["problems"] = [_agent_down(down), *_other_problems(result)]
     functions = ", ".join(
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
         for f in result.get("functions", [])
@@ -50,7 +94,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         f"State: {result.get('state')}",
         f"Functions: {functions}" if functions else None,
         f"Probes: {probes}" if probes else None,
-        "Traces: arriving" if traces.get("arriving") else "Traces: none recently",
+        _traces_line(traces),
         f"Code: {code.get('sha')}, {code.get('dirty_count') or len(code.get('dirty') or [])} "
         "changed files"
         if code
@@ -62,9 +106,12 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 def _started_lines(result: dict[str, Any]) -> list[str]:
     test_set = result.get("test_set") or {}
+    held_out = f", {result['held_out']} held out" if result.get("held_out") else ""
     return [
         f"Started run {result.get('test_run_id')}.",
-        f"Test set: {test_set.get('name')} ({result.get('tests')} tests)" if test_set else None,
+        f"Test set: {test_set.get('name')} ({result.get('tests')} tests{held_out})"
+        if test_set
+        else None,
         f"Probes: {', '.join(result.get('probes') or []) or 'none'}; "
         f"runs {result.get('execution')}",
         result.get("note"),
@@ -78,6 +125,8 @@ def _cost_text(run: dict[str, Any]) -> str | None:
         return None
     if agent is None or agent == cost:
         return f"{cost} USD"
+    if not agent:
+        return f"{cost} USD for Rhesis (the agent's own cost is not in its traces)"
     return f"{cost} USD (agent {agent}, Rhesis {round(cost - agent, 4)})"
 
 
@@ -94,6 +143,11 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
         f"Run {run.get('id')}: {run.get('status')}" + (f", {spent_text}" if spent_text else ""),
         summary.get("verdict", ""),
     ]
+    if held_out := summary.get("held_out"):
+        lines.append(
+            f"Held out: {held_out['passed']} of {held_out['of']} conversations passed "
+            f"({held_out['tests']} tests; which ones failed is not shown)"
+        )
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
     for group in summary.get("failures", []):
@@ -130,34 +184,75 @@ def _wait(api: Api, run_id: str) -> dict[str, Any]:
         time.sleep(POLL_SECONDS)
 
 
-def _compare(api: Api, run_id: str) -> tuple[list[str], str | None]:
-    """The comparison with this branch's previous run, or why there is none yet, and its
-    verdict."""
+def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any] | None]:
+    """The comparison with an earlier run, or why there is none yet, and its result: empty when
+    this run is the first, None when Rhesis could not compare."""
     try:
         result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
     except CliError as error:
         if error.code == NO_BASELINE:
-            lines = ["First run on this branch: it is the baseline. Change the code and run again."]
-            return lines, None
+            return [
+                "No earlier run on other code to compare with: this one is the baseline. Change "
+                "the code and run again."
+            ], {}
         return [f"No comparison: {error.message}"], None
-    return comparison_lines(result), result.get("verdict")
+    return comparison_lines(result), result
+
+
+def _reached(fail_on: str, comparison: dict[str, Any]) -> bool:
+    """Whether the comparison is one ``--fail-on`` names. Held-out tests count once they are
+    worse: too few of them for a verdict is common, and no reason to fail."""
+    held_out = (comparison.get("held_out") or {}).get("verdict")
+    return comparison.get("verdict") in FAIL_ON[fail_on] or held_out == "worse"
+
+
+def _exit_code(fail_on: str | None, completed: bool, comparison: dict[str, Any] | None) -> int:
+    if not completed or (fail_on and comparison is None):
+        return RUN_FAILED
+    return VERDICT_REACHED if fail_on and _reached(fail_on, comparison or {}) else 0
+
+
+def _test_set_to_run(api: Api, args: argparse.Namespace) -> dict[str, Any]:
+    """The test set part of a run. When it is a file, every file is synced first and the run
+    plays exactly what the sync saved."""
+    files = test_set_files(api)
+    key = file_to_run(files, args.test_set)
+    if key is None:
+        return {"test_set_id": args.test_set} if args.test_set else {}
+    synced = sync_files(api, files)
+    if not args.json:
+        lines = [synced_line(saved, api.branch) for saved in synced.values()]
+        print("\n".join(lines + left_over_lines(api, synced.values())), flush=True)
+    return run_versions(synced[key])
+
+
+def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return api.request("POST", "/dev_work/runs", body)
+    except CliError as error:
+        files = test_set_files(api) if error.code == TEST_SET_NOT_FOUND else {}
+        if not files:
+            raise
+        raise CliError(
+            f"No test set is named {body['test_set_id']!r}, in {TEST_SETS_DIR}/ or on Rhesis.",
+            f"The files are {', '.join(files)}. For one made on Rhesis, pass its id.",
+        ) from error
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     api = Api()
-    body: dict[str, Any] = {"repeats": args.repeats}
-    optional = {
-        "test_set_id": args.test_set,
-        "function": args.function,
-    }
-    body.update({k: v for k, v in optional.items() if v is not None})
+    body: dict[str, Any] = {"repeats": args.repeats, **_test_set_to_run(api, args)}
+    if args.function is not None:
+        body["function"] = args.function
     if args.tag:
         body["tests_tagged"] = args.tag
     if args.no_probes:
         body["probes"] = []
     elif args.probe:
         body["probes"] = args.probe
-    result = api.request("POST", "/dev_work/runs", body)
+    say = (lambda line: None) if args.json else (lambda line: print(line, flush=True))
+    wait_for_restart(api, Path(api.settings.repo_root), args.function, say)
+    result = _start(api, body)
     started = _started_lines(result)
     if args.no_wait:
         output(args, result, *started, f"Open: {result.get('url')}")
@@ -165,14 +260,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not args.json:
         print("\n".join(line for line in started if line), flush=True)
     summary = _wait(api, result["test_run_id"])
-    lines: list[str] = []
-    verdict = None
-    if (summary.get("run") or {}).get("status") == COMPLETED:
-        lines, verdict = _compare(api, result["test_run_id"])
+    completed = (summary.get("run") or {}).get("status") == COMPLETED
+    lines: list[str] = ["No comparison: the run did not complete."]
+    comparison: dict[str, Any] | None = None
+    if completed:
+        lines, comparison = _compare(api, result["test_run_id"])
     output(args, summary, *_summary_lines(summary), *lines)
-    if args.fail_on and verdict in FAIL_ON[args.fail_on]:
-        return VERDICT_REACHED
-    return 0
+    return _exit_code(args.fail_on, completed, comparison)
 
 
 def cmd_summary(args: argparse.Namespace) -> None:
@@ -181,20 +275,62 @@ def cmd_summary(args: argparse.Namespace) -> None:
     output(args, summary, *_summary_lines(summary))
 
 
+def _counts(items: dict[str, int] | None) -> str:
+    """`{"TestSet": 2, "Metric": 1}` as "2 test sets, 1 metric"."""
+    parts = []
+    for kind, count in (items or {}).items():
+        name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", kind).lower()
+        parts.append(f"{count} {name}{'' if count == 1 else 's'}")
+    return ", ".join(parts)
+
+
+def _kept_line(result: dict[str, Any]) -> str | None:
+    kept = _counts(result.get("kept"))
+    return f"Kept, because something outside this branch's work uses it: {kept}." if kept else None
+
+
+def _at_a_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _confirm_discard(api: Api) -> bool:
+    """Show a person what would go, and ask."""
+    plan = api.request("POST", "/dev_work/discard/preview")
+    going = _counts(plan.get("deleted"))
+    if not going:
+        print_lines(f"Nothing to discard on {plan.get('branch')}.", _kept_line(plan))
+        return False
+    print_lines(
+        f"This moves what {plan.get('branch')} created on Rhesis to the recycle bin: {going}.",
+        _kept_line(plan),
+    )
+    print("Your files stay as they are.")
+    try:
+        answer = input("Discard it? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    print("Nothing was discarded.")
+    return False
+
+
 def cmd_discard(args: argparse.Namespace) -> None:
-    result = Api().request("POST", "/dev_work/discard")
-
-    def counts(key: str) -> str:
-        return ", ".join(f"{count} {kind}" for kind, count in (result.get(key) or {}).items())
-
-    kept = counts("kept")
+    api = Api()
+    # Agents and CI have no terminal to answer in.
+    asks = not args.json and _at_a_terminal()
+    if asks and not _confirm_discard(api):
+        return
+    result = api.request("POST", "/dev_work/discard")
+    branch, moved = result.get("branch"), _counts(result.get("deleted"))
     output(
         args,
         result,
-        f"Discarded what this checkout made on {result.get('branch')}: "
-        f"{counts('deleted') or 'nothing'}.",
-        f"Kept, because something outside this work uses it: {kept}." if kept else None,
-        "The recycle bin can bring it back.",
+        f"Moved what {branch} created on Rhesis to the recycle bin: {moved}."
+        if moved
+        else f"Nothing to discard on {branch}.",
+        _kept_line(result),
+        "Your files stay as they are." if moved else None,
     )
 
 
@@ -210,7 +346,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         parents=parents,
         help="run a test set on your local agent, wait, and compare with the last run",
     )
-    p.add_argument("--test-set", help="test set id (default: this branch's own)")
+    p.add_argument(
+        "--test-set",
+        help=f"a file in {TEST_SETS_DIR}/ or the name in it, or a test set id "
+        "(default: the only file, else this branch's own test set)",
+    )
     p.add_argument("--function", help="the @endpoint function (default: the only one served)")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
@@ -233,6 +373,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(func=cmd_summary)
 
     p = sub.add_parser(
-        "discard", parents=parents, help="delete what you made for this checkout and branch"
+        "discard",
+        parents=parents,
+        help="move what this branch created on Rhesis to the recycle bin; your files stay",
     )
     p.set_defaults(func=cmd_discard)

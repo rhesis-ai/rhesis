@@ -17,9 +17,12 @@ logger = logging.getLogger(__name__)
 
 def _detail_text(detail: Any) -> Optional[str]:
     """An API error's detail as text. A 422 lists its problems; each one's own message is
-    under ``ctx.error`` when a validator raised it, else ``msg``."""
+    under ``ctx.error`` when a validator raised it, else ``msg``. Some give a message and a
+    fix."""
     if isinstance(detail, str):
         return detail
+    if isinstance(detail, dict):
+        return " ".join(str(detail[k]) for k in ("message", "fix") if detail.get(k)) or None
     if not isinstance(detail, list):
         return None
     problems = []

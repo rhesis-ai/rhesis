@@ -977,6 +977,15 @@ def get_deleted_items(
     )
 
 
+def revive_item(db: Session, item: Any, organization_id: str | None) -> None:
+    """Bring a loaded, soft-deleted row back with its cascade, in the caller's transaction."""
+    from rhesis.backend.app.crud import cascade as cascade_service
+
+    item.restore()
+    db.flush()
+    cascade_service.cascade_restore(db, type(item), item.id, organization_id)
+
+
 def restore_item(
     db: Session,
     model: Type[T],
@@ -1000,19 +1009,12 @@ def restore_item(
     Returns:
         Restored item or None if not found
     """
-    from rhesis.backend.app.crud import cascade as cascade_service
-
     # Get the item, including deleted ones
     item = get_item(db, model, item_id, organization_id, user_id, include_deleted=True)
 
     if item and item.deleted_at:
         try:
-            # Restore the parent item
-            item.restore()
-
-            # Automatically cascade restore to configured child relationships
-            cascade_service.cascade_restore(db, model, item_id, organization_id)
-
+            revive_item(db, item, organization_id)
             db.commit()
             db.refresh(item)
         except Exception:

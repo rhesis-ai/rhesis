@@ -12,6 +12,7 @@ from rhesis.backend.app.dependencies import (
 )
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.services.kept_in_file import refuse_prompt_edit
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 
@@ -94,6 +95,7 @@ def update_prompt(
 ):
     """Update a prompt"""
     organization_id, user_id = tenant_context
+    refuse_prompt_edit(db, prompt_id, organization_id)
     db_prompt = prompt_crud.update_prompt(
         db=db, prompt_id=prompt_id, prompt=prompt, organization_id=organization_id, user_id=user_id
     )
@@ -111,6 +113,7 @@ def delete_prompt(
 ):
     """Delete a prompt"""
     organization_id, user_id = tenant_context
+    refuse_prompt_edit(db, prompt_id, organization_id)
     db_prompt = prompt_crud.delete_prompt(
         db=db, prompt_id=prompt_id, organization_id=organization_id, user_id=user_id
     )

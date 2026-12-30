@@ -5,6 +5,7 @@ effect rule fails; after it, none does. The seventh refunds once in both runs.
 """
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import ANY
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import EntityType, RunOrigin
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.scope import RequestScope
+from rhesis.backend.app.services.dev_run.holdout import is_held_out
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
@@ -138,6 +140,7 @@ class _World:
             execution="ok",
             verdict="fail" if fails else "pass",
             test_metrics={"execution_time": 400},
+            test_output={"output": f"Refunded {2 if fails else 1} times."},
         )
         db.add(result)
         db.flush()
@@ -254,6 +257,14 @@ class TestFailureGroups:
         ).json()
         assert len(group["samples"]) == 10
         assert all("reason" in sample for sample in group["samples"])
+        assert {sample["reply"] for sample in group["samples"]} == {"Refunded 2 times."}
+
+        rest = authenticated_client.get(
+            f"/test_runs/{run.id}/failure_groups", params={"key": key, "skip": 10}
+        ).json()
+        assert rest["count"] == 12
+        seen = {s["trace_id"] for s in group["samples"] + rest["samples"]}
+        assert len(rest["samples"]) == 2 and len(seen) == 12
 
     def test_an_unknown_key_says_how_to_list(self, authenticated_client, world):
         run = world.run(BROKEN)
@@ -368,6 +379,47 @@ class TestCompareRuns:
         assert body["verdict"] == "not_distinguishable"
         assert body["runs_needed"].startswith("No metric moved")
 
+    def test_a_branchs_first_run_is_compared_with_the_default_branch(
+        self, authenticated_client, world
+    ):
+        on_main = world.run(BROKEN, created=WHEN)
+        branch = world.group("fix/refunds", "ab12cd34")
+        first = world.run(set(), created=WHEN + timedelta(minutes=2), group=branch)
+        baseline = _compare(authenticated_client, first).json()["baseline"]
+        assert (baseline["id"], baseline["branch"]) == (str(on_main.id), "main")
+        # From then on its own runs come first, also when main has a newer one.
+        world.run(BROKEN, created=WHEN + timedelta(minutes=3))
+        second = world.run(set(), created=WHEN + timedelta(minutes=4), group=branch)
+        baseline = _compare(authenticated_client, second).json()["baseline"]
+        assert baseline["id"] == str(first.id) and "branch" not in baseline
+
+    def test_a_file_says_which_branch_is_the_default(self, authenticated_client, world):
+        world.test_set.key = "refunds"
+        world.test_set.file_source = {"branch": "develop", "on_default_branch": True}
+        develop = world.run(BROKEN, created=WHEN, group=world.group("develop", "ab12cd34"))
+        world.run(BROKEN, created=WHEN + timedelta(minutes=1))
+        group = world.group("fix/refunds", "ab12cd34")
+        run = world.run(set(), created=WHEN + timedelta(minutes=2), group=group)
+        baseline = _compare(authenticated_client, run).json()["baseline"]
+        assert (baseline["id"], baseline["branch"]) == (str(develop.id), "develop")
+
+    def test_a_new_metric_does_not_make_the_agent_worse(self, authenticated_client, world):
+        """The same agent, judged by one more metric that it fails."""
+        world.run(set(), created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        body = _compare(authenticated_client, after).json()
+        assert body["verdict"] == "not_distinguishable"
+        assert body["flipped"] == {"to_fail": [], "to_pass": 0}
+
+    def test_a_shared_metric_still_counts_beside_a_new_one(self, authenticated_client, world):
+        world.run(set(), created=WHEN)
+        after = world.run({0}, created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        [failing] = _compare(authenticated_client, after).json()["flipped"]["to_fail"]
+        assert (failing["before"], failing["after"]) == ("2/2", "0/2")
+        assert failing["span_id"]
+
     def test_another_branchs_run_is_never_the_baseline(self, authenticated_client, world):
         world.run(BROKEN, created=WHEN, group=world.group("other", "ab12cd34"))
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
@@ -406,6 +458,142 @@ class TestCompareRuns:
         response = _compare(authenticated_client, run)
         assert response.status_code == status.HTTP_409_CONFLICT
         assert response.json()["detail"]["code"] == "run_not_finished"
+
+
+def _judge_too(world, run, metrics):
+    """Add metrics to every result of ``run``, next to the one it has."""
+    for result in world.db.query(models.TestResult).filter_by(test_run_id=run.id):
+        own = world.db.query(models.MetricResult).filter_by(test_result_id=result.id)
+        for name, passed in metrics.items():
+            world.db.add(
+                models.MetricResult(
+                    organization_id=result.organization_id,
+                    project_id=result.project_id,
+                    source=own.first().source,
+                    level="metric",
+                    metric_name=name,
+                    test_result_id=result.id,
+                    test_run_id=run.id,
+                    is_successful=passed,
+                    occurred_at=WHEN,
+                )
+            )
+            if not passed:
+                result.verdict = "fail"
+    world.db.commit()
+
+
+def _hold_out(world, held_out):
+    """Keep the test set in a file whose holdout is exactly the tests with these indices."""
+    keys = {True: [], False: []}
+    for n in range(200):
+        keys[is_held_out(f"t{n}", 0.5)].append(f"t{n}")
+    for index, test in enumerate(world.tests):
+        test.key = keys[index in held_out].pop()
+        test.file_test_set_id, test.content_hash = world.test_set.id, "0" * 64
+    world.test_set.key, world.test_set.file_source = "refunds", {"holdout": 0.5}
+    world.db.commit()
+
+
+class TestHoldout:
+    """A held-out test counts in one total and appears nowhere else."""
+
+    def _finish(self, world, run):
+        run.attributes = {**run.attributes, "status": "Completed"}
+        world.db.commit()
+
+    def test_the_summary_gives_only_their_total(self, authenticated_client, world):
+        _hold_out(world, {0, 1})
+        run = world.run({0, 1, 2})
+        self._finish(world, run)
+        summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
+        assert summary["held_out"] == {"tests": 2, "passed": 0, "of": 4}
+        assert summary["verdict"] == "8 of 10 conversations passed every check"
+        assert summary["effects"][0]["tests_changed"] == 10
+        [group] = summary["failures"]
+        assert (group["count"], group["tests"]) == (2, 1)
+
+    def test_failures_leave_them_out(self, authenticated_client, world):
+        _hold_out(world, {0, 1})
+        run = world.run({0, 1, 2})
+        path = f"/test_runs/{run.id}/failure_groups"
+        [group] = authenticated_client.get(path).json()
+        one = authenticated_client.get(path, params={"key": group["key"]}).json()
+        assert {sample["test"] for sample in one["samples"]} == {"Refund order X2, charged twice"}
+
+        only_held_out = world.run({0, 1})
+        assert (
+            authenticated_client.get(f"/test_runs/{only_held_out.id}/failure_groups").json() == []
+        )
+
+    def test_replies_leave_them_out(self, authenticated_client, world):
+        _hold_out(world, {0, 1})
+        run = world.run({0, 2})
+        path = f"/test_runs/{run.id}/replies"
+
+        replies = authenticated_client.get(path).json()
+
+        assert len(replies) == (TESTS - 2) * REPEATS
+        assert not {"Refund order X0, charged twice", "Refund order X1, charged twice"} & {
+            r["test"] for r in replies
+        }
+        failed = [r for r in replies if r["verdict"] == "fail"]
+        assert {(r["test"], r["reply"]) for r in failed} == {
+            ("Refund order X2, charged twice", "Refunded 2 times.")
+        }
+        assert all(r["trace_id"] for r in replies)
+        rest = authenticated_client.get(path, params={"skip": 1, "limit": 2}).json()
+        assert rest == replies[1:3]
+
+    @pytest.mark.parametrize("deleted", ["test", "test set"])
+    def test_deleting_it_shows_nothing(self, authenticated_client, world, deleted):
+        _hold_out(world, {0})
+        run = world.run({0})
+        (world.tests[0] if deleted == "test" else world.test_set).deleted_at = WHEN
+        world.db.commit()
+        world.db.expire_all()
+        assert authenticated_client.get(f"/test_runs/{run.id}/failure_groups").json() == []
+
+    def test_a_comparison_gives_them_a_verdict_of_their_own(self, authenticated_client, world):
+        """The change broke all six held-out tests and fixed the one the agent could see."""
+        _hold_out(world, BROKEN)
+        world.run({6}, created=WHEN)
+        after = world.run(BROKEN, created=WHEN + timedelta(minutes=5))
+        body = _compare(authenticated_client, after).json()
+        assert body["verdict"] == "too_few_tests" and body["tests_matched"] == 1
+        held_out = body["held_out"]
+        assert (held_out["tests"], held_out["before"], held_out["after"]) == (6, 1.0, 0.0)
+        assert held_out["verdict"] == "worse"
+        for index in BROKEN:
+            assert f"X{index}" not in str(body)
+        assert body["flipped"] == {"to_fail": [], "to_pass": 1, "to_pass_tests": ANY}
+        assert body["effects"] == [{"metric": METRIC, "failing_before": 2, "failing_after": 0}]
+
+    def test_a_new_metric_leaves_their_verdict_alone(self, authenticated_client, world):
+        _hold_out(world, BROKEN)
+        world.run(set(), created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        held_out = _compare(authenticated_client, after).json()["held_out"]
+        assert (held_out["before"], held_out["after"]) == (1.0, 1.0)
+
+    def test_a_run_of_versions_keeps_its_own_holdout(self, authenticated_client, world):
+        """A branch may set one before the default branch does, or run without it."""
+        _hold_out(world, {0})
+        versions = {"tests": [str(test.id) for test in world.tests], "metrics": []}
+        world.config.attributes = {"versions": versions}
+        run = world.run({0})
+        path = f"/test_runs/{run.id}/failure_groups"
+        assert len(authenticated_client.get(path).json()) == 1
+        world.test_set.file_source = {}
+        world.config.attributes = {"versions": {**versions, "holdout": 0.5}}
+        world.db.commit()
+        assert authenticated_client.get(path).json() == []
+
+    def test_without_a_holdout_nothing_is_said(self, authenticated_client, world):
+        world.run(BROKEN, created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        assert "held_out" not in _compare(authenticated_client, after).json()
 
 
 class TestReadComparison:
@@ -467,6 +655,7 @@ class TestOtherOrganizations:
         calls = [
             client.get(f"/test_runs/{after.id}/summary", headers=headers),
             client.get(f"/test_runs/{after.id}/failure_groups", headers=headers),
+            client.get(f"/test_runs/{after.id}/replies", headers=headers),
             client.get(
                 f"/test_runs/{after.id}/comparisons",
                 params={"baseline": str(before.id)},
@@ -474,7 +663,7 @@ class TestOtherOrganizations:
             ),
             client.post(f"/test_runs/{after.id}/comparisons", json={}, headers=headers),
         ]
-        assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 4, calls[0].text
+        assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 5, calls[0].text
 
     def test_the_compact_trace_is_refused_like_a_missing_project(
         self, client, outsider, authenticated_client, world
@@ -511,8 +700,10 @@ class TestCapabilities:
         [
             ("/test_runs/{test_run_id}/summary", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/failure_groups", "GET", "test_run:read"),
+            ("/test_runs/{test_run_id}/replies", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "POST", "test_run:update"),
+            ("/dev_work/discard/preview", "POST", "dev_work:update"),
         ],
     )
     def test_each_route_names_its_capability(self, path, method, capability):

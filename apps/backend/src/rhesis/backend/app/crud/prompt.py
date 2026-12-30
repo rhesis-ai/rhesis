@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.utils.crud_utils import (
+    bulk_update,
     create_item,
     delete_item,
     get_item,
@@ -74,6 +75,13 @@ def update_prompt(
     user_id: str | None = None,
 ) -> Optional[models.Prompt]:
     """Update prompt."""
+    # Its tests no longer say what their file does: the next sync makes those versions again.
+    bulk_update(
+        db,
+        models.Test,
+        [models.Test.prompt_id == prompt_id, models.Test.content_hash.is_not(None)],
+        {"content_hash": None},
+    )
     return update_item(db, models.Prompt, prompt_id, prompt, organization_id, user_id)
 
 

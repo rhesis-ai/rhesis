@@ -10,6 +10,7 @@ from typing import Any, Mapping
 
 import requests
 
+from rhesis.dev_cycle import BRANCH_HEADER
 from rhesis.sdk import credentials
 from rhesis.sdk.config import USER_AGENT, backend_headers
 from rhesis.sdk.repo_settings import RepoSettings, resolve
@@ -33,12 +34,20 @@ def login_fix(api_url: str) -> str:
 
 
 class CliError(Exception):
-    def __init__(self, message: str, fix: str | None = None, code: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        fix: str | None = None,
+        code: str | None = None,
+        status: int | None = None,
+    ):
         super().__init__(message)
         self.message = message
         self.fix = fix
         # Rhesis's own error code (``detail.code``), for commands that act on one.
         self.code = code
+        #: The HTTP status, when it is all an answer said.
+        self.status = status
 
 
 def print_json(data: Any) -> None:
@@ -103,7 +112,7 @@ def error_from_response(response: requests.Response) -> CliError:
             "Fix those fields; `rhesis tool <name> --describe` shows what a tool takes.",
         )
     message = detail if isinstance(detail, str) else f"HTTP {response.status_code}"
-    return CliError(f"Rhesis answered: {message}")
+    return CliError(f"Rhesis answered: {message}", status=response.status_code)
 
 
 def _validation_errors(errors: list, limit: int = 3) -> str:
@@ -131,6 +140,11 @@ class Api:
             self.auth = self._auth()
         # Every call says which checkout and branch it is for, so Rhesis groups the work.
         self.work_headers = work_headers(Path(self.settings.repo_root))
+
+    @property
+    def branch(self) -> str | None:
+        """The branch checked out, as every call names it."""
+        return self.work_headers.get(BRANCH_HEADER)
 
     def _auth(self) -> credentials.Auth:
         try:

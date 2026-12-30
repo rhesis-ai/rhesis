@@ -25,6 +25,8 @@ import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 interface TestSetTestsGridProps {
   testSetId: string;
   testSetType?: string;
+  /** Whether tests can be removed from the set. */
+  editable: boolean;
   /** Server-prefetched first page (default sort, no filters); skips the mount fetch. */
   initialTests?: TestDetail[];
   initialTotalCount?: number;
@@ -49,13 +51,13 @@ function toFilters(state: EntityGridFilterState<TestFilters>) {
 export default function TestSetTestsGrid({
   testSetId,
   testSetType,
+  editable,
   initialTests,
   initialTotalCount,
   onTotalCountChange,
   refreshTrigger,
 }: TestSetTestsGridProps) {
   const notifications = useNotifications();
-  const canEditTestSet = useCan(Capability.TestSet.UPDATE);
   const canExport = useCan(Capability.TestSet.EXPORT);
 
   const drawerAdapter: EntityGridDrawerAdapter<TestFilters> = useMemo(
@@ -137,11 +139,11 @@ export default function TestSetTestsGrid({
         tooltip: 'Remove from test set',
         onClick: (_id: string, row: Record<string, unknown>) =>
           handleRemoveClick(row as unknown as TestDetail),
-        can: () => canEditTestSet,
+        can: () => editable,
         hoverColor: 'error.main' as const,
       },
     ],
-    [handleRemoveClick, canEditTestSet]
+    [handleRemoveClick, editable]
   );
 
   return (

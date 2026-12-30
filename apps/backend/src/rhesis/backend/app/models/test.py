@@ -4,11 +4,13 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    String,
     Table,
     and_,
     case,
     inspect,
     select,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -60,8 +62,20 @@ class Test(
     ExampleDataMixin,
 ):
     __tablename__ = "test"
-    __audit__ = AuditPolicy(plain=("test_configuration", "test_metadata", "test_parameters"))
-    __table_args__ = (Index("ix_test_org_created", "organization_id", "created_at"),)
+    __audit__ = AuditPolicy(
+        plain=("test_configuration", "test_metadata", "test_parameters", "content_hash")
+    )
+    __table_args__ = (
+        Index("ix_test_org_created", "organization_id", "created_at"),
+        Index(
+            "uq_test_version",
+            "file_test_set_id",
+            "key",
+            "content_hash",
+            unique=True,
+            postgresql_where=text("file_test_set_id IS NOT NULL"),
+        ),
+    )
 
     prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_type_id = Column(GUID(), ForeignKey("type_lookup.id"))
@@ -89,6 +103,12 @@ class Test(
     # services/metric_tuning/cases.py — not client-settable. NULL means a normal
     # test; non-NULL hides it from the /tests list.
     metric_id = Column(GUID(), ForeignKey("metric.id"), nullable=True, index=True)
+    # For a test kept in a file: its key there, a hash of its content, and the file's test
+    # set. Each edited version is its own row; test_test_set holds the current ones. Set only
+    # when the file is synced, not client-settable.
+    key = Column(String(100), nullable=True)
+    content_hash = Column(String(64), nullable=True)
+    file_test_set_id = Column(GUID(), ForeignKey("test_set.id", ondelete="SET NULL"), nullable=True)
 
     # Relationships
     prompt = relationship("Prompt", back_populates="tests")

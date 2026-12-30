@@ -4,7 +4,7 @@ import * as React from 'react';
 import Grid from '@mui/material/Grid';
 import { Box, TextField, Typography, useTheme } from '@mui/material';
 import EditableSection from '@/components/common/EditableSection';
-import { useCan } from '@/components/common/Can';
+import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import ViewField from '@/components/common/ViewField';
 import FileAttachmentList from '@/components/common/FileAttachmentList';
@@ -119,7 +119,7 @@ export default function TestTechnicalCard({
     fontWeight: 400,
   };
   const notifications = useNotifications();
-  const canEditTest = useCan(Capability.Test.UPDATE);
+  const canEditTest = can(test, Capability.Test.UPDATE);
 
   const isMultiTurn = isMultiTurnTest(test.test_type?.type_value);
 

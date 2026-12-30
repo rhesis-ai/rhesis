@@ -788,7 +788,7 @@ tools:
     method: GET
     path: /tests/
     default_query:
-      $select: "id,prompt,requirement,category,topic,test_set"
+      $select: "id,prompt,requirement,category,topic"
     page_size: 20
     description: >
       List tests in the organization. Each test defines a prompt,
@@ -890,17 +890,17 @@ tools:
     method: GET
     path: /test_results/
     default_query:
-      $select: "id,status,prompt,requirement,metric_scores"
+      $select: "id,test,execution,verdict"
     page_size: 20
     description: >
-      List test results. Each result contains the prompt sent, the
-      response received, status (Passed/Failed), and evaluation scores.
-      Filter by test run: $filter=test_run_id eq '<uuid>'. By default
-      only lightweight fields are returned (id, status, prompt, requirement,
-      metric_scores). To include the full response text, add 'response'
-      to $select explicitly. Key fields: status (Passed/Failed),
-      prompt (the input), metric_scores (array of score objects with
-      metric name, score, and threshold).
+      List test results, one per test and repeat. Filter by test run:
+      $filter=test_run_id eq '<uuid>', and by outcome: verdict eq 'fail'
+      or execution eq 'error'. By default only light fields are returned:
+      test (its prompt, expected_response and requirement), execution (ok
+      or error) and verdict (pass, fail or inconclusive; empty when it
+      errored). Two larger fields come only when $select names them:
+      test_output (the reply, in test_output.output) and test_metrics
+      (each metric's score, threshold and reason).
 
   - name: get_test_result
     label: Retrieving test result
@@ -1150,7 +1150,7 @@ tools:
     path: /models/
     page_size: 50
     default_query:
-      $select: "id,name,model_name,provider,model_type,is_protected"
+      $select: "id,name,model_name,provider_type,model_type,is_protected"
     description: >
       List the LLM configurations saved in this organization: the judge models
       a metric can be evaluated by, and the generation models a synthesizer
@@ -3401,7 +3401,7 @@ tools:
     path: /sources/
     page_size: 50
     default_query:
-      $select: "id,title,description,url,source_type_id,status_id,organization_id,user_id"
+      $select: "id,title,description,source_type_id,organization_id,user_id"
     description: >
       Discover available knowledge sources by title and description.
       Use this when the user mentions documentation, reference material,
@@ -3776,7 +3776,8 @@ tools:
       7c1e2a90 is gone". Each group has count, tests, what (a rule's measured
       and expected value, an effect's change, or the judge's reason), where
       (file:line function) and 3 samples with trace_id and span_id. With
-      key: that one group with 10 samples and each sample's reason. Tests
+      key: that one group with 10 samples, each with the reason and the agent's reply; when count
+      is higher, skip=10 gives the next 10. Tests
       that errored form groups of kind execution_error.
     parameters:
       test_run_id:
@@ -3830,13 +3831,15 @@ tools:
       asks for more tests when too few moved the same way for any number of
       runs to settle it, and names a test that moved against the rest
       instead of asking for runs. baseline auto takes this branch's
-      previous run on other code and says which in baseline.kind. Tell the
-      developer the verdict in the method's terms and give them url.
+      previous run on other code, or the default branch's when this branch
+      has none, and says which in baseline (branch names it when it is
+      another branch's). Tests count as passing on the metrics both runs
+      share. Tell the developer the verdict in the method's terms and give them url.
     parameters:
       test_run_id:
         description: "REQUIRED. The run after the change."
       baseline:
-        description: "auto (default, this branch's previous run on other code) or a run id."
+        description: "auto (default, this branch's previous run on other code, else the default branch's) or a run id."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status

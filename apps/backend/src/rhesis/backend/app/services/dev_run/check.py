@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -11,8 +11,11 @@ from rhesis.backend.app.constants import CheckProblem, CheckState
 from rhesis.backend.app.crud.endpoint import sdk_endpoints_by_function
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.project import Project
+from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.outcomes import Execution
 from rhesis.backend.app.services.dev_run.code_version import state_summary
 from rhesis.backend.app.services.dev_run.guidance import BRIDGE_FILE
 from rhesis.backend.app.services.instance_readiness import instance_readiness
@@ -50,6 +53,24 @@ def latest_traces(db: Session, project_id: Any, environment: str) -> Dict[str, A
     }
 
 
+def tests_ran_recently(db: Session, project_id: Any, environment: str) -> bool:
+    """Whether a test got an answer from the environment's agent while its spans would still
+    count as arriving."""
+    since = datetime.now(timezone.utc) - timedelta(seconds=TRACES_FRESH_SECONDS)
+    ran = (
+        db.query(TestResult.id)
+        .join(TestConfiguration, TestConfiguration.id == TestResult.test_configuration_id)
+        .join(Endpoint, Endpoint.id == TestConfiguration.endpoint_id)
+        .filter(
+            Endpoint.project_id == project_id,
+            Endpoint.environment == environment,
+            TestResult.created_at >= since,
+            TestResult.execution == Execution.OK.value,
+        )
+    )
+    return ran.first() is not None
+
+
 def _functions(
     endpoints: Dict[str, Endpoint], served: set, wanted: Optional[str]
 ) -> List[Dict[str, Any]]:
@@ -69,6 +90,7 @@ def _connection_problems(
     connected: bool,
     functions: List[Dict[str, Any]],
     traces: Dict[str, Any],
+    tests_ran: bool,
 ) -> List[Dict[str, str]]:
     problems = []
     otlp_only = traces["arriving"] and traces["source"] == INGEST_SOURCE_OTLP
@@ -89,8 +111,9 @@ def _connection_problems(
                 f"No SDK process is connected to project {project.name} in environment "
                 f"{environment}.",
                 "Start the agent with `rhesis serve <module:function>` in this checkout, then "
-                "run `rhesis check` again. An agent started from another checkout of this repo "
-                f"registers under that checkout's environment, not {environment}.",
+                "run `rhesis check` again. An agent started from another checkout of this repo, or "
+                "with an env file copied from one, registers under that checkout's environment, "
+                f"not {environment}.",
             )
         )
     for row in functions:
@@ -103,14 +126,14 @@ def _connection_problems(
                     "start the process that defines it.",
                 )
             )
-    if connected and not traces["arriving"]:
+    if connected and tests_ran and not traces["arriving"]:
         problems.append(
             _problem(
                 CheckProblem.NO_TRACES,
-                f"No spans from environment {environment} in the last "
-                f"{TRACES_FRESH_SECONDS // 60} minutes.",
-                "Normal before the first run. If a run shows no traces, check that @endpoint "
-                "keeps observe on and RHESIS_ENVIRONMENT matches.",
+                f"Tests ran in environment {environment} in the last "
+                f"{TRACES_FRESH_SECONDS // 60} minutes, but no spans arrived.",
+                "Check that @endpoint keeps observe on and that RHESIS_ENVIRONMENT is "
+                f"{environment} where the agent runs.",
             )
         )
     return problems
@@ -198,7 +221,8 @@ def check_agent(
     if function:
         functions = [row for row in functions if row["name"] == function]
     traces = latest_traces(db, project.id, environment)
-    problems = _connection_problems(project, environment, connected, functions, traces)
+    tests_ran = tests_ran_recently(db, project.id, environment)
+    problems = _connection_problems(project, environment, connected, functions, traces, tests_ran)
     problems += _code_problems(connected, agent)
     problems += readiness.get("problems", [])
     code = state_summary((agent or {}).get("code")) if connected else None

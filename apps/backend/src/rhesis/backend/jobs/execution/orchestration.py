@@ -10,6 +10,7 @@ from typing import Any, Dict
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud.test_set import get_test_versions
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.test_set import (
@@ -17,6 +18,7 @@ from rhesis.backend.app.services.test_set import (
     filter_tests_by_tags,
     get_test_set,
     no_tagged_tests_message,
+    run_test_ids,
     tagged_test_filter,
     tagged_test_match,
 )
@@ -57,19 +59,28 @@ def execute_test_cases(
     test_set = get_test_set(session, str(test_config.test_set_id), str(test_config.organization_id))
     tests_tagged = tagged_test_filter(test_config.attributes)
     match = tagged_test_match(test_config.attributes)
-    if count_test_set_tests(session, test_set.id, tests_tagged, match=match) == 0:
+    test_ids = run_test_ids(test_config.attributes)
+    if (
+        count_test_set_tests(session, test_set.id, tests_tagged, match=match, test_ids=test_ids)
+        == 0
+    ):
         if tests_tagged:
             raise TestExecutionError(no_tagged_tests_message(test_set.name, tests_tagged))
         raise TestExecutionError(
             "Cannot execute test set with 0 tests. Please add tests before executing."
         )
 
+    in_run = (
+        test_set.tests if test_ids is None else get_test_versions(session, test_set.id, test_ids)
+    )
     # Run them in the order the grid shows them. `test_set.tests` comes back in
     # whatever order the join produced, while the metric plan's `test_order`
     # snapshot is `ORDER BY Test.id`, so without this the live strip fills in
     # scattered positions instead of sweeping across.
     tests = sorted(
-        filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match),
+        filter_tests_by_tags(
+            session, test_set.id, in_run, tests_tagged, match=match, test_ids=test_ids
+        ),
         key=lambda test: str(test.id),
     )
 

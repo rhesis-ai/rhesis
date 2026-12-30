@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import and_, delete, func, insert, select
+from sqlalchemy import and_, delete, func, insert, or_, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -15,7 +15,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_item_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
+from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned, is_kept_in_file
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -127,6 +127,76 @@ def create_test_set(
 ) -> models.TestSet:
     """Create test_set."""
     return create_item(db, models.TestSet, test_set, organization_id, user_id)
+
+
+def get_test_set_file(
+    db: Session, organization_id: str, test_set_id: uuid.UUID
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """The name and ``file_source`` of a test set, if it is kept in a file."""
+    row = (
+        db.query(models.TestSet.name, models.TestSet.file_source)
+        .filter(
+            models.TestSet.id == test_set_id,
+            models.TestSet.organization_id == organization_id,
+            is_kept_in_file(),
+        )
+        .first()
+    )
+    return (row.name, row.file_source) if row else None
+
+
+def get_file_test_set(
+    db: Session, project_id: uuid.UUID, repo: Optional[str], key: str
+) -> Optional[models.TestSet]:
+    """The project's test set for the file ``key`` of ``repo``, deleted or not. One synced
+    before the repository had a remote is this file's too."""
+    stored_repo = models.TestSet.file_source["repo"].astext
+    return (
+        QueryBuilder(db, models.TestSet)
+        .with_deleted()
+        .with_custom_filter(
+            lambda q: q.filter(
+                models.TestSet.project_id == project_id,
+                models.TestSet.key == key,
+                or_(stored_repo == repo, stored_repo.is_(None)),
+            ).order_by(stored_repo.is_(None))
+        )
+        .first()
+    )
+
+
+def get_other_files(
+    db: Session, project_id: uuid.UUID, repo: Optional[str], test_set_id: uuid.UUID
+) -> List[Tuple[str, Optional[str]]]:
+    """The name and path of the repository's test sets kept in files, besides this one."""
+    source = models.TestSet.file_source
+    rows = (
+        db.query(models.TestSet.name, source["path"].astext)
+        .filter(
+            models.TestSet.project_id == project_id,
+            models.TestSet.id != test_set_id,
+            source["repo"].astext.is_not_distinct_from(repo),
+            is_kept_in_file(),
+        )
+        .all()
+    )
+    return [(name, path) for name, path in rows]
+
+
+def get_linked_test_ids(db: Session, test_set_id: uuid.UUID) -> Set[uuid.UUID]:
+    """Every test linked to the set, deleted ones too."""
+    association = models.test_test_set_association
+    return set(
+        db.scalars(select(association.c.test_id).where(association.c.test_set_id == test_set_id))
+    )
+
+
+def get_linked_metric_ids(db: Session, test_set_id: uuid.UUID) -> Set[uuid.UUID]:
+    """Every metric linked to the set, deleted ones too."""
+    association = models.test_set_metric_association
+    return set(
+        db.scalars(select(association.c.metric_id).where(association.c.test_set_id == test_set_id))
+    )
 
 
 def update_test_set(
@@ -280,13 +350,29 @@ def get_test_set_name(db: Session, test_set_id: uuid.UUID) -> Optional[str]:
     return row[0] if row else None
 
 
-def _active_set_tests(db: Session, test_set_id: uuid.UUID, columns):
+def _active_set_tests(
+    db: Session,
+    test_set_id: uuid.UUID,
+    columns,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
+):
     """A query over the set's tests that aren't deleted, selecting ``columns``.
 
+    With ``test_ids``, those versions of a file's tests, whether the set shows them or not.
     Joins the test table explicitly so stale association rows don't count deleted tests.
     """
     from rhesis.backend.app.models.test import test_test_set_association
 
+    if test_ids is not None:
+        return (
+            db.query(*columns)
+            .select_from(models.Test)
+            .filter(
+                models.Test.file_test_set_id == test_set_id,
+                models.Test.id.in_(test_ids),
+                models.Test.deleted_at.is_(None),
+            )
+        )
     return (
         db.query(*columns)
         .select_from(test_test_set_association)
@@ -315,13 +401,15 @@ def count_set_tests(
     without_output_in_run: uuid.UUID | None = None,
     *,
     match: "TagMatch | None" = None,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
 ) -> int:
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
+    ``test_ids`` counts among those versions of a file's tests instead.
     """
-    query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
+    query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)], test_ids)
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if without_output_in_run is not None:
@@ -334,18 +422,39 @@ def count_set_tests(
     return query.scalar() or 0
 
 
+def get_set_test_keys(
+    db: Session,
+    test_set_id: uuid.UUID,
+    tests_tagged: Sequence[str] = (),
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
+) -> List[str]:
+    """The keys of the set's active tests kept in a file, counted like ``count_set_tests``."""
+    query = _active_set_tests(db, test_set_id, [models.Test.key], test_ids)
+    if tests_tagged:
+        query = query.filter(_tagged(tests_tagged))
+    return [key for (key,) in query.filter(models.Test.key.isnot(None))]
+
+
 def tagged_set_test_ids(
     db: Session,
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str],
     *,
     match: "TagMatch | None" = None,
+    test_ids: Optional[Sequence[uuid.UUID | str]] = None,
 ) -> Set[uuid.UUID]:
     """Ids of the set's active tests carrying ``tests_tagged``, any or all per ``match``."""
-    query = _active_set_tests(db, test_set_id, [models.Test.id]).filter(
+    query = _active_set_tests(db, test_set_id, [models.Test.id], test_ids).filter(
         _tagged(tests_tagged, match)
     )
     return {row[0] for row in query}
+
+
+def get_test_versions(
+    db: Session, test_set_id: uuid.UUID, test_ids: Sequence[uuid.UUID | str]
+) -> List[models.Test]:
+    """These versions of a file's tests, whether the set shows them or not."""
+    return _active_set_tests(db, test_set_id, [models.Test], test_ids).all()
 
 
 def get_test_set_test_tags(db: Session, test_set_id: uuid.UUID) -> List[tuple[str, int]]:
@@ -487,6 +596,15 @@ def add_tests_to_test_set(
         for test_id in test_ids
     ]
     return list(db.scalars(insert(association).returning(association.c.test_id), rows))
+
+
+def unlink_metric(db: Session, test_set_id: uuid.UUID, metric_id: uuid.UUID) -> None:
+    association = models.test_set_metric_association
+    db.execute(
+        delete(association).where(
+            association.c.test_set_id == test_set_id, association.c.metric_id == metric_id
+        )
+    )
 
 
 def get_test_contents(

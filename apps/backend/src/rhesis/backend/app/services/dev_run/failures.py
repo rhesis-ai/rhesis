@@ -26,6 +26,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
 from rhesis.backend.app.outcomes import Execution
+from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.telemetry.attributes import AIAttributes, CodeAttributes, code_location
@@ -36,6 +37,7 @@ LIST_SAMPLES = 3
 ONE_GROUP_SAMPLES = 10
 WHAT_CHARS = 160
 REASON_CHARS = 300
+REPLY_CHARS = 300
 TEST_LABEL_CHARS = 80
 KEY_CHARS = 8
 _EXCEPTION_EVENT = "exception"
@@ -71,6 +73,7 @@ class Failure:
     error: Optional[str] = None
     change: Optional[str] = None
     where: Optional[str] = None
+    reply: Optional[str] = None
 
     @property
     def on(self) -> Optional[str]:
@@ -176,7 +179,9 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
 def _output_error(output: Any) -> Tuple[Optional[str], Optional[str]]:
     if not isinstance(output, dict):
         return None, None
-    message = output.get("error") or output.get("message")
+    error = output.get("error")
+    # An invoker's error says only ``True`` here, and why in the message.
+    message = error if error and error is not True else output.get("message")
     if not message:
         return _conversation_error(output)
     return output.get("error_type"), str(message)
@@ -225,19 +230,24 @@ def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:
     return failures
 
 
+def first_roots(db: Session, result_ids: Iterable[Any]) -> Dict[str, Tuple[str, str]]:
+    """The trace and span id of each result's first root span."""
+    span = models.Trace
+    rows = db.execute(
+        select(span.test_result_id, span.trace_id, span.span_id)
+        .where(span.test_result_id.in_(result_ids), span.parent_span_id.is_(None))
+        .order_by(span.test_result_id, span.start_time)
+        .distinct(span.test_result_id)
+    ).all()
+    return {str(result_id): (trace_id, span_id) for result_id, trace_id, span_id in rows}
+
+
 def _first_trace_of_results(db: Session, failures: Sequence[Failure]) -> None:
     """An errored test has no judged span; its sample points at its trace's first root."""
     missing = {f.test_result_id for f in failures if f.trace_id is None}
     if not missing:
         return
-    span = models.Trace
-    rows = db.execute(
-        select(span.test_result_id, span.trace_id, span.span_id)
-        .where(span.test_result_id.in_(missing), span.parent_span_id.is_(None))
-        .order_by(span.test_result_id, span.start_time)
-        .distinct(span.test_result_id)
-    ).all()
-    found = {str(result_id): (trace_id, span_id) for result_id, trace_id, span_id in rows}
+    found = first_roots(db, missing)
     for failure in failures:
         if failure.trace_id is None and failure.test_result_id in found:
             failure.trace_id, failure.span_id = found[failure.test_result_id]
@@ -333,8 +343,14 @@ def _add_span_facts(db: Session, failures: Sequence[Failure]) -> None:
         failure.where = _located(facts, failure.trace_id, failure.span_id)
 
 
-def run_failures(db: Session, test_run_id: Any) -> List[Failure]:
-    failures = _metric_failures(db, test_run_id) + _error_failures(db, test_run_id)
+def run_failures(db: Session, test_run: Any) -> List[Failure]:
+    """The run's failures, without those of held-out tests."""
+    held_out = held_out_tests(db, [test_run])
+    failures = [
+        failure
+        for failure in _metric_failures(db, test_run.id) + _error_failures(db, test_run.id)
+        if failure.test_id not in held_out
+    ]
     _first_trace_of_results(db, failures)
     _add_span_facts(db, failures)
     return failures
@@ -370,13 +386,13 @@ def test_labels(db: Session, test_ids: Iterable[str]) -> Dict[str, str]:
     return labels
 
 
-def _samples(group: Group, limit: int) -> List[Failure]:
-    """Up to ``limit`` failures, one per test first, then the rest in order."""
+def _samples(group: Group, limit: int, skip: int = 0) -> List[Failure]:
+    """Up to ``limit`` failures after ``skip``, one per test first, then the rest in order."""
     first, rest, seen = [], [], set()
     for failure in group.failures:
         (rest if failure.test_id in seen else first).append(failure)
         seen.add(failure.test_id)
-    return (first + rest)[:limit]
+    return (first + rest)[skip : skip + limit]
 
 
 def _sample(
@@ -390,6 +406,7 @@ def _sample(
     }
     if with_reason:
         sample["reason"] = clip(failure.reason, REASON_CHARS)
+        sample["reply"] = clip(failure.reply, REPLY_CHARS)
     return prune(sample)
 
 
@@ -399,6 +416,7 @@ def group_view(
     samples: int,
     with_reason: bool = False,
     what_chars: int = WHAT_CHARS,
+    skip: int = 0,
 ) -> Dict[str, Any]:
     """A group as the tools show it; samples name their test when ``labels`` are given."""
     first = group.failures[0]
@@ -414,7 +432,7 @@ def group_view(
         "what": _what(first, what_chars),
         "where": wheres.most_common(1)[0][0] if wheres else None,
     }
-    picked = _samples(group, samples)
+    picked = _samples(group, samples, skip)
     shaped = [_sample(f, labels, with_reason) for f in picked]
     if samples == 1:
         view["sample"] = shaped[0] if shaped else None
@@ -423,19 +441,40 @@ def group_view(
     return prune(view)
 
 
-def failure_groups(db: Session, test_run_id: Any) -> List[Group]:
-    return group_failures(run_failures(db, test_run_id))
+def failure_groups(db: Session, test_run: Any) -> List[Group]:
+    return group_failures(run_failures(db, test_run))
 
 
-def labels_for(db: Session, groups: Sequence[Group], samples: int) -> Dict[str, str]:
-    return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples)))
+def reply_of(output: Any) -> Optional[str]:
+    """The agent's reply in a stored test output; for a conversation, the last one."""
+    if not isinstance(output, dict):
+        return None
+    if turns := output.get("conversation_summary"):
+        return (turns[-1] or {}).get("target_response")
+    reply = output.get("output")
+    return str(reply) if reply else None
+
+
+def _add_replies(db: Session, failures: Sequence[Failure]) -> None:
+    result = models.TestResult
+    ids = {f.test_result_id for f in failures}
+    rows = db.execute(select(result.id, result.test_output).where(result.id.in_(ids))).all()
+    replies = {str(result_id): reply_of(output) for result_id, output in rows}
+    for failure in failures:
+        failure.reply = replies.get(failure.test_result_id)
+
+
+def labels_for(db: Session, groups: Sequence[Group], samples: int, skip: int = 0) -> Dict[str, str]:
+    return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples, skip)))
 
 
 def run_failure_groups(
     db: Session, test_run: Any, key: Optional[str] = None, skip: int = 0, limit: int = PAGE_SIZE
 ) -> Any:
-    """A page of groups with 3 samples each, or with ``key`` one group with 10 and reasons."""
-    groups = failure_groups(db, test_run.id)
+    """A page of groups with 3 samples each, or with ``key`` one group with 10, each with
+    the reason and the reply.
+    ``skip`` counts groups, or with ``key`` that group's samples."""
+    groups = failure_groups(db, test_run)
     if key is None:
         page = groups[skip : skip + limit]
         labels = labels_for(db, page, LIST_SAMPLES)
@@ -449,5 +488,6 @@ def run_failure_groups(
             "Call list_failure_groups without key to see this run's groups; a cause that is "
             "gone has no group.",
         )
-    labels = labels_for(db, [group], ONE_GROUP_SAMPLES)
-    return group_view(group, labels, samples=ONE_GROUP_SAMPLES, with_reason=True)
+    labels = labels_for(db, [group], ONE_GROUP_SAMPLES, skip)
+    _add_replies(db, _samples(group, ONE_GROUP_SAMPLES, skip))
+    return group_view(group, labels, samples=ONE_GROUP_SAMPLES, with_reason=True, skip=skip)

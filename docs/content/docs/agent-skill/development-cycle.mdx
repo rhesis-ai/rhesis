@@ -28,7 +28,7 @@ The choice is kept in `.rhesis/settings.local.json` at the repo root, which is k
 ## What the coding agent does
 
 1. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does and what it will check. Then it goes on. Ask to see the plan first if you want to review it.
-2. Creates the tests. For answers that must state known facts, each test carries its expected answer and the set uses the built-in judge **Matches the expected answer**, so there is nothing else to set up. Rules for limits the code must keep and judges of its own come when the flow needs them.
+2. Writes the tests to a [test set file](/docs/test-sets/test-set-files) in `.rhesis/test-sets/`, which you review with the code. For answers that must state known facts, each test carries its expected answer and the set uses the built-in judge **Matches the expected answer**, so there is nothing else to set up. Rules for limits the code must keep and judges of its own come when the flow needs them.
 3. Adds a few lines to your code, shown as a diff: `@endpoint` on the entry function, keeping its signature, and `@probe` functions that read what a test changed. The code needs no client setup: the decorators read the key `rhesis serve` puts in the environment.
 4. Starts your agent with `rhesis serve`. It writes the agent's key to `.env` without the key passing through the coding agent, runs the agent in the background with its own Python, and restarts it whenever the code changes. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
 5. Runs the tests with `rhesis run`: each test three times, against the code on your disk. The output has the cost, the checks, the failures grouped by cause with the file and function they point at, and the verdict against the previous run.
@@ -50,11 +50,11 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
 | Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
 
-The baseline is the newest earlier run of the same tests on the same git branch and other code. The first run on a branch is its baseline. A run on another branch is never the baseline, since its code differs for other reasons too.
+The baseline is the newest earlier run of the same tests on the same git branch and other code. A branch's first run is compared with the newest run on `main`. A run on any other branch is never the baseline, since its code differs for other reasons too.
 
 ## Where the results are
 
-One branch is one piece of work. The links the agent gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side, with the verdict at the top. What the agent made stays as your suite. Ask it to discard the branch's work to move it to the recycle bin.
+One branch is one piece of work. The links the agent gives open pages you already know: a run's page under **Test Runs**, and the comparison of two runs side by side, with the verdict at the top. What the agent made stays: the test set file in your repo, and the test set on Rhesis. Ask it to discard the branch's work to move it to the recycle bin.
 
 ## Commands
 
@@ -67,12 +67,15 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Start the agent, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
 | Check the connection | `rhesis check` |
 | Run, wait, and compare with the last run | `rhesis run` (`--test-set`, `--function`, `--repeats`, `--no-wait`, `--fail-on worse`) |
+| Save the test set files without a run | `rhesis sync` |
+| Move a test set from Rhesis into a file | `rhesis pull <name or id>` (`--as <file name>`) |
 | Read a run | `rhesis summary <run_id>` |
 | Failures by cause | `rhesis failures <run_id>` |
+| Replies, passed and failed | `rhesis replies <run_id>` |
 | One failing trace | `rhesis trace <trace_id> --span <span_id>` |
 | Discard this branch's work | `rhesis discard` |
 | Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool` lists them) |
 
-`rhesis run` takes the test set this branch's work created after its last run (else the one that run used) and the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. `rhesis run --fail-on worse` (or `not-better`) exits with code 2 when the verdict is reached, for use in CI. To compare a run with a baseline you choose, call the `compare_runs` tool.
+`rhesis run` takes the only file in `.rhesis/test-sets/`. Without files, it takes the test set this branch's work created after its last run, else the one that run used. It runs the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. For use in CI, see [exit codes](/docs/test-sets/test-set-files#in-ci). To compare a run with a baseline you choose, call the `compare_runs` tool.
 
 The skill's own instructions are in [`skills/rhesis/references/dev-cycle.md`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis/references/dev-cycle.md). An agent without skills support finds them through a snippet in your repo's `AGENTS.md`; see the skill's [README](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#agents-without-skills-support).

@@ -9,12 +9,14 @@ import pytest
 
 from rhesis.backend.app.models.code_version import AgentSurface
 from rhesis.backend.app.models.trace import Trace
+from rhesis.backend.app.services.dev_run.compare import _surface
 from rhesis.backend.app.services.dev_run.surface import (
     MAX_PROMPT_BYTES,
     OBSERVED_CALLS_ONLY,
     attach_surface,
     build_surface,
     surface_hashes,
+    upsert_surface,
 )
 
 
@@ -161,3 +163,16 @@ def test_attach_surface_reuses_a_row(test_db, db_test_run, db_project):
 def test_attach_surface_without_llm_spans(test_db, db_test_run):
     assert attach_surface(test_db, db_test_run) is None
     assert db_test_run.surface_id is None
+
+
+def test_a_part_no_trace_recorded_is_not_called_the_same(test_db, db_test_run):
+    def content(model):
+        return {"prompts": [], "tools": [{"name": "refund"}], "models": [{"name": model}]}
+
+    old, new = (
+        upsert_surface(test_db, db_test_run.organization_id, db_test_run.project_id, content(model))
+        for model in ("a", "b")
+    )
+    before, after = SimpleNamespace(surface_id=old.id), SimpleNamespace(surface_id=new.id)
+
+    assert _surface(test_db, before, after) == {"tools": "same", "model": "changed"}

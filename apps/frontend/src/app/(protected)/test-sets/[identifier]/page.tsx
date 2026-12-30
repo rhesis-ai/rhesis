@@ -9,6 +9,7 @@ import { format } from 'date-fns';
 
 import { PageLayout } from '@/components/layout/PageLayout';
 import DetailMetadataStrip from '@/components/common/DetailMetadataStrip';
+import KeptInFileNotice from '@/components/common/KeptInFileNotice';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
 
@@ -98,6 +99,7 @@ export default async function TestSetPage({ params }: PageProps) {
       metadata={metadataStrip}
     >
       <DocumentTitle title={detailPageTitle(testSet.name, 'Test Sets')} />
+      <KeptInFileNotice subject={testSet} label="test set" />
       <TestSetScheduleBanner testSetId={identifier} />
       <Box sx={{ flexGrow: 1 }}>
         <React.Suspense

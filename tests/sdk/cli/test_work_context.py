@@ -3,7 +3,9 @@ this checkout's branch and environment without calling Rhesis."""
 
 import json
 
-from rhesis.sdk.cli import main
+import pytest
+
+from rhesis.sdk.cli import agent_commands, main
 from rhesis.sdk.repo_settings import resolve
 from tests.sdk.cli.conftest import Reply, git
 
@@ -39,21 +41,56 @@ def test_outside_a_checkout_no_context_is_sent(api, api_key, tmp_path, monkeypat
     assert not {"x-rhesis-checkout", "x-rhesis-branch", "x-rhesis-remote"} & set(headers)
 
 
-def test_discard(api, api_key, capsys):
-    api.route(
-        "POST",
-        "/dev_work/discard",
-        Reply(
-            200,
-            {"branch": "main", "deleted": {"Requirement": 2, "TestSet": 1}, "kept": {"Tag": 1}},
-        ),
-    )
+DISCARD = "/dev_work/discard"
+PREVIEW = "/dev_work/discard/preview"
+DISCARDED = {"branch": "fix", "deleted": {"Requirement": 2, "TestSet": 1}, "kept": {"Tag": 1}}
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    """A person at a terminal, who answers with what is put in the list."""
+    answers = []
+
+    def answer(prompt):
+        if not answers:
+            raise EOFError
+        return answers.pop()
+
+    monkeypatch.setattr(agent_commands, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr("builtins.input", answer)
+    return answers
+
+
+def test_an_agent_discards_without_a_question(api, api_key, capsys):
+    api.route("POST", DISCARD, Reply(200, DISCARDED))
 
     assert main(["discard"]) == 0
 
     out = capsys.readouterr().out
-    assert "2 Requirement, 1 TestSet" in out and "recycle bin" in out
-    assert "outside this work uses it: 1 Tag" in out
+    assert "Moved what fix created on Rhesis to the recycle bin: 2 requirements, 1 test set." in out
+    assert "outside this branch's work uses it: 1 tag" in out
+    assert "Your files stay as they are." in out
+    assert api.calls("POST", PREVIEW) == []
+
+
+@pytest.mark.parametrize("typed, discards", [(["y"], 1), (["n"], 0), ([""], 0), ([], 0)])
+def test_a_person_sees_what_goes_and_is_asked(api, api_key, capsys, terminal, typed, discards):
+    api.route("POST", PREVIEW, Reply(200, DISCARDED))
+    api.route("POST", DISCARD, Reply(200, DISCARDED))
+    terminal += typed
+
+    assert main(["discard"]) == 0
+
+    out = capsys.readouterr().out
+    assert "This moves what fix created on Rhesis to the recycle bin: 2 requirements" in out
+    assert len(api.calls("POST", DISCARD)) == discards
+    assert ("Nothing was discarded." in out) is not bool(discards)
+
+
+def test_a_person_with_nothing_to_discard_is_not_asked(api, api_key, capsys, terminal):
+    api.route("POST", PREVIEW, Reply(200, {"branch": "fix", "deleted": {}, "kept": {}}))
+    assert main(["discard"]) == 0
+    assert "Nothing to discard on fix." in capsys.readouterr().out
 
 
 def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):

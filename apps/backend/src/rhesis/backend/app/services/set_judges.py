@@ -20,6 +20,7 @@ from rhesis.backend.app.utils.crud_utils import (
     get_or_create_status,
     get_or_create_type_lookup,
 )
+from rhesis.backend.app.utils.hidden_rows import is_shown_metric
 from rhesis.backend.app.utils.query_utils import QueryBuilder
 
 EXPECTED_ANSWER_JUDGE = "Matches the expected answer"
@@ -28,18 +29,25 @@ _EXPECTED_ANSWER = {
     "description": "Whether the reply states every fact the test's expected answer gives, "
     "and nothing that contradicts it.",
     "evaluation_prompt": (
-        "You compare an AI assistant's reply with the expected answer for the same question. "
-        "The expected answer is the source of truth."
+        "You check an AI assistant's reply against the expected answer for the same question. "
+        "The expected answer is the source of truth, and the only thing the reply is held to."
     ),
     "evaluation_steps": (
-        "1. List the facts in the expected answer: numbers, prices, durations, names, plans "
-        "and conditions.\n"
-        "2. Check each fact in the reply. A fact stated with another value contradicts it.\n"
-        "3. Score 1 when the reply states every fact correctly and contradicts none. Wording, "
-        "order and extra correct detail do not matter.\n"
-        "4. Score 0 when any fact is wrong, contradicted or missing."
+        "1. List what the expected answer asks for: every fact (numbers, prices, durations, "
+        'names), every condition or limit on one ("once", "only", "from 60 EUR", "by booking"), '
+        "and, when it describes what the assistant should do, such as saying it does not know, "
+        "that behavior.\n"
+        "2. For each item, find the words of the reply that state it or do it, in any wording. "
+        "An item with another value is wrong; an item the reply leaves out is missing, also when "
+        "the rest is right.\n"
+        "3. Ignore whatever else the reply says, such as contact details, opening hours or an "
+        "offer to help. It never lowers the score unless it contradicts an item.\n"
+        "4. Score 1 when no item is wrong or missing, else 0."
     ),
-    "reasoning": "Name each fact that is wrong or missing, with the value the reply gave.",
+    "reasoning": (
+        "Name each item that is wrong or missing, with what the reply said. If there is none, "
+        "say so."
+    ),
     "score_type": "numeric",
     "min_score": 0,
     "max_score": 1,
@@ -59,9 +67,9 @@ def _named(db: Session, name: str, organization_id: str, user_id: str):
         .with_organization_filter(organization_id)
         .with_visibility_filter(user_id)
         .with_custom_filter(
-            lambda q: q.filter(func.lower(models.Metric.name) == lowered).order_by(
-                models.Metric.created_at
-            )
+            lambda q: q.filter(
+                func.lower(models.Metric.name) == lowered, is_shown_metric()
+            ).order_by(models.Metric.created_at)
         )
         .first()
     )

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from rhesis.backend.app.services.dev_run.finalize import (
     WARNINGS_KEY,
     recorded_rhesis_cost,
 )
+from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 from rhesis.backend.jobs.enums import RunStatus
@@ -42,8 +43,9 @@ GROUP_WHAT_CHARS = 100
 _SURFACE_ID = 6
 _WARNING_FIXES = {
     RunWarning.NO_CODE_VERSION: (
-        "Upgrade rhesis-sdk in the agent (run /rhesis-update in your coding agent) and run it "
-        "from its git repository, so runs record their code."
+        "Runs record the code of an agent started in a git repository with a commit: commit "
+        "once if there is none. Otherwise upgrade rhesis-sdk in the agent (run /rhesis-update "
+        "in your coding agent)."
     ),
     RunWarning.CODE_CHANGED_DURING_RUN: (
         "Do not edit or restart the agent during a run; run again to measure one version."
@@ -159,7 +161,9 @@ def _steps_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
     return [{"code": code.value, "count": bare, "fix": _WARNING_FIXES[code]}]
 
 
-def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+def _probe_warnings(
+    db: Session, test_run: TestRun, hidden: Collection[str] = ()
+) -> List[Dict[str, Any]]:
     """One ``probe_failed`` warning per probe with a failed read; the tests ran anyway."""
     return [
         {
@@ -169,14 +173,14 @@ def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
             "error": (row["error"] or "")[:_ERROR_CHARS],
             "fix": _PROBE_FIX,
         }
-        for row in failed_reads(db, test_run.id)
+        for row in failed_reads(db, test_run.id, hidden)
     ]
 
 
-def _effects(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+def _effects(db: Session, test_run: TestRun, hidden: Collection[str] = ()) -> List[Dict[str, Any]]:
     return [
         {"probe": probe, "tests_changed": tests, "keys_changed": changes}
-        for probe, tests, changes in effect_totals(db, test_run.id)
+        for probe, tests, changes in effect_totals(db, test_run.id, hidden)
     ]
 
 
@@ -192,7 +196,7 @@ def _code(db: Session, test_run: TestRun) -> Optional[Dict[str, Any]]:
 
 
 def _failures(db: Session, test_run: TestRun) -> Tuple[List[Dict[str, Any]], Optional[int]]:
-    groups = failure_groups(db, test_run.id)
+    groups = failure_groups(db, test_run)
     shown = groups[:MAX_GROUPS]
     more = len(groups) - MAX_GROUPS if len(groups) > MAX_GROUPS else None
     views = [group_view(group, None, samples=1, what_chars=GROUP_WHAT_CHARS) for group in shown]
@@ -225,6 +229,14 @@ def _verdict(results: List[TestResult]) -> str:
     return line
 
 
+def _held_out(results: List[TestResult]) -> Optional[Dict[str, int]]:
+    """The held-out tests as one total: which failed, and on what, is not for a coding agent."""
+    if not results:
+        return None
+    passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
+    return {"tests": len({r.test_id for r in results}), "passed": passed, "of": len(results)}
+
+
 def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[str, Any]:
     """``failures=False`` leaves the failure groups out, for a caller that lists its own."""
     attributes = test_run.attributes or {}
@@ -240,7 +252,10 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
             },
             "url": run_url(test_run),
         }
-    metrics = _metric_counts(results)
+    hidden = held_out_tests(db, [test_run])
+    held_out = [r for r in results if str(r.test_id) in hidden]
+    seen = [r for r in results if str(r.test_id) not in hidden]
+    metrics = _metric_counts(seen)
     groups, more_groups = _failures(db, test_run) if failures else (None, None)
     cost, agent_cost = _costs(db, test_run)
     run = prune(
@@ -258,17 +273,18 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
     )
     summary = {
         "run": run,
-        "verdict": _verdict(results),
+        "verdict": _verdict(seen),
+        "held_out": _held_out(held_out),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
         "failures": groups,
         "more_groups": more_groups,
-        "effects": _effects(db, test_run),
-        "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
-        "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),
+        "effects": _effects(db, test_run, hidden),
+        "errors": sum(1 for r in seen if r.execution == Execution.ERROR.value),
+        "not_judged": sum(1 for r in seen if r.verdict == Verdict.INCONCLUSIVE.value),
         "warnings": _warnings(test_run, results)
         + _steps_warnings(db, test_run)
-        + _probe_warnings(db, test_run),
+        + _probe_warnings(db, test_run, hidden),
         "url": run_url(test_run),
     }
     return prune(summary, empty=True)

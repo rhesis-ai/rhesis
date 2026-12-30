@@ -15,6 +15,7 @@ from enum import Enum
 from typing import (
     Any,
     Callable,
+    Collection,
     Dict,
     Iterable,
     Iterator,
@@ -323,7 +324,9 @@ def current_trace_id(db: Session, trace_id: str) -> str:
     return row[0] if row else trace_id
 
 
-def effect_totals(db: Session, test_run_id: Any) -> List[Tuple[str, int, int]]:
+def effect_totals(
+    db: Session, test_run_id: Any, without_tests: Collection[str] = ()
+) -> List[Tuple[str, int, int]]:
     """Per probe of a run: tests with at least one change, and changes in all."""
     probe = models.Trace.attributes[AIAttributes.EFFECT_PROBE].astext
     changes = cast(models.Trace.attributes[AIAttributes.EFFECT_CHANGES].astext, Integer)
@@ -336,6 +339,7 @@ def effect_totals(db: Session, test_run_id: Any) -> List[Tuple[str, int, int]]:
         .filter(
             models.Trace.test_run_id == test_run_id,
             models.Trace.span_type == AIAttributes.OPERATION_EFFECT,
+            models.Trace.test_id.not_in(without_tests),
         )
         .group_by(probe)
         .order_by(probe)
