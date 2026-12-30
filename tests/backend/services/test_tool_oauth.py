@@ -15,6 +15,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services.tool import oauth
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.mcp.config import _get_mcp_tool_config
+from rhesis.backend.app.services.tool.rest.atlassian_mcp import ATLASSIAN_ISSUER
 from rhesis.backend.app.services.tool.rest.config import get_rest_client
 from rhesis.backend.app.services.tool.rest.health import _resolve_health_check_target
 from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
@@ -35,7 +36,7 @@ class FakeLinear:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/.well-known/oauth-authorization-server":
+        if path.endswith("/.well-known/oauth-authorization-server"):
             return httpx.Response(
                 200,
                 json={
@@ -255,6 +256,28 @@ def test_write_access_turned_down_on_the_page(
     assert "read-only access" in finished.json()["detail"]
     test_db.refresh(tool)
     assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-0"}
+
+
+def test_jira_is_connected_for_writing_from_the_start(
+    authenticated_client, test_db, test_org_id, authenticated_user_id, linear, redis
+):
+    linear.issuer = ATLASSIAN_ISSUER
+    jira_type = models.TypeLookup(
+        type_name="ToolProviderType",
+        type_value="jira",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(jira_type)
+    test_db.commit()
+    body = {"name": "Jira", "tool_provider_type_id": str(jira_type.id)}
+    query = _query(authenticated_client.post("/tools/connect/start", json=body))
+    assert "write:jira:agent-interface" in query["scope"]
+    assert "offline_access" in query["scope"]
+    finished = _finish(authenticated_client, query["state"])
+    assert finished.status_code == 200, finished.text
+    # No project is needed: people choose one for each issue.
+    assert finished.json()["needs_write_approval"] is False
 
 
 def test_a_provider_we_only_read_from_is_not_asked_for_more(
