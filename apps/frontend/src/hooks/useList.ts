@@ -58,8 +58,7 @@ interface UseListOptions<T, S extends FilterSpecMap> {
   filters: FiltersOf<S>;
   /**
    * OData clauses the caller doesn't own, passed through to `listParams` --
-   * e.g. scoping an embedded grid to one project, or Tests' resolved
-   * Insights id filter.
+   * e.g. scoping an embedded grid to one project.
    */
   extraFilters?: (string | undefined)[];
   /**

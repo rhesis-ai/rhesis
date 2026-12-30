@@ -46,6 +46,12 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+const mockFailedTestIds = jest.fn();
+jest.mock('@/hooks/useInsightsFailedTestIds', () => ({
+  useInsightsFailedTestIds: (filter: unknown) =>
+    filter ? mockFailedTestIds() : {},
+}));
+
 jest.mock('@/utils/api-client/test-sets-client', () => ({
   TestSetsClient: jest.fn().mockImplementation(() => ({
     getTestSets: mockGetTestSetsForSelect,
@@ -459,5 +465,36 @@ describe('TestsTable', () => {
       expect(screen.queryByTestId('grid-loading')).not.toBeInTheDocument()
     );
     expect(screen.queryByTestId('action-Add Tests')).not.toBeInTheDocument();
+  });
+
+  it('lists the failed tests from Insights by id', async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => `t-${i}`);
+    mockFailedTestIds.mockReturnValue({ data: ids, isSuccess: true });
+    mockGetTests.mockResolvedValue(
+      makePaginatedResponse([makeTest('t-1')], 500)
+    );
+
+    const table = () => (
+      <TestsTable
+        insightsFailedFilter={{
+          endpointId: 'e-1',
+          runFilterMode: 'timeRange',
+          timeRange: 'always',
+          testRunIds: [],
+          includeExperiments: false,
+          runTags: [],
+        }}
+      />
+    );
+    const { rerender } = render(table());
+
+    expect(await screen.findByTestId('row-t-1')).toBeInTheDocument();
+    expect(mockGetTests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ids, filter: undefined })
+    );
+
+    // The page builds the filter again when its address changes, as on a page change.
+    rerender(table());
+    await waitFor(() => expect(mockGetTests).toHaveBeenCalledTimes(1));
   });
 });

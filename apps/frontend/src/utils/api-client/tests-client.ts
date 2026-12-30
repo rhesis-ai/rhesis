@@ -72,20 +72,22 @@ export class TestsClient extends BaseApiClient {
     return result;
   }
 
+  /** With `ids`, only those tests. They go in the body, as a URL can't hold hundreds. */
   async getTests(
-    params?: PaginationParams & { filter?: string }
+    params?: PaginationParams & { filter?: string; ids?: string[] }
   ): Promise<PaginatedResponse<TestDetail>> {
-    const { filter, ...paginationParams } = params || {};
+    const { filter, ids, ...paginationParams } = params || {};
     const finalParams = { ...DEFAULT_PAGINATION, ...paginationParams };
 
     const response = await this.fetchPaginated<TestDetail>(
-      API_ENDPOINTS.tests,
+      ids ? `${API_ENDPOINTS.tests}/by-ids` : API_ENDPOINTS.tests,
       {
         ...finalParams,
         ...(filter && { $filter: filter }),
       },
       {
         cache: 'no-store',
+        ...(ids && { method: 'POST', body: JSON.stringify({ ids }) }),
       }
     );
 

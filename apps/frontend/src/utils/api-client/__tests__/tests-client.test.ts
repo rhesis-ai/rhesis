@@ -67,6 +67,28 @@ describe('TestsClient', () => {
       expect(result.pagination.totalCount).toBe(2);
     });
 
+    it('sends ids in the body, however many there are', async () => {
+      const ids = Array.from({ length: 1000 }, (_, i) => `test-${i}`);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ 'x-total-count': '0' }),
+        json: async () => [],
+      });
+
+      await client.getTests({
+        ids,
+        skip: 0,
+        limit: 25,
+        filter: "topic/name eq 'A'",
+      });
+
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toMatch(/\/tests\/by-ids\/?\?.*limit=25.*topic/);
+      expect(url).not.toContain('test-999');
+      expect(options.method).toBe('POST');
+      expect(JSON.parse(options.body)).toEqual({ ids });
+    });
+
     it('converts numeric priority 1 to Medium', async () => {
       const mockTests = [
         {
