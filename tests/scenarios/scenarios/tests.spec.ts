@@ -20,7 +20,7 @@ test('T1 write a question in the Manual Test Writer with an expected response an
   expect.soft(sc.fact('page', await h.testPageFacts(sc, found[0].id))).toEqual({ has_simulation: false, tool_calls_shown: ['lookup_order', 'issue_refund'] });
 
   const more = named('T1 more messages: where is my refund?');
-  const { exported, testId } = await sc.step('Export a row, then open it with "More messages in the editor"', () =>
+  const { exported, testId } = await sc.step('Export a row, then open it with "More turns in the editor"', () =>
     h.writerExportThenEditor(sc, { input: more, category: 'Reliability', topic: 'Refunds', requirement: 'Reliability' }));
   expect.soft(sc.fact('export.records', (exported as any[]).map(r => ({ topic: r.topic, requirement: r.requirement, input: clean(h.firstMessage(r)) })))).toEqual([
     { topic: 'Reliability › Refunds', requirement: 'Reliability', input: clean(more) },

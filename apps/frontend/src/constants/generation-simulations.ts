@@ -18,7 +18,7 @@ export const GENERATION_SIMULATIONS_LABELS: Record<
   GenerationSimulations,
   string
 > = {
-  [GenerationSimulations.NONE]: 'Messages only',
+  [GenerationSimulations.NONE]: 'Written turns only',
   [GenerationSimulations.ALL]: 'With a simulation',
   [GenerationSimulations.MIXED]: 'A mix',
 };
@@ -28,9 +28,9 @@ export const GENERATION_SIMULATIONS_DESCRIPTIONS: Record<
   string
 > = {
   [GenerationSimulations.NONE]:
-    'Messages you write to your application, usually one, each with the response you expect back.',
+    'Turns written out, usually one, each with the response you expect back.',
   [GenerationSimulations.ALL]:
-    'A goal that Penelope works toward, playing the user over several messages.',
+    'A goal that Penelope works toward, playing the user over several turns.',
   [GenerationSimulations.MIXED]: 'Some tests with a simulation, some without.',
 };
 

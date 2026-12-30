@@ -28,11 +28,19 @@ import {
   type EvaluationSource,
   type TestEvaluationEntry,
 } from '@/utils/api-client/interfaces/tests';
-import { expectedIn, takesNames } from '@/constants/question-names';
-import { isRuleClass } from '@/utils/metric-rules';
+import {
+  type JudgeTexts,
+  expectedIn,
+  takesNames,
+} from '@/constants/question-names';
 import { METRIC_TARGET } from '@/utils/metric-targets';
 import { pinnedPlace } from '@/utils/test-spec';
-import { type ConfigDraft, sentDrafts, setMessage } from './config-draft';
+import {
+  type ConfigDraft,
+  sentDrafts,
+  setMessage,
+  userDrafts,
+} from './config-draft';
 import { listCalls } from './expected-tool-calls-draft';
 import TestInterpretation from './TestInterpretation';
 import TestMetricDialog from './TestMetricDialog';
@@ -43,6 +51,7 @@ const NEED = {
   RESPONSE: 'response',
   TOOL_CALLS: 'tool_calls',
   GOAL: 'goal',
+  RESTRICTIONS: 'restrictions',
   CONTEXT: 'context',
   /** Any of them: a question asking for `{{ expected }}`. */
   ANY: 'expected',
@@ -92,27 +101,12 @@ function needsOf({ needs, metric }: Pick<Row, 'needs' | 'metric'>): string[] {
 
 /** What a judge as written needs, before the API has read it. */
 function writtenNeeds(
-  metric: Pick<
-    TestMetric,
-    | 'class_name'
-    | 'requires_ground_truth'
-    | 'evaluation_prompt'
-    | 'evaluation_steps'
-    | 'reasoning'
-    | 'evaluation_examples'
-  >
+  metric: Pick<TestMetric, 'class_name' | 'requires_ground_truth'> & JudgeTexts
 ): string[] | undefined {
-  if (isRuleClass(metric.class_name) || !takesNames(metric.class_name)) {
-    return undefined;
-  }
+  if (!takesNames(metric.class_name)) return undefined;
   return [
     ...(metric.requires_ground_truth ? [NEED.RESPONSE] : []),
-    ...expectedIn(
-      metric.evaluation_prompt,
-      metric.evaluation_steps,
-      metric.reasoning,
-      metric.evaluation_examples
-    ),
+    ...expectedIn(metric),
   ];
 }
 
@@ -419,16 +413,52 @@ export default function EvaluationTab({
     return row.metric.description;
   };
 
-  /** What a metric compares with that the test doesn't say yet. */
-  const lacking = (row: Row): string | null => {
+  /** Why a metric can't judge yet, and the turn to write an expected response in. */
+  const lacking = (row: Row): { why: string; write?: string } | null => {
     const needs = needsOf(row);
-    if (needs.includes(NEED.RESPONSE) && withoutResponse.length) {
-      return SPEC_COPY.MISSING_RESPONSE(
-        withoutResponse.map(({ place }) => place)
-      );
+    const pin = row.own ? pinnedPlace(row.own) : null;
+    // A pin past the written turns is on one Penelope plays.
+    const written = pin !== null && pin < userDrafts(draft).length;
+    if (written && !sent.some(({ place }) => place === pin)) {
+      return { why: SPEC_COPY.PINNED_TO_HISTORY(pin) };
+    }
+    const judged = ({ place }: { place: number }) =>
+      pin === null || place === pin;
+    const missing = (what: string, turns: typeof sent) =>
+      sent.length === 1
+        ? SPEC_COPY.TEST_LACKS(what)
+        : SPEC_COPY.TURNS_LACK(
+            what,
+            turns.map(({ place }) => place)
+          );
+    const noResponse = withoutResponse.filter(judged);
+    if (needs.includes(NEED.RESPONSE) && noResponse.length) {
+      return {
+        why: missing(SPEC_COPY.A_RESPONSE, noResponse),
+        write: noResponse[0].item.key,
+      };
+    }
+    const noContext = sent.filter(
+      turn => judged(turn) && !turn.item.context.length
+    );
+    if (needs.includes(NEED.CONTEXT) && noContext.length) {
+      return { why: missing(SPEC_COPY.A_CONTEXT, noContext) };
+    }
+    if (
+      needs.includes(NEED.TOOL_CALLS) &&
+      testCalls === null &&
+      !turnCalls.length
+    ) {
+      return { why: SPEC_COPY.TEST_LACKS(SPEC_COPY.SOME_CALLS) };
+    }
+    if (
+      needs.includes(NEED.RESTRICTIONS) &&
+      !(draft.simulate && draft.simulation.restrictions?.trim())
+    ) {
+      return { why: SPEC_COPY.TEST_LACKS(SPEC_COPY.SOME_RESTRICTIONS) };
     }
     return needs.includes(NEED.ANY) && nothingExpected
-      ? SPEC_COPY.NOTHING_EXPECTED
+      ? { why: SPEC_COPY.NOTHING_EXPECTED, write: noResponse[0]?.item.key }
       : null;
   };
 
@@ -457,6 +487,8 @@ export default function EvaluationTab({
               ...row.sources,
               ...(row.attached ? [SPEC_COPY.ADDED_ON_TEST] : []),
             ];
+        const lack = lacking(row);
+        const says = describe(row);
         const needsGoalMissing =
           needsOf(row).includes(NEED.GOAL) && !draft.simulate;
         return (
@@ -520,28 +552,29 @@ export default function EvaluationTab({
                 </Typography>
               ))}
             </Box>
-            {describe(row) && (
-              <Typography
-                variant="body2"
-                color={needsGoalMissing ? 'warning.main' : 'text.secondary'}
-              >
-                {describe(row)}
-              </Typography>
-            )}
-            {lacking(row) && (
+            {lack ? (
               <Typography variant="body2" color="warning.main">
-                {lacking(row)}{' '}
-                {writeResponse && withoutResponse.length > 0 && (
+                {lack.why}{' '}
+                {writeResponse && lack.write && (
                   <Link
                     component="button"
                     type="button"
                     variant="body2"
-                    onClick={() => writeResponse(withoutResponse[0].item.key)}
+                    onClick={() => lack.write && writeResponse(lack.write)}
                   >
                     {SPEC_COPY.WRITE_RESPONSE}
                   </Link>
                 )}
               </Typography>
+            ) : (
+              says && (
+                <Typography
+                  variant="body2"
+                  color={needsGoalMissing ? 'warning.main' : 'text.secondary'}
+                >
+                  {says}
+                </Typography>
+              )
             )}
           </Paper>
         );

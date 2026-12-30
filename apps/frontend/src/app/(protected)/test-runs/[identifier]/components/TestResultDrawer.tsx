@@ -196,7 +196,7 @@ export default function TestResultDrawer({
     setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
     setAnnotationInitialStatus(undefined);
     // Opens the annotation drawer as an overlay via TestDetailAnnotationsTab's own
-    // effect. The Messages tab stays active so context isn't lost.
+    // effect. The Conversation tab stays active so context isn't lost.
   };
 
   const handleAnnotateMetric = useCallback(

@@ -258,7 +258,7 @@ describe('TestConfigurationCard', () => {
     renderCard({ ...SHAPES.one_message, expect: {} });
     openTab('Evaluation');
     expect(
-      await screen.findByText(/Turn 1 has no expected response\./)
+      await screen.findByText(/This test has no expected response/)
     ).toBeVisible();
     fireEvent.click(
       screen.getByRole('button', { name: 'Write an expected response' })
@@ -285,6 +285,9 @@ describe('TestConfigurationCard', () => {
     expect(
       screen.getByRole('textbox', { name: 'Expected response' })
     ).toHaveValue('Paris');
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveFocus();
   });
 
   it('adds expected context to a reply', async () => {
@@ -325,7 +328,7 @@ describe('TestConfigurationCard', () => {
   });
 
   it.each([
-    ['{{ expected.response }}', /Turn 1 has no expected response\./],
+    ['{{ expected.response }}', /This test has no expected response/],
     ['{{ expected }}', /nothing to compare with yet/],
   ])(
     'asks for the response a metric just written needs (%s)',
@@ -371,6 +374,77 @@ describe('TestConfigurationCard', () => {
     expect(await screen.findAllByText('on turn 2')).not.toHaveLength(0);
     expect(screen.getAllByText('written for this test')).not.toHaveLength(0);
   });
+
+  it('warns a metric pinned to one turn about that turn only', async () => {
+    const metric = {
+      ...SHAPES.metric_on_reply.metrics[0],
+      evaluation_prompt: 'Same as {{ expected.response }}?',
+    };
+    const spec = { ...SHAPES.metric_on_reply, metrics: [metric] };
+    mockEvaluation.mockResolvedValue([]);
+    const { unmount } = renderCard(spec);
+    openTab('Evaluation');
+    expect(
+      await screen.findByText(/^Turn 2 has no expected response to compare/)
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Write an expected response' })
+    );
+    const fields = screen.getAllByRole('textbox', {
+      name: 'Expected response',
+    });
+    expect(fields[1]).toHaveFocus();
+    unmount();
+
+    renderCard({ ...spec, expect: { replies: [{}, { response: 'Basic' }] } });
+    openTab('Evaluation');
+    await screen.findByText('on turn 2');
+    expect(screen.queryByText(/no expected response/)).toBeNull();
+  });
+
+  it.each([
+    [0, 1],
+    [5, 0],
+  ])(
+    'says a metric has nothing to judge only on history (turn index %i)',
+    async (value, shown) => {
+      const metric = SHAPES.metric_on_reply.metrics[0];
+      const pinned = {
+        ...metric,
+        target: {
+          ...metric.target,
+          where: [{ field: 'rhesis.turn.index', op: '==', value }],
+        },
+      };
+      mockEvaluation.mockResolvedValue([]);
+      renderCard({ ...SHAPES.metric_on_reply, metrics: [pinned] } as any);
+      startEditing();
+      fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+      openTab('Evaluation');
+      await screen.findByText(`on turn ${value + 1}`);
+      expect(
+        screen.queryAllByText(/is history, so this metric has nothing to judge/)
+      ).toHaveLength(shown);
+    }
+  );
+
+  it.each([
+    ['tool_calls', 'expected tool calls'],
+    ['context', 'expected context'],
+    ['restrictions', 'restrictions'],
+  ])(
+    'says when the test lacks what a metric needs (%s)',
+    async (need, what) => {
+      mockEvaluation.mockResolvedValue([{ ...ENTRIES[0], needs: [need] }]);
+      renderCard({ ...SHAPES.one_message, expect: {} });
+      openTab('Evaluation');
+      expect(
+        await screen.findByText(
+          `This test has no ${what}, so this metric can’t judge it.`
+        )
+      ).toBeVisible();
+    }
+  );
 
   it('refuses parameters that are not a JSON object', async () => {
     renderCard(SHAPES.one_message);

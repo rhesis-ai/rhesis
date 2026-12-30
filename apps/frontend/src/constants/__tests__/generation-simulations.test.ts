@@ -21,7 +21,7 @@ describe('generation simulations', () => {
 
   it('labels each choice as the picker shows it', () => {
     expect(GENERATION_SIMULATIONS_OPTIONS.map(o => o.label)).toEqual([
-      'Messages only',
+      'Written turns only',
       'With a simulation',
       'A mix',
     ]);

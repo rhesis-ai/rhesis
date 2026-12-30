@@ -16,7 +16,7 @@ const ELLIPSIS = {
   whiteSpace: 'nowrap',
 } as const;
 
-/** Whether a test has a simulation, its message count and history, then what it asks. */
+/** Whether a test has a simulation, its turn count and history, then what it asks. */
 export function TestCell({
   test,
   tooltip,

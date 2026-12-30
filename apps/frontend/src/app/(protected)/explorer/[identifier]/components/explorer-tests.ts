@@ -45,7 +45,7 @@ export const EXPLORER_COPY = {
   INLINE_ADD: 'Type test input and press Enter',
   TOPIC_OPTIONAL: 'Topic (optional)',
   NO_TOPIC: 'No topic',
-  FIRST_MESSAGE: 'The first message the test sends',
+  FIRST_TURN: 'What the user says first',
   ADD_TEST_HINT:
     'The test runs once it is added. Open it from the grid to add more turns, history or a simulation.',
   CANCEL: 'Cancel',

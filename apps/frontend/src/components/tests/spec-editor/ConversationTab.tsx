@@ -53,9 +53,11 @@ interface ConversationTabProps {
 function Attachments({
   testId,
   editable,
+  simulates,
 }: {
   testId: string;
   editable: boolean;
+  simulates: boolean;
 }) {
   const [uploading, setUploading] = React.useState(false);
   const { files, isLoading, totalSizeBytes, uploadFiles, deleteFile } =
@@ -68,6 +70,7 @@ function Attachments({
       </Typography>
       <Typography variant="caption" color="text.secondary" component="p">
         {SPEC_COPY.ATTACHMENTS_HINT}
+        {simulates && ` ${SPEC_COPY.ATTACHMENTS_PENELOPE}`}
       </Typography>
       <FileAttachmentList
         files={files}
@@ -318,7 +321,11 @@ export default function ConversationTab({
                 <Button
                   size="small"
                   variant="text"
-                  onClick={() => setDraft(toggleHistory(draft, index))}
+                  onClick={() => {
+                    // The button can go with this click, so the keyboard moves on.
+                    if (reply) focusResponse.current = item.key;
+                    setDraft(toggleHistory(draft, index));
+                  }}
                 >
                   {reply ? SPEC_COPY.SEND_TURN : SPEC_COPY.USE_AS_HISTORY}
                 </Button>
@@ -350,7 +357,11 @@ export default function ConversationTab({
           </Button>
         </Box>
       )}
-      <Attachments testId={testId} editable={editable} />
+      <Attachments
+        testId={testId}
+        editable={editable}
+        simulates={draft.simulate}
+      />
     </Box>
   );
 }

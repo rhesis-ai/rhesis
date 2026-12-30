@@ -186,7 +186,7 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   return null;
 }
 
-/** "6 of 10 messages · Oct 20, 2:15 PM", from the test as it ran. */
+/** "6 of 10 turns · Oct 20, 2:15 PM", from the test as it ran. */
 function testMeta(test: TestResultDetail): string {
   const spec = specOfResult(test);
   const parts: string[] = [];

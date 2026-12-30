@@ -13,13 +13,12 @@ export const SPEC_COPY = {
     'What the user says, turn by turn. Sent the same way every run.',
   USER_SAYS: 'What the user says',
   USER_SAYS_REQUIRED: 'Write what the user says.',
-  EXPECTED_RESPONSE_HINT:
-    'Optional. What a good reply says, for metrics that compare with it. It is never sent.',
+  EXPECTED_RESPONSE_HINT: 'Optional. What a good reply says. Never sent.',
   NO_EXPECTED_RESPONSE: 'None written.',
   HISTORY_REPLY: 'Reply in the history',
   HISTORY: 'History, not sent',
   HISTORY_HINT:
-    'Your endpoint is handed this turn as history, with the reply you write, and nothing is sent. Needs an endpoint that takes the message history (a {{ messages }} mapping).',
+    'Your endpoint gets this turn and its reply as history; nothing is sent. Needs {{ messages }} in its request mapping.',
   HISTORY_REFUSED:
     "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
   LAST_IS_HISTORY:
@@ -33,7 +32,8 @@ export const SPEC_COPY = {
   FILES: 'Files sent in this turn',
   ATTACHMENTS: 'Attachments',
   ATTACHMENTS_HINT:
-    'Images, PDFs or audio files of this test. Pick which turn sends each one; files on no turn are Penelope’s to attach when she chooses.',
+    'Images, PDFs or audio files. Pick which turn sends each one.',
+  ATTACHMENTS_PENELOPE: 'Penelope can attach the rest when she chooses.',
 
   // Simulation tab
   SIMULATION: 'Simulation',
@@ -70,7 +70,7 @@ export const SPEC_COPY = {
   // Evaluation tab
   EVALUATION: 'Evaluation',
   EVALUATION_HINT:
-    'The metrics that judge this test, and the reference values they compare with.',
+    'The metrics that judge this test, and what they compare with.',
   FROM_TEST_SET: (name: string) => `from the test set ${name}`,
   FROM_REQUIREMENT: 'from the requirement',
   FROM_PROJECT: 'from the project’s defaults',
@@ -89,16 +89,23 @@ export const SPEC_COPY = {
   NEEDS_SIMULATION: (name: string) =>
     `${name} judges the simulation goal, and this test has no simulation.`,
   EXPECTED_RESPONSE: 'Expected response',
-  EXPECTED_RESPONSE_IN: (place: number) =>
-    `Expected response, turn ${place + 1}`,
-  MISSING_RESPONSE: (places: number[]) => {
+  A_RESPONSE: 'expected response',
+  A_CONTEXT: 'expected context',
+  SOME_CALLS: 'expected tool calls',
+  SOME_RESTRICTIONS: 'restrictions',
+  TEST_LACKS: (what: string) =>
+    `This test has no ${what}, so this metric can’t judge it.`,
+  TURNS_LACK: (what: string, places: number[]) => {
     const names = places.map(place => String(place + 1));
     const last = names.pop();
     return names.length
-      ? `Turns ${names.join(', ')} and ${last} have no expected response.`
-      : `Turn ${last} has no expected response.`;
+      ? `Turns ${names.join(', ')} and ${last} have no ${what} to compare with.`
+      : `Turn ${last} has no ${what} to compare with.`;
   },
-  NOTHING_EXPECTED: 'This test has nothing to compare with yet.',
+  PINNED_TO_HISTORY: (place: number) =>
+    `Turn ${place + 1} is history, so this metric has nothing to judge.`,
+  NOTHING_EXPECTED:
+    'This test has nothing to compare with yet, so this metric can’t judge it.',
   WRITE_RESPONSE: 'Write an expected response',
   TOOL_CALLS: 'Tool calls for the whole test',
   TOOL_CALLS_HINT:

@@ -2,6 +2,7 @@ import {
   CHAR_TO_STATE,
   aggregateMetric,
   metriclessRow,
+  withMetriclessRows,
 } from '../verdict-model';
 import type { VerdictRow } from '@/utils/api-client/interfaces/test-run';
 import { passRate } from '@/constants/outcomes';
@@ -79,7 +80,7 @@ describe('metriclessRow', () => {
   });
 
   it('carries the tests of a requirement with no metrics', () => {
-    expect(metriclessRow(requirement([], 'XES.P'))).toMatchObject({
+    expect(metriclessRow(requirement([], 'XES.P'), [])).toMatchObject({
       requirement_id: 'r1',
       verdicts: 'XES.P',
       passed: 1,
@@ -88,12 +89,24 @@ describe('metriclessRow', () => {
     });
   });
 
-  it('is null when the requirement has metrics of its own', () => {
-    expect(metriclessRow(requirement(['m1'], 'XEX'))).toBeNull();
+  it('is null when a metric of the requirement judged a test', () => {
+    const own = [makeRow({ verdicts: 'XPX' })];
+    expect(metriclessRow(requirement(['m1'], 'XEX'), own)).toBeNull();
+  });
+
+  it('keeps the outcomes of tests whose metrics all checked nothing', () => {
+    const own = [makeRow({ verdicts: 'XXX' })];
+    const r = requirement(['m1'], 'XEX');
+    expect(metriclessRow(r, own)).toMatchObject({
+      metric_name: 'Judged by no metric',
+      verdicts: 'XEX',
+      failed: 1,
+    });
+    expect(withMetriclessRows([r], own)).toHaveLength(2);
   });
 
   it('is null when the requirement owns no column', () => {
-    expect(metriclessRow(requirement([], 'XXX'))).toBeNull();
-    expect(metriclessRow(requirement([], ''))).toBeNull();
+    expect(metriclessRow(requirement([], 'XXX'), [])).toBeNull();
+    expect(metriclessRow(requirement([], ''), [])).toBeNull();
   });
 });

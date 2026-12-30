@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import {
-  namesIn,
+  namesOf,
   QUESTION_NAME,
   questionNameLabel,
   takesNames,
@@ -143,7 +143,7 @@ function TruncatedCell({ params }: { params: GridRenderCellParams }) {
 
 const lastTurn = (row: MetricTuningCase) => row.turns[row.turns.length - 1];
 
-/** The last input, after its message number when earlier messages come before it. */
+/** The last input, after its turn number when earlier messages come before it. */
 function InputCell({ params }: { params: GridRenderCellParams }) {
   const earlier = (params.row as MetricTuningCase).turns.length - 1;
   return (
@@ -863,16 +863,7 @@ export default function MetricTuningTab({
   // Read off the metric rather than kept beside it, so there is one answer to
   // "what score type is this" while the metric is being reloaded.
   const scoreType: ScoreType = metric?.score_type ?? 'binary';
-  const names = takesNames(metric?.class_name)
-    ? namesIn(
-        [
-          metric?.evaluation_prompt,
-          metric?.evaluation_steps,
-          metric?.reasoning,
-          metric?.evaluation_examples,
-        ].join('\n')
-      )
-    : [];
+  const names = metric && takesNames(metric.class_name) ? namesOf(metric) : [];
   const asksForAnswer =
     metric?.ground_truth_required === true ||
     names.includes(QUESTION_NAME.EXPECTED_RESPONSE) ||

@@ -470,7 +470,7 @@ export async function playgroundSaveUpTo(sc: Scenario, n: number, keep: keyof ty
 }
 
 /** In a run's result drawer, open the Traces tab's conversation view and "Create a test from
- *  message N". Returns the messages offered a create button, what the save drawer shows, and the test
+ *  turn N". Returns the messages offered a create button, what the save drawer shows, and the test
  *  it saved (topic filled when no model suggested one). */
 export async function createTestFromResultMessage(sc: Scenario, runId: string, row: RegExp, message: number, topic: string) {
   const page = sc.page;

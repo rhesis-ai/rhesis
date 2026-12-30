@@ -188,9 +188,28 @@ export function namesIn(text: string): QuestionName[] {
 export const takesNames = (className: string | null | undefined) =>
   !className || JUDGE_INPUT_CLASSES.includes(className);
 
-/** What `texts` compare with, as the API lists a metric's needs (`response`, `context`). */
-export function expectedIn(...texts: (string | null | undefined)[]): string[] {
-  return namesIn(texts.join('\n'))
+/** The metric's texts that can name values. Mirrors the SDK's `MENTIONING_TEXT`. */
+export interface JudgeTexts {
+  evaluation_prompt?: string | null;
+  evaluation_steps?: string | null;
+  reasoning?: string | null;
+  evaluation_examples?: string | null;
+}
+
+/** The known names a judge asks for anywhere in its texts. */
+export const namesOf = (metric: JudgeTexts): QuestionName[] =>
+  namesIn(
+    [
+      metric.evaluation_prompt,
+      metric.evaluation_steps,
+      metric.reasoning,
+      metric.evaluation_examples,
+    ].join('\n')
+  );
+
+/** What a judge compares with, as the API lists a metric's needs (`response`, `context`). */
+export function expectedIn(metric: JudgeTexts): string[] {
+  return namesOf(metric)
     .filter(isExpected)
     .map(name => name.replace('expected.', ''));
 }

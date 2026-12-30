@@ -452,6 +452,13 @@ export function MetricDetailView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metric, isEditing, blurRevision, editData, collectFieldValues]);
 
+  // The steps and reasoning as typed, read again whenever one loses focus.
+  const typed = React.useMemo(
+    () => (isEditing === 'evaluation' ? collectFieldValues() : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- blurRevision says when to read
+    [isEditing, blurRevision, collectFieldValues]
+  );
+
   const markTextFieldDirty = React.useCallback(() => {
     textFieldsDirtyRef.current = true;
   }, []);
@@ -1018,7 +1025,11 @@ export function MetricDetailView({
                     onChange={evaluation_prompt =>
                       setEditData(prev => ({ ...prev, evaluation_prompt }))
                     }
-                    alsoSays={[metric.evaluation_steps, metric.reasoning]}
+                    alsoSays={[
+                      ...(typed.evaluation_steps ?? [metric.evaluation_steps]),
+                      typed.reasoning ?? metric.reasoning,
+                      metric.evaluation_examples,
+                    ]}
                     target={getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN}
                   />
                 ) : (
