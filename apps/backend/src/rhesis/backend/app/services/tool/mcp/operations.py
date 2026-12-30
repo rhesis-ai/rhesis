@@ -9,6 +9,7 @@ from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient
+from rhesis.backend.app.services.tool.rest.clickup_mcp import ClickUpMcpClient
 from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
 from rhesis.backend.app.services.tool.rest.linear_mcp import LinearMcpClient
 from rhesis.backend.app.services.tool.rest.monday_mcp import MondayMcpClient
@@ -253,6 +254,7 @@ def _parse_fetched_sources(answer: str) -> List[FetchedSource]:
 
 #: Providers that are read with fixed calls on their own server, without the agent.
 _DIRECT_CLIENTS = {
+    "clickup": ClickUpMcpClient,
     "confluence": ConfluenceMcpClient,
     "gitlab": GitLabMcpClient,
     "linear": LinearMcpClient,
@@ -262,7 +264,9 @@ _DIRECT_CLIENTS = {
 
 def _direct_client(
     provider: str, client: MCPClient, scope_context: Optional[Dict[str, str]] = None
-) -> Optional[ConfluenceMcpClient | GitLabMcpClient | LinearMcpClient | MondayMcpClient]:
+) -> Optional[
+    ClickUpMcpClient | ConfluenceMcpClient | GitLabMcpClient | LinearMcpClient | MondayMcpClient
+]:
     """None when a pasted token runs a local server, which only the agent knows."""
     if provider not in _DIRECT_CLIENTS or client.transport_type != "http":
         return None
