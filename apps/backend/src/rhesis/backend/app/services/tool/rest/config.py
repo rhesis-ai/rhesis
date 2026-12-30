@@ -55,6 +55,10 @@ def get_rest_client(
             f"Tool '{tool_id}' not found. Please add it in /integrations/tools"
         )
 
+    # Imported at call time for the reason given in build_client.
+    from rhesis.backend.app.services.tool.oauth import renew_if_needed
+
+    renew_if_needed(db, tool)
     try:
         credentials = json.loads(tool.credentials)
     except (json.JSONDecodeError, TypeError) as e:

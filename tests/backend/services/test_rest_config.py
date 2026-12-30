@@ -67,7 +67,7 @@ class TestGetRestClient:
     """Test get_rest_client DB → client resolution and error handling."""
 
     def _tool(self, provider="notion", credentials='{"NOTION_TOKEN": "tok"}'):
-        tool = Mock()
+        tool = Mock(oauth=None)
         tool.tool_provider_type.type_value = provider
         tool.credentials = credentials
         return tool

@@ -499,7 +499,7 @@ export function ToolConnectionDrawer({
                     >
                       {pasteToken
                         ? `Connect with ${providerName} instead`
-                        : 'Use an API key instead'}
+                        : 'Paste a key or token instead'}
                     </Button>
                   )}
                 </Stack>

@@ -26,7 +26,7 @@ from tests.backend._helpers import records_thread as _recorder
 class TestRestHealthCheckRunsDatabaseWorkOffTheLoop:
     async def test_tool_lookup_happens_in_a_worker_thread(self):
         threads: list = []
-        tool = MagicMock(credentials='{"NOTION_TOKEN": "tok"}')
+        tool = MagicMock(oauth=None, credentials='{"NOTION_TOKEN": "tok"}')
         tool.tool_provider_type.type_value = "notion"
         client = MagicMock(health_check=AsyncMock(return_value={"is_authenticated": "Yes"}))
 

@@ -39,7 +39,11 @@ def _resolve_health_check_target(
         if not tool:
             raise ToolConfigurationError(f"Tool '{tool_id}' not found.")
 
+        # Imported at call time for the reason given in config.build_client.
+        from rhesis.backend.app.services.tool.oauth import renew_if_needed
+
         provider = tool.tool_provider_type.type_value
+        renew_if_needed(db, tool)
         try:
             credentials = json.loads(tool.credentials)
         except (json.JSONDecodeError, TypeError) as e:
