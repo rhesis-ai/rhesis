@@ -4,10 +4,10 @@ function is registered."""
 import json
 import os
 import subprocess
-import threading
 import time
 
 import pytest
+from rhesis.environments import checkout_environment
 
 from rhesis.sdk.cli import main, serve_command
 from rhesis.sdk.cli.common import Api, CliError
@@ -200,6 +200,27 @@ def test_the_runner_holds_the_connection(tmp_path):
     assert result.stdout.strip() == "connected", result.stderr
 
 
+@pytest.mark.parametrize(
+    "named, expected",
+    [("local-0ther123", "own"), ("staging", "staging"), (None, "own")],
+    ids=["copied-from-another-checkout", "chosen", "not-set"],
+)
+def test_the_agent_registers_as_this_checkout(repo, named, expected):
+    env_file = repo / ".env"
+    lines = ["RHESIS_API_KEY=k"]
+    if named:
+        lines += [f"RHESIS_ENVIRONMENT={named}", f"OTEL_RESOURCE_ATTRIBUTES=x=1,y={named}"]
+    env_file.write_text("\n".join(lines))
+    own = checkout_environment(serve_command.ensure_checkout_id(repo))
+    expected = own if expected == "own" else expected
+
+    values = serve_command.agent_environment(repo, env_file)
+
+    assert values["RHESIS_ENVIRONMENT"] == expected
+    if named:
+        assert values["OTEL_RESOURCE_ATTRIBUTES"] == f"x=1,y={expected}"
+
+
 @pytest.fixture
 def serving(repo, api, api_key, monkeypatch):
     """A checkout whose agent `rhesis serve` started on the files as they are."""
@@ -231,8 +252,14 @@ def test_a_run_waits_until_the_agent_is_back_on_the_current_code(serving, repo, 
 
     api.route("GET", "/connector/check", check)
     (repo / "bot.py").write_text("x = 2\nprint(x)\n")
-    threading.Timer(0.2, serving).start()
-    assert _wait(repo) == ["Waiting for the agent to restart on the current code."]
+    said = []
+
+    def say(line):
+        said.append(line)
+        serving()
+
+    serve_command.wait_for_restart(Api(), repo, "ask", say)
+    assert said == ["Waiting for the agent to restart on the current code."]
     # Asked only once the supervisor had restarted it: before, the old agent still answers.
     assert len(asked) == 2
 

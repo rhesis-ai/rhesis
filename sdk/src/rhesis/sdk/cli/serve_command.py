@@ -22,7 +22,7 @@ from typing import Callable, Iterator
 
 from dotenv import dotenv_values
 
-from rhesis.environments import checkout_environment
+from rhesis.environments import checkout_environment, is_checkout_environment
 from rhesis.sdk.cli.common import Api, CliError, output
 from rhesis.sdk.cli.connect_commands import FALLBACK_ENV_FILE, cmd_connect
 from rhesis.sdk.repo_settings import (
@@ -101,7 +101,11 @@ def env_file_for(root: Path, requested: str) -> Path | None:
 
 def agent_environment(root: Path, env_file: Path) -> dict[str, str]:
     values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
-    values.setdefault("RHESIS_ENVIRONMENT", checkout_environment(ensure_checkout_id(root)))
+    own = checkout_environment(ensure_checkout_id(root))
+    named = values.setdefault("RHESIS_ENVIRONMENT", own)
+    if named != own and is_checkout_environment(named):
+        # An env file copied from another checkout: the agent would answer that one's runs.
+        values = {k: v.replace(named, own) for k, v in values.items()}
     return {**os.environ, **values, "PYTHONUNBUFFERED": "1"}
 
 
