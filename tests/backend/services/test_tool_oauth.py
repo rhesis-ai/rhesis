@@ -30,13 +30,14 @@ class FakeLinear:
     def __init__(self):
         self.issuer = ISSUER
         self.token_status = 200
+        self.secret: dict[str, str] = {}
         self.scope = None  # left out of the answer, as a server may
         self.registrations: list[dict] = []
         self.token_forms: list[dict] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path.endswith("/.well-known/oauth-authorization-server"):
+        if path == f"/.well-known/oauth-authorization-server{urlsplit(self.issuer).path}":
             return httpx.Response(
                 200,
                 json={
@@ -48,7 +49,7 @@ class FakeLinear:
             )
         if path == "/register":
             self.registrations.append(json.loads(request.content))
-            return httpx.Response(201, json={"client_id": "client-1"})
+            return httpx.Response(201, json={"client_id": "client-1", **self.secret})
         assert path == "/token"
         form = {key: value[0] for key, value in parse_qs(request.content.decode()).items()}
         self.token_forms.append(form)
@@ -202,6 +203,27 @@ def test_only_gitlab_shares_a_registration(
     first, second = (_start(authenticated_client, provider_type) for _ in range(2))
     assert first["state"] != second["state"]
     assert len(linear.registrations) == registrations
+
+
+def test_a_client_secret_is_kept_and_used(
+    authenticated_client, test_db, test_org_id, linear, redis, make_type
+):
+    linear.issuer = "https://auth.monday.com/mcp"
+    linear.secret = {"client_secret": "secret-1"}
+    query = _start(authenticated_client, make_type("monday"))
+    # Reading only: Rhesis never changes anything in monday.com.
+    assert all(scope.endswith(":read") for scope in query["scope"].split())
+    assert "secret-1" not in str(query)
+
+    finished = _finish(authenticated_client, query["state"], iss=linear.issuer)
+    assert finished.status_code == 200, finished.text
+    assert "secret-1" not in finished.text
+    tool = test_db.get(models.Tool, uuid.UUID(finished.json()["id"]))
+    tool.oauth = json.dumps({**json.loads(tool.oauth), "expires_at": int(time.time()) + 60})
+    test_db.commit()
+    oauth.renew_if_needed(test_db, tool)
+    assert [form["client_secret"] for form in linear.token_forms] == ["secret-1", "secret-1"]
+    assert json.loads(tool.oauth)["client_secret"] == "secret-1"
 
 
 @pytest.mark.parametrize("provider", ["gitlab", "linear"])
