@@ -4,6 +4,7 @@
  * affecting URL/format unit tests.
  */
 jest.mock('../requirement-insights-utils', () => ({
+  ...jest.requireActual('../requirement-insights-utils'),
   resolveInsightsQueryTestRunIds: jest.fn(),
 }));
 
@@ -61,6 +62,39 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       outcome: 'fail',
     });
     expect(ids).toEqual(['test-1']);
+  });
+
+  it('asks for 100 runs at a time and merges the test IDs', async () => {
+    const runIds = Array.from({ length: 250 }, (_, i) => `run-${i}`);
+    mockResolve.mockResolvedValue(runIds);
+    mockGetInsightsIds
+      .mockResolvedValueOnce({ entity: 'test_result', ids: ['a', 'b'] })
+      .mockResolvedValueOnce({ entity: 'test_result', ids: ['b', 'c'] })
+      .mockResolvedValueOnce({ entity: 'test_result', ids: ['a'] });
+
+    const ids = await fetchFailedTestIdsForInsights({
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: '1m',
+      testRunIds: [],
+      includeExperiments: false,
+      runTags: [],
+      requirementId: 'req-1',
+    });
+
+    expect(ids).toEqual(['a', 'b', 'c']);
+    const calls = mockGetInsightsIds.mock.calls.map(([params]) => params);
+    expect(calls.map(params => params.test_run_ids)).toEqual([
+      runIds.slice(0, 100),
+      runIds.slice(100, 200),
+      runIds.slice(200),
+    ]);
+    for (const params of calls) {
+      expect(params).toMatchObject({
+        outcome: 'fail',
+        requirement_ids: ['req-1'],
+      });
+    }
   });
 
   it('uses provided testRunIds without calling resolve', async () => {
