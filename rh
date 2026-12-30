@@ -54,6 +54,7 @@ case "$1" in
             "chatbot") start_chatbot ;;
             "docs") start_docs ;;
             "polyphemus") start_polyphemus ;;
+            "code-runner") start_code_runner ;;
             ""|"help") show_dev_help ;;
             *)
                 err "Unknown dev command: $2"
