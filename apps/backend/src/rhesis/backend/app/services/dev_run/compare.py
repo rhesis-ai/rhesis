@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
@@ -67,8 +67,8 @@ class Side:
     failing_samples: Dict[str, Dict[str, Tuple[str, Optional[str]]]] = field(
         default_factory=lambda: defaultdict(dict)
     )
-    # test id -> result id -> metric key -> passed, or None without a verdict
-    checks: Dict[str, Dict[str, Dict[str, Optional[bool]]]] = field(
+    # test id -> result id -> metric key -> passed, None without a verdict, or _NOT_APPLICABLE
+    checks: Dict[str, Dict[str, Dict[str, Union[bool, str, None]]]] = field(
         default_factory=lambda: defaultdict(lambda: defaultdict(dict))
     )
     all_tests: Set[str] = field(default_factory=set)
