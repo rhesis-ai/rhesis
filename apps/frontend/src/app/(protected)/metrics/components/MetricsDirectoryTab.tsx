@@ -14,6 +14,7 @@ import { useSession } from 'next-auth/react';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import SelectRequirementsDialog from '@/components/common/SelectRequirementsDialog';
+import SortMenu from '@/components/common/SortMenu';
 import MetricFilterDrawer from './MetricFilterDrawer';
 import { PageLayout } from '@/components/layout/PageLayout';
 import EntityEmptyState from '@/components/common/EntityEmptyState';
@@ -38,10 +39,12 @@ import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
+  METRIC_SORT_OPTIONS,
   OWASP_METRIC_FILTER_VALUE,
   OWASP_METRIC_TAG_NAME,
   backendLabel,
   orderBackends,
+  type MetricSort,
 } from './list';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { getMetricTarget } from '@/utils/metric-targets';
@@ -86,6 +89,8 @@ interface MetricsDirectoryTabProps {
   isLoading: boolean;
   error: string | null;
   setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
+  sort: MetricSort;
+  onSortChange: (sort: MetricSort) => void;
   setMetrics: React.Dispatch<React.SetStateAction<MetricDetail[]>>;
   assignMode?: boolean;
   /** In a loading view, `metrics` are an earlier visit's, drawn for real. */
@@ -128,6 +133,8 @@ export default function MetricsDirectoryTab({
   isLoading,
   error,
   setFilters,
+  sort,
+  onSortChange,
   setMetrics,
   assignMode = false,
   fromCache = false,
@@ -420,6 +427,13 @@ export default function MetricsDirectoryTab({
                   onSingleChange={value =>
                     handleFilterChange('backend', value ? [value] : [])
                   }
+                />
+              }
+              rightContent={
+                <SortMenu
+                  value={sort}
+                  options={METRIC_SORT_OPTIONS}
+                  onChange={onSortChange}
                 />
               }
             />

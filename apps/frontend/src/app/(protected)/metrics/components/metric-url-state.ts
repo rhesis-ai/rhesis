@@ -1,4 +1,5 @@
 import { isTargetOnValue } from '@/utils/metric-targets';
+import { DEFAULT_METRIC_SORT, METRIC_SORTS, type MetricSort } from './list';
 import type { FilterState } from './MetricsDirectoryTab';
 
 const UUID_PATTERN =
@@ -9,7 +10,7 @@ function isUuid(value: string): boolean {
 }
 
 /**
- * The metrics page keeps its quick and drawer filters in the URL, so going back
+ * The metrics page keeps its sort and its quick and drawer filters in the URL, so going back
  * from a metric, a reload, or a shared link shows the same list. Search text
  * stays out: rewriting the URL on every keystroke would flood the history.
  */
@@ -23,6 +24,7 @@ const LIST_KEYS = {
 } as const satisfies Partial<Record<keyof FilterState, string>>;
 
 const REQUIREMENT_PARAM = 'requirement';
+const SORT_PARAM = 'sort';
 
 const SCORE_TYPES = ['numeric', 'categorical'];
 
@@ -53,10 +55,19 @@ export function filtersFromSearchParams(params: URLSearchParams): FilterState {
   };
 }
 
-/** *current* with the filters replaced. Other params (`assignMode`, ...) are kept. */
+/** The sort the URL asks for; the default when missing or unknown. */
+export function sortFromSearchParams(params: URLSearchParams): MetricSort {
+  const sort = params.get(SORT_PARAM) ?? '';
+  return Object.prototype.hasOwnProperty.call(METRIC_SORTS, sort)
+    ? (sort as MetricSort)
+    : DEFAULT_METRIC_SORT;
+}
+
+/** *current* with the filters and sort replaced. Other params (`assignMode`, ...) are kept. */
 export function withMetricUrlState(
   current: URLSearchParams,
-  filters: FilterState
+  filters: FilterState,
+  sort: MetricSort = DEFAULT_METRIC_SORT
 ): URLSearchParams {
   const next = new URLSearchParams(current);
   FILTER_PARAMS.forEach(key => next.delete(key));
@@ -70,16 +81,20 @@ export function withMetricUrlState(
   if (filters.requirement.trim()) {
     next.set(REQUIREMENT_PARAM, filters.requirement);
   }
+  if (sort === DEFAULT_METRIC_SORT) next.delete(SORT_PARAM);
+  else next.set(SORT_PARAM, sort);
   return next;
 }
 
-/** True when the URL narrows the list, so a prefetched unfiltered page won't match. */
-export function hasMetricUrlFilters(params: URLSearchParams): boolean {
+/** True when the URL narrows or reorders the list, so the prefetched first page won't match. */
+export function changesMetricList(params: URLSearchParams): boolean {
   // Parsed rather than key presence, so an empty or invalid value doesn't skip the prefetch.
   const filters = filtersFromSearchParams(params);
   return (
     (Object.keys(LIST_KEYS) as (keyof typeof LIST_KEYS)[]).some(
       field => filters[field].length > 0
-    ) || filters.requirement.trim() !== ''
+    ) ||
+    filters.requirement.trim() !== '' ||
+    sortFromSearchParams(params) !== DEFAULT_METRIC_SORT
   );
 }
