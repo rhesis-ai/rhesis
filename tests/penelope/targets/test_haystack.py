@@ -187,6 +187,16 @@ class TestAgentInvocation:
 
         assert [m.text for m in agent.received[1]] == ["second"]
 
+    def test_the_first_reply_names_the_conversation(self):
+        pytest.importorskip("haystack")
+        agent = FakeAgent(result={"messages": [FakeMessage("ok")]})
+        target = HaystackTarget(agent, "a1")
+
+        first = target.send_message("first")
+        target.send_message("second", conversation_id=first.conversation_id)
+
+        assert [m.text for m in agent.received[1]] == ["first", "ok", "second"]
+
     def test_clear_session_forgets_the_history(self):
         pytest.importorskip("haystack")
         agent = FakeAgent(result={"messages": [FakeMessage("ok")]})

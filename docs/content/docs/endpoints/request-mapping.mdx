@@ -203,6 +203,8 @@ Include the conversation variable in the request template so Rhesis passes it ba
 2. Rhesis extracts the conversation ID from the response
 3. Subsequent requests for the same conversation include the ID automatically
 
+If the response mapping has no conversation field, a simulated conversation in a test gets a new ID from Rhesis, sent from the first message on. If the field is mapped but the first response has no ID, Rhesis sends its own from the second message on.
+
 ### Example Flow (Stateful)
 
 <CodeBlock filename="stateful-flow.json" language="json">

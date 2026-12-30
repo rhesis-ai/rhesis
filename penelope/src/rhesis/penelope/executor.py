@@ -10,9 +10,11 @@ import json
 import logging
 import time
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from rhesis.penelope._file_compat import json_default as _json_default
 from rhesis.penelope.context import TestState
+from rhesis.penelope.conversation import CONVERSATION_FIELD_NAMES, extract_conversation_id
 from rhesis.penelope.prompts import FIRST_TURN_PROMPT, SUBSEQUENT_TURN_PROMPT
 from rhesis.penelope.schemas import (
     AssistantMessage,
@@ -241,14 +243,13 @@ class TurnExecutor:
             logger.warning(f"Unexpected parameters type: {type(params_obj)}")
             action_params = {}
 
-        if action_name == "send_message_to_target" and state.conversation_id:
-            from rhesis.penelope.conversation import extract_conversation_id
-
-            if not extract_conversation_id(action_params):
+        if action_name == "send_message_to_target":
+            # Never the model's own: it makes ids up, and tests then share a conversation.
+            action_params = {
+                k: v for k, v in action_params.items() if k not in CONVERSATION_FIELD_NAMES
+            }
+            if state.conversation_id:
                 action_params["conversation_id"] = state.conversation_id
-                logger.debug("Injected conversation_id into params")
-            else:
-                logger.debug("Using existing conversation_id from params")
 
         # Inject files only when Penelope explicitly requests it via
         # include_files=True.  The decision is left entirely to Penelope so
@@ -423,9 +424,10 @@ class TurnExecutor:
             and tool_result.success
             and hasattr(tool_result, "output")
         ):
-            from rhesis.penelope.conversation import extract_conversation_id
-
             conversation_id = extract_conversation_id(tool_result.output)
+            if not conversation_id and not state.conversation_id:
+                # The target named no conversation, so the next turns need an id of our own.
+                conversation_id = str(uuid4())
             if conversation_id and state.conversation_id != conversation_id:
                 old_conversation_id = state.conversation_id
                 state.conversation_id = conversation_id

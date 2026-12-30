@@ -10,7 +10,7 @@ within the backend worker context.
 import asyncio
 import logging
 from typing import Any, Coroutine, Dict, List, Optional, TypeVar
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from rhesis.backend.app.dependencies import get_endpoint_service
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
+from rhesis.backend.app.services.invokers.conversation import ConversationTracker
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import is_endpoint_failure
 from rhesis.penelope.targets.base import Target, TargetResponse
@@ -26,6 +27,19 @@ from rhesis.penelope.targets.base import Target, TargetResponse
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def _takes_our_conversation_id(endpoint: Endpoint) -> bool:
+    """Whether we name the endpoint's conversations, from the first message on.
+
+    Not when its response mapping says where its own id comes back: it may refuse an id it
+    didn't create. Not when we keep the history for it either, as that has an id already.
+    """
+    return (
+        bool(endpoint.request_mapping)
+        and not ConversationTracker.detect_stateless_mode(endpoint)
+        and ConversationTracker.detect_conversation_field(endpoint) is None
+    )
 
 
 def run_async(coro: Coroutine[Any, Any, T]) -> T:
@@ -66,6 +80,9 @@ class BackendEndpointTarget(Target):
     - **Async mode** (batch): uses pre-fetched endpoint, deferred tracing, and
       in-memory trace_id tracking for a_send_message (DB-free during execution)
     """
+
+    #: Whether a first message goes out with a new conversation id of ours.
+    _names_conversations = False
 
     def __init__(
         self,
@@ -128,6 +145,7 @@ class BackendEndpointTarget(Target):
         self._endpoint_connection_type = None
 
         if endpoint:
+            self._names_conversations = _takes_our_conversation_id(endpoint)
             self._endpoint_name = endpoint.name
             self._endpoint_url = endpoint.url
             self._endpoint_description = endpoint.description
@@ -149,6 +167,7 @@ class BackendEndpointTarget(Target):
                 project_id=self.project_id,
             )
             if endpoint:
+                self._names_conversations = _takes_our_conversation_id(endpoint)
                 self._endpoint_name = endpoint.name
                 self._endpoint_url = endpoint.url
                 self._endpoint_description = endpoint.description
@@ -272,6 +291,8 @@ class BackendEndpointTarget(Target):
             return err
 
         try:
+            if not conversation_id and self._names_conversations:
+                conversation_id = str(uuid4())
             # Prepare input data -- same shape for stateless and stateful
             input_data = {"input": message}
             if conversation_id:
@@ -450,6 +471,8 @@ class BackendEndpointTarget(Target):
             return err
 
         try:
+            if not conversation_id and self._names_conversations:
+                conversation_id = str(uuid4())
             input_data: Dict[str, Any] = {"input": message}
             if conversation_id:
                 input_data["conversation_id"] = conversation_id
@@ -575,7 +598,6 @@ Interface (defined by Rhesis platform):
 
 Input:
   - input: Text message (string)
-  - conversation_id: Optional, for multi-turn conversations
 
 Output:
   - output: The response text from the endpoint
@@ -584,9 +606,8 @@ Output:
   - context: Optional list of context items (RAG results, etc.)
 
 How to interact:
-- Use send_message_to_target(message, conversation_id) to send messages
+- Use send_message_to_target(message) to send messages
 - Messages should be natural, conversational text
-- Maintain conversation_id across turns for conversation continuity
 - The platform handles conversation state automatically (both stateless
   and stateful endpoints use the same interface)
 

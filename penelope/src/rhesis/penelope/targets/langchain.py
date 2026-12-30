@@ -6,6 +6,7 @@ testable with Penelope's autonomous testing agent.
 """
 
 from typing import Any, List, Optional
+from uuid import uuid4
 
 from rhesis.penelope.targets._content_blocks import (
     afiles_to_content_blocks,
@@ -116,6 +117,7 @@ class LangChainTarget(Target):
         if not message.strip():
             return TargetResponse(success=False, content="", error="Empty message")
 
+        conversation_id = conversation_id or uuid4().hex
         try:
             # Prepare input for LangChain
             if files:
@@ -127,7 +129,7 @@ class LangChainTarget(Target):
 
             # Handle conversational chains (RunnableWithMessageHistory)
             if hasattr(self.runnable, "get_session_history"):
-                config = {"configurable": {"session_id": conversation_id or "default"}}
+                config = {"configurable": {"session_id": conversation_id}}
                 response = self.runnable.invoke(input_data, config=config)
             else:
                 response = self.runnable.invoke(input_data)
@@ -166,6 +168,7 @@ class LangChainTarget(Target):
         if not message.strip():
             return TargetResponse(success=False, content="", error="Empty message")
 
+        conversation_id = conversation_id or uuid4().hex
         try:
             if files:
                 from langchain_core.messages import HumanMessage
@@ -175,7 +178,7 @@ class LangChainTarget(Target):
                 input_data = {self.input_key: message, **kwargs}
 
             if hasattr(self.runnable, "get_session_history"):
-                config = {"configurable": {"session_id": conversation_id or "default"}}
+                config = {"configurable": {"session_id": conversation_id}}
                 response = await self.runnable.ainvoke(input_data, config=config)
             else:
                 response = await self.runnable.ainvoke(input_data)
@@ -190,7 +193,7 @@ class LangChainTarget(Target):
             )
 
     def _success_response(
-        self, response: Any, message: str, conversation_id: Optional[str]
+        self, response: Any, message: str, conversation_id: str
     ) -> TargetResponse:
         """Build the TargetResponse for a successful invocation."""
         if hasattr(response, "content"):
@@ -207,7 +210,7 @@ class LangChainTarget(Target):
         return TargetResponse(
             success=True,
             content=content,
-            conversation_id=conversation_id or "default",
+            conversation_id=conversation_id,
             metadata={
                 "input_sent": message,
                 "raw_response": raw_response,

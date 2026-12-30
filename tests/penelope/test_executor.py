@@ -448,3 +448,39 @@ class TestTurnExecutorEdgeCases:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestTheConversationId:
+    """The conversation's id comes from the target or from us, never from the model."""
+
+    def _ids_sent(self, test_state, mock_model, mock_tool, returned):
+        """The id each of three messages goes out with, while the model makes one up."""
+        mock_model.generate.return_value = {
+            "reasoning": "Go on",
+            "tool_calls": [
+                {
+                    "tool_name": "send_message_to_target",
+                    "parameters": {"message": "Hello", "session_id": "made-up"},
+                }
+            ],
+        }
+        mock_tool.execute.return_value = ToolResult(
+            success=True, output={"response": "Hi", "conversation_id": returned}
+        )
+        executor = TurnExecutor(model=mock_model)
+        for _ in range(3):
+            executor.execute_turn(test_state, [mock_tool], "system prompt")
+        sent = [call.kwargs for call in mock_tool.execute.call_args_list]
+        assert all("session_id" not in params for params in sent)
+        return [params.get("conversation_id") for params in sent]
+
+    def test_the_targets_id_is_used(self, test_state, mock_model, mock_tool):
+        ids = self._ids_sent(test_state, mock_model, mock_tool, "from-target")
+
+        assert ids == [None, "from-target", "from-target"]
+
+    def test_a_target_without_one_gets_ours(self, test_state, mock_model, mock_tool):
+        first, second, third = self._ids_sent(test_state, mock_model, mock_tool, None)
+
+        assert first is None
+        assert second and second == third != "made-up"

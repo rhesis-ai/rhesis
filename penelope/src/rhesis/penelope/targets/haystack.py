@@ -7,6 +7,7 @@ duck-types instead, which is also what lets it accept both a pipeline and an age
 """
 
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from rhesis.sdk.targets import Target, TargetResponse
 
@@ -228,7 +229,8 @@ class HaystackTarget(Target):
 
         Args:
             message: The message to send.
-            conversation_id: Conversation ID; history is replayed for agents.
+            conversation_id: Conversation ID; history is replayed for agents. Without one, a
+                new conversation starts and its id is returned.
             files: Not supported -- Haystack file handling is pipeline-specific, so attachments
                 are reported as an error rather than silently dropped.
             **kwargs: Forwarded to ``run()``.
@@ -247,6 +249,7 @@ class HaystackTarget(Target):
                 ),
             )
 
+        conversation_id = conversation_id or uuid4().hex
         try:
             if self._is_agent:
                 history = self._build_history(conversation_id)

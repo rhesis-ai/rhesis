@@ -1,7 +1,10 @@
 """Tests for LangChainTarget file-attachment support."""
 
-from langchain_core.messages import HumanMessage
-from langchain_core.runnables import RunnableLambda
+import asyncio
+
+from langchain_core.chat_history import InMemoryChatMessageHistory
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableLambda, RunnableWithMessageHistory
 
 from rhesis.penelope.targets.langchain import LangChainTarget
 
@@ -165,3 +168,22 @@ def test_a_send_message_error_is_captured():
 
     assert response.success is False
     assert "async boom" in response.error
+
+
+def test_messages_without_an_id_start_separate_conversations():
+    """One target can run many tests, and they must not see each other's messages."""
+    histories = {}
+    chain = RunnableWithMessageHistory(
+        RunnableLambda(lambda _: AIMessage(content="ok")),
+        lambda session_id: histories.setdefault(session_id, InMemoryChatMessageHistory()),
+        input_messages_key="input",
+        history_messages_key="history",
+    )
+    target = LangChainTarget(chain, "test-target")
+
+    first, second = target.send_message("one"), target.send_message("two")
+    asyncio.run(target.a_send_message("three", conversation_id=first.conversation_id))
+
+    assert first.success and second.success
+    assert len(histories[first.conversation_id].messages) == 4
+    assert len(histories[second.conversation_id].messages) == 2
