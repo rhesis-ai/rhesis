@@ -1,5 +1,6 @@
 """MCP (Model Context Protocol) client for connecting to external data sources."""
 
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -84,6 +85,9 @@ class MCPClient:
                 response = await client.get(url, headers=headers)
                 response.raise_for_status()
             except httpx.HTTPStatusError as e:
+                # A JSON-RPC error comes from a working server that only takes POST requests.
+                if e.response.status_code == 400 and '"jsonrpc"' in e.response.text:
+                    return
                 if e.response.status_code in (400, 401, 403):
                     error_msg = f"{e.response.status_code} {e.response.reason_phrase}"
                     raise ConnectionError(error_msg) from e
@@ -192,8 +196,33 @@ class MCPClient:
             raise RuntimeError("Not connected to MCP server. Call connect() first.")
         if not self._is_available(tool_name):
             raise ValueError(f"Tool '{tool_name}' is not available.")
-        result = await self.session.call_tool(tool_name, arguments or {})
-        return result
+        try:
+            return await self.session.call_tool(tool_name, arguments or {})
+        except asyncio.CancelledError as e:
+            await self._raise_refusal(e)
+            raise
+
+    async def _raise_refusal(self, cancelled: asyncio.CancelledError) -> None:
+        """Raise ``ConnectionError`` if a refused HTTP request is what cancelled us.
+
+        The transport cancels its caller when a request fails, and only tells why on exit.
+        """
+        session, transport = self.session, self._transport_context
+        self._reset()
+        try:
+            await session.__aexit__(type(cancelled), cancelled, cancelled.__traceback__)
+        except asyncio.CancelledError:
+            pass
+        try:
+            await transport.__aexit__(type(cancelled), cancelled, cancelled.__traceback__)
+        except BaseExceptionGroup as group:
+            failed, _ = group.split(httpx.HTTPStatusError)
+            while isinstance(failed, BaseExceptionGroup):
+                failed = failed.exceptions[0]
+            if failed is None:
+                raise
+            response = failed.response
+            raise ConnectionError(f"{response.status_code} {response.reason_phrase}") from failed
 
     async def list_tools(self) -> List[Dict[str, Any]]:
         """List all tools exposed by this MCP server."""
