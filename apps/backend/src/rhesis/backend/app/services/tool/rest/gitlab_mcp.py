@@ -67,7 +67,7 @@ class GitLabMcpClient(McpServiceClient):
         error = GitLabNotFound if "not found" in message else ValueError
         raise error(f"GitLab refused the request. {message}")
 
-    async def health_check(self) -> Dict[str, Any]:
+    async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
         """Verify the connection by listing a project."""
         try:
             async with self._connected():

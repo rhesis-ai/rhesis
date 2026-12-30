@@ -218,7 +218,8 @@ async def test_only_an_approved_connection_skips_the_model(server, transport, di
 class TestConnection:
     async def test_works(self, server, gitlab):
         server.answers["list_projects"] = [{"nodes": [], "pageInfo": LAST_PAGE}]
-        assert (await gitlab.health_check())["is_authenticated"] == "Yes"
+        # Called like every other client in rest/health.py.
+        assert (await gitlab.health_check(tool_metadata=None))["is_authenticated"] == "Yes"
 
     @pytest.mark.parametrize(
         "error, words", [("401 Unauthorized", "Reconnect it"), ("502 Bad Gateway", "Try again")]
