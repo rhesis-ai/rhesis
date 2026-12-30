@@ -214,7 +214,7 @@ class RhesisLLM(BaseLLM):
         self,
         prompt: str,
         temperature: Optional[float] = None,
-        max_tokens: int = 4000,
+        max_tokens: Optional[int] = None,
         schema: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
@@ -223,7 +223,7 @@ class RhesisLLM(BaseLLM):
         Args:
             prompt: Combined prompt text (system + user prompt)
             temperature: Sampling temperature. Unset, the model's default.
-            max_tokens: Maximum tokens to generate
+            max_tokens: Maximum tokens to generate. Unset, the model's default.
             schema: Optional schema for structured output
             **kwargs: Additional parameters to pass to the API.
                 The private ``_session`` key, if present, supplies a
@@ -244,17 +244,18 @@ class RhesisLLM(BaseLLM):
 
         request_data = {
             "prompt": prompt,
-            "max_tokens": max_tokens,
             "schema": schema,
             **kwargs,
         }
         if temperature is not None:
             request_data["temperature"] = temperature
+        if max_tokens is not None:
+            request_data["max_output_tokens"] = max_tokens
 
         url = self.client.get_url(API_ENDPOINT)
 
         logger.debug(
-            "[RhesisLLM] POST %s | model=%s | prompt_chars=%d | max_tokens=%d",
+            "[RhesisLLM] POST %s | model=%s | prompt_chars=%d | max_tokens=%s",
             url,
             self.model_name,
             len(prompt),

@@ -62,9 +62,18 @@ class TestGenerateContentEndpoint:
             mock_get_gen.assert_called_once_with(mock_db, mock_user, "generation")
 
     @pytest.mark.asyncio
-    async def test_the_model_gets_the_callers_temperature(self):
-        """The judges ask for 0. At a model's own default some answers never end."""
-        request = GenerateContentRequest(prompt="Judge this", temperature=0.0)
+    @pytest.mark.parametrize(
+        ("sent", "passed_on"),
+        [
+            # The judges ask for 0. At a model's own default some answers never end.
+            ({"temperature": 0.0}, {"temperature": 0.0}),
+            ({"max_output_tokens": 50}, {"max_tokens": 50}),
+            # SDKs up to 0.24 send this on every call.
+            ({"max_tokens": 4000}, {}),
+        ],
+    )
+    async def test_the_model_gets_what_the_caller_set(self, sent, passed_on):
+        request = GenerateContentRequest(prompt="Judge this", **sent)
 
         with patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as resolve:
             resolve.return_value.a_generate = AsyncMock(return_value="ok")
@@ -73,7 +82,7 @@ class TestGenerateContentEndpoint:
             )
 
         resolve.return_value.a_generate.assert_called_once_with(
-            "Judge this", schema=None, temperature=0.0
+            "Judge this", schema=None, **passed_on
         )
 
     @pytest.mark.asyncio

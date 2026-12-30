@@ -213,7 +213,7 @@ async def generate_content_endpoint(
 
     Args:
         request: Contains prompt, optional OpenAI-wrapped JSON schema for structured output,
-            and optional temperature.
+            and optional temperature and output limit.
 
     Returns:
         str or dict: Raw text if no schema provided, validated dict if schema is provided
@@ -288,8 +288,12 @@ async def generate_content_endpoint(
             model.on_usage = _capture_and_forward
 
         try:
-            sampling = {} if request.temperature is None else {"temperature": request.temperature}
-            result = await model.a_generate(request.prompt, schema=request.schema_, **sampling)
+            options = {"temperature": request.temperature, "max_tokens": request.max_output_tokens}
+            result = await model.a_generate(
+                request.prompt,
+                schema=request.schema_,
+                **{name: value for name, value in options.items() if value is not None},
+            )
         finally:
             # Restore the original callback: `model` is a fresh instance
             # resolved for this request today, but this handler must not
