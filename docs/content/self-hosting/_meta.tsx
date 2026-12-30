@@ -8,6 +8,7 @@ const meta: MetaRecord = {
   'gcp-terraform': 'GCP (Terraform)',
   'kubernetes-helm': 'Kubernetes (Helm)',
   upgrading: 'Upgrading',
+  'copy-a-project': 'Copy a Project',
   'environment-variables': 'Environment Variables',
 }
 
