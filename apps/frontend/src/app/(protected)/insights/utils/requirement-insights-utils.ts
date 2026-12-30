@@ -208,18 +208,28 @@ export function buildRunTagFilter(tags: string[]): string {
   return `_tags_relationship/any(x: ${clauses.join(' or ')})`;
 }
 
+/** Runs belonging to any of `testSetIds`. */
+export function buildTestSetRunFilter(testSetIds: string[]): string {
+  const clauses = testSetIds.map(
+    id => `test_configuration/test_set_id eq '${escapeODataValue(id.trim())}'`
+  );
+  return clauses.length === 1 ? clauses[0] : `(${clauses.join(' or ')})`;
+}
+
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */
 const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
 
+/** Runs of one endpoint, or of every endpoint in the project when `endpointId` is empty. */
 export async function fetchTestRunsForEndpoint(
   endpointId: string,
   timeRange?: InsightsTimeRange,
   factory: ApiClientFactory = new ApiClientFactory(),
   includeExperiments = false,
-  runTags: string[] = []
+  runTags: string[] = [],
+  testSetIds: string[] = []
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
-  const filterParts = [buildEndpointRunFilter(endpointId)];
+  const filterParts = endpointId ? [buildEndpointRunFilter(endpointId)] : [];
   if (!includeExperiments) {
     filterParts.push('experiment_id eq null');
   }
@@ -227,13 +237,17 @@ export async function fetchTestRunsForEndpoint(
   if (tags.length > 0) {
     filterParts.push(buildRunTagFilter(tags));
   }
+  const testSets = testSetIds.filter(id => id.trim());
+  if (testSets.length > 0) {
+    filterParts.push(buildTestSetRunFilter(testSets));
+  }
   if (timeRange) {
     const timeFilter = buildTestRunTimeFilter(timeRange);
     if (timeFilter) {
       filterParts.push(timeFilter);
     }
   }
-  const filter = filterParts.join(' and ');
+  const filter = filterParts.join(' and ') || undefined;
   const runs: Pick<TestRun, 'id' | 'name' | 'created_at'>[] = [];
   let skip = 0;
   const limit = 100;
@@ -291,36 +305,43 @@ export async function fetchTestRunIdsForEndpoint(
   timeRange: InsightsTimeRange | undefined,
   includeExperiments: boolean,
   runTags: string[],
-  factory?: ApiClientFactory
+  factory?: ApiClientFactory,
+  testSetIds: string[] = []
 ): Promise<string[]> {
   const runs = await fetchTestRunsForEndpoint(
     endpointId,
     timeRange,
     factory,
     includeExperiments,
-    runTags
+    runTags,
+    testSetIds
   );
   return runs.map(run => run.id);
 }
 
+/** Soft cap for `/insights/query`, which takes the run IDs in a POST body. */
+export const MAX_INSIGHTS_QUERY_TEST_RUN_IDS = 1000;
+
 /**
- * Soft cap for `test_run_ids` query params on Insights endpoints.
+ * Soft cap for `/insights/ids`, which takes the run IDs as query params.
  * Beyond this, GET URLs risk proxy/browser length limits.
  */
-export const MAX_INSIGHTS_TEST_RUN_IDS = 100;
+export const MAX_INSIGHTS_URL_TEST_RUN_IDS = 100;
 
 export function assertInsightsTestRunIdsWithinLimit(
-  testRunIds: string[]
+  testRunIds: string[],
+  max: number
 ): void {
-  if (testRunIds.length > MAX_INSIGHTS_TEST_RUN_IDS) {
+  if (testRunIds.length > max) {
     throw new Error(
-      `Too many test runs to query at once (${testRunIds.length}; max ${MAX_INSIGHTS_TEST_RUN_IDS}). Narrow your selection or use a shorter time range.`
+      `Too many test runs to query at once (${testRunIds.length}; max ${max}). Narrow your selection or use a shorter time range.`
     );
   }
 }
 
 /**
- * Resolve which test run IDs to query based on Insights filter state.
+ * Resolve which test run IDs to query based on Insights filter state. An empty
+ * `endpointId` resolves the runs of every endpoint in the project.
  * `factory` is only passed by the server prefetch; client callers use the
  * default no-arg factory (BFF proxy).
  */
@@ -333,7 +354,8 @@ export async function resolveInsightsQueryTestRunIds(
     | 'testRunIds'
     | 'includeExperiments'
     | 'runTags'
-  >,
+  > &
+    Partial<Pick<InsightsFilters, 'testSetIds'>>,
   factory?: ApiClientFactory
 ): Promise<string[]> {
   let testRunIds: string[];
@@ -344,7 +366,8 @@ export async function resolveInsightsQueryTestRunIds(
       resolveInsightsTimeRange(filters.timeRange),
       filters.includeExperiments,
       filters.runTags,
-      factory
+      factory,
+      filters.testSetIds
     );
   } else if (filters.testRunIds.length > 0) {
     testRunIds = filters.testRunIds;
@@ -354,11 +377,15 @@ export async function resolveInsightsQueryTestRunIds(
       undefined,
       filters.includeExperiments,
       filters.runTags,
-      factory
+      factory,
+      filters.testSetIds
     );
   }
 
-  assertInsightsTestRunIdsWithinLimit(testRunIds);
+  assertInsightsTestRunIdsWithinLimit(
+    testRunIds,
+    MAX_INSIGHTS_QUERY_TEST_RUN_IDS
+  );
   return testRunIds;
 }
 
@@ -477,6 +504,15 @@ export function buildRequirementColumns(
   return sortRequirementColumns(columns);
 }
 
+/** The time range only applies when it is what selects the runs. */
+export function insightsRunTimeParams(
+  filters: Pick<InsightsFilters, 'runFilterMode' | 'timeRange'>
+) {
+  return filters.runFilterMode === 'timeRange'
+    ? timeRangeToStatsParams(resolveInsightsTimeRange(filters.timeRange))
+    : {};
+}
+
 export const EMPTY_INSIGHTS_SUMMARY: PassFailStats = {
   total: 0,
   passed: 0,
@@ -512,10 +548,7 @@ export async function fetchRequirementInsights(
     };
   }
 
-  const timeParams =
-    filters.runFilterMode === 'timeRange'
-      ? timeRangeToStatsParams(resolveInsightsTimeRange(filters.timeRange))
-      : {};
+  const timeParams = insightsRunTimeParams(filters);
   const measures = ['passed', 'failed', 'pass_rate'];
 
   // `null` means "no filter" (default); `[]` means the user explicitly
@@ -557,8 +590,12 @@ export async function fetchRequirementInsights(
   // Unfiltered by requirementIds -- used only to populate the drawer's full
   // requirement checkbox list (with counts), independent of which
   // requirements are currently checked.
+  const runFilters = {
+    test_run_ids: testRunIds,
+    ...(filters.testSetIds.length ? { test_set_ids: filters.testSetIds } : {}),
+  };
   const optionsQuery = {
-    filters: { test_run_ids: testRunIds, ...testResultFilterExtras },
+    filters: { ...runFilters, ...testResultFilterExtras },
     ...timeParams,
   };
 
@@ -573,7 +610,7 @@ export async function fetchRequirementInsights(
   // The `metric` entity's registry filters don't include status_ids
   // (see services/insights/registry.py) -- sending it would 400.
   const metricQuery = {
-    filters: { test_run_ids: testRunIds, ...requirementFilter },
+    filters: { ...runFilters, ...requirementFilter },
     ...timeParams,
   };
 

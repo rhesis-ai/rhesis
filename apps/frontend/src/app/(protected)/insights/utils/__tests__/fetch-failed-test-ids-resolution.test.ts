@@ -4,6 +4,7 @@
  * affecting URL/format unit tests.
  */
 jest.mock('../requirement-insights-utils', () => ({
+  ...jest.requireActual('../requirement-insights-utils'),
   resolveInsightsQueryTestRunIds: jest.fn(),
 }));
 
@@ -61,6 +62,39 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       outcome: 'fail',
     });
     expect(ids).toEqual(['test-1']);
+  });
+
+  it('keeps the 100-run limit, since the run IDs go in the URL', async () => {
+    mockResolve.mockResolvedValue(
+      Array.from({ length: 101 }, (_, i) => `run-${i}`)
+    );
+    await expect(
+      fetchFailedTestIdsForInsights({
+        endpointId: 'ep-1',
+        runFilterMode: 'timeRange',
+        timeRange: '1m',
+        testRunIds: [],
+        includeExperiments: false,
+        runTags: [],
+      })
+    ).rejects.toThrow(/max 100/);
+    expect(mockGetInsightsIds).not.toHaveBeenCalled();
+  });
+
+  it('scopes the lookup to the selected test sets', async () => {
+    mockResolve.mockResolvedValue(['run-a']);
+    await fetchFailedTestIdsForInsights({
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: '1m',
+      testRunIds: [],
+      testSetIds: ['ts-1'],
+      includeExperiments: false,
+      runTags: [],
+    });
+    expect(mockGetInsightsIds).toHaveBeenCalledWith(
+      expect.objectContaining({ test_set_ids: ['ts-1'] })
+    );
   });
 
   it('uses provided testRunIds without calling resolve', async () => {
