@@ -12,7 +12,7 @@ Every column is nullable without a default: existing rows stay as they are, and 
 release's images keep working.
 
 Revision ID: d4b8f2a6c1e7
-Revises: b1f7a3c9e204
+Revises: 8b5de7ea17ee
 Create Date: 2026-12-28
 """
 
@@ -26,7 +26,7 @@ from rhesis.backend.alembic.utils.idempotency import column_exists, fk_exists, i
 from rhesis.backend.app.models.guid import GUID
 
 revision: str = "d4b8f2a6c1e7"
-down_revision: Union[str, None] = "b1f7a3c9e204"
+down_revision: Union[str, None] = "8b5de7ea17ee"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
