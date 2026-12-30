@@ -1,4 +1,5 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@/test-utils';
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
@@ -77,6 +78,40 @@ describe('InsightsFilterDrawer test runs', () => {
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({ testRunIds: ['run-2'] })
     );
+  });
+
+  it('lists a run that finished since the drawer was last open', async () => {
+    const user = userEvent.setup();
+    // Caches like the app does.
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: 5 * 60_000 } },
+    });
+    const drawer = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <InsightsFilterDrawer
+          open={open}
+          onClose={jest.fn()}
+          filters={FILTERS}
+          projectEndpoints={[]}
+          endpointsLoading={false}
+          requirementOptions={[]}
+          onApply={jest.fn()}
+        />
+      </QueryClientProvider>
+    );
+    answerRuns([RUNS[0]]);
+    const { rerender } = render(drawer(true));
+    await screen.findByText(/5,000 runs/);
+    rerender(drawer(false));
+    answerRuns(RUNS);
+    rerender(drawer(true));
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Test runs' })
+    );
+
+    expect(
+      await screen.findByRole('option', { name: 'calm-heron' })
+    ).toBeInTheDocument();
   });
 
   it('shows the names of runs picked earlier', async () => {

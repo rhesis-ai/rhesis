@@ -51,6 +51,8 @@ export default function InsightsTestRunFilterSection({
     queryKey: insightsRunPickerKeys.search(scope, search),
     queryFn: () => searchInsightsRuns(scope, search),
     enabled,
+    // Runs finish all the time, so each opening of the drawer asks again.
+    staleTime: 0,
   });
   const options = (found.data?.runs ?? []).map(run => ({
     id: run.id,
