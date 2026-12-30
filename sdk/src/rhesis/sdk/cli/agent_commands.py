@@ -17,6 +17,7 @@ from rhesis.sdk.cli.common import (
     Api,
     CliError,
     api_parent,
+    counted,
     output,
     print_lines,
     problem_lines,
@@ -95,8 +96,8 @@ def cmd_check(args: argparse.Namespace) -> None:
         f"Functions: {functions}" if functions else None,
         f"Probes: {probes}" if probes else None,
         _traces_line(traces),
-        f"Code: {code.get('sha')}, {code.get('dirty_count') or len(code.get('dirty') or [])} "
-        "changed files"
+        f"Code: {code.get('sha')}, "
+        f"{counted(code.get('dirty_count') or len(code.get('dirty') or []), 'changed file')}"
         if code
         else None,
         f"Models ready: {'yes' if instance.get('model_ready') else 'no'}",
@@ -109,7 +110,7 @@ def _started_lines(result: dict[str, Any]) -> list[str]:
     held_out = f", {result['held_out']} held out" if result.get("held_out") else ""
     return [
         f"Started run {result.get('test_run_id')}.",
-        f"Test set: {test_set.get('name')} ({result.get('tests')} tests{held_out})"
+        f"Test set: {test_set.get('name')} ({counted(result.get('tests'), 'test')}{held_out})"
         if test_set
         else None,
         f"Probes: {', '.join(result.get('probes') or []) or 'none'}; "
@@ -146,24 +147,25 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
     if held_out := summary.get("held_out"):
         lines.append(
             f"Held out: {held_out['passed']} of {held_out['of']} conversations passed "
-            f"({held_out['tests']} tests; which ones failed is not shown)"
+            f"({counted(held_out['tests'], 'test')}; which ones failed is not shown)"
         )
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
     for group in summary.get("failures", []):
         where = f" at {group['where']}" if group.get("where") else ""
         lines.append(
-            f"Failure {group['key']}: {group['count']} in {group['tests']} tests, "
+            f"Failure {group['key']}: {counted(group['count'], 'time')} in "
+            f"{counted(group['tests'], 'test')}, "
             f"{group.get('metric') or group.get('kind')}: {group.get('what', '')}{where}"
         )
     for effect in summary.get("effects", []):
         lines.append(
-            f"Effects of {effect['probe']}: {effect['keys_changed']} changes in "
-            f"{effect['tests_changed']} conversations"
+            f"Effects of {effect['probe']}: {counted(effect['keys_changed'], 'change')} in "
+            f"{counted(effect['tests_changed'], 'conversation')}"
         )
     for warning in summary.get("warnings", []):
         about = (
-            f" {warning['probe']} ({warning.get('count')} tests): {warning.get('error')}"
+            f" {warning['probe']} ({counted(warning.get('count'), 'test')}): {warning.get('error')}"
             if warning.get("probe")
             else ""
         )
@@ -280,7 +282,7 @@ def _counts(items: dict[str, int] | None) -> str:
     parts = []
     for kind, count in (items or {}).items():
         name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", kind).lower()
-        parts.append(f"{count} {name}{'' if count == 1 else 's'}")
+        parts.append(counted(count, name))
     return ", ".join(parts)
 
 

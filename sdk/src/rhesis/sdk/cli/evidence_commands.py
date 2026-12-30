@@ -8,7 +8,7 @@ import argparse
 from typing import Any
 from urllib.parse import urlencode
 
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output
+from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 
 #: Groups the route returns at a time, and samples when it returns one group.
 PAGE_SIZE = 10
@@ -18,7 +18,8 @@ REPLIES_PAGE_SIZE = 20
 def _group_lines(group: dict[str, Any]) -> list[str]:
     about = group.get("metric") or group.get("kind")
     lines = [
-        f"{group['key']}  {group['count']} failures in {group['tests']} tests  {about}"
+        f"{group['key']}  {counted(group['count'], 'failure')} in "
+        f"{counted(group['tests'], 'test')}  {about}"
         + (f" on {group['on']}" if group.get("on") else "")
     ]
     if group.get("error"):
@@ -110,7 +111,7 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     branch = f" on {baseline['branch']}" if baseline.get("branch") else ""
     lines = [
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
-        f"{baseline.get('id')}{branch} ({result.get('tests_matched')} tests matched)"
+        f"{baseline.get('id')}{branch} ({counted(result.get('tests_matched'), 'test')} matched)"
     ]
     for metric in result.get("metrics", []):
         lines.append(
@@ -132,7 +133,7 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     for test in flipped.get("to_fail", []):
         lines.append(f"  Now failing: {test['test']} ({test['before']} to {test['after']})")
     if flipped.get("to_pass"):
-        lines.append(f"  Now passing: {flipped['to_pass']} tests")
+        lines.append(f"  Now passing: {counted(flipped['to_pass'], 'test')}")
     cost = result.get("cost_usd_per_conversation")
     if cost:
         lines.append(
