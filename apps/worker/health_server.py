@@ -29,8 +29,6 @@ class HealthHandler(BaseHTTPRequestHandler):
             self._handle_ping()
         elif self.path == '/debug':
             self._handle_debug()
-        elif self.path == '/debug/env':
-            self._handle_debug_env()
         elif self.path == '/debug/redis':
             self._handle_debug_redis()
         elif self.path == '/debug/detailed':
@@ -140,46 +138,6 @@ class HealthHandler(BaseHTTPRequestHandler):
         except Exception as e:
             logger.error(f"Error in debug handler: {e}")
             self._send_error_response(500, f"Debug error: {str(e)}")
-    
-    def _handle_debug_env(self):
-        """Handle environment variables debug (sanitized)"""
-        try:
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Cache-Control', 'no-cache')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            
-            # Sanitize environment variables (don't expose sensitive values)
-            env_debug = {}
-            sensitive_keys = ['PASSWORD', 'SECRET', 'KEY', 'TOKEN', 'AUTH']
-            
-            for key, value in os.environ.items():
-                if any(sensitive in key.upper() for sensitive in sensitive_keys):
-                    env_debug[key] = f"***REDACTED*** (length: {len(value)})"
-                elif key.startswith(('BROKER_URL', 'CELERY_RESULT_BACKEND')):
-                    # Show connection type but redact credentials
-                    if value.startswith('rediss://'):
-                        env_debug[key] = "rediss://***REDACTED***/X (TLS)"
-                    elif value.startswith('redis://'):
-                        env_debug[key] = "redis://***REDACTED***/X (Standard)"
-                    else:
-                        env_debug[key] = f"***REDACTED*** (type: {value.split('://')[0] if '://' in value else 'unknown'})"
-                else:
-                    env_debug[key] = value
-            
-            debug_data = {
-                "timestamp": datetime.now().isoformat(),
-                "environment_variables": env_debug,
-                "total_env_vars": len(os.environ)
-            }
-            
-            response_body = json.dumps(debug_data, indent=2).encode()
-            self._safe_write(response_body)
-            
-        except Exception as e:
-            logger.error(f"Error in env debug handler: {e}")
-            self._send_error_response(500, f"Env debug error: {str(e)}")
     
     def _handle_debug_redis(self):
         """Handle Redis-specific debug information"""
