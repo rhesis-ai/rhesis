@@ -39,10 +39,13 @@ A self-hosted Rhesis needs outgoing HTTPS access to `mcp.notion.com`, or to `api
 <summary id="github"><img src="/integrations/providers/github.svg" width="20" height="20" alt="" style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} /> GitHub</summary>
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
+<ToolPurposeChip text="Create an issue from a Rhesis task" />
 
 1. On GitHub, go to Settings → Developer Settings → Personal Access Tokens → Tokens (classic).
 2. Generate a classic token with the `repo` scope (full repository access).
 3. In Rhesis, add the repository URL and paste the token (starts with `ghp...`).
+
+The `repo` scope also lets Rhesis create issues from [tasks](/docs/tasks). A fine-grained token needs read and write access to Issues for that. When the connection has a repository, issues always go there.
 </details>
 
 <details>
@@ -133,13 +136,14 @@ For documents, provide a URL containing the document ID; search by title is not 
 <summary id="linear"><img src="/integrations/providers/linear.svg" width="20" height="20" alt="" style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} /> Linear</summary>
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
+<ToolPurposeChip text="Create an issue from a Rhesis task" />
 
 1. In Rhesis, choose Linear and click **Connect with Linear**.
 2. On Linear's page, pick your workspace and approve Rhesis. You come back to Tools with the connection saved.
 
-Rhesis gets read-only access and renews it on its own. If Linear stops accepting it, for example because you removed Rhesis from your Linear apps, open the connection and click **Reconnect**.
+Rhesis gets read-only access and renews it on its own. The first time someone creates an issue from a [task](/docs/tasks), Rhesis asks for write access too. Linear then shows the issues as created by the person who approved it. If Linear stops accepting it, for example because you removed Rhesis from your Linear apps, open the connection and click **Reconnect**.
 
-To use an API key, click **Paste a key or token instead** and paste a personal key from Linear under Settings → Account → Security & access.
+To use an API key, click **Paste a key or token instead** and paste a personal key from Linear under Settings → Account → Security & access. Creating issues needs a key with write access.
 
 A self-hosted Rhesis needs outgoing HTTPS access to `mcp.linear.app`.
 </details>
